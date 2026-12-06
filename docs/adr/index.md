@@ -1,0 +1,20 @@
+# Architecture Decision Records
+
+Each structural decision is recorded as context → decision → consequences.
+Status moves from *Proposed* to *Accepted* after the author's review; a decision
+is never edited away, it is *Superseded* by a new ADR.
+
+```{toctree}
+:maxdepth: 1
+
+0001-language
+0002-fem-engine
+0003-geometry-and-mesh
+0004-model-format
+0005-units
+0006-architecture
+0007-license
+0008-modules
+0009-geometry-sources-and-freecad
+template
+```

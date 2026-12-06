@@ -1,0 +1,28 @@
+# Template for a material file. Copy to data/materials/<field>/<material>.yaml.
+# Every property needs: value with unit, validity range and a reference key.
+schema_version: 1
+id: field/material_name          # e.g. metals/copper
+name: Human-readable name
+description: One line.
+
+properties:
+  thermal_conductivity:
+    value: "<number> W/(m*K)"
+    valid_for: {temperature: ["<min> K", "<max> K"]}
+    reference: ref_key
+  density:
+    value: "<number> kg/m^3"
+    valid_for: {temperature: ["<min> K", "<max> K"]}
+    reference: ref_key
+  # Tabulated example:
+  # heat_capacity:
+  #   table:
+  #     temperature: ["300 K", "400 K", "500 K"]
+  #     value: ["<n> J/(kg*K)", "<n> J/(kg*K)", "<n> J/(kg*K)"]
+  #   interpolation: linear
+  #   reference: ref_key
+
+references:
+  ref_key:
+    citation: "Author, Title, Publisher/Journal, Year."
+    doi: "10.xxxx/xxxxx"          # preferred; otherwise url

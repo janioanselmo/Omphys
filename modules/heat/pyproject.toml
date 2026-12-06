@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-heat"
+version = "0.0.1"
+description = "omphys physics module: heat transfer (conduction, convection, surface radiation)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+authors = [{ name = "Jânio Anselmo" }]
+dependencies = ["omphys>=0.0.1,<0.1"]
+
+# This line is what makes the module visible to the core (ADR 0008).
+[project.entry-points."omphys.modules"]
+heat = "omphys_heat.manifest:MANIFEST"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_heat"]

@@ -1,0 +1,111 @@
+# CLAUDE.md
+
+Guia para o Claude Code trabalhar neste repositório. Leia antes de qualquer mudança.
+
+## O que é o projeto
+
+omphys é um simulador multifísico open source para qualquer área STEM: um
+**núcleo genérico** (`core/`, pacote `omphys`) sobre FEniCSx, ao qual se
+acrescentam **módulos** (`modules/<nome>/`, pacotes `omphys-<nome>`) de física,
+de acoplamento e de aplicação. O usuário descreve o problema em YAML; o projeto
+monta e resolve as formas fracas.
+
+Documento de projeto completo: `docs/explanation/architecture.md`.
+Decisões: `docs/adr/` (0001–0009).
+
+## Situação atual
+
+- **Fase 0 concluída:** monorepo, CI, Ruff, mypy strict, import-linter,
+  pre-commit, docs Sphinx e sistema de módulos (manifest, registry, entry points,
+  `omphys modules`).
+- **Próxima: fase 1** (veja "Próximas tarefas" abaixo).
+
+## Comandos
+
+```bash
+uv sync                        # instala núcleo, módulos e ferramentas
+uv run pytest                  # testes (unitários não precisam do dolfinx)
+uv run pytest -m integration   # precisa do motor FEM (conda ou Docker)
+uv run ruff check . --fix && uv run ruff format .
+uv run mypy
+uv run lint-imports            # regras de camada DDD
+uv run omphys modules
+uv run sphinx-build -W -b html docs docs/_build/html   # requer: uv sync --group docs
+```
+
+Rode `ruff`, `mypy`, `lint-imports` e `pytest` antes de considerar qualquer tarefa pronta.
+
+## Regras invioláveis
+
+1. **Camadas (hexagonal):** `interfaces → infrastructure → application → domain`.
+   - `domain/` é Python puro: sem I/O e sem importar dolfinx, ufl, basix,
+     petsc4py, mpi4py, gmsh, FreeCAD, yaml, pydantic ou typer.
+   - `application/` define portas (`typing.Protocol`) e casos de uso; não importa infraestrutura.
+   - `infrastructure/` implementa as portas; importa bibliotecas pesadas **dentro
+     das funções** (import tardio), para o pacote instalar sem elas.
+   - `interfaces/` é a raiz de composição (CLI, API); única camada que liga adaptadores a casos de uso.
+   - Essas regras estão em `pyproject.toml` (`[tool.importlinter]`). Não as afrouxe para fazer um teste passar.
+2. **Núcleo não conhece física concreta.** `core/` nunca importa `omphys_<módulo>`.
+   Física nova = módulo novo.
+3. **Tipos de módulo:** `PHYSICS` não depende de nenhum módulo; `COUPLING` depende
+   só de `PHYSICS`; `APPLICATION` depende de `PHYSICS` ou `COUPLING`.
+4. **Formas fracas** ficam em `modules/<nome>/src/omphys_<nome>/infrastructure/fenicsx/`,
+   nunca no domínio.
+5. **Unidades explícitas** em toda grandeza física (pint), convertidas para SI na
+   fronteira do domínio (ADR 0005). Docstrings informam a unidade.
+6. **Verificação obrigatória:** toda física tem teste MMS (taxa de convergência)
+   e pelo menos uma solução analítica.
+7. **Estilo:** PEP 8 via Ruff (99 colunas), docstrings NumPy, código e nomes em
+   inglês, objetos de valor `@dataclass(frozen=True, slots=True)`.
+8. **Commits:** Conventional Commits. Mudança estrutural → novo ADR em `docs/adr/`.
+
+## Estrutura
+
+```text
+core/src/omphys/
+  domain/          shared, geometry, materials, physics, coupling, study, results, verification, modules
+  application/     ports/, use_cases/, dto/
+  infrastructure/  plugins/ (pronto), fenicsx/, gmsh/, freecad/, io/, material_db/
+  interfaces/      cli/, api.py
+modules/heat/      módulo de referência (manifest pronto, física a implementar)
+modules/<outros>/  apenas README com o plano
+integrations/freecad_workbench/   fase 4
+data/materials/    um YAML por material, com unidade e referência
+docs/              Sphinx + MyST, Diátaxis, ADRs
+```
+
+## Próximas tarefas (fase 1)
+
+Faça em pequenos PRs, nesta ordem, cada um com testes:
+
+1. `domain/shared`: `Quantity` (valor + unidade via pint, conversão para SI) e identificadores.
+   Adicionar `pint` às dependências do núcleo. Decidir em ADR se pint pode ser
+   importado no domínio (recomendado: sim, é uma biblioteca pura) e ajustar o import-linter.
+2. `domain/geometry`: `Region`, `Boundary`, `Geometry`, `MeshSpec`.
+3. `domain/materials`: `Property`, `PropertyModel` (constante, tabelado), `Reference`, `Material`.
+4. `domain/physics`: abstrações `PhysicsInterface`, `BoundaryCondition`, `Source`, `FieldVariable`.
+5. `domain/study` + `domain/model.py`: `Study`, `Stationary`, `Transient`, `SimulationModel`
+   (agregado raiz que valida as referências cruzadas).
+6. `application/dto`: schema Pydantic v2 do YAML (`schema_version: 1`) e conversão para o domínio;
+   `use_cases/validate_model.py`; comando `omphys validate`.
+7. `application/ports`: `GeometrySource`, `MeshGenerator`, `SolverBackend`, `ResultWriter`.
+8. `infrastructure/gmsh`: primitivas e importação STEP preservando nomes (RF-31).
+9. `modules/heat`: `HeatTransfer` no domínio + formulação FEniCSx + teste MMS (P1 → taxa L2 ≈ 2, P2 → ≈ 3)
+   + condução 1D analítica. Habilitar o job `integration` no CI.
+10. `infrastructure/fenicsx` + `infrastructure/io`: `omphys run` de ponta a ponta, saída XDMF e manifesto da execução.
+11. Benchmark de comparação cruzada com um caso COMSOL fornecido pelo autor.
+
+## Decisões pendentes (confirmar com o autor antes de fixar)
+
+- Nome definitivo do projeto (ver abaixo).
+- Licença: BSD-3-Clause proposta (ADR 0007), a confirmar com a universidade.
+- Idioma da documentação: inglês para docs públicas; `architecture.md` e este arquivo estão em português.
+
+## Nome provisório
+
+`omphys` é provisório. Para renomear (ex.: para `novonome`):
+
+1. Renomeie as pastas `core/src/omphys` e `modules/*/src/omphys_*`.
+2. Substitua `omphys` em todo o repositório (pyproject, imports, entry-point group
+   `omphys.modules`, docs, workflows, Dockerfile, environment.yml, CITATION.cff).
+3. `uv lock && uv sync`, depois rode todas as verificações.

@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Monorepo skeleton: `core/` (package `omphys`) and `modules/heat/` (package `omphys-heat`).
+- DDD/hexagonal layers with architecture rules enforced by import-linter.
+- Module system: `ModuleManifest`, `ModuleRegistry`, discovery through the
+  `omphys.modules` entry-point group, `omphys modules` command.
+- Tooling: uv workspace, Ruff (PEP 8), mypy strict, pytest, pre-commit, GitHub Actions.
+- Documentation skeleton (Sphinx + MyST, Diátaxis), architecture document and ADRs 0001–0009.

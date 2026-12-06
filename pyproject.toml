@@ -1,0 +1,140 @@
+# Workspace root (not published). Each package lives in its own folder:
+#   core/            -> omphys        (physics-agnostic core)
+#   modules/<name>/  -> omphys-<name> (physics, coupling and application modules)
+# Tool configuration shared by every package lives here.
+
+[project]
+name = "omphys-workspace"
+version = "0.0.0"
+description = "Workspace root for omphys and its official modules (not published)."
+requires-python = ">=3.11"
+dependencies = ["omphys", "omphys-heat"]
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.1",
+    "mypy>=1.13",
+    "pre-commit>=4",
+    "pytest>=8",
+    "pytest-cov>=6",
+    "ruff>=0.9",
+]
+docs = [
+    "furo>=2024.8.6",
+    "myst-parser>=4",
+    "sphinx>=8",
+    "sphinxcontrib-mermaid>=1",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev"]
+
+[tool.uv.workspace]
+members = ["core", "modules/heat"]
+
+[tool.uv.sources]
+omphys = { workspace = true }
+omphys-heat = { workspace = true }
+
+# --------------------------------------------------------------------- Ruff (PEP 8)
+[tool.ruff]
+line-length = 99
+target-version = "py311"
+src = ["core/src", "modules/heat/src"]
+extend-exclude = ["docs/conf.py"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle (PEP 8)
+    "F",        # pyflakes
+    "I",        # isort
+    "N",        # pep8-naming
+    "D",        # pydocstyle (PEP 257)
+    "UP",       # pyupgrade
+    "B",        # bugbear
+    "BLE",      # blind except
+    "SIM",      # simplify
+    "PTH",      # pathlib
+    "RUF",      # ruff-specific
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["D"]
+"**/__main__.py" = ["D"]
+"**/interfaces/cli/main.py" = ["D103"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# --------------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.11"
+mypy_path = ["core/src", "modules/heat/src"]
+packages = ["omphys", "omphys_heat"]
+strict = true
+warn_unreachable = true
+
+# --------------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["core/tests", "modules"]
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+markers = [
+    "integration: needs the FEM stack (dolfinx, gmsh); run inside the Docker image",
+    "mpi: needs MPI; run with mpirun",
+]
+
+[tool.coverage.run]
+source = ["omphys", "omphys_heat"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "\\.\\.\\."]
+
+# --------------------------------------------------------------------- Architecture (DDD)
+# Run with: uv run lint-imports
+[tool.importlinter]
+root_packages = ["omphys", "omphys_heat"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Core layers: interfaces > infrastructure > application > domain"
+type = "layers"
+layers = [
+    "omphys.interfaces",
+    "omphys.infrastructure",
+    "omphys.application",
+    "omphys.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain is pure: no FEM engine, mesher, CAD, I/O or CLI"
+type = "forbidden"
+source_modules = ["omphys.domain", "omphys_heat.domain"]
+forbidden_modules = [
+    "dolfinx", "ufl", "basix", "petsc4py", "mpi4py",
+    "gmsh", "FreeCAD",
+    "yaml", "pydantic", "typer",
+]
+
+[[tool.importlinter.contracts]]
+name = "Application does not touch the engine or I/O libraries"
+type = "forbidden"
+source_modules = ["omphys.application"]
+forbidden_modules = ["dolfinx", "ufl", "petsc4py", "gmsh", "FreeCAD", "typer"]
+
+[[tool.importlinter.contracts]]
+name = "Core never imports modules"
+type = "forbidden"
+source_modules = ["omphys"]
+forbidden_modules = ["omphys_heat"]
+
+[[tool.importlinter.contracts]]
+name = "Heat module layers"
+type = "layers"
+layers = ["omphys_heat.infrastructure", "omphys_heat.domain"]

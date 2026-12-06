@@ -1,0 +1,35 @@
+name: New module proposal
+description: Propose a physics, coupling or application module.
+labels: ["module-proposal"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Module kind
+      options: [physics, coupling, application]
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Equations and scope
+      description: Strong form, assumptions, variables and boundary conditions.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification plan
+      description: Manufactured solution and at least one analytical solution (with references).
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation data
+      description: Published experiments or cross-comparisons with other software you can share.
+  - type: input
+    id: depends
+    attributes:
+      label: Modules it depends on
+      placeholder: "heat, electric"

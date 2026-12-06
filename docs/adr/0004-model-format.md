@@ -1,0 +1,26 @@
+# ADR 0004: YAML model files validated by Pydantic v2
+
+- **Status:** Proposed
+- **Date:** 2026-12-06
+
+## Context
+
+Users describe problems without writing code. The file must be readable, allow
+comments, give precise error messages and evolve without breaking old models.
+
+## Decision
+
+Models are YAML files with a mandatory `schema_version`. The schema is a set of
+Pydantic v2 models in `omphys.application.dto`, converted into domain objects by
+the use cases. A JSON Schema is generated for editor autocompletion.
+
+## Alternatives considered
+
+- JSON: no comments, noisy for humans.
+- TOML: awkward for deep nesting (physics → boundaries → conditions).
+- A custom DSL: maximum expressiveness, high maintenance and learning cost.
+
+## Consequences
+
+Errors point to file, line and field (RNF-11). Schema changes need a migration
+from the previous `schema_version` (RNF-10). Pydantic stays out of the domain.

@@ -1,0 +1,18 @@
+name: New material
+description: Add a material to the library.
+labels: ["material"]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Material name and field
+      placeholder: "copper (metals)"
+    validations:
+      required: true
+  - type: textarea
+    id: properties
+    attributes:
+      label: Properties, units, validity range and reference for each
+      description: Every value needs a unit, a temperature (or other) validity range and a citable source (DOI preferred).
+    validations:
+      required: true

@@ -1,0 +1,20 @@
+# Full environment with the FEM stack (conda-forge).
+#   conda env create -f environment.yml   (or: mamba / micromamba)
+#   conda activate omphys
+# Linux and macOS. On Windows use WSL2 or the Docker image (RNF-08).
+name: omphys
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - fenics-dolfinx
+  - mpich
+  - petsc4py
+  - python-gmsh
+  - pyvista
+  - pip
+  - pip:
+      - -e ./core
+      - -e ./modules/heat
+# Optional, for the FreeCAD adapter and workbench (phase 2 and 4):
+#   conda install -c conda-forge freecad

@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.python-version
+
+# Tools
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.import_linter_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Docs
+docs/_build/
+
+# Simulation outputs (keep reference results under benchmarks/**/reference/)
+*.xdmf
+*.h5
+*.bp/
+*.vtu
+*.pvd
+*.msh
+results/
+runs/
+!benchmarks/**/reference/**
+
+# FreeCAD backups
+*.FCBak
+*.FCStd1
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use omphys in your research, please cite it as below."
+title: "omphys: open, modular multiphysics simulation for STEM"
+type: software
+authors:
+  - family-names: "Anselmo"
+    given-names: "Jânio"
+version: "0.0.1"
+license: BSD-3-Clause
+repository-code: "https://github.com/janioanselmo/omphys"
+keywords:
+  - multiphysics
+  - finite element method
+  - FEniCSx
+  - simulation
+  - reproducibility

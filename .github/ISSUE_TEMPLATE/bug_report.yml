@@ -1,0 +1,25 @@
+name: Bug report
+description: Something gives a wrong result, crashes or behaves unexpectedly.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal model to reproduce
+      description: The YAML model (or Python snippet) and the command you ran.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Output of `omphys --version` and `omphys modules`, OS, how you installed (uv, conda, Docker), number of MPI processes.
+    validations:
+      required: true

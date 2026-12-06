@@ -1,0 +1,9 @@
+# Keep LF everywhere: CI, Docker and conda run on Linux.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.h5 binary
+*.msh binary
+*.step binary
+*.stp binary
+*.FCStd binary
