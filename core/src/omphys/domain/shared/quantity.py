@@ -22,10 +22,22 @@ from typing import TYPE_CHECKING, Any
 
 import pint
 
+from omphys.domain.shared.dimension import Dimension, exponent
 from omphys.domain.shared.errors import InvariantViolationError, UnitError
 
 if TYPE_CHECKING:
     from pint.facets.plain import PlainQuantity
+
+_PINT_DIMENSIONS = {
+    "[mass]": "mass",
+    "[length]": "length",
+    "[time]": "time",
+    "[current]": "current",
+    "[temperature]": "temperature",
+    "[substance]": "amount",
+    "[luminosity]": "luminosity",
+}
+"""pint's base dimensions, by the field name of :class:`Dimension`."""
 
 _NUMBER_AND_UNIT = re.compile(
     r"^\s*(?P<number>[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(?P<unit>.*?)\s*$"
@@ -169,6 +181,17 @@ class Quantity:
         return cls.of(value, "")
 
     @property
+    def dimension(self) -> Dimension:
+        """Physical dimension, as exponents of the SI base dimensions.
+
+        Raises
+        ------
+        UnitError
+            If the unit involves a dimension outside the seven SI base ones.
+        """
+        return _dimension_of(self.si_unit)
+
+    @property
     def is_dimensionless(self) -> bool:
         """Whether the quantity has no physical dimension."""
         return self.si_unit == ""
@@ -241,3 +264,17 @@ class Quantity:
     def __str__(self) -> str:
         """Return ``"<value> <SI unit>"``, e.g. ``"0.005 m"``."""
         return f"{self.si_value:g} {self.si_unit}".rstrip()
+
+
+@cache
+def _dimension_of(si_unit: str) -> Dimension:
+    """Dimension of an SI base unit written by :meth:`Quantity.of`."""
+    dimensionality = _registry().Quantity(1, si_unit).dimensionality
+    exponents: dict[str, float] = {}
+    for key, power in dimensionality.items():
+        name = _PINT_DIMENSIONS.get(str(key))
+        if name is None:
+            msg = f"unit {si_unit!r} has the dimension {key}, which is not an SI base dimension"
+            raise UnitError(msg)
+        exponents[name] = float(power.real)
+    return Dimension(**{k: exponent(v) for k, v in exponents.items()})

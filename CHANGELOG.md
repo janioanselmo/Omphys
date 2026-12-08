@@ -137,6 +137,32 @@ All notable changes to this project are documented here. The format follows
 - `ParameterSpec.needed_by_transient`: an optional material property that transient steps
   need. `SimulationModel` (and so `omphys validate`) reports materials that lack it in a
   physics solved by a transient step; heat flags `density` and `heat_capacity`.
+- Values that vary in space, time or the solved field (ADR 0015, phase 1: language and
+  validation). Parameters and initial values accept `{expression: "..."}` (e.g.
+  `"min(20[degC] + 5[K/min]*t, 80[degC])"`) and `{table: {time: [...], value: [...]},
+  interpolation: linear | previous, extrapolation: constant | error}` besides constants;
+  a plain string stays a constant and `schema_version` stays 1. New `expressions`
+  context in the domain: immutable AST, a hand-written parser (no `eval`; at most 2000
+  characters, 50 nested levels and a tree 200 levels deep), a dimension checker (same
+  dimension for `+`, `-`, `min`, `max`, comparisons and `if` branches; dimensionless
+  arguments for `exp`, `log` and trigonometric functions; constant exponents for
+  quantities with a dimension) and dependence analysis (space, time, field). `Dimension`
+  value object and `Quantity.dimension` in the shared kernel; `Space.coordinates`.
+  `ParameterSpec.varies_in` (empty by default, so existing parameters stay constant-only),
+  `FieldVariable.initial_varies_in`, `Parameters.value` (`Parameters.get` still returns a
+  `Quantity` and refuses expressions), `PhysicsSetup.values()` and `varying_values`.
+  `omphys validate` reports problems with file, line, field and the column inside the
+  expression, with a caret under it; it checks coordinates against the model's space,
+  fields against the physics, dependences against `varies_in`, bounds of constants and
+  table values (not of expressions), time dependence in a physics no transient step
+  solves, and time tables with `extrapolation: error` that do not cover the times they
+  are used at. It warns (without failing) when a lone `[degC]`/`[degF]` literal is added
+  to another absolute temperature, as in `temperature + 5[degC]`. Heat declares which of
+  its parameters may vary (ADR 0015, table in section 3). The FEniCSx backend does not
+  evaluate expressions or tables yet: `omphys run` refuses them with a message naming the
+  parameter.
+- `Problem.column` and `Problem.excerpt`; `ValidationReport.warnings`, printed by
+  `omphys validate` and `omphys run`. The JSON Schema offers the three forms of a value.
 
 ### Changed
 

@@ -1,0 +1,63 @@
+"""Expressions context: values that vary in space, time or a solved field (ADR 0015).
+
+A parameter value is either a constant :class:`~omphys.domain.shared.Quantity`
+or an :class:`Expression`: text in a small language (``"20[degC] +
+5[K/min]*t"``), parsed here by a hand-written parser into immutable nodes, or
+a :class:`Table` in one variable. :func:`check` infers the dimension of an
+expression, its dependences (space, time, field) and its warnings; errors
+carry the column in the text. The translation to UFL lives in the
+infrastructure.
+"""
+
+from omphys.domain.expressions.checker import Checked, Scope, check, constant_value
+from omphys.domain.expressions.errors import ExpressionError, ExpressionWarning, excerpt
+from omphys.domain.expressions.nodes import (
+    CONSTANTS,
+    COORDINATES,
+    TABLE_TIME,
+    TIME,
+    Binary,
+    Call,
+    Conditional,
+    Dependence,
+    Expression,
+    Interpolation,
+    Literal,
+    Node,
+    Table,
+    Unary,
+    Variable,
+    dependence_of,
+)
+from omphys.domain.expressions.parser import FUNCTIONS, MAX_DEPTH, MAX_LENGTH, MAX_NESTING, parse
+
+__all__ = [
+    "CONSTANTS",
+    "COORDINATES",
+    "FUNCTIONS",
+    "MAX_DEPTH",
+    "MAX_LENGTH",
+    "MAX_NESTING",
+    "TABLE_TIME",
+    "TIME",
+    "Binary",
+    "Call",
+    "Checked",
+    "Conditional",
+    "Dependence",
+    "Expression",
+    "ExpressionError",
+    "ExpressionWarning",
+    "Interpolation",
+    "Literal",
+    "Node",
+    "Scope",
+    "Table",
+    "Unary",
+    "Variable",
+    "check",
+    "constant_value",
+    "dependence_of",
+    "excerpt",
+    "parse",
+]

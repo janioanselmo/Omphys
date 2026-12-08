@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
-from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.expressions import Dependence, Expression
+from omphys.domain.shared import Dimension, Identifier, Quantity
 
 
 class FieldRank(Enum):
@@ -37,6 +38,9 @@ class FieldVariable:
         Scalar (default) or vector.
     description : str, optional
         One line.
+    initial_varies_in : frozenset of Dependence, optional
+        What an initial value given as an expression or a table may depend on
+        (ADR 0015); empty by default: only constants.
 
     Raises
     ------
@@ -48,9 +52,11 @@ class FieldVariable:
     unit: str
     rank: FieldRank = FieldRank.SCALAR
     description: str = ""
+    initial_varies_in: frozenset[Dependence] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        object.__setattr__(self, "initial_varies_in", frozenset(self.initial_varies_in))
         Quantity.of(1, self.unit)  # raises UnitError if the unit is unknown
 
     @property
@@ -58,18 +64,25 @@ class FieldVariable:
         """SI base unit of the field."""
         return Quantity.of(1, self.unit, difference=True).si_unit
 
+    @property
+    def dimension(self) -> Dimension:
+        """Dimension of the field."""
+        return Quantity.of(1, self.unit, difference=True).dimension
+
 
 @dataclass(frozen=True, slots=True)
 class InitialCondition:
-    """Uniform initial value of a field, for transient studies.
+    """Initial value of a field, for transient studies.
 
     Parameters
     ----------
     variable : Identifier
         Name of the field.
-    value : Quantity
+    value : Quantity or Expression
         Initial value; a temperature in °C is absolute here (37 °C → 310.15 K).
+        An expression or a table is accepted where the field's
+        ``initial_varies_in`` allows it (ADR 0015).
     """
 
     variable: Identifier
-    value: Quantity
+    value: Quantity | Expression
