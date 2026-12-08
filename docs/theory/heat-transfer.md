@@ -1,0 +1,329 @@
+# Heat transfer
+
+Module `omphys-heat`, physics type `heat_transfer`. This page states the
+equations that the module solves, how they are discretised and what has been
+done to verify the implementation. Everything here follows the code:
+
+- declarative interface (unknowns, conditions, properties, units):
+  `modules/heat/src/omphys_heat/domain/heat_transfer.py`;
+- weak form (FEniCSx): `modules/heat/src/omphys_heat/infrastructure/fenicsx/formulation.py`;
+- time scheme: `core/src/omphys/infrastructure/fenicsx/transient.py`;
+- Newton's method: `core/src/omphys/infrastructure/fenicsx/nonlinear.py`;
+- solution order and starting values: `core/src/omphys/infrastructure/fenicsx/backend.py`.
+
+## Strong form
+
+Heat conduction in a solid body $\Omega \subset \mathbb{R}^d$, $d = 1, 2, 3$,
+with boundary $\partial\Omega$ and outward unit normal $\mathbf{n}$:
+
+$$
+\rho c_p \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q
+\quad \text{in } \Omega \times (t_0, t_f],
+$$
+
+with $T(\mathbf{x}, t_0) = T_0$ in a transient step. A stationary step drops the
+time derivative:
+
+$$
+- \nabla \cdot (k \nabla T) = Q \quad \text{in } \Omega .
+$$
+
+### Unknown, data and units
+
+All quantities are converted to SI at the boundary of the domain layer (ADR
+0005), so a model file may give `200 degC` or `5 mm`; the solver sees K and m.
+Temperatures are always absolute: `degC` is converted to K before it enters any
+term, which matters for radiation ($T^4$).
+
+| Symbol | Meaning | SI unit | Model file name |
+| --- | --- | --- | --- |
+| $T$ | temperature (the unknown) | K | `temperature` (field variable) |
+| $k$ | thermal conductivity | W/(m·K) | `thermal_conductivity` |
+| $\rho$ | density | kg/m³ | `density` |
+| $c_p$ | specific heat capacity | J/(kg·K) | `heat_capacity` |
+| $Q$ | volumetric heat source | W/m³ | `power_density` (source `heat_source`) |
+
+### Material properties
+
+| Property | Required | Bounds |
+| --- | --- | --- |
+| `thermal_conductivity` ($k$) | always | $k \ge 0$ |
+| `density` ($\rho$) | by transient steps | $\rho \ge 0$ |
+| `heat_capacity` ($c_p$) | by transient steps | $c_p \ge 0$ |
+
+`density` and `heat_capacity` are optional for a purely stationary model; they
+are flagged `needed_by_transient`, so `omphys validate` reports a material
+without them when a transient step solves the physics. In the solver each
+property is a cell-wise constant (DG0) field built from the material of each
+region.
+
+### Boundary conditions
+
+Let $\Gamma_D$, $\Gamma_q$, $\Gamma_h$ and $\Gamma_r$ be the boundaries with
+fixed temperature, heat flux, convection and radiation. Boundaries with no
+condition are insulated. Convection and radiation may be applied to the same
+boundary (their contributions add); a fixed temperature excludes any other
+essential condition on that boundary.
+
+| Model file `type` | Kind | Condition | Parameters (SI unit) |
+| --- | --- | --- | --- |
+| `temperature` | Dirichlet | $T = T_D$ on $\Gamma_D$ | `temperature` (K) |
+| `heat_flux` | Neumann | $k \nabla T \cdot \mathbf{n} = q$ on $\Gamma_q$ | `heat_flux` (W/m²) |
+| `convection` | Robin | $k \nabla T \cdot \mathbf{n} = h (T_\infty - T)$ on $\Gamma_h$ | `heat_transfer_coefficient` $h \ge 0$ (W/(m²·K)), `external_temperature` $T_\infty$ (K) |
+| `radiation` | Robin, nonlinear | $k \nabla T \cdot \mathbf{n} = \varepsilon \sigma (T_{amb}^4 - T^4)$ on $\Gamma_r$ | `emissivity` $0 \le \varepsilon \le 1$ (–), `ambient_temperature` $T_{amb}$ (K) |
+| (none) | natural | $k \nabla T \cdot \mathbf{n} = 0$ | – |
+
+Sign convention: $q$ is the heat flux **entering** the body (W/m²); a negative
+value removes heat. With $-k\nabla T$ the conductive heat flux vector, the
+inward flux through the surface is $k \nabla T \cdot \mathbf{n}$, which is what
+every row of the table prescribes.
+$\sigma = 5.670374419 \times 10^{-8}$ W/(m²·K⁴) is the Stefan–Boltzmann
+constant (exact in the 2019 SI).
+
+### Volumetric source
+
+A `heat_source` adds $Q$ (W/m³), constant, on the regions it names (all the
+regions of the physics when none are named).
+
+## Weak form
+
+Let $V = \{ v \in H^1(\Omega) : v = 0 \text{ on } \Gamma_D \}$. Multiplying by
+$v \in V$, integrating by parts and inserting the boundary conditions gives, for
+the stationary problem, find $T$ with $T = T_D$ on $\Gamma_D$ such that
+
+$$
+a(T, v) + N(T; v) = L(v) \quad \forall v \in V,
+$$
+
+with the bilinear form $a$, the linear form $L$ and the nonlinear radiation
+term $N$:
+
+$$
+a(T, v) = \int_\Omega k \nabla T \cdot \nabla v \, dx
++ \sum_{\Gamma_h} \int_{\Gamma_h} h \, T v \, ds ,
+$$
+
+$$
+L(v) = \int_\Omega Q v \, dx
++ \sum_{\Gamma_q} \int_{\Gamma_q} q v \, ds
++ \sum_{\Gamma_h} \int_{\Gamma_h} h T_\infty v \, ds ,
+$$
+
+$$
+N(T; v) = \sum_{\Gamma_r} \int_{\Gamma_r} \varepsilon \sigma \left(T^4 - T_{amb}^4\right) v \, ds .
+$$
+
+In the code, `HeatFenicsxFormulation.stationary` returns $a$, $L$ and the
+Dirichlet conditions (`LinearForms`), and `HeatFenicsxFormulation.nonlinear`
+returns $N$ (`NonlinearTerms`), or nothing when the model has no radiation.
+The temperature is approximated with continuous Lagrange elements, degree 1 by
+default (`HEAT_FENICSX`, the formulation published in the `omphys.fenicsx`
+entry-point group). Degree 2 is available from Python
+(`HeatFenicsxFormulation(2)`); model files do not choose the degree yet.
+
+Without radiation the stationary problem is linear and is solved directly
+(`LinearProblem`): LU with MUMPS by default (`solver.linear_solver: direct`),
+or conjugate gradients with algebraic multigrid (GAMG) for `iterative`.
+
+### Mass term
+
+A transient step also needs the bilinear form that multiplies the time
+derivative, returned by `HeatFenicsxFormulation.mass`:
+
+$$
+m(T, v) = \int_\Omega \rho c_p \, T v \, dx ,
+$$
+
+so that the semi-discrete problem reads
+
+$$
+m\!\left(\frac{\partial T}{\partial t}, v\right) + a(T, v) + N(T; v) = L(v)
+\quad \forall v \in V .
+$$
+
+## Time integration: the θ scheme
+
+The time scheme is generic: the backend builds it from $a$, $L$, $m$ (and $N$)
+given by the formulation (`ThetaStepper` and `NewtonThetaStepper` in
+`transient.py`). The step is divided into instants
+$t_0 < t_1 < \dots < t_M = t_f$ with a fixed step $\Delta t$ (`span.step`); the
+last interval is shorter when $\Delta t$ does not divide the span, so the
+integration ends exactly at $t_f$. One step from $t_n$ to $t_{n+1}$ solves, for
+the linear problem,
+
+$$
+\frac{m(T^{n+1}, v)}{\Delta t} + \theta\, a(T^{n+1}, v)
+= \frac{m(T^n, v)}{\Delta t} - (1 - \theta)\, a(T^n, v)
++ \theta L(v; t_{n+1}) + (1 - \theta) L(v; t_n)
+$$
+
+with
+
+| `scheme` | θ | Order in time |
+| --- | --- | --- |
+| `backward_euler` (default) | 1 | 1 |
+| `crank_nicolson` | ½ | 2 |
+
+Since $\Delta t$ and the data are constant, the left-hand matrix is assembled
+and factorised once and reused at every step; only the right-hand side is
+assembled again (and the matrix once more when the last interval is shorter).
+Dirichlet values are imposed at each step through lifting.
+
+With radiation, each step solves the nonlinear residual
+
+$$
+F(T^{n+1}; v) =
+\frac{m(T^{n+1} - T^n, v)}{\Delta t}
++ \theta \left[ a(T^{n+1}, v) - L(v; t_{n+1}) + N(T^{n+1}; v) \right]
++ (1 - \theta) \left[ a(T^n, v) - L(v; t_n) + N(T^n; v) \right] = 0
+$$
+
+with Newton's method (next section), starting from $T^n$.
+
+The initial value $T^0$ is, in order of preference, the result of an earlier
+step of the same study for this physics, or the uniform `initial` temperature
+of the physics. Model validation requires one of the two for a transient step.
+
+## Newton's method for radiation
+
+With radiation the stationary residual is
+
+$$
+F(T; v) = a(T, v) - L(v) + N(T; v) = 0 \quad \forall v \in V ,
+$$
+
+solved by `NewtonSolver` (dolfinx `NonlinearProblem`, PETSc SNES `newtonls`
+with backtracking line search). The Jacobian is derived from $F$ by UFL
+(automatic symbolic differentiation), so it contains the exact linearisation of
+the radiation term, $\int_{\Gamma_r} 4 \varepsilon \sigma T^3 \, \delta T \, v \, ds$.
+The study's `solver` settings control it: `relative_tolerance` (default
+$10^{-8}$), `absolute_tolerance` (default $10^{-10}$) and `max_iterations`
+(default 25); the linear systems inside Newton use the same `linear_solver`.
+A run that does not converge stops with an error that suggests a smaller time
+step, a closer initial value or more iterations. `manifest.json` records the
+total number of Newton iterations (`engine.newton_iterations`).
+
+Starting value of a stationary step (`_set_start` in `backend.py`), in order of
+preference:
+
+1. the result of an earlier step of the same study for this physics;
+2. the uniform `initial` temperature of the physics, if given;
+3. the formulation's guess: the highest temperature among all boundary
+   condition parameters (`temperature`, `external_temperature`,
+   `ambient_temperature`).
+
+The guess comes from above on purpose: $T^4$ is convex, so Newton iterates
+started above the solution approach it from above and do not overshoot below
+absolute zero. In a transient step Newton starts each time step from the
+previous time level $T^n$.
+
+## Assumptions and limitations
+
+Confirmed by the code, as of this version:
+
+- **Constant, isotropic properties.** $k$, $\rho$ and $c_p$ are scalars,
+  constant in each region. Tabulated (temperature-dependent) properties are
+  accepted by the model file but rejected by the solver with an error.
+- **Boundary and source data constant in time.** $T_D$, $q$, $h$, $T_\infty$,
+  $\varepsilon$, $T_{amb}$ and $Q$ are constants; model files offer no
+  expressions in space or time yet. The time scheme already evaluates $L$ at
+  $t_n$ and $t_{n+1}$, so time-dependent data will fit without changing it.
+- **Radiation to the surroundings only.** Each radiating surface exchanges heat
+  with a black enclosure at $T_{amb}$: gray, diffuse surface with a constant
+  emissivity, no view factors, no surface-to-surface exchange, no
+  participating medium.
+- **Pure conduction in a solid.** No advection by a moving medium, no phase
+  change, no contact resistance between regions.
+- **Fixed time step.** No adaptive time stepping.
+- **Physics on the whole domain.** The FEniCSx backend rejects a physics
+  restricted to part of the geometry.
+- **Crank–Nicolson and non-smooth initial data.** Crank–Nicolson does not damp
+  high-frequency error components. When the initial value disagrees with a
+  fixed boundary temperature (for example a body at 20 °C with a face held at
+  100 °C), the jump is carried for many steps and the error decreases only
+  slowly as $\Delta t$ is refined. Backward Euler, the default, damps it.
+- **Output.** Results are written to XDMF, which takes P1 fields; degree 2
+  results would need interpolation first.
+- **Axisymmetry.** The model file accepts `space: 2d_axisymmetric`, but the
+  heat forms have no radial weight ($r\,dx$, $r\,ds$); such a model would be
+  solved as a plane 2D problem. Do not use it with this physics yet.
+
+## Verification
+
+Integration tests in `modules/heat/tests/integration/` (they need the FEM
+engine and also run under `mpirun -n 2`). Rates are least-squares slopes of
+log(error) on three meshes or time steps. The numbers below are the measured
+values recorded in the module README and the changelog; the tests assert the
+expected rate within ±0.2 (space) or ±0.15 (time).
+
+### Method of manufactured solutions in space
+
+`test_heat_mms.py`: unit square, $k = 2$ W/(m·K), exact solution
+$T = 300 + 50 \sin(\pi x)\sin(\pi y) + 30 x^2$ K, fixed temperature on three
+sides and convection ($h = 10$ W/(m²·K), $T_\infty = 273.15$ K) on $x = 1$.
+The forms are those of the formulation; the test only adds the manufactured
+source and boundary data. Meshes with `max_size` 1/12, 1/24, 1/48.
+
+`test_heat_radiation.py::test_l2_convergence_rate_with_radiation`: same
+problem with radiation ($\varepsilon = 0.8$, $T_{amb} = 273.15$ K) instead of
+convection, solved by Newton from the formulation's guess (300 K) in at most 8
+iterations.
+
+| Case | P1 L2 rate (expected 2) | P2 L2 rate (expected 3) |
+| --- | --- | --- |
+| Convection | 2.09 | 3.10 |
+| Radiation | 2.09 | 3.10 |
+
+### Method of manufactured solutions in time
+
+`test_heat_transient.py::test_time_convergence_rate`: bar $0 \le x \le 1$ m,
+$k = \rho c_p = 1$, exact solution $T = 300 + 50 \sin(\pi x) \cos t$ K up to
+$t = 1$ s, P2 elements on a fine mesh (`max_size` 5 mm) so the time error
+dominates. The test drives the backend's `integrate` with the formulation's
+forms plus the manufactured source.
+
+| Scheme | Time steps (s) | Measured rate | Expected |
+| --- | --- | --- | --- |
+| Backward Euler | 0.1, 0.05, 0.025 | 1.01 | 1 |
+| Crank–Nicolson | 0.2, 0.1, 0.05 | 2.00 | 2 |
+
+### Closed-form solutions
+
+| Test | Problem | Result |
+| --- | --- | --- |
+| `test_heat_end_to_end.py::test_temperature_and_convection` | Plane wall, $L = 10$ cm, $k = 14.9$ W/(m·K), 200 °C on one face, convection ($h = 50$, 20 °C) on the other, in 1D, 2D and 3D: $T(L) = T_\infty + q/h$, $q = (T_0 - T_\infty)/(L/k + 1/h)$ | Nodally exact (linear solution, P1): matches to relative $10^{-9}$ |
+| `test_heat_end_to_end.py::test_heat_flux_and_convection` | 1D wall, inward flux 5000 W/m² and convection | Matches to relative $10^{-9}$ |
+| `test_heat_end_to_end.py::test_heat_source_between_fixed_temperatures` | 1D wall, $Q = 10^5$ W/m³, both faces at 20 °C: $T_{max} = T_0 + Q L^2 / (8k)$ | Matches to relative $10^{-9}$ |
+| `test_heat_radiation.py::test_wall_with_radiation_and_convection` | 1D wall, 800 K on one face, convection and radiation on the other; the face temperature solves $k (T_0 - T)/L = h (T - T_\infty) + \varepsilon\sigma(T^4 - T_{amb}^4)$ (bisection) | Matches to relative $10^{-9}$, in 1 to 10 Newton iterations |
+| `test_heat_transient.py::test_slab_cooling_matches_fourier_series` | Slab 1 cm, $\alpha = 10^{-6}$ m²/s, from 400 K with both faces at 300 K; centre temperature at 10 s from the Fourier series $T_c = T_s + (T_i - T_s) \sum_{n \text{ odd}} \frac{4}{n\pi} \sin\frac{n\pi}{2} e^{-\alpha (n\pi/L)^2 t}$ | Backward Euler, $\Delta t = 0.02$ s: error 0.046 K (0.012 K with $\Delta t = 0.005$ s, first order) |
+| `test_heat_radiation.py::test_lumped_radiative_cooling` | 1 cm wall, $k = 10^4$ W/(m·K) (Biot number about $10^{-4}$), radiating from 1000 K to $T_{amb} = 0$ K on one face: $T(t) = T_0 \left(1 + 3 \varepsilon \sigma T_0^3 t / (\rho c_p L)\right)^{-1/3}$ at 200 s | Crank–Nicolson, $\Delta t = 1$ s: error 0.012 K; backward Euler, $\Delta t = 0.1$ s: within the 1 K tolerance |
+
+### Steady limit and restart
+
+- `test_heat_transient.py::test_long_transient_reaches_the_steady_state`: the
+  steel wall above, from 20 °C, integrated to 50 000 s with backward Euler,
+  ends at the steady solution (relative $10^{-9}$).
+- `test_heat_transient.py::test_transient_after_stationary_stays_steady`: a
+  Crank–Nicolson step that starts from the stationary result stays there
+  (relative $10^{-10}$), which checks the restart between steps.
+- `test_heat_transient.py::test_transient_without_density_is_reported`: a
+  transient model without `density` is rejected before solving.
+
+## References
+
+1. F. P. Incropera, D. P. DeWitt, T. L. Bergman, A. S. Lavine. *Fundamentals of
+   Heat and Mass Transfer*, 6th ed. Wiley, 2007. (Conduction equation, boundary
+   conditions, plane wall, lumped capacitance, Fourier series solutions,
+   radiation exchange with large surroundings.)
+2. M. G. Larson, F. Bengzon. *The Finite Element Method: Theory,
+   Implementation, and Applications*. Springer, 2013.
+3. A. Logg, K.-A. Mardal, G. N. Wells (eds.). *Automated Solution of
+   Differential Equations by the Finite Element Method: The FEniCS Book*.
+   Springer, 2012.
+4. J. Crank, P. Nicolson. A practical method for numerical evaluation of
+   solutions of partial differential equations of the heat-conduction type.
+   *Proceedings of the Cambridge Philosophical Society* 43(1):50–67, 1947.
+5. V. Thomée. *Galerkin Finite Element Methods for Parabolic Problems*, 2nd ed.
+   Springer, 2006. (Time discretisation and non-smooth initial data.)
+6. P. J. Roache. Code verification by the method of manufactured solutions.
+   *Journal of Fluids Engineering* 124(1):4–10, 2002.
