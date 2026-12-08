@@ -29,6 +29,7 @@ from omphys.domain.physics import (
     FieldVariable,
     ParameterSpec,
     PhysicsInterface,
+    Placement,
     SourceType,
 )
 from omphys.domain.shared import (
@@ -66,6 +67,12 @@ TOY = PhysicsInterface(
                 ),
                 ParameterSpec(i("external_temperature"), "K"),
             ),
+        ),
+        BoundaryConditionType(
+            i("surface_heat_source"),
+            BoundaryConditionKind.NEUMANN,
+            (ParameterSpec(i("heat_flux"), "W/m**2"),),
+            placement=Placement.INTERFACE,
         ),
     ),
     source_types=(SourceType(i("heat_source"), (ParameterSpec(i("power_density"), "W/m**3"),)),),
@@ -707,3 +714,176 @@ def test_probe_schema_publishes_from_and_to() -> None:
 
     line = ModelDoc.model_json_schema()["$defs"]["LineDoc"]
     assert set(line["required"]) == {"from", "to", "points"}
+
+
+# ----------------------------------------------------------------- interfaces (ADR 0020)
+
+
+def layered() -> dict[str, Any]:
+    """Two regions with an interface ``joint`` from ``block`` into ``plate``."""
+    data = base()
+    data["geometry"] = {
+        "space": "3d",
+        "regions": ["plate", "block"],
+        "boundaries": ["hot", "cold"],
+        "interfaces": {"joint": {"between": ["block", "plate"]}},
+    }
+    data["materials"]["copper"]["regions"] = ["plate", "block"]
+    return data
+
+
+def test_interfaces_become_oriented_boundaries() -> None:
+    data = layered()
+    data["physics"]["heat"]["boundary_conditions"].append(
+        {"type": "surface_heat_source", "boundaries": "joint", "heat_flux": "500 W/m^2"}
+    )
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    geometry = report.model.geometry
+    [joint] = geometry.interfaces
+    assert joint.name == i("joint")
+    assert joint.sides == (i("block"), i("plate"))
+    assert not joint.restricted
+    assert geometry.boundary_names == (i("hot"), i("cold"), i("joint"))
+    heat = report.model.physics_setup("heat")
+    assert heat.boundary_conditions[-1].parameters.get("heat_flux").si_value == 500
+
+
+def test_an_interface_without_conditions_is_perfect_contact() -> None:
+    report = run(layered())
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.geometry.interface_names == (i("joint"),)
+
+
+def test_source_selectors_restrict_interfaces() -> None:
+    data = layered()
+    data["geometry"]["interfaces"]["edge"] = {"between": ["plate", "block"]}
+    data["geometry"]["source"] = {
+        "cad": "plate.step",
+        "interfaces": {
+            "joint": {"box": [["0 mm", "0 mm", "0 mm"], ["20 mm", "20 mm", "10 mm"]]},
+            "edge": {"plane": {"x": "20 mm"}},
+        },
+    }
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert all(b.restricted for b in report.model.geometry.interfaces)
+
+
+def test_two_interfaces_on_the_same_regions_need_selectors() -> None:  # rule 1
+    data = layered()
+    data["geometry"]["interfaces"]["edge"] = {"between": ["plate", "block"]}
+    data["geometry"]["source"] = {"interfaces": {"joint": {"plane": {"x": "0 mm"}}}}
+    lines = {("geometry", "interfaces"): 6}
+    text = messages(run(data, lines))
+    assert (
+        "model.yaml:6: geometry.interfaces: interfaces joint, edge are all between block and "
+        "plate: without a selector in geometry.source.interfaces for each, they would take "
+        "the same facets"
+    ) in text
+
+
+def test_interface_problems_point_to_the_interface() -> None:
+    data = layered()
+    data["geometry"]["interfaces"] = {
+        "loose": {"between": ["block", "plaet"]},
+        "self": {"between": ["block", "block"]},
+        "bad name": {"between": ["block", "plate"]},
+    }
+    lines = {
+        ("geometry", "interfaces", "loose"): 7,
+        ("geometry", "interfaces", "self"): 8,
+    }
+    text = messages(run(data, lines))
+    assert (
+        "model.yaml:7: geometry.interfaces.loose: interface loose is between unknown "
+        "region(s) plaet; regions: plate, block"
+    ) in text
+    assert (
+        "model.yaml:8: geometry.interfaces.self: interface self must be between two different "
+        "regions, got block twice"
+    ) in text
+    assert "geometry.interfaces.bad name: invalid identifier 'bad name'" in text
+
+
+def test_interface_names_share_the_boundary_namespace() -> None:  # rule 2
+    data = layered()
+    data["geometry"]["interfaces"]["hot"] = {"between": ["plate", "block"]}
+    data["geometry"]["source"] = {"interfaces": {"hot": {}, "joint": {}}}
+    text = messages(run(data))
+    assert "geometry.interfaces: repeated boundary names in geometry: hot" in text
+    data = layered()
+    data["geometry"]["interfaces"]["block"] = data["geometry"]["interfaces"].pop("joint")
+    text = messages(run(data))
+    assert "geometry.interfaces.block: names used both as region and boundary: block" in text
+
+
+@pytest.mark.parametrize(
+    ("between", "message"),
+    [
+        (["block"], "List should have at least 2 items"),
+        (["block", "plate", "plate"], "List should have at most 2 items"),
+        ("block", "Input should be a valid list"),
+    ],
+)
+def test_between_needs_exactly_two_regions(between: Any, message: str) -> None:
+    data = layered()
+    data["geometry"]["interfaces"]["joint"]["between"] = between
+    assert f"geometry.interfaces.joint.between: {message}" in messages(run(data))
+
+
+def test_interface_schema_rules() -> None:
+    data = layered()
+    data["geometry"]["interfaces"]["joint"]["sides"] = ["block", "plate"]
+    assert "geometry.interfaces.joint.sides: Extra inputs are not permitted" in messages(run(data))
+
+
+def test_source_selectors_must_name_declared_interfaces() -> None:
+    data = layered()
+    data["geometry"]["source"] = {"interfaces": {"joint": {}, "seam": {}, "gap": {}}}
+    lines = {("geometry", "source", "interfaces"): 11}
+    assert messages(run(data, lines)) == (
+        "model.yaml:11: geometry.source.interfaces: undeclared interfaces: gap, seam; "
+        "geometry.interfaces: joint"
+    )
+    data = base()
+    data["geometry"]["source"] = {"interfaces": {"seam": {}}}
+    assert "undeclared interfaces: seam; geometry.interfaces: none" in messages(run(data))
+    data["geometry"]["source"] = {"interfaces": ["seam"]}
+    assert messages(run(data)) == (
+        "model.yaml: geometry.source.interfaces: expected a mapping of interface names to face "
+        "selectors"
+    )
+
+
+def test_interface_conditions_are_placed_by_the_model() -> None:  # rule 3
+    data = layered()
+    conditions = data["physics"]["heat"]["boundary_conditions"]
+    conditions.append(
+        {"type": "surface_heat_source", "boundaries": "cold", "heat_flux": "1 W/m^2"}
+    )
+    conditions[1]["boundaries"] = ["joint"]
+    text = messages(run(data))
+    assert (
+        "physics.heat.boundary_conditions[2].boundaries: physics heat, boundary condition "
+        "surface_heat_source: cold is an outer boundary, but this condition applies only to "
+        "interfaces between two regions (geometry.interfaces)"
+    ) in text
+    assert (
+        "physics.heat.boundary_conditions[1].boundaries: physics heat, boundary condition "
+        "convection: joint is an interface between two regions, but this condition applies "
+        "only to outer boundaries"
+    ) in text
+
+
+def test_json_schema_documents_interfaces() -> None:
+    from omphys.application.dto import ModelDoc
+
+    schema = ModelDoc.model_json_schema()
+    interfaces = schema["$defs"]["GeometryDoc"]["properties"]["interfaces"]
+    assert interfaces["additionalProperties"] == {"$ref": "#/$defs/InterfaceDoc"}
+    between = schema["$defs"]["InterfaceDoc"]["properties"]["between"]
+    assert (between["minItems"], between["maxItems"]) == (2, 2)

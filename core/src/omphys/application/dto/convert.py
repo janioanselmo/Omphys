@@ -18,6 +18,8 @@ from omphys.application.dto.schema import (
     BoundaryConditionDoc,
     DiscretizationDoc,
     ExpressionDoc,
+    GeometryDoc,
+    InterfaceDoc,
     MaterialDoc,
     MaterialFileDoc,
     MeshDoc,
@@ -336,7 +338,7 @@ class _Converter:
     def model(self, doc: ModelDoc) -> SimulationModel | None:
         self.coordinates = Space(doc.geometry.space).coordinates
         name = self.attempt(("name",), lambda: Identifier(doc.name))
-        geometry = self.attempt(("geometry",), lambda: self.geometry(doc))
+        geometry = self.geometry(doc.geometry)
         mesh = self.mesh(doc.mesh)
         assignments = [self.material(label, m, doc.name) for label, m in doc.materials.items()]
         physics = [self.physics(label, p) for label, p in doc.physics.items()]
@@ -363,13 +365,65 @@ class _Converter:
             )
             return None
 
-    def geometry(self, doc: ModelDoc) -> Geometry:
-        g = doc.geometry
-        return Geometry(
-            Space(g.space),
-            tuple(Region(Identifier(r)) for r in g.regions),
-            tuple(Boundary(Identifier(b)) for b in g.boundaries),
+    def geometry(self, doc: GeometryDoc) -> Geometry | None:
+        """Build the geometry; interfaces are checked one by one, at their own entries."""
+
+        def outer() -> Geometry:
+            return Geometry(
+                Space(doc.space),
+                tuple(Region(Identifier(r)) for r in doc.regions),
+                tuple(Boundary(Identifier(b)) for b in doc.boundaries),
+            )
+
+        base = self.attempt(("geometry",), outer)
+        selected = self.selected_interfaces(doc)
+        if base is None or not doc.interfaces:
+            return base
+        built = [
+            self.attempt(
+                ("geometry", "interfaces", name),
+                _interface,
+                base,
+                name,
+                interface,
+                name in selected,
+            )
+            for name, interface in doc.interfaces.items()
+        ]
+        if any(interface is None for interface in built):
+            return None
+        boundaries = (*base.boundaries, *(b for b in built if b is not None))
+        return self.attempt(
+            ("geometry", "interfaces"), lambda: replace(base, boundaries=boundaries)
         )
+
+    def selected_interfaces(self, doc: GeometryDoc) -> set[str]:
+        """Names restricted by ``geometry.source.interfaces``, reporting unknown ones.
+
+        The selectors themselves (CAD ``plane``/``box``, mesh-file group names)
+        are read by the geometry adapters.
+        """
+        selectors = (doc.source or {}).get("interfaces")
+        if selectors is None:
+            return set()
+        path: Location = ("geometry", "source", "interfaces")
+        if not isinstance(selectors, dict):
+            self.problems.append(
+                Problem("expected a mapping of interface names to face selectors", path)
+            )
+            return set()
+        names = {str(name) for name in selectors}
+        unknown = sorted(names - set(doc.interfaces))
+        if unknown:
+            declared = ", ".join(doc.interfaces) or "none"
+            self.problems.append(
+                Problem(
+                    f"undeclared interfaces: {', '.join(unknown)}; "
+                    f"geometry.interfaces: {declared}",
+                    path,
+                )
+            )
+        return names & set(doc.interfaces)
 
     def mesh(self, doc: MeshDoc) -> MeshSpec | None:
         def size(field: str, value: QuantityText | None) -> MeshSize | None:
@@ -557,6 +611,17 @@ class _Converter:
         if name is None or start is None or end is None:
             return None
         return self.attempt((*where, "line"), LineProbe, name, start, end, doc.line.points)
+
+
+def _interface(base: Geometry, name: str, doc: InterfaceDoc, restricted: bool) -> Boundary:
+    """Build an interface of ``base`` (ADR 0020), checking its regions against the declared."""
+    interface = Boundary(
+        Identifier(name),
+        sides=(Identifier(doc.between[0]), Identifier(doc.between[1])),
+        restricted=restricted,
+    )
+    Geometry(base.space, base.regions, (interface,))  # the domain's checks, for this entry
+    return interface
 
 
 def _length(value: QuantityText) -> Quantity:
