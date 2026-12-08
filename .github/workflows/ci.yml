@@ -57,6 +57,9 @@ jobs:
           # (08/12/2026); cache only the downloaded packages.
           cache-downloads: true
       - run: pip install -e ./core -e ./modules/heat
-      - run: python -m pytest -m integration -q
+      # Under mpirun, not as an MPI singleton: launched alone, the job died now and then
+      # with code 143 within a second, while importing dolfinx (08/12/2026).
+      - name: Integration tests (1 process)
+        run: mpirun -n 1 python -X faulthandler -m pytest -m integration -v -p no:cacheprovider
       - name: Integration tests with MPI (2 processes)
         run: mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider
