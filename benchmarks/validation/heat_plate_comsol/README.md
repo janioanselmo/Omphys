@@ -75,8 +75,9 @@ at 1e-6 the values converge monotonically with the mesh.
 
 Measured on 2026-12-08 (Omphys `main` with the consistent boundary flow, PR #34; WSL2,
 dolfinx 0.11.0, one process). `run_variants.sh` runs `model.yaml` and five variants;
-`compare.py` reads the manifests and writes the full table to
-[`comparison.md`](comparison.md) and `comparison.csv`. Reference: COMSOL Extra fine;
+`compare.py` reads the manifests and the probe CSV files and writes the full tables to
+[`comparison.md`](comparison.md), `comparison.csv` (one row per quantity) and
+`comparison_line.csv` (the cut line, one row per run). Reference: COMSOL Extra fine;
 "COMSOL spread" is COMSOL Finer minus Extra fine.
 
 | Run | Element | Mesh (`max_size`) | Tetrahedra | Unknowns | Δt | Run time |
@@ -134,12 +135,79 @@ with the Omphys mesh nor with Δt, so it is not Omphys discretisation error; its
 established (supposition: COMSOL's BDF time error on the derived boundary flux, plus the
 table interpolation).
 
+### Confirmed (measured): points and line
+
+Measured on 2026-12-08 with the `probes:` of `model.yaml` (ADR 0019; the four points and
+the line of `HeatPlate.java`, the line with COMSOL's 101 x positions, so no interpolation).
+All six runs, serial, `OMP_NUM_THREADS=1`; run times of this rerun: P2 4 mm 9.8 s, P2 4 mm
+Δt 0.5 s 6.8 s, P2 2 mm 33 s, P1 4 mm 3.1 s, P1 2 mm 7.7 s, P1 1 mm 48 s (another process
+shared the machine, so the times are only indicative).
+
+Stationary temperature at the points, Omphys − COMSOL Extra fine (K):
+
+| Run | `copper_centre` | `plate_middle` | `near_cold_face` | `top_far` |
+| --- | --- | --- | --- | --- |
+| COMSOL Extra fine (value) | 360.05420 | 321.59008 | 300.16089 | 327.95637 |
+| COMSOL spread | −0.0085 | +0.00021 | +0.000055 | +0.00051 |
+| Omphys P2, 4 mm | −0.0063 | −0.00035 | +0.000004 | +0.00048 |
+| Omphys P2, 2 mm | +0.0032 | −0.00010 | −0.000014 | −0.00020 |
+| Omphys P1, 4 mm | −0.134 | +0.0031 | +0.0022 | +0.016 |
+| Omphys P1, 2 mm | −0.065 | +0.0029 | +0.00012 | +0.0075 |
+| Omphys P1, 1 mm | −0.016 | +0.00055 | +0.000065 | +0.0018 |
+
+Stationary temperature along the line y = 10 mm, z = 5 mm (101 points, 0 to 100 mm),
+Omphys − COMSOL Extra fine; COMSOL's own spread (Finer − Extra fine) along the same line is
+0.0092 K at most, 0.0042 K RMS:
+
+| Run | Largest \|difference\| (K) | at x (mm) | RMS difference (K) |
+| --- | --- | --- | --- |
+| Omphys P2, 4 mm | 0.0069 | 16 | 0.0031 |
+| Omphys P2, 2 mm | 0.0033 | 21 | 0.0015 |
+| Omphys P1, 4 mm | 0.163 | 18 | 0.071 |
+| Omphys P1, 2 mm | 0.070 | 13 | 0.032 |
+| Omphys P1, 1 mm | 0.018 | 14 | 0.0081 |
+
+Transient temperature at the points at 300 s, Omphys − COMSOL Extra fine (K); the points are
+compared at every 30 s in `comparison.md` (Omphys writes every 30 steps, `output_every`,
+so the instants coincide and nothing is interpolated):
+
+| Run | `copper_centre` | `plate_middle` | `near_cold_face` | `top_far` |
+| --- | --- | --- | --- | --- |
+| COMSOL Extra fine (value) | 341.69285 | 310.33217 | 297.16106 | 314.47131 |
+| COMSOL spread | −0.0074 | +0.00049 | +0.00015 | +0.00084 |
+| Omphys P2, 4 mm, Δt 1 s | −0.0074 | −0.0011 | −0.00026 | −0.00052 |
+| Omphys P2, 4 mm, Δt 0.5 s | −0.0073 | −0.0011 | −0.00025 | −0.00047 |
+| Omphys P2, 2 mm, Δt 1 s | +0.0010 | −0.0012 | −0.00031 | −0.0016 |
+| Omphys P1, 1 mm, Δt 1 s | −0.016 | +0.00048 | −0.000013 | +0.0016 |
+
+Largest \|difference\| over the ten instants 30 to 300 s (K), against the largest COMSOL
+spread over the same instants:
+
+| Run | `copper_centre` | `plate_middle` | `near_cold_face` | `top_far` |
+| --- | --- | --- | --- | --- |
+| COMSOL spread (largest) | 0.0074 | 0.00088 | 0.00030 | 0.0012 |
+| Omphys P2, 4 mm, Δt 1 s | 0.0074 | 0.0012 | 0.00033 | 0.0017 |
+| Omphys P2, 2 mm, Δt 1 s | 0.0018 | 0.0012 | 0.00031 | 0.0016 |
+| Omphys P1, 1 mm, Δt 1 s | 0.016 | 0.0023 | 0.00053 | 0.0035 |
+
+- **Stationary: in P2 every point and the whole line agree with COMSOL within COMSOL's own
+  mesh spread** (P2 2 mm: points within 0.0032 K, line within 0.0033 K, both about a third
+  of COMSOL's 0.009 K). P1 converges to the same values as the mesh is refined (line RMS
+  0.071 → 0.032 → 0.0081 K; the largest difference is always near the copper, at
+  x = 13 to 21 mm, where the temperature peaks).
+- **Transient: P2 agrees within about 1.5 times COMSOL's spread** at every point and
+  instant (largest 0.0017 K, relative 5e-6). The residual at `plate_middle` (−0.0011 K)
+  and `near_cold_face` (−0.0003 K) does not change from the 4 mm to the 2 mm Omphys mesh
+  nor with Δt (1 s or 0.5 s), so it is not Omphys discretisation error; at `top_far` it
+  even grows on the finer Omphys mesh (−0.0005 → −0.0016 K). Supposition: it is COMSOL's
+  own error in the transient (its Extra fine mesh is not converged to better than its
+  Finer − Extra fine spread, and the Finer → Extra fine change has the sign that moves
+  COMSOL towards Omphys at these three points; plus the BDF time error), as for the −2e-4 W
+  offset of the `top` flow above. Not measured: it would need a finer COMSOL mesh or a
+  tighter BDF tolerance.
+
 ### Pending
 
-- **Point and line temperatures** (the four points and the line y = 10 mm, z = 5 mm,
-  stationary and every 30 s in the transient) need probes in Omphys (`probes:` in the YAML,
-  being implemented). `compare.py` has the hook (`probe_rows`); until then this part is not
-  compared.
 - The transient largest temperature is not compared: COMSOL's table has no transient
   extremes (Omphys P2, 4 mm: 342.295 K at 300 s).
 - Transient flows at the intermediate output times: the manifest reports the flows only at

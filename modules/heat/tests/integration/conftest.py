@@ -35,12 +35,16 @@ def write_model(shared_dir: Path) -> Callable[[str, str], Path]:
     return write
 
 
-Box = tuple[str, tuple[float, float, float], tuple[float, float, float]]
-"""A named box: CAD name, origin and size, in mm."""
+Box = tuple[str, tuple[float, ...], tuple[float, ...]]
+"""A named box: CAD name, origin and size, in mm.
+
+A size of two values makes a rectangle (a planar face) parallel to xy, at the
+origin's z (0 if the origin has two values).
+"""
 
 
 def write_step(path: Path, boxes: list[Box]) -> Path:
-    """Write boxes to a STEP file (in mm) whose products carry the boxes' names.
+    """Write boxes or rectangles to a STEP file (in mm) whose products carry their names.
 
     Gmsh does not write entity names to STEP, so the product names it writes
     (``Open CASCADE STEP translator <version> <k>`` for one solid or the
@@ -59,7 +63,11 @@ def write_step(path: Path, boxes: list[Box]) -> Path:
         # mesher ran); without this the boxes would be written as metres.
         gmsh.option.setString("Geometry.OCCTargetUnit", "MM")
         for _, origin, size in boxes:
-            gmsh.model.occ.addBox(*origin, *size)
+            if len(size) == 2:
+                x, y, *z = origin
+                gmsh.model.occ.addRectangle(x, y, z[0] if z else 0.0, *size)
+            else:
+                gmsh.model.occ.addBox(*origin, *size)
         gmsh.model.occ.synchronize()
         gmsh.write(str(path))
     finally:

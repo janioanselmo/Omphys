@@ -76,6 +76,22 @@ probes:                           # optional; every solved field is sampled on e
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
 
+## Mesh size
+
+`mesh.max_size` and `mesh.min_size` apply when Omphys meshes the geometry with
+Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
+
+- `max_size` is the target element size everywhere: a larger value gives a
+  coarser mesh, a smaller one a finer mesh. Gmsh aims at the size; in 3D the
+  longest edge of a tetrahedron may reach about twice it.
+- Without `max_size`, Gmsh's default applies: about a tenth of the diagonal of
+  the geometry's bounding box.
+- `min_size` (not larger than `max_size`) raises any size below it; with
+  `max_size` set it has no effect yet (there are no local refinements), and
+  without it, it coarsens a mesh whose default size is smaller.
+- A ready-made mesh file (`geometry.source.mesh`) is used as it is: both
+  settings are ignored, and `omphys run` and `manifest.json` (`geometry.note`) say so.
+
 ## Probes
 
 `probes` names points and lines where every field solved in every study step
@@ -145,10 +161,9 @@ geometry:
 
 Sides are `xmin`, `xmax`, `ymin`, `ymax`, `zmin` and `zmax` (those that exist
 on the primitive). A side belongs to at most one boundary; sides not named get
-the physics' natural condition (insulated, for heat). `mesh.max_size` caps the
-element size: values larger than Gmsh's default (about a tenth of the domain)
-do not coarsen the mesh. Only simplex cells and `geometric_order: 1` are
-supported for now.
+the physics' natural condition (insulated, for heat). The element size comes
+from `mesh.max_size` (see [Mesh size](#mesh-size)). Only simplex cells and
+`geometric_order: 1` are supported for now.
 
 On `2d_axisymmetric` models the rectangle is a half-section of the solid of
 revolution: `x` is the radius r (it must be at r ≥ 0) and `y` the axial
@@ -159,8 +174,10 @@ symmetry makes it insulated. See `examples/thermal/pipe_insulation`.
 ### CAD file
 
 `cad` names a STEP (`.step`, `.stp`), IGES (`.iges`, `.igs`) or BREP (`.brep`)
-file, relative to the model file. Regions are made of CAD solids; boundaries of
-CAD faces (ADR 0014). Only `space: 3d` for now.
+file, relative to the model file. In `space: 3d`, regions are made of CAD
+solids and boundaries of CAD faces; in `2d` and `2d_axisymmetric`, regions are
+made of planar CAD faces and boundaries of their edges (ADR 0014; see
+*2D sections from CAD* below).
 
 ```yaml
 geometry:
@@ -197,6 +214,43 @@ geometry:
   `geometry`, the file's SHA-256 and, for each region and boundary, its
   selector, the CAD names, the number of solids or faces and the volume or
   area (RF-31).
+
+#### 2D sections from CAD
+
+With `space: 2d` or `2d_axisymmetric` the file holds a section: planar faces
+(surfaces, not solids) lying in the plane z = 0. The faces play the part of the
+solids and their edges the part of the faces:
+
+```yaml
+geometry:
+  space: 2d_axisymmetric          # x of the file is r, y is z
+  regions: [pipe, insulation]
+  boundaries: [inner, outer]
+  source:
+    cad: section.step
+    regions:                      # optional, as in 3D: CAD face names or a box
+      pipe: Steel
+      insulation: {box: [[20 mm, 0 m], [30 mm, 10 mm]]}   # two coordinates per corner
+    boundaries:
+      inner: {line: {r: 10 mm}}   # edges lying on the line r = 10 mm
+      outer: {box: [[30 mm, 0 m], [30 mm, 10 mm]]}         # edges inside a box
+```
+
+- **Plane.** Every face must lie in z = 0 (move or project the section there
+  in the CAD program); a file with solids, or with faces elsewhere, is an
+  error. A 3D model given a file of faces is an error too.
+- **Selectors.** `line` (the 2D form of `plane`) names one axis of the model:
+  `x` or `y` in `2d`, `r` or `z` in `2d_axisymmetric`; `plane` is refused in
+  2D and `line` in 3D. `box` corners have two coordinates in 2D, three in 3D.
+- **Axisymmetric.** The section must lie at r ≥ 0; sizes in the report are
+  areas of the section (m²) and lengths of the edges (m), not volumes of
+  revolution.
+- **Same rules as in 3D:** touching faces fragmented (conforming mesh),
+  overlapping faces, a face without a region, a selector that matches nothing,
+  an edge in two boundaries and an edge between two faces are errors, on every
+  MPI process. The report gives `faces` and `area_m2` per region, `edges` and
+  `length_m` per boundary, and `unselected_outer_edges`; `omphys cad FILE`
+  lists the faces and edges.
 
 ### Gmsh mesh file
 

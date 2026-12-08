@@ -212,15 +212,19 @@ def _mapping_lines(report: Mapping[str, Any]) -> list[str]:
         return lines
     if report.get("source") != "cad":
         return []
+    planar = "unselected_outer_edges" in report  # a 2D section: faces and edges
+    top, side = ("face", "edge") if planar else ("solid", "face")
+    size_key, size_unit = ("length_m", "m") if planar else ("area_m2", "m^2")
     lines = []
     for name, entry in report.get("regions", {}).items():
         cad = ", ".join(entry["cad_names"]) or "unnamed"
-        lines.append(f"region {name}: {entry['solids']} solid(s) ({cad})")
+        lines.append(f"region {name}: {entry[f'{top}s']} {top}(s) ({cad})")
     for name, entry in report.get("boundaries", {}).items():
-        lines.append(f"boundary {name}: {entry['faces']} face(s), {entry['area_m2']:.4g} m^2")
-    free = report.get("unselected_outer_faces", 0)
+        size = f"{entry[size_key]:.4g} {size_unit}"
+        lines.append(f"boundary {name}: {entry[f'{side}s']} {side}(s), {size}")
+    free = report.get(f"unselected_outer_{side}s", 0)
     if free:
-        lines.append(f"{free} outer face(s) without a boundary: natural condition")
+        lines.append(f"{free} outer {side}(s) without a boundary: natural condition")
     return lines
 
 
@@ -231,7 +235,7 @@ def cad(
         str | None, typer.Option("--unit", "-u", help="Length unit of a BREP file, e.g. mm.")
     ] = None,
 ) -> None:
-    """List the solids and faces of a CAD file (in m), or a mesh's groups, for geometry.source."""
+    """List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's groups."""
     if path.suffix.lower() == ".msh":
         _list_groups(path)
         return
@@ -240,8 +244,11 @@ def cad(
     except SimulationError as error:
         typer.echo(f"ERR {path}: {error}", err=True)
         raise typer.Exit(code=1) from error
-    for dim, title, unit_name in ((3, "Solids", "m^3"), (2, "Faces", "m^2")):
+    sections = ((3, "Solids", "m^3"), (2, "Faces", "m^2"), (1, "Edges", "m"))
+    for dim, title, unit_name in sections:
         listed = [e for e in entities if e.dim == dim]
+        if not listed:
+            continue
         typer.echo(f"{title} ({len(listed)}):")
         for e in listed:
             low = ", ".join(f"{v:.6g}" for v in e.low)

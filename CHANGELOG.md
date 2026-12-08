@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- CAD import in 2D (`space: 2d` and `2d_axisymmetric`): named planar faces in z = 0 become
+  regions and outer edges become boundaries, selected with the new `line` selector
+  (`{line: {x: 0 m}}`, axes `r`/`z` when axisymmetric) or a two-coordinate `box`; report with
+  faces/edges, and `omphys cad` lists them.
 - How-to "Compare a result with another code" and a template for validation cases
   (`benchmarks/validation/README.md`), ahead of the COMSOL comparison (task 11).
 - Monorepo skeleton: `core/` (package `omphys`) and `modules/heat/` (package `omphys-heat`).
@@ -250,6 +254,18 @@ All notable changes to this project are documented here. The format follows
   with probes"; the `steel_wall` example has a point and a line probe. Verified (serially and
   with `mpirun -n 2`): source wall P2 and P3 exact at points, mesh nodes and faces in 1D, 2D
   and 3D; axisymmetric cylinder along a radius; transient instants match `output_every`.
+- COMSOL benchmark (`benchmarks/validation/heat_plate_comsol`): probes at the four points
+  and on the cut line; `compare.py` compares the point temperatures (stationary and every
+  30 s of the transient) and the stationary line (largest and RMS difference,
+  `comparison_line.csv`). In P2 the points and the line agree with COMSOL within COMSOL's
+  own mesh spread (stationary, within 0.0033 K on the 2 mm mesh) and within about 1.5 times
+  it in the transient.
+
+### Fixed
+
+- `mesh.max_size` larger than Gmsh's default size (about a tenth of the bounding-box
+  diagonal) now coarsens the mesh, for primitives and CAD files; point sizes are switched off
+  when `max_size` is given (finer meshes unchanged).
 
 ### Changed
 
