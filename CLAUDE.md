@@ -98,10 +98,19 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
   (parser sem eval, checagem de dimensão, dependências, aviso `[degC]`, tabelas), `varies_in`,
   `{expression: ...}`/`{table: ...}` no YAML, `omphys validate` com coluna e circunflexo; `omphys
   run` recusa até a fase 2. 629 testes unitários.
-- **Próximo (decisão do Jânio de 08/12/2026: "pode seguir"):** ADR 0015 fase 2 (tradução para UFL,
-  `FenicsxContext.value`, condições naturais e fontes; h(T) no `nonlinear`; MMS) e fase 3
-  (Dirichlet e condição inicial variáveis, `update()` nos steppers). Depois: saída VTX.
-
+- **ADR 0015 inteira implementada no calor (08/12/2026, Jânio: "pode seguir com a fase 2/3"):**
+  PR #27 (fase 2: tradutor AST → UFL em `infrastructure/fenicsx/expressions.py`,
+  `FenicsxContext.value`; fluxo, convecção, radiação e fontes variáveis; h(T) e h(t) no Newton;
+  MMS P1 2,06 / P2 3,08, Euler 0,98 / CN 2,0–2,1; exemplo `heated_plate`) e PR #29 (fase 3:
+  `FenicsxContext.dirichlet`/`interpolate`/`update()`, Dirichlet e condição inicial variáveis;
+  MMS P1 2,08 / P2 3,09, Euler 0,98 / CN 2,00; exemplo `ramped_wall` a 4,5e-8 K da série).
+- **Saída VTX (PR #28):** campo de grau maior que a geometria também vai sem perda para
+  `<stem>.bp` (ADIOS2), além do XDMF P1; `infrastructure/fenicsx/output.py`. Verificado lendo o
+  `.bp` pela biblioteca C do ADIOS2 (P2 exato a 1e-12). 113 testes de integração, 640 unitários.
+- **Em andamento (Jânio: "pode seguir com o próximo passo", 08/12/2026), preparando o benchmark
+  COMSOL:** (1) grau do elemento no YAML, `discretization: {degree: N}` por física, padrão P1,
+  ADR 0017 (recomendação aceita); (2) fluxo consistente por resíduo nos contornos (balanço de
+  energia fecha no arredondamento). Depois: tarefa 11 (falta o caso do Jânio).
 - **Tudo na `main` (08/12/2026, Jânio: "faça você TUDO"):** PR #10 (ponta a ponta) e a pilha
   da noite, um PR por branch, com merge commit e CI verde: #11 transiente + radiação + CAD, #12
   axissimétrico, #13 localização da validação, #14 malha `.msh`, #15 k(T), #16 grupos da malha +
