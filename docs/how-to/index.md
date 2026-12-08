@@ -10,6 +10,7 @@ sample-fields-with-probes
 mesh-an-stl-file
 create-a-module
 use-on-windows
+use-omphys-in-freecad
 compare-with-another-code
 maintain-and-update
 ```
