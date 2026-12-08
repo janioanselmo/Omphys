@@ -1,9 +1,19 @@
 """Shared kernel used by every bounded context.
 
-Planned for phase 1: ``Quantity`` (value + unit, converted to SI at the
-domain boundary, ADR 0005), identifiers and domain events.
+Holds the domain errors, :class:`Quantity` (value + unit, converted to SI at the
+domain boundary, ADR 0005 and ADR 0010) and :class:`Identifier`. Domain events
+will join later.
 """
 
-from omphys.domain.shared.errors import DomainError, InvariantViolationError
+from omphys.domain.shared.errors import DomainError, InvariantViolationError, UnitError
+from omphys.domain.shared.identifiers import MAX_IDENTIFIER_LENGTH, Identifier
+from omphys.domain.shared.quantity import Quantity
 
-__all__ = ["DomainError", "InvariantViolationError"]
+__all__ = [
+    "MAX_IDENTIFIER_LENGTH",
+    "DomainError",
+    "Identifier",
+    "InvariantViolationError",
+    "Quantity",
+    "UnitError",
+]
