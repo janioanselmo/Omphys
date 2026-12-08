@@ -69,7 +69,7 @@ jobs:
           sys.exit(pytest.main(sys.argv[1:]))
           PY
           set +e
-          strace -f -tt -k -e trace=exit_group -e signal=SIGTERM,SIGKILL -s 200 -o /tmp/strace.log mpirun -n 1 python /tmp/run_pytest.py -m integration -v -p no:cacheprovider
+          strace -f -tt -k -e trace=exit_group -e signal=SIGTERM,SIGKILL -s 200 -o /tmp/strace.log mpirun -n 1 python /tmp/run_pytest.py -m integration -v -s -p no:cacheprovider
           rc=$?
           echo "exit code: $rc"; echo '--- strace (signals)'; grep -n -A40 'exit_group([1-9]' /tmp/strace.log | head -60 | cut -c1-220
           exit $rc
