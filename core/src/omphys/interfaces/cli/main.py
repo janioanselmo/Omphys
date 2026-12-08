@@ -102,19 +102,35 @@ def run_command(
         typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
     ] = None,
 ) -> None:
-    """Validate, mesh and solve a model; write the fields (XDMF) and manifest.json."""
+    """Validate, mesh and solve a model; write the fields (XDMF) and manifest.json.
+
+    In parallel (``mpirun -n 4 omphys run ...``) only the first process prints.
+    """
     report = run(model, output, materials or ())
+    quiet = _mpi_rank() != 0
     origin = report.validation.origin
     if not report.ok or report.result is None or report.mesh is None:
-        typer.echo(f"ERR {origin}: {len(report.problems)} problem(s)", err=True)
-        for problem in report.problems:
-            typer.echo(f"  {problem}", err=True)
+        if not quiet:
+            typer.echo(f"ERR {origin}: {len(report.problems)} problem(s)", err=True)
+            for problem in report.problems:
+                typer.echo(f"  {problem}", err=True)
         raise typer.Exit(code=1)
+    if quiet:
+        return
     mesh = report.mesh
     typer.echo(f"ok  {origin}: {mesh.cells} cells, {mesh.vertices} vertices")
     for f in report.result.fields:
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}")
     typer.echo(f"    results in {report.output_dir}")
+
+
+def _mpi_rank() -> int:
+    """Rank of this process; 0 without MPI."""
+    try:
+        from mpi4py import MPI
+    except ImportError:
+        return 0
+    return int(MPI.COMM_WORLD.rank)
 
 
 @app.command()

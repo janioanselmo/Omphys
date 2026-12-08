@@ -129,3 +129,15 @@ def test_cli_run_without_engine_says_how_to_get_it(model_file: Path) -> None:
     result = runner.invoke(app, ["run", str(model_file)])
     assert result.exit_code == 1
     assert "the FEM engine is not available" in result.stderr
+
+
+@pytest.mark.usefixtures("fake_engine")
+def test_cli_run_prints_only_on_the_first_mpi_process(
+    model_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omphys.interfaces.cli import main
+
+    monkeypatch.setattr(main, "_mpi_rank", lambda: 1)
+    result = runner.invoke(app, ["run", str(model_file), "-o", str(tmp_path / "out")])
+    assert result.exit_code == 0
+    assert result.output == ""

@@ -216,17 +216,22 @@ def _add_primitive(gmsh: Any, primitive: str, origin: list[float], size: list[fl
 def _sides(
     gmsh: Any, dimension: int, entity: int, origin: list[float], size: list[float]
 ) -> dict[str, int]:
-    """Map side names (``xmin``...) to the tags of the primitive's boundary entities."""
+    """Map side names (``xmin``...) to the tags of the primitive's boundary entities.
+
+    A side is found by its centre: only the ``xmin`` face of a box has its
+    centre on ``x = origin``. Bounding boxes are not used because OpenCASCADE
+    pads them by about 1e-7.
+    """
     found: dict[str, int] = {}
-    tolerance = 1e-9 * max(size)
+    tolerance = 1e-6 * max(size)
     for dim, tag in gmsh.model.getBoundary([(dimension, entity)], oriented=False):
-        box = gmsh.model.getBoundingBox(dim, tag)
-        low, high = box[:3], box[3:]
+        if dim == 0:
+            centre = gmsh.model.getValue(0, tag, [])
+        else:
+            centre = gmsh.model.occ.getCenterOfMass(dim, tag)
         for axis, letter in enumerate("xyz"[:dimension]):
-            if abs(high[axis] - low[axis]) > tolerance:
-                continue  # not flat along this axis
-            if abs(low[axis] - origin[axis]) <= tolerance:
+            if abs(centre[axis] - origin[axis]) <= tolerance:
                 found[f"{letter}min"] = tag
-            elif abs(low[axis] - (origin[axis] + size[axis])) <= tolerance:
+            elif abs(centre[axis] - (origin[axis] + size[axis])) <= tolerance:
                 found[f"{letter}max"] = tag
     return found

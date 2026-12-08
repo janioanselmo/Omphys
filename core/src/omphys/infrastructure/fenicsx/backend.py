@@ -96,7 +96,7 @@ class FenicsxSolverBackend:
                     path, summary, dofs = self._solve_one(
                         model, mesh, setup, step, output_dir, stem
                     )
-                    files.append(path)
+                    files.extend((path, path.with_suffix(".h5")))
                     fields.append(summary)
                     unknowns += dofs
         info = {

@@ -102,10 +102,19 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     - [x] testes unitários (sem dolfinx): `run_model` com dublês, `parse_source` (erros),
           `petsc_options`, `load_formulation`, `JsonManifestWriter`, a formulação ser
           importável e publicada (338 testes, 08/12/2026);
-    - [ ] testes de integração: ponta a ponta × solução analítica 1D com convecção, em 1D,
-          2D e 3D; MMS do calor (P1 → taxa L2 ≈ 2, P2 → ≈ 3); rodar também com `mpirun -n 2`;
-    - [ ] rodar no WSL (`bash` com script no scratchpad; veja a memória do ambiente) e abrir o
-          resultado no ParaView;
+    - [x] testes de integração em `modules/heat/tests/integration/` (9 testes, passam em série e
+          com `mpirun -n 2` no WSL, 08/12/2026): `omphys run` × analítica (temperatura +
+          convecção em 1D, 2D e 3D; fluxo + convecção; fonte entre temperaturas fixas) e MMS 2D
+          com convecção, usando as formas da formulação + fonte e dados manufaturados (YAML
+          ainda não tem expressões). Taxas L2 medidas: **P1 2,09; P2 3,10**. Bugs achados e
+          corrigidos: lados do Gmsh pelo centro de massa (bounding box do OCC tem folga ~1e-7);
+          corrida do `manifest.json` em MPI (barreira no gravador); CLI imprimia em cada
+          processo (agora só no rank 0); manifesto passou a listar o `.h5`.
+          Observação: `mesh.max_size` maior que o padrão do Gmsh (~1/10 do domínio) não muda a
+          malha (é só teto).
+    - [x] rodado no WSL: `steel_wall` com `mpirun -n 2` bate com a analítica (T(L) =
+          427,924 K). Resultado em `examples/thermal/steel_wall/results/steel_wall/`
+          (ignorado pelo git). **Falta o Jânio abrir no ParaView** (`steady_heat.xdmf`).
     - [ ] ADR 0013: formulações publicadas por entry point `omphys.fenicsx` e `FenicsxContext`
           (citada no docstring de `infrastructure/fenicsx/__init__.py`);
     - [ ] docs: `docs/reference/model-file.md` (seção `geometry.source`), how-to "run a model",
