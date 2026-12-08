@@ -20,19 +20,53 @@ class BoundaryConditionKind(Enum):
         Prescribes the flux (e.g. heat flux). Natural condition.
     ROBIN
         Flux depends on the field (e.g. convection, linearised radiation).
+    CONTACT
+        On an interface, the flux depends on the jump of the field across it
+        (e.g. a thermal contact resistance); the field is broken along the
+        interface (ADR 0020). Only on interfaces.
 
-    Periodic conditions and contact between regions come with the physics
-    that need them.
+    Periodic conditions come with the physics that need them.
     """
 
     DIRICHLET = "dirichlet"
     NEUMANN = "neumann"
     ROBIN = "robin"
+    CONTACT = "contact"
 
     @property
     def is_essential(self) -> bool:
         """Whether the condition prescribes the field itself."""
         return self is BoundaryConditionKind.DIRICHLET
+
+    @property
+    def breaks_field(self) -> bool:
+        """Whether the field may jump across the faces the condition is on."""
+        return self is BoundaryConditionKind.CONTACT
+
+
+class Placement(Enum):
+    """Where a boundary condition type may be applied (ADR 0020).
+
+    Attributes
+    ----------
+    OUTER
+        Only on outer boundaries (e.g. convection to the surroundings).
+    INTERFACE
+        Only on interfaces between two regions (e.g. a surface heat source,
+        a contact resistance).
+    ANY
+        On both (e.g. a fixed temperature).
+    """
+
+    OUTER = "outer"
+    INTERFACE = "interface"
+    ANY = "any"
+
+    def allows(self, *, interface: bool) -> bool:
+        """Whether a condition with this placement may go on an interface or outer boundary."""
+        if self is Placement.ANY:
+            return True
+        return (self is Placement.INTERFACE) == interface
 
 
 def _check_unique(names: tuple[Identifier, ...], what: str, owner: str) -> None:
@@ -50,28 +84,39 @@ class BoundaryConditionType:
     name : Identifier
         Name used in the model file.
     kind : BoundaryConditionKind
-        Dirichlet, Neumann or Robin.
+        Dirichlet, Neumann, Robin or contact.
     parameters : tuple of ParameterSpec
         Parameters it takes; unique names.
     description : str, optional
         One line.
+    placement : Placement, optional
+        Where it may be applied: outer boundaries (default), interfaces or
+        both (ADR 0020). A contact condition goes only on interfaces.
 
     Raises
     ------
     InvariantViolationError
-        If a parameter name repeats.
+        If a parameter name repeats, or a contact condition is not placed
+        only on interfaces.
     """
 
     name: Identifier
     kind: BoundaryConditionKind
     parameters: tuple[ParameterSpec, ...]
     description: str = ""
+    placement: Placement = Placement.OUTER
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "parameters", tuple(self.parameters))
         names = tuple(p.name for p in self.parameters)
         _check_unique(names, "parameter", f"boundary condition type {self.name}")
+        if self.kind.breaks_field and self.placement is not Placement.INTERFACE:
+            msg = (
+                f"boundary condition type {self.name}: a {self.kind.value} condition "
+                "must be placed only on interfaces"
+            )
+            raise InvariantViolationError(msg)
 
 
 @dataclass(frozen=True, slots=True)

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from omphys.domain.expressions import COORDINATES, Expression, Scope
 from omphys.domain.physics.conditions import (
     BoundaryCondition,
+    BoundaryConditionKind,
     BoundaryConditionType,
     Source,
     SourceType,
@@ -261,8 +262,11 @@ class PhysicsSetup:
     boundary_conditions : tuple of BoundaryCondition, optional
         Applied boundary conditions. A boundary with an essential (Dirichlet)
         condition takes no other condition, and a condition type is applied at
-        most once per boundary. Boundaries without a condition get the
-        physics' natural condition (usually zero flux).
+        most once per boundary. An interface takes at most one contact
+        condition, and none together with a Dirichlet or Neumann condition
+        (ADR 0020). Boundaries without a condition get the physics' natural
+        condition (usually zero flux); interfaces without one are perfect
+        contact.
     sources : tuple of Source, optional
         Applied volumetric sources, within ``regions`` when these are given.
     initial_conditions : tuple of InitialCondition, optional
@@ -327,6 +331,29 @@ class PhysicsSetup:
                     f"{essential[0]} and also {others}"
                 )
                 raise InvariantViolationError(msg)
+            self._check_contact(boundary, types)
+
+    def _check_contact(self, boundary: Identifier, types: list[BoundaryConditionType]) -> None:
+        """At most one contact condition per interface, without Dirichlet or Neumann (rule 4)."""
+        contact = [t.name for t in types if t.kind.breaks_field]
+        if not contact:
+            return
+        if len(contact) > 1:
+            msg = (
+                f"physics {self.label}: interface {boundary} has more than one contact "
+                f"condition: {_listing(contact)}"
+            )
+            raise InvariantViolationError(msg)
+        excluded = (BoundaryConditionKind.DIRICHLET, BoundaryConditionKind.NEUMANN)
+        clashing = [t.name for t in types if t.kind in excluded]
+        if clashing:
+            msg = (
+                f"physics {self.label}: interface {boundary} has the contact condition "
+                f"{contact[0]} and also {_listing(clashing)}; a contact condition takes no "
+                "fixed value or surface source on the same interface (to model a source "
+                "between two contact resistances, mesh the layer)"
+            )
+            raise InvariantViolationError(msg)
 
     def _check_sources(self) -> None:
         for source in self.sources:

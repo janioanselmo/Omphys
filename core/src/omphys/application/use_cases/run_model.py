@@ -180,6 +180,14 @@ def run_model(
     if not validation.ok or validation.model is None or validation.document is None:
         return RunReport(validation, output_dir, problems=validation.problems)
     model = validation.model
+    if model.geometry.interfaces:
+        names = ", ".join(str(name) for name in model.geometry.interface_names)
+        problem = Problem(
+            f"interfaces between regions ({names}) are validated but not solved yet "
+            "(ADR 0020); remove geometry.interfaces and the conditions on them to run",
+            ("geometry", "interfaces"),
+        )
+        return RunReport(validation, output_dir, problems=(problem,))
     if output_dir is None:
         output_dir = path.parent / RESULTS_FOLDER / str(model.name)
     started = clock()

@@ -1,4 +1,4 @@
-"""The ``Geometry`` aggregate: the space and the named regions and boundaries."""
+"""The ``Geometry`` aggregate: the space and the named regions, boundaries and interfaces."""
 
 from __future__ import annotations
 
@@ -33,12 +33,17 @@ class Geometry:
     regions : tuple of Region
         At least one region. Names and tags are unique.
     boundaries : tuple of Boundary, optional
-        Names and tags are unique, and no boundary shares a name with a region.
+        Outer boundaries and interfaces (boundaries with ``sides``, ADR 0020).
+        Names and tags are unique, and no boundary shares a name with a
+        region. An interface is between two declared regions, and two
+        interfaces between the same two regions (in either order) must both
+        be ``restricted``, or they would take the same facets.
 
     Raises
     ------
     InvariantViolationError
-        If there is no region, or names or tags repeat.
+        If there is no region, names or tags repeat, an interface names an
+        undeclared region, or two unrestricted interfaces share their regions.
     """
 
     space: Space
@@ -69,6 +74,31 @@ class Geometry:
         if shared:
             msg = f"names used both as region and boundary: {', '.join(shared)}"
             raise InvariantViolationError(msg)
+        self._check_interfaces()
+
+    def _check_interfaces(self) -> None:
+        """Check that interfaces name declared regions and do not overlap (ADR 0020, rule 1)."""
+        declared = set(self.region_names)
+        pairs: dict[frozenset[Identifier], list[Boundary]] = {}
+        for interface in self.interfaces:
+            assert interface.sides is not None
+            unknown = [str(side) for side in interface.sides if side not in declared]
+            if unknown:
+                msg = (
+                    f"interface {interface.name} is between unknown region(s) "
+                    f"{', '.join(unknown)}; regions: {_listing(self.region_names)}"
+                )
+                raise InvariantViolationError(msg)
+            pairs.setdefault(frozenset(interface.sides), []).append(interface)
+        for same in pairs.values():
+            if len(same) > 1 and not all(i.restricted for i in same):
+                first, second = sorted(str(side) for side in same[0].sides or ())
+                msg = (
+                    f"interfaces {_listing(tuple(i.name for i in same))} are all between "
+                    f"{first} and {second}: without a selector in geometry.source.interfaces "
+                    "for each, they would take the same facets"
+                )
+                raise InvariantViolationError(msg)
 
     @property
     def region_names(self) -> tuple[Identifier, ...]:
@@ -77,8 +107,18 @@ class Geometry:
 
     @property
     def boundary_names(self) -> tuple[Identifier, ...]:
-        """Boundary names, in declaration order."""
+        """Boundary names, interfaces included, in declaration order."""
         return tuple(boundary.name for boundary in self.boundaries)
+
+    @property
+    def interfaces(self) -> tuple[Boundary, ...]:
+        """Boundaries between two regions (ADR 0020), in declaration order."""
+        return tuple(b for b in self.boundaries if b.is_interface)
+
+    @property
+    def interface_names(self) -> tuple[Identifier, ...]:
+        """Interface names, in declaration order."""
+        return tuple(interface.name for interface in self.interfaces)
 
     @property
     def is_tagged(self) -> bool:
@@ -92,7 +132,7 @@ class Geometry:
         return _as_identifier(name) in self.region_names
 
     def has_boundary(self, name: Identifier | str) -> bool:
-        """Whether a boundary with this name exists."""
+        """Whether a boundary (outer or interface) with this name exists."""
         return _as_identifier(name) in self.boundary_names
 
     def region(self, name: Identifier | str) -> Region:
@@ -111,7 +151,7 @@ class Geometry:
         raise UnknownEntityError(msg)
 
     def boundary(self, name: Identifier | str) -> Boundary:
-        """Return the boundary called ``name``.
+        """Return the boundary (outer or interface) called ``name``.
 
         Raises
         ------
