@@ -1,6 +1,6 @@
 # ADR 0020: Conditions and quantities on internal faces are declared as oriented interfaces between two regions; a jumping field comes later, on sub-meshes
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08), with the answers to the questions below
 - **Date:** 2026-12-08
 
 ## Context
@@ -476,7 +476,13 @@ Small PRs, in this order:
    continuous field), electrical contact and contact Joule heat with the
    electric module (ADR 0018).
 
-## Open questions for the author
+## Answers to the questions left open
+
+Jânio (2026-12-08) accepted every recommendation below, as written: interfaces in
+`geometry.interfaces` with `between`; every facet between the two regions by default;
+class 1 (PRs 1–4) now and the block machinery built once; source and contact on one
+interface refused; the mean temperature for field-dependent interface data;
+`layers` in the `interval` primitive; `contact_resistance`; ghosting for every model.
 
 1. **Declaration (Y2).** Interfaces in their own `geometry.interfaces`
    mapping with `between: [first, second]`, conditions still under
