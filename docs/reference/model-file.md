@@ -283,7 +283,60 @@ geometry:
   file's SHA-256, its unit and, for each region and boundary, its groups and
   number of cells or facets.
 
-STL meshes and FreeCAD files come later (ADR 0009).
+### STL file
+
+`cad` may also name an STL file (`.stl`, ASCII or binary) or a list of them,
+for geometry that exists only as a triangulated surface (scans, 3D printing,
+exports of other programs). Only `space: 3d`. Each closed surface becomes a
+solid; Gmsh groups the facets into faces and meshes the volumes inside them
+(see [Mesh an STL geometry](../how-to/mesh-an-stl-file.md)).
+
+```yaml
+geometry:
+  space: 3d
+  regions: [plate, insulation]
+  boundaries: [heated, cooled]
+  source:
+    cad: [plate.stl, foam.stl]    # one file or a list; recognised by the .stl suffix
+    unit: mm                      # required: STL carries no unit
+    feature_angle: 40 deg         # optional (default 40 deg; a bare number is in degrees)
+    regions:                      # optional, as for CAD files: solid names or a box
+      plate: Plate
+      insulation: {box: [[0 m, 0 m, 1 mm], [10 mm, 10 mm, 3 mm]]}
+    boundaries:                   # plane or box only: STL faces have no names
+      heated: {plane: {z: 0 m}}
+      cooled: {plane: {z: 3 mm}}
+```
+
+- **Solid names.** An ASCII file may hold several `solid <name>` ...
+  `endsolid` blocks; each is a solid with that name. A block without a name,
+  and a binary file, take the file's stem (`plate.stl`: `plate`). A block may
+  hold several separate closed surfaces: each is a body of that solid.
+- **Regions** work as for CAD files: by name (default: the region's name),
+  `box`, or every solid for a single region; every solid in one region.
+- **Faces.** Facets meeting at an angle above `feature_angle` start a new face
+  (`classifySurfaces` in Gmsh); a face that is not a disk (the side of a
+  cylinder) is split further, so the ends of a cylinder may come in several
+  pieces. Select them with `plane` or `box`; a face between two solids cannot
+  carry a condition yet.
+- **Checks** (before meshing, on every MPI process): each solid must be closed
+  (every edge shared by exactly two of its facets) and orientable; solids
+  must not cross themselves or each other (an edge through a facet) nor lie
+  inside one another (cavities in a solid are not supported). Touching solids
+  must share identical facets on their common face, which then makes the
+  conforming interface; facets that only overlap there are not detected, and
+  Gmsh may then fail or mesh the two solids apart.
+- **Faceted geometry.** The mesh nodes on the surface lie on the facets, and
+  a curved part stays a polyhedron (or less: mesh faces may cut across facet
+  edges). Planar faces are exact. Use a fine STL for curved parts.
+- **Mesh size.** `mesh.max_size` and `mesh.min_size` apply as for CAD files.
+- **Report.** As for CAD files, with `format: stl`, the `unit`, the
+  `feature_angle_deg`, `solids` (closed surfaces) and `volume_m3` per region,
+  `faces` and `area_m2` per boundary (from the facets), and the file's
+  `sha256` (`files`, a list of `file` and `sha256`, for several files).
+  `omphys cad FILE.stl --unit mm` lists the solids and faces.
+
+FreeCAD files come later (ADR 0009, 0021).
 
 ## Values that vary: expressions and tables
 
