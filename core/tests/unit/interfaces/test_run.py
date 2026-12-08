@@ -1,0 +1,131 @@
+"""``omphys run`` and ``api.run`` with fake mesher and solver (no FEM engine needed)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from omphys.application.ports.simulation import (
+    FieldSummary,
+    MeshedGeometry,
+    SimulationError,
+    SolveResult,
+)
+from omphys.domain.model import SimulationModel
+from omphys.interfaces import api
+from omphys.interfaces.cli.main import app
+
+runner = CliRunner()
+
+MODEL = """\
+schema_version: 1
+name: slab
+geometry:
+  space: 1d
+  regions: [bar]
+  boundaries: [left, right]
+  source: {primitive: interval, size: [1 m], sides: {left: xmin, right: xmax}}
+materials:
+  steel: {regions: bar, properties: {thermal_conductivity: 16 W/(m*K)}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: [left], temperature: 100 degC}
+      - {type: temperature, boundaries: [right], temperature: 0 degC}
+studies:
+  main: {steps: [{type: stationary}]}
+"""
+
+
+class FakeMesher:
+    def mesh(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> MeshedGeometry:
+        assert source is not None
+        return MeshedGeometry(None, {"bar": 1}, {"left": 1, "right": 2}, cells=10, vertices=11)
+
+
+class FakeSolver:
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        xdmf = output_dir / "heat.xdmf"
+        xdmf.write_text("", encoding="utf-8")
+        field = FieldSummary("heat", "temperature", "K", 273.15, 373.15)
+        return SolveResult((xdmf,), (field,), {"engine": "fake"})
+
+
+class FailingSolver:
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        msg = "transient steps are not supported yet"
+        raise SimulationError(msg)
+
+
+@pytest.fixture
+def model_file(tmp_path: Path) -> Path:
+    path = tmp_path / "slab_case.yaml"
+    path.write_text(MODEL, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def fake_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api, "GmshPrimitiveMesher", FakeMesher)
+    monkeypatch.setattr(api, "FenicsxSolverBackend", FakeSolver)
+
+
+@pytest.mark.usefixtures("fake_engine")
+def test_api_run_writes_to_results_next_to_the_model(model_file: Path) -> None:
+    report = api.run(model_file)
+    assert report.ok, report.problems
+    expected = model_file.parent / "results" / "slab_case"
+    assert report.output_dir == expected
+    manifest = json.loads((expected / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["model"]["name"] == "slab"
+    assert manifest["mesh"] == {"cells": 10, "vertices": 11}
+    assert manifest["engine"] == {"engine": "fake"}
+
+
+@pytest.mark.usefixtures("fake_engine")
+def test_cli_run_reports_fields_and_output(model_file: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["run", str(model_file), "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert "ok" in result.stdout
+    assert "10 cells, 11 vertices" in result.stdout
+    assert "heat.temperature: 273.15 to 373.15 K" in result.stdout
+    assert (out / "manifest.json").is_file()
+
+
+def test_cli_run_reports_validation_problems(model_file: Path) -> None:
+    text = model_file.read_text(encoding="utf-8").replace(
+        "boundaries: [left]", "boundaries: [lft]"
+    )
+    model_file.write_text(text, encoding="utf-8")
+    result = runner.invoke(app, ["run", str(model_file)])
+    assert result.exit_code == 1
+    assert "unknown boundary lft" in result.stderr
+    assert not (model_file.parent / "results").exists()
+
+
+def test_cli_run_reports_solver_errors(model_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(api, "GmshPrimitiveMesher", FakeMesher)
+    monkeypatch.setattr(api, "FenicsxSolverBackend", FailingSolver)
+    result = runner.invoke(app, ["run", str(model_file)])
+    assert result.exit_code == 1
+    assert "solving: transient steps are not supported yet" in result.stderr
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("dolfinx") is not None, reason="the FEM engine is installed"
+)
+def test_cli_run_without_engine_says_how_to_get_it(model_file: Path) -> None:
+    result = runner.invoke(app, ["run", str(model_file)])
+    assert result.exit_code == 1
+    assert "the FEM engine is not available" in result.stderr

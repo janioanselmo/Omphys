@@ -88,8 +88,11 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
       e `HEAT_FENICSX`, publicado em `omphys.fenicsx` no `pyproject.toml` do módulo;
     - overrides do mypy para dolfinx, ufl, gmsh, numpy e outros (não têm stubs; vêm do conda).
   - Falta, nesta ordem:
-    - [ ] `interfaces/api.py`: `run(path, output_dir, material_folders)`; CLI `omphys run MODEL
-          [-o DIR] [-m DIR]` (saída padrão `results/<nome>` ao lado do modelo);
+    - [x] `interfaces/api.py`: `run(path, output_dir, material_folders)`; CLI `omphys run MODEL
+          [-o DIR] [-m DIR]` (saída padrão `results/<stem do arquivo>` ao lado do modelo).
+          Sem motor FEM, `infrastructure/engine.py` (`engine_missing`) troca o ImportError por
+          uma mensagem que explica como instalar. Testes em `tests/unit/interfaces/test_run.py`
+          (08/12/2026);
     - [ ] o exemplo `copper_slab` usa o formato antigo `source: {box: {...}}`: passar para o novo
           e criar um exemplo estacionário (placa com temperatura numa face e convecção na outra,
           que tem solução analítica 1D);

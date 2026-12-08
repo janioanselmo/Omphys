@@ -32,6 +32,7 @@ from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import CellShape, Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError
+from omphys.infrastructure.engine import engine_missing
 
 Side = Literal["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"]
 _DIMENSION = {"interval": 1, "rectangle": 2, "box": 3}
@@ -159,9 +160,12 @@ def _build(
     boundaries: list[str],
     model: SimulationModel,
 ) -> MeshedGeometry:
-    import gmsh
-    from dolfinx.io import gmsh as gmshio
-    from mpi4py import MPI
+    try:
+        import gmsh
+        from dolfinx.io import gmsh as gmshio
+        from mpi4py import MPI
+    except ImportError as error:
+        raise engine_missing(error) from error
 
     comm = MPI.COMM_WORLD
     dimension = len(size)

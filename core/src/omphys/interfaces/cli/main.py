@@ -10,7 +10,7 @@ import typer
 
 from omphys import __version__
 from omphys.application.use_cases.list_modules import ModuleStatus
-from omphys.interfaces.api import installed_modules, model_schema, validate
+from omphys.interfaces.api import installed_modules, model_schema, run, validate
 
 app = typer.Typer(
     name="omphys",
@@ -86,6 +86,35 @@ def validate_command(
     for problem in report.problems:
         typer.echo(f"  {problem}", err=True)
     raise typer.Exit(code=1)
+
+
+@app.command(name="run")
+def run_command(
+    model: Annotated[Path, typer.Argument(help="Model file (YAML).")],
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output", "-o", help="Results folder (default: results/<model> next to the model)."
+        ),
+    ] = None,
+    materials: Annotated[
+        list[Path] | None,
+        typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
+    ] = None,
+) -> None:
+    """Validate, mesh and solve a model; write the fields (XDMF) and manifest.json."""
+    report = run(model, output, materials or ())
+    origin = report.validation.origin
+    if not report.ok or report.result is None or report.mesh is None:
+        typer.echo(f"ERR {origin}: {len(report.problems)} problem(s)", err=True)
+        for problem in report.problems:
+            typer.echo(f"  {problem}", err=True)
+        raise typer.Exit(code=1)
+    mesh = report.mesh
+    typer.echo(f"ok  {origin}: {mesh.cells} cells, {mesh.vertices} vertices")
+    for f in report.result.fields:
+        typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}")
+    typer.echo(f"    results in {report.output_dir}")
 
 
 @app.command()

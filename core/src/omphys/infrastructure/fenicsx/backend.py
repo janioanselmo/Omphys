@@ -16,6 +16,7 @@ from omphys.application.ports.simulation import (
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.study import LinearSolver, SolverSettings, Stationary
+from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
@@ -67,9 +68,12 @@ class FenicsxSolverBackend:
         SimulationError
             If a step type or feature is not supported yet, or PETSc fails.
         """
-        import dolfinx
-        from mpi4py import MPI
-        from petsc4py import PETSc
+        try:
+            import dolfinx
+            from mpi4py import MPI
+            from petsc4py import PETSc
+        except ImportError as error:
+            raise engine_missing(error) from error
 
         comm = MPI.COMM_WORLD
         output_dir.mkdir(parents=True, exist_ok=True)
