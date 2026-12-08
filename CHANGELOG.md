@@ -140,6 +140,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Python 3.12 or later** (was 3.11); CI tests 3.12, 3.13 and 3.14 (ADR 0016, amends ADR 0001).
+- CI: actions pinned by commit SHA and updated (`setup-uv` v10.4.2, `setup-micromamba` v3.2.1
+  on Node 24, `checkout` v7.0.1); runner image pinned to `ubuntu-24.04`; least-privilege
+  permissions; `uv sync --locked` without fallback; `UCX_TLS=self,sm,tcp` in the integration
+  job (MPI_Init aborted on runners with an RDMA card).
+- Dependabot: grouped weekly updates for Actions, uv and pre-commit, 7-day cooldown.
+- Security: zizmor checks the workflows; OpenSSF Scorecard weekly.
+- Docs: ADR 0016 (dependency, toolchain, security and release policy) and the how-to
+  "Maintain and update the project".
 - The pint import-linter contract forbids only direct imports, so every context can use `Quantity`.
 - ADRs 0001–0011 and 0013 accepted (0007: BSD-3-Clause).
 - Repository renamed to `janioanselmo/Omphys`.

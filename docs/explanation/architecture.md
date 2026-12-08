@@ -129,7 +129,7 @@ Resumo; detalhes em `docs/adr/`.
 
 | ADR | Decisão |
 | --- | --- |
-| 0001 | Python ≥ 3.11; C++ só se um gargalo medido exigir |
+| 0001 | Python ≥ 3.11 (≥ 3.12 desde a ADR 0016); C++ só se um gargalo medido exigir |
 | 0002 | Motor FEM: FEniCSx, atrás da porta `SolverBackend` |
 | 0003 | Malha e geometria: Gmsh |
 | 0004 | Modelo em YAML validado por Pydantic v2 |

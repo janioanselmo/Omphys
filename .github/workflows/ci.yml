@@ -9,14 +9,22 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege: jobs only read the repository (ADR 0016).
+permissions:
+  contents: read
+
+# Actions are pinned by commit SHA with the release in a comment; Dependabot updates both.
+# Runner image pinned (not ubuntu-latest) so an image migration never changes CI silently.
 jobs:
   quality:
     name: Lint, types and architecture
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked || uv sync
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
       - name: Ruff (PEP 8)
         run: |
           uv run ruff check .
@@ -28,23 +36,27 @@ jobs:
 
   tests:
     name: Unit tests (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13"]
+        # Supported versions (ADR 0016): the minimum declared in pyproject.toml up to the newest
+        # release the FEM stack is known to work with.
+        python: ["3.12", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python }}
-      - run: uv sync --locked || uv sync
+      - run: uv sync --locked
       - run: uv run pytest -m "not integration and not mpi" --cov --cov-report=term --cov-report=xml
       - run: uv run omphys modules
 
   integration:
     name: Integration tests (FEniCSx)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       # MPICH (conda-forge) talks through UCX, which tried the RDMA card (Azure MANA) some
       # runners have and failed with "Address not valid" in MPI_Init: the job died now and then
@@ -54,8 +66,10 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v7
-      - uses: mamba-org/setup-micromamba@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
         with:
           environment-file: environment.yml
           cache-environment: true

@@ -42,7 +42,7 @@ entre camadas são **verificadas no CI** pelo import-linter. Projeto completo em
 
 ## Primeiros passos (desenvolvimento)
 
-Requisitos: Python ≥ 3.11 e [uv](https://docs.astral.sh/uv/).
+Requisitos: Python ≥ 3.12 e [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/SUA-ORG/omphys.git

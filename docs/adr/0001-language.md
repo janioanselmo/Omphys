@@ -13,6 +13,9 @@ C inside FEniCSx and PETSc.
 
 Write omphys in Python ≥ 3.11. Add C++ only when a measured bottleneck requires it.
 
+> Amended by ADR 0016 (2026-12-08): the minimum is now Python 3.12, and it follows that
+> ADR's support policy.
+
 ## Alternatives considered
 
 - C++ only (as MOOSE): faster to run, much slower to contribute to for researchers.
