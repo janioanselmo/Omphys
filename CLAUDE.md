@@ -113,8 +113,27 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     falta de `density`/`heat_capacity` só aparece no `run`, não no `validate`.
   - [ ] Jânio: abrir `examples/thermal/copper_slab/results/copper_slab/warm_up_heat.xdmf` no
         ParaView (série temporal; gerado em 08/12/2026, ignorado pelo git).
-- Depois do transiente: radiação (não linear, Newton) e importação STEP (RF-31). A tarefa 11
-  (benchmark com caso COMSOL) depende de o Jânio fornecer o caso.
+- **Radiação (não linear, Newton) pronta** (decisão do Jânio, 08/12/2026: "pode seguir para a
+  radiação"), mesma branch `feat/transient-heat`, commits `726dad4` (código) e `aed1889` (docs).
+  - Protocolo: `nonlinear(context, setup, u) -> NonlinearTerms | None` (forma `N(u; v)` + valor
+    inicial do Newton); nota na ADR 0013. Backend: resíduo `a(u) - L + N(u)` com SNES
+    (`infrastructure/fenicsx/nonlinear.py`: `NewtonSolver`, `newton_options`; Jacobiano pelo
+    UFL), também no transiente (`NewtonThetaStepper`; θ aplicado a `N`). Física linear segue no
+    caminho linear (fatoração única). Newton parte do passo anterior > `initial` > palpite da
+    física (calor: maior temperatura das condições). Manifesto: `newton_iterations`.
+  - Calor: `eps*sigma*(T^4 - T_amb^4)` (σ = 5,670374419e-8). Verificação: MMS 2D com radiação
+    **P1 2,09; P2 3,10**; parede 1D com radiação + convecção (rel 1e-9); resfriamento radiativo
+    concentrado (CN: erro 0,012 K; Euler dt 0,1 s: 0,084 K, linear em dt).
+  - **Achado de desempenho:** threads OpenMP/BLAS do MUMPS deixavam cada fatoração ~50× mais
+    lenta. Backend resolve dentro de `single_threaded()` (`infrastructure/engine.py`, usa
+    `threadpoolctl`, adicionado ao `environment.yml` e instalado no WSL), salvo se o usuário
+    definir `OMP_NUM_THREADS`/`OPENBLAS_NUM_THREADS`/`MKL_NUM_THREADS`. Variável de ambiente não
+    serve: o OpenBLAS carrega com o numpy, antes do `run`. Suíte de integração: 150 s → 13 s
+    (série), 460 s → 55 s (`mpirun -n 2`); 20 testes de integração, 344 unitários.
+  - Limitações: Newton sem continuação (palpite ruim pode divergir; mensagem sugere passo
+    menor); radiação só para o ambiente (sem troca entre superfícies/fatores de forma).
+- Próximo: importação STEP (RF-31, tarefa 8). A tarefa 11 (benchmark COMSOL) depende de o Jânio
+  fornecer o caso.
 - [ ] Ainda a decidir com o Jânio (crítica de 08/12/2026): ADRs de expressões (espaço/tempo) e de
       composição de formas no acoplamento; avaliar ser solver dentro do FreeCAD FEM em vez de
       workbench próprio.
@@ -192,6 +211,7 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
 8. 🟠 `infrastructure/gmsh`: primitivas ✅; importação STEP preservando nomes (RF-31) pendente.
 9. ✅ `modules/heat`: `HeatTransfer` no domínio + formulação FEniCSx (estacionária e transiente) + teste MMS
    (P1 → 2,09, P2 → 3,10) + analíticas 1D/2D/3D. Job `integration` no CI. Transiente: MMS no tempo (Euler 1,01; CN 2,00), Fourier e limite estacionário.
+   Radiação (Newton): MMS P1 2,09 / P2 3,10, parede 1D e resfriamento concentrado.
 10. ✅ `infrastructure/fenicsx` + `infrastructure/io`: `omphys run` de ponta a ponta, saída XDMF e manifesto da execução.
 11. Benchmark de comparação cruzada com um caso COMSOL fornecido pelo autor.
 
