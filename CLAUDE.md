@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017 aceitas; 0014 e 0018 propostas)
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) integrar os agentes em paralelo que ainda rodam, um PR por branch: `NEWTON_CONTINUATION` (`feat/newton-globalisation`) e `CAD_2D_IMPORT` (`feat/cad-2d`); (2) `COMSOL_BENCHMARK`: merge do PR #40 (Jânio) e fechar; (3) `SURFACE_TO_SURFACE_RADIATION`: merge do PR #41 (Jânio); (4) depois do Newton, `TABULATED_RHO_CP` e `ADAPTIVE_TIME_STEP` (mesmos arquivos do Newton, não em paralelo com ele); `STL_FCSTD_IMPORT` (STL) pode ir em paralelo.
+**COMECE AQUI (08/12/2026), ORDEM:** (1) integrar os agentes em paralelo que ainda rodam, um PR por branch: `NEWTON_CONTINUATION` (`feat/newton-globalisation`) e `STL_FCSTD_IMPORT` (`feat/stl-import`, sobre o PR #43 de `CAD_2D_IMPORT`); (2) `COMSOL_BENCHMARK`: merge do PR #40 (Jânio) e fechar; (3) `SURFACE_TO_SURFACE_RADIATION`: merge do PR #41 (Jânio); (4) depois do Newton, `TABULATED_RHO_CP` e `ADAPTIVE_TIME_STEP` (mesmos arquivos do Newton, não em paralelo com ele); merges pendentes do Jânio: PRs #40, #41, #42, #43.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
