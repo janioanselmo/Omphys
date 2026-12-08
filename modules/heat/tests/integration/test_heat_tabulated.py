@@ -101,6 +101,7 @@ def test_wall_with_linear_conductivity_matches_kirchhoff(
     assert field.maximum == pytest.approx(T1, rel=1e-12)
     assert field.minimum == pytest.approx(_kirchhoff_face(), rel=1e-9)
     assert report.manifest["engine"]["newton_iterations"] >= 1
+    assert report.manifest["engine"]["newton_strategy"] == "line_search"
 
 
 def test_long_transient_reaches_the_kirchhoff_solution(

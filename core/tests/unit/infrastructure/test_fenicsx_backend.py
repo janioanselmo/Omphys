@@ -59,6 +59,18 @@ def test_newton_options_use_the_study_tolerances_and_linear_solver() -> None:
     assert options["snes_atol"] == 1e-9
     assert options["snes_max_it"] == 12
     assert options["pc_factor_mat_solver_type"] == "mumps"
+    assert options["snes_linesearch_type"] == "bt"  # kept: the fallback is the continuation
+
+
+def test_newton_statistics_add_up_and_name_the_strategy() -> None:
+    from omphys.infrastructure.fenicsx.nonlinear import NewtonStatistics
+
+    total = NewtonStatistics()
+    total.add(NewtonStatistics(iterations=4, solves=1))
+    assert total.strategy == "line_search"
+    total.add(NewtonStatistics(iterations=30, solves=1, continued=1, pseudo_steps=7))
+    assert total == NewtonStatistics(iterations=34, solves=2, continued=1, pseudo_steps=7)
+    assert total.strategy == "line_search+pseudo_transient"
 
 
 AXISYMMETRIC_MODEL = """schema_version: 1

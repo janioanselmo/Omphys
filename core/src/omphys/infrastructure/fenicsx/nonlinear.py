@@ -1,17 +1,87 @@
-"""Newton's method for nonlinear problems, with PETSc SNES.
+r"""Newton's method for nonlinear problems, with PETSc SNES and a continuation fallback.
 
 The backend builds the residual ``F(u; v)`` from a formulation's linear forms
 and its :class:`~omphys.infrastructure.fenicsx.context.NonlinearTerms`; the
 Jacobian is derived by UFL. dolfinx is imported lazily.
+
+Globalisation
+-------------
+Each solve is first tried with Newton's method and a backtracking line search
+(``newtonls`` with ``bt``), exactly as before the fallback existed: a problem
+that converges this way gives the same iterates and the same result.
+
+Only if that fails does :class:`NewtonSolver` restart from the starting value
+with *pseudo-transient continuation* (Kelley and Keyes, SIAM J. Numer. Anal.
+35, 1998): it marches
+
+.. math::
+
+    F(u^{k+1}) + \frac{s}{\tau_k}\, M (u^{k+1} - u^k) = 0
+
+in a pseudo-time towards the steady state ``F(u) = 0``, each step solved by
+the same SNES. ``M`` is the mass matrix of the field (``inner(u, v) dx``) and
+``s`` the ratio of the mean diagonals of the Jacobian at the start and of
+``M``: the pseudo-time ``tau`` is dimensionless, and ``tau = 1`` damps as
+much as the Jacobian's own diagonal, whatever the units of the physics.
+``tau`` starts at :data:`PSEUDO_START` and follows the residual (switched
+evolution relaxation: ``tau_{k+1} = tau_k ||F(u^{k-1})|| / ||F(u^k)||``,
+bounded to a factor :data:`PSEUDO_GROWTH`); a step that took at most
+:data:`EASY_STEP` Newton iterations at least doubles ``tau`` (while the field
+still travels, the residual alone would hold ``tau`` back); a step that fails
+is retried from the same state with a quarter of ``tau``. Once ``tau``
+reaches :data:`PSEUDO_END` the pseudo-time term is negligible and plain
+Newton is tried again from there. Dirichlet rows are ``u - g`` in the
+residual, so the conditions hold in every step. The method gives up after
+:data:`MAX_PSEUDO_STEPS` steps or when ``tau`` falls below :data:`PSEUDO_MIN`.
+In a transient step the same fallback applies to the residual of one time
+step. The continuation is compiled only when first needed.
+
+For heat this is a march towards steady state with an artificial capacity;
+it needs nothing from the physics (no scale, no parameter to ramp).
+
+Measurements (08/12/2026, WSL, dolfinx 0.11): the radiation MMS (3 iterations
+per solve, P1 and P2), the radiating wall (5), lumped radiative cooling (CN
+404, Euler 4000 over the step), the Kirchhoff k(T) wall (5; transient 69) and
+the k(T) MMS (5) converge at the first try with the same iterations and
+bit-identical results. The reproducer (``test_heat_newton_continuation``: k
+tabulated from 1 to 1000 W/(m K) between 300 and 1000 K, radiation from
+2000 K, start at 10 K where k is constant, so the Jacobian misses the rise of
+k) stagnated with every SNES line search tried: ``bt`` (the default, also with
+100 iterations or quadratic order), ``l2``, ``cp``, ``basic``, ``nleqerr`` and
+the trust region ``newtontr``; ``l2``, ``cp``, ``basic`` and ``newtontr`` even
+broke radiation cases that converge with ``bt``, so the line search stays
+``bt``. A Newton homotopy ``F(u) = (1 - lambda) F(u_0)`` stagnated as well.
+Pseudo-transient continuation solves it in 47 pseudo-steps (403 iterations,
+the failed first attempt included), to the solution Newton finds from a good
+start.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import SolverSettings
+
+PSEUDO_START = 1.0
+"""First dimensionless pseudo-time step of the continuation."""
+
+PSEUDO_END = 1.0e6
+"""Pseudo-time step from which plain Newton's method is tried again."""
+
+PSEUDO_MIN = 1.0e-8
+"""Smallest pseudo-time step before the continuation gives up."""
+
+PSEUDO_GROWTH = 10.0
+"""Largest factor by which the pseudo-time step grows (or shrinks) per step."""
+
+EASY_STEP = 4
+"""Newton iterations up to which a pseudo-time step at least doubles the next one."""
+
+MAX_PSEUDO_STEPS = 100
+"""Most pseudo-time steps (converged or not) in one solve."""
 
 
 def newton_options(settings: SolverSettings, linear: Mapping[str, Any]) -> dict[str, Any]:
@@ -26,8 +96,46 @@ def newton_options(settings: SolverSettings, linear: Mapping[str, Any]) -> dict[
     }
 
 
+@dataclass(slots=True)
+class NewtonStatistics:
+    """Work done by Newton's method over one or more solves.
+
+    Attributes
+    ----------
+    iterations : int
+        Newton iterations, those of failed attempts and of the continuation included.
+    solves : int
+        Nonlinear solves (one per stationary step or time step).
+    continued : int
+        Solves that needed the continuation fallback.
+    pseudo_steps : int
+        Pseudo-time steps of the continuation, failed ones included.
+    """
+
+    iterations: int = 0
+    solves: int = 0
+    continued: int = 0
+    pseudo_steps: int = 0
+
+    def add(self, other: NewtonStatistics) -> None:
+        """Add the counts of ``other`` to these."""
+        self.iterations += other.iterations
+        self.solves += other.solves
+        self.continued += other.continued
+        self.pseudo_steps += other.pseudo_steps
+
+    @property
+    def strategy(self) -> str:
+        """``"line_search"``, or ``"line_search+pseudo_transient"`` if any solve needed it."""
+        return "line_search+pseudo_transient" if self.continued else "line_search"
+
+
 class NewtonSolver:
     """Solve ``F(u; v) = 0`` for a dolfinx function ``u``, starting from its current value.
+
+    Newton's method with a backtracking line search; if it fails,
+    pseudo-transient continuation from the starting value (see the module
+    docstring).
 
     Parameters
     ----------
@@ -51,30 +159,149 @@ class NewtonSolver:
         options: Mapping[str, Any],
         prefix: str,
     ) -> None:
-        """Compile the residual and its Jacobian."""
+        """Compile the residual and its Jacobian; the continuation is compiled on first need."""
         from dolfinx.fem.petsc import NonlinearProblem
 
+        self.u = u
+        self.residual = residual
+        self.bcs = list(bcs)
+        self.options = dict(options)
+        self.prefix = prefix
         self.problem = NonlinearProblem(
-            residual, u, bcs=list(bcs), petsc_options=dict(options), petsc_options_prefix=prefix
+            residual, u, bcs=self.bcs, petsc_options=self.options, petsc_options_prefix=prefix
         )
+        self.statistics = NewtonStatistics()
+        """Counts over every call of :meth:`solve`."""
+        self._pseudo: _PseudoTransient | None = None
 
     def solve(self) -> int:
-        """Run Newton's method; return the number of iterations.
+        """Run Newton's method, with continuation if needed; return the iterations.
+
+        The iterations are those of this call, failed attempts and
+        continuation included; the running totals are in :attr:`statistics`.
 
         Raises
         ------
         SimulationError
-            If it does not converge.
+            If neither Newton's method nor the continuation converges.
         """
-        self.problem.solve()
-        snes = self.problem.solver
-        reason = snes.getConvergedReason()
-        iterations = int(snes.getIterationNumber())
-        if reason <= 0:
+        from dolfinx.fem.petsc import assign
+
+        start = self.problem.x.duplicate()
+        assign(self.u, start)
+        done = NewtonStatistics(solves=1)
+        try:
+            if _run(self.problem, self.u, done):
+                return done.iterations
+            first = int(self.problem.solver.getConvergedReason())
+            done.continued = 1
+            assign(start, self.u)
+            if self._pseudo is None:
+                self._pseudo = _PseudoTransient(self)
+            if self._pseudo.march(done):
+                return done.iterations
             msg = (
-                f"Newton's method did not converge in {iterations} iterations "
-                f"(PETSc reason {reason}); try a smaller time step, a closer initial "
-                "value or more iterations (solver.max_iterations)"
+                f"Newton's method did not converge (PETSc reason {first}), nor its "
+                f"pseudo-transient continuation ({done.pseudo_steps} steps, "
+                f"{done.iterations} iterations in all); try a smaller time step, a closer "
+                "initial value or more iterations (solver.max_iterations)"
             )
             raise SimulationError(msg)
-        return iterations
+        finally:
+            start.destroy()
+            self.statistics.add(done)
+
+
+def _run(problem: Any, u: Any, done: NewtonStatistics) -> bool:
+    """Solve ``problem`` from ``u`` (which receives the last iterate); return whether it converged.
+
+    Same steps as ``NonlinearProblem.solve`` of dolfinx.
+    """
+    from dolfinx.fem.petsc import assign
+    from petsc4py import PETSc
+
+    snes, x = problem.solver, problem.x
+    assign(u, x)
+    snes.solve(None, x)
+    x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
+    assign(x, u)
+    done.iterations += int(snes.getIterationNumber())
+    return int(snes.getConvergedReason()) > 0
+
+
+class _PseudoTransient:
+    """Pseudo-transient continuation of a :class:`NewtonSolver` (see the module docstring)."""
+
+    def __init__(self, newton: NewtonSolver) -> None:
+        """Compile ``F(u) + kappa inner(u - u_old, v) dx`` and the mass matrix."""
+        import ufl
+        from dolfinx import default_scalar_type, fem
+        from dolfinx.fem.petsc import NonlinearProblem, assemble_matrix
+
+        u = newton.u
+        space = u.function_space
+        mesh = space.mesh
+        self.newton = newton
+        self.old = fem.Function(space)
+        self.kappa = fem.Constant(mesh, default_scalar_type(0.0))
+        v = newton.residual.arguments()[0]
+        dx = ufl.dx(domain=mesh)
+        pseudo = newton.residual + self.kappa * ufl.inner(u - self.old, v) * dx
+        self.problem = NonlinearProblem(
+            pseudo,
+            u,
+            bcs=newton.bcs,
+            petsc_options=newton.options,
+            petsc_options_prefix=f"{newton.prefix}ptc_",
+        )
+        trial = ufl.TrialFunction(space)
+        mass = assemble_matrix(fem.form(ufl.inner(trial, v) * dx))
+        mass.assemble()
+        self.mass_diagonal = mass.getDiagonal()
+        mass.destroy()
+
+    def march(self, done: NewtonStatistics) -> bool:
+        """March in pseudo-time from ``u``, then finish with Newton; return if it converged."""
+        from dolfinx.fem.petsc import assign
+
+        newton = self.newton
+        snes = newton.problem.solver
+        x = newton.problem.x
+        residual = x.duplicate()
+        assign(newton.u, x)
+        jacobian = newton.problem.A
+        snes.computeFunction(x, residual)
+        snes.computeJacobian(x, jacobian, newton.problem.P_mat or jacobian)
+        diagonal = jacobian.getDiagonal()
+        scale = diagonal.norm(1) / max(self.mass_diagonal.norm(1), 1e-300)
+        diagonal.destroy()
+        norm = residual.norm()
+        tau = PSEUDO_START
+        try:
+            while done.pseudo_steps < MAX_PSEUDO_STEPS and tau >= PSEUDO_MIN:
+                if tau >= PSEUDO_END:
+                    reached = newton.u.x.array.copy()
+                    if _run(newton.problem, newton.u, done):
+                        return True
+                    newton.u.x.array[:] = reached  # keep marching from the last pseudo-step
+                    tau = PSEUDO_END / PSEUDO_GROWTH
+                    continue
+                self.old.x.array[:] = newton.u.x.array
+                self.kappa.value = scale / tau
+                done.pseudo_steps += 1
+                before = done.iterations
+                if not _run(self.problem, newton.u, done):
+                    newton.u.x.array[:] = self.old.x.array
+                    tau /= 4
+                    continue
+                assign(newton.u, x)
+                snes.computeFunction(x, residual)
+                new = residual.norm()
+                ratio = norm / new if new > 0 else PSEUDO_GROWTH
+                if done.iterations - before <= EASY_STEP:
+                    ratio = max(ratio, 2.0)
+                tau *= min(max(ratio, 1 / PSEUDO_GROWTH), PSEUDO_GROWTH)
+                norm = new
+            return False
+        finally:
+            residual.destroy()

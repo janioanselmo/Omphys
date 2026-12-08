@@ -26,7 +26,11 @@ from omphys.infrastructure.fenicsx.context import (
     FenicsxFormulation,
     LinearForms,
 )
-from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, newton_options
+from omphys.infrastructure.fenicsx.nonlinear import (
+    NewtonSolver,
+    NewtonStatistics,
+    newton_options,
+)
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions
 from omphys.infrastructure.fenicsx.transient import integrate
@@ -72,7 +76,12 @@ class FenicsxSolverBackend:
     each step starts from the fields of the previous steps; a transient step
     whose physics has not been solved yet starts from its initial condition.
     A formulation with nonlinear terms is solved with Newton's method (PETSc
-    SNES). Coupling comes in phase 2.
+    SNES) with a backtracking line search; if it fails, with pseudo-transient
+    continuation (see :mod:`omphys.infrastructure.fenicsx.nonlinear`). The
+    manifest then reports ``newton_iterations`` (failed attempts included)
+    and ``newton_strategy``; if a solve needed the continuation, also
+    ``newton_continued`` (solves) and ``newton_pseudo_steps``. Coupling comes
+    in phase 2.
 
     XDMF holds only fields of the mesh's geometry degree (P1 on a linear
     mesh). A field of another degree, such as P2, is interpolated into that
@@ -123,7 +132,7 @@ class FenicsxSolverBackend:
         boundary: list[BoundaryQuantity] = []
         unknowns = 0
         time_steps = 0
-        newton_iterations = 0
+        newton = NewtonStatistics()
         started = time.perf_counter()
         for study in model.studies:
             states: dict[str, Any] = {}
@@ -136,7 +145,7 @@ class FenicsxSolverBackend:
                     where = f"{study.name}_step{number}" if numbered else str(study.name)
                     stem = f"{where}_{setup.label}"
                     with single_threaded():
-                        written, summary, dofs, iterations, quantities = self._solve_one(
+                        written, summary, dofs, statistics, quantities = self._solve_one(
                             model, mesh, setup, step, output_dir, stem, states, now
                         )
                     boundary.extend(
@@ -145,7 +154,7 @@ class FenicsxSolverBackend:
                         )
                         for name, b, unit, value, at in quantities
                     )
-                    newton_iterations += iterations
+                    newton.add(statistics)
                     files.extend(written.files)
                     if written.note is not None and written.note not in notes:
                         notes.append(written.note)
@@ -165,8 +174,12 @@ class FenicsxSolverBackend:
         }
         if time_steps:
             info["time_steps"] = time_steps
-        if newton_iterations:
-            info["newton_iterations"] = newton_iterations
+        if newton.solves:
+            info["newton_iterations"] = newton.iterations
+            info["newton_strategy"] = newton.strategy
+        if newton.continued:
+            info["newton_continued"] = newton.continued
+            info["newton_pseudo_steps"] = newton.pseudo_steps
         if notes:
             info["notes"] = notes
         return SolveResult(tuple(files), tuple(fields), info, tuple(boundary))
@@ -181,13 +194,13 @@ class FenicsxSolverBackend:
         stem: str,
         states: dict[str, Any],
         now: float = 0.0,
-    ) -> tuple[FieldOutput, FieldSummary, int, int, list[_Integral]]:
+    ) -> tuple[FieldOutput, FieldSummary, int, NewtonStatistics, list[_Integral]]:
         """Solve one physics in one step.
 
         ``now`` (s) is the time of a stationary step; a transient step starts
         at the start of its span. Returns the output (files written and note),
-        the field summary, the unknowns, the Newton iterations and the boundary quantities (name,
-        boundary, unit, value, time).
+        the field summary, the unknowns, the counts of Newton's method and the boundary
+        quantities (name, boundary, unit, value, time).
         """
         import ufl
         from dolfinx import fem
@@ -208,7 +221,7 @@ class FenicsxSolverBackend:
         instant: float | None = None
         flow_instant: float | None = None
         residual: Any = None
-        iterations = 0
+        statistics = NewtonStatistics()
         with FieldOutput(output_dir, stem, forms.space, forms.field_name) as output:
             try:
                 if isinstance(step, Stationary) and terms is None:
@@ -223,7 +236,8 @@ class FenicsxSolverBackend:
                     newton = NewtonSolver(
                         residual, uh, forms.bcs, newton_options(step.solver, options), prefix
                     )
-                    iterations = newton.solve()
+                    newton.solve()
+                    statistics = newton.statistics
                 elif isinstance(step, Transient):
                     uh = fem.Function(forms.space, name=forms.field_name)
                     _set_start(uh, context, previous, None)
@@ -236,7 +250,7 @@ class FenicsxSolverBackend:
                         nonlocal residual, flow_instant
                         residual, flow_instant = form, at
 
-                    iterations = integrate(
+                    integrate(
                         context,
                         forms,
                         mass,
@@ -248,6 +262,7 @@ class FenicsxSolverBackend:
                         terms,
                         unknown,
                         last_step,
+                        statistics,
                     )
                     instant = step.span.end.si_value
             except SimulationError as error:
@@ -277,7 +292,7 @@ class FenicsxSolverBackend:
             else:
                 flows = integrate_over_boundaries(context, item.integrand)
                 quantities.extend((item.name, b, item.unit, v, instant) for b, v in flows)
-        return output, summary, dofs, iterations, quantities
+        return output, summary, dofs, statistics, quantities
 
 
 _Integral = tuple[str, str, str, float, float | None]
