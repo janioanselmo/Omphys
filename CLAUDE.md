@@ -67,10 +67,18 @@ Decisões: `docs/adr/` (0001–0013 aceitas; 0014 proposta).
 
 Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/clear` e `/retomar`.
 
+- **Tudo na `main` (08/12/2026, Jânio: "faça você TUDO"):** PR #10 (ponta a ponta) e a pilha
+  da noite, um PR por branch, com merge commit e CI verde: #11 transiente + radiação + CAD, #12
+  axissimétrico, #13 localização da validação, #14 malha `.msh`, #15 k(T), #16 grupos da malha +
+  README. Branches apagadas. Nenhuma branch de trabalho aberta.
+- **CI corrigido** (08/12/2026): o job `integration` morria com código 143 em 1 s, antes de
+  qualquer teste, sempre que o `setup-micromamba` restaurava o ambiente do cache ("Cache hit");
+  com "Cache miss" passava. Trocado `cache-environment` por `cache-downloads` (commit `848afd2`,
+  no PR #12). Os e-mails de falha que o Jânio recebeu vinham daí.
 - PR #9 (ambiente WSL2 + job `integration` no CI) **com merge em 08/12/2026**.
 - **Caminho mínimo de ponta a ponta pronto** (decisão do Jânio, 08/12/2026: "monte o caminho
   mínimo de ponta a ponta"; absorve as tarefas 7–10), branch `feat/end-to-end-heat`, **PR
-  #10 aberto, CI todo verde** (08/12/2026). Rodado no WSL em série e com `mpirun -n 2`.
+  #10 com merge em 08/12/2026**. Rodado no WSL em série e com `mpirun -n 2`.
   - `omphys run MODEL [-o DIR] [-m DIR]` e `api.run`: valida → malha (primitivas Gmsh com lados
     nomeados em `geometry.source`) → calor **estacionário linear** (temperatura, fluxo,
     convecção, fonte) → XDMF + `.h5` + `manifest.json` em `results/<name do modelo>` (saída
@@ -89,8 +97,7 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     material constante por região; física no domínio todo.
   - [ ] Jânio: abrir `examples/thermal/steel_wall/results/steel_wall/steady_heat.xdmf` no
         ParaView (gerado em 08/12/2026, ignorado pelo git).
-  - [ ] Jânio: revisar e fazer o merge do PR #10 (CI verde em 08/12/2026; uma falha do job
-        `integration` com código 143 em 1 s foi do runner: passou ao rodar de novo).
+  - [x] Merge do PR #10 (08/12/2026).
 - **Estudo transiente do calor pronto** (decisão do Jânio, 08/12/2026: "pode seguir para o
   transiente"), branch `feat/transient-heat`, empilhada no PR #10 (depois do merge, rebase em
   `main` e abrir o PR). Commits `457e42e` (código) e `563c273` (docs), com push. Verificado no
@@ -171,11 +178,11 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     (subida 2qt/(ρcR), rel 1e-9). Exemplo `examples/thermal/pipe_insulation` (P1, malha 5 mm:
     305,633 K × 305,650 K exato). WSL 41 testes de integração (série e `mpirun -n 2`).
 - **Trabalho autônomo da noite de 08/12/2026** (Jânio foi dormir e pediu "o máximo sem mim" e
-  desligar o PC no fim). Pilha de branches, todas com push, nenhuma com PR nem merge, cada uma
+  desligar o PC no fim). Pilha de branches (**todas com merge em 08/12/2026, PRs #11–#16**), cada uma
   sobre a anterior: `feat/transient-heat` → `feat/axisymmetric` → `fix/validation-line` →
   `feat/mesh-file` → `feat/tabulated-properties` → `feat/mesh-groups-listing` (topo; inclui o
-  README atualizado e as correções da revisão). Depois do merge do PR #10: rebase da pilha em
-  `main` e um PR por branch, na ordem (ou juntar, se o Jânio preferir).
+  README atualizado e as correções da revisão). Não precisou de rebase: com merge commit no #10,
+  a pilha já estava sobre a `main`.
   - Revisão independente por agente (só leitura) achou 3 problemas, corrigidos no topo: LaTeX
     `ho` quebrado na teoria; unidade dos pontos de tabela não conferida (agora `omphys
     validate` acusa, p. ex. números sem unidade em temperatura); tamanho negativo de primitiva
