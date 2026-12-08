@@ -6,10 +6,13 @@ description: Copper slab held at 100 degC on one side and cooled by air on the o
 
 geometry:
   space: 3d
-  # Read by the geometry adapters from phase 1, task 8; regions and boundaries are named here.
-  source: {box: {size: [10 cm, 10 cm, 1 cm]}}
   regions: [slab]
   boundaries: [hot_face, cold_face]
+  # A Gmsh box; the other four sides are insulated.
+  source:
+    primitive: box
+    size: [10 cm, 10 cm, 1 cm]
+    sides: {hot_face: zmin, cold_face: zmax}
 
 mesh:
   max_size: 5 mm

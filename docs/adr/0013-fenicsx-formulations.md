@@ -1,0 +1,63 @@
+# ADR 0013: Modules publish FEniCSx formulations through `omphys.fenicsx`, built from a `FenicsxContext`
+
+- **Status:** Accepted (Jânio, 2026-12-08)
+- **Date:** 2026-12-08
+
+## Context
+
+Weak forms belong to the physics modules (CLAUDE.md, rule 4), but the solver
+backend that assembles and solves them lives in the core, which must never
+import a module (ADR 0008). The backend therefore needs a way to find the weak
+form of a physics by name. A formulation also needs the mesh, the Gmsh tags of
+regions and boundaries, integration measures, SI constants and cell-wise
+material fields. If each module computed those itself, every module would
+duplicate tag lookups, unit handling and material checks.
+
+## Decision
+
+1. Each module publishes one formulation object per physics in the
+   `omphys.fenicsx` entry-point group, named like the physics (ADR 0012):
+
+   ```toml
+   [project.entry-points."omphys.fenicsx"]
+   heat_transfer = "omphys_heat.infrastructure.fenicsx:HEAT_FENICSX"
+   ```
+
+2. A formulation satisfies the `FenicsxFormulation` protocol: for now one
+   method, `stationary(context, setup) -> LinearForms`, which returns the
+   bilinear form, the linear form, the Dirichlet conditions, the function space
+   and the field name. Transient and nonlinear methods will be added to the
+   protocol when the backend supports them.
+
+3. The core gives the formulation a `FenicsxContext`. It holds the dolfinx mesh
+   and tags and offers `dx(regions)`, `ds(boundaries)`, `constant(quantity)`
+   (SI value), `material_field(name)` (DG0, constant properties for now),
+   `boundary_dofs(space, boundaries)` and `check_whole_domain()`.
+
+4. The backend (`FenicsxSolverBackend`) owns the rest: the PETSc solver
+   options, the solve, the convergence check, the output files (XDMF) and the
+   field summaries for the run manifest.
+
+## Alternatives considered
+
+- **Put the formulation in the `PhysicsInterface`:** the interface is in the
+  domain, which must not import dolfinx or ufl (rule 1).
+- **Let the module solve too (return a solution, not forms):** each module
+  would repeat solver set-up, output and MPI handling. Coupling (phase 2) also
+  needs forms, so that segregated and monolithic strategies can combine them.
+- **Pass raw dolfinx objects instead of a context:** formulations would depend
+  on how the mesher numbers tags and stores materials, and every module would
+  have to change if that changes.
+
+## Consequences
+
+- A physics module now publishes three kinds of entry points: the manifest
+  (`omphys.modules`), the interface (`omphys.physics`) and the formulation
+  (`omphys.fenicsx`). A missing formulation is reported when a model is run,
+  not when it is validated.
+- `FenicsxContext` becomes part of the public contract for module authors:
+  new helpers can be added; changing existing ones is a breaking change.
+- The MMS tests of a physics can reuse its forms directly and add manufactured
+  sources and boundary data, as `omphys_heat` does.
+- Coupling forms (phase 2) need their own decision on how forms of several
+  physics are combined (pending, see CLAUDE.md).

@@ -11,7 +11,11 @@ from pathlib import Path
 
 from omphys import __version__
 from omphys.application.use_cases.list_modules import ModuleReport, list_modules
+from omphys.application.use_cases.run_model import RunReport, run_model
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
+from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
+from omphys.infrastructure.io.manifest import JsonManifestWriter
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
 from omphys.infrastructure.plugins.entry_points import EntryPointModuleSource
@@ -51,15 +55,61 @@ def validate(path: str | Path, material_folders: Iterable[str | Path] = ()) -> V
         ``report.ok``, ``report.model`` and ``report.problems``.
     """
     model_file = Path(path)
-    folders = [Path(f) for f in material_folders]
-    for base in (model_file.parent, Path.cwd()):
-        folders.extend(base / folder for folder in DEFAULT_MATERIAL_FOLDERS)
     return validate_model(
         model_file,
         YamlDocumentReader(),
         EntryPointPhysicsCatalog(),
-        YamlMaterialLibrary(dict.fromkeys(folders)),
+        _material_library(model_file, material_folders),
     )
+
+
+def run(
+    path: str | Path,
+    output_dir: str | Path | None = None,
+    material_folders: Iterable[str | Path] = (),
+) -> RunReport:
+    """Validate, mesh and solve a model file, writing the fields and a run manifest.
+
+    Needs the FEM engine (dolfinx, Gmsh, MPI); without it the report carries a
+    problem saying so. Run in parallel with ``mpirun -n 4 omphys run ...``.
+
+    Parameters
+    ----------
+    path : str or Path
+        The model file (YAML).
+    output_dir : str or Path, optional
+        Folder for the results. Default: ``results/<model name>`` next to the
+        model file.
+    material_folders : iterable of str or Path, optional
+        As in :func:`validate`.
+
+    Returns
+    -------
+    RunReport
+        ``report.ok``, ``report.output_dir``, ``report.result`` (files and field
+        ranges), ``report.manifest`` and ``report.problems``.
+    """
+    model_file = Path(path)
+    return run_model(
+        model_file,
+        Path(output_dir) if output_dir is not None else None,
+        reader=YamlDocumentReader(),
+        catalog=EntryPointPhysicsCatalog(),
+        materials=_material_library(model_file, material_folders),
+        mesher=GmshPrimitiveMesher(),
+        solver=FenicsxSolverBackend(),
+        manifest_writer=JsonManifestWriter(),
+        core_version=__version__,
+    )
+
+
+def _material_library(
+    model_file: Path, material_folders: Iterable[str | Path]
+) -> YamlMaterialLibrary:
+    folders = [Path(f) for f in material_folders]
+    for base in (model_file.parent, Path.cwd()):
+        folders.extend(base / folder for folder in DEFAULT_MATERIAL_FOLDERS)
+    return YamlMaterialLibrary(dict.fromkeys(folders))
 
 
 def model_schema() -> dict[str, object]:

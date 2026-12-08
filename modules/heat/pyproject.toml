@@ -20,5 +20,9 @@ heat = "omphys_heat.manifest:MANIFEST"
 [project.entry-points."omphys.physics"]
 heat_transfer = "omphys_heat.domain.heat_transfer:HEAT_TRANSFER"
 
+# FEniCSx weak form of each physics, by physics name (ADR 0013).
+[project.entry-points."omphys.fenicsx"]
+heat_transfer = "omphys_heat.infrastructure.fenicsx:HEAT_FENICSX"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/omphys_heat"]

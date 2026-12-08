@@ -1,0 +1,133 @@
+"""Ports for meshing, solving and recording a simulation run."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from omphys.domain.model import SimulationModel
+
+
+class SimulationError(Exception):
+    """Raised by an adapter when a valid model cannot be meshed or solved.
+
+    For example, a feature the engine does not support yet, a geometry source
+    that cannot be built or a solver that does not converge. The message is
+    shown to the user as is.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class MeshedGeometry:
+    """A mesh ready for the solver, with the tags of the named regions and boundaries.
+
+    Parameters
+    ----------
+    handle : Any
+        Engine-specific mesh object, opaque to the application.
+    region_tags : Mapping of str to int
+        Physical tag of each region.
+    boundary_tags : Mapping of str to int
+        Physical tag of each boundary.
+    cells : int
+        Number of cells (all processes).
+    vertices : int
+        Number of vertices (all processes).
+    """
+
+    handle: Any
+    region_tags: Mapping[str, int]
+    boundary_tags: Mapping[str, int]
+    cells: int
+    vertices: int
+
+
+class GeometryMesher(Protocol):
+    """Builds the geometry of a model and meshes it (ADR 0003, 0009)."""
+
+    def mesh(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> MeshedGeometry:
+        """Build and mesh the geometry.
+
+        Parameters
+        ----------
+        model : SimulationModel
+            The validated model (space, region and boundary names, mesh settings).
+        source : Mapping or None
+            The ``geometry.source`` section of the model file.
+        base_dir : Path
+            Folder of the model file, for relative CAD paths.
+
+        Raises
+        ------
+        SimulationError
+            If the geometry cannot be built or meshed.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class FieldSummary:
+    """Range of a solved field, for the run report.
+
+    Parameters
+    ----------
+    physics : str
+        Label of the physics setup.
+    name : str
+        Field name (e.g. ``temperature``).
+    unit : str
+        SI unit of ``minimum`` and ``maximum``.
+    minimum, maximum : float
+        Range of the nodal values.
+    """
+
+    physics: str
+    name: str
+    unit: str
+    minimum: float
+    maximum: float
+
+
+@dataclass(frozen=True, slots=True)
+class SolveResult:
+    """What a solver produced.
+
+    Parameters
+    ----------
+    files : tuple of Path
+        Result files written.
+    fields : tuple of FieldSummary
+        One summary per solved field.
+    info : Mapping of str to Any
+        Engine details for the run manifest (versions, processes, unknowns, timings).
+    """
+
+    files: tuple[Path, ...]
+    fields: tuple[FieldSummary, ...]
+    info: Mapping[str, Any] = field(default_factory=dict)
+
+
+class SolverBackend(Protocol):
+    """Solves the studies of a model on a mesh and writes the fields."""
+
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        """Solve every study of the model.
+
+        Raises
+        ------
+        SimulationError
+            If a feature is not supported or the solver fails.
+        """
+        ...
+
+
+class ManifestWriter(Protocol):
+    """Records how a run was made (RNF-02)."""
+
+    def write(self, path: Path, manifest: Mapping[str, Any]) -> None:
+        """Write the manifest to ``path``."""
+        ...

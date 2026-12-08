@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -26,11 +27,17 @@ class ValidationReport:
         The validated model; ``None`` when there are problems.
     problems : tuple of Problem
         Every problem found, each with file, line and field when known.
+    document : ModelDoc or None, optional
+        The shape-checked document, when it could be read.
+    data : Any, optional
+        The raw parsed content, when it could be read.
     """
 
     origin: str
     model: SimulationModel | None
     problems: tuple[Problem, ...]
+    document: ModelDoc | None = None
+    data: Any = None
 
     @property
     def ok(self) -> bool:
@@ -91,4 +98,4 @@ def validate_model(
         )
         for p in problems
     )
-    return ValidationReport(origin, model, located)
+    return ValidationReport(origin, model, located, doc, document.data)

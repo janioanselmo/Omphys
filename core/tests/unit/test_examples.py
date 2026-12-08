@@ -1,0 +1,24 @@
+"""Every example model validates and its geometry source is understood by the mesher."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from omphys.infrastructure.gmsh.primitives import parse_source
+from omphys.interfaces.api import validate
+
+EXAMPLES = sorted((Path(__file__).parents[3] / "examples").rglob("model.yaml"))
+
+
+def test_examples_are_found() -> None:
+    assert EXAMPLES
+
+
+@pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.parent.name)
+def test_example_validates_and_its_source_parses(path: Path) -> None:
+    report = validate(path)
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.model is not None and report.document is not None
+    parse_source(report.model, report.document.geometry.source)

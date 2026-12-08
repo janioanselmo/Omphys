@@ -47,9 +47,23 @@ All notable changes to this project are documented here. The format follows
   how-to "Use Omphys on Windows (WSL2)".
 - FEM stack integration tests, run by a new CI job (serial and `mpirun -n 2`).
 - ADR 0011: the project is named Omphys (packages stay `omphys`).
+- `omphys run` and `run()` in the API: validate, mesh and solve a model, write the
+  fields (XDMF) and `manifest.json` (versions, platform, model SHA-256, mesh,
+  timings, field ranges) to `results/<model name>` by default; works with MPI.
+- Ports `GeometryMesher`, `SolverBackend` and `ManifestWriter`, and the `run_model` use case.
+- `GmshPrimitiveMesher`: interval, rectangle and box with named sides (`geometry.source`).
+- `FenicsxSolverBackend`, `FenicsxContext` and the `omphys.fenicsx` entry-point
+  group for module formulations (ADR 0013).
+- `JsonManifestWriter`.
+- `omphys-heat`: stationary FEniCSx formulation (conduction, fixed temperature,
+  heat flux, convection, volumetric source), verified by MMS (L2 rates: P1 2.09,
+  P2 3.10) and against closed-form solutions in 1D, 2D and 3D.
+- Example `examples/thermal/steel_wall` (steady, with analytical solution);
+  how-to "Run a model".
 
 ### Changed
 
 - The pint import-linter contract forbids only direct imports, so every context can use `Quantity`.
-- ADRs 0001–0011 accepted (0007: BSD-3-Clause).
+- ADRs 0001–0011 and 0013 accepted (0007: BSD-3-Clause).
 - Repository renamed to `janioanselmo/Omphys`.
+- `examples/thermal/copper_slab` uses the new `geometry.source` format.

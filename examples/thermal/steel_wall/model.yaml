@@ -1,0 +1,46 @@
+# Steady conduction through a stainless steel wall, cooled by convection on one face.
+# Run it with:  omphys run examples/thermal/steel_wall/model.yaml
+# The lateral faces are insulated, so the solution is the 1D one (see README.md):
+# heat flux 6738.7 W/m^2 and 154.77 degC on the cooled face.
+schema_version: 1
+name: steel_wall
+description: Stainless steel wall at 200 degC on one face, cooled by air at 20 degC on the other.
+
+geometry:
+  space: 3d
+  regions: [wall]
+  boundaries: [hot_face, cooled_face]
+  # The thickness (10 cm) is along x; the other four sides are insulated.
+  source:
+    primitive: box
+    size: [10 cm, 20 cm, 20 cm]
+    sides: {hot_face: xmin, cooled_face: xmax}
+
+mesh:
+  max_size: 2 cm
+
+materials:
+  steel:
+    regions: wall
+    properties:
+      thermal_conductivity: {value: 14.9 W/(m*K), reference: incropera}
+    references:
+      incropera:
+        citation: >-
+          F. P. Incropera, D. P. DeWitt, T. L. Bergman, A. S. Lavine, Fundamentals of
+          Heat and Mass Transfer, 6th ed., Wiley, 2007, Table A.1 (AISI 304, 300 K).
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: hot_face, temperature: 200 degC}
+      - type: convection
+        boundaries: cooled_face
+        heat_transfer_coefficient: 50 W/(m^2*K)
+        external_temperature: 20 degC
+
+studies:
+  steady:
+    steps:
+      - type: stationary
