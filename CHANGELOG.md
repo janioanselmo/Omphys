@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- How-to "Compare a result with another code" and a template for validation cases
+  (`benchmarks/validation/README.md`), ahead of the COMSOL comparison (task 11).
 - Monorepo skeleton: `core/` (package `omphys`) and `modules/heat/` (package `omphys-heat`).
 - DDD/hexagonal layers with architecture rules enforced by import-linter.
 - Module system: `ModuleManifest`, `ModuleRegistry`, discovery through the
