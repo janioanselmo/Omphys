@@ -18,9 +18,13 @@ All notable changes to this project are documented here. The format follows
   absolute/difference temperatures and dimension checks (ADR 0005, ADR 0010).
 - `Identifier` value object for naming model entities.
 - `UnitError` domain error.
+- Geometry context: `Space` (1D, 2D, 2D axisymmetric, 3D), `Region`, `Boundary`,
+  `RegionTag`, `BoundaryTag`, `Geometry` (unique names and tags, lookups with
+  helpful errors), `MeshSize`, `MeshSpec` and `CellShape`.
 - ADR 0011: the project is named Omphys (packages stay `omphys`).
 
 ### Changed
 
+- The pint import-linter contract forbids only direct imports, so every context can use `Quantity`.
 - ADRs 0001–0011 accepted (0007: BSD-3-Clause).
 - Repository renamed to `janioanselmo/Omphys`.
