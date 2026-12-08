@@ -31,5 +31,19 @@ class Space(Enum):
         """Topological dimension of the mesh cells (1, 2 or 3)."""
         return _DIMENSIONS[self]
 
+    @property
+    def coordinates(self) -> tuple[str, ...]:
+        """Names of the coordinates, as written in expressions (ADR 0015).
+
+        ``("r", "z")`` on axisymmetric models, which are the mesh ``x`` and ``y``.
+        """
+        return _COORDINATES[self]
+
 
 _DIMENSIONS = {Space.LINE: 1, Space.PLANE: 2, Space.AXISYMMETRIC: 2, Space.SOLID: 3}
+_COORDINATES = {
+    Space.LINE: ("x",),
+    Space.PLANE: ("x", "y"),
+    Space.AXISYMMETRIC: ("r", "z"),
+    Space.SOLID: ("x", "y", "z"),
+}

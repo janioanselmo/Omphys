@@ -8,10 +8,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, TypeVar
+
+from pydantic import ValidationError
 
 from omphys.application.dto.schema import (
     BoundaryConditionDoc,
+    ExpressionDoc,
     MaterialDoc,
     MaterialFileDoc,
     MeshDoc,
@@ -24,10 +28,21 @@ from omphys.application.dto.schema import (
     SourceDoc,
     StationaryDoc,
     StudyDoc,
+    TableDoc,
     TransientDoc,
 )
 from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
 from omphys.application.ports.documents import DocumentError, Location
+from omphys.domain.expressions import (
+    COORDINATES,
+    Expression,
+    ExpressionError,
+    ExpressionWarning,
+    Interpolation,
+    Scope,
+    Table,
+    check,
+)
 from omphys.domain.geometry import Boundary, CellShape, Geometry, MeshSize, MeshSpec, Region, Space
 from omphys.domain.materials import (
     ConstantModel,
@@ -46,9 +61,11 @@ from omphys.domain.physics import (
     InitialCondition,
     Parameters,
     ParameterSpec,
+    ParameterValue,
     PhysicsInterface,
     PhysicsSetup,
     Source,
+    check_initial_value,
     check_parameters,
 )
 from omphys.domain.shared import (
@@ -90,12 +107,30 @@ class Problem:
         1-based line in the file, when known.
     origin : str, optional
         File name.
+    column : int or None, optional
+        1-based column inside an expression, when the problem is in one.
+    excerpt : str, optional
+        The expression and a line of carets under the problem (two lines).
     """
 
     message: str
     location: Location = ()
     line: int | None = None
     origin: str = ""
+    column: int | None = None
+    excerpt: str = ""
+
+    @classmethod
+    def of(cls, error: Exception, location: Location = ()) -> Problem:
+        """Make a problem from an error, keeping the column of expression errors."""
+        if isinstance(error, ExpressionError):
+            return cls(error.message, location, column=error.column, excerpt=error.excerpt)
+        return cls(str(error), location)
+
+    @classmethod
+    def warning(cls, warning: ExpressionWarning, location: Location) -> Problem:
+        """Make a problem that does not stop the model from an expression warning."""
+        return cls(warning.message, location, column=warning.column, excerpt=warning.excerpt)
 
     @property
     def field(self) -> str:
@@ -106,12 +141,20 @@ class Problem:
         return text.lstrip(".")
 
     def __str__(self) -> str:
-        """Return ``file:line: field: message``, leaving out what is unknown."""
+        """Return ``file:line: field: column N: message``, leaving out what is unknown.
+
+        For problems inside an expression, the expression follows on the next
+        line, with a caret under the column.
+        """
         where = self.origin
         if self.line is not None:
             where += f":{self.line}"
-        parts = [p for p in (where, self.field) if p]
-        return ": ".join([*parts, self.message])
+        column = f"column {self.column}" if self.column is not None else ""
+        parts = [p for p in (where, self.field, column) if p]
+        text = ": ".join([*parts, self.message])
+        if self.excerpt:
+            text += "".join(f"\n    {line}" for line in self.excerpt.splitlines())
+        return text
 
 
 def quantity(value: QuantityText) -> Quantity:
@@ -128,6 +171,63 @@ def quantity(value: QuantityText) -> Quantity:
         return Quantity.dimensionless(value)
     msg = f"expected a value with a unit, such as '5 mm', got {value!r}"
     raise UnitError(msg)
+
+
+def to_table(doc: TableDoc) -> Table:
+    """Convert a table value (ADR 0015)."""
+    table = dict(doc.table)
+    values = table.pop("value", None)
+    if values is None or len(table) != 1:
+        msg = (
+            "a table needs exactly one variable and a 'value' list, "
+            "e.g. {time: [0 s, 60 s], value: [0 W/m^3, 1 MW/m^3]}"
+        )
+        raise InvariantViolationError(msg)
+    ((variable, points),) = table.items()
+    return Table(
+        variable,
+        tuple(quantity(p) for p in points),
+        tuple(quantity(v) for v in values),
+        Interpolation(doc.interpolation),
+        Extrapolation(doc.extrapolation),
+    )
+
+
+def parameter_value(name: str, value: Any) -> ParameterValue:
+    """Read a parameter or initial value: a constant, ``{expression: ...}`` or ``{table: ...}``.
+
+    A plain string is always a constant (``"300 K"``); expressions need the
+    explicit form (ADR 0015, answer 2).
+
+    Raises
+    ------
+    UnitError
+        If a constant cannot be read.
+    ExpressionError
+        If an expression is malformed (with its column).
+    InvariantViolationError
+        If the value has another shape, or a table is malformed.
+    """
+    if isinstance(value, dict):
+        try:
+            if "expression" in value:
+                return Expression.parse(ExpressionDoc.model_validate(value).expression)
+            if "table" in value:
+                return Expression.tabulated(to_table(TableDoc.model_validate(value)))
+        except ValidationError as error:
+            details = "; ".join(
+                f"{'.'.join(str(p) for p in e['loc']) or 'value'}: {e['msg']}"
+                for e in error.errors()
+            )
+            msg = f"parameter {name}: {details}"
+            raise InvariantViolationError(msg) from error
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        msg = (
+            f"parameter {name}: expected a value with a unit, such as '5 mm', "
+            f"{{expression: '...'}} or {{table: ...}}, got {value!r}"
+        )
+        raise UnitError(msg)
+    return quantity(value)
 
 
 # --------------------------------------------------------------------------- materials
@@ -208,15 +308,27 @@ class _Converter:
         self.catalog = catalog
         self.materials = materials
         self.problems: list[Problem] = []
+        self.warnings: list[Problem] = []
+        self.coordinates: tuple[str, ...] = COORDINATES
 
     def attempt(self, location: Location, build: Callable[..., T], *args: Any) -> T | None:
         try:
             return build(*args)
         except (DomainError, DocumentError) as error:
-            self.problems.append(Problem(str(error), location))
+            self.problems.append(Problem.of(error, location))
             return None
 
+    def warn(self, location: Location, value: Any, scope: Scope) -> None:
+        """Record the warnings of an expression that passed its checks."""
+        if isinstance(value, Expression):
+            try:
+                checked = check(value, scope)
+            except DomainError:
+                return  # already reported
+            self.warnings.extend(Problem.warning(w, location) for w in checked.warnings)
+
     def model(self, doc: ModelDoc) -> SimulationModel | None:
+        self.coordinates = Space(doc.geometry.space).coordinates
         name = self.attempt(("name",), lambda: Identifier(doc.name))
         geometry = self.attempt(("geometry",), lambda: self.geometry(doc))
         mesh = self.mesh(doc.mesh)
@@ -308,7 +420,7 @@ class _Converter:
         where: Location,
         doc: BoundaryConditionDoc | SourceDoc,
         specs_of: Callable[[Identifier], tuple[ParameterSpec, ...] | None],
-        build: Callable[[Any, PhysicsInterface | None], T],
+        build: Callable[..., T],
         interface: PhysicsInterface | None,
     ) -> T | None:
         """Build a condition or source, reporting a bad parameter at the parameter's own key.
@@ -323,13 +435,18 @@ class _Converter:
             specs = None  # an unknown type is reported by ``build``, at ``where``
         by_name = {str(spec.name): spec for spec in specs or ()}
         context = str(doc.type)
+        scope = interface.scope(self.coordinates) if interface else Scope(self.coordinates)
         good = True
         for name, value in (doc.model_extra or {}).items():
-            checked = self.attempt((*where, name), _parameter, name, value, by_name, context)
+            checked = self.attempt(
+                (*where, name), _parameter, name, value, by_name, context, scope
+            )
             good = good and checked is not None
+            if checked is not None and name in by_name:
+                self.warn((*where, name), checked, scope)
         if not good:
             return None
-        return self.attempt(where, build, doc, interface)
+        return self.attempt(where, partial(build, scope=scope), doc, interface)
 
     def physics(self, label: str, doc: PhysicsDoc) -> PhysicsSetup | None:
         where: Location = ("physics", label)
@@ -356,10 +473,16 @@ class _Converter:
             )
             for index, src in enumerate(doc.sources)
         ]
+        scope = interface.scope(self.coordinates) if interface else Scope(self.coordinates)
         initial = [
-            self.attempt((*where, "initial", variable), _initial, variable, value)
+            self.attempt(
+                (*where, "initial", variable), _initial, variable, value, interface, scope
+            )
             for variable, value in doc.initial.items()
         ]
+        for variable, ic in zip(doc.initial, initial, strict=True):
+            if ic is not None:
+                self.warn((*where, "initial", variable), ic.value, scope)
         regions = self.attempt(
             (*where, "regions"), lambda: tuple(Identifier(r) for r in doc.regions)
         )
@@ -403,7 +526,7 @@ def _model_property(name: str, value: PropertyDoc | QuantityText) -> Property:
 
 
 def _boundary_condition(
-    doc: BoundaryConditionDoc, interface: PhysicsInterface | None
+    doc: BoundaryConditionDoc, interface: PhysicsInterface | None, *, scope: Scope
 ) -> BoundaryCondition:
     condition = BoundaryCondition(
         Identifier(doc.type),
@@ -412,40 +535,47 @@ def _boundary_condition(
     )
     if interface is not None:  # check here too, so the error points to this condition
         bc_type = interface.boundary_condition_type(condition.type)
-        check_parameters(condition.parameters, bc_type.parameters, context=f"{condition.type}")
+        check_parameters(
+            condition.parameters, bc_type.parameters, context=f"{condition.type}", scope=scope
+        )
     return condition
 
 
-def _source(doc: SourceDoc, interface: PhysicsInterface | None) -> Source:
+def _source(doc: SourceDoc, interface: PhysicsInterface | None, *, scope: Scope) -> Source:
     regions = tuple(Identifier(r) for r in doc.regions)
     source = Source(Identifier(doc.type), regions, _parameters(doc.model_extra))
     if interface is not None:  # check here too, so the error points to this source
         source_type = interface.source_type(source.type)
-        check_parameters(source.parameters, source_type.parameters, context=f"{source.type}")
+        check_parameters(
+            source.parameters, source_type.parameters, context=f"{source.type}", scope=scope
+        )
     return source
 
 
-def _initial(variable: str, value: QuantityText) -> InitialCondition:
-    return InitialCondition(Identifier(variable), quantity(value))
+def _initial(
+    variable: str, value: Any, interface: PhysicsInterface | None, scope: Scope
+) -> InitialCondition:
+    """Read an initial value and check it against its field, if the physics is known."""
+    v = parameter_value(variable, value)
+    if interface is not None:
+        check_initial_value(interface.variable(variable), v, scope=scope)
+    return InitialCondition(Identifier(variable), v)
 
 
-def _value(name: str, value: Any) -> Quantity:
-    if not isinstance(value, str | int | float):
-        msg = f"parameter {name}: expected a value with a unit, such as '5 mm', got {value!r}"
-        raise UnitError(msg)
-    return quantity(value)
-
-
-def _parameter(name: str, value: Any, specs: dict[str, ParameterSpec], context: str) -> Quantity:
+def _parameter(
+    name: str, value: Any, specs: dict[str, ParameterSpec], context: str, scope: Scope
+) -> ParameterValue:
     """Read one parameter and check it against its specification, if one is known."""
-    q = _value(name, value)
+    v = parameter_value(name, value)
     if name in specs:
-        specs[name].check(q, context=context)
-    return q
+        specs[name].check(v, context=context, scope=scope)
+    return v
 
 
 def _parameters(extra: dict[str, Any] | None) -> Parameters:
-    return Parameters.of({name: _value(name, value) for name, value in (extra or {}).items()})
+    return Parameters.of(
+        {name: parameter_value(name, value) for name, value in (extra or {}).items()}
+    )
 
 
 def _solver(doc: SolverDoc | None) -> SolverSettings:
@@ -467,7 +597,10 @@ def _step(doc: StationaryDoc | TransientDoc) -> Step:
 
 
 def to_model(
-    doc: ModelDoc, catalog: PhysicsCatalog, materials: MaterialRepository
+    doc: ModelDoc,
+    catalog: PhysicsCatalog,
+    materials: MaterialRepository,
+    warnings: list[Problem] | None = None,
 ) -> tuple[SimulationModel | None, tuple[Problem, ...]]:
     """Convert a model document into a :class:`SimulationModel`.
 
@@ -479,6 +612,9 @@ def to_model(
         Where to find the physics named by ``type``.
     materials : MaterialRepository
         Where to find the materials named by ``library``.
+    warnings : list of Problem, optional
+        Receives the warnings found (legal but suspicious values, such as
+        ``temperature + 5[degC]``), when given.
 
     Returns
     -------
@@ -487,4 +623,6 @@ def to_model(
     """
     converter = _Converter(catalog, materials)
     model = converter.model(doc)
+    if warnings is not None:
+        warnings.extend(converter.warnings)
     return model, tuple(converter.problems)

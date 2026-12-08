@@ -14,9 +14,11 @@ from omphys.application.ports.simulation import (
     SimulationError,
     SolveResult,
 )
+from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
+from omphys.domain.shared import Quantity
 from omphys.domain.study import LinearSolver, SolverSettings, Stationary, Step, Transient
 from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx.context import (
@@ -90,6 +92,7 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
+        _refuse_varying_values(model)
         if model.geometry.space is Space.AXISYMMETRIC:
             for setup in model.physics:
                 formulation = load_formulation(str(setup.interface.name))
@@ -264,6 +267,27 @@ def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[t
     return values
 
 
+def _refuse_varying_values(model: SimulationModel) -> None:
+    """Refuse expressions and tables: this backend does not evaluate them yet (ADR 0015).
+
+    Raises
+    ------
+    SimulationError
+        Naming the first value that is not constant.
+    """
+    for setup in model.physics:
+        for item in setup.varying_values:
+            table = isinstance(item.value, Expression) and item.value.table is not None
+            kind = "a table" if table else "an expression"
+            msg = (
+                f"physics {setup.label}, {item.owner}: {item.name} is given as {kind} "
+                f"({item.value}); the FEniCSx backend solves only constant values for now "
+                "(expressions and tables come in phase 2 of ADR 0015; omphys validate "
+                "already checks them)"
+            )
+            raise SimulationError(msg)
+
+
 def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> Any:
     """Solve ``a(u, v) = L(v)``; return the solution, named after the field."""
     from dolfinx.fem.petsc import LinearProblem
@@ -328,6 +352,7 @@ def _set_start(state: Any, setup: PhysicsSetup, previous: Any, guess: float | No
         return
     for condition in setup.initial_conditions:
         if str(condition.variable) == name:
+            assert isinstance(condition.value, Quantity)  # varying values refused in solve()
             state.x.array[:] = condition.value.si_value
             return
     if guess is not None:

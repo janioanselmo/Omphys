@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
+from omphys.domain.expressions import COORDINATES, Expression, Scope
 from omphys.domain.physics.conditions import (
     BoundaryCondition,
     BoundaryConditionType,
     Source,
     SourceType,
 )
-from omphys.domain.physics.parameters import ParameterSpec, check_parameters
+from omphys.domain.physics.parameters import ParameterSpec, ParameterValue, check_parameters
 from omphys.domain.physics.variables import FieldVariable, InitialCondition
 from omphys.domain.shared import (
     Identifier,
@@ -20,6 +21,64 @@ from omphys.domain.shared import (
     UnitError,
     UnknownEntityError,
 )
+
+ValuePath = tuple[str | int, ...]
+"""Where a value sits in a physics setup, e.g. ``("boundary_conditions", 0, "temperature")``."""
+
+
+@dataclass(frozen=True, slots=True)
+class SetupValue:
+    """One value given in a physics setup: a condition or source parameter, or an initial value.
+
+    Parameters
+    ----------
+    path : ValuePath
+        Keys and indices under the setup, following the model file.
+    owner : str
+        What it belongs to, for messages (e.g. ``"boundary condition temperature"``).
+    name : Identifier
+        Parameter or field name.
+    value : Quantity or Expression
+        The value.
+    """
+
+    path: ValuePath
+    owner: str
+    name: Identifier
+    value: ParameterValue
+
+
+def check_initial_value(
+    variable: FieldVariable,
+    value: ParameterValue,
+    *,
+    context: str = "",
+    scope: Scope | None = None,
+) -> None:
+    """Check an initial value against its field: dimension and, for expressions, dependences.
+
+    Raises
+    ------
+    UnitError
+        If a constant has the wrong dimension.
+    ExpressionError
+        If an expression is not allowed or not acceptable.
+    """
+    where = f"{context}: " if context else ""
+    if isinstance(value, Expression):
+        spec = ParameterSpec(
+            Identifier(f"initial_{variable.name}"),
+            variable.unit,
+            varies_in=variable.initial_varies_in,
+        )
+        spec.check(value, context=context, scope=scope)
+        return
+    if not value.has_dimension_of(variable.unit):
+        msg = (
+            f"{where}initial {variable.name} must have the dimension of {variable.unit!r}, "
+            f"got {value}"
+        )
+        raise UnitError(msg)
 
 
 def _repeated(items: Iterable[object]) -> list[str]:
@@ -102,6 +161,16 @@ class PhysicsInterface:
         names = _listing(v.name for v in self.variables)
         msg = f"physics {self.name} has no field {str(wanted)!r}; fields: {names}"
         raise UnknownEntityError(msg)
+
+    def scope(self, coordinates: Iterable[str] = COORDINATES) -> Scope:
+        """Variables an expression of this physics may use: its fields, coordinates and time.
+
+        Parameters
+        ----------
+        coordinates : iterable of str, optional
+            Coordinate names of the model's space; all by default.
+        """
+        return Scope.of({str(v.name): v.dimension for v in self.variables}, coordinates)
 
     def boundary_condition_type(self, name: Identifier | str) -> BoundaryConditionType:
         """Return a boundary condition type by name.
@@ -196,7 +265,9 @@ class PhysicsSetup:
         for bc in self.boundary_conditions:
             bc_type = self.interface.boundary_condition_type(bc.type)
             context = f"physics {self.label}, boundary condition {bc.type}"
-            check_parameters(bc.parameters, bc_type.parameters, context=context)
+            check_parameters(
+                bc.parameters, bc_type.parameters, context=context, scope=self.interface.scope()
+            )
             for boundary in bc.boundaries:
                 applied[boundary].append(bc_type)
         for boundary, types in applied.items():
@@ -219,7 +290,12 @@ class PhysicsSetup:
         for source in self.sources:
             source_type = self.interface.source_type(source.type)
             context = f"physics {self.label}, source {source.type}"
-            check_parameters(source.parameters, source_type.parameters, context=context)
+            check_parameters(
+                source.parameters,
+                source_type.parameters,
+                context=context,
+                scope=self.interface.scope(),
+            )
             outside = [r for r in source.regions if self.regions and r not in self.regions]
             if outside:
                 msg = (
@@ -234,12 +310,28 @@ class PhysicsSetup:
             raise InvariantViolationError(msg)
         for ic in self.initial_conditions:
             variable = self.interface.variable(ic.variable)
-            if not ic.value.has_dimension_of(variable.unit):
-                msg = (
-                    f"physics {self.label}: initial {variable.name} must have the dimension "
-                    f"of {variable.unit!r}, got {ic.value}"
-                )
-                raise UnitError(msg)
+            check_initial_value(
+                variable, ic.value, context=f"physics {self.label}", scope=self.interface.scope()
+            )
+
+    def values(self) -> Iterator[SetupValue]:
+        """Every parameter of the conditions and sources, then every initial value."""
+        for index, bc in enumerate(self.boundary_conditions):
+            for name, value in bc.parameters.items:
+                owner = f"boundary condition {bc.type}"
+                yield SetupValue(("boundary_conditions", index, str(name)), owner, name, value)
+        for index, source in enumerate(self.sources):
+            for name, value in source.parameters.items:
+                owner = f"source {source.type}"
+                yield SetupValue(("sources", index, str(name)), owner, name, value)
+        for ic in self.initial_conditions:
+            path: ValuePath = ("initial", str(ic.variable))
+            yield SetupValue(path, "initial value", ic.variable, ic.value)
+
+    @property
+    def varying_values(self) -> tuple[SetupValue, ...]:
+        """Values given as expressions or tables (ADR 0015), in :meth:`values` order."""
+        return tuple(v for v in self.values() if isinstance(v.value, Expression))
 
     @property
     def referenced_boundaries(self) -> tuple[Identifier, ...]:

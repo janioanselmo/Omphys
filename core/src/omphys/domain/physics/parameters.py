@@ -1,10 +1,25 @@
-"""Named physical parameters and the specifications they must meet."""
+"""Named physical parameters and the specifications they must meet.
+
+A parameter value is a constant :class:`Quantity` or, where the parameter
+allows it (:attr:`ParameterSpec.varies_in`), an :class:`Expression`: a
+formula or a table that varies in space, time or a solved field (ADR 0015).
+"""
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from omphys.domain.expressions import (
+    Dependence,
+    Expression,
+    ExpressionError,
+    Scope,
+    Variable,
+    check,
+    dependence_of,
+)
+from omphys.domain.expressions.nodes import walk
 from omphys.domain.shared import (
     Identifier,
     InvariantViolationError,
@@ -12,6 +27,16 @@ from omphys.domain.shared import (
     UnitError,
     UnknownEntityError,
 )
+
+ParameterValue = Quantity | Expression
+"""A constant, or a value that varies (expression or table)."""
+
+DEPENDENCE_ORDER = (Dependence.SPACE, Dependence.TIME, Dependence.FIELD)
+
+
+def dependence_listing(dependences: frozenset[Dependence]) -> str:
+    """``"space, time"``, in a fixed order; ``"nothing"`` when empty."""
+    return ", ".join(d.value for d in DEPENDENCE_ORDER if d in dependences) or "nothing"
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +63,9 @@ class ParameterSpec:
         For an optional material property (``required=False``): whether every
         material of a physics solved in a transient step must give it (e.g.
         density and heat capacity for heat transfer). ``False`` by default.
+    varies_in : frozenset of Dependence, optional
+        What the value may depend on when given as an expression or a table
+        (ADR 0015). Empty by default: only constants are accepted.
 
     Raises
     ------
@@ -55,9 +83,11 @@ class ParameterSpec:
     maximum: Quantity | None = None
     description: str = ""
     needed_by_transient: bool = False
+    varies_in: frozenset[Dependence] = field(default_factory=frozenset)
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        object.__setattr__(self, "varies_in", frozenset(self.varies_in))
         if self.required and self.needed_by_transient:
             msg = (
                 f"parameter {self.name}: needed_by_transient applies only to optional "
@@ -76,15 +106,23 @@ class ParameterSpec:
             msg = f"parameter {self.name}: minimum {self.minimum} exceeds maximum {self.maximum}"
             raise InvariantViolationError(msg)
 
-    def check(self, value: Quantity, *, context: str = "") -> None:
+    def check(
+        self, value: ParameterValue, *, context: str = "", scope: Scope | None = None
+    ) -> None:
         """Check a value against this specification.
+
+        Constants and table values are checked against the bounds; expressions
+        are not (ADR 0015, answer 5).
 
         Parameters
         ----------
-        value : Quantity
+        value : Quantity or Expression
             The value given by the user.
         context : str, optional
             Where the value comes from, prefixed to error messages.
+        scope : Scope, optional
+            Variables an expression may use; every coordinate and no field
+            by default.
 
         Raises
         ------
@@ -92,8 +130,15 @@ class ParameterSpec:
             If the dimension is wrong.
         InvariantViolationError
             If the value is out of bounds.
+        ExpressionError
+            If an expression is not allowed here, uses unknown variables,
+            has inconsistent units or depends on something outside
+            :attr:`varies_in` (with the column, when there is one).
         """
         where = f"{context}: " if context else ""
+        if isinstance(value, Expression):
+            self._check_expression(value, where, scope)
+            return
         if not value.has_dimension_of(self.unit):
             msg = f"{where}{self.name} must have the dimension of {self.unit!r}, got {value}"
             raise UnitError(msg)
@@ -110,6 +155,42 @@ class ParameterSpec:
             )
             raise InvariantViolationError(msg)
 
+    def _check_expression(self, value: Expression, where: str, scope: Scope | None) -> None:
+        if not self.varies_in:
+            msg = (
+                f"{where}{self.name} must be a constant value with a unit, such as "
+                f"'1 {self.unit}'; it does not take expressions or tables"
+            )
+            raise ExpressionError(msg)
+        checked = check(value, scope)
+        expected = Quantity.of(1, self.unit, difference=True).dimension
+        if checked.dimension != expected:
+            got = "its values have" if value.table else "the expression gives"
+            msg = (
+                f"{self.name} must have the dimension of {self.unit!r} ({expected}), "
+                f"{got} {checked.dimension}"
+            )
+            raise ExpressionError(msg, value.text, 0, len(value.text))
+        extra = checked.depends_on - self.varies_in
+        if extra:
+            allowed = dependence_listing(self.varies_in)
+            first = next(d for d in DEPENDENCE_ORDER if d in extra)
+            msg = f"{self.name} cannot vary in {first.value}; it may vary in: {allowed}"
+            node = next(
+                (
+                    n
+                    for n in walk(value.root)
+                    if isinstance(n, Variable) and dependence_of(n.name) is first
+                ),
+                None,
+            )
+            if node is None:
+                raise ExpressionError(where + msg)
+            raise ExpressionError(msg, value.text, node.start, node.end)
+        if value.table is not None:
+            for item in value.table.values:
+                self.check(item, context=where.removesuffix(": "))
+
     def show(self, value: Quantity) -> str:
         """Format a value in this parameter's unit, e.g. ``"-1 W/(m**2*K)"``."""
         return f"{value.to(self.unit):g} {self.unit}".rstrip()
@@ -124,7 +205,7 @@ class Parameters:
 
     Parameters
     ----------
-    items : tuple of (Identifier, Quantity)
+    items : tuple of (Identifier, Quantity or Expression)
         Unique names.
 
     Raises
@@ -133,7 +214,7 @@ class Parameters:
         If a name repeats.
     """
 
-    items: tuple[tuple[Identifier, Quantity], ...] = ()
+    items: tuple[tuple[Identifier, ParameterValue], ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants and sort by name."""
@@ -144,7 +225,9 @@ class Parameters:
         object.__setattr__(self, "items", tuple(sorted(self.items, key=lambda kv: kv[0])))
 
     @classmethod
-    def of(cls, values: Mapping[str, Quantity] | Mapping[Identifier, Quantity]) -> Parameters:
+    def of(
+        cls, values: Mapping[str, ParameterValue] | Mapping[Identifier, ParameterValue]
+    ) -> Parameters:
         """Create parameters from a mapping of names (``str`` or ``Identifier``) to values."""
         return cls(tuple((Identifier(str(name)), value) for name, value in values.items()))
 
@@ -154,7 +237,26 @@ class Parameters:
         return tuple(name for name, _ in self.items)
 
     def get(self, name: Identifier | str) -> Quantity:
-        """Return the value of a parameter.
+        """Return the constant value of a parameter.
+
+        Formulations that do not handle varying values call this one, so that
+        an expression or a table reaching them fails with a clear message.
+
+        Raises
+        ------
+        UnknownEntityError
+            If there is no such parameter.
+        InvariantViolationError
+            If the value is an expression or a table; use :meth:`value`.
+        """
+        value = self.value(name)
+        if isinstance(value, Expression):
+            msg = f"parameter {name} is not constant ({value}); this code needs a constant value"
+            raise InvariantViolationError(msg)
+        return value
+
+    def value(self, name: Identifier | str) -> ParameterValue:
+        """Return the value of a parameter: a constant, or an expression or table.
 
         Raises
         ------
@@ -167,6 +269,11 @@ class Parameters:
                 return value
         msg = f"no parameter {str(wanted)!r}; given: {_listing(self.names)}"
         raise UnknownEntityError(msg)
+
+    @property
+    def varying(self) -> tuple[tuple[Identifier, Expression], ...]:
+        """Parameters given as expressions or tables, sorted by name."""
+        return tuple((k, v) for k, v in self.items if isinstance(v, Expression))
 
     def __contains__(self, name: object) -> bool:
         """Whether a parameter with this name (``str`` or ``Identifier``) is present."""
@@ -181,8 +288,16 @@ class Parameters:
         return len(self.items)
 
 
-def check_parameters(given: Parameters, specs: tuple[ParameterSpec, ...], *, context: str) -> None:
+def check_parameters(
+    given: Parameters,
+    specs: tuple[ParameterSpec, ...],
+    *,
+    context: str,
+    scope: Scope | None = None,
+) -> None:
     """Check a set of values against their specifications.
+
+    ``scope`` gives the variables expressions may use (see :meth:`ParameterSpec.check`).
 
     Raises
     ------
@@ -191,6 +306,8 @@ def check_parameters(given: Parameters, specs: tuple[ParameterSpec, ...], *, con
         is out of bounds.
     UnitError
         If a value has the wrong dimension.
+    ExpressionError
+        If an expression or table is not acceptable.
     """
     by_name = {spec.name: spec for spec in specs}
     unknown = [name for name in given if name not in by_name]
@@ -205,7 +322,7 @@ def check_parameters(given: Parameters, specs: tuple[ParameterSpec, ...], *, con
         msg = f"{context}: missing parameters {_listing(tuple(missing))}"
         raise InvariantViolationError(msg)
     for name, value in given.items:
-        by_name[name].check(value, context=context)
+        by_name[name].check(value, context=context, scope=scope)
 
 
 def _listing(names: tuple[Identifier, ...]) -> str:

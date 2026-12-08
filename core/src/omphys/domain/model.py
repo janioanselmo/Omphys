@@ -12,8 +12,21 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from omphys.domain.expressions import (
+    TABLE_TIME,
+    Dependence,
+    Expression,
+    ExpressionError,
+    check,
+)
 from omphys.domain.geometry import Geometry, MeshSpec
-from omphys.domain.materials import ConstantModel, Material, Property, TabulatedModel
+from omphys.domain.materials import (
+    ConstantModel,
+    Extrapolation,
+    Material,
+    Property,
+    TabulatedModel,
+)
 from omphys.domain.physics import ParameterSpec, PhysicsSetup
 from omphys.domain.shared import (
     DomainError,
@@ -129,8 +142,11 @@ class SimulationModel:
         With every problem found: unknown regions or boundaries, regions
         without material or with two, missing or ill-dimensioned material
         properties, unknown physics in a study, a transient step whose
-        fields have no initial value, or a material that lacks a property its
-        physics needs in transient steps (``ParameterSpec.needed_by_transient``).
+        fields have no initial value, a material that lacks a property its
+        physics needs in transient steps (``ParameterSpec.needed_by_transient``),
+        or values that vary (ADR 0015) in a coordinate the space lacks, in time
+        in a physics no transient step solves, or a time table with
+        ``extrapolation: error`` that does not cover the times it is used at.
     """
 
     name: Identifier
@@ -151,6 +167,7 @@ class SimulationModel:
             *self._check_physics_references(),
             *self._check_material_properties(),
             *self._check_studies(),
+            *self._check_varying_values(),
         ]
         if problems:
             raise ModelValidationError(problems)
@@ -326,6 +343,75 @@ class SimulationModel:
                     )
                     problems.extend(self._check_transient_properties(where, in_step, reported))
                 solved.update(p.label for p in in_step)
+        return problems
+
+    def _check_varying_values(self) -> list[Located]:
+        """Check expressions and tables against the model (ADR 0015)."""
+        problems: list[Located] = []
+        transient = {
+            p.label
+            for study in self.studies
+            for step in study.steps
+            if isinstance(step, Transient)
+            for p in self.physics
+            if not step.physics or p.label in step.physics
+        }
+        for setup in self.physics:
+            scope = setup.interface.scope(self.geometry.space.coordinates)
+            for item in setup.varying_values:
+                assert isinstance(item.value, Expression)
+                where = f"physics {setup.label}, {item.owner}: {item.name}"
+                path: ProblemPath = ("physics", str(setup.label), *item.path)
+                try:
+                    checked = check(item.value, scope)
+                except ExpressionError as error:
+                    problems.append((f"{where}: {error}", path))
+                    continue
+                if Dependence.TIME in checked.depends_on and setup.label not in transient:
+                    problems.append(
+                        (
+                            f"{where} varies in time, but no transient step solves physics "
+                            f"{setup.label} (in stationary steps t is the end of the previous "
+                            "step, or 0 s)",
+                            path,
+                        )
+                    )
+                table = item.value.table
+                if (
+                    table is not None
+                    and table.variable == TABLE_TIME
+                    and table.extrapolation is Extrapolation.ERROR
+                ):
+                    problems.extend(
+                        (f"{where}: {message}", path)
+                        for message in self._uncovered_times(setup, table.points)
+                    )
+        return problems
+
+    def _uncovered_times(self, setup: PhysicsSetup, points: tuple[Quantity, ...]) -> list[str]:
+        """List the times a physics is solved at that a time table does not cover.
+
+        A transient step solves its span; a stationary step solves at the end of
+        the previous step of its study, or at 0 s (ADR 0015, answer 6).
+        """
+        low, high = points[0].si_value, points[-1].si_value
+        problems = []
+        for study in self.studies:
+            now = 0.0
+            for number, step in enumerate(study.steps, start=1):
+                if isinstance(step, Transient):
+                    first, last = step.span.start.si_value, step.span.end.si_value
+                else:
+                    first = last = now
+                solves = not step.physics or setup.label in step.physics
+                if solves and (first < low or last > high):
+                    problems.append(
+                        f"its table covers {low:g} s to {high:g} s with extrapolation "
+                        f"error, but study {study.name}, step {number} needs {first:g} s "
+                        f"to {last:g} s"
+                    )
+                if isinstance(step, Transient):
+                    now = last
         return problems
 
     def _check_transient_properties(

@@ -10,6 +10,7 @@ from typing import Annotated, Any
 import typer
 
 from omphys import __version__
+from omphys.application.dto.convert import Problem
 from omphys.application.ports.simulation import BoundaryQuantity, SimulationError
 from omphys.application.use_cases.list_modules import ModuleStatus
 from omphys.interfaces.api import (
@@ -90,11 +91,24 @@ def validate_command(
             f"ok  {report.origin}: model {m.name} with {len(m.geometry.regions)} region(s), "
             f"{len(m.physics)} physics, {len(m.studies)} study(ies)"
         )
+        _echo_warnings(report.warnings)
         return
     typer.echo(f"ERR {report.origin}: {len(report.problems)} problem(s)", err=True)
     for problem in report.problems:
-        typer.echo(f"  {problem}", err=True)
+        typer.echo(_indented(problem), err=True)
+    _echo_warnings(report.warnings, err=True)
     raise typer.Exit(code=1)
+
+
+def _echo_warnings(warnings: tuple[Problem, ...], *, err: bool = False) -> None:
+    """Print warnings (legal but suspicious values), one per entry."""
+    for warning in warnings:
+        typer.echo(_indented(warning, "warning: "), err=err)
+
+
+def _indented(problem: Problem, label: str = "") -> str:
+    """Return a problem indented by two spaces, including the lines of its excerpt."""
+    return "  " + (label + str(problem)).replace("\n", "\n  ")
 
 
 @app.command(name="run")
@@ -122,12 +136,13 @@ def run_command(
         if not quiet:
             typer.echo(f"ERR {origin}: {len(report.problems)} problem(s)", err=True)
             for problem in report.problems:
-                typer.echo(f"  {problem}", err=True)
+                typer.echo(_indented(problem), err=True)
         raise typer.Exit(code=1)
     if quiet:
         return
     mesh = report.mesh
     typer.echo(f"ok  {origin}: {mesh.cells} cells, {mesh.vertices} vertices")
+    _echo_warnings(report.validation.warnings)
     for line in _mapping_lines(mesh.report):
         typer.echo(f"    {line}")
     for f in report.result.fields:

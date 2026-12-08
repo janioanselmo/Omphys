@@ -5,14 +5,23 @@ cross-references are checked when the documents are converted into domain
 objects (:mod:`omphys.application.dto.convert`).
 
 Physical values are written as text with a unit, such as ``"5 mm"`` or
-``"37 degC"``; a bare number means a dimensionless value.
+``"37 degC"``; a bare number means a dimensionless value. Parameters and
+initial values may also be ``{expression: "..."}`` or ``{table: ...}``
+(ADR 0015); a plain string always stays a constant.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    WithJsonSchema,
+    model_validator,
+)
 
 QuantityText = Annotated[str | int | float, Field(union_mode="left_to_right")]
 """A value with its unit (``"401 W/(m*K)"``); a bare number is dimensionless."""
@@ -28,6 +37,49 @@ NameList = Annotated[list[str], BeforeValidator(_as_list)]
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# --------------------------------------------------------------------------- varying values
+
+
+class ExpressionDoc(_Strict):
+    """A value written as an expression (ADR 0015).
+
+    For example ``{expression: "20[degC] + 5[K/min]*t"}``.
+    """
+
+    expression: str
+
+
+class TableDoc(_Strict):
+    """A value tabulated in one variable (ADR 0015).
+
+    ``table`` has the variable's points (``time``, a coordinate or a solved
+    field) and the ``value`` list, e.g.
+    ``{time: ["0 s", "60 s"], value: ["0 W/m^3", "1 MW/m^3"]}``.
+    """
+
+    table: dict[str, list[QuantityText]]
+    interpolation: Literal["linear", "previous"] = "linear"
+    extrapolation: Literal["constant", "error"] = "constant"
+
+
+VALUE_JSON_SCHEMA: dict[str, Any] = {
+    "anyOf": [
+        {"type": "string", "description": "A value with its unit, e.g. '5 mm'."},
+        {"type": "number", "description": "A dimensionless value."},
+        ExpressionDoc.model_json_schema(),
+        TableDoc.model_json_schema(),
+    ]
+}
+"""JSON Schema of a parameter or initial value: constant, expression or table."""
+
+ParameterValueDoc = Annotated[Any, WithJsonSchema(VALUE_JSON_SCHEMA)]
+"""A parameter or initial value, read by :func:`omphys.application.dto.convert.parameter_value`.
+
+Kept loose here so that each problem is reported once, by the conversion, at
+the value's own field.
+"""
 
 
 # --------------------------------------------------------------------------- materials
@@ -127,7 +179,9 @@ class BoundaryConditionDoc(BaseModel):
     (The key is not ``on``: YAML 1.1 reads ``on`` as the boolean ``true``.)
     """
 
-    model_config = ConfigDict(extra="allow", frozen=True)
+    model_config = ConfigDict(
+        extra="allow", frozen=True, json_schema_extra={"additionalProperties": VALUE_JSON_SCHEMA}
+    )
 
     type: str
     boundaries: NameList = Field(min_length=1)
@@ -136,7 +190,9 @@ class BoundaryConditionDoc(BaseModel):
 class SourceDoc(BaseModel):
     """A volumetric source: its ``type``, optional ``regions`` and its parameters."""
 
-    model_config = ConfigDict(extra="allow", frozen=True)
+    model_config = ConfigDict(
+        extra="allow", frozen=True, json_schema_extra={"additionalProperties": VALUE_JSON_SCHEMA}
+    )
 
     type: str
     regions: NameList = Field(default_factory=list)
@@ -149,7 +205,7 @@ class PhysicsDoc(_Strict):
     regions: NameList = Field(default_factory=list)
     boundary_conditions: list[BoundaryConditionDoc] = Field(default_factory=list)
     sources: list[SourceDoc] = Field(default_factory=list)
-    initial: dict[str, QuantityText] = Field(default_factory=dict)
+    initial: dict[str, ParameterValueDoc] = Field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- studies

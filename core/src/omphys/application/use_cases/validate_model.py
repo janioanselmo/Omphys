@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,9 @@ class ValidationReport:
         The shape-checked document, when it could be read.
     data : Any, optional
         The raw parsed content, when it could be read.
+    warnings : tuple of Problem, optional
+        Legal but suspicious values (ADR 0015, e.g. ``temperature + 5[degC]``);
+        they do not make the model invalid.
     """
 
     origin: str
@@ -38,6 +41,7 @@ class ValidationReport:
     problems: tuple[Problem, ...]
     document: ModelDoc | None = None
     data: Any = None
+    warnings: tuple[Problem, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -91,11 +95,14 @@ def validate_model(
         doc = ModelDoc.model_validate(document.data)
     except ValidationError as error:
         return ValidationReport(origin, None, schema_problems(error, document))
-    model, problems = to_model(doc, catalog, materials)
-    located = tuple(
-        Problem(
-            p.message, p.location, document.line_of(p.location) if p.location else None, origin
-        )
-        for p in problems
+    warnings: list[Problem] = []
+    model, problems = to_model(doc, catalog, materials, warnings)
+
+    def locate(problem: Problem) -> Problem:
+        line = document.line_of(problem.location) if problem.location else None
+        return replace(problem, line=line, origin=origin)
+
+    located = tuple(locate(p) for p in problems)
+    return ValidationReport(
+        origin, model, located, doc, document.data, tuple(locate(w) for w in warnings)
     )
-    return ValidationReport(origin, model, located, doc, document.data)

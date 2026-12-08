@@ -9,10 +9,15 @@ Strong form, for temperature :math:`T` in K:
 with fixed temperature, heat flux, convection and surface radiation on the
 boundaries. The weak form lives in ``omphys_heat.infrastructure.fenicsx``
 (phase 1, task 9). This module is pure Python.
+
+``varies_in`` states which parameters may be expressions or tables and what
+they may depend on (ADR 0015); the FEniCSx formulation does not evaluate them
+yet (phase 2), so ``omphys run`` refuses them while ``omphys validate`` checks them.
 """
 
 from __future__ import annotations
 
+from omphys.domain.expressions import Dependence
 from omphys.domain.physics import (
     BoundaryConditionKind,
     BoundaryConditionType,
@@ -32,21 +37,39 @@ def _non_negative(unit: str) -> Quantity:
     return Quantity.of(0, unit)
 
 
+SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
+ANYTHING = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
+
+
 HEAT_TRANSFER = PhysicsInterface(
     name=Identifier("heat_transfer"),
     description="Heat transfer by conduction, with convection and radiation on boundaries.",
-    variables=(FieldVariable(Identifier("temperature"), "K", description="Temperature."),),
+    variables=(
+        FieldVariable(
+            Identifier("temperature"),
+            "K",
+            description="Temperature.",
+            initial_varies_in=frozenset({Dependence.SPACE}),
+        ),
+    ),
     boundary_condition_types=(
         BoundaryConditionType(
             Identifier("temperature"),
             BoundaryConditionKind.DIRICHLET,
-            (_spec("temperature", "K", "Prescribed temperature."),),
+            (_spec("temperature", "K", "Prescribed temperature.", varies_in=SPACE_TIME),),
             description="Fixed temperature.",
         ),
         BoundaryConditionType(
             Identifier("heat_flux"),
             BoundaryConditionKind.NEUMANN,
-            (_spec("heat_flux", "W/m**2", "Inward heat flux; negative leaves the body."),),
+            (
+                _spec(
+                    "heat_flux",
+                    "W/m**2",
+                    "Inward heat flux; negative leaves the body.",
+                    varies_in=ANYTHING,
+                ),
+            ),
             description="Prescribed heat flux. Boundaries without a condition are insulated.",
         ),
         BoundaryConditionType(
@@ -58,8 +81,14 @@ HEAT_TRANSFER = PhysicsInterface(
                     "W/(m**2*K)",
                     "Convective heat transfer coefficient h.",
                     minimum=_non_negative("W/(m**2*K)"),
+                    varies_in=ANYTHING,
                 ),
-                _spec("external_temperature", "K", "Temperature of the surrounding fluid."),
+                _spec(
+                    "external_temperature",
+                    "K",
+                    "Temperature of the surrounding fluid.",
+                    varies_in=ANYTHING,
+                ),
             ),
             description="Newton cooling: q = h (T_ext - T).",
         ),
@@ -73,8 +102,14 @@ HEAT_TRANSFER = PhysicsInterface(
                     "Surface emissivity.",
                     minimum=Quantity.dimensionless(0),
                     maximum=Quantity.dimensionless(1),
+                    varies_in=ANYTHING,
                 ),
-                _spec("ambient_temperature", "K", "Temperature of the surroundings."),
+                _spec(
+                    "ambient_temperature",
+                    "K",
+                    "Temperature of the surroundings.",
+                    varies_in=ANYTHING,
+                ),
             ),
             description="Radiation to the surroundings: q = eps * sigma * (T_amb**4 - T**4).",
         ),
@@ -82,7 +117,14 @@ HEAT_TRANSFER = PhysicsInterface(
     source_types=(
         SourceType(
             Identifier("heat_source"),
-            (_spec("power_density", "W/m**3", "Heat generated per unit volume."),),
+            (
+                _spec(
+                    "power_density",
+                    "W/m**3",
+                    "Heat generated per unit volume.",
+                    varies_in=ANYTHING,
+                ),
+            ),
             description="Volumetric heat source Q.",
         ),
     ),
