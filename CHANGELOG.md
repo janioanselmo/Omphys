@@ -236,6 +236,12 @@ All notable changes to this project are documented here. The format follows
   Kirchhoff wall exact; stored heat plus flows equal the source at every time step to
   7e-14 (backward Euler and Crank-Nicolson, with and without radiation).
 
+### Fixed
+
+- `mesh.max_size` larger than Gmsh's default size (about a tenth of the bounding-box
+  diagonal) now coarsens the mesh, for primitives and CAD files; point sizes are switched off
+  when `max_size` is given (finer meshes unchanged).
+
 ### Changed
 
 - **Heat flow is now the consistent flow.** `heat_flow` in `manifest.json` and in `omphys
