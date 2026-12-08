@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- CAD import in 2D (`space: 2d` and `2d_axisymmetric`): named planar faces in z = 0 become
+  regions and outer edges become boundaries, selected with the new `line` selector
+  (`{line: {x: 0 m}}`, axes `r`/`z` when axisymmetric) or a two-coordinate `box`; report with
+  faces/edges, and `omphys cad` lists them.
 - How-to "Compare a result with another code" and a template for validation cases
   (`benchmarks/validation/README.md`), ahead of the COMSOL comparison (task 11).
 - Monorepo skeleton: `core/` (package `omphys`) and `modules/heat/` (package `omphys-heat`).
