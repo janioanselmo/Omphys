@@ -27,7 +27,7 @@ from omphys.domain.materials import (
     Property,
     TabulatedModel,
 )
-from omphys.domain.physics import ParameterSpec, PhysicsSetup
+from omphys.domain.physics import ParameterSpec, PhysicsSetup, Placement
 from omphys.domain.results import Probe
 from omphys.domain.shared import (
     DomainError,
@@ -152,8 +152,11 @@ class SimulationModel:
         or values that vary (ADR 0015) in a coordinate the space lacks, in time
         in a physics no transient step solves, or a time table with
         ``extrapolation: error`` that does not cover the times it is used at,
-        and probes with a repeated name, the wrong number of coordinates or a
-        negative radius.
+        probes with a repeated name, the wrong number of coordinates or a
+        negative radius, and conditions in the wrong place (ADR 0020): a type
+        meant for outer boundaries on an interface or the other way round, a
+        condition on an interface with a side outside the physics' regions,
+        or an interface value that depends on a solved field.
     """
 
     name: Identifier
@@ -177,6 +180,7 @@ class SimulationModel:
             *self._check_studies(),
             *self._check_varying_values(),
             *self._check_probes(),
+            *self._check_placements(),
         ]
         if problems:
             raise ModelValidationError(problems)
@@ -418,6 +422,70 @@ class SimulationModel:
                 problems.append((f"probe {probe.name}: the radius r must not be negative", path))
         return problems
 
+    def _check_placements(self) -> list[Located]:
+        """Check conditions against outer boundaries and interfaces (ADR 0020, rules 3, 5, 6)."""
+        problems: list[Located] = []
+        for setup in self.physics:
+            covered = set(self.regions_of(setup))
+            for index, condition in enumerate(setup.boundary_conditions):
+                where = f"physics {setup.label}, boundary condition {condition.type}"
+                path: ProblemPath = (
+                    "physics",
+                    str(setup.label),
+                    "boundary_conditions",
+                    index,
+                )
+                placement = setup.interface.boundary_condition_type(condition.type).placement
+                on_interface = False
+                for name in condition.boundaries:
+                    if not self.geometry.has_boundary(name):
+                        continue  # already reported
+                    boundary = self.geometry.boundary(name)
+                    if not placement.allows(interface=boundary.is_interface):
+                        problems.append(
+                            (_misplaced(where, boundary.name, placement), (*path, "boundaries"))
+                        )
+                        continue
+                    if boundary.sides is None:
+                        continue
+                    on_interface = True
+                    outside = [side for side in boundary.sides if side not in covered]
+                    if outside:
+                        problems.append(
+                            (
+                                f"{where}: interface {boundary.name} is between "
+                                f"{boundary.sides[0]} and {boundary.sides[1]}, but physics "
+                                f"{setup.label} does not cover {_listing(outside)}",
+                                (*path, "boundaries"),
+                            )
+                        )
+                if on_interface:
+                    problems.extend(self._field_dependent(setup, index, where, path))
+        return problems
+
+    def _field_dependent(
+        self, setup: PhysicsSetup, index: int, where: str, path: ProblemPath
+    ) -> list[Located]:
+        """Report interface values that depend on a solved field (ADR 0020, rule 6)."""
+        scope = setup.interface.scope(self.geometry.space.coordinates)
+        problems: list[Located] = []
+        for name, value in setup.boundary_conditions[index].parameters.items:
+            if not isinstance(value, Expression):
+                continue
+            try:
+                checked = check(value, scope)
+            except ExpressionError:
+                continue  # reported by _check_varying_values
+            if Dependence.FIELD in checked.depends_on:
+                problems.append(
+                    (
+                        f"{where}: {name} on an interface may vary in space and time, but "
+                        "not with a solved field (which side's value would it take?)",
+                        (*path, str(name)),
+                    )
+                )
+        return problems
+
     def _uncovered_times(self, setup: PhysicsSetup, points: tuple[Quantity, ...]) -> list[str]:
         """List the times a physics is solved at that a time table does not cover.
 
@@ -477,6 +545,18 @@ class SimulationModel:
                         )
                     )
         return problems
+
+
+def _misplaced(where: str, boundary: Identifier, placement: Placement) -> str:
+    if placement is Placement.INTERFACE:
+        return (
+            f"{where}: {boundary} is an outer boundary, but this condition applies only to "
+            "interfaces between two regions (geometry.interfaces)"
+        )
+    return (
+        f"{where}: {boundary} is an interface between two regions, but this condition "
+        "applies only to outer boundaries"
+    )
 
 
 def _check_property(

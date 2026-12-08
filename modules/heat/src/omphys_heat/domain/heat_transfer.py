@@ -7,8 +7,10 @@ Strong form, for temperature :math:`T` in K:
     \rho c_p \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q
 
 with fixed temperature, heat flux, convection and surface radiation on the
-boundaries. The weak form lives in ``omphys_heat.infrastructure.fenicsx``
-(phase 1, task 9). This module is pure Python.
+outer boundaries, and a fixed temperature or a surface heat source on the
+interfaces between regions (ADR 0020; the field stays continuous across
+them). The weak form lives in ``omphys_heat.infrastructure.fenicsx`` (phase 1,
+task 9). This module is pure Python.
 
 ``varies_in`` states which parameters may be expressions or tables and what
 they may depend on (ADR 0015); the FEniCSx formulation evaluates them all.
@@ -26,6 +28,7 @@ from omphys.domain.physics import (
     FieldVariable,
     ParameterSpec,
     PhysicsInterface,
+    Placement,
     SourceType,
 )
 from omphys.domain.shared import Identifier, Quantity
@@ -59,7 +62,8 @@ HEAT_TRANSFER = PhysicsInterface(
             Identifier("temperature"),
             BoundaryConditionKind.DIRICHLET,
             (_spec("temperature", "K", "Prescribed temperature.", varies_in=SPACE_TIME),),
-            description="Fixed temperature.",
+            description="Fixed temperature, on outer boundaries or interfaces.",
+            placement=Placement.ANY,
         ),
         BoundaryConditionType(
             Identifier("heat_flux"),
@@ -73,6 +77,7 @@ HEAT_TRANSFER = PhysicsInterface(
                 ),
             ),
             description="Prescribed heat flux. Boundaries without a condition are insulated.",
+            placement=Placement.OUTER,
         ),
         BoundaryConditionType(
             Identifier("convection"),
@@ -93,6 +98,7 @@ HEAT_TRANSFER = PhysicsInterface(
                 ),
             ),
             description="Newton cooling: q = h (T_ext - T).",
+            placement=Placement.OUTER,
         ),
         BoundaryConditionType(
             Identifier("radiation"),
@@ -114,6 +120,24 @@ HEAT_TRANSFER = PhysicsInterface(
                 ),
             ),
             description="Radiation to the surroundings: q = eps * sigma * (T_amb**4 - T**4).",
+            placement=Placement.OUTER,
+        ),
+        BoundaryConditionType(
+            Identifier("surface_heat_source"),
+            BoundaryConditionKind.NEUMANN,
+            (
+                _spec(
+                    "heat_flux",
+                    "W/m**2",
+                    "Heat deposited per unit area of the interface; it leaves through both sides.",
+                    varies_in=SPACE_TIME,
+                ),
+            ),
+            description=(
+                "Heat source on an interface (heater film, friction): the normal heat flux "
+                "jumps by q_s, the temperature stays continuous."
+            ),
+            placement=Placement.INTERFACE,
         ),
     ),
     source_types=(

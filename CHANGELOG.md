@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Interfaces between regions in the domain (ADR 0020, step 1): `Boundary.sides` and
+  `restricted`, `Geometry.interfaces`, condition `Placement` (outer, interface, any),
+  `BoundaryConditionKind.CONTACT`, and the validation rules 1–6 with located errors; heat
+  declares `surface_heat_source` (interfaces only) and `temperature` anywhere. Not yet in
+  the model file; `omphys run` refuses models with interfaces until they are meshed.
 - Newton's method falls back to pseudo-transient continuation when it fails (k(T) or
   radiation from a start far off); cases that converged before are unchanged. The manifest
   reports `newton_strategy` (and `newton_continued`, `newton_pseudo_steps`).

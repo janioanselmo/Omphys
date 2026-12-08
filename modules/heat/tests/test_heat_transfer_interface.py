@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from omphys.domain.expressions import Dependence
-from omphys.domain.physics import BoundaryConditionKind
+from omphys.domain.physics import BoundaryConditionKind, Placement
 from omphys.domain.shared import Quantity
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 from omphys_heat import MANIFEST
@@ -23,6 +23,7 @@ def test_variables_conditions_and_properties() -> None:
         "heat_flux": BoundaryConditionKind.NEUMANN,
         "convection": BoundaryConditionKind.ROBIN,
         "radiation": BoundaryConditionKind.ROBIN,
+        "surface_heat_source": BoundaryConditionKind.NEUMANN,
     }
     required = {str(p.name) for p in HEAT_TRANSFER.material_properties if p.required}
     assert required == {"thermal_conductivity"}
@@ -40,21 +41,40 @@ def test_emissivity_is_bounded() -> None:
 def test_varies_in_follows_adr_0015() -> None:
     space, time, field = Dependence.SPACE, Dependence.TIME, Dependence.FIELD
     declared = {
-        str(p.name): p.varies_in
+        (str(kind.name), str(p.name)): p.varies_in
         for kind in (*HEAT_TRANSFER.boundary_condition_types, *HEAT_TRANSFER.source_types)
         for p in kind.parameters
     }
     assert declared == {
-        "temperature": {space, time},
-        "heat_flux": {space, time, field},
-        "power_density": {space, time, field},
-        "heat_transfer_coefficient": {space, time, field},
-        "external_temperature": {space, time, field},
-        "emissivity": {space, time, field},
-        "ambient_temperature": {space, time, field},
+        ("temperature", "temperature"): {space, time},
+        ("heat_flux", "heat_flux"): {space, time, field},
+        ("heat_source", "power_density"): {space, time, field},
+        ("convection", "heat_transfer_coefficient"): {space, time, field},
+        ("convection", "external_temperature"): {space, time, field},
+        ("radiation", "emissivity"): {space, time, field},
+        ("radiation", "ambient_temperature"): {space, time, field},
+        # On an interface, a value may not depend on the temperature (ADR 0020, rule 6).
+        ("surface_heat_source", "heat_flux"): {space, time},
     }
     assert HEAT_TRANSFER.variable("temperature").initial_varies_in == {space}
     assert all(not p.varies_in for p in HEAT_TRANSFER.material_properties)
+
+
+def test_placements_follow_adr_0020() -> None:
+    placements = {str(b.name): b.placement for b in HEAT_TRANSFER.boundary_condition_types}
+    assert placements == {
+        "temperature": Placement.ANY,
+        "heat_flux": Placement.OUTER,
+        "convection": Placement.OUTER,
+        "radiation": Placement.OUTER,
+        "surface_heat_source": Placement.INTERFACE,
+    }
+    source = HEAT_TRANSFER.boundary_condition_type("surface_heat_source")
+    [flux] = source.parameters
+    assert str(flux.name) == "heat_flux"
+    assert flux.required
+    flux.check(Quantity.parse("500 W/m**2"))
+    assert not any(b.kind.breaks_field for b in HEAT_TRANSFER.boundary_condition_types)
 
 
 def test_offers_p1_to_p3() -> None:

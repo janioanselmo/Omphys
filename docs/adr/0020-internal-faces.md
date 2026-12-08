@@ -367,6 +367,16 @@ physics:
 - **Physics on sub-domains** (pending ADR, ADR 0018 question 4) reuses the
   sub-mesh machinery of J2 and the rule 5 above.
 
+### 5. Notes from the implementation
+
+- **PR 1, domain (2026-12-08).** Rule 1's "unless the source restricts both" needs
+  the domain to know about the restriction without reading `geometry.source`
+  (ADR 0014): `Boundary` carries `restricted: bool` (interfaces only), set by the
+  DTO when `geometry.source.interfaces` names the interface. Rule 6 reads
+  "dependence on the field" as any solved field (`Dependence.FIELD`). Until
+  the meshers separate interfaces from outer boundaries (PR 2), `omphys run`
+  refuses a model with interfaces before meshing.
+
 ## Verification plan
 
 Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut

@@ -298,3 +298,41 @@ def test_manifest_summarises_the_probes(tmp_path: Path) -> None:
 
 def test_manifest_without_probes_has_no_probe_section(model_file: Path, tmp_path: Path) -> None:
     assert "probes" not in _run(model_file, tmp_path).manifest
+
+
+def test_models_with_interfaces_are_refused_before_meshing(
+    model_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The model file cannot declare interfaces yet (the DTO comes next): add one
+    # to the validated model, as the DTO will (ADR 0020).
+    import importlib
+
+    from omphys.domain.geometry import Boundary, Geometry, Region
+    from omphys.domain.model import MaterialAssignment
+    from omphys.domain.shared import Identifier
+
+    module = importlib.import_module("omphys.application.use_cases.run_model")
+    real = module.validate_model
+
+    def with_interface(*args: Any) -> Any:
+        report = real(*args)
+        model = report.model
+        rod, wire = Identifier("rod"), Identifier("wire")
+        geometry = Geometry(
+            model.geometry.space,
+            (Region(rod), Region(wire)),
+            (*model.geometry.boundaries, Boundary(Identifier("joint"), sides=(rod, wire))),
+        )
+        material = model.materials[0]
+        materials = (MaterialAssignment(material.label, material.material, (rod, wire)),)
+        return replace(report, model=replace(model, geometry=geometry, materials=materials))
+
+    monkeypatch.setattr(module, "validate_model", with_interface)
+    mesher, solver = Mesher(), Solver()
+    report = _run(model_file, tmp_path / "out", mesher, solver)
+    assert not report.ok
+    [problem] = report.problems
+    assert "interfaces between regions (joint) are validated but not solved yet" in problem.message
+    assert problem.location == ("geometry", "interfaces")
+    assert mesher.calls == []
+    assert solver.calls == []
