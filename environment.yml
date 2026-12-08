@@ -14,6 +14,7 @@ dependencies:
   - petsc4py
   - python-gmsh
   - pyvista
+  - threadpoolctl   # limits BLAS/OpenMP threads at run time (MPI gives parallelism)
   - pip
   - pytest
 # Optional, for the FreeCAD adapter and workbench (phase 2 and 4):

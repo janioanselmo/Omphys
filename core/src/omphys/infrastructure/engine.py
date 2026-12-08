@@ -2,7 +2,40 @@
 
 from __future__ import annotations
 
+import os
+from contextlib import AbstractContextManager, nullcontext
+
 from omphys.application.ports.simulation import SimulationError
+
+THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+"""Variables by which a user chooses how many threads the solver libraries use."""
+
+
+def single_threaded() -> AbstractContextManager[object]:
+    """Limit BLAS and OpenMP to one thread while solving, unless the user chose otherwise.
+
+    Omphys runs in parallel with MPI (``mpirun -n 4 omphys run ...``). Threads
+    in MUMPS and BLAS then compete with each other and with the MPI processes:
+    on a small problem each LU factorisation became about 50 times slower
+    (measured on 2026-12-08, WSL2, 8 cores), which matters most for Newton's
+    method, which factorises at every iteration. BLAS is loaded with numpy,
+    long before a solve, so the limit is applied at run time with
+    ``threadpoolctl`` (in ``environment.yml``); without it, or when one of
+    :data:`THREAD_VARIABLES` is set, nothing changes.
+
+    Returns
+    -------
+    AbstractContextManager
+        Context in which to solve.
+    """
+    if any(name in os.environ for name in THREAD_VARIABLES):
+        return nullcontext()
+    try:
+        from threadpoolctl import threadpool_limits
+    except ImportError:
+        return nullcontext()
+    limits: AbstractContextManager[object] = threadpool_limits(limits=1)
+    return limits
 
 
 def engine_missing(error: ImportError) -> SimulationError:

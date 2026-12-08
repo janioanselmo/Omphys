@@ -12,7 +12,9 @@ A formulation gives ``a(u, v)``, ``L(v)`` (from ``stationary``) and ``m(u, v)``
 
 with θ = 1 (backward Euler) or θ = ½ (Crank-Nicolson). The matrix is assembled
 once and its factorisation reused; only a shorter last step assembles it again.
-Dirichlet data are constant in time for now. dolfinx is imported lazily.
+With nonlinear terms each step is solved with Newton's method
+(:class:`NewtonThetaStepper`). Dirichlet data are constant in time for now.
+dolfinx is imported lazily.
 """
 
 from __future__ import annotations
@@ -24,7 +26,8 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import TimeScheme, Transient
-from omphys.infrastructure.fenicsx.context import FenicsxContext, LinearForms
+from omphys.infrastructure.fenicsx.context import FenicsxContext, LinearForms, NonlinearTerms
+from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, newton_options
 
 THETA = {TimeScheme.BACKWARD_EULER: 1.0, TimeScheme.CRANK_NICOLSON: 0.5}
 """Weight of the new time level in each scheme."""
@@ -170,6 +173,93 @@ class ThetaStepper:
         return self.state
 
 
+class NewtonThetaStepper:
+    r"""Advance a nonlinear physics in time with the θ scheme and Newton's method.
+
+    The residual of one step adds the nonlinear terms :math:`N` to the linear
+    scheme of :class:`ThetaStepper`, weighted like :math:`a`:
+    :math:`	heta N(u^{n+1}) + (1 - 	heta) N(u^n)`.
+
+    Parameters
+    ----------
+    forms, mass, time, state, theta
+        As in :class:`ThetaStepper`.
+    unknown : Any
+        dolfinx function on which ``nonlinear`` is built; holds :math:`u^{n+1}`.
+    nonlinear : Any
+        UFL form ``N(u; v)`` built on ``unknown``.
+    options : Mapping
+        PETSc SNES options (see ``newton_options``).
+    prefix : str
+        PETSc options prefix, unique per solve.
+    """
+
+    def __init__(
+        self,
+        forms: LinearForms,
+        mass: Any,
+        time: Any,
+        state: Any,
+        unknown: Any,
+        nonlinear: Any,
+        theta: float,
+        options: Mapping[str, Any],
+        prefix: str,
+    ) -> None:
+        """Build the residual of one step and the Newton solver."""
+        import ufl
+        from dolfinx import default_scalar_type, fem
+
+        mesh = forms.space.mesh
+        self.time = time
+        self.state = state
+        self.unknown = unknown
+        self.iterations = 0
+        self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
+        self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
+        u, a, load = unknown, forms.a, forms.L
+        residual = self.rate * (ufl.action(mass, u) - ufl.action(mass, state)) + theta * (
+            ufl.action(a, u) - load + nonlinear
+        )
+        if theta != 1:  # a zero multiple of a form is not allowed in UFL
+            old = {time: self.old_time}
+            old_load = ufl.replace(load, old)
+            old_nonlinear = ufl.replace(nonlinear, {**old, u: state})
+            residual += (1 - theta) * (ufl.action(a, state) - old_load + old_nonlinear)
+        self.newton = NewtonSolver(residual, u, forms.bcs, options, prefix)
+
+    def __enter__(self) -> NewtonThetaStepper:
+        """Return the stepper."""
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        """Nothing to free: dolfinx releases the SNES objects."""
+
+    def advance(self, new_time: float, dt: float) -> Any:
+        """Solve for the state at ``new_time`` (s), starting Newton from the current state.
+
+        Raises
+        ------
+        SimulationError
+            If Newton's method does not converge.
+        """
+        self.rate.value = 1 / dt
+        self.old_time.value = new_time - dt
+        self.time.value = new_time
+        self.unknown.x.array[:] = self.state.x.array
+        try:
+            self.iterations += self.newton.solve()
+        except SimulationError as error:
+            raise SimulationError(f"at t = {new_time:g} s: {error}") from error
+        self.state.x.array[:] = self.unknown.x.array
+        return self.state
+
+
 def integrate(
     context: FenicsxContext,
     forms: LinearForms,
@@ -179,7 +269,9 @@ def integrate(
     petsc_options: Mapping[str, Any],
     prefix: str,
     write: Callable[[float, Any], None] | None = None,
-) -> Any:
+    nonlinear: NonlinearTerms | None = None,
+    unknown: Any = None,
+) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
     Parameters
@@ -191,7 +283,7 @@ def integrate(
     state : Any
         dolfinx function holding the initial value; it ends with the final one.
     step : Transient
-        Time span, scheme and output frequency.
+        Time span, scheme, output frequency and solver settings.
     petsc_options : Mapping
         PETSc options of the linear solver.
     prefix : str
@@ -199,11 +291,15 @@ def integrate(
     write : callable, optional
         Called with ``(time, state)`` at the start, every ``output_every`` steps
         and at the end.
+    nonlinear : NonlinearTerms, optional
+        Nonlinear terms of the formulation; Newton's method is used when given.
+    unknown : Any, optional
+        The function ``nonlinear`` is built on; required with ``nonlinear``.
 
     Returns
     -------
-    Any
-        ``state``, at the end of the step.
+    int
+        Newton iterations over the whole step (0 for a linear problem).
     """
     times = step.span.times
     last = len(times) - 1
@@ -211,9 +307,20 @@ def integrate(
     if write is not None:
         write(times[0], state)
     theta = THETA[step.scheme]
-    with ThetaStepper(forms, mass, context.time, state, theta, petsc_options, prefix) as stepper:
+    stepper: ThetaStepper | NewtonThetaStepper
+    if nonlinear is None:
+        stepper = ThetaStepper(forms, mass, context.time, state, theta, petsc_options, prefix)
+    else:
+        if unknown is None:
+            msg = "integrate needs the unknown function of the nonlinear terms"
+            raise ValueError(msg)
+        options = newton_options(step.solver, petsc_options)
+        stepper = NewtonThetaStepper(
+            forms, mass, context.time, state, unknown, nonlinear.form, theta, options, prefix
+        )
+    with stepper:
         for number, (old, new) in enumerate(pairwise(times), start=1):
             stepper.advance(new, new - old)
             if write is not None and (number % step.output_every == 0 or number == last):
                 write(new, state)
-    return state
+    return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0

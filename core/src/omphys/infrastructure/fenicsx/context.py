@@ -43,12 +43,34 @@ class LinearForms:
     bcs: list[Any] = field(default_factory=list)
 
 
+@dataclass(slots=True)
+class NonlinearTerms:
+    """Terms of the residual that depend nonlinearly on the field.
+
+    The backend solves ``a(u, v) - L(v) + N(u; v) = 0`` with Newton's method.
+
+    Parameters
+    ----------
+    form : Any
+        UFL form ``N(u; v)``, linear in the test function, built on the
+        function ``u`` given to :meth:`FenicsxFormulation.nonlinear`.
+    guess : float
+        Uniform starting value of the field, in SI units, for Newton's method
+        when neither a previous step nor an initial condition gives one.
+    """
+
+    form: Any
+    guess: float
+
+
 class FenicsxFormulation(Protocol):
     """Weak form of one physics for FEniCSx, published by a module (``omphys.fenicsx``).
 
     A transient step solves ``m(du/dt, v) + a(u, v) = L(v)``: the backend builds
     the time scheme from ``a`` and ``L`` (given by :meth:`stationary`) and ``m``
     (given by :meth:`mass`). Time-dependent data use :attr:`FenicsxContext.time`.
+    Terms that depend nonlinearly on the field come from :meth:`nonlinear`; the
+    backend then uses Newton's method.
     """
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
@@ -77,6 +99,23 @@ class FenicsxFormulation(Protocol):
         ------
         SimulationError
             If a material lacks a property needed by transient studies.
+        """
+        ...
+
+    def nonlinear(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> NonlinearTerms | None:
+        """Return the nonlinear terms of the residual, or ``None`` if the problem is linear.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`stationary`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        u : Any
+            dolfinx function, in the space returned by :meth:`stationary`, that
+            stands for the unknown field in ``N(u; v)``.
         """
         ...
 

@@ -4,7 +4,9 @@ Physics module: **heat transfer** (conduction, convection and surface radiation,
 volumetric sources). Phase 1 of the roadmap; this is the reference module the
 other modules copy.
 
-Status: skeleton. The manifest is registered; the physics is not implemented yet.
+Status: conduction, fixed temperature, heat flux, convection, surface radiation
+(Newton) and volumetric sources, in stationary and transient (backward Euler,
+Crank-Nicolson) studies, with FEniCSx (`omphys_heat.infrastructure.fenicsx`).
 
 ## What a module must contain (ADR 0008)
 
@@ -18,8 +20,10 @@ Status: skeleton. The manifest is registered; the physics is not implemented yet
 | Tests | `tests/` |
 | Entry point | `pyproject.toml`, group `omphys.modules` |
 
-## Planned verification
+## Verification (`tests/integration/`)
 
-- Method of manufactured solutions in 2D and 3D, P1 and P2, expected L2 rates 2 and 3.
-- 1D steady conduction in a slab with Dirichlet/Robin ends (analytical).
-- Transient 1D conduction in a semi-infinite solid (error-function solution).
+- MMS in 2D, P1 and P2: L2 rates 2.09 and 3.10, with convection and with radiation.
+- MMS in time: backward Euler 1.01, Crank-Nicolson 2.00.
+- Closed-form solutions: steady walls in 1D, 2D and 3D (temperature, flux,
+  convection, source); 1D wall with radiation and convection; Fourier series of
+  a cooling slab; lumped radiative cooling; steady limit of a long transient.

@@ -11,10 +11,16 @@ where the temperature is fixed:
     + \sum_{\text{flux}} \int_{\Gamma} q v \, ds
     + \sum_{\text{conv}} \int_{\Gamma} h T_\infty v \, ds
 
-Boundaries without a condition are insulated. A transient step adds the mass
-term :math:`\int_\Omega \rho c_p \, \partial_t T \, v \, dx`; the backend builds the
-time scheme. Radiation is nonlinear and comes with the nonlinear solver. dolfinx
-and ufl are imported inside the methods.
+Boundaries without a condition are insulated. Surface radiation adds the
+nonlinear term
+
+.. math::
+
+    N(T; v) = \sum_{\text{rad}} \int_{\Gamma} \varepsilon \sigma (T^4 - T_{amb}^4) v \, ds
+
+and the backend then uses Newton's method. A transient step adds the mass term
+:math:`\int_\Omega \rho c_p \, \partial_t T \, v \, dx`; the backend builds the
+time scheme. dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
@@ -23,9 +29,13 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import PhysicsSetup
-from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms
+from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms, NonlinearTerms
 
 FIELD = "temperature"
+STEFAN_BOLTZMANN = 5.670374419e-8
+"""Stefan-Boltzmann constant, in W/(m^2*K^4) (exact in the 2019 SI)."""
+TEMPERATURE_PARAMETERS = ("temperature", "external_temperature", "ambient_temperature")
+"""Condition parameters that are temperatures, for Newton's starting value."""
 
 
 class HeatFenicsxFormulation:
@@ -47,10 +57,12 @@ class HeatFenicsxFormulation:
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
         """Build ``a(T, v) = L(v)`` and the fixed-temperature conditions.
 
+        Radiation is left to :meth:`nonlinear`.
+
         Raises
         ------
         SimulationError
-            For radiation (not supported yet) or a physics on part of the domain.
+            For a physics on part of the domain or an unknown condition.
         """
         import ufl
         from dolfinx import default_scalar_type, fem
@@ -79,6 +91,8 @@ class HeatFenicsxFormulation:
                 ds = context.ds(condition.boundaries)
                 a += h * t * v * ds
                 rhs += h * t_ext * v * ds
+            elif kind == "radiation":
+                continue
             else:
                 msg = (
                     f"physics {setup.label}: boundary condition {kind} is not supported by "
@@ -104,6 +118,36 @@ class HeatFenicsxFormulation:
         rho = context.material_field("density")
         c_p = context.material_field("heat_capacity")
         return rho * c_p * t * v * context.dx()
+
+    def nonlinear(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> NonlinearTerms | None:
+        """Build the radiation term ``eps sigma (T^4 - T_amb^4) v ds``; ``None`` without radiation.
+
+        Newton starts, when nothing better is known, from the highest
+        temperature given in the boundary conditions: T^4 is convex, so Newton
+        converges from above without overshooting below absolute zero.
+        """
+        import ufl
+
+        radiation = [c for c in setup.boundary_conditions if str(c.type) == "radiation"]
+        if not radiation:
+            return None
+        v = ufl.TestFunction(u.function_space)
+        sigma = STEFAN_BOLTZMANN
+        form: Any = None
+        for condition in radiation:
+            eps = context.constant(condition.parameters.get("emissivity"))
+            t_amb = context.constant(condition.parameters.get("ambient_temperature"))
+            term = eps * sigma * (u**4 - t_amb**4) * v * context.ds(condition.boundaries)
+            form = term if form is None else form + term
+        guess = max(
+            condition.parameters.get(name).si_value
+            for condition in setup.boundary_conditions
+            for name in TEMPERATURE_PARAMETERS
+            if name in condition.parameters
+        )
+        return NonlinearTerms(form, guess)
 
 
 HEAT_FENICSX = HeatFenicsxFormulation()

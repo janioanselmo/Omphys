@@ -45,3 +45,15 @@ def test_missing_formulation_is_a_simulation_error(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(backend, "entry_points", lambda group: [])
     with pytest.raises(SimulationError, match="no FEniCSx formulation is installed for physics"):
         load_formulation("acoustics")
+
+
+def test_newton_options_use_the_study_tolerances_and_linear_solver() -> None:
+    from omphys.infrastructure.fenicsx.nonlinear import newton_options
+
+    settings = SolverSettings(relative_tolerance=1e-7, absolute_tolerance=1e-9, max_iterations=12)
+    options = newton_options(settings, petsc_options(settings))
+    assert options["snes_type"] == "newtonls"
+    assert options["snes_rtol"] == 1e-7
+    assert options["snes_atol"] == 1e-9
+    assert options["snes_max_it"] == 12
+    assert options["pc_factor_mat_solver_type"] == "mumps"

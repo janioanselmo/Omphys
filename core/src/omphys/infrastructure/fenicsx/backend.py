@@ -16,8 +16,9 @@ from omphys.application.ports.simulation import (
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.study import LinearSolver, SolverSettings, Stationary, Step, Transient
-from omphys.infrastructure.engine import engine_missing
+from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation, LinearForms
+from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, newton_options
 from omphys.infrastructure.fenicsx.transient import integrate
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
@@ -60,7 +61,8 @@ class FenicsxSolverBackend:
     Physics are solved one after the other (no coupling yet). Within a study,
     each step starts from the fields of the previous steps; a transient step
     whose physics has not been solved yet starts from its initial condition.
-    Nonlinear problems and coupling come in the next steps of phases 1 and 2.
+    A formulation with nonlinear terms is solved with Newton's method (PETSc
+    SNES). Coupling comes in phase 2.
     """
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
@@ -84,6 +86,7 @@ class FenicsxSolverBackend:
         fields: list[FieldSummary] = []
         unknowns = 0
         time_steps = 0
+        newton_iterations = 0
         started = time.perf_counter()
         for study in model.studies:
             states: dict[str, Any] = {}
@@ -94,9 +97,11 @@ class FenicsxSolverBackend:
                         continue
                     where = f"{study.name}_step{number}" if numbered else str(study.name)
                     stem = f"{where}_{setup.label}"
-                    path, summary, dofs = self._solve_one(
-                        model, mesh, setup, step, output_dir, stem, states
-                    )
+                    with single_threaded():
+                        path, summary, dofs, iterations = self._solve_one(
+                            model, mesh, setup, step, output_dir, stem, states
+                        )
+                    newton_iterations += iterations
                     files.extend((path, path.with_suffix(".h5")))
                     fields.append(summary)
                     unknowns += dofs
@@ -112,6 +117,8 @@ class FenicsxSolverBackend:
         }
         if time_steps:
             info["time_steps"] = time_steps
+        if newton_iterations:
+            info["newton_iterations"] = newton_iterations
         return SolveResult(tuple(files), tuple(fields), info)
 
     def _solve_one(
@@ -123,36 +130,55 @@ class FenicsxSolverBackend:
         output_dir: Path,
         stem: str,
         states: dict[str, Any],
-    ) -> tuple[Path, FieldSummary, int]:
+    ) -> tuple[Path, FieldSummary, int, int]:
+        """Solve one physics in one step: file, summary, unknowns and Newton iterations."""
+        import ufl
+        from dolfinx import fem
         from dolfinx.io import XDMFFile
         from mpi4py import MPI
 
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
         forms = formulation.stationary(context, setup)
+        unknown = fem.Function(forms.space, name=forms.field_name)
+        terms = formulation.nonlinear(context, setup, unknown)
         label = str(setup.label)
         options = petsc_options(step.solver)
         prefix = f"omphys_{stem}_"
+        previous = states.get(label)
         comm = context.mesh.comm
         path = output_dir / f"{stem}.xdmf"
         instant: float | None = None
+        iterations = 0
         with XDMFFile(comm, str(path), "w") as xdmf:
             xdmf.write_mesh(context.mesh)
-            if isinstance(step, Stationary):
-                uh = _solve_stationary(forms, options, prefix, label)
+            try:
+                if isinstance(step, Stationary) and terms is None:
+                    uh = _solve_linear(forms, options, prefix)
+                elif isinstance(step, Stationary) and terms is not None:
+                    uh = unknown
+                    _set_start(uh, setup, previous, terms.guess)
+                    residual = ufl.action(forms.a, uh) - forms.L + terms.form
+                    newton = NewtonSolver(
+                        residual, uh, forms.bcs, newton_options(step.solver, options), prefix
+                    )
+                    iterations = newton.solve()
+                elif isinstance(step, Transient):
+                    uh = fem.Function(forms.space, name=forms.field_name)
+                    _set_start(uh, setup, previous, None)
+                    mass = formulation.mass(context, setup, forms.space)
+
+                    def write(at: float, state: Any) -> None:
+                        xdmf.write_function(state, at)
+
+                    iterations = integrate(
+                        context, forms, mass, uh, step, options, prefix, write, terms, unknown
+                    )
+                    instant = step.span.end.si_value
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
+            if instant is None:
                 xdmf.write_function(uh)
-            else:
-                uh = _initial_state(forms, setup, states.get(label))
-                mass = formulation.mass(context, setup, forms.space)
-
-                def write(at: float, state: Any) -> None:
-                    xdmf.write_function(state, at)
-
-                try:
-                    integrate(context, forms, mass, uh, step, options, prefix, write)
-                except SimulationError as error:
-                    raise SimulationError(f"physics {label}: {error}") from error
-                instant = step.span.end.si_value
         states[label] = uh
         local = uh.x.array[: uh.function_space.dofmap.index_map.size_local]
         low = comm.allreduce(float(local.min()), op=MPI.MIN)
@@ -161,10 +187,10 @@ class FenicsxSolverBackend:
         index_map = uh.function_space.dofmap.index_map
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
         summary = FieldSummary(label, forms.field_name, variable.si_unit, low, high, instant)
-        return path, summary, dofs
+        return path, summary, dofs, iterations
 
 
-def _solve_stationary(forms: LinearForms, options: dict[str, Any], prefix: str, label: str) -> Any:
+def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> Any:
     """Solve ``a(u, v) = L(v)``; return the solution, named after the field."""
     from dolfinx.fem.petsc import LinearProblem
 
@@ -175,29 +201,34 @@ def _solve_stationary(forms: LinearForms, options: dict[str, Any], prefix: str, 
     uh = solution[0] if isinstance(solution, tuple) else solution
     reason = problem.solver.getConvergedReason()
     if reason < 0:
-        msg = f"physics {label}: linear solver did not converge (PETSc reason {reason})"
+        msg = f"linear solver did not converge (PETSc reason {reason})"
         raise SimulationError(msg)
     uh.name = forms.field_name
     return uh
 
 
-def _initial_state(forms: LinearForms, setup: PhysicsSetup, previous: Any) -> Any:
-    """Field at the start of a transient step: the previous step's result or the initial value.
+def _set_start(state: Any, setup: PhysicsSetup, previous: Any, guess: float | None) -> None:
+    """Fill ``state`` with the start of a step.
+
+    In order of preference: the previous step's result, the initial condition,
+    then ``guess`` (the formulation's starting value for Newton's method).
 
     Raises
     ------
     SimulationError
-        If there is neither (the model validation normally prevents it).
+        If there is none of them (the model validation prevents it for
+        transient steps).
     """
-    from dolfinx import fem
-
-    state = fem.Function(forms.space, name=forms.field_name)
+    name = state.name
     if previous is not None:
         state.interpolate(previous)
-        return state
+        return
     for condition in setup.initial_conditions:
-        if str(condition.variable) == forms.field_name:
+        if str(condition.variable) == name:
             state.x.array[:] = condition.value.si_value
-            return state
-    msg = f"physics {setup.label}: no initial value for {forms.field_name}"
+            return
+    if guess is not None:
+        state.x.array[:] = guess
+        return
+    msg = f"no initial value for {name}"
     raise SimulationError(msg)
