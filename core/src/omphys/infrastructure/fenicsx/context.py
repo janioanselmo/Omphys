@@ -26,6 +26,7 @@ from omphys.infrastructure.fenicsx.expressions import UflScope, interpolate_tabl
 __all__ = [
     "BoundaryIntegrand",
     "BoundaryQuantities",
+    "BoundaryReaction",
     "FenicsxContext",
     "FenicsxFormulation",
     "LinearForms",
@@ -101,13 +102,45 @@ class BoundaryIntegrand:
     integrand: Any
 
 
+@dataclass(slots=True)
+class BoundaryReaction:
+    """A quantity a physics reports for each named boundary: the consistent flow of its field.
+
+    The backend derives it from the residual of the solved weak form tested
+    with the shape functions of the boundary (the "reaction"; see
+    :mod:`omphys.infrastructure.fenicsx.reaction`), not from the gradient of
+    the field. It is exactly conservative: over all boundaries it adds up to
+    the source minus the storage. Through a fixed-value boundary it converges
+    faster than the gradient; through a boundary with a prescribed flow it is
+    the integral of that flow. Scalar fields only.
+
+    The residual ``a - L + N`` (and the storage term of a transient) must be
+    that of a conservation law written in divergence form and integrated by
+    parts, with prescribed boundary flows entering as outflow: then the value
+    is the outward flow of the conserved quantity (heat in W for temperature).
+
+    Parameters
+    ----------
+    name : str
+        Quantity name, e.g. ``heat_flow``.
+    unit : str
+        SI unit of the flow (that of the residual tested with 1).
+    """
+
+    name: str
+    unit: str
+
+
 class BoundaryQuantities(Protocol):
     """Optional part of a :class:`FenicsxFormulation`: quantities integrated over boundaries."""
 
     def boundary_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
-    ) -> list[BoundaryIntegrand]:
-        """Return the quantities to integrate over each named boundary.
+    ) -> list[BoundaryIntegrand | BoundaryReaction]:
+        """Return the quantities to report for each named boundary.
+
+        A :class:`BoundaryIntegrand` is integrated over the boundary; a
+        :class:`BoundaryReaction` is the consistent flow of the solved field.
 
         Parameters
         ----------
@@ -143,8 +176,9 @@ class FenicsxFormulation(Protocol):
     is validated against that list.
 
     A formulation may also define ``boundary_quantities`` (see
-    :class:`BoundaryQuantities`): the backend then integrates them over each
-    named boundary after solving and records them in the run manifest.
+    :class:`BoundaryQuantities`): the backend then evaluates them on each
+    named boundary after solving (an integral, or the consistent flow of the
+    field) and records them in the run manifest.
     """
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:

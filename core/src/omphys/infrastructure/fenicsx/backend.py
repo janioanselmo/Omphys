@@ -21,12 +21,14 @@ from omphys.domain.study import LinearSolver, SolverSettings, Stationary, Step, 
 from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
+    BoundaryReaction,
     FenicsxContext,
     FenicsxFormulation,
     LinearForms,
 )
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, newton_options
 from omphys.infrastructure.fenicsx.output import FieldOutput
+from omphys.infrastructure.fenicsx.reaction import boundary_reactions
 from omphys.infrastructure.fenicsx.transient import integrate
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
@@ -80,9 +82,13 @@ class FenicsxSolverBackend:
     file ``<stem>.bp`` (see :class:`FieldOutput`). The field summaries
     (minimum and maximum) come from the solution itself, not from the files.
 
-    A formulation with ``boundary_quantities`` gets them integrated over each
-    named boundary of the model after the solve (at the final time of a
-    transient step) and summed over the MPI processes.
+    A formulation with ``boundary_quantities`` gets them evaluated on each
+    named boundary of the model after the solve and summed over the MPI
+    processes: a :class:`BoundaryIntegrand` is integrated (at the final time of
+    a transient step); a :class:`BoundaryReaction` is the consistent flow of the
+    field, from the residual of the last solve (see
+    :func:`~omphys.infrastructure.fenicsx.reaction.boundary_reactions`; in a
+    transient step, that of the last time step, at ``t_n + θ dt``).
     """
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
@@ -200,11 +206,14 @@ class FenicsxSolverBackend:
         previous = states.get(label)
         comm = context.mesh.comm
         instant: float | None = None
+        flow_instant: float | None = None
+        residual: Any = None
         iterations = 0
         with FieldOutput(output_dir, stem, forms.space, forms.field_name) as output:
             try:
                 if isinstance(step, Stationary) and terms is None:
                     uh = _solve_linear(forms, options, prefix)
+                    residual = ufl.action(forms.a, uh) - forms.L
                 elif isinstance(step, Stationary) and terms is not None:
                     uh = unknown
                     _set_start(uh, context, previous, terms.guess)
@@ -223,8 +232,22 @@ class FenicsxSolverBackend:
                     def write(at: float, state: Any) -> None:
                         output.write(state, at)
 
+                    def last_step(form: Any, at: float) -> None:
+                        nonlocal residual, flow_instant
+                        residual, flow_instant = form, at
+
                     iterations = integrate(
-                        context, forms, mass, uh, step, options, prefix, write, terms, unknown
+                        context,
+                        forms,
+                        mass,
+                        uh,
+                        step,
+                        options,
+                        prefix,
+                        write,
+                        terms,
+                        unknown,
+                        last_step,
                     )
                     instant = step.span.end.si_value
             except SimulationError as error:
@@ -240,12 +263,20 @@ class FenicsxSolverBackend:
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
         summary = FieldSummary(label, forms.field_name, variable.si_unit, low, high, instant)
         report = getattr(formulation, "boundary_quantities", None)
-        integrands: list[BoundaryIntegrand] = [] if report is None else report(context, setup, uh)
-        quantities = [
-            (item.name, name, item.unit, value, instant)
-            for item in integrands
-            for name, value in integrate_over_boundaries(context, item.integrand)
-        ]
+        items: list[BoundaryIntegrand | BoundaryReaction] = (
+            [] if report is None else report(context, setup, uh)
+        )
+        quantities: list[_Integral] = []
+        for item in items:
+            if isinstance(item, BoundaryReaction):
+                try:
+                    flows = boundary_reactions(context, residual, forms.bcs)
+                except SimulationError as error:
+                    raise SimulationError(f"physics {label}: {error}") from error
+                quantities.extend((item.name, b, item.unit, v, flow_instant) for b, v in flows)
+            else:
+                flows = integrate_over_boundaries(context, item.integrand)
+                quantities.extend((item.name, b, item.unit, v, instant) for b, v in flows)
         return output, summary, dofs, iterations, quantities
 
 

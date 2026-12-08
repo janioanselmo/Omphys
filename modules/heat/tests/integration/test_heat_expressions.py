@@ -366,11 +366,10 @@ def test_convection_coefficient_in_temperature_matches_the_balance(
     flows = {q.boundary: q.value for q in report.result.boundary_quantities}
     flux = _h(ts) * (ts - T_INF)  # W/m^2 in 1D
     print(f"h(T) wall ({name}): heat flows {flows}, exact {flux!r} W/m^2")
-    # With k constant the profile is linear and its P1 gradient exact; with k(T) the
-    # profile is curved and the flow from the gradient is first order (0.4 % at 5 mm).
-    tolerance = 1e-2 if tabulated else 1e-8
-    assert flows["cooled"] == pytest.approx(flux, rel=tolerance)
-    assert flows["hot"] == pytest.approx(-flux, rel=tolerance)
+    # The consistent flow is exact up to Newton's tolerance, also with k(T) (curved
+    # profile), where the flow from the P1 gradient was 0.4 % off at 5 mm.
+    assert flows["cooled"] == pytest.approx(flux, rel=1e-8)
+    assert flows["hot"] == pytest.approx(-flux, rel=1e-8)
 
 
 # -- Tables in time, and t in a stationary step ---------------------------------------------
@@ -487,9 +486,10 @@ def test_source_in_r_heats_a_rod_as_the_radial_solution(
     print(f"rod with Q(r): centre {field.maximum!r} K, exact {centre!r} K")
     assert field.maximum == pytest.approx(centre, rel=1e-4)
     # All the heat generated, integral of Q0 r / R * 2 pi r dr dz = 2 pi Q0 R^2 H / 3, leaves;
-    # the flow from the P1 gradient is first order: about h / R = 2.5 % low here.
+    # the consistent flow closes the balance exactly (the flow from the P1 gradient was
+    # first order: about h / R = 2.5 % low here).
     flows = {q.boundary: q.value for q in report.result.boundary_quantities}
-    assert flows["surface"] == pytest.approx(2 * math.pi * q0 * radius**3 / 3, rel=3e-2)
+    assert flows["surface"] == pytest.approx(2 * math.pi * q0 * radius**3 / 3, rel=1e-9)
 
 
 # -- The heated_plate example ---------------------------------------------------------------
@@ -507,5 +507,6 @@ def test_heated_plate_example_matches_the_closed_form_solution(shared_dir: Path)
     print(f"heated_plate: T_max {field.maximum!r} K (exact {hottest!r}), flows {flows}")
     assert field.minimum == pytest.approx(t0, abs=1e-9)
     assert field.maximum == pytest.approx(hottest, abs=1e-2)
-    assert flows["cooled_face"] == pytest.approx(q0 * width, rel=1e-2)
-    assert flows["heated_face"] == pytest.approx(-q0 * width, rel=1e-2)
+    # Consistent flows: the prescribed flux in, and the same out (energy balance).
+    assert flows["cooled_face"] == pytest.approx(q0 * width, rel=1e-9)
+    assert flows["heated_face"] == pytest.approx(-q0 * width, rel=1e-9)

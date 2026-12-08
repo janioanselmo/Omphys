@@ -45,8 +45,9 @@ heat flow through the cooled face = q₀ W = 2000 W/m (the cosine integrates to 
 ```
 
 The example's mesh (2 mm, P1) gives 322.011 K at the hottest corner, 0.0025 K
-below the exact value, and 1999.4 W/m through the cooled face (0.03 % low: the
-flow is computed from the gradient of the discrete field, first order for P1);
-the integration test
+below the exact value, and 2000 W/m through the cooled face to round-off (the
+reported flow is the consistent one, so it closes the energy balance with the
+prescribed flux of the heated face; the flow from the gradient of the P1 field
+was 1999.4 W/m, 0.03 % low); the integration test
 `modules/heat/tests/integration/test_heat_expressions.py` runs this file and
 checks both.

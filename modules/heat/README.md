@@ -35,20 +35,29 @@ P2 or P3 elements (`discretization: {degree: 2}`, ADR 0017).
 - Closed-form solutions: steady walls in 1D, 2D and 3D (temperature, flux,
   convection, source); 1D wall with radiation and convection; Fourier series of
   a cooling slab; lumped radiative cooling; steady limit of a long transient.
-- Boundary heat flow (`heat_flow` in the manifest): walls with fixed
-  temperatures or convection exact to 1e-14; source wall energy balance exact
-  with P2; pipe wall converges at order 1 (P1) and 2 (P2), relative error
-  4e-3 and 1e-5 with a 0.5 mm mesh.
+- Boundary heat flow (`heat_flow` in the manifest), the consistent (residual,
+  "reaction") flow, exactly conservative: walls with fixed temperatures or
+  convection exact to 1e-14; source wall Q V / 2 per face to 7e-14 with P2 and
+  with coarse P1 in 1D, 2D and 3D (the flow from the gradient was 8 % to 10 %
+  low); a plate with a corner between two fixed faces, convection and a heat
+  flux: the convection face equals the integral of h (T - T_inf), the flux face
+  the prescribed flux and the sum the source power, to 1e-12; pipe wall
+  converges at order 2.00 (P1) and 4.01 (P2), relative error 4e-6 and 1e-11
+  with a 0.5 mm mesh (the gradient: order 1 and 2, 4e-3 and 1e-5); k(T)
+  Kirchhoff wall exact (1e-13); stored heat plus flows equal the source at
+  every time step to 7e-14, backward Euler and Crank-Nicolson, with and
+  without radiation.
 - Expressions and tables (`test_heat_expressions.py`), all data from model files:
   MMS in 2D with source, heat fluxes and convection temperatures as expressions in
   x and y, L2 rates P1 2.06, P2 3.08; MMS in time with a source in x and t and a
   heat flux in t, backward Euler 0.98, Crank-Nicolson 2.10 (linear path) and 2.01
   (Newton path, with a convection coefficient h(t)); 1D wall with h(T) linear in T
   against the balance, rel 2e-12 with k constant and 9e-11 with k(T), 3 Newton
-  iterations, heat flows exact (k constant) or within 0.4 % (k(T), first order);
+  iterations, heat flows exact to the Newton tolerance (5e-10), also with k(T);
   time tables (linear and previous) equal to the equivalent expressions, and t of a
   stationary step at the end of the previous step; axisymmetric rod with a source
-  in r (centre rel 6e-5); example `heated_plate` (0.0025 K, heat flow 0.03 %).
+  in r (centre rel 6e-5, its power through the surface to round-off); example
+  `heated_plate` (0.0025 K, heat flow exact).
 - Fixed temperatures and initial values that vary (`test_heat_dirichlet.py`): MMS in
   2D with the temperature fixed to an expression in x and y, L2 rates P1 2.08, P2 3.09
   (linear and Newton paths); MMS in time with the temperature fixed to an expression in

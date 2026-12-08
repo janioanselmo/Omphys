@@ -82,8 +82,9 @@ duplicate tag lookups, unit handling and material checks.
   outward normal (positive when heat leaves), with k(T) when tabulated. It is
   computed from the gradient of the discrete field, so it converges at order p
   for Pp elements; a variationally consistent (residual-based) flux, exactly
-  conservative, is a possible later refinement. Optional, so the contract is
-  extended without breaking it.
+  conservative, is a possible later refinement (done: see "consistent
+  boundary flow" below). Optional, so the contract is extended without
+  breaking it.
 - 2026-12-08 (values that vary, ADR 0015): the context gains
   `value(value, fields)`, a UFL expression of a parameter value (a dolfinx
   constant for a constant, UFL for an expression or a table), `coordinates`
@@ -107,6 +108,35 @@ duplicate tag lookups, unit handling and material checks.
   its fields with it, so one published instance serves every degree; its
   physics interface lists the degrees it offers (`degrees`, P1 only by
   default). An addition, so the contract is extended without breaking it.
+- 2026-12-08 (consistent boundary flow): `boundary_quantities` may also
+  return a `BoundaryReaction(name, unit)`: "this quantity is the outward flow
+  of the solved (scalar) field", which the backend computes from the residual
+  of the solve instead of a gradient (`infrastructure/fenicsx/reaction.py`,
+  `boundary_reactions(context, residual, bcs)`). The residual is built from
+  the forms the formulation already gives: `action(a, u) - L` (+ `N`) for a
+  stationary step, and for a transient step the residual of its last θ step,
+  `m(u¹ - u⁰)/Δt + θ R(u¹) + (1 - θ) R(u⁰)` (the steppers keep `previous`,
+  `residual` and `instant`; `integrate` passes them to an optional
+  `last_step` callback). Flow of a boundary = its exterior-facet integrals of
+  the residual tested with 1 (the prescribed outflows) minus the residual at
+  its fixed DOFs (the reactions). Shared DOFs: prescribed flows go by facet;
+  the reaction of a fixed DOF goes to the named boundaries containing it whose
+  DOFs are all fixed, split equally when there are several (else to its named
+  boundaries; on none, it is left out). So the sum over the boundaries is
+  `-R_cells(u; 1)`, source minus storage, to round-off and the solver
+  tolerance. MPI: vectors assembled with ghost accumulation, sums over owned
+  DOFs, boundary and fixed-DOF flags sent to their owners by reverse scatter.
+  The convention: the residual `a - L + N` comes from a divergence-form
+  conservation law integrated by parts, so its boundary terms are outflows.
+  `BoundaryQuantity.time` is `t_n + θ Δt` of the last step for such values
+  (the final time with backward Euler, the middle of the last step with
+  Crank-Nicolson, where the value is the mean over the step). Heat now reports
+  `heat_flow` this way (decision for the COMSOL benchmark: exactly
+  conservative, order 2p at fixed-temperature faces instead of p); the
+  gradient flow stays as `HeatFenicsxFormulation.gradient_heat_flow`, not in
+  the manifest. Scalar fields only (a vector field would need one value per
+  component); an optional return type, so the contract is extended without
+  breaking it.
 
 ## Alternatives considered
 

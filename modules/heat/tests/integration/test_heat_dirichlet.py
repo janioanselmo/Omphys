@@ -309,7 +309,8 @@ def test_initial_sine_profile_decays_exponentially(
     print(f"sine decay: centre {field.maximum!r} K, exact {centre!r} K")
     assert field.minimum == pytest.approx(300.0, abs=1e-9)
     assert field.maximum == pytest.approx(centre, abs=1e-2)
-    # Heat leaves through both faces: -k dT/dx at the faces, 100 pi / L e^(...) each.
+    # Heat leaves through both faces: -k dT/dx at the faces, 100 pi / L e^(...) each. With
+    # Crank-Nicolson the flow is the mean over the last step (t = 9.975 s), 0.25 % higher.
     flows = {q.boundary: q.value for q in report.result.boundary_quantities}
     expected = 1.0 * (centre - 300) * math.pi / length
     assert flows["left"] == pytest.approx(expected, rel=1e-2)
