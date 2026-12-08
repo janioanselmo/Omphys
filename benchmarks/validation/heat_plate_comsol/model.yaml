@@ -52,6 +52,16 @@ physics:
       - {type: heat_source, regions: copper, power_density: 5e6 W/m^3}
     initial: {temperature: 20 degC}
 
+# The points and the cut line of reference/comsol/HeatPlate.java (README, "Quantities
+# compared"); the line has COMSOL's 101 x positions, 1 mm apart.
+probes:
+  copper_centre: {point: [10 mm, 10 mm, 5 mm]}
+  plate_middle: {point: [60 mm, 25 mm, 5 mm]}
+  near_cold_face: {point: [90 mm, 25 mm, 5 mm]}
+  top_far: {point: [50 mm, 40 mm, 10 mm]}
+  cut_line:
+    line: {from: [0 mm, 10 mm, 5 mm], to: [100 mm, 10 mm, 5 mm], points: 101}
+
 studies:
   steady:
     steps:

@@ -1,0 +1,666 @@
+# ADR 0022: Surface-to-surface radiation by the net-radiation method on facet patches, coupled through a non-local term of the heat residual
+
+- **Status:** Proposed
+- **Date:** 2026-12-08
+
+## Context
+
+RF-13 asks for "surface radiation" in heat transfer. Today the heat module
+offers radiation **to the ambient only** (`type: radiation`): each surface
+point loses
+
+```text
+q = ε σ (T⁴ − T_amb⁴)        (W/m², positive leaving the solid)
+```
+
+`HeatFenicsxFormulation.nonlinear` adds `ε σ (u⁴ − T_amb⁴) v ds` to the
+nonlinear terms, the backend forms the residual `a(u) − L + N(u)` and solves
+it with SNES Newton (`infrastructure/fenicsx/nonlinear.py`, `NewtonSolver`),
+with the Jacobian derived by UFL. The term is **local**: the flux at a point
+depends only on the temperature at that point, so the Jacobian keeps the
+sparsity of the conduction matrix.
+
+Many practical models need surfaces that **see each other**: furnaces and
+ovens, electronics enclosures, vacuum and space hardware, cavities in
+insulation, concentric pipes and shields, heaters radiating to a load. There
+the radiation a surface receives depends on the temperature of every other
+surface in view, so the term becomes **non-local**:
+
+```text
+q_i = ε_i (σ T_i⁴ − G_i),    G_i = Σ_j F_ij J_j + F_i,amb σ T_amb⁴
+J_i = ε_i σ T_i⁴ + (1 − ε_i) G_i            (grey, diffuse, opaque)
+```
+
+with `F_ij` the view factors, `J` the radiosity and `G` the irradiation (net-
+radiation or radiosity method; Modest, ch. 5; Howell et al., ch. 6). This
+breaks two assumptions of the current code: the residual is a UFL form whose
+coefficients are local, and the Jacobian is sparse.
+
+The forces are:
+
+- **Layers (CLAUDE.md rule 1) and physics in modules (rule 2).** View
+  factors are geometry, but the radiosity balance is heat physics; the core
+  must not learn about emissivity or σ. Weak forms stay in
+  `modules/heat/.../infrastructure/fenicsx/` (rule 4).
+- **The formulation contract (ADR 0013).** Formulations return UFL forms;
+  the backend owns Newton, the θ scheme and the consistent boundary flow
+  (`BoundaryReaction`). A non-local term needs a hook the contract does not
+  have yet.
+- **Units and validation (ADR 0005, RNF-11).** `omphys validate`, without the
+  FEM engine, must report a wrong emissivity, an enclosure that references
+  missing boundaries, or radiation declared twice on a surface, with file,
+  line and field.
+- **Space dimensions.** Omphys runs 1D, 2D planar, 2D axisymmetric and 3D. View
+  factors differ in each (2D planar surfaces are infinitely long strips;
+  axisymmetric surfaces are rings of revolution).
+- **MPI (RF-24).** Same file, same result on any number of processes. Boundary
+  facets are distributed among ranks, but every facet may see every other.
+- **Cost.** `N` radiating surface elements give `N²` view factors: dense
+  storage of 10⁴ facets is 0.8 GB in double precision, and computing the
+  factors with occlusion is the most expensive part of the run.
+- **Verification (rule 6).** An analytical solution and a convergence test
+  are mandatory; for radiation, closed-form view factors and enclosure
+  answers exist (Howell's catalogue; textbook enclosures).
+- **Element degree (ADR 0017).** The temperature may be P1, P2 or P3; the
+  radiation data must not force P1.
+
+### How comparable tools do it (primary sources)
+
+- **COMSOL Multiphysics 6.4**, *Heat Transfer Module User's Guide* (shipped as
+  `doc/pdf/Heat_Transfer_Module/HeatTransferModuleUsersGuide.pdf`, also at
+  <https://doc.comsol.com/>):
+  - Theory (pp. 284–286, "The Radiosity Method for Diffuse-Gray Surfaces"):
+    radiosity `J` is a dependent variable (a shape function on the
+    boundaries), `J = ρ_d (G_m(J) + G_ext + G_amb) + ε e_b(T)`; the ambient
+    view factor `F_amb` is "the fraction of the field of view that is not
+    covered by other boundaries".
+  - View factor methods (pp. 493–495): **Hemicube** (default; z-buffered
+    projection on the faces of a hemicube, "with generalizations to 2D and
+    1D", accounts for shadowing; resolution 256), **Direct area integration**
+    (integration order 4; "shadowing effects ... are not taken into account";
+    "if shadowing is ignored, global energy is not conserved"; elements facing
+    away are excluded) and **Ray shooting** (backward ray tracing; needed for
+    specular and semitransparent surfaces). For 2D axisymmetric models the
+    hemicube is evaluated on "a virtual 3D geometry obtained by revolving the
+    2D boundaries", with a number of azimuthal sectors.
+  - Radiation groups (p. 739): sets of boundaries that can see one another,
+    "to speed up the radiation calculations".
+  - Solver (pp. 123–124): the default Jacobian keeps "only local
+    contributions to radiosity", a lumped Jacobian that saves memory; the
+    option "Include contributions from total irradiation" gives a partly dense
+    Jacobian in the radiosity rows and columns; the radiosity is P1 whatever
+    the temperature degree; the default solver puts temperature and radiosity
+    in **separate segregated groups**.
+- **Elmer** (Elmer Models Manual, version 26.1, ch. 1 "Heat Equation",
+  <https://www.nic.funet.fi/pub/sci/physics/elmer/doc/ElmerModelsManual.pdf>;
+  sources `fem/src/ViewFactors.F90`, `fem/src/RadiationFactors.F90` in
+  <https://github.com/ElmerCSC/elmerfem>):
+  - `Radiation = Diffuse Gray` on a boundary; each boundary **element** is a
+    radiating surface. `Radiation Boundary = n` groups closures that do not
+    see each other; `Radiation Boundary Open = True` lets a closure be
+    partially open ("the missing part of the radiation angle is assumed to be
+    ideal radiation" at `External Temperature`), otherwise the view factors
+    are normalised.
+  - Two models: **Gebhart factors** (the default: `J` eliminated, a dense
+    element-to-element factor matrix enters the heat matrix;
+    `Implicit Gebhart Factor Fraction` treats the largest factors implicitly
+    and the rest explicitly; `Minimum Gebhart Factor` drops small ones to
+    keep sparsity) and the **radiosity model** (`Radiosity Model = True`,
+    which "do[es] not mess with the matrix structure" and "should often be
+    the method of choice"; one radiosity linear system per nonlinear
+    iteration, two with Newton linearization).
+  - View factors by a separate `ViewFactors` program or on the fly; shadowing
+    "resolved by casting rays between elements" (`Viewfactor Number Of
+    Rays`, recursive subdivision with `Viewfactor Area Tolerance`);
+    axisymmetric factors with `Viewfactor Divide` and `Viewfactor Combine
+    Elements`; results stored in files and reused; `Minimum View Factor`
+    cut-off; `Viewfactor Symmetry x|y|z` (release 9.0).
+- **CalculiX CrunchiX 2.24** (*User's Manual*, <http://www.dhondt.de/ccx_2.24.pdf>,
+  §6.9.x heat transfer and §7.107 `*RADIATE`, §7.141 `*VIEWFACTOR`):
+  - Cavity radiation is a distributed-flux label `RxCR` on element faces; the
+    sink temperature of each face "is calculated based on the interaction of
+    the surface at stake with all other cavity radiation surfaces". The
+    temperature on the card is the environment for "viewfactors smaller than
+    1"; a negative absolute value declares the cavity **closed** and "the
+    viewfactors are scaled to one exactly". `CAVITY=` names separate cavities.
+  - View factors: faces triangulated; Lambert's formula reduces the four-fold
+    integral to two; one-point integration on the base triangle and the
+    analytical formula over the other triangles (more points by raising
+    `factor` in `radmatrix`). `*VIEWFACTOR,READ|WRITE|NO CHANGE` caches them in
+    a file. The manual does not describe occlusion handling.
+  - Coupling: the sink temperatures from cavity radiation are recomputed in
+    `radflowload` before every iteration (§10.7), so radiation enters each
+    Newton iteration as an updated local condition: a lagged (fixed-point)
+    treatment of the non-local part.
+- **Algorithms**, for the options below: Cohen and Greenberg (1985), the
+  hemicube; Walton (2002), NISTIR 6925, obstructed view factors by adaptive
+  integration (the View3D program); Schröder and Hanrahan (1993), closed form
+  of the polygon-to-polygon form factor; Hottel's crossed-strings method for
+  2D (Modest, ch. 4); Möller and Trumbore (1997), ray-triangle intersection;
+  Larsen and Howell (1986) and Lawson (1995), smoothing of approximate
+  exchange areas so that reciprocity and summation hold.
+
+## Physics scope
+
+In scope:
+
+- **Grey, diffuse, opaque surfaces** (emissivity = absorptivity, independent
+  of wavelength and direction), transparent non-participating medium between
+  them (vacuum or a gas that is not meshed).
+- **Closed enclosures** (every direction from a surface ends on another
+  surface of the enclosure) and **partial enclosures**, where the part of the
+  hemisphere not covered by surfaces sees a black ambient at `T_amb`
+  (`F_i,amb = 1 − Σ_j F_ij`). Radiation to the ambient only (`type:
+  radiation`) stays as it is: it is the special case `F_ij = 0`.
+- Emissivity constant per condition first; later in space and temperature
+  (ADR 0015), which only changes when the radiosity system is rebuilt.
+- Surfaces at fixed temperature (Dirichlet) take part in the exchange; their
+  net flow appears in the consistent `heat_flow`.
+- Stationary and transient studies; 2D planar, 2D axisymmetric and 3D.
+
+Out of scope (each needs its own decision):
+
+- **Participating (semi-transparent) media**: absorbing, emitting or
+  scattering gases, glass, ceramics (radiative transfer equation, P1 or
+  discrete ordinates).
+- Spectral (band) and directional properties; specular and semitransparent
+  surfaces (they need ray tracing of the reflections, COMSOL's "ray
+  shooting").
+- External sources (sun, lamps) and their shadows.
+- Moving or deforming geometry (view factors are computed once per run).
+- Radiation across **interior facets** between two meshed regions (ADR 0014
+  rejects interior boundaries; a meshed air region is a participating
+  medium, see above). The gap must not be meshed.
+- 1D models: the two end points of a 1D domain face away from each other;
+  the condition is refused there.
+
+## Options
+
+The decision has four parts: what a radiating "surface" is (the unknowns of
+the radiosity balance), how view factors are computed, how the non-local
+term enters the FEM solve, and how it runs in MPI.
+
+### 1. Surface patches: per facet, per agglomerated patch, or per named boundary
+
+The radiosity balance is solved on `N` **patches**, each with uniform
+radiosity and irradiation:
+
+- **(a) One patch per boundary facet** (Elmer, CalculiX; COMSOL's P1
+  radiosity is close to it). Resolves the variation of irradiation along a
+  surface; `N` grows with the mesh (`N²` cost).
+- **(b) Agglomerated patches** of a target size (facets grouped by
+  proximity and normal, inside one named boundary). Decouples the radiation
+  resolution from the conduction mesh: the conduction mesh can be refined
+  without `N²` blowing up.
+- **(c) One patch per named boundary** (the classical lumped enclosure of
+  textbooks). Cheap and exact when each surface is isothermal, and it is the
+  natural form of the analytical verification cases; poor for large surfaces
+  with strong gradients.
+
+What is averaged matters. The proposal keeps **emission local** and
+averages only the **irradiation**:
+
+```text
+q(x) = ε(x) σ T(x)⁴ − ε(x) G_i        for x on patch i
+E_i  = (1/A_i) ∫_i ε σ T⁴ ds            (patch-mean emitted power, enters the balance)
+```
+
+so that a hot spot still radiates more, and with the patch balance written
+in terms of `E_i` and `A_i` the total emitted power equals the total absorbed
+power plus what leaves to the ambient, exactly (energy conservation to
+round-off in a closed enclosure, which the consistent `heat_flow` will show).
+Averaging `T` and then taking `T⁴` would not conserve energy.
+
+Patch values are constant per patch, so they do not depend on the element
+degree: P2 or P3 temperatures integrate `T⁴` by quadrature inside each patch.
+
+### 2. View factors
+
+For two patches, `F_ij = (1/A_i) ∫_i ∫_j cos θ_i cos θ_j / (π r²) V(x, y) dA_j dA_i`,
+with `V` the visibility (1 if the segment is not blocked). Methods:
+
+- **(a) Analytic / double-area integration without occlusion.** Polygon
+  to polygon in closed form by contour integration (Schröder and Hanrahan
+  1993), or Gauss quadrature of the double integral (COMSOL's "direct area
+  integration", CalculiX's mixed one-point/analytic scheme). Exact or high
+  order, deterministic, cheap; **wrong when something blocks the view**
+  (COMSOL: energy then not conserved). Quadrature is inaccurate for
+  adjacent patches (the kernel is singular at a shared edge): use the closed
+  form there.
+- **(b) Hemicube** (Cohen and Greenberg 1985; COMSOL's default). Renders the
+  scene from each patch onto a hemicube z-buffer; handles occlusion
+  naturally; error from pixel aliasing, controlled by resolution; cost
+  `O(N · (resolution² + N))`; easiest fast on a GPU, which Omphys does not
+  use.
+- **(c) Ray casting** (Monte Carlo or quasi-random rays from each patch,
+  first hit by a bounding-volume hierarchy, BVH). General, handles occlusion;
+  statistical noise `O(rays^-1/2)` per factor unless many rays.
+- **(d) Hybrid: unobstructed factor from (a), times a visibility fraction
+  from a few rays between quadrature points** (Elmer's rays with recursive
+  subdivision; Walton's View3D adaptive integration with obstruction tests).
+  Accurate where unobstructed, occlusion only where needed; obstruction tests
+  can be skipped for pairs no third patch can block (bounding volumes) or
+  when the enclosure is declared convex.
+
+Common to all:
+
+- **Back-face culling:** pairs facing away (`cos θ ≤ 0`) are zero.
+- **Reciprocity and summation.** Exact factors satisfy `A_i F_ij = A_j F_ji`
+  and, in a closed enclosure, `Σ_j F_ij = 1`. Numerical factors violate both
+  a little, which breaks energy conservation. Store the exchange areas
+  `S_ij = A_i F_ij`, symmetrise `S ← (S + Sᵀ)/2`, and for a closed enclosure
+  rescale symmetrically (`S_ij ← d_i S_ij d_j`, iterated until the row sums
+  equal `A_i`; a least-squares smoothing in the spirit of Larsen and Howell
+  1986 / Lawson 1995) so both hold to round-off. For a partial enclosure,
+  only symmetrise; `F_i,amb = 1 − Σ_j F_ij` (clipped at 0, with a warning if
+  it was negative beyond a tolerance). Report the corrections made (largest
+  relative change) in the manifest: a large correction means too coarse a
+  view factor computation.
+- **Cost.** `N(N−1)/2` pairs (reciprocity halves it); per pair, the
+  unobstructed factor is `O(1)`, the visibility `O(rays · log N)` with a BVH.
+  Memory `8 N²` bytes dense: 1 000 patches 8 MB, 5 000 patches 200 MB, 10 000
+  patches 800 MB. A `minimum_view_factor` cut-off (as in Elmer) can make it
+  sparse later.
+- **Dimension.**
+  - *2D planar:* patches are segments of infinitely long strips; the
+    unobstructed factor is exact by **Hottel's crossed strings**
+    (`F_ij = (crossed − uncrossed) / (2 L_i)`); occlusion by testing the
+    strings (or rays) against the other segments, with subdivision.
+  - *2D axisymmetric:* patches are rings (frusta) of revolution; a surface
+    can see itself and its own other side of the axis. Two routes: revolve
+    the boundary into a virtual 3D mesh with `M` azimuthal sectors and reuse
+    the 3D code (COMSOL), or integrate ring to ring with one azimuthal
+    integral and occlusion tested on the revolved geometry (Elmer's
+    axisymmetric factors). The first reuses the 3D verification; the second
+    is cheaper per pair.
+  - *3D:* triangles and quadrilaterals (facets of tetrahedra and hexahedra).
+- **Caching.** View factors depend only on the radiating geometry, the patch
+  definition and the method settings. Key: SHA-256 of the patch vertices in
+  a **canonical order independent of the partition** (patches sorted by
+  rounded centroid, then by vertices), the patch-to-facet grouping, the
+  method, its parameters and an algorithm version number. Store as `.npz`
+  next to the results (`results/<name>/cache/view_factors-<key>.npz`), with
+  an option to point to a shared cache directory. The manifest records the
+  key and whether the cache was hit.
+
+### 3. Coupling into the FEM problem
+
+The non-local part `−ε G_i(T)` cannot be written as a UFL form of `u`. Three
+ways:
+
+- **(A) Lagged irradiation, outer fixed point (Picard).** Given `T⁽ᵏ⁾`, compute
+  `E`, solve the radiosity system for `G`, put `G` into the heat residual as
+  a known coefficient (exactly the current radiation term with
+  `T_amb⁴ → G/σ`, i.e. CalculiX's updated sink temperature), solve the heat
+  problem with Newton (local Jacobian `4εσT³`), repeat until `G` stops
+  changing. Minimal change to the backend, sparse Jacobian. Convergence is
+  linear; slow when radiation dominates conduction (poorly conducting
+  walls, high temperature, low emissivity, nearly closed
+  cavities); can be accelerated (relaxation, Anderson).
+- **(B) One Newton loop with the exact residual and a local (lumped)
+  Jacobian.** Before each residual evaluation the backend recomputes `E`,
+  solves the radiosity system and updates `G`; the Jacobian keeps only the
+  local part `4εσT³` (COMSOL's default "only local contributions"). No nested
+  loops and the converged answer is the exact discrete solution, but the
+  convergence is that of a quasi-Newton method (linear); SNES's line search
+  needs the same consistent residual.
+- **(C) Full Newton with the non-local Jacobian.** The derivative of the
+  non-local term is a dense `N × N` coupling between patches,
+  `−B_ε F (I − R F)⁻¹ diag(1/A) B_4ᵀ` (with `R = diag(1 − ε)`, `B_ε` and `B_4`
+  sparse DOF-to-patch matrices of `∫ ε φ_a` and `∫ 4εσT³ φ_a` over each patch).
+  Three ways to use it:
+  - assemble it into the matrix (Elmer's Gebhart factors, COMSOL's "total
+    irradiation" option): fill-in `O(N²)` couples every radiating DOF with
+    every other; direct solvers lose most of their speed;
+  - keep it as a **low-rank / matrix-free correction**: a PETSc shell matrix
+    `J x = J_local x + B_ε (C (B_4ᵀ x))`, where applying `C` is one radiosity
+    solve; Krylov solver preconditioned by `J_local` (already factorised or
+    AMG). Quadratic Newton convergence, sparse storage, cost per Krylov
+    iteration `O(N²)`. (PETSc's `MATLRC` stores the low-rank factors densely
+    over all DOFs: too much memory for `N` in the thousands.)
+  - a Woodbury update of a direct factorisation of `J_local`: exact, but
+    needs `N` back-solves per Newton iteration.
+- **(D) Radiosity as an extra unknown on the boundary** (COMSOL): `J` as a
+  field on a boundary submesh, solved together with `T` (monolithic) or in its
+  own segregated group. Mixed-dimensional block system in dolfinx; the
+  dense block is still there (in the `J` rows), only moved.
+
+For transients, the term is part of `N(u)` and the θ scheme evaluates it at
+`tₙ` and `tₙ₊₁`; `G(Tⁿ)` is computed once per step and kept. A lagged
+treatment over a time step (one Picard pass per step) is not acceptable:
+it loses stability and order (ADR 0018 made the same point for segregated
+coupling).
+
+### 4. MPI
+
+The radiating geometry is small (`O(N)` coordinates) next to the volume
+mesh, so every option below **replicates the patch geometry on every rank**
+(`allgather`), with patches in the canonical order of the cache key.
+
+- **(a) Everything on rank 0:** rank 0 computes and stores `F` and solves the
+  radiosity system; every iteration `E` is reduced to rank 0 and `G`
+  broadcast. Simplest, deterministic, but the view factor computation does
+  not scale and rank 0 holds `N²` numbers.
+- **(b) Rows distributed:** each rank computes the rows of the patches it
+  owns (any rank can, since geometry is replicated), stored as a PETSc
+  distributed dense matrix (`MATMPIDENSE`); the radiosity system
+  `(I − R F) J = ...` is solved with GMRES (it is diagonally dominant when
+  some `ε > 0` or the enclosure is open, so a few iterations suffice); `E` is
+  assembled per patch with an `allreduce` of an `N`-vector. Scales in time
+  and memory.
+- Either way, **same answer on any number of ranks** requires deterministic
+  view factors: quasi-random ray points seeded per patch pair (never by
+  rank), sums in a fixed order. Per-iteration communication is two
+  `N`-vectors; negligible next to the FEM solve.
+
+## Decision
+
+**Grey diffuse net-radiation method on patches (per facet by default,
+agglomerated or per named boundary on request), with local emission and
+patch-constant irradiation; hybrid view factors (closed form or quadrature
+for the unobstructed factor, times a deterministic ray-cast visibility),
+symmetrised and, for closed enclosures, rescaled; the non-local term enters
+the heat residual through a new optional `nonlocal` hook of the formulation
+contract, solved first by Newton with the exact residual and the local
+Jacobian (option B, with option A as a fallback), then with the matrix-free
+non-local Jacobian (option C); patch geometry replicated, view factor rows
+distributed, results cached by a partition-independent geometry hash.**
+
+### 1. The model file
+
+```yaml
+physics:
+  heat:
+    type: heat_transfer
+    discretization:
+      degree: 2
+      surface_to_surface:                 # optional; these are the defaults
+        view_factors: auto                # auto | unobstructed | hybrid | hemicube (later)
+        rays: 16                          # per patch pair, for the visibility
+        patches: facets                   # facets | boundaries | {size: 5 mm}
+        cache: true
+    boundary_conditions:
+      - type: surface_to_surface
+        boundaries: [heater]
+        emissivity: 0.9
+        enclosure: oven                   # optional; default: one enclosure per physics
+      - type: surface_to_surface
+        boundaries: [walls, load]
+        emissivity: 0.6
+        enclosure: oven
+      - type: surface_to_surface
+        boundaries: [door]
+        emissivity: 0.1
+        enclosure: oven
+        ambient_temperature: 20 degC      # this surface also sees the outside (open enclosure)
+      - {type: temperature, boundaries: heater, temperature: 800 degC}   # allowed with s2s
+      - {type: convection, boundaries: [walls], heat_transfer_coefficient: 5 W/(m^2*K),
+         external_temperature: 20 degC}                                     # allowed with s2s
+```
+
+- `surface_to_surface` is a new condition type of `heat_transfer` (kind
+  ROBIN), with `emissivity` (dimensionless, in [0, 1]) and optional
+  `ambient_temperature` (K). A surface **with** `ambient_temperature` sends
+  what it does not see of the enclosure to a black ambient at that
+  temperature (COMSOL's `F_amb`, Elmer's `Radiation Boundary Open`,
+  CalculiX's environment temperature); a surface **without** it must be
+  closed: its view factors are rescaled to sum to one, and if the computed
+  sum is below `1 − tolerance` (default 2 %) the run stops ("surface door sees
+  8 % of the outside; give ambient_temperature or add the missing
+  surfaces"). Explicit, because silently closing an open enclosure gives
+  plausible wrong answers.
+- `enclosure` is an identifier (not a quantity): like COMSOL's radiation
+  groups, Elmer's `Radiation Boundary` and CalculiX's `CAVITY`, it tells which
+  surfaces can see each other, so pairs across enclosures are never computed.
+  Default: one enclosure per physics. This needs the schema to accept
+  identifier-valued condition parameters (today every extra key is parsed as
+  a quantity or expression): `ParameterSpec` gains a kind `identifier`.
+- The numerical settings go in `discretization.surface_to_surface`, next to
+  the element degree (ADR 0017): they set the radiation resolution, not the
+  physics.
+- The schema stays `schema_version: 1`: only keys are added.
+
+### 2. Validation (`omphys validate`, no FEM engine)
+
+- `emissivity` dimensionless in [0, 1]; `ambient_temperature` a temperature
+  (with the `[degC]` warning of ADR 0015 for expressions);
+- a boundary in at most one `surface_to_surface` condition, and never both
+  `radiation` and `surface_to_surface` (double counting); `temperature`,
+  `convection` and `heat_flux` may share it;
+- every enclosure has at least two surfaces, or one surface (a single
+  concave surface sees itself) with a warning;
+- refused in 1D; `patches: {size: ...}` a positive length; `rays ≥ 1`;
+- each enclosure listed with its surfaces, closed or open, in the validation
+  summary.
+
+Checks that need geometry run at the start of `omphys run`, on every rank
+with the same message (as for CAD, ADR 0014): a surface not on the outer
+boundary, a closed surface whose factors sum well below one, a negative
+ambient factor beyond tolerance, `N` above a limit (default 20 000 patches
+per enclosure, with the memory estimate in the message).
+
+### 3. Where the code goes
+
+- **Core (`omphys`)**, physics-agnostic:
+  - formulation contract (ADR 0013 note): optional
+    `nonlocal(context, setup, u) -> list[NonlocalTerm]`; a `NonlocalTerm` has
+    `coefficients` (dolfinx functions or constants used in the forms of
+    `nonlinear`), `update(u)` (called by the backend before every residual
+    evaluation, and before the consistent boundary flow) and optionally
+    `jacobian_action(u) -> (B_left, apply_C, B_right)` for option C. The
+    backend wraps SNES's residual callback; the θ steppers call `update` at
+    `tₙ` and `tₙ₊₁`;
+  - `FenicsxContext` helpers for a boundary submesh and DG0 functions on it
+    (one value per facet) usable in `ds` integrals of the parent mesh
+    (dolfinx mixed-dimensional forms with `entity_maps`; to confirm in a
+    spike on dolfinx 0.11). With `patches: boundaries` a dolfinx `Constant`
+    per boundary is enough, so the first PR does not need the submesh.
+- **Heat module (`omphys_heat`)**:
+  - `domain`: the `surface_to_surface` condition type and its rules;
+  - `infrastructure/radiation/`: patches, view factors (pure numpy, lazy
+    imports, no dolfinx: testable on Windows without the FEM engine), the
+    reciprocity/summation correction, the cache, the radiosity solve;
+  - `infrastructure/fenicsx/`: the `NonlocalTerm` of the enclosure and the
+    term `ε σ u⁴ v ds − ε G v ds` in `nonlinear`.
+
+  View factors stay in the heat module until a second physics needs them;
+  then they move to the core as geometry utilities in a separate ADR.
+
+### 4. Results and manifest
+
+Per enclosure: number of patches, method and settings, time spent, cache
+key and hit, largest reciprocity and summation corrections, smallest and
+largest ambient factor, radiosity iterations, nonlinear iterations. A
+boundary quantity `net_radiation` (W; W/m on plane 2D), the net radiative
+flow leaving each named boundary, `∫ ε (σT⁴ − G) ds`, next to `heat_flow`
+(which includes it). Optionally the irradiation `G` as a facet field in the
+output (later).
+
+## Verification plan
+
+View factors, no FEM (pure numpy unit tests, Windows):
+
+1. Closed forms from Howell's catalogue
+   (<http://www.thermalradiation.net/indexCat.html>): parallel coaxial
+   rectangles and discs, perpendicular rectangles with a common edge,
+   concentric spheres and coaxial cylinders (finite and infinite), 2D strips
+   (crossed strings). Error decreasing with patch refinement, at the expected
+   rate.
+2. Reciprocity and summation residuals before and after the correction, on
+   closed boxes, spheres and cylinders; corrections shrink with refinement.
+3. Occlusion: two parallel plates with a blocking plate between (factor 0
+   when fully blocked; a known partial value when half blocked); a concave
+   L-shaped cavity.
+4. Axisymmetric: sphere in sphere and cylinder in cylinder as revolved rings,
+   against the 3D closed forms; 2D planar against crossed strings.
+5. Determinism: identical factors (bitwise) for the same geometry in
+   different facet orders and partitions; cache hit on the second run.
+
+Radiosity and coupled FEM (integration, WSL, serial and `mpirun -n 2`):
+
+6. **Two parallel plates**, isothermal faces (Dirichlet): the lumped answer
+   `q = σ(T₁⁴ − T₂⁴) / (1/ε₁ + 1/ε₂ − 1)` in the limit of large aspect ratio
+   (2D planar strips with the gap ends open to a 0 K ambient, error
+   `O(gap/width)` as the analytic finite-plate formula predicts), and the
+   exact finite-plate enclosure answer with Howell's `F₁₂`.
+7. **Concentric cylinders (2D planar) and spheres (3D and 2D axisymmetric):**
+   `Q = σ A₁ (T₁⁴ − T₂⁴) / (1/ε₁ + (A₁/A₂)(1/ε₂ − 1))`, with fixed temperatures
+   and then with conduction through both shells (a 1D nonlinear equation
+   solved to 1e-12 in the test gives the reference); the coupled FEM converges
+   to it with mesh refinement.
+8. **Three-surface enclosure** (long triangular or rectangular duct, 2D
+   planar, one surface re-radiating/insulated): the net-radiation equations
+   solved independently in the test; `patches: boundaries` reproduces them to
+   round-off, `patches: facets` converges to the same total flows.
+9. **Energy balance:** in a closed enclosure the net radiation sums to zero
+   (round-off), and the consistent `heat_flow` closes the balance with the
+   sources, stationary and transient.
+10. **Manufactured solution:** choose `T` piecewise uniform on each radiating
+    surface and smooth inside (so `G` is known exactly from the analytic view
+    factors), derive the source and the other boundary data; the temperature
+    error converges at the element rate (P1 2, P2 3), showing the radiation
+    term does not spoil the order. A second manufactured case with `T`
+    varying along the surfaces measures the patch error (expected `O(h)` in
+    `G` with piecewise-constant irradiation, documented).
+11. **Solvers agree:** options A, B and C give the same answer to the solver
+    tolerance; iteration counts recorded (C quadratic).
+12. **MPI:** same view factors, same temperatures (to tolerance) and the same
+    manifest numbers on 1, 2 and 3 processes.
+13. **Cross-check with COMSOL 6.4** (installed): a small oven with a load,
+    hemicube and direct area integration, as a benchmark under
+    `benchmarks/validation/`.
+
+## Alternatives considered
+
+- **Lumped enclosures only (one patch per named boundary):** simple and enough
+  for textbook cases, but wrong for large surfaces with strong temperature
+  gradients (a heater facing a cold load). Kept as `patches: boundaries`.
+- **Gebhart factors assembled into the heat matrix (Elmer's default):** the
+  fill-in couples every radiating DOF with every other, which ruins direct
+  solvers and AMG beyond a few thousand facets; the matrix-free correction
+  gives the same Newton convergence without it.
+- **Radiosity as a boundary field solved monolithically (COMSOL):** needs
+  mixed-dimensional block systems in the backend for one physics, and the
+  dense block is still there; COMSOL itself solves it segregated by default.
+  Revisit with the monolithic coupling of ADR 0018.
+- **Hemicube as the first method:** handles occlusion uniformly, but its
+  aliasing error is harder to verify and it needs a rasteriser Omphys does
+  not have; possible later as `view_factors: hemicube`.
+- **Pure Monte Carlo ray casting:** general, but noisy factors break
+  reciprocity and slow convergence; used only for the visibility fraction.
+- **External view factor tools (View3D, Elmer's `ViewFactors`):** proven, but
+  separate binaries with their own geometry formats, not in conda-forge for
+  every platform, and MPI and caching would still be ours. Useful as an
+  independent check in tests if available.
+- **Averaged temperature per patch (`T` then `T⁴`):** does not conserve
+  energy; the patch-mean of `εσT⁴` does.
+
+## Consequences
+
+- The formulation contract gains an optional `nonlocal` hook; the backend's
+  Newton gains a residual callback and, later, a shell Jacobian. Physics
+  without non-local terms are unaffected (linear path, factorisation reuse).
+- Condition parameters may be identifiers (`enclosure`), a small extension of
+  `ParameterSpec` and the schema, usable by other physics.
+- Runs with radiation enclosures cost `O(N²)` in memory and time; the
+  manifest and the start-of-run messages make `N` and the memory visible,
+  and the cache avoids paying twice.
+- The heat module grows a numerical geometry library (view factors) with its
+  own unit tests, runnable without the FEM engine.
+- A coupled model (ADR 0018) with radiation in the heat physics works
+  unchanged: the non-local term is internal to the heat residual.
+- Interior radiation across meshed gaps and participating media remain
+  impossible until interior facets (`dS`) and a radiative transfer physics
+  are decided.
+
+## Implementation plan (small PRs)
+
+1. **View factors, unobstructed** (`omphys_heat/infrastructure/radiation`):
+   3D closed form and quadrature, 2D crossed strings, reciprocity and
+   summation correction, cache key; unit tests 1, 2, 5. No FEM.
+2. **Occlusion and axisymmetric:** BVH and deterministic rays (hybrid
+   method), revolved rings for 2D axisymmetric; unit tests 3, 4.
+3. **Domain, schema and `omphys validate`:** identifier parameters,
+   `surface_to_surface` condition, `discretization.surface_to_surface`, the
+   rules of section 2; unit tests with file, line and field.
+4. **Lumped coupling (`patches: boundaries`):** `nonlocal` hook and residual
+   callback in the backend (option B, option A as fallback), heat
+   formulation, manifest, `net_radiation`; integration tests 6–9 in serial
+   and MPI (row-distributed factors, replicated geometry).
+5. **Facet and agglomerated patches:** boundary submesh and facet DG0
+   coefficients; tests 7–10 with refinement; an example in
+   `examples/thermal/` (a heater radiating to a load in a box).
+6. **Exact Jacobian (option C):** shell Jacobian with the radiosity solve,
+   preconditioned by the local Jacobian; test 11; performance note.
+7. **Transient and documentation:** θ scheme with `update` at both instants,
+   transient tests; theory page, how-to, tutorial; COMSOL cross-check (test 13).
+
+## References
+
+- COMSOL AB, *Heat Transfer Module User's Guide*, COMSOL 6.4:
+  pp. 123–124, 284–286, 493–495, 739. <https://doc.comsol.com/>
+- CSC – IT Center for Science, *Elmer Models Manual*, version 26.1 (January
+  2026), ch. 1 "Heat Equation".
+  <https://www.nic.funet.fi/pub/sci/physics/elmer/doc/ElmerModelsManual.pdf>;
+  source <https://github.com/ElmerCSC/elmerfem> (`fem/src/ViewFactors.F90`,
+  `fem/src/RadiationFactors.F90`, `fem/tests/radiator3d_radiosity*`).
+- G. Dhondt, *CalculiX CrunchiX User's Manual*, version 2.24: `*RADIATE`,
+  `*VIEWFACTOR`, §10.7. <http://www.dhondt.de/ccx_2.24.pdf>
+- M. F. Modest, *Radiative Heat Transfer*, 3rd ed., Academic Press, 2013,
+  ch. 4 (view factors, crossed strings) and ch. 5 (grey diffuse enclosures).
+- J. R. Howell, M. P. Mengüç, K. Daun, R. Siegel, *Thermal Radiation Heat
+  Transfer*, 7th ed., CRC Press, 2020; J. R. Howell, *A Catalog of Radiation
+  Heat Transfer Configuration Factors*, <http://www.thermalradiation.net/indexCat.html>.
+- M. F. Cohen, D. P. Greenberg, "The hemi-cube: a radiosity solution for
+  complex environments", *SIGGRAPH '85*, Computer Graphics 19(3), 31–40, 1985.
+- P. Schröder, P. Hanrahan, "On the form factor between two polygons",
+  *SIGGRAPH '93*, 163–164, 1993.
+- G. N. Walton, *Calculation of Obstructed View Factors by Adaptive
+  Integration*, NISTIR 6925, NIST, 2002.
+- T. Möller, B. Trumbore, "Fast, minimum storage ray-triangle intersection",
+  *Journal of Graphics Tools* 2(1), 21–28, 1997.
+- M. E. Larsen, J. R. Howell, "Least-squares smoothing of direct-exchange
+  areas in zonal analysis", *J. Heat Transfer* 108(1), 239–242, 1986;
+  D. A. Lawson, "An improved method for smoothing approximate exchange
+  areas", *Int. J. Heat Mass Transfer* 38(16), 3109–3110, 1995.
+- F. P. Incropera et al., *Fundamentals of Heat and Mass Transfer*, ch. 13
+  (radiation exchange between surfaces; enclosure examples).
+
+The COMSOL, Elmer and CalculiX statements above were checked in those
+documents on 2026-12-08; bibliographic details of the papers (pages, issue)
+should be checked before they are copied into the public theory page.
+
+## Open questions for the author
+
+1. **Patches by default.** Per facet (accurate, `N²` grows with the mesh) or
+   agglomerated to a size (cheaper, one more setting)? *Recommendation:*
+   `facets` by default with the 20 000-patch limit and a clear message
+   pointing to `patches: {size: ...}`; `boundaries` for lumped models.
+2. **Closed or open by default.** Should a surface without
+   `ambient_temperature` be closed (factors rescaled, error if the sum is
+   below 98 %)? *Recommendation:* yes, as in Elmer and CalculiX's closed
+   cavities, with the check so an open geometry is never silently closed.
+3. **`enclosure` as an identifier parameter.** Accept the small core change
+   (identifier-valued parameters), or list the enclosures in a separate
+   physics-level block? *Recommendation:* identifier parameter; it keeps all
+   radiation data in the condition and is reusable.
+4. **Solver path.** Start with option B (exact residual, local Jacobian, one
+   Newton loop) and add the matrix-free exact Jacobian (C) only if a
+   benchmark converges slowly? Or go straight to C? *Recommendation:* B
+   first (PR 4), C in PR 6; A kept as a fallback setting.
+5. **View factor method.** Hybrid (closed form or quadrature times ray
+   visibility) as the only method at first, hemicube later only if needed?
+   *Recommendation:* yes.
+6. **Axisymmetric view factors.** Revolve to a virtual 3D surface with `M`
+   sectors (COMSOL; reuses the 3D code and tests) or ring-to-ring
+   integration (cheaper)? *Recommendation:* revolve first, ring-to-ring as an
+   optimisation.
+7. **Target case.** Is there a model in mind (oven, vacuum furnace,
+   electronics box, Petri dish incubator)? Sizes, temperatures and whether
+   emissivity varies with temperature decide the first benchmark and
+   whether ε(T) is needed in the first release. *Recommendation:* a small
+   oven built in COMSOL 6.4 as the cross-check, constant ε first.
+8. **Cache location.** Next to the results (`results/<name>/cache/`) or in a
+   user cache directory shared between runs and models? *Recommendation:*
+   next to the results by default (reproducible, easy to delete), with an
+   option for a shared directory.
