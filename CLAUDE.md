@@ -70,7 +70,7 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
 - PR #9 (ambiente WSL2 + job `integration` no CI) **com merge em 08/12/2026**.
 - **Caminho mínimo de ponta a ponta pronto** (decisão do Jânio, 08/12/2026: "monte o caminho
   mínimo de ponta a ponta"; absorve as tarefas 7–10), branch `feat/end-to-end-heat`, **PR
-  aberto** (veja `gh pr list`), CI a conferir. Rodado no WSL em série e com `mpirun -n 2`.
+  #10 aberto, CI todo verde** (08/12/2026). Rodado no WSL em série e com `mpirun -n 2`.
   - `omphys run MODEL [-o DIR] [-m DIR]` e `api.run`: valida → malha (primitivas Gmsh com lados
     nomeados em `geometry.source`) → calor **estacionário linear** (temperatura, fluxo,
     convecção, fonte) → XDMF + `.h5` + `manifest.json` em `results/<name do modelo>` (saída
@@ -89,11 +89,34 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     material constante por região; física no domínio todo.
   - [ ] Jânio: abrir `examples/thermal/steel_wall/results/steel_wall/steady_heat.xdmf` no
         ParaView (gerado em 08/12/2026, ignorado pelo git).
-  - [ ] Conferir o CI do PR (job `integration` roda os testes novos) e fazer o merge (Jânio).
-- **Próximo passo proposto (fase 1, depois do merge):** estudo transiente do calor (Euler
-  implícito e Crank–Nicolson, condição inicial, `output_every`), para o `copper_slab` rodar;
-  depois radiação (não linear, Newton) e importação STEP (RF-31). A tarefa 11 (benchmark com
-  caso COMSOL) depende de o Jânio fornecer o caso.
+  - [ ] Jânio: revisar e fazer o merge do PR #10 (CI verde em 08/12/2026; uma falha do job
+        `integration` com código 143 em 1 s foi do runner: passou ao rodar de novo).
+- **Em andamento: estudo transiente do calor** (decisão do Jânio, 08/12/2026: "pode seguir
+  para o transiente"), branch `feat/transient-heat`, criada a partir de `feat/end-to-end-heat`
+  (empilhada no PR #10; depois do merge, fazer rebase em `main`). **Nada implementado ainda.**
+  Plano (o domínio já tem `Transient`: `span` com start/end/step, `scheme`, `output_every`,
+  `solver`; e `InitialCondition` uniforme):
+  - [ ] `FenicsxFormulation` ganha `mass(context, setup, space)`, que devolve a forma de massa
+        (calor: `rho*c_p*u*v*dx`, com `material_field`). O backend monta o esquema θ de forma
+        genérica a partir de `a`, `L` e `m` da formulação: `(m/dt + θ a) uⁿ⁺¹ = m(uⁿ)/dt −
+        (1−θ) a(uⁿ) + L`, com `ufl.action`; θ = 1 (Euler implícito), ½ (Crank–Nicolson).
+        Atualizar a ADR 0013 só com uma nota ("métodos transientes entram no protocolo"; ela
+        já previa isso) ou nova ADR, se a mudança for maior.
+  - [ ] Montar a matriz uma vez e reaproveitar a fatoração (dt constante); reatribuir só o
+        vetor a cada passo. Conferir a API de `dolfinx.fem.petsc` 0.11 no WSL antes de usar.
+  - [ ] Estado por física dentro do estudo: passo estacionário anterior fornece uⁿ inicial;
+        senão a `InitialCondition`. Nome do arquivo com o número do passo quando o estudo tem
+        mais de um passo (hoje `<estudo>_<física>` seria sobrescrito).
+  - [ ] XDMF em série temporal (malha uma vez, campo em t₀ e a cada `output_every` passos e no
+        fim); `FieldSummary` ganha `time` opcional (faixa no instante final) e o manifesto o
+        registra.
+  - [ ] Verificação: (a) MMS no tempo, taxa ≈ 1 (Euler) e ≈ 2 (CN) refinando dt com malha P2
+        fina; (b) analítica: placa semi-infinita com temperatura imposta (erfc) ou série de
+        Fourier da placa 1D com faces a temperatura fixa; (c) longo prazo tende ao estacionário.
+  - [ ] `copper_slab` passa a rodar; atualizar `examples/README.md`, how-to "Run a model",
+        CHANGELOG.
+- Depois do transiente: radiação (não linear, Newton) e importação STEP (RF-31). A tarefa 11
+  (benchmark com caso COMSOL) depende de o Jânio fornecer o caso.
 - [ ] Ainda a decidir com o Jânio (crítica de 08/12/2026): ADRs de expressões (espaço/tempo) e de
       composição de formas no acoplamento; avaliar ser solver dentro do FreeCAD FEM em vez de
       workbench próprio.
