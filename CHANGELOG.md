@@ -251,6 +251,12 @@ All notable changes to this project are documented here. The format follows
   with `mpirun -n 2`): source wall P2 and P3 exact at points, mesh nodes and faces in 1D, 2D
   and 3D; axisymmetric cylinder along a radius; transient instants match `output_every`.
 
+### Fixed
+
+- `mesh.max_size` larger than Gmsh's default size (about a tenth of the bounding-box
+  diagonal) now coarsens the mesh, for primitives and CAD files; point sizes are switched off
+  when `max_size` is given (finer meshes unchanged).
+
 ### Changed
 
 - **Heat flow is now the consistent flow.** `heat_flow` in `manifest.json` and in `omphys
