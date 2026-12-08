@@ -84,7 +84,7 @@ uv run pytest                 # unit tests (no FEM engine needed)
 The FEM stack (dolfinx, PETSc, MPI, Gmsh) is installed through conda-forge or Docker:
 
 ```bash
-conda env create -f environment.yml && conda activate omphys
+conda-lock install -n omphys conda-lock.yml && conda activate omphys   # exact versions (or: conda env create -f environment.yml)
 # or
 docker build -f docker/Dockerfile -t omphys . && docker run --rm -it omphys omphys modules
 ```

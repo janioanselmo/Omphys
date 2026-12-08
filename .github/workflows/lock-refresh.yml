@@ -1,0 +1,79 @@
+# Monthly refresh of conda-lock.yml (ADR 0016, section 3): re-solve environment.yml (same
+# dolfinx minor release), run the integration suite with the new lock and, when the lock
+# changed and the suite passed, open a pull request with it.
+#
+# A pull request opened with GITHUB_TOKEN does not start other workflows: close and reopen
+# it (or push to its branch) so that CI runs on it before merging.
+name: Lock refresh
+
+on:
+  schedule:
+    - cron: "23 5 3 * *" # 3rd of each month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lock-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Re-lock and test the FEM stack
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # push the refresh branch
+      pull-requests: write # open the pull request
+    env:
+      UCX_TLS: self,sm,tcp # see ci.yml
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-name: tools
+          create-args: conda-lock
+          cache-environment: false
+      - name: Re-solve environment.yml
+        run: conda-lock lock -f environment.yml -p linux-64 --micromamba
+      - name: Did the lock change?
+        id: diff
+        run: |
+          if git diff --quiet -- conda-lock.yml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "conda-lock.yml is current." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create the environment from the new lock
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          micromamba create -y -n omphys -f conda-lock.yml
+          micromamba run -n omphys pip install -e ./core -e ./modules/heat
+      - name: Integration tests (1 process)
+        if: steps.diff.outputs.changed == 'true'
+        run: micromamba run -n omphys python -m pytest -m integration -q
+      - name: Integration tests (2 processes)
+        if: steps.diff.outputs.changed == 'true'
+        run: micromamba run -n omphys mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider
+      - name: Open the pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          branch="build/lock-refresh-$(date -u +%Y-%m)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -qam "build: refresh conda-lock.yml ($(date -u +%Y-%m))"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "build: refresh conda-lock.yml ($(date -u +%Y-%m))" \
+            --body "Monthly refresh (ADR 0016). The integration suite passed with this lock, serially and with 2 MPI processes. Close and reopen this PR to run CI before merging." \
+            || echo "A pull request for $branch already exists."
