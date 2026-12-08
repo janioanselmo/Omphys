@@ -110,6 +110,14 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
             f"(missing: {missing}; not declared: {extra})"
         )
         raise SimulationError(msg)
+    if geometry.space is Space.AXISYMMETRIC and spec.origin:
+        radius = _lengths(spec.origin, "origin", 2)[0]
+        if radius < 0:
+            msg = (
+                "a 2d_axisymmetric rectangle must lie at r >= 0 (x is the radius); "
+                f"its origin is at r = {radius:g} m"
+            )
+            raise SimulationError(msg)
     dimension = _DIMENSION[spec.primitive]
     allowed = ["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"][: 2 * dimension]
     used: dict[str, str] = {}

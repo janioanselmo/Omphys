@@ -93,6 +93,13 @@ All notable changes to this project are documented here. The format follows
   mesh geometry degree (for example P2 on a linear mesh) is interpolated to the mesh
   nodes before it is written to XDMF; the reported minimum and maximum come from the
   solution itself.
+- Axisymmetric models: on `2d_axisymmetric` the context's `dx` and `ds` carry the
+  weight 2πr (mesh x is r), so heat conduction is solved on the solid of revolution;
+  `FenicsxContext.axisymmetric` and `radius`; formulations opt in with
+  `supports_axisymmetric = True`, and the backend refuses the model otherwise. A
+  rectangle must lie at r ≥ 0. Verified by MMS (P1 2.09, P2 3.06), solid cylinder
+  with a source (P2 exact), pipe wall (logarithmic profile) and a side-heated
+  transient. Example `examples/thermal/pipe_insulation`.
 - Crank-Nicolson starts with a Rannacher start-up: each of its first two steps is taken
   as two backward Euler half-steps, so it stays second order with rough initial data
   (slab cooling at dt = 0.02 s: error 0.047 K before, 0.00016 K now). Output times do
@@ -108,6 +115,4 @@ All notable changes to this project are documented here. The format follows
 - ADRs 0001–0011 and 0013 accepted (0007: BSD-3-Clause).
 - Repository renamed to `janioanselmo/Omphys`.
 - `examples/thermal/copper_slab` uses the new `geometry.source` format, and now runs.
-- The FEniCSx backend refuses `2d_axisymmetric` models (they were solved as plane 2D,
-  without the radial weight).
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.

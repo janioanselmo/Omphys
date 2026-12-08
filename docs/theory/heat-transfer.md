@@ -125,6 +125,27 @@ Without radiation the stationary problem is linear and is solved directly
 (`LinearProblem`): LU with MUMPS by default (`solver.linear_solver: direct`),
 or conjugate gradients with algebraic multigrid (GAMG) for `iterative`.
 
+### Axisymmetric models
+
+On a `2d_axisymmetric` model the mesh is the half-section $(r, z)$, $r \ge 0$,
+and the temperature does not depend on the angle. In cylindrical coordinates
+the conduction operator is
+
+$$
+\nabla \cdot (k \nabla T) = \frac{1}{r} \frac{\partial}{\partial r}\left(r k
+\frac{\partial T}{\partial r}\right) + \frac{\partial}{\partial z}\left(k
+\frac{\partial T}{\partial z}\right),
+$$
+
+and the gradient has the same components as in the plane. Integrating over the
+solid of revolution, $dV = 2\pi r \, dr \, dz$ and $dA = 2\pi r \, d\ell$, so
+the weak form is the one above with every $dx$ and $ds$ weighed by $2\pi r$.
+`FenicsxContext.dx` and `ds` apply that weight, and the formulation needs no
+other change. On the axis $r = 0$ the weight vanishes: the natural condition
+there is the symmetry condition $\partial T / \partial r = 0$. The factor
+$2\pi$ cancels in the solution but keeps integrals (power, heat flow) equal to
+those of the full body.
+
 ### Mass term
 
 A transient step also needs the bilinear form that multiplies the time
@@ -244,9 +265,9 @@ Confirmed by the code, as of this version:
   slowly as $\Delta t$ is refined. Backward Euler, the default, damps it.
 - **Output.** Results are written to XDMF, which takes P1 fields; degree 2
   results would need interpolation first.
-- **Axisymmetry.** The model file accepts `space: 2d_axisymmetric`, but the
-  heat forms have no radial weight ($r\,dx$, $r\,ds$); such a model would be
-  solved as a plane 2D problem. Do not use it with this physics yet.
+- **Axisymmetry.** `space: 2d_axisymmetric` assumes that geometry, materials,
+  conditions and sources do not depend on the angle; there is no swirl and no
+  angular heat flux.
 
 ## Verification
 
@@ -297,6 +318,31 @@ forms plus the manufactured source.
 | `test_heat_radiation.py::test_wall_with_radiation_and_convection` | 1D wall, 800 K on one face, convection and radiation on the other; the face temperature solves $k (T_0 - T)/L = h (T - T_\infty) + \varepsilon\sigma(T^4 - T_{amb}^4)$ (bisection) | Matches to relative $10^{-9}$, in 1 to 10 Newton iterations |
 | `test_heat_transient.py::test_slab_cooling_matches_fourier_series` | Slab 1 cm, $\alpha = 10^{-6}$ m²/s, from 400 K with both faces at 300 K; centre temperature at 10 s from the Fourier series $T_c = T_s + (T_i - T_s) \sum_{n \text{ odd}} \frac{4}{n\pi} \sin\frac{n\pi}{2} e^{-\alpha (n\pi/L)^2 t}$ | Backward Euler, $\Delta t = 0.02$ s: error 0.046 K (0.012 K with $\Delta t = 0.005$ s, first order) |
 | `test_heat_radiation.py::test_lumped_radiative_cooling` | 1 cm wall, $k = 10^4$ W/(m·K) (Biot number about $10^{-4}$), radiating from 1000 K to $T_{amb} = 0$ K on one face: $T(t) = T_0 \left(1 + 3 \varepsilon \sigma T_0^3 t / (\rho c_p L)\right)^{-1/3}$ at 200 s | Crank–Nicolson, $\Delta t = 1$ s: error 0.012 K; backward Euler, $\Delta t = 0.1$ s: within the 1 K tolerance |
+
+### Axisymmetric models
+
+`test_heat_axisymmetric.py`, in (r, z):
+
+- **MMS:** unit square, $k = 2$ W/(m·K), exact solution
+  $T = 300 + \sin(\pi z)\,(50 \cos(\pi r / 2) + 30 r^2)$ K (zero radial
+  derivative on the axis), fixed temperature on $z = 0, 1$, convection on
+  $r = 1$, insulated axis; the source is the cylindrical operator applied to
+  $T$. Weighted L2 rates measured: P1 2.09, P2 3.06.
+- **Solid cylinder with a source:** $R = 2$ cm, $Q = 10^6$ W/m³, $k = 15$,
+  convection $h = 50$ to 300 K: $T(r) = T_\infty + QR/(2h) + Q(R^2 - r^2)/(4k)$
+  is quadratic, so P2 matches to relative $10^{-10}$.
+- **Pipe wall:** $r_1 = 5$, $r_2 = 8$ cm, $k = 0.5$, 450 K inside, convection
+  ($h = 20$, 290 K) outside: $T(r) = T_1 - (T_1 - T_\infty) \ln(r/r_1) /
+  (\ln(r_2/r_1) + k/(h r_2))$. With a 1 mm mesh the outer temperature is off by
+  9e-7 relative (P1) and 3e-9 (P2).
+- **Cylinder heated through its side** (insulated ends, from a uniform 300 K,
+  P2, backward Euler): after the start-up modes decay,
+  $T = T_0 + 2qt/(
+ho c_p R) + q r^2/(2kR) - qR/(4k)$. Minimum and maximum
+  match to relative $10^{-9}$; the rise $2q/(
+ho c_p R)$ checks that the
+  side's area and the volume are weighed consistently (plane 2D would give
+  half).
 
 ### Steady limit and restart
 

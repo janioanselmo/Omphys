@@ -161,8 +161,19 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
   - `28a66af` anotação do pint compatível com Python 3.11 (pint 0.25 é genérico; 0.26 não).
   - Tudo integrado: WSL 35 testes de integração (série 16 s; `mpirun -n 2` 63 s); Windows
     377 unitários; ruff, mypy, lint-imports e Sphinx `-W` limpos (08/12/2026).
+- **Axissimétrico pronto** (decisão do Jânio, 08/12/2026: "pode seguir com o axissimétrico"),
+  branch `feat/axisymmetric` (empilhada na `feat/transient-heat`), commit `44945a8`, com push.
+  - `FenicsxContext.dx`/`ds` levam o peso 2πr em `2d_axisymmetric` (`WeightedMeasure`; x = r);
+    `axisymmetric`, `radius`. Formulação declara `supports_axisymmetric = True` (calor declara);
+    senão o backend recusa. Retângulo precisa estar em r ≥ 0. Nota na ADR 0013.
+  - Verificação: MMS cilíndrico P1 2,09 / P2 3,06; cilindro maciço com fonte (P2 exato);
+    parede de tubo (log): 9e-7 (P1) e 3e-9 (P2); cilindro aquecido pela lateral, transiente
+    (subida 2qt/(ρcR), rel 1e-9). Exemplo `examples/thermal/pipe_insulation` (P1, malha 5 mm:
+    305,633 K × 305,650 K exato). WSL 41 testes de integração (série e `mpirun -n 2`).
+- Trabalho autônomo (Jânio foi dormir em 08/12/2026, pediu "o máximo sem mim" e desligar o PC no
+  fim): desligamento de segurança agendado para 08/12/2026 10:36 (`shutdown /a` cancela).
 - Pendências conhecidas (não feitas): erro de validação aponta a linha da condição, não a do
-  parâmetro; axissimétrico de verdade (peso r em `dx`/`ds`); escolher grau P2 no YAML (precisa
+  parâmetro; escolher grau P2 no YAML (precisa
   de decisão: onde fica no domínio, ADR 0013 carrega formulações como instâncias); saída sem
   perda em alta ordem (VTX/ADIOS2); condições em faces internas (integrais `dS`).
 - Próximo: tarefa 11 (benchmark COMSOL) depende de o Jânio fornecer o caso. Fase 1 restante:

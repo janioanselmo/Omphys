@@ -54,6 +54,14 @@ duplicate tag lookups, unit handling and material checks.
   Newton. The backend forms the residual `a(u) - L + N(u)` (and its θ scheme in
   time) and derives the Jacobian with UFL. A linear physics returns `None` and
   keeps the faster linear path (matrix factorised once).
+- 2026-12-08 (axisymmetric models): on `2d_axisymmetric` models the mesh
+  coordinates are (r, z) and the context's `dx` and `ds` carry the weight
+  2πr, so integrals are over the solid of revolution (m³, m²) as in 3D, and
+  a scalar physics whose operators are gradients needs no change. The context
+  also offers `axisymmetric` and `radius`. A formulation declares
+  `supports_axisymmetric = True` when its forms hold on such models (vector
+  physics need hoop terms); the backend refuses the model otherwise. An
+  optional attribute, so the contract is extended without breaking it.
 
 ## Alternatives considered
 

@@ -109,3 +109,15 @@ def test_mesher_checks_lengths(tmp_path: Path, source: dict[str, Any], message: 
 def test_mesher_rejects_unsupported_mesh_settings(tmp_path: Path, mesh: str, message: str) -> None:
     with pytest.raises(SimulationError, match=message):
         GmshPrimitiveMesher().mesh(_model(tmp_path, mesh=mesh), BOX, tmp_path)
+
+
+def test_axisymmetric_rectangle_must_lie_at_non_negative_radius(tmp_path: Path) -> None:
+    model = _model(tmp_path, space="2d_axisymmetric")
+    source = {
+        "primitive": "rectangle",
+        "size": ["1 cm", "5 cm"],
+        "sides": {"hot": "xmax", "cold": "ymax"},
+    }
+    assert parse_source(model, {**source, "origin": ["2 mm", "0 m"]}).primitive == "rectangle"
+    with pytest.raises(SimulationError, match=r"must lie at r >= 0 .* r = -0.001 m"):
+        parse_source(model, {**source, "origin": ["-1 mm", "0 m"]})

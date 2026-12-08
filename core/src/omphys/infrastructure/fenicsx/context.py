@@ -13,6 +13,7 @@ from functools import cached_property
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
+from omphys.domain.geometry import Space
 from omphys.domain.materials import ConstantModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
@@ -71,6 +72,12 @@ class FenicsxFormulation(Protocol):
     (given by :meth:`mass`). Time-dependent data use :attr:`FenicsxContext.time`.
     Terms that depend nonlinearly on the field come from :meth:`nonlinear`; the
     backend then uses Newton's method.
+
+    A formulation that is correct on ``2d_axisymmetric`` models sets the
+    attribute ``supports_axisymmetric = True``; the backend refuses such models
+    otherwise. The context's measures already carry the weight ``2 pi r``, so a
+    scalar physics whose operators are gradients needs nothing else; vector
+    physics need the hoop terms too.
     """
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
@@ -120,8 +127,35 @@ class FenicsxFormulation(Protocol):
         ...
 
 
+class WeightedMeasure:
+    """A UFL measure with a weight: ``f * WeightedMeasure(dx, w)`` is ``(f * w) * dx``.
+
+    Parameters
+    ----------
+    measure : Any
+        UFL measure (``dx`` or ``ds``) restricted to some tags.
+    weight : Any
+        UFL expression multiplying every integrand.
+    """
+
+    __slots__ = ("measure", "weight")
+
+    def __init__(self, measure: Any, weight: Any) -> None:
+        """Store the measure and the weight."""
+        self.measure = measure
+        self.weight = weight
+
+    def __rmul__(self, integrand: Any) -> Any:
+        """Return the form ``integrand * weight * measure``."""
+        return (integrand * self.weight) * self.measure
+
+
 class FenicsxContext:
     """Mesh, tags and helpers for building the forms of one physics setup.
+
+    On a ``2d_axisymmetric`` model the mesh coordinates are ``(r, z)`` and
+    :meth:`dx` and :meth:`ds` carry the weight ``2 pi r``: integrals are over
+    the solid of revolution, in m^3 and m^2, as in a 3D model.
 
     Parameters
     ----------
@@ -161,6 +195,26 @@ class FenicsxContext:
         return fem.Constant(self.mesh, default_scalar_type(0.0))
 
     @property
+    def axisymmetric(self) -> bool:
+        """Whether the model is 2D axisymmetric (mesh ``x`` is the radius ``r``)."""
+        return self.model.geometry.space is Space.AXISYMMETRIC
+
+    @cached_property
+    def radius(self) -> Any:
+        """Radial coordinate ``r``, in m, as a UFL expression (axisymmetric models)."""
+        import ufl
+
+        return ufl.SpatialCoordinate(self.mesh)[0]
+
+    def _weighted(self, measure: Any) -> Any:
+        """Add the weight ``2 pi r`` to a measure on axisymmetric models."""
+        import math
+
+        if not self.axisymmetric:
+            return measure
+        return WeightedMeasure(measure, 2 * math.pi * self.radius)
+
+    @property
     def dimension(self) -> int:
         """Topological dimension of the mesh."""
         return int(self.mesh.topology.dim)
@@ -187,19 +241,22 @@ class FenicsxContext:
             raise SimulationError(msg)
 
     def dx(self, regions: Iterable[Identifier] = ()) -> Any:
-        """Volume measure over some regions; all regions of the physics when empty."""
+        """Volume measure over some regions; all regions of the physics when empty.
+
+        Weighted by ``2 pi r`` on axisymmetric models.
+        """
         import ufl
 
         measure = ufl.Measure("dx", domain=self.mesh, subdomain_data=self.cell_tags)
         tags = tuple(self.region_tag(r) for r in (tuple(regions) or self.regions()))
-        return measure(tags)
+        return self._weighted(measure(tags))
 
     def ds(self, boundaries: Iterable[Identifier]) -> Any:
-        """Surface measure over some (outer) boundaries."""
+        """Surface measure over some (outer) boundaries; weighted by ``2 pi r`` if axisymmetric."""
         import ufl
 
         measure = ufl.Measure("ds", domain=self.mesh, subdomain_data=self.facet_tags)
-        return measure(tuple(self.boundary_tag(b) for b in boundaries))
+        return self._weighted(measure(tuple(self.boundary_tag(b) for b in boundaries)))
 
     def constant(self, value: Quantity) -> Any:
         """Return a dolfinx constant holding the SI value of a quantity."""
