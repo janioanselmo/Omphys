@@ -1,0 +1,309 @@
+"""Immutable nodes of the expression tree, tables, and the :class:`Expression` value (ADR 0015).
+
+Positions (``start``, ``end``) are 0-based character offsets into the text
+the node was parsed from, ``end`` excluded; errors show them as 1-based columns.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from itertools import pairwise
+
+from omphys.domain.materials import Extrapolation
+from omphys.domain.shared import Dimension, InvariantViolationError, Quantity, UnitError
+
+COORDINATES = ("x", "y", "z", "r")
+"""Every coordinate name an expression may use; the model's ``space`` picks some of them."""
+
+TIME = "t"
+"""Name of time in expressions."""
+
+TABLE_TIME = "time"
+"""Name of time as the variable of a table, as in ``table: {time: [...], value: [...]}``."""
+
+CONSTANTS = {"pi": 3.141592653589793}
+"""Named dimensionless constants."""
+
+
+class Dependence(Enum):
+    """What a value may depend on (``ParameterSpec.varies_in``).
+
+    Attributes
+    ----------
+    SPACE
+        A coordinate (``x``, ``y``, ``z`` or ``r``).
+    TIME
+        Time (``t`` in expressions, ``time`` in tables).
+    FIELD
+        A field solved by the physics (e.g. ``temperature``); makes the problem nonlinear.
+    """
+
+    SPACE = "space"
+    TIME = "time"
+    FIELD = "field"
+
+
+def dependence_of(name: str) -> Dependence:
+    """Return what a variable name stands for: a coordinate, time or a field."""
+    if name in COORDINATES:
+        return Dependence.SPACE
+    if name in (TIME, TABLE_TIME):
+        return Dependence.TIME
+    return Dependence.FIELD
+
+
+class Interpolation(Enum):
+    """How a table is evaluated between its points.
+
+    Attributes
+    ----------
+    LINEAR
+        Straight line between neighbouring points.
+    PREVIOUS
+        Value of the last point at or before the variable (piecewise constant).
+    """
+
+    LINEAR = "linear"
+    PREVIOUS = "previous"
+
+
+@dataclass(frozen=True, slots=True)
+class Literal:
+    """A number, optionally with a unit: ``2``, ``5[K/min]``, ``pi``.
+
+    Parameters
+    ----------
+    value : float
+        Value in SI base units.
+    dimension : Dimension
+        Its dimension.
+    start, end : int
+        Position in the text.
+    unit : str, optional
+        The unit as written in brackets; empty for plain numbers.
+    absolute : bool, optional
+        Whether it is a lone offset unit (``[degC]``, ``[degF]``), hence an
+        absolute temperature (ADR 0010).
+    """
+
+    value: float
+    dimension: Dimension
+    start: int
+    end: int
+    unit: str = ""
+    absolute: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Variable:
+    """A coordinate, time or a solved field, by name."""
+
+    name: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class Unary:
+    """``-a`` or ``not a``; ``start`` is the position of the operator."""
+
+    operator: str
+    operand: Node
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class Binary:
+    """``a op b`` for ``+ - * / ^ < <= > >= and or``.
+
+    ``at`` is the position of the operator, where dimension errors point.
+    """
+
+    operator: str
+    left: Node
+    right: Node
+    start: int
+    end: int
+    at: int
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    """A call of a built-in function, such as ``exp(-t/30[s])``."""
+
+    function: str
+    arguments: tuple[Node, ...]
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class Conditional:
+    """``if(condition, if_true, if_false)``."""
+
+    condition: Node
+    if_true: Node
+    if_false: Node
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class Table:
+    """A value tabulated in one variable: time, a coordinate or a solved field.
+
+    Parameters
+    ----------
+    variable : str
+        ``time``, a coordinate (``x``, ``y``, ``z``, ``r``) or a field name.
+    points : tuple of Quantity
+        Values of the variable, strictly increasing, all of one dimension.
+    values : tuple of Quantity
+        Values at ``points``, all of one dimension.
+    interpolation : Interpolation, optional
+        Linear (default) or previous (piecewise constant).
+    extrapolation : Extrapolation, optional
+        Outside the points: hold the end value (default) or refuse.
+
+    Raises
+    ------
+    InvariantViolationError
+        Fewer than two points, different lengths, or points not strictly increasing.
+    UnitError
+        Points or values of mixed dimensions.
+    """
+
+    variable: str
+    points: tuple[Quantity, ...]
+    values: tuple[Quantity, ...]
+    interpolation: Interpolation = Interpolation.LINEAR
+    extrapolation: Extrapolation = Extrapolation.CONSTANT
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        object.__setattr__(self, "points", tuple(self.points))
+        object.__setattr__(self, "values", tuple(self.values))
+        if len(self.points) < 2:
+            msg = f"a table in {self.variable} needs at least two points"
+            raise InvariantViolationError(msg)
+        if len(self.points) != len(self.values):
+            msg = (
+                f"a table in {self.variable} has {len(self.points)} points "
+                f"but {len(self.values)} values"
+            )
+            raise InvariantViolationError(msg)
+        for what, items in (("points", self.points), ("values", self.values)):
+            if len({q.si_unit for q in items}) > 1:
+                listed = ", ".join(str(q) for q in items)
+                msg = f"the {what} of a table in {self.variable} mix dimensions: {listed}"
+                raise UnitError(msg)
+        if any(b.si_value <= a.si_value for a, b in pairwise(self.points)):
+            msg = f"the points of a table in {self.variable} must be strictly increasing"
+            raise InvariantViolationError(msg)
+
+    @property
+    def start(self) -> int:
+        """Position in the text: tables are not text, so 0."""
+        return 0
+
+    @property
+    def end(self) -> int:
+        """Position in the text: tables are not text, so 0."""
+        return 0
+
+
+Node = Literal | Variable | Unary | Binary | Call | Conditional | Table
+"""Any node of an expression tree."""
+
+
+def children(node: Node) -> tuple[Node, ...]:
+    """Direct sub-nodes of a node."""
+    if isinstance(node, Unary):
+        return (node.operand,)
+    if isinstance(node, Binary):
+        return (node.left, node.right)
+    if isinstance(node, Call):
+        return node.arguments
+    if isinstance(node, Conditional):
+        return (node.condition, node.if_true, node.if_false)
+    return ()
+
+
+def walk(node: Node) -> tuple[Node, ...]:
+    """Every node of a tree, parents before children, left to right."""
+    found: list[Node] = []
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        found.append(current)
+        stack.extend(reversed(children(current)))
+    return tuple(found)
+
+
+@dataclass(frozen=True, slots=True)
+class Expression:
+    """A value that may vary in space, time or a solved field (ADR 0015).
+
+    Build it with :meth:`parse` (text such as ``"20[degC] + 5[K/min]*t"``) or
+    :meth:`tabulated`. It is checked against units and variables by
+    :func:`omphys.domain.expressions.check`.
+
+    Parameters
+    ----------
+    root : Node
+        The tree; a :class:`Table` for tabulated values.
+    text : str, optional
+        The text it was parsed from; empty for tables.
+    """
+
+    root: Node
+    text: str = ""
+
+    @classmethod
+    def parse(cls, text: str) -> Expression:
+        """Parse an expression.
+
+        Raises
+        ------
+        ExpressionError
+            With the column of the problem, if the text is malformed, too
+            long, nested too deeply, or uses an unknown function or unit.
+        """
+        from omphys.domain.expressions.parser import parse
+
+        return cls(parse(text), text)
+
+    @classmethod
+    def tabulated(cls, table: Table) -> Expression:
+        """Wrap a table."""
+        return cls(table)
+
+    @property
+    def table(self) -> Table | None:
+        """The table, if this value is one."""
+        return self.root if isinstance(self.root, Table) else None
+
+    @property
+    def variables(self) -> tuple[str, ...]:
+        """Names of the variables used, sorted, without repeats (``pi`` is a constant)."""
+        names = {n.name for n in walk(self.root) if isinstance(n, Variable)}
+        if isinstance(self.root, Table):
+            names.add(self.root.variable)
+        return tuple(sorted(names))
+
+    @property
+    def fields(self) -> tuple[str, ...]:
+        """Names of the solved fields used, sorted."""
+        return tuple(v for v in self.variables if dependence_of(v) is Dependence.FIELD)
+
+    def depends_on(self) -> frozenset[Dependence]:
+        """Return what the value depends on: space, time and/or a field; empty if constant."""
+        return frozenset(dependence_of(name) for name in self.variables)
+
+    def __str__(self) -> str:
+        """Return the text, or a short description of a table."""
+        if isinstance(self.root, Table):
+            return f"table in {self.root.variable} ({len(self.root.points)} points)"
+        return self.text
