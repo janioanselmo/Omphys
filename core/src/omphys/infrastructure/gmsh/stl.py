@@ -65,7 +65,10 @@ from omphys.infrastructure.gmsh.cad import (
 from omphys.infrastructure.gmsh.common import (
     apply_mesh_settings,
     check_mesh_settings,
+    model_tags,
     on_root,
+    outer_boundary_names,
+    tag_interfaces,
     to_dolfinx,
 )
 
@@ -102,6 +105,7 @@ class StlSource(BaseModel):
     feature_angle: float | str = DEFAULT_FEATURE_ANGLE
     regions: dict[str, BoxSelector | str | list[str]] = Field(default_factory=dict)
     boundaries: dict[str, Selector] = Field(default_factory=dict)
+    interfaces: dict[str, Selector] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +160,11 @@ def parse_stl_source(
         msg = "geometry.source.unit is required for STL files, which carry no unit (e.g. mm)"
         raise SimulationError(msg)
     scale = _meters(f"1 {spec.unit}", "geometry.source.unit")
-    for what, selectors in (("regions", spec.regions), ("boundaries", spec.boundaries)):
+    for what, selectors in (
+        ("regions", spec.regions),
+        ("boundaries", spec.boundaries),
+        ("interfaces", spec.interfaces),
+    ):
         for name, selector in selectors.items():
             _check_selector(selector, space, f"geometry.source.{what}.{name}")
     paths = []
@@ -170,7 +178,8 @@ def parse_stl_source(
         paths.append(path)
     for what, declared, given in (
         ("regions", model.geometry.region_names, spec.regions),
-        ("boundaries", model.geometry.boundary_names, spec.boundaries),
+        ("boundaries", outer_boundary_names(model), spec.boundaries),
+        ("interfaces", model.geometry.interface_names, spec.interfaces),
     ):
         unknown = sorted(set(given) - {str(name) for name in declared})
         if unknown:
@@ -797,14 +806,20 @@ def _map(
     volumes: Mapping[int, int],
     region_tags: Mapping[str, int],
     boundary_tags: Mapping[str, int],
+    interfaces: Mapping[str, tuple[str, str, int]] | None = None,
 ) -> dict[str, Any]:
     """Create the physical groups; return the mapping report.
+
+    ``interfaces`` has the restricted interfaces only (ADR 0020): their
+    regions and tag; their group marks the faces between the two regions
+    that the selector takes (the rest is found on the mesh).
 
     Raises
     ------
     SimulationError
         If a selector matches nothing or overlaps another, a solid has no
-        region, or a boundary takes faces between two solids.
+        region, a boundary takes faces between two solids, or an interface
+        selector takes no face between its two regions.
     """
     spec = stl.spec
     low, high = _box(geometry.points)
@@ -868,7 +883,8 @@ def _map(
                 pair = " and ".join(geometry.names[s] for s in faces.owners[tag])
                 msg = (
                     f"boundary {name} takes face #{tag}, which lies between solids {pair}; "
-                    "conditions apply on outer faces only for now"
+                    "boundaries are outer faces: declare a face between two regions under "
+                    "geometry.interfaces"
                 )
                 raise SimulationError(msg)
             taken[tag] = name
@@ -878,6 +894,24 @@ def _map(
             "faces": len(chosen),
             "area_m2": sum(geometry.area(faces.facets[t]) for t in chosen),
         }
+    for name, (first, second, tag) in (interfaces or {}).items():
+        between = {
+            t: ""
+            for t, solids in faces.owners.items()
+            if len(solids) == 2 and {owner[x] for x in solids} == {first, second}
+        }
+        selector_i = spec.interfaces[name]
+        geometric = isinstance(selector_i, PlaneSelector | BoxSelector | LineSelector)
+        chosen = _select(gmsh, 2, selector_i, between, Space.SOLID) if geometric else set()
+        if not chosen:
+            msg = (
+                f"interface {name}: no STL face between {first} and {second} matches "
+                f"{describe(selector_i)!r}"
+            )
+            if not geometric:
+                msg += " (STL faces have no names: select them with plane or box)"
+            raise SimulationError(msg)
+        gmsh.model.addPhysicalGroup(2, sorted(chosen), tag, name=name)
     outer = [t for t, o in faces.owners.items() if len(o) == 1]
     files = [
         {"file": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in stl.paths
@@ -924,10 +958,10 @@ class GmshStlMesher:
             raise engine_missing(error) from error
 
         comm = MPI.COMM_WORLD
-        regions = [str(name) for name in model.geometry.region_names]
-        boundaries = [str(name) for name in model.geometry.boundary_names]
-        region_tags = {name: index for index, name in enumerate(regions, start=1)}
-        boundary_tags = {name: index for index, name in enumerate(boundaries, start=1)}
+        region_tags, boundary_tags, interface_tags = model_tags(model)
+        restricted = {
+            name: (*_sides_of(model, name), interface_tags[name]) for name in stl.spec.interfaces
+        }
         gmsh.initialize()
         try:
             gmsh.option.setNumber("General.Terminal", 0)
@@ -936,7 +970,9 @@ class GmshStlMesher:
                 geometry = load(stl)
                 gmsh.model.add(str(model.name))
                 faces, volumes = _build(gmsh, geometry, stl.feature_angle)
-                report = _map(gmsh, stl, geometry, faces, volumes, region_tags, boundary_tags)
+                report = _map(
+                    gmsh, stl, geometry, faces, volumes, region_tags, boundary_tags, restricted
+                )
                 apply_mesh_settings(gmsh, model)
                 try:
                     gmsh.model.mesh.generate(3)
@@ -950,9 +986,16 @@ class GmshStlMesher:
                 return report
 
             report = on_root(comm, build)
-            return to_dolfinx(gmsh, comm, 3, region_tags, boundary_tags, report)
+            meshed = to_dolfinx(gmsh, comm, 3, region_tags, boundary_tags, report)
         finally:
             gmsh.finalize()
+        selectors = {name: describe(s) for name, s in stl.spec.interfaces.items()}
+        return tag_interfaces(meshed, model, interface_tags, selectors)
+
+
+def _sides_of(model: SimulationModel, interface: str) -> tuple[str, str]:
+    first, second = model.geometry.boundary(interface).sides or ("", "")
+    return str(first), str(second)
 
 
 def stl_inventory(
@@ -989,7 +1032,9 @@ def stl_inventory(
         ]
         for tag, members in sorted(faces.facets.items()):
             corners = [geometry.points[i] for f in members for i in geometry.facets[f]]
-            entities.append(CadEntity(2, tag, "", geometry.area(members), *_box(corners)))
+            owners = faces.owners[tag]
+            between = tuple(geometry.names[s] for s in owners) if len(owners) == 2 else ()
+            entities.append(CadEntity(2, tag, "", geometry.area(members), *_box(corners), between))
         return tuple(entities)
     finally:
         gmsh.finalize()

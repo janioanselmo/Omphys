@@ -19,6 +19,7 @@ geometry:
   source: {...}                   # how to build it; see "Geometry source" below
   regions: [slab]                 # at least one
   boundaries: [hot_face, cold_face]
+  interfaces: {}                  # optional; faces between two regions, see "Interfaces"
 
 mesh:                             # optional
   max_size: 5 mm
@@ -79,6 +80,58 @@ probes:                           # optional; every solved field is sampled on e
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
+
+## Interfaces between regions
+
+`geometry.interfaces` names internal faces: the faces two regions share
+(ADR 0020). `boundaries` keeps meaning **outer** faces.
+
+```yaml
+geometry:
+  space: 3d
+  regions: [plate, block]
+  boundaries: [cold, top]
+  interfaces:
+    joint:
+      between: [block, plate]     # order = orientation: normal from block into plate
+  source:
+    cad: plate.step
+    boundaries: {cold: {plane: {x: 100 mm}}, top: {plane: {z: 10 mm}}}
+    interfaces:                   # optional: restrict to some of the shared faces
+      joint: {box: [[0 mm, 0 mm, 0 mm], [20 mm, 20 mm, 10 mm]]}
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: cold, temperature: 20 degC}
+      - {type: surface_heat_source, boundaries: joint, heat_flux: 500 W/m^2}
+```
+
+- **`between: [first, second]`** names two different declared regions. The
+  order is the orientation: the normal points from `first` into `second`, and
+  flows through the interface are counted from `first` into `second`.
+- **Faces.** By default an interface takes every face shared by a cell of
+  `first` and a cell of `second`, found on the mesh (the same for every
+  source). `geometry.source.interfaces` may restrict it, with the selectors of
+  boundaries: CAD names, `plane` or `box` (2D: `line` or `box`) for CAD and STL
+  files (STL: `plane` or `box`), physical group names for a Gmsh mesh file. A
+  selector takes only faces between the two regions; one that takes none, or
+  a mesh group with facets elsewhere, is an error. Two interfaces between the
+  same two regions need a selector each, or they would take the same faces.
+  `omphys cad FILE` marks each face shared by two solids with their names.
+- **Names.** Regions, boundaries and interfaces share one namespace. Conditions
+  refer to interfaces in `boundaries:`, as to outer boundaries.
+- **Conditions.** Each condition type says where it goes: most only on outer
+  boundaries, some only on interfaces (`surface_heat_source` for heat, a power
+  per unit area deposited on the interface). An interface with no condition is
+  perfect contact: the field and its flux are continuous.
+- **Report.** The mapping report (`manifest.json`, under `geometry`) has
+  `interfaces`: for each, `between`, the `selector` if any, the number of
+  `facets` and the `area_m2` (`length_m` in 2D).
+- **Not solved yet.** `omphys validate` checks all of the above and the
+  meshers tag the interfaces; `omphys run` refuses models with interfaces
+  until the solver supports them (ADR 0020, PR 3).
 
 ## Mesh size
 
@@ -217,6 +270,30 @@ the physics' natural condition (insulated, for heat). The element size comes
 from `mesh.max_size` (see [Mesh size](#mesh-size)). Only simplex cells and
 `geometric_order: 1` are supported for now.
 
+An `interval` may be a wall of several regions: `layers` replaces `size` and
+gives each declared region its thickness, every region once, in the order of
+`geometry.regions`, which is their order along x from the origin (ADR 0020,
+answer 6):
+
+```yaml
+geometry:
+  space: 1d
+  regions: [copper, steel]
+  boundaries: [left, right]
+  interfaces:                     # optional; perfect contact needs none
+    joint: {between: [copper, steel]}
+  source:
+    primitive: interval
+    layers: {copper: 10 mm, steel: 20 mm}   # instead of size
+    sides: {left: xmin, right: xmax}
+```
+
+Consecutive layers share their end point, so the mesh is conforming and the
+temperature is continuous across them. An interface between consecutive
+layers is that point; one between layers that do not touch is refused.
+`geometry.source.interfaces` does not apply to primitives. Rectangles and
+boxes are single regions.
+
 On `2d_axisymmetric` models the rectangle is a half-section of the solid of
 revolution: `x` is the radius r (it must be at r ≥ 0) and `y` the axial
 coordinate z. Integrals are weighed by 2πr, so fluxes, sources and results are
@@ -258,7 +335,8 @@ geometry:
   in that plane; `box` (two opposite corners) takes the faces that lie inside
   it. A boundary without an entry takes the faces named like it, if the file
   has face names. A face belongs to at most one boundary, and must be an outer
-  face: faces between two solids cannot carry a condition yet. Faces not
+  face: a face between two solids belongs to an interface (see
+  [Interfaces](#interfaces-between-regions)). Faces not
   selected get the physics' natural condition (insulated, for heat).
 - **Conforming mesh.** Touching solids are fragmented so that they share
   faces and the mesh is continuous across them; overlapping solids are an error.
@@ -369,8 +447,8 @@ geometry:
 - **Faces.** Facets meeting at an angle above `feature_angle` start a new face
   (`classifySurfaces` in Gmsh); a face that is not a disk (the side of a
   cylinder) is split further, so the ends of a cylinder may come in several
-  pieces. Select them with `plane` or `box`; a face between two solids cannot
-  carry a condition yet.
+  pieces. Select them with `plane` or `box`; a face between two solids belongs
+  to an interface, not a boundary (see [Interfaces](#interfaces-between-regions)).
 - **Checks** (before meshing, on every MPI process): each solid must be closed
   (every edge shared by exactly two of its facets) and orientable; solids
   must not cross themselves or each other (an edge through a facet) nor lie
@@ -593,6 +671,11 @@ model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: canno
   temperatures.
 - Names: regions and boundaries exist; each region has at most one material;
   every region where a physics applies has the material properties it needs.
+- Interfaces: `between` names two different declared regions; names are unique
+  among regions, boundaries and interfaces; `geometry.source.interfaces` names
+  declared interfaces; a condition goes where its type allows (outer boundary
+  or interface), and both sides of an interface with a condition are in the
+  physics' regions.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics.
 - Probes: either `point` or `line`; coordinates are lengths, as many as the

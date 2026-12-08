@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017, 0020, 0021, 0023 e 0024 aceita
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) `INTERNAL_FACES_DS` (ADR 0020 aceita; domínio na `main`, PR #49; viabilidade medida, ADR §5): schema/DTO do PR 1, depois PRs 2–4; (2) `TABULATED_RHO_CP` (ADR 0024 aceita: forma de entalpia), depois do PR do passo adaptativo; (3) `FREECAD_FEM_SOLVER` (ADR 0021 aceita), depois das faces internas; (4) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
+**COMECE AQUI (08/12/2026), ORDEM:** (1) `INTERNAL_FACES_DS` (ADR 0020 aceita; PRs 1 e 2, domínio, schema e malhas, na `main`): PR 3 (`dS` e fonte superficial; mexe no `context.py`, depois do `TABULATED_RHO_CP`) e PR 4 (grandezas na interface); (2) `TABULATED_RHO_CP` (ADR 0024 aceita: forma de entalpia; em andamento em `feat/tabulated-rho-cp`); (3) `FREECAD_FEM_SOLVER` (ADR 0021 aceita), depois das faces internas; (4) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O

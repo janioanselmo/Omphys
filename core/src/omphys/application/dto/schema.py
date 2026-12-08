@@ -146,16 +146,31 @@ class MaterialDoc(_Strict):
 # --------------------------------------------------------------------------- geometry and mesh
 
 
-class GeometryDoc(_Strict):
-    """Space and named regions and boundaries.
+class InterfaceDoc(_Strict):
+    """An interface: the internal faces between two regions (ADR 0020).
 
-    ``source`` (Gmsh primitives or a CAD file) is read by the geometry adapters
-    from phase 1, task 8; until then it is stored but not interpreted.
+    ``between: [first, second]`` names two different regions; the order is the
+    orientation (the normal points from ``first`` into ``second``, and flows
+    through the interface are counted that way). By default the interface
+    takes every face the two regions share; ``geometry.source.interfaces`` may
+    restrict it to some of them.
+    """
+
+    between: list[str] = Field(min_length=2, max_length=2)
+
+
+class GeometryDoc(_Strict):
+    """Space and named regions, outer boundaries and interfaces.
+
+    ``source`` (Gmsh primitives, a CAD, STL or mesh file) is read by the
+    geometry adapters; its optional ``interfaces`` entry, selectors keyed by
+    interface name, is checked here against ``interfaces``.
     """
 
     space: Literal["1d", "2d", "2d_axisymmetric", "3d"]
     regions: NameList = Field(min_length=1)
     boundaries: NameList = Field(default_factory=list)
+    interfaces: dict[str, InterfaceDoc] = Field(default_factory=dict)
     source: dict[str, Any] | None = None
 
 

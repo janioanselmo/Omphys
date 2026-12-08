@@ -377,6 +377,36 @@ physics:
   the meshers separate interfaces from outer boundaries (PR 2), `omphys run`
   refuses a model with interfaces before meshing.
 
+- **PR 2, meshes (2026-12-08).** Every mesher distributes with
+  `GhostMode.shared_facet` (all models, answer 8); `common.tag_interfaces` runs
+  after distribution (and after the unit scaling of `.msh` files), finds the
+  facets between the two regions from the cell tags, intersects them with the
+  source's selection, applies rule 7 on every rank (an interface without
+  facets, a selected facet not between the two regions, a facet in two
+  interfaces, an interior facet with one local cell) and rebuilds the facet
+  tags. Interface tags follow the outer-boundary tags and travel in
+  `MeshedGeometry.interface_tags`, apart from `boundary_tags`, so the solver
+  sees no interface until PR 3. Selectors: CAD `plane`/`box`/names, STL
+  `plane`/`box`, `.msh` physical groups; a `.msh` entity in both a boundary
+  and an interface group is refused (Gmsh keeps one tag per facet). The
+  selection stays at CAD-face granularity: a box takes whole CAD faces.
+  `omphys cad` marks faces between two solids with both names. Primitives are
+  single regions, so they have no interface until `layers` (answer 6).
+
+- **PR 2b, interval layers (2026-12-08).** `geometry.source.layers` on the
+  `interval` primitive replaces `size` (exactly one of the two): every
+  declared region once, in the order of `geometry.regions` (their order along
+  x from the origin), each a positive length. The segments are OCC lines that
+  share their end points, so the mesh is conforming without a fragment; one
+  physical group per region, `xmin`/`xmax` as before, and the interfaces come
+  from `common.tag_interfaces` (one facet, a point, per pair of consecutive
+  layers, serial and MPI); layers that do not touch fail with its "share no
+  facet" error. `geometry.source.interfaces` is refused for primitives (a
+  primitive interface is always all the shared facets). The `sides` check now
+  compares with the outer boundaries only, so a primitive model may declare
+  interfaces. No mapping report for primitives: the interfaces entry from
+  `tag_interfaces` is the only one.
+
 - **Feasibility on dolfinx 0.11 (2026-12-08, standalone prototypes, WSL, P1/P2, 2D/3D,
   serial and 2–4 processes, one partition with every interface facet on a process
   boundary).** Interface facets from the cell tags: counts exact (612/612 in 3D),

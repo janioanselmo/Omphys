@@ -48,6 +48,28 @@ studies:
   main: {steps: [{type: stationary}]}
 """
 
+LAYERED = """\
+schema_version: 1
+name: joined_bar
+geometry:
+  space: 1d
+  regions: [rod, wire]
+  boundaries: [left, right]
+  interfaces:
+    joint: {between: [rod, wire]}
+materials:
+  steel: {regions: [rod, wire], properties: {thermal_conductivity: 16 W/(m*K)}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: [left], temperature: 100 degC}
+      - {type: temperature, boundaries: [right], temperature: 0 degC}
+      - {type: surface_heat_source, boundaries: joint, heat_flux: 500 W/m^2}
+studies:
+  main: {steps: [{type: stationary}]}
+"""
+
 START = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 MESH = MeshedGeometry("handle", {"rod": 1}, {"left": 1, "right": 2}, cells=8, vertices=9)
 
@@ -300,36 +322,11 @@ def test_manifest_without_probes_has_no_probe_section(model_file: Path, tmp_path
     assert "probes" not in _run(model_file, tmp_path).manifest
 
 
-def test_models_with_interfaces_are_refused_before_meshing(
-    model_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The model file cannot declare interfaces yet (the DTO comes next): add one
-    # to the validated model, as the DTO will (ADR 0020).
-    import importlib
-
-    from omphys.domain.geometry import Boundary, Geometry, Region
-    from omphys.domain.model import MaterialAssignment
-    from omphys.domain.shared import Identifier
-
-    module = importlib.import_module("omphys.application.use_cases.run_model")
-    real = module.validate_model
-
-    def with_interface(*args: Any) -> Any:
-        report = real(*args)
-        model = report.model
-        rod, wire = Identifier("rod"), Identifier("wire")
-        geometry = Geometry(
-            model.geometry.space,
-            (Region(rod), Region(wire)),
-            (*model.geometry.boundaries, Boundary(Identifier("joint"), sides=(rod, wire))),
-        )
-        material = model.materials[0]
-        materials = (MaterialAssignment(material.label, material.material, (rod, wire)),)
-        return replace(report, model=replace(model, geometry=geometry, materials=materials))
-
-    monkeypatch.setattr(module, "validate_model", with_interface)
+def test_models_with_interfaces_are_refused_before_meshing(tmp_path: Path) -> None:
+    path = tmp_path / "layered.yaml"
+    path.write_text(LAYERED, encoding="utf-8")
     mesher, solver = Mesher(), Solver()
-    report = _run(model_file, tmp_path / "out", mesher, solver)
+    report = _run(path, tmp_path / "out", mesher, solver)
     assert not report.ok
     [problem] = report.problems
     assert "interfaces between regions (joint) are validated but not solved yet" in problem.message

@@ -197,7 +197,26 @@ def _probe_lines(probes: Iterable[ProbeSummary]) -> list[str]:
 
 
 def _mapping_lines(report: Mapping[str, Any]) -> list[str]:
-    """Lines saying which CAD solids and faces, or mesh groups, became each region and boundary."""
+    """Lines saying what became each region, boundary and interface (ADR 0020)."""
+    lines = _mapping_lines_of_source(report)
+    for name, entry in report.get("interfaces", {}).items():
+        first, second = entry["between"]
+        size = next(
+            (
+                f", {entry[k]:.4g} {u}"
+                for k, u in (("area_m2", "m^2"), ("length_m", "m"))
+                if k in entry
+            ),
+            "",
+        )
+        lines.append(
+            f"interface {name}: {entry['facets']} facet(s){size}, from {first} into {second}"
+        )
+    return lines
+
+
+def _mapping_lines_of_source(report: Mapping[str, Any]) -> list[str]:
+    """Say which CAD solids and faces, or mesh groups, became each region and boundary."""
     if report.get("source") == "mesh":
         lines = [
             f"region {name}: {entry['cells']} cell(s) (groups {', '.join(entry['groups'])})"
@@ -260,7 +279,8 @@ def cad(
             high = ", ".join(f"{v:.6g}" for v in e.high)
             name = e.name or "-"
             size = f"{e.size:<12.6g} {unit_name}"
-            typer.echo(f"  #{e.tag:<4} {name:<20} {size}  [{low}] to [{high}]")
+            shared = f"  between {' and '.join(e.between)}" if e.between else ""
+            typer.echo(f"  #{e.tag:<4} {name:<20} {size}  [{low}] to [{high}]{shared}")
 
 
 def _list_groups(path: Path) -> None:
