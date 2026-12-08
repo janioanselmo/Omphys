@@ -148,7 +148,7 @@ boundaries:
         (("cooled: {plane: {z: 3 mm}}", "cooled: {plane: {z: 5 mm}}"), "boundary cooled: no CAD"),
         (("plate: Plate", "plate: [Plate, Insulation]"), "in both regions"),
         (("cad: layers.step", "cad: missing.step"), "file not found"),
-        (("cad: layers.step", "cad: layers.stl"), "unknown CAD format"),
+        (("cad: layers.step", "cad: layers.obj"), "unknown CAD format"),
         (("cad: layers.step", "cad: layers.step\nunit: mm"), "only for BREP"),
     ],
 )

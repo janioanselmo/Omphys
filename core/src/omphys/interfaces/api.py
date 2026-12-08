@@ -18,6 +18,7 @@ from omphys.infrastructure.gmsh.cad import CadEntity, inventory
 from omphys.infrastructure.gmsh.mesher import GmshMesher
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
 from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
+from omphys.infrastructure.gmsh.stl import STL_SUFFIX, stl_inventory
 from omphys.infrastructure.io.manifest import JsonManifestWriter
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
@@ -107,25 +108,30 @@ def run(
 
 
 def cad_entities(path: str | Path, unit: str | None = None) -> tuple[CadEntity, ...]:
-    """List the solids and faces of a CAD file (STEP, IGES, BREP), in metres.
+    """List the solids and faces of a CAD file (STEP, IGES, BREP, STL), in metres.
 
     Use it to write ``geometry.source``: solid names select regions, and the
     face bounding boxes help to choose ``plane`` or ``box`` selectors for
     boundaries. A file of planar faces (a 2D section) lists its faces and
-    edges instead, for ``line`` or ``box`` selectors. Needs Gmsh.
+    edges instead, for ``line`` or ``box`` selectors. An STL file lists its
+    closed shells as solids (named after the ASCII ``solid`` block, else the
+    file stem) and the faces Gmsh makes of its facets (feature angle 40 deg).
+    Needs Gmsh.
 
     Parameters
     ----------
     path : str or Path
         The CAD file.
     unit : str, optional
-        Length unit of a BREP file (e.g. ``mm``); STEP and IGES carry their own.
+        Length unit of a BREP or STL file (e.g. ``mm``); STEP and IGES carry their own.
 
     Raises
     ------
     SimulationError
         If the file cannot be read or Gmsh is missing.
     """
+    if Path(path).suffix.lower() == STL_SUFFIX:
+        return stl_inventory(Path(path), unit)
     return inventory(Path(path), unit)
 
 

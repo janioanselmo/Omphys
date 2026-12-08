@@ -61,6 +61,19 @@ Gmsh 4.15 and OpenCASCADE 8.0 (2026-12-08) showed:
   in one region, only outer edges as boundaries, errors on all ranks). The
   report gives `faces`/`area_m2`, `edges`/`length_m` and
   `unselected_outer_edges`.
+- 2026-12-08 (STL files): `geometry.source.cad` also takes STL files (`.stl`,
+  ASCII or binary, one or a list), recognised by the suffix; `unit` is
+  required (STL carries none) and only `space: 3d` is accepted. Omphys reads
+  the facets itself, merges vertices and checks each solid before Gmsh sees it:
+  closed, manifold, orientable, not crossing itself or another solid, not
+  inside another (cavities are not supported); errors are shared by every MPI
+  process. Each closed shell is a solid named after its ASCII `solid` block
+  (else the file stem); touching solids must share identical facets, which
+  become their common face. Gmsh groups the facets into faces by
+  `feature_angle` (default 40 deg), builds a parametrisation and meshes a
+  volume per shell; `mesh.max_size` applies. Regions select solids by name or
+  `box`, boundaries select outer faces by `plane` or `box` (STL faces have no
+  names). The geometry is faceted: planar faces are exact.
 
 ## Alternatives considered
 
