@@ -31,6 +31,8 @@ Decisões: `docs/adr/` (0001–0011).
 - Decisões do Jânio em 08/12/2026: nome definitivo **Omphys** (ADR 0011; pacotes seguem
   `omphys`); licença **BSD-3-Clause aceita** sem consultar a universidade (ADR 0007); ADRs 0005
   e 0010 aceitas; depois, também as ADRs 0001–0004, 0006, 0008 e 0009 (todas aceitas).
+- **Tarefa 2 da fase 1 feita** na branch `feat/domain-geometry`: `Space`, `Region`, `Boundary`,
+  `RegionTag`, `BoundaryTag`, `Geometry`, `MeshSize`, `MeshSpec`, `CellShape` em `domain/geometry`.
 - Ambiente para FEniCSx (tarefa 9 em diante): o PC tem **WSL2 com Ubuntu 26.04** (8 núcleos,
   32 GB de RAM, ~950 GB livres); **sem Docker** no Windows nem no WSL. Plano: instalar
   micromamba no WSL e criar o ambiente a partir de `environment.yml` (conda-forge).
@@ -39,8 +41,9 @@ Decisões: `docs/adr/` (0001–0011).
 
 ### Para recomeçar
 
-- [ ] **Tarefa 2 da fase 1:** branch `feat/domain-geometry`; `Region`, `Boundary`, `Geometry`,
-      `MeshSpec` em `domain/geometry`, usando `Identifier` e `Quantity`; testes; PR.
+- [ ] Revisar e fazer o merge do PR da tarefa 2 (`feat/domain-geometry`).
+- [ ] **Tarefa 3 da fase 1:** branch `feat/domain-materials`; `Property`, `PropertyModel`
+      (constante, tabelado), `Reference`, `Material` em `domain/materials`; testes; PR.
 - [ ] Antes da tarefa 9: micromamba + `environment.yml` no WSL2 e rodar `pytest -m integration` lá.
 - [ ] No primeiro release: reservar `omphys` no PyPI e no conda-forge (livres em 08/12/2026).
 
@@ -105,7 +108,7 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
 1. ✅ `domain/shared`: `Quantity` (valor + unidade via pint, conversão para SI) e identificadores.
    Adicionar `pint` às dependências do núcleo. Decidir em ADR se pint pode ser
    importado no domínio (recomendado: sim, é uma biblioteca pura) e ajustar o import-linter.
-2. `domain/geometry`: `Region`, `Boundary`, `Geometry`, `MeshSpec`.
+2. ✅ `domain/geometry`: `Region`, `Boundary`, `Geometry`, `MeshSpec`.
 3. `domain/materials`: `Property`, `PropertyModel` (constante, tabelado), `Reference`, `Material`.
 4. `domain/physics`: abstrações `PhysicsInterface`, `BoundaryCondition`, `Source`, `FieldVariable`.
 5. `domain/study` + `domain/model.py`: `Study`, `Stationary`, `Transient`, `SimulationModel`

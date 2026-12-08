@@ -133,6 +133,8 @@ source_modules = [
     "omphys_heat.domain",
 ]
 forbidden_modules = ["pint"]
+# Using Quantity (which imports pint) is the point; only direct imports are forbidden.
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Application does not touch the engine or I/O libraries"
