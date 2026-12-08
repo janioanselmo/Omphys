@@ -73,7 +73,7 @@ else:
 
 ## What runs today
 
-Stationary and transient linear studies of one physics at a time, on a single
+Stationary and transient studies of one physics at a time, on a single
 Gmsh primitive (see `geometry.source` in the [model file reference](../reference/model-file.md)),
 with constant material properties and boundary data constant in time. Each step
 of a study starts from the fields of the previous steps; a transient step whose
@@ -85,4 +85,19 @@ initial value that disagrees with a fixed boundary value (for example a body at
 20 °C with a face held at 100 °C): its error then decreases only slowly with
 the time step. Backward Euler, the default, damps it.
 
-Radiation (nonlinear), CAD geometry and coupling come next.
+Nonlinear problems, such as heat with surface radiation, are solved with
+Newton's method (PETSc SNES with line search), in stationary and transient
+steps. `solver.relative_tolerance`, `solver.absolute_tolerance` and
+`solver.max_iterations` of a step control it; `manifest.json` records the
+total number of Newton iterations. Newton starts from the previous step's
+result, else from `initial`, else from a value the physics chooses (for heat,
+the highest temperature in the boundary conditions). If it does not converge,
+try a smaller time step or a closer initial value.
+
+While solving, `omphys run` limits BLAS and OpenMP to one thread (with
+`threadpoolctl`, part of `environment.yml`): parallelism comes from MPI
+processes, and solver threads made each factorisation much slower. Set
+`OMP_NUM_THREADS` (or `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`) to choose
+otherwise.
+
+CAD geometry and coupling come next.

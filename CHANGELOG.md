@@ -70,6 +70,16 @@ All notable changes to this project are documented here. The format follows
 - `omphys-heat`: transient heat conduction (`rho c_p dT/dt`), verified by MMS in
   time (rates: backward Euler 1.01, Crank-Nicolson 2.00), against the Fourier
   series of a cooling slab and by its steady limit.
+- Nonlinear problems in the FEniCSx backend: formulations may return
+  `NonlinearTerms` from a new `nonlinear` method; the backend then solves with
+  Newton's method (PETSc SNES, `NewtonSolver`, `newton_options`), in stationary
+  steps and in transient steps (`NewtonThetaStepper`). The manifest records
+  `newton_iterations`.
+- `omphys-heat`: surface radiation `eps sigma (T^4 - T_amb^4)`, verified by MMS
+  (L2 rates: P1 2.09, P2 3.10), against a 1D wall with radiation and convection
+  and against lumped radiative cooling (Crank-Nicolson and backward Euler).
+- The FEniCSx backend limits BLAS and OpenMP to one thread while solving (`threadpoolctl`,
+  added to `environment.yml`), unless `OMP_NUM_THREADS` or similar is set.
 
 ### Changed
 
