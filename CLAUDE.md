@@ -11,14 +11,14 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0012).
+Decisões: `docs/adr/` (0001–0013; a 0013 está proposta).
 
 ## Situação atual
 
 - **Fase 0 concluída:** monorepo, CI, Ruff, mypy strict, import-linter,
   pre-commit, docs Sphinx e sistema de módulos (manifest, registry, entry points,
   `omphys modules`).
-- **Próxima: fase 1** (veja "Próximas tarefas" abaixo).
+- **Fase 1 em andamento:** tarefas 1–7, 9 e 10 concluídas (8 em parte; veja "Próximas tarefas").
 
 ### Onde paramos (08/12/2026)
 
@@ -68,57 +68,32 @@ Decisões: `docs/adr/` (0001–0012).
 Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/clear` e `/retomar`.
 
 - PR #9 (ambiente WSL2 + job `integration` no CI) **com merge em 08/12/2026**.
-- **Em andamento: caminho mínimo de ponta a ponta** (decisão do Jânio, 08/12/2026: "monte o
-  caminho mínimo de ponta a ponta"; absorve as tarefas 7–10), branch `feat/end-to-end-heat`,
-  commit WIP. Escopo: primitivas Gmsh (intervalo, retângulo, caixa com lados nomeados) → calor
-  **estacionário linear** (temperatura, fluxo, convecção, fonte) → XDMF + `manifest.json` →
-  `omphys run`. Transiente, radiação (não linear) e CAD ficam para depois.
-  - Feito (passa em ruff, mypy, lint-imports e pytest, **ainda não rodado no WSL**):
-    - `application/ports/simulation.py`: `GeometryMesher`, `SolverBackend`, `ManifestWriter`,
-      `MeshedGeometry`, `SolveResult`, `FieldSummary`, `SimulationError`;
-    - `application/use_cases/run_model.py`: `run_model` (valida → malha → resolve → manifesto,
-      com hash SHA-256 do modelo); `ValidationReport` ganhou `document` e `data`;
-    - `infrastructure/gmsh/primitives.py`: `GmshPrimitiveMesher`, `parse_source` (formato de
-      `geometry.source`: `primitive`, `size`, `origin`, `sides: {nome: xmin|...}`);
-    - `infrastructure/fenicsx/context.py` (`FenicsxContext`, `LinearForms`,
-      `FenicsxFormulation`) e `backend.py` (`FenicsxSolverBackend`, grupo de entry points
-      `omphys.fenicsx`, `load_formulation`, `petsc_options`);
-    - `infrastructure/io/manifest.py`: `JsonManifestWriter` (só o rank 0 grava);
-    - `modules/heat/.../infrastructure/fenicsx/formulation.py`: `HeatFenicsxFormulation(degree)`
-      e `HEAT_FENICSX`, publicado em `omphys.fenicsx` no `pyproject.toml` do módulo;
-    - overrides do mypy para dolfinx, ufl, gmsh, numpy e outros (não têm stubs; vêm do conda).
-  - Falta, nesta ordem:
-    - [x] `interfaces/api.py`: `run(path, output_dir, material_folders)`; CLI `omphys run MODEL
-          [-o DIR] [-m DIR]` (saída padrão `results/<name do modelo>` ao lado do arquivo;
-          Jânio autorizou em 08/12/2026).
-          Sem motor FEM, `infrastructure/engine.py` (`engine_missing`) troca o ImportError por
-          uma mensagem que explica como instalar. Testes em `tests/unit/interfaces/test_run.py`
-          (08/12/2026);
-    - [x] `copper_slab` no formato novo de `geometry.source` (continua transiente; roda quando
-          houver transiente) e exemplo estacionário `examples/thermal/steel_wall` (aço AISI 304,
-          L = 10 cm, 200 °C × convecção h = 50 W/(m²·K) a 20 °C; analítica q = 6738,69 W/m²,
-          T(L) = 154,774 °C, no README do exemplo). `tests/unit/test_examples.py` valida todos
-          os exemplos e o `parse_source` de cada um (08/12/2026);
-    - [x] testes unitários (sem dolfinx): `run_model` com dublês, `parse_source` (erros),
-          `petsc_options`, `load_formulation`, `JsonManifestWriter`, a formulação ser
-          importável e publicada (338 testes, 08/12/2026);
-    - [x] testes de integração em `modules/heat/tests/integration/` (9 testes, passam em série e
-          com `mpirun -n 2` no WSL, 08/12/2026): `omphys run` × analítica (temperatura +
-          convecção em 1D, 2D e 3D; fluxo + convecção; fonte entre temperaturas fixas) e MMS 2D
-          com convecção, usando as formas da formulação + fonte e dados manufaturados (YAML
-          ainda não tem expressões). Taxas L2 medidas: **P1 2,09; P2 3,10**. Bugs achados e
-          corrigidos: lados do Gmsh pelo centro de massa (bounding box do OCC tem folga ~1e-7);
-          corrida do `manifest.json` em MPI (barreira no gravador); CLI imprimia em cada
-          processo (agora só no rank 0); manifesto passou a listar o `.h5`.
-          Observação: `mesh.max_size` maior que o padrão do Gmsh (~1/10 do domínio) não muda a
-          malha (é só teto).
-    - [x] rodado no WSL: `steel_wall` com `mpirun -n 2` bate com a analítica (T(L) =
-          427,924 K). Resultado em `examples/thermal/steel_wall/results/steel_wall/`
-          (ignorado pelo git). **Falta o Jânio abrir no ParaView** (`steady_heat.xdmf`).
-    - [ ] ADR 0013: formulações publicadas por entry point `omphys.fenicsx` e `FenicsxContext`
-          (citada no docstring de `infrastructure/fenicsx/__init__.py`);
-    - [ ] docs: `docs/reference/model-file.md` (seção `geometry.source`), how-to "run a model",
-          CHANGELOG; marcar as tarefas 7–10 aqui; PR.
+- **Caminho mínimo de ponta a ponta pronto** (decisão do Jânio, 08/12/2026: "monte o caminho
+  mínimo de ponta a ponta"; absorve as tarefas 7–10), branch `feat/end-to-end-heat`, **PR
+  aberto** (veja `gh pr list`), CI a conferir. Rodado no WSL em série e com `mpirun -n 2`.
+  - `omphys run MODEL [-o DIR] [-m DIR]` e `api.run`: valida → malha (primitivas Gmsh com lados
+    nomeados em `geometry.source`) → calor **estacionário linear** (temperatura, fluxo,
+    convecção, fonte) → XDMF + `.h5` + `manifest.json` em `results/<name do modelo>` (saída
+    padrão autorizada pelo Jânio, 08/12/2026). Só o rank 0 imprime e grava o manifesto.
+  - Sem motor FEM (Windows), `infrastructure/engine.py` dá mensagem dizendo como instalar.
+  - Formulações publicadas no grupo `omphys.fenicsx` e montadas com `FenicsxContext`
+    (**ADR 0013, proposta**: falta o Jânio aceitar).
+  - Verificação do calor: MMS 2D com convecção, taxas L2 **P1 2,09; P2 3,10**; analíticas em
+    1D, 2D e 3D (`modules/heat/tests/integration/`). Exemplo `examples/thermal/steel_wall`
+    bate com a analítica (T(L) = 427,924 K) em 12 algarismos.
+  - Bugs achados ao rodar no WSL e corrigidos: lados do Gmsh pelo centro de massa (bounding
+    box do OCC tem folga ~1e-7); corrida do `manifest.json` em MPI; CLI imprimia em cada
+    processo.
+  - Limitações conhecidas: XDMF exige P1 (saída de P2 vai precisar de interpolação ou VTX);
+    `mesh.max_size` acima do padrão do Gmsh (~1/10 do domínio) não engrossa a malha; um só
+    material constante por região; física no domínio todo.
+  - [ ] Jânio: abrir `examples/thermal/steel_wall/results/steel_wall/steady_heat.xdmf` no
+        ParaView (gerado em 08/12/2026, ignorado pelo git) e aceitar ou não a ADR 0013.
+  - [ ] Conferir o CI do PR (job `integration` roda os testes novos) e fazer o merge (Jânio).
+- **Próximo passo proposto (fase 1, depois do merge):** estudo transiente do calor (Euler
+  implícito e Crank–Nicolson, condição inicial, `output_every`), para o `copper_slab` rodar;
+  depois radiação (não linear, Newton) e importação STEP (RF-31). A tarefa 11 (benchmark com
+  caso COMSOL) depende de o Jânio fornecer o caso.
 - [ ] Ainda a decidir com o Jânio (crítica de 08/12/2026): ADRs de expressões (espaço/tempo) e de
       composição de formas no acoplamento; avaliar ser solver dentro do FreeCAD FEM em vez de
       workbench próprio.
@@ -192,11 +167,11 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
    (agregado raiz que valida as referências cruzadas).
 6. ✅ `application/dto`: schema Pydantic v2 do YAML (`schema_version: 1`) e conversão para o domínio;
    `use_cases/validate_model.py`; comando `omphys validate`.
-7. `application/ports`: `GeometrySource`, `MeshGenerator`, `SolverBackend`, `ResultWriter`.
-8. `infrastructure/gmsh`: primitivas e importação STEP preservando nomes (RF-31).
-9. `modules/heat`: `HeatTransfer` no domínio + formulação FEniCSx + teste MMS (P1 → taxa L2 ≈ 2, P2 → ≈ 3)
-   + condução 1D analítica. Habilitar o job `integration` no CI.
-10. `infrastructure/fenicsx` + `infrastructure/io`: `omphys run` de ponta a ponta, saída XDMF e manifesto da execução.
+7. ✅ `application/ports`: `GeometryMesher`, `SolverBackend`, `ManifestWriter` (caminho de ponta a ponta).
+8. 🟠 `infrastructure/gmsh`: primitivas ✅; importação STEP preservando nomes (RF-31) pendente.
+9. ✅ `modules/heat`: `HeatTransfer` no domínio + formulação FEniCSx (estacionária) + teste MMS
+   (P1 → 2,09, P2 → 3,10) + analíticas 1D/2D/3D. Job `integration` no CI. Transiente pendente.
+10. ✅ `infrastructure/fenicsx` + `infrastructure/io`: `omphys run` de ponta a ponta, saída XDMF e manifesto da execução.
 11. Benchmark de comparação cruzada com um caso COMSOL fornecido pelo autor.
 
 ## Decisões pendentes (confirmar com o autor antes de fixar)
