@@ -62,6 +62,29 @@ more extreme than what ParaView shows. Open the
 files written under `/mnt/<drive>/...` in WSL are in the same folder on the
 drive.
 
+### Choose the element degree
+
+A physics is solved with linear (P1) elements unless its model asks for more.
+Add `discretization` to the physics to use quadratic (P2) or cubic (P3)
+elements on the same mesh (ADR 0017):
+
+```yaml
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+```
+
+`omphys run` then prints `heat: Lagrange P2 elements`, and `manifest.json`
+records `"physics": {"heat": {"type": "heat_transfer", "discretization":
+{"degree": 2}}}`. For smooth fields a higher degree usually beats a finer
+mesh: in `examples/thermal/pipe_insulation` (5 mm mesh) the outer surface
+temperature is off by 0.017 K with P1 (172 unknowns), 1.4e-4 K with P2 (633)
+and 7e-6 K with P3 (1384). It pays less where the solution has kinks or
+singularities (re-entrant corners, jumps of material), where refining the mesh
+there helps more. `omphys validate` rejects a degree the physics does not
+offer (heat: 1, 2, 3).
+
 ### High-order fields without loss (`.bp`)
 
 When a field has a higher degree than the mesh geometry (for example P2 on a

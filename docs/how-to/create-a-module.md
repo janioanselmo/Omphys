@@ -79,8 +79,14 @@ ELECTRIC_CURRENTS = PhysicsInterface(
     material_properties=(
         ParameterSpec(I("electrical_conductivity"), "S/m", minimum=Quantity.of(0, "S/m")),
     ),
+    degrees=(1, 2),  # element degrees a model may choose; P1 only if omitted (ADR 0017)
 )
 ```
+
+A model chooses the degree with `discretization: {degree: 2}`. The FEniCSx
+formulation builds the spaces of its fields with `context.degree`, so list a
+degree in `degrees` only once the formulation does so and your MMS test checks
+that degree's convergence rate.
 
 ## 4. Publish the entry point
 
@@ -108,7 +114,8 @@ uv run lint-imports
 
 ## 6. Verify before merging
 
-- Manufactured solution with the expected convergence rate (P1 and P2).
+- Manufactured solution with the expected convergence rate for every degree in
+  `degrees` (P1 → 2, P2 → 3, P3 → 4 in L2 for a second-order scalar equation).
 - At least one analytical solution.
 - Theory page with strong form, weak form, assumptions and references, in the main
   documentation (`docs/theory/`), plus a tutorial in `docs/tutorials/`.

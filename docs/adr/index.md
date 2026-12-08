@@ -23,5 +23,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0014-cad-source-mapping
 0015-expressions
 0016-maintenance-policy
+0017-element-degree
 template
 ```
