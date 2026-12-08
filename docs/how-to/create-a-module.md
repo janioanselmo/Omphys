@@ -53,8 +53,12 @@ the weak forms.
 
 ```python
 from omphys.domain.physics import (
-    BoundaryConditionKind, BoundaryConditionType, FieldVariable,
-    ParameterSpec, PhysicsInterface, SourceType,
+    BoundaryConditionKind,
+    BoundaryConditionType,
+    FieldVariable,
+    ParameterSpec,
+    PhysicsInterface,
+    SourceType,
 )
 from omphys.domain.shared import Identifier as I, Quantity
 
@@ -62,10 +66,14 @@ ELECTRIC_CURRENTS = PhysicsInterface(
     name=I("electric_currents"),
     variables=(FieldVariable(I("potential"), "V"),),
     boundary_condition_types=(
-        BoundaryConditionType(I("potential"), BoundaryConditionKind.DIRICHLET,
-                              (ParameterSpec(I("potential"), "V"),)),
-        BoundaryConditionType(I("current_density"), BoundaryConditionKind.NEUMANN,
-                              (ParameterSpec(I("current_density"), "A/m**2"),)),
+        BoundaryConditionType(
+            I("potential"), BoundaryConditionKind.DIRICHLET, (ParameterSpec(I("potential"), "V"),)
+        ),
+        BoundaryConditionType(
+            I("current_density"),
+            BoundaryConditionKind.NEUMANN,
+            (ParameterSpec(I("current_density"), "A/m**2"),),
+        ),
     ),
     source_types=(SourceType(I("current_source"), (ParameterSpec(I("density"), "A/m**3"),)),),
     material_properties=(
