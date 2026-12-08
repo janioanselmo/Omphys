@@ -29,9 +29,9 @@ dependencies = [
 omphys = "omphys.interfaces.cli.main:app"
 
 [project.urls]
-Documentation = "https://github.com/janioanselmo/omphys/tree/main/docs"
-Source = "https://github.com/janioanselmo/omphys"
-Issues = "https://github.com/janioanselmo/omphys/issues"
+Documentation = "https://github.com/janioanselmo/Omphys/tree/main/docs"
+Source = "https://github.com/janioanselmo/Omphys"
+Issues = "https://github.com/janioanselmo/Omphys/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omphys"]

@@ -7,7 +7,7 @@ authors:
     given-names: "Jânio"
 version: "0.0.1"
 license: BSD-3-Clause
-repository-code: "https://github.com/janioanselmo/omphys"
+repository-code: "https://github.com/janioanselmo/Omphys"
 keywords:
   - multiphysics
   - finite element method

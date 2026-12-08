@@ -7,7 +7,7 @@
 ![status](https://img.shields.io/badge/status-pre--alpha-orange)
 ![python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![license](https://img.shields.io/badge/license-BSD--3--Clause-green)
-![CI](https://github.com/janioanselmo/omphys/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/janioanselmo/Omphys/actions/workflows/ci.yml/badge.svg)
 
 > `omphys` is a provisional name. See [CLAUDE.md](CLAUDE.md#nome-provisório).
 
@@ -74,7 +74,7 @@ and the [ADRs](docs/adr/).
 Requirements: Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/janioanselmo/omphys.git
+git clone https://github.com/janioanselmo/Omphys.git
 cd omphys
 uv sync                       # core + official modules + dev tools
 uv run omphys --version
