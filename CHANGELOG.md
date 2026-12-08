@@ -22,5 +22,5 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- ADRs 0005, 0007 (BSD-3-Clause) and 0010 accepted.
+- ADRs 0001–0011 accepted (0007: BSD-3-Clause).
 - Repository renamed to `janioanselmo/Omphys`.

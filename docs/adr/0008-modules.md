@@ -1,6 +1,6 @@
 # ADR 0008: Physics-agnostic core with modules as plugins
 
-- **Status:** Proposed
+- **Status:** Accepted (author's decision, 2026-12-08)
 - **Date:** 2026-12-06
 
 ## Context

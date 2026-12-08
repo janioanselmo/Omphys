@@ -30,7 +30,7 @@ Decisões: `docs/adr/` (0001–0011).
   `domain/results`.
 - Decisões do Jânio em 08/12/2026: nome definitivo **Omphys** (ADR 0011; pacotes seguem
   `omphys`); licença **BSD-3-Clause aceita** sem consultar a universidade (ADR 0007); ADRs 0005
-  e 0010 aceitas. ADRs 0001–0004, 0006, 0008 e 0009 continuam "Proposed".
+  e 0010 aceitas; depois, também as ADRs 0001–0004, 0006, 0008 e 0009 (todas aceitas).
 - Ambiente para FEniCSx (tarefa 9 em diante): o PC tem **WSL2 com Ubuntu 26.04** (8 núcleos,
   32 GB de RAM, ~950 GB livres); **sem Docker** no Windows nem no WSL. Plano: instalar
   micromamba no WSL e criar o ambiente a partir de `environment.yml` (conda-forge).
@@ -42,7 +42,6 @@ Decisões: `docs/adr/` (0001–0011).
 - [ ] **Tarefa 2 da fase 1:** branch `feat/domain-geometry`; `Region`, `Boundary`, `Geometry`,
       `MeshSpec` em `domain/geometry`, usando `Identifier` e `Quantity`; testes; PR.
 - [ ] Antes da tarefa 9: micromamba + `environment.yml` no WSL2 e rodar `pytest -m integration` lá.
-- [ ] Revisar e aceitar as ADRs que ainda estão como "Proposed".
 - [ ] No primeiro release: reservar `omphys` no PyPI e no conda-forge (livres em 08/12/2026).
 
 ## Comandos
