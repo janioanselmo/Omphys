@@ -7,8 +7,9 @@
 - MMS in 2D with a five-point table (k piecewise linear in T): L2 rates P1 -> 2,
   P2 -> 3, solved with the backend's Newton solver.
 - A long transient reaches the steady Kirchhoff solution.
-- Tables in a variable the physics does not solve, and tabulated density in a
-  transient step, are reported.
+- Tables in a variable the physics does not solve are reported; a density
+  tabulated in temperature runs in a transient step, in enthalpy form (ADR
+  0024; its verification is in ``test_heat_tabulated_capacity.py``).
 """
 
 from __future__ import annotations
@@ -124,15 +125,29 @@ def test_table_in_an_unsolved_variable_is_reported(
     assert "tabulated in pressure, which the physics heat does not solve" in str(problem)
 
 
-def test_tabulated_density_is_reported_in_a_transient_step(
+def test_tabulated_density_runs_in_a_transient_step(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     density = "{table: {temperature: [250 K, 600 K], value: [1000 kg/m^3, 900 kg/m^3]}}"
-    step = "{type: transient, span: {end: 1 s, step: 0.5 s}}"
+    step = "{type: transient, span: {end: 5 s, step: 0.1 s}}"
     report = run(write_model("rho", _wall("rho", step, density=density)), shared_dir / "out")
+    assert report.ok, [str(p) for p in report.problems]
+    engine = report.manifest["engine"]
+    assert engine["nonlinear_storage"] == ["heat"]
+    [field] = report.result.fields if report.result else []
+    assert field.minimum == pytest.approx(_kirchhoff_face(), rel=1e-7)
+
+
+def test_tabulated_density_in_an_unsolved_variable_is_reported_in_a_transient_step(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    density = "{table: {pressure: [1 bar, 2 bar], value: [1000 kg/m^3, 900 kg/m^3]}}"
+    step = "{type: transient, span: {end: 1 s, step: 0.5 s}}"
+    report = run(write_model("rhop", _wall("rhop", step, density=density)), shared_dir / "out")
     [problem] = report.problems
-    assert "density is tabulated in temperature" in str(problem)
-    assert "needs it constant here" in str(problem)
+    assert "density is tabulated in pressure, which the physics heat does not solve" in str(
+        problem
+    )
 
 
 MMS = """\

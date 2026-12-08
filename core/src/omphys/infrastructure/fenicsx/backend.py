@@ -99,6 +99,11 @@ class FenicsxSolverBackend:
     ``time_steps_failed`` (solver failures retried with a smaller step) and
     ``time_step_min_s`` / ``time_step_max_s`` (accepted steps, in s).
 
+    A formulation with ``storage`` (ADR 0024) whose stored quantity is
+    nonlinear in the field (a tabulated heat capacity) has its transient
+    steps solved with Newton's method on the difference of the stored
+    quantity; the manifest then lists those physics in ``nonlinear_storage``.
+
     XDMF holds only fields of the mesh's geometry degree (P1 on a linear
     mesh). A field of another degree, such as P2, is interpolated into that
     space before it is written: the file keeps its values at the mesh nodes
@@ -161,6 +166,7 @@ class FenicsxSolverBackend:
         time_steps = 0
         newton = NewtonStatistics()
         stepping = StepStatistics()  # adaptive transient steps
+        nonlinear_storage: list[str] = []
         started = time.perf_counter()
         for study in model.studies:
             states: dict[str, Any] = {}
@@ -184,6 +190,7 @@ class FenicsxSolverBackend:
                             now,
                             points,
                             stepping,
+                            nonlinear_storage,
                         )
                     boundary.extend(
                         BoundaryQuantity(
@@ -239,6 +246,8 @@ class FenicsxSolverBackend:
         if newton.solves:
             info["newton_iterations"] = newton.iterations
             info["newton_strategy"] = newton.strategy
+        if nonlinear_storage:
+            info["nonlinear_storage"] = nonlinear_storage
         if newton.continued:
             info["newton_continued"] = newton.continued
             info["newton_pseudo_steps"] = newton.pseudo_steps
@@ -258,6 +267,7 @@ class FenicsxSolverBackend:
         now: float = 0.0,
         points: ProbePoints | None = None,
         stepping: StepStatistics | None = None,
+        nonlinear_storage: list[str] | None = None,
     ) -> tuple[
         FieldOutput, FieldSummary, int, NewtonStatistics, list[_Integral], ProbeOutput | None
     ]:
@@ -269,7 +279,8 @@ class FenicsxSolverBackend:
         quantities (name, boundary, unit, value, time) and the probe output (``None``
         without probes). The probes are sampled at the instants the field is written (the
         time of a stationary step is ``now``). ``stepping`` receives the counts of an
-        adaptive transient step.
+        adaptive transient step; ``nonlinear_storage`` receives the label of the
+        physics if its transient step used a nonlinear stored quantity (ADR 0024).
         """
         import ufl
         from dolfinx import fem
@@ -319,7 +330,13 @@ class FenicsxSolverBackend:
                 elif isinstance(step, Transient):
                     uh = fem.Function(forms.space, name=forms.field_name)
                     _set_start(uh, context, previous, None)
-                    mass = formulation.mass(context, setup, forms.space)
+                    storage_of = getattr(formulation, "storage", None)
+                    storage = None if storage_of is None else storage_of(context, setup, unknown)
+                    mass = None
+                    if storage is None:
+                        mass = formulation.mass(context, setup, forms.space)
+                    elif nonlinear_storage is not None and label not in nonlinear_storage:
+                        nonlinear_storage.append(label)
 
                     def write(at: float, state: Any) -> None:
                         output.write(state, at)
@@ -344,6 +361,7 @@ class FenicsxSolverBackend:
                         last_step,
                         statistics,
                         stepping,
+                        storage,
                     )
                     instant = step.span.end.si_value
             except SimulationError as error:
