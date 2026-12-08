@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017 aceitas; 0014 e 0018 propostas)
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) `PROBES_YAML` e (2) `COMSOL_BENCHMARK`: integrar o que os agentes em paralelo entregarem (sondas na branch `feat/probes`; benchmark rebaseado na `feat/comsol-benchmark`, falta o push forçado), depois `compare.py` nos pontos e na linha; (3) `ADOPT_QUEUE_OTHER_PROJECTS`, se o Jânio autorizar; (4) `INTERNAL_FACES_DS` (desenho a propor).
+**COMECE AQUI (08/12/2026), ORDEM:** (1) integrar o que os agentes em paralelo entregarem, um PR por branch: `PROBES_YAML` (`feat/probes`), `COMSOL_BENCHMARK` (`feat/comsol-benchmark` rebaseada, falta o push forçado), `MESH_MAX_SIZE_COARSEN` (`fix/mesh-max-size`), `INTERNAL_FACES_DS` (ADR 0020) e `FREECAD_FEM_OR_WORKBENCH` (ADR 0021), com o índice das ADRs e o CHANGELOG feitos na integração; (2) `COMSOL_BENCHMARK`: `compare.py` nos pontos e na linha com as sondas; (3) `ADOPT_QUEUE_OTHER_PROJECTS`, se o Jânio autorizar o `CLAUDE.md` global; (4) próximos tickets executáveis da fila (`NEWTON_CONTINUATION`, `TABULATED_RHO_CP`, `CAD_2D_IMPORT`, `ADAPTIVE_TIME_STEP`, `STL_FCSTD_IMPORT`).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
