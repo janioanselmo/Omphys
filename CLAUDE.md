@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017 aceitas; 0014 e 0018 propostas)
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) `NEWTON_CONTINUATION`: PR #44 trava com `mpirun -n 2` em `test_l2_convergence_rate_with_tabulated_conductivity[2-3.0]` depois da junção com a `main` (ver o achado na célula do ticket); reproduzir, corrigir, CI verde, merge; (2) `STL_FCSTD_IMPORT`: merge do PR #45 com o ok do Jânio; (3) `NEWTON_FALSE_CONVERGENCE` (bug: resultado errado silencioso), sobre o #44; (4) `TABULATED_RHO_CP` e `ADAPTIVE_TIME_STEP`, um depois do outro, depois do #44; (5) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `INTERNAL_FACES_DS` (0020), `FREECAD_FEM_OR_WORKBENCH` (0021), `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
+**COMECE AQUI (08/12/2026), ORDEM:** (1) `NEWTON_CONTINUATION`: PR #44 trava com `mpirun -n 2` em `test_l2_convergence_rate_with_tabulated_conductivity[2-3.0]` depois da junção com a `main` (ver o achado na célula do ticket); reproduzir, corrigir, CI verde, merge; (2) `STL_FCSTD_IMPORT`: STL na `main` (PR #45); `.FCStd` espera a ADR 0021; (3) `NEWTON_FALSE_CONVERGENCE` (bug: resultado errado silencioso), sobre o #44; (4) `TABULATED_RHO_CP` e `ADAPTIVE_TIME_STEP`, um depois do outro, depois do #44; (5) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `INTERNAL_FACES_DS` (0020), `FREECAD_FEM_OR_WORKBENCH` (0021), `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
