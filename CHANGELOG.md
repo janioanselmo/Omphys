@@ -93,6 +93,11 @@ All notable changes to this project are documented here. The format follows
   mesh geometry degree (for example P2 on a linear mesh) is interpolated to the mesh
   nodes before it is written to XDMF; the reported minimum and maximum come from the
   solution itself.
+- Crank-Nicolson starts with a Rannacher start-up: each of its first two steps is taken
+  as two backward Euler half-steps, so it stays second order with rough initial data
+  (slab cooling at dt = 0.02 s: error 0.047 K before, 0.00016 K now). Output times do
+  not change.
+- Theory page "Heat transfer" and tutorial "Your first heat conduction simulation".
 - `ParameterSpec.needed_by_transient`: an optional material property that transient steps
   need. `SimulationModel` (and so `omphys validate`) reports materials that lack it in a
   physics solved by a transient step; heat flags `density` and `heat_capacity`.
@@ -103,4 +108,6 @@ All notable changes to this project are documented here. The format follows
 - ADRs 0001–0011 and 0013 accepted (0007: BSD-3-Clause).
 - Repository renamed to `janioanselmo/Omphys`.
 - `examples/thermal/copper_slab` uses the new `geometry.source` format, and now runs.
+- The FEniCSx backend refuses `2d_axisymmetric` models (they were solved as plane 2D,
+  without the radial weight).
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.

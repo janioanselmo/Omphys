@@ -87,10 +87,12 @@ of a study starts from the fields of the previous steps; a transient step whose
 physics was not solved before starts from `initial`. A transient heat study
 needs `density` and `heat_capacity` in every material.
 
-Time steps are fixed. Crank-Nicolson is second order but does not damp an
-initial value that disagrees with a fixed boundary value (for example a body at
-20 °C with a face held at 100 °C): its error then decreases only slowly with
-the time step. Backward Euler, the default, damps it.
+Time steps are fixed. `crank_nicolson` is second order: its first two steps
+are each taken as two backward Euler half-steps (Rannacher start-up), so an
+initial value that disagrees with a fixed boundary value (a body at 20 °C with
+a face held at 100 °C) neither oscillates nor spoils its accuracy; outputs are
+still written at the same times. `backward_euler`, the default, is first order
+and needs much smaller steps for the same accuracy.
 
 Nonlinear problems, such as heat with surface radiation, are solved with
 Newton's method (PETSc SNES with line search), in stationary and transient
