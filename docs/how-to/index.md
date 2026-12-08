@@ -8,6 +8,7 @@ Recipes for a specific goal.
 run-a-model
 create-a-module
 use-on-windows
+maintain-and-update
 ```
 
 Planned: import a STEP geometry, add a material, read a FreeCAD

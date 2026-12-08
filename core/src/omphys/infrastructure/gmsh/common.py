@@ -6,13 +6,11 @@ Gmsh, dolfinx and mpi4py are imported inside the functions (infrastructure rule)
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any, TypeVar
+from typing import Any
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
-
-T = TypeVar("T")
 
 
 def check_mesh_settings(model: SimulationModel) -> None:
@@ -39,7 +37,7 @@ def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> None:
         gmsh.option.setNumber("Mesh.CharacteristicLengthMin", model.mesh.min_size.meters)
 
 
-def on_root(comm: Any, build: Callable[[], T]) -> T | None:
+def on_root[T](comm: Any, build: Callable[[], T]) -> T | None:
     """Run ``build`` on rank 0 and share its outcome, so that every process fails together.
 
     Returns

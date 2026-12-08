@@ -7,7 +7,7 @@
 name = "omphys-workspace"
 version = "0.0.0"
 description = "Workspace root for omphys and its official modules (not published)."
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = ["omphys", "omphys-heat"]
 
 [dependency-groups]
@@ -41,7 +41,7 @@ omphys-heat = { workspace = true }
 # --------------------------------------------------------------------- Ruff (PEP 8)
 [tool.ruff]
 line-length = 99
-target-version = "py311"
+target-version = "py312"
 src = ["core/src", "modules/heat/src"]
 extend-exclude = ["docs/conf.py", ".claude"]
 
@@ -73,7 +73,7 @@ docstring-code-format = true
 
 # --------------------------------------------------------------------- mypy
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 mypy_path = ["core/src", "modules/heat/src"]
 packages = ["omphys", "omphys_heat"]
 strict = true
