@@ -409,3 +409,32 @@ left open were settled with these defaults, which later ADRs may revisit:
 7. **Model-level `parameters:`:** not part of this decision; they belong to
    the parametric-sweep work (RF-22).
 8. **Option D:** kept as a possible future opt-in, not implemented now.
+
+## Notes
+
+- 2026-12-08 (phase 2, natural conditions and sources): implemented as decided,
+  with these details. The translator is
+  `omphys.infrastructure.fenicsx.expressions` (`to_ufl`, `UflScope`, and
+  `interpolate_table`, which gained the `previous` interpolation and still
+  serves material tables); `FenicsxContext.value(value, fields)` returns a
+  dolfinx constant for a `Quantity`, as `constant` does, so constant models
+  build the same forms as before. The backend sets `context.time` to the end of
+  the previous step of the study before building the forms of a stationary step
+  (answer 6), and to the start of the span for a transient one.
+  - **h(t) is nonlinear for the backend.** The θ stepper assembles the bilinear
+    form `a` once per step size and uses it at both time levels, so `a` must not
+    depend on time. Heat therefore puts a convection term whose coefficient
+    depends on time into `nonlinear` (with h(T), q(T), Q(T), ε and T_amb), where
+    the θ scheme evaluates it at both ends of the step; being linear in T, it
+    converges in one Newton iteration. The backend refuses an `a` that uses
+    `context.time`, naming this rule. Heat fluxes, external temperatures and
+    sources in space and time stay in `L` (linear path, one factorisation), and
+    an h that varies only in space stays in `a`.
+  - **`extrapolation: error`** is honoured only for tables in time, which the
+    validation checks against the solved times; the translator refuses it for
+    tables in a coordinate or a field, which cannot be checked before solving.
+  - **Newton's start** (heat): a temperature given as an expression in space or
+    time counts with its mean over its boundaries at the current time; one that
+    depends on the temperature is ignored; 293.15 K when nothing is known.
+  - Fixed temperatures and initial values that vary are still refused by the
+    backend, with a message naming the parameter (phase 3).

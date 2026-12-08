@@ -14,7 +14,9 @@ with θ = 1 (backward Euler) or θ = ½ (Crank-Nicolson). The matrix is assemble
 once and its factorisation reused; only a change of step or of θ (the
 Crank-Nicolson start-up, a shorter last step) assembles it again. With nonlinear
 terms each step is solved with Newton's method (:class:`NewtonThetaStepper`).
-Dirichlet data are constant in time for now. dolfinx is imported lazily.
+Time-dependent data enter ``L`` and the nonlinear terms through the context's
+time constant (ADR 0015); ``a`` must not depend on time, since its matrix is
+reused. Dirichlet data are constant in time for now. dolfinx is imported lazily.
 
 Crank-Nicolson start-up (Rannacher). Crank-Nicolson does not damp the
 high-frequency part of the error: its amplification factor tends to -1 for stiff

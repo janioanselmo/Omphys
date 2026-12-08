@@ -228,10 +228,27 @@ A plain string is always a constant: `"20 degC + 5 K"` is an error, not an
 expression. Write `{expression: "..."}` to mean an expression.
 
 ```{warning}
-`omphys validate` checks expressions and tables, but `omphys run` does not solve
-them yet: the FEniCSx backend refuses a model that has one and names the
-parameter. Solving them comes in the next phase of ADR 0015.
+`omphys validate` checks every expression and table, and `omphys run` solves them
+in **natural conditions and sources**: for heat, `heat_flux`,
+`heat_transfer_coefficient`, `external_temperature`, `emissivity`,
+`ambient_temperature` and `power_density`. The values of **fixed (Dirichlet)
+conditions** (`temperature`) and **initial values** must still be constant to
+run: the FEniCSx backend refuses such a model and names the parameter. They come
+in the next phase of ADR 0015.
 ```
+
+**How they are solved.** A value in space or time keeps the problem linear: in
+a transient step the matrix is factorised once and the right-hand side is
+evaluated at each step, at the times the scheme needs (both ends of the step
+for Crank-Nicolson). A value that depends on the solved field (h(T), q(T),
+ε(T)) makes the problem nonlinear, and Newton's method solves it; so does, for
+heat, a convection coefficient that depends on time, because h multiplies the
+temperature. In a stationary step `t` is the end of the previous step of the
+study, or 0 s. Long tables in a coordinate or a field become long chains of
+conditions, which take longer to compile; tables in time do too, for now.
+`extrapolation: error` works only for tables in time (checked by `omphys
+validate`); a table in a coordinate or a field must hold its end values
+(`constant`), or `omphys run` refuses it.
 
 ### The expression language
 

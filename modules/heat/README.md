@@ -7,6 +7,9 @@ other modules copy.
 Status: conduction, fixed temperature, heat flux, convection, surface radiation
 (Newton) and volumetric sources, in stationary and transient (backward Euler,
 Crank-Nicolson) studies, with FEniCSx (`omphys_heat.infrastructure.fenicsx`).
+Heat flux, convection, radiation and sources may be expressions or tables in
+space, time and temperature (ADR 0015); fixed temperatures and initial values
+are constant for now.
 
 ## What a module must contain (ADR 0008)
 
@@ -31,3 +34,13 @@ Crank-Nicolson) studies, with FEniCSx (`omphys_heat.infrastructure.fenicsx`).
   temperatures or convection exact to 1e-14; source wall energy balance exact
   with P2; pipe wall converges at order 1 (P1) and 2 (P2), relative error
   4e-3 and 1e-5 with a 0.5 mm mesh.
+- Expressions and tables (`test_heat_expressions.py`), all data from model files:
+  MMS in 2D with source, heat fluxes and convection temperatures as expressions in
+  x and y, L2 rates P1 2.06, P2 3.08; MMS in time with a source in x and t and a
+  heat flux in t, backward Euler 0.98, Crank-Nicolson 2.10 (linear path) and 2.01
+  (Newton path, with a convection coefficient h(t)); 1D wall with h(T) linear in T
+  against the balance, rel 2e-12 with k constant and 9e-11 with k(T), 3 Newton
+  iterations, heat flows exact (k constant) or within 0.4 % (k(T), first order);
+  time tables (linear and previous) equal to the equivalent expressions, and t of a
+  stationary step at the end of the previous step; axisymmetric rod with a source
+  in r (centre rel 6e-5); example `heated_plate` (0.0025 K, heat flow 0.03 %).

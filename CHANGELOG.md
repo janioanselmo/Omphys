@@ -161,6 +161,24 @@ All notable changes to this project are documented here. The format follows
   its parameters may vary (ADR 0015, table in section 3). The FEniCSx backend does not
   evaluate expressions or tables yet: `omphys run` refuses them with a message naming the
   parameter.
+- `omphys run` solves expressions and tables in natural conditions and sources (ADR
+  0015, phase 2). `infrastructure/fenicsx/expressions.py` translates the expression tree
+  into UFL (coordinates from `ufl.SpatialCoordinate`, `r` and `z` on axisymmetric models;
+  `t` from `FenicsxContext.time`; fields from the formulation; built-in functions and
+  `if`; tables piecewise linear or `previous`). `FenicsxContext.value(value, fields)`
+  (constants stay dolfinx constants), `FenicsxContext.coordinates` and `depends_on`;
+  `interpolate_table` takes the interpolation. Heat evaluates heat flux, convection (h and
+  external temperature), radiation (emissivity and ambient temperature) and sources this
+  way: data in space and time stay in the linear forms (one factorisation per step size,
+  loads evaluated at both ends of a θ step), values that depend on the temperature and a
+  convection coefficient that depends on time go to the nonlinear terms (Newton). In a
+  stationary step `t` is the end of the previous step of the study (ADR 0015, answer 6).
+  The backend refuses a bilinear form that uses the time. Varying fixed temperatures and
+  initial values are still refused (phase 3). Verified by MMS in space from model
+  expressions (P1 2.06, P2 3.08), MMS in time (backward Euler 0.98, Crank-Nicolson
+  2.01–2.10, on the linear and Newton paths), a wall with h(T) against its balance (rel
+  2e-12, also with k(T)), time tables against the equivalent expressions, a source in r
+  and the new example `examples/thermal/heated_plate` (closed-form solution).
 - `Problem.column` and `Problem.excerpt`; `ValidationReport.warnings`, printed by
   `omphys validate` and `omphys run`. The JSON Schema offers the three forms of a value.
 
