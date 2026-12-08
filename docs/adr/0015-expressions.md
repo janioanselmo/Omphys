@@ -438,3 +438,29 @@ left open were settled with these defaults, which later ADRs may revisit:
     depends on the temperature is ignored; 293.15 K when nothing is known.
   - Fixed temperatures and initial values that vary are still refused by the
     backend, with a message naming the parameter (phase 3).
+- 2026-12-08 (phase 3, Dirichlet and initial values): implemented as decided.
+  `FenicsxContext.dirichlet(space, boundaries, value)` gives a plain dolfinx
+  condition for a constant (as before, no extra work) and, for an expression or
+  a table, a condition on a function filled by interpolating a compiled
+  `dolfinx.fem.Expression`; only values that depend on time are kept for
+  `update()`, so a value in space only is interpolated once. A value that
+  depends on a solved field is refused (heat's `varies_in` already forbids it).
+  `FenicsxContext.interpolate(function, value)` fills initial values.
+  - **Where `update()` is called.** The θ steppers (linear and Newton) take an
+    `update` hook, which `integrate` passes when some condition depends on time;
+    it runs right after the stepper sets `context.time` to the new level and
+    before the right-hand side is assembled, so a θ step imposes the value at
+    t_{n+1}, and each backward Euler half-step of the Crank-Nicolson start-up
+    the value at its own end. Stationary steps need no call: the backend sets
+    `context.time` (end of the previous step, answer 6) before the formulation
+    builds its conditions, which interpolates them at that time.
+  - **Newton** starts from the new Dirichlet values: the steppers and the
+    stationary Newton solve set them on the unknown (`DirichletBC.set`)
+    before solving.
+  - The backend no longer refuses any varying value; a module that declares
+    `varies_in` must handle it (`Parameters.get` still raises on a varying
+    value for code that has not opted in). It still refuses a bilinear form
+    that uses `context.time`.
+  - Initial values are interpolated at the start of the step (they may vary
+    in space only, so the time does not matter). The boundary heat flow is
+    unchanged.

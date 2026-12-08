@@ -98,6 +98,9 @@ duplicate tag lookups, unit handling and material checks.
   instants, and listed in the files of `SolveResult`. If dolfinx has no
   ADIOS2 the `.bp` is skipped and the result's `info["notes"]` says so. The
   formulation contract does not change.
+  Essential conditions come from `dirichlet(space, boundaries, value)`, which
+  the backend keeps up to date in time through `update()`; `interpolate`
+  fills a function with a value (initial values).
 
 ## Alternatives considered
 

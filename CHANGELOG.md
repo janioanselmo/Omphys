@@ -179,6 +179,20 @@ All notable changes to this project are documented here. The format follows
   2.01–2.10, on the linear and Newton paths), a wall with h(T) against its balance (rel
   2e-12, also with k(T)), time tables against the equivalent expressions, a source in r
   and the new example `examples/thermal/heated_plate` (closed-form solution).
+- Fixed (Dirichlet) values and initial values that vary (ADR 0015, phase 3).
+  `FenicsxContext.dirichlet(space, boundaries, value)`: constants as before; expressions
+  and tables in space and time interpolated into the field's space, and again by
+  `FenicsxContext.update()` when they depend on time; a field-dependent value is
+  refused. `FenicsxContext.interpolate(function, value)` fills initial values. The θ
+  steppers (linear and Newton) take an `update` hook, called after each change of time
+  (Crank-Nicolson start-up half-steps included); Newton starts from the new Dirichlet
+  values. The backend no longer refuses varying values. Heat's fixed temperature may vary
+  in space and time, its initial temperature in space. Verified by MMS in space with a
+  fixed temperature in x and y (P1 2.08, P2 3.09, linear and Newton paths), MMS in time
+  with a fixed temperature in x and t (backward Euler 0.98, Crank-Nicolson 2.00, linear
+  and Newton paths), the decay of a sine initial profile (0.003 K), a stationary step
+  after a ramp and the new example `examples/thermal/ramped_wall` (series solution, 1e-7
+  K).
 - `Problem.column` and `Problem.excerpt`; `ValidationReport.warnings`, printed by
   `omphys validate` and `omphys run`. The JSON Schema offers the three forms of a value.
 - Lossless output of high-order fields: a Lagrange field of a higher degree than the mesh

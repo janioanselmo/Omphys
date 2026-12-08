@@ -140,8 +140,9 @@ mesh file (`.msh`; see `geometry.source` in the
 [model file reference](../reference/model-file.md)),
 with constant material properties (thermal conductivity may also be a table in
 temperature, solved with Newton's method). Heat fluxes, convection, radiation
-and sources may be expressions or tables in space, time and temperature (see
-below); fixed temperatures and initial values must be constant. Each step
+and sources may be expressions or tables in space, time and temperature, fixed
+temperatures in space and time, and initial temperatures in space (see below).
+Each step
 of a study starts from the fields of the previous steps; a transient step whose
 physics was not solved before starts from `initial`. A transient heat study
 needs `density` and `heat_capacity` in every material.
@@ -195,6 +196,22 @@ same way:
     expression: "5[W/(m^2*K)] + 0.05[W/(m^2*K^2)] * abs(temperature - 20[degC])"
   external_temperature: 20 degC
 ```
+
+Fixed temperatures may vary in space and time, and initial temperatures in
+space. The example `examples/thermal/ramped_wall` heats the front face of a wall
+at 5 K/min from a uniform 20 °C:
+
+```yaml
+boundary_conditions:
+  - type: temperature
+    boundaries: front_face
+    temperature: {expression: "20[degC] + 5[K/min]*t"}
+initial: {temperature: 20 degC}     # or e.g. {expression: "20[degC] + 100[K/m]*x"}
+```
+
+The face temperature is interpolated again at every time step; a stationary
+step after the transient one uses its value at the end of that step. Its README
+compares the run with the series solution.
 
 Values in space and time keep the problem linear (one factorisation per
 transient step size; the loads are evaluated at each step). A value that
