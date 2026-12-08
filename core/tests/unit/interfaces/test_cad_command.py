@@ -64,6 +64,37 @@ def test_mapping_lines_only_for_cad() -> None:
     ]
 
 
+def test_mapping_lines_for_a_2d_section() -> None:
+    report = {
+        "source": "cad",
+        "regions": {"wall": {"cad_names": ["Brick"], "faces": 1, "area_m2": 1e-3}},
+        "boundaries": {"hot": {"edges": 1, "length_m": 0.05}},
+        "unselected_outer_edges": 2,
+    }
+    assert _mapping_lines(report) == [
+        "region wall: 1 face(s) (Brick)",
+        "boundary hot: 1 edge(s), 0.05 m",
+        "2 outer edge(s) without a boundary: natural condition",
+    ]
+
+
+def test_cad_lists_faces_and_edges_of_a_2d_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    entities = (
+        CadEntity(2, 1, "Brick", 1e-3, (0.0, 0.0, 0.0), (0.02, 0.05, 0.0)),
+        CadEntity(1, 4, "", 0.05, (0.0, 0.0, 0.0), (0.0, 0.05, 0.0)),
+    )
+    monkeypatch.setattr(main, "cad_entities", lambda path, unit=None: entities)
+    result = runner.invoke(app, ["cad", str(tmp_path / "wall.step")])
+    assert result.exit_code == 0, result.output
+    assert "Solids" not in result.stdout
+    assert "Faces (1):" in result.stdout
+    assert "#1    Brick" in result.stdout
+    assert "Edges (1):" in result.stdout
+    assert "0.05         m " in result.stdout
+
+
 def test_mapping_lines_for_a_mesh_file() -> None:
     report = {
         "source": "mesh",
