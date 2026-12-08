@@ -6,6 +6,12 @@ on:
   pull_request:
     paths: ["docs/**", "core/src/**", "modules/*/src/**"]
 
+# One Pages deployment at a time: a second merge waits instead of failing ("in progress
+# deployment"); a newer queued run replaces an older one that has not started.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
 # Least privilege (ADR 0016); the deploy job asks for what Pages needs.
 permissions:
   contents: read
