@@ -60,7 +60,7 @@ studies:
         physics: [heat]           # optional; default: all
       - type: transient
         span: {start: 0 s, end: 10 min, step: 5 s}
-        scheme: backward_euler    # backward_euler | crank_nicolson
+        scheme: backward_euler    # backward_euler | crank_nicolson (starts with 4 BE half-steps)
         output_every: 12
         solver: {linear_solver: direct, relative_tolerance: 1e-8, max_iterations: 25}
 ```

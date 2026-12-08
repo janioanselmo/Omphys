@@ -3,13 +3,15 @@
 The MMS test drives the time integration of the backend (``integrate``) with the
 forms of the formulation and a manufactured source that depends on
 ``FenicsxContext.time``. The other tests run model files end to end.
-Expected time rates: backward Euler -> 1, Crank-Nicolson -> 2.
+Expected time rates: backward Euler -> 1, Crank-Nicolson -> 2 (also with rough
+initial data, thanks to its backward Euler start-up).
 """
 
 from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -149,15 +151,15 @@ def _slab(name: str, conditions: list[str], steps: list[str], **values: object) 
     )
 
 
-def test_slab_cooling_matches_fourier_series(
-    write_model: Callable[[str, str], Path], shared_dir: Path
-) -> None:
-    length, alpha, t_end = 0.01, 1.0e-6, 10.0  # m, m^2/s, s
-    t_i, t_s = 400.0, 300.0  # K
-    model = _slab(
-        "fourier",
+FOURIER_END = 10.0  # s
+
+
+def _fourier_slab(name: str, transient: str) -> str:
+    """Slab 1 cm thick at 400 K whose faces are held at 300 K (alpha = 1e-6 m^2/s)."""
+    return _slab(
+        name,
         ["{type: temperature, boundaries: [left, right], temperature: 300 K}"],
-        ["{type: transient, span: {end: 10 s, step: 0.02 s}, output_every: 100}"],
+        [transient],
         length="1 cm",
         max_size="0.1 mm",
         k=1,
@@ -165,18 +167,32 @@ def test_slab_cooling_matches_fourier_series(
         c_p=1000,
         initial="400 K",
     )
+
+
+def _fourier_centre() -> float:
+    """Fourier series for the centre of the slab of ``_fourier_slab`` at FOURIER_END, in K."""
+    length, alpha, t_i, t_s = 0.01, 1.0e-6, 400.0, 300.0  # m, m^2/s, K, K
+    return t_s + (t_i - t_s) * sum(
+        4
+        / (n * math.pi)
+        * math.sin(n * math.pi / 2)
+        * math.exp(-alpha * (n * math.pi / length) ** 2 * FOURIER_END)
+        for n in range(1, 200, 2)
+    )
+
+
+def test_slab_cooling_matches_fourier_series(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    t_end, t_s = FOURIER_END, 300.0  # s, K
+    model = _fourier_slab(
+        "fourier", "{type: transient, span: {end: 10 s, step: 0.02 s}, output_every: 100}"
+    )
     out = shared_dir / "out"
     report = run(write_model("fourier", model), out)
     assert report.ok, [str(p) for p in report.problems]
 
-    # Centre of a slab with both faces at t_s, from a uniform t_i.
-    centre = t_s + (t_i - t_s) * sum(
-        4
-        / (n * math.pi)
-        * math.sin(n * math.pi / 2)
-        * math.exp(-alpha * (n * math.pi / length) ** 2 * t_end)
-        for n in range(1, 200, 2)
-    )
+    centre = _fourier_centre()
     [field] = report.result.fields if report.result else []
     assert field.time == pytest.approx(t_end)
     assert field.minimum == pytest.approx(t_s, abs=1e-9)
@@ -187,6 +203,41 @@ def test_slab_cooling_matches_fourier_series(
     assert manifest["fields"][0]["time"] == pytest.approx(t_end)
     assert manifest["engine"]["time_steps"] == 500
     assert {Path(f).name for f in manifest["files"]} == {"main_heat.xdmf", "main_heat.h5"}
+
+
+def test_crank_nicolson_startup_handles_rough_initial_data(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """The Rannacher start-up keeps Crank-Nicolson second order for the cooling slab.
+
+    The initial 400 K does not meet the 300 K faces. Without the start-up the
+    error at the centre was first order and as large as backward Euler's
+    (dt = 0.1 s: 0.23 K for both). Measured with it: 2.0e-3 K at dt = 0.1 s and
+    4.9e-2 K at dt = 0.5 s (ratio 24 for a factor 5 in dt), against 0.23 K for
+    backward Euler at dt = 0.1 s.
+    """
+    centre = _fourier_centre()
+    errors = {}
+    for scheme, dt in [("backward_euler", 0.1), ("crank_nicolson", 0.1), ("crank_nicolson", 0.5)]:
+        name = f"rough_{scheme}_{round(dt * 10)}"
+        transient = (
+            f"{{type: transient, span: {{end: 10 s, step: {dt} s}}, scheme: {scheme}, "
+            "output_every: 10}"
+        )
+        out = shared_dir / name
+        report = run(write_model(name, _fourier_slab(name, transient)), out)
+        assert report.ok, [str(p) for p in report.problems]
+        [field] = report.result.fields if report.result else []
+        errors[scheme, dt] = abs(field.maximum - centre)
+        if (scheme, dt) == ("crank_nicolson", 0.1):  # the half-steps do not add outputs
+            xdmf = (out / "main_heat.xdmf").read_text(encoding="utf-8")
+            times = [float(t) for t in re.findall(r'<Time Value="([^"]+)"', xdmf)]
+            assert times == pytest.approx([float(t) for t in range(11)])
+
+    euler, crank, coarse = errors.values()
+    assert crank < 5e-3, errors
+    assert crank < euler / 50, errors
+    assert math.log(coarse / crank) / math.log(5) == pytest.approx(2.0, abs=0.25), errors
 
 
 WALL = {

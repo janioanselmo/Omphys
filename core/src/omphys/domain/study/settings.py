@@ -80,7 +80,9 @@ class TimeScheme(Enum):
     BACKWARD_EULER
         First order, unconditionally stable, damps oscillations. The default.
     CRANK_NICOLSON
-        Second order; may oscillate with large steps and sharp initial data.
+        Second order. The first two steps are each taken as two backward Euler
+        half-steps (Rannacher start-up), which damps the oscillations that sharp
+        initial data would otherwise cause and keeps the second order.
     """
 
     BACKWARD_EULER = "backward_euler"
