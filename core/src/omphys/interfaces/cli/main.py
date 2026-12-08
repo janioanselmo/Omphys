@@ -94,7 +94,7 @@ def run_command(
     output: Annotated[
         Path | None,
         typer.Option(
-            "--output", "-o", help="Results folder (default: results/<model> next to the model)."
+            "--output", "-o", help="Results folder (default: results/<model name> by the file)."
         ),
     ] = None,
     materials: Annotated[

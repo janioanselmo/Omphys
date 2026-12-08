@@ -25,6 +25,8 @@ from omphys.application.ports.simulation import (
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 
 MANIFEST_NAME = "manifest.json"
+RESULTS_FOLDER = "results"
+"""Default output: ``results/<model name>`` next to the model file."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,8 +37,9 @@ class RunReport:
     ----------
     validation : ValidationReport
         The validation step; when it fails nothing else runs.
-    output_dir : Path
-        Where results were (or would have been) written.
+    output_dir : Path or None
+        Where results were (or would have been) written; ``None`` when the
+        model did not validate and no folder was given.
     mesh : MeshedGeometry or None
         The mesh, when meshing succeeded.
     result : SolveResult or None
@@ -48,7 +51,7 @@ class RunReport:
     """
 
     validation: ValidationReport
-    output_dir: Path
+    output_dir: Path | None
     mesh: MeshedGeometry | None = None
     result: SolveResult | None = None
     problems: tuple[Problem, ...] = ()
@@ -68,7 +71,7 @@ def model_fingerprint(data: Any) -> str:
 
 def run_model(
     path: Path,
-    output_dir: Path,
+    output_dir: Path | None,
     *,
     reader: DocumentReader,
     catalog: PhysicsCatalog,
@@ -85,8 +88,9 @@ def run_model(
     ----------
     path : Path
         The model file.
-    output_dir : Path
-        Folder for result files and the manifest.
+    output_dir : Path or None
+        Folder for result files and the manifest. ``None``: ``results/<model
+        name>`` next to the model file.
     reader, catalog, materials
         As in :func:`validate_model`.
     mesher : GeometryMesher
@@ -109,6 +113,8 @@ def run_model(
     if not validation.ok or validation.model is None or validation.document is None:
         return RunReport(validation, output_dir, problems=validation.problems)
     model = validation.model
+    if output_dir is None:
+        output_dir = path.parent / RESULTS_FOLDER / str(model.name)
     started = clock()
     try:
         mesh = mesher.mesh(model, validation.document.geometry.source, path.parent)

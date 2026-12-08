@@ -81,10 +81,10 @@ def fake_engine(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("fake_engine")
-def test_api_run_writes_to_results_next_to_the_model(model_file: Path) -> None:
+def test_api_run_writes_to_results_named_after_the_model(model_file: Path) -> None:
     report = api.run(model_file)
     assert report.ok, report.problems
-    expected = model_file.parent / "results" / "slab_case"
+    expected = model_file.parent / "results" / "slab"
     assert report.output_dir == expected
     manifest = json.loads((expected / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["model"]["name"] == "slab"

@@ -24,9 +24,6 @@ from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatal
 DEFAULT_MATERIAL_FOLDERS = (Path("materials"), Path("data") / "materials")
 """Folders searched for materials, relative to the model file and then to the current folder."""
 
-RESULTS_FOLDER = "results"
-"""Default output: ``results/<model file stem>`` next to the model file."""
-
 
 def installed_modules() -> ModuleReport:
     """Return the installed modules and any problem found with them.
@@ -81,8 +78,8 @@ def run(
     path : str or Path
         The model file (YAML).
     output_dir : str or Path, optional
-        Folder for the results. Default: ``results/<model file stem>`` next to
-        the model file.
+        Folder for the results. Default: ``results/<model name>`` next to the
+        model file.
     material_folders : iterable of str or Path, optional
         As in :func:`validate`.
 
@@ -93,14 +90,9 @@ def run(
         ranges), ``report.manifest`` and ``report.problems``.
     """
     model_file = Path(path)
-    output = (
-        Path(output_dir)
-        if output_dir is not None
-        else model_file.parent / RESULTS_FOLDER / model_file.stem
-    )
     return run_model(
         model_file,
-        output,
+        Path(output_dir) if output_dir is not None else None,
         reader=YamlDocumentReader(),
         catalog=EntryPointPhysicsCatalog(),
         materials=_material_library(model_file, material_folders),

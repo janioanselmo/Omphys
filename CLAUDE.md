@@ -89,13 +89,16 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     - overrides do mypy para dolfinx, ufl, gmsh, numpy e outros (não têm stubs; vêm do conda).
   - Falta, nesta ordem:
     - [x] `interfaces/api.py`: `run(path, output_dir, material_folders)`; CLI `omphys run MODEL
-          [-o DIR] [-m DIR]` (saída padrão `results/<stem do arquivo>` ao lado do modelo).
+          [-o DIR] [-m DIR]` (saída padrão `results/<name do modelo>` ao lado do arquivo;
+          Jânio autorizou em 08/12/2026).
           Sem motor FEM, `infrastructure/engine.py` (`engine_missing`) troca o ImportError por
           uma mensagem que explica como instalar. Testes em `tests/unit/interfaces/test_run.py`
           (08/12/2026);
-    - [ ] o exemplo `copper_slab` usa o formato antigo `source: {box: {...}}`: passar para o novo
-          e criar um exemplo estacionário (placa com temperatura numa face e convecção na outra,
-          que tem solução analítica 1D);
+    - [x] `copper_slab` no formato novo de `geometry.source` (continua transiente; roda quando
+          houver transiente) e exemplo estacionário `examples/thermal/steel_wall` (aço AISI 304,
+          L = 10 cm, 200 °C × convecção h = 50 W/(m²·K) a 20 °C; analítica q = 6738,69 W/m²,
+          T(L) = 154,774 °C, no README do exemplo). `tests/unit/test_examples.py` valida todos
+          os exemplos e o `parse_source` de cada um (08/12/2026);
     - [ ] testes unitários (sem dolfinx): `run_model` com dublês, `parse_source` (erros),
           `petsc_options`, `JsonManifestWriter`, a formulação ser importável;
     - [ ] testes de integração: ponta a ponta × solução analítica 1D com convecção, em 1D,
