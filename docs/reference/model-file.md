@@ -33,8 +33,10 @@ materials:
       heat_capacity: {value: 385 J/(kg*K), reference: book}
       density:
         table: {temperature: [300 K, 400 K], value: [8933 kg/m^3, 8900 kg/m^3]}
-        extrapolation: constant   # constant | error
+        extrapolation: constant   # constant | error (the FEniCSx backend needs constant)
         valid_for: {temperature: [250 K, 450 K]}
+    # Heat: thermal_conductivity may be a table in temperature (solved with Newton);
+    # density and heat_capacity must be constant for now.
     references:
       book: {citation: "Author, Title, Publisher, Year.", doi: 10.xxxx/yyyy}
 

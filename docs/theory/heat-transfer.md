@@ -53,9 +53,17 @@ term, which matters for radiation ($T^4$).
 
 `density` and `heat_capacity` are optional for a purely stationary model; they
 are flagged `needed_by_transient`, so `omphys validate` reports a material
-without them when a transient step solves the physics. In the solver each
-property is a cell-wise constant (DG0) field built from the material of each
-region.
+without them when a transient step solves the physics. In the solver a
+constant property is a cell-wise constant (DG0) field built from the material
+of each region.
+
+The thermal conductivity may be a table in temperature, $k(T)$, linearly
+interpolated between its points and held at the end values outside them
+(`extrapolation: constant`; `error` is refused by the solver). Conduction is
+then nonlinear: the term $\int_\Omega k(T) \nabla T \cdot \nabla v \, dx$
+moves from $a$ into $N$ and Newton's method solves the problem, also in
+transient steps. Regions with a constant $k$ may be mixed with tabulated ones.
+$\rho$ and $c_p$ must be constant for now (the mass form is bilinear).
 
 ### Boundary conditions
 
@@ -242,9 +250,9 @@ previous time level $T^n$.
 
 Confirmed by the code, as of this version:
 
-- **Constant, isotropic properties.** $k$, $\rho$ and $c_p$ are scalars,
-  constant in each region. Tabulated (temperature-dependent) properties are
-  accepted by the model file but rejected by the solver with an error.
+- **Isotropic properties.** $k$, $\rho$ and $c_p$ are scalars. $k$ may be
+  tabulated in temperature; $\rho$ and $c_p$ must be constant in each region
+  (a table is refused with an error).
 - **Boundary and source data constant in time.** $T_D$, $q$, $h$, $T_\infty$,
   $\varepsilon$, $T_{amb}$ and $Q$ are constants; model files offer no
   expressions in space or time yet. The time scheme already evaluates $L$ at
@@ -343,6 +351,20 @@ ho c_p R) + q r^2/(2kR) - qR/(4k)$. Minimum and maximum
 ho c_p R)$ checks that the
   side's area and the volume are weighed consistently (plane 2D would give
   half).
+
+### Tabulated conductivity
+
+`test_heat_tabulated.py`:
+
+- **Kirchhoff wall:** 1D wall, 5 cm, $k$ linear in $T$ from 10 W/(m·K) at
+  250 K to 30 W/(m·K) at 600 K, 500 K on one face, convection ($h = 200$,
+  300 K) on the other. The face temperature solves
+  $\int_{T_s}^{T_1} k \, dT = h (T_s - T_\infty) L$: 438.5165 K, matched to
+  relative $3 \times 10^{-13}$ in 4 Newton iterations (P1 is nodally exact
+  here because $k(u_h)$ is linear on each element). A transient reaches the
+  same value (relative $10^{-7}$).
+- **MMS:** the convection MMS above with a five-point table of $k$ between 250
+  and 450 K. L2 rates measured: P1 2.09, P2 2.91.
 
 ### Steady limit and restart
 

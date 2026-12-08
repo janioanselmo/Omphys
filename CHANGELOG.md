@@ -93,6 +93,13 @@ All notable changes to this project are documented here. The format follows
   mesh geometry degree (for example P2 on a linear mesh) is interpolated to the mesh
   nodes before it is written to XDMF; the reported minimum and maximum come from the
   solution itself.
+- Thermal conductivity tabulated in temperature, k(T): linearly interpolated (constant
+  outside the table) and solved with Newton's method, in stationary and transient
+  steps, mixed freely with constant regions. `FenicsxContext.material_tables` and
+  `material_expression`; `interpolate_table`. Verified against the Kirchhoff solution
+  of a wall (relative 3e-13) and by MMS (P1 2.09, P2 2.91). Tables in a variable the
+  physics does not solve, `extrapolation: error`, and tabulated density or heat
+  capacity are reported.
 - Gmsh mesh files: `geometry.source.mesh` reads a ready-made `.msh` (format 2 or 4);
   physical groups give the regions and boundaries (by name, default the region's own
   name; several groups per region allowed), with an optional `unit`. Cells without a

@@ -54,6 +54,12 @@ duplicate tag lookups, unit handling and material checks.
   Newton. The backend forms the residual `a(u) - L + N(u)` (and its θ scheme in
   time) and derives the Jacobian with UFL. A linear physics returns `None` and
   keeps the faster linear path (matrix factorised once).
+- 2026-12-08 (tabulated properties): the context gains
+  `material_tables(name)` (the tables of a property, empty when constant) and
+  `material_expression(name, fields)`, a UFL expression with each table
+  linearly interpolated in a solved field and held constant outside it. A
+  formulation puts the terms with such a property in `nonlinear`; heat does
+  so for k(T). `material_field` stays for constant properties.
 - 2026-12-08 (axisymmetric models): on `2d_axisymmetric` models the mesh
   coordinates are (r, z) and the context's `dx` and `ds` carry the weight
   2πr, so integrals are over the solid of revolution (m³, m²) as in 3D, and
