@@ -43,6 +43,9 @@ All notable changes to this project are documented here. The format follows
 - ADR 0012: physics interfaces are published in the `omphys.physics` entry-point group.
 - `omphys-heat`: declarative `HEAT_TRANSFER` physics interface.
 - Example `examples/thermal/copper_slab`.
+- `scripts/setup-wsl.sh`: FEM environment (FEniCSx, PETSc, MPI, Gmsh) in WSL2/Linux without sudo;
+  how-to "Use Omphys on Windows (WSL2)".
+- FEM stack integration tests, run by a new CI job (serial and `mpirun -n 2`).
 - ADR 0011: the project is named Omphys (packages stay `omphys`).
 
 ### Changed

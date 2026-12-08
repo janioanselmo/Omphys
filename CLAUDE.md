@@ -48,26 +48,32 @@ Decisões: `docs/adr/` (0001–0012).
   `domain/model.py` (`SimulationModel`, `MaterialAssignment`, `ModelValidationError` com todos os
   problemas de uma vez). Regra: passo transiente exige condição inicial, salvo se um passo
   anterior do mesmo estudo resolve a física.
-- **Tarefa 6 da fase 1 feita** na branch `feat/model-yaml`: schema YAML v1 (Pydantic, em
+- **Tarefa 6 da fase 1 concluída** (PR #8, merge em 08/12/2026): schema YAML v1 (Pydantic, em
   `application/dto`), conversão com problemas localizados (arquivo, linha, campo), `omphys
   validate` e `omphys schema`, leitor YAML seguro, biblioteca de materiais (RNF-04), catálogo de
   físicas por entry point `omphys.physics` (ADR 0012), `HEAT_TRANSFER` declarativo no módulo heat,
   exemplo `examples/thermal/copper_slab`. Chave das condições é `boundaries` (YAML 1.1 lê `on`
   como `true`). Limitação: erros de referência cruzada só aparecem depois que as partes são
   válidas, e sem número de linha.
-- Ambiente para FEniCSx (tarefa 9 em diante): o PC tem **WSL2 com Ubuntu 26.04** (8 núcleos,
-  32 GB de RAM, ~950 GB livres); **sem Docker** no Windows nem no WSL. Plano: instalar
-  micromamba no WSL e criar o ambiente a partir de `environment.yml` (conda-forge).
+- **Ambiente FEniCSx pronto no WSL2** (08/12/2026): Ubuntu 26.04, micromamba 2.10 em
+  `~/.local/bin`, ambiente `omphys` em `~/micromamba` (dolfinx 0.11.0, MPICH, Gmsh, PyVista).
+  Teste de fumaça: condução 1D com fonte bate com a analítica (erro ~1e-12 K) e Gmsh → dolfinx
+  funciona, também com `mpirun -n 2`. No WSL o TLS funciona sem ajuste. Recriar: `bash
+  scripts/setup-wsl.sh`. Rodar: `~/.local/bin/micromamba run -n omphys <comando>`.
 - Nesta máquina Windows, o `uv` só baixa pacotes com `UV_NATIVE_TLS=1`
   (erro `invalid peer certificate: UnknownIssuer` sem ela).
 
 ### Para recomeçar
 
-- [ ] Revisar e fazer o merge do PR da tarefa 6 (`feat/model-yaml`).
+- [ ] Merge do PR do ambiente WSL2 (`chore/wsl2-fem-environment`), conferindo o novo job
+      `integration` do CI.
+- [ ] Proposta do Claude (crítica de 08/12/2026), a decidir com o Jânio: fundir as tarefas 7–10 num
+      caminho mínimo de ponta a ponta (YAML → Gmsh → FEniCSx → XDMF) para calor estacionário;
+      ADRs de expressões (espaço/tempo) e de composição de formas no acoplamento; avaliar ser
+      solver dentro do FreeCAD FEM em vez de workbench próprio.
 - [ ] **Tarefa 7 da fase 1:** branch `feat/application-ports`; portas `GeometrySource`,
       `MeshGenerator`, `SolverBackend`, `ResultWriter` (Protocol) e o caso de uso `run_study`
       orquestrando-as com dublês de teste; PR.
-- [ ] Antes da tarefa 9: micromamba + `environment.yml` no WSL2 e rodar `pytest -m integration` lá.
 - [ ] No primeiro release: reservar `omphys` no PyPI e no conda-forge (livres em 08/12/2026).
 
 ## Comandos

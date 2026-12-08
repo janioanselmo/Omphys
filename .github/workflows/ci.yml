@@ -42,12 +42,19 @@ jobs:
       - run: uv run pytest -m "not integration and not mpi" --cov --cov-report=term --cov-report=xml
       - run: uv run omphys modules
 
-  # Phase 1: enable once the first integration test exists.
-  # integration:
-  #   name: Integration tests (FEniCSx)
-  #   runs-on: ubuntu-latest
-  #   container: ghcr.io/fenics/dolfinx/dolfinx:stable
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #     - run: pip install -e ./core -e ./modules/heat pytest
-  #     - run: pytest -m integration
+  integration:
+    name: Integration tests (FEniCSx)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          cache-environment: true
+      - run: pip install -e ./core -e ./modules/heat
+      - run: python -m pytest -m integration -q
+      - name: Integration tests with MPI (2 processes)
+        run: mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider
