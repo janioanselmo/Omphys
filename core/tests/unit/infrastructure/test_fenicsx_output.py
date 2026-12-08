@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from omphys.infrastructure.fenicsx.output import output_files, writes_lossless
+from omphys.domain.results import OutputFormat
+from omphys.infrastructure.fenicsx.output import output_files, vtk_files, writes_lossless
 
 
 @pytest.mark.parametrize(
@@ -41,3 +42,39 @@ def test_a_high_order_field_also_gets_a_vtx_folder(tmp_path: Path) -> None:
         tmp_path / "main_step2_heat.h5",
         tmp_path / "main_step2_heat.bp",
     )
+
+
+def test_vtk_files_are_a_collection_and_a_parallel_grid_per_instant(tmp_path: Path) -> None:
+    assert vtk_files(tmp_path, "main_heat", instants=2, processes=2) == (
+        tmp_path / "main_heat.pvd",
+        tmp_path / "main_heat000000.pvtu",
+        tmp_path / "main_heat_p0_000000.vtu",
+        tmp_path / "main_heat_p1_000000.vtu",
+        tmp_path / "main_heat000001.pvtu",
+        tmp_path / "main_heat_p0_000001.vtu",
+        tmp_path / "main_heat_p1_000001.vtu",
+    )
+    assert vtk_files(tmp_path, "main_heat", instants=0) == (tmp_path / "main_heat.pvd",)
+
+
+def test_vtk_files_come_after_xdmf_and_vtx(tmp_path: Path) -> None:
+    both = (OutputFormat.VTK, OutputFormat.XDMF)
+    assert output_files(tmp_path, "s", lossless=True, formats=both, instants=1) == (
+        tmp_path / "s.xdmf",
+        tmp_path / "s.h5",
+        tmp_path / "s.bp",
+        tmp_path / "s.pvd",
+        tmp_path / "s000000.pvtu",
+        tmp_path / "s_p0_000000.vtu",
+    )
+
+
+def test_vtk_alone_writes_no_xdmf_file(tmp_path: Path) -> None:
+    vtk = (OutputFormat.VTK,)
+    assert output_files(tmp_path, "s", lossless=False, formats=vtk, instants=1) == (
+        tmp_path / "s.pvd",
+        tmp_path / "s000000.pvtu",
+        tmp_path / "s_p0_000000.vtu",
+    )
+    # A high-order field still gets its lossless VTX folder.
+    assert output_files(tmp_path, "s", lossless=True, formats=vtk)[0] == tmp_path / "s.bp"

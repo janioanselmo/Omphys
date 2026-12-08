@@ -28,7 +28,7 @@ from omphys.domain.materials import (
     TabulatedModel,
 )
 from omphys.domain.physics import ParameterSpec, PhysicsSetup, Placement
-from omphys.domain.results import Probe
+from omphys.domain.results import OutputSettings, Probe
 from omphys.domain.shared import (
     DomainError,
     Identifier,
@@ -140,6 +140,8 @@ class SimulationModel:
         Points and lines where every solved field is sampled (ADR 0019);
         unique names, as many coordinates as the space, ``r >= 0`` on
         axisymmetric models.
+    output : OutputSettings, optional
+        File formats of the solved fields; XDMF alone if omitted.
 
     Raises
     ------
@@ -167,6 +169,7 @@ class SimulationModel:
     mesh: MeshSpec = field(default_factory=MeshSpec)
     description: str = ""
     probes: tuple[Probe, ...] = ()
+    output: OutputSettings = field(default_factory=OutputSettings)
 
     def __post_init__(self) -> None:
         """Check that the parts fit together."""

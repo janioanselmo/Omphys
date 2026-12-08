@@ -68,6 +68,16 @@ more extreme than what ParaView shows. Open the
 files written under `/mnt/<drive>/...` in WSL are in the same folder on the
 drive.
 
+### VTK files (`.pvd`)
+
+Add `output: {formats: [xdmf, vtk]}` to the model (or `formats: vtk` for VTK
+alone) and each field is also written as `<study>_<physics>.pvd`: a ParaView
+collection that lists, per instant, a `.pvtu` file with one `.vtu` piece per
+MPI process, holding the same P1 field as the XDMF file at the same instants.
+Open the `.pvd` in ParaView or in FreeCAD's FEM workbench, which cannot read
+XDMF (ADR 0021). The files are ASCII: prefer XDMF alone for large transient
+runs. See [Output](../reference/model-file.md#output).
+
 ### Choose the element degree
 
 A physics is solved with linear (P1) elements unless its model asks for more.

@@ -77,6 +77,9 @@ studies:
 probes:                           # optional; every solved field is sampled on each (ADR 0019)
   copper_centre: {point: [10 mm, 10 mm, 5 mm]}
   centre_line: {line: {from: [0 mm, 25 mm, 5 mm], to: [100 mm, 25 mm, 5 mm], points: 101}}
+
+output:                           # optional; file formats of the fields, see "Output"
+  formats: [xdmf, vtk]            # xdmf (default) | vtk; one or both
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
@@ -213,6 +216,32 @@ rules of other names and are unique. A point outside the mesh is reported
 when the run starts, before solving (the mesh is not known before). The
 values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
 [Sample fields with probes](../how-to/sample-fields-with-probes.md).
+
+## Output
+
+`output.formats` chooses the file formats every solved field is written in,
+at the same instants (each transient output and the end; the instant of a
+stationary step):
+
+```yaml
+output:
+  formats: [xdmf, vtk]            # or a single one: formats: vtk
+```
+
+| Format | Files, per study step and physics | Read by |
+|---|---|---|
+| `xdmf` (default) | `<stem>.xdmf` + `<stem>.h5` | ParaView, most viewers |
+| `vtk` | `<stem>.pvd`, listing per instant `k` a `<stem>{k:06d}.pvtu` with one piece `<stem>_p<rank>_{k:06d}.vtu` per MPI process | ParaView, FreeCAD FEM (ADR 0021) |
+
+`<stem>` is `<study>_<physics>` (`<study>_step<n>_<physics>` in a study with
+more than one step). Both formats hold the field at the degree of the mesh
+geometry (P1 on a linear mesh), named as the field (`temperature`), with times
+in s; a field of a higher degree also gets its lossless `.bp` folder whatever
+the formats (see [Discretization](#discretization-element-degree)). The VTK
+files are ASCII and grow with each instant: they suit FreeCAD and modest
+models; XDMF is more compact. Without `output`, a model writes XDMF alone;
+every file written is listed under `files` in `manifest.json`. A repeated
+format, an empty list or an unknown name is reported at `output.formats`.
 
 ## Discretization (element degree)
 

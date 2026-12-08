@@ -32,6 +32,7 @@ from omphys.domain.physics import (
     Placement,
     SourceType,
 )
+from omphys.domain.results import OutputFormat, OutputSettings
 from omphys.domain.shared import (
     Identifier,
     InvariantViolationError,
@@ -887,3 +888,44 @@ def test_json_schema_documents_interfaces() -> None:
     assert interfaces["additionalProperties"] == {"$ref": "#/$defs/InterfaceDoc"}
     between = schema["$defs"]["InterfaceDoc"]["properties"]["between"]
     assert (between["minItems"], between["maxItems"]) == (2, 2)
+
+
+# ----------------------------------------------------------------- output formats
+
+
+def test_output_is_xdmf_unless_the_model_says_otherwise() -> None:
+    report = run(base())
+    assert report.model is not None
+    assert report.model.output == OutputSettings((OutputFormat.XDMF,))
+
+
+@pytest.mark.parametrize(
+    ("formats", "expected"),
+    [
+        (["xdmf", "vtk"], (OutputFormat.XDMF, OutputFormat.VTK)),
+        (["vtk"], (OutputFormat.VTK,)),
+        ("vtk", (OutputFormat.VTK,)),  # a single format without brackets
+    ],
+)
+def test_output_formats_are_converted(formats: Any, expected: tuple[OutputFormat, ...]) -> None:
+    data = base()
+    data["output"] = {"formats": formats}
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.output.formats == expected
+
+
+def test_output_problems_point_to_the_formats() -> None:
+    data = base()
+    data["output"] = {"formats": ["vtk", "vtk"]}
+    lines = {("output", "formats"): 50}
+    assert messages(run(data, lines)) == (
+        "model.yaml:50: output.formats: output repeats the format vtk"
+    )
+    data["output"] = {"formats": []}
+    assert "output.formats: List should have at least 1 item" in messages(run(data))
+    data["output"] = {"formats": ["vtu"]}
+    assert "output.formats[0]: Input should be 'xdmf' or 'vtk'" in messages(run(data))
+    data["output"] = {"format": "vtk"}
+    assert "output.format: Extra inputs are not permitted" in messages(run(data))
