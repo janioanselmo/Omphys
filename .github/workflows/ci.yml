@@ -69,10 +69,9 @@ jobs:
           sys.exit(pytest.main(sys.argv[1:]))
           PY
           set +e
-          strace -f -tt -e trace=kill,tkill,tgkill,pidfd_send_signal,rt_sigqueueinfo -e signal=SIGTERM,SIGKILL -o /tmp/strace.log mpirun -n 1 python /tmp/run_pytest.py -m integration -v -p no:cacheprovider
+          strace -f -tt -e trace=kill,tkill,tgkill,execve,exit_group -e signal=all -s 200 -o /tmp/strace.log mpirun -n 1 python /tmp/run_pytest.py -m integration -v -p no:cacheprovider
           rc=$?
-          echo "exit code: $rc"; echo '--- strace (signals)'; grep -E 'kill|SIG' /tmp/strace.log | tail -40
-          echo '--- processes'; grep -E 'execve' /tmp/strace.log | tail -5
+          echo "exit code: $rc"; echo '--- strace (signals)'; grep -vE 'SIGCHLD|SIGWINCH|SIGPIPE' /tmp/strace.log | grep -E 'kill|SIG|exit|execve' | tail -60
           exit $rc
       - name: Integration tests with MPI (2 processes)
         run: mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider
