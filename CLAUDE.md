@@ -182,6 +182,13 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
   `unit` opcional; recusa célula sem região, contorno entre células (checado na malha dolfinx,
   `exterior_facet_indices`), elemento de 2ª ordem ou não simplex e r < 0 no axissimétrico.
   Nota na ADR 0014. 9 testes de integração (série e `mpirun -n 2`).
+- **k(T) tabelado pronto** (autônomo, 08/12/2026), branch `feat/tabulated-properties`
+  (empilhada na `feat/mesh-file`), com push: `material_tables`/`material_expression` no contexto
+  (interpolação linear em UFL, constante fora da tabela); calor põe a condução em `nonlinear`
+  quando k é tabelado. Kirchhoff (parede 1D) rel 3e-13 em 4 iterações; MMS P1 2,09 / P2 2,91;
+  transiente → estacionário. ρ e c_p tabelados recusados (massa bilinear); `extrapolation: error`
+  recusado. Nota na ADR 0013. Suíte completa: 56 testes de integração (série e `mpirun -n 2`),
+  395 unitários.
 - Pendências conhecidas (não feitas): escolher grau P2 no YAML (precisa
   de decisão: onde fica no domínio, ADR 0013 carrega formulações como instâncias); saída sem
   perda em alta ordem (VTX/ADIOS2); condições em faces internas (integrais `dS`).

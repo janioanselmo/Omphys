@@ -7,14 +7,14 @@ lookups themselves. dolfinx and ufl are imported inside the methods.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
-from omphys.domain.materials import ConstantModel
+from omphys.domain.materials import ConstantModel, Extrapolation, Material, TabulatedModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity, UnknownEntityError
@@ -125,6 +125,27 @@ class FenicsxFormulation(Protocol):
             stands for the unknown field in ``N(u; v)``.
         """
         ...
+
+
+def interpolate_table(table: TabulatedModel, x: Any) -> Any:
+    """UFL expression of a table, linearly interpolated in ``x`` and constant outside it.
+
+    Parameters
+    ----------
+    table : TabulatedModel
+        The table; points and values are used in SI units.
+    x : Any
+        UFL expression of the variable, in SI units.
+    """
+    import ufl
+
+    xs = [point.si_value for point in table.points]
+    ys = [value.si_value for value in table.values]
+    result: Any = ys[-1]
+    for i in range(len(xs) - 2, -1, -1):
+        slope = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])
+        result = ufl.conditional(ufl.lt(x, xs[i + 1]), ys[i] + slope * (x - xs[i]), result)
+    return ufl.conditional(ufl.lt(x, xs[0]), ys[0], result)
 
 
 class WeightedMeasure:
@@ -264,19 +285,9 @@ class FenicsxContext:
 
         return fem.Constant(self.mesh, default_scalar_type(value.si_value))
 
-    def material_field(self, name: str) -> Any:
-        """Cell-wise (DG0) field of a material property over the physics' regions.
-
-        Raises
-        ------
-        SimulationError
-            If a region's material lacks the property, or the property is
-            tabulated (not supported by the backend yet).
-        """
-        from dolfinx import fem
-
-        space = fem.functionspace(self.mesh, ("DG", 0))
-        values = fem.Function(space, name=name)
+    def _property_models(self, name: str) -> list[tuple[Identifier, Material, Any]]:
+        """(region, material, property model) of a property over the physics' regions."""
+        models = []
         for region in self.regions():
             material = self.model.material_of(region)
             if material is None:  # pragma: no cover - the model already checks this
@@ -288,16 +299,93 @@ class FenicsxContext:
                 kind = "stationary" if isinstance(self.step, Stationary) else "transient"
                 msg = f"physics {self.setup.label}: {error} (needed by the {kind} step)"
                 raise SimulationError(msg) from error
-            if not isinstance(prop.model, ConstantModel):
+            models.append((region, material, prop.model))
+        return models
+
+    def material_tables(self, name: str) -> tuple[TabulatedModel, ...]:
+        """Tables of a property over the physics' regions (empty if it is constant everywhere).
+
+        A formulation uses this to know whether a property depends on a field
+        (then its terms are nonlinear, see :meth:`material_expression`).
+        """
+        return tuple(m for _, _, m in self._property_models(name) if isinstance(m, TabulatedModel))
+
+    def material_field(self, name: str) -> Any:
+        """Cell-wise (DG0) field of a constant material property over the physics' regions.
+
+        Raises
+        ------
+        SimulationError
+            If a region's material lacks the property, or the property is
+            tabulated (use :meth:`material_expression`).
+        """
+        from dolfinx import fem
+
+        space = fem.functionspace(self.mesh, ("DG", 0))
+        values = fem.Function(space, name=name)
+        for region, material, model in self._property_models(name):
+            if not isinstance(model, ConstantModel):
                 msg = (
-                    f"material {material.id}: {name} is tabulated; the FEniCSx backend "
-                    "supports constant properties for now"
+                    f"material {material.id}: {name} is tabulated in {model.variable}; "
+                    f"the physics {self.setup.label} needs it constant here"
                 )
                 raise SimulationError(msg)
             cells = self.cell_tags.find(self.region_tag(region))
-            values.x.array[cells] = prop.model.value.si_value
+            values.x.array[cells] = model.value.si_value
         values.x.scatter_forward()
         return values
+
+    def material_expression(self, name: str, fields: Mapping[str, Any]) -> Any:
+        """UFL expression of a material property that may be tabulated in a solved field.
+
+        Constant regions contribute a DG0 field; each tabulated region adds its
+        table, linearly interpolated in the field it depends on and held
+        constant outside the table, times the region's indicator.
+
+        Parameters
+        ----------
+        name : str
+            The property, e.g. ``thermal_conductivity``.
+        fields : Mapping[str, Any]
+            UFL expressions of the fields the tables may depend on, by variable
+            name, e.g. ``{"temperature": u}``, in SI units.
+
+        Raises
+        ------
+        SimulationError
+            If a material lacks the property, a table depends on a variable not
+            in ``fields``, or a table refuses extrapolation (not supported).
+        """
+        from dolfinx import fem
+
+        space = fem.functionspace(self.mesh, ("DG", 0))
+        constant = fem.Function(space, name=name)
+        expression: Any = constant
+        for region, material, model in self._property_models(name):
+            cells = self.cell_tags.find(self.region_tag(region))
+            if isinstance(model, ConstantModel):
+                constant.x.array[cells] = model.value.si_value
+                continue
+            variable = str(model.variable)
+            if variable not in fields:
+                solved = ", ".join(fields) or "nothing"
+                msg = (
+                    f"material {material.id}: {name} is tabulated in {variable}, which the "
+                    f"physics {self.setup.label} does not solve (it solves {solved})"
+                )
+                raise SimulationError(msg)
+            if model.extrapolation is Extrapolation.ERROR:
+                msg = (
+                    f"material {material.id}: the table of {name} refuses extrapolation; "
+                    "the FEniCSx backend holds the end values (extrapolation: constant)"
+                )
+                raise SimulationError(msg)
+            indicator = fem.Function(space)
+            indicator.x.array[cells] = 1.0
+            indicator.x.scatter_forward()
+            expression = expression + indicator * interpolate_table(model, fields[variable])
+        constant.x.scatter_forward()
+        return expression
 
     def boundary_dofs(self, space: Any, boundaries: Iterable[Identifier]) -> Any:
         """Degrees of freedom of ``space`` on some boundaries."""

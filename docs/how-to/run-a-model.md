@@ -83,7 +83,8 @@ Stationary and transient studies of one physics at a time, on a Gmsh
 primitive (also `2d_axisymmetric`), a CAD file (STEP, IGES, BREP) or a Gmsh
 mesh file (`.msh`; see `geometry.source` in the
 [model file reference](../reference/model-file.md)),
-with constant material properties and boundary data constant in time. Each step
+with constant material properties (thermal conductivity may also be a table in
+temperature, solved with Newton's method) and boundary data constant in time. Each step
 of a study starts from the fields of the previous steps; a transient step whose
 physics was not solved before starts from `initial`. A transient heat study
 needs `density` and `heat_capacity` in every material.

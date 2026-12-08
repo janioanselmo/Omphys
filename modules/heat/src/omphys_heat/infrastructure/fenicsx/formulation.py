@@ -18,7 +18,9 @@ nonlinear term
 
     N(T; v) = \sum_{\text{rad}} \int_{\Gamma} \varepsilon \sigma (T^4 - T_{amb}^4) v \, ds
 
-and the backend then uses Newton's method. On ``2d_axisymmetric`` models the
+and the backend then uses Newton's method. A thermal conductivity tabulated in
+temperature, :math:`k(T)`, moves the conduction term into :math:`N` as
+:math:`\int_\Omega k(T) \nabla T \cdot \nabla v \, dx`. On ``2d_axisymmetric`` models the
 context's measures carry the weight :math:`2 \pi r`, which is all the scalar
 conduction operator needs in cylindrical coordinates :math:`(r, z)`. A
 transient step adds the mass term
@@ -76,10 +78,14 @@ class HeatFenicsxFormulation:
         context.check_whole_domain()
         space = fem.functionspace(context.mesh, ("Lagrange", self.degree))
         t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
-        k = context.material_field("thermal_conductivity")
         dx = context.dx()
-        a: Any = k * ufl.inner(ufl.grad(t), ufl.grad(v)) * dx
-        rhs: Any = fem.Constant(context.mesh, default_scalar_type(0.0)) * v * dx
+        zero = fem.Constant(context.mesh, default_scalar_type(0.0))
+        if context.material_tables("thermal_conductivity"):
+            a: Any = zero * t * v * dx  # conduction with k(T) is in :meth:`nonlinear`
+        else:
+            k = context.material_field("thermal_conductivity")
+            a = k * ufl.inner(ufl.grad(t), ufl.grad(v)) * dx
+        rhs: Any = zero * v * dx
         bcs = []
         for condition in setup.boundary_conditions:
             kind = str(condition.type)
@@ -128,31 +134,45 @@ class HeatFenicsxFormulation:
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:
-        """Build the radiation term ``eps sigma (T^4 - T_amb^4) v ds``; ``None`` without radiation.
+        """Build the nonlinear terms; ``None`` without radiation or a tabulated conductivity.
 
-        Newton starts, when nothing better is known, from the highest
-        temperature given in the boundary conditions: T^4 is convex, so Newton
-        converges from above without overshooting below absolute zero.
+        Radiation gives ``eps sigma (T^4 - T_amb^4) v ds``; a conductivity
+        tabulated in temperature gives ``k(T) grad T . grad v dx``. Newton
+        starts, when nothing better is known, from the highest temperature
+        given in the boundary conditions (T^4 is convex, so Newton converges
+        from above without going below absolute zero), or else from the middle
+        of the conductivity tables.
         """
         import ufl
 
         radiation = [c for c in setup.boundary_conditions if str(c.type) == "radiation"]
-        if not radiation:
+        tables = context.material_tables("thermal_conductivity")
+        if not radiation and not tables:
             return None
         v = ufl.TestFunction(u.function_space)
-        sigma = STEFAN_BOLTZMANN
-        form: Any = None
+        terms: list[Any] = []
+        if tables:
+            k = context.material_expression("thermal_conductivity", {FIELD: u})
+            terms.append(k * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx())
         for condition in radiation:
             eps = context.constant(condition.parameters.get("emissivity"))
             t_amb = context.constant(condition.parameters.get("ambient_temperature"))
-            term = eps * sigma * (u**4 - t_amb**4) * v * context.ds(condition.boundaries)
-            form = term if form is None else form + term
-        guess = max(
+            ds = context.ds(condition.boundaries)
+            terms.append(eps * STEFAN_BOLTZMANN * (u**4 - t_amb**4) * v * ds)
+        form = terms[0]
+        for term in terms[1:]:
+            form = form + term
+        temperatures = [
             condition.parameters.get(name).si_value
             for condition in setup.boundary_conditions
             for name in TEMPERATURE_PARAMETERS
             if name in condition.parameters
-        )
+        ]
+        if temperatures:
+            guess = max(temperatures)
+        else:
+            points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
+            guess = 0.5 * (min(points) + max(points))
         return NonlinearTerms(form, guess)
 
 
