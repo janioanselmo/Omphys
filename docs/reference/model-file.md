@@ -72,6 +72,22 @@ studies:
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
 
+## Mesh size
+
+`mesh.max_size` and `mesh.min_size` apply when Omphys meshes the geometry with
+Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
+
+- `max_size` is the target element size everywhere: a larger value gives a
+  coarser mesh, a smaller one a finer mesh. Gmsh aims at the size; in 3D the
+  longest edge of a tetrahedron may reach about twice it.
+- Without `max_size`, Gmsh's default applies: about a tenth of the diagonal of
+  the geometry's bounding box.
+- `min_size` (not larger than `max_size`) raises any size below it; with
+  `max_size` set it has no effect yet (there are no local refinements), and
+  without it, it coarsens a mesh whose default size is smaller.
+- A ready-made mesh file (`geometry.source.mesh`) is used as it is: both
+  settings are ignored, and `omphys run` and `manifest.json` (`geometry.note`) say so.
+
 ## Discretization (element degree)
 
 Each physics chooses the polynomial degree of its finite elements (ADR 0017):
@@ -124,10 +140,9 @@ geometry:
 
 Sides are `xmin`, `xmax`, `ymin`, `ymax`, `zmin` and `zmax` (those that exist
 on the primitive). A side belongs to at most one boundary; sides not named get
-the physics' natural condition (insulated, for heat). `mesh.max_size` caps the
-element size: values larger than Gmsh's default (about a tenth of the domain)
-do not coarsen the mesh. Only simplex cells and `geometric_order: 1` are
-supported for now.
+the physics' natural condition (insulated, for heat). The element size comes
+from `mesh.max_size` (see [Mesh size](#mesh-size)). Only simplex cells and
+`geometric_order: 1` are supported for now.
 
 On `2d_axisymmetric` models the rectangle is a half-section of the solid of
 revolution: `x` is the radius r (it must be at r ≥ 0) and `y` the axial
