@@ -1,0 +1,117 @@
+"""Studies and their steps."""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+
+from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.study.settings import (
+    CouplingStrategy,
+    SolverSettings,
+    TimeScheme,
+    TimeSpan,
+)
+
+
+def _check_unique_physics(physics: tuple[Identifier, ...], step: str) -> None:
+    repeated = sorted(str(p) for p, count in Counter(physics).items() if count > 1)
+    if repeated:
+        msg = f"{step} step lists physics more than once: {', '.join(repeated)}"
+        raise InvariantViolationError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class Stationary:
+    """Steady-state step: solve without time derivatives.
+
+    Parameters
+    ----------
+    physics : tuple of Identifier, optional
+        Labels of the physics setups to solve; empty means all of them.
+    solver : SolverSettings, optional
+        Solver settings.
+    """
+
+    physics: tuple[Identifier, ...] = ()
+    solver: SolverSettings = field(default_factory=SolverSettings)
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        object.__setattr__(self, "physics", tuple(self.physics))
+        _check_unique_physics(self.physics, "stationary")
+
+
+@dataclass(frozen=True, slots=True)
+class Transient:
+    """Time-dependent step with a fixed time step.
+
+    Adaptive time stepping and eigenvalue steps (RF-21) come later.
+
+    Parameters
+    ----------
+    span : TimeSpan
+        Start, end and step.
+    physics : tuple of Identifier, optional
+        Labels of the physics setups to solve; empty means all of them.
+    scheme : TimeScheme, optional
+        Backward Euler by default.
+    solver : SolverSettings, optional
+        Solver settings.
+    output_every : int, optional
+        Write results every this many steps; at least 1.
+
+    Raises
+    ------
+    InvariantViolationError
+        If ``output_every`` is not a positive integer or a physics repeats.
+    """
+
+    span: TimeSpan
+    physics: tuple[Identifier, ...] = ()
+    scheme: TimeScheme = TimeScheme.BACKWARD_EULER
+    solver: SolverSettings = field(default_factory=SolverSettings)
+    output_every: int = 1
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        object.__setattr__(self, "physics", tuple(self.physics))
+        _check_unique_physics(self.physics, "transient")
+        if type(self.output_every) is not int or self.output_every < 1:
+            msg = f"output_every must be a positive integer, got {self.output_every!r}"
+            raise InvariantViolationError(msg)
+
+
+Step = Stationary | Transient
+"""One step of a study."""
+
+
+@dataclass(frozen=True, slots=True)
+class Study:
+    """A sequence of steps solved in order; each step starts from the previous result.
+
+    Parameters
+    ----------
+    name : Identifier
+        Name of the study in the model.
+    steps : tuple of Step
+        At least one step.
+    coupling_strategy : CouplingStrategy, optional
+        Monolithic (default) or segregated.
+
+    Raises
+    ------
+    InvariantViolationError
+        If there is no step.
+    """
+
+    name: Identifier
+    steps: tuple[Step, ...]
+    coupling_strategy: CouplingStrategy = CouplingStrategy.MONOLITHIC
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        object.__setattr__(self, "steps", tuple(self.steps))
+        if not self.steps:
+            msg = f"study {self.name} needs at least one step"
+            raise InvariantViolationError(msg)

@@ -1,0 +1,145 @@
+"""Value objects that say how a study is solved: time span, schemes and solver settings."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from enum import Enum
+
+from omphys.domain.shared import InvariantViolationError, Quantity
+
+_RELATIVE_SLACK = 1e-9
+
+
+@dataclass(frozen=True, slots=True)
+class TimeSpan:
+    """Time interval of a transient step, with a fixed time step.
+
+    Parameters
+    ----------
+    end : Quantity
+        Final time, in s.
+    step : Quantity
+        Time step, in s; positive and not longer than the interval.
+    start : Quantity, optional
+        Initial time, in s; 0 s by default.
+
+    Raises
+    ------
+    UnitError
+        If a value is not a time.
+    InvariantViolationError
+        If ``end <= start``, or the step is not positive or exceeds the interval.
+    """
+
+    end: Quantity
+    step: Quantity
+    start: Quantity = field(default_factory=lambda: Quantity.of(0, "s"))
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        for name in ("start", "end", "step"):
+            getattr(self, name).require_dimension("s", name=f"time span {name}")
+        if self.end.si_value <= self.start.si_value:
+            msg = f"time span end ({self.end}) must be after start ({self.start})"
+            raise InvariantViolationError(msg)
+        if self.step.si_value <= 0:
+            msg = f"time step must be positive, got {self.step}"
+            raise InvariantViolationError(msg)
+        if self.step.si_value > self.duration * (1 + _RELATIVE_SLACK):
+            msg = f"time step ({self.step}) exceeds the time span ({self.duration:g} s)"
+            raise InvariantViolationError(msg)
+
+    @property
+    def duration(self) -> float:
+        """Length of the interval, in s."""
+        return self.end.si_value - self.start.si_value
+
+    @property
+    def number_of_steps(self) -> int:
+        """Number of steps to reach ``end``; the last one may be shorter."""
+        return max(1, math.ceil(self.duration / self.step.si_value * (1 - _RELATIVE_SLACK)))
+
+
+class TimeScheme(Enum):
+    """Time integration scheme of a transient step.
+
+    Attributes
+    ----------
+    BACKWARD_EULER
+        First order, unconditionally stable, damps oscillations. The default.
+    CRANK_NICOLSON
+        Second order; may oscillate with large steps and sharp initial data.
+    """
+
+    BACKWARD_EULER = "backward_euler"
+    CRANK_NICOLSON = "crank_nicolson"
+
+
+class LinearSolver(Enum):
+    """Kind of linear solver.
+
+    Attributes
+    ----------
+    DIRECT
+        LU factorisation (MUMPS). Robust; memory grows fast with problem size.
+    ITERATIVE
+        Krylov method with a preconditioner. Scales to large problems.
+    """
+
+    DIRECT = "direct"
+    ITERATIVE = "iterative"
+
+
+class CouplingStrategy(Enum):
+    """How the physics of a study are solved together (RF-23).
+
+    Attributes
+    ----------
+    MONOLITHIC
+        All fields in one system. Robust for strong coupling.
+    SEGREGATED
+        One physics at a time, iterating until they agree. Cheaper per iteration.
+    """
+
+    MONOLITHIC = "monolithic"
+    SEGREGATED = "segregated"
+
+
+@dataclass(frozen=True, slots=True)
+class SolverSettings:
+    """Settings of the nonlinear (Newton) and linear solvers.
+
+    Parameters
+    ----------
+    linear_solver : LinearSolver, optional
+        Direct (default) or iterative.
+    relative_tolerance : float, optional
+        Newton stops when the residual drops by this factor; in (0, 1).
+    absolute_tolerance : float, optional
+        Newton stops when the residual norm falls below this value; positive.
+    max_iterations : int, optional
+        Newton iteration limit; at least 1.
+
+    Raises
+    ------
+    InvariantViolationError
+        If a tolerance or the iteration limit is out of range.
+    """
+
+    linear_solver: LinearSolver = LinearSolver.DIRECT
+    relative_tolerance: float = 1e-8
+    absolute_tolerance: float = 1e-10
+    max_iterations: int = 25
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        if not 0 < self.relative_tolerance < 1:
+            msg = f"relative_tolerance must be in (0, 1), got {self.relative_tolerance!r}"
+            raise InvariantViolationError(msg)
+        if not (math.isfinite(self.absolute_tolerance) and self.absolute_tolerance > 0):
+            msg = f"absolute_tolerance must be positive, got {self.absolute_tolerance!r}"
+            raise InvariantViolationError(msg)
+        if type(self.max_iterations) is not int or self.max_iterations < 1:
+            msg = f"max_iterations must be a positive integer, got {self.max_iterations!r}"
+            raise InvariantViolationError(msg)

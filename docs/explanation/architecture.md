@@ -161,7 +161,7 @@ referências entre eles fecharem.
 | Materials | Materiais de qualquer área e suas propriedades | `Material`, `MaterialLibrary` | `Property`, `PropertyModel`, `Reference` |
 | Physics | Abstrações de equações de campo | `PhysicsInterface` (descrição declarativa publicada pelos módulos), `PhysicsSetup` (a física configurada no modelo) | `BoundaryCondition`, `Source`, `FieldVariable`, `InitialCondition`, `ParameterSpec`, `Parameters` |
 | Coupling | Abstrações de acoplamento | `Coupling` (concretos nos módulos) | `CouplingDirection` |
-| Study | O que resolver e como avançar no tempo | `Study`, `Step` | `TimeSpan`, `SolverSettings`, `CouplingStrategy` |
+| Study | O que resolver e como avançar no tempo | `Study`, `Step` (`Stationary`, `Transient`) | `TimeSpan`, `TimeScheme`, `SolverSettings`, `CouplingStrategy` |
 | Results | O que medir e exportar | `ResultSet`, `Probe`, `DerivedQuantity` | `FieldSnapshot`, `ExportFormat` |
 | Verification | Provar que o código está certo | `Benchmark`, `ConvergenceStudy` | `ReferenceSolution`, `ErrorNorm`, `ExpectedRate` |
 | Modules | Descobrir, registrar e checar módulos | `ModuleRegistry` | `ModuleManifest`, `ModuleKind` |
