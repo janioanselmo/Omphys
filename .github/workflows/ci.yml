@@ -45,6 +45,11 @@ jobs:
   integration:
     name: Integration tests (FEniCSx)
     runs-on: ubuntu-latest
+    env:
+      # MPICH (conda-forge) talks through UCX, which tried the RDMA card (Azure MANA) some
+      # runners have and failed with "Address not valid" in MPI_Init: the job died now and then
+      # with code 143 within a second (08/12/2026). Shared memory and TCP only.
+      UCX_TLS: self,sm,tcp
     defaults:
       run:
         shell: bash -el {0}
@@ -53,9 +58,7 @@ jobs:
       - uses: mamba-org/setup-micromamba@v2
         with:
           environment-file: environment.yml
-          # A restored environment cache made pytest exit with code 143 in 1 s
-          # (08/12/2026); cache only the downloaded packages.
-          cache-downloads: true
+          cache-environment: true
       - run: pip install -e ./core -e ./modules/heat
       - run: python -m pytest -m integration -q
       - name: Integration tests with MPI (2 processes)
