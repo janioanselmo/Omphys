@@ -9,11 +9,15 @@ from typing import Any
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import GmshCadMesher
+from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
 
 
 class GmshMesher:
-    """Mesh a primitive (``source.primitive``) or a CAD file (``source.cad``) with Gmsh."""
+    """Mesh a primitive (``source.primitive``) or a CAD file (``source.cad``), or read a mesh.
+
+    A ready-made Gmsh mesh (``source.mesh``) is read as it is.
+    """
 
     def mesh(
         self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
@@ -27,10 +31,13 @@ class GmshMesher:
         """
         if source is not None and "cad" in source:
             return GmshCadMesher().mesh(model, source, base_dir)
+        if source is not None and "mesh" in source:
+            return GmshMeshFileReader().mesh(model, source, base_dir)
         if source is not None and "primitive" in source:
             return GmshPrimitiveMesher().mesh(model, source, base_dir)
         msg = (
             "geometry.source is required to build the geometry: "
-            "a primitive (primitive: box) or a CAD file (cad: part.step)"
+            "a primitive (primitive: box), a CAD file (cad: part.step) "
+            "or a Gmsh mesh (mesh: part.msh)"
         )
         raise SimulationError(msg)

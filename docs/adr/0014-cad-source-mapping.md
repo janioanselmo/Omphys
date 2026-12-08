@@ -42,6 +42,17 @@ Gmsh 4.15 and OpenCASCADE 8.0 (2026-12-08) showed:
 7. Errors found while building on rank 0 are broadcast, so that every MPI
    process fails with the same message instead of waiting forever.
 
+## Notes
+
+- 2026-12-08 (Gmsh mesh files): `geometry.source.mesh` reads a ready-made
+  `.msh` file (`GmshMeshFileReader`), the route mentioned under "Alternatives"
+  for RF-02's mesh import. There the physical groups carry names, so regions
+  and boundaries are selected by group name (default: the region's own name),
+  with an optional `unit`. The same rules hold: every cell in a region,
+  boundaries on the outer surface (checked on the distributed mesh), errors
+  shared by every MPI process, mapping report in the manifest. It works in 1D,
+  2D, 2D axisymmetric and 3D.
+
 ## Alternatives considered
 
 - **Face names only:** most STEP files would be unusable.

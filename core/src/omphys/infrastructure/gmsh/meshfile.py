@@ -1,0 +1,328 @@
+"""``GeometryMesher`` adapter for ready-made Gmsh meshes (``.msh``) with physical groups (RF-02).
+
+The mesh is made elsewhere (Gmsh's GUI, a script, another tool that writes
+``.msh``); its physical groups give the regions (groups of the mesh dimension)
+and the boundaries (one dimension lower)::
+
+    geometry:
+      space: 2d
+      regions: [wall]
+      boundaries: [hot_face, cooled_face]
+      source:
+        mesh: wall.msh                  # Gmsh mesh, format 2 or 4; relative to the model
+        unit: mm                        # optional: length unit of the file (default m)
+        regions:                        # optional; by default a region takes the physical
+          wall: [Steel, Weld]           #   group named like it; here two groups
+        boundaries:
+          hot_face: Inner               # physical group "Inner"
+
+Every cell must belong to a region, and boundary groups must lie on the outer
+surface (conditions on faces between cells come later). ``mesh.max_size`` and
+``mesh.min_size`` do not apply: the file's mesh is used as it is. The mapping is
+reported in the run manifest. Gmsh, dolfinx and mpi4py are imported inside the
+functions.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Any
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
+
+from omphys.application.dto.convert import quantity
+from omphys.application.ports.simulation import MeshedGeometry, SimulationError
+from omphys.domain.geometry import Space
+from omphys.domain.model import SimulationModel
+from omphys.domain.shared import DomainError
+from omphys.infrastructure.engine import engine_missing
+from omphys.infrastructure.gmsh.common import check_mesh_settings, on_root, to_dolfinx
+
+_SIMPLICES = {1: "Line", 2: "Triangle", 3: "Tetrahedron"}
+"""Gmsh element family of the simplex of each dimension."""
+
+
+def _as_list(value: Any) -> Any:
+    return [value] if isinstance(value, str) else value
+
+
+GroupNames = Annotated[list[str], BeforeValidator(_as_list), Field(min_length=1)]
+
+
+class MeshFileSource(BaseModel):
+    """Shape of ``geometry.source`` for a Gmsh mesh file."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mesh: str
+    unit: str | None = None
+    regions: dict[str, GroupNames] = Field(default_factory=dict)
+    boundaries: dict[str, GroupNames] = Field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class MeshFile:
+    """A checked mesh-file source: the file, the scale to metres and the group names."""
+
+    spec: MeshFileSource
+    path: Path
+    scale: float
+
+    def groups(self, kind: str, name: str) -> list[str]:
+        """Physical group names that make region or boundary ``name``."""
+        given: dict[str, list[str]] = getattr(self.spec, kind)
+        return given.get(name, [name])
+
+
+def parse_mesh_source(
+    model: SimulationModel, source: Mapping[str, Any], base_dir: Path
+) -> MeshFile:
+    """Check a mesh-file ``geometry.source`` against the model, without opening the file.
+
+    Raises
+    ------
+    SimulationError
+        If the source is malformed, the file is missing or not ``.msh``, the
+        unit is not a length or a name is not declared.
+    """
+    try:
+        spec = MeshFileSource.model_validate(source)
+    except ValidationError as error:
+        first = error.errors()[0]
+        where = ".".join(str(p) for p in first["loc"])
+        msg = f"geometry.source.{where}: {first['msg']}"
+        raise SimulationError(msg) from error
+    path = Path(spec.mesh)
+    if not path.is_absolute():
+        path = base_dir / path
+    if path.suffix.lower() != ".msh":
+        msg = f"geometry.source.mesh: expected a Gmsh .msh file, got {path.suffix!r}"
+        raise SimulationError(msg)
+    if not path.is_file():
+        msg = f"geometry.source.mesh: file not found: {path}"
+        raise SimulationError(msg)
+    scale = 1.0
+    if spec.unit is not None:
+        try:
+            scale = quantity(f"1 {spec.unit}").require_dimension("m", name="unit").si_value
+        except DomainError as error:
+            msg = f"geometry.source.unit: {error}"
+            raise SimulationError(msg) from error
+    for what, declared, given in (
+        ("regions", model.geometry.region_names, spec.regions),
+        ("boundaries", model.geometry.boundary_names, spec.boundaries),
+    ):
+        unknown = sorted(set(given) - {str(name) for name in declared})
+        if unknown:
+            msg = f"geometry.source.{what} names undeclared {what}: {', '.join(unknown)}"
+            raise SimulationError(msg)
+    return MeshFile(spec, path, scale)
+
+
+class GmshMeshFileReader:
+    """Read a Gmsh mesh, map its physical groups to regions and boundaries, and distribute it."""
+
+    def mesh(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> MeshedGeometry:
+        """Read the mesh described by ``source``.
+
+        Raises
+        ------
+        SimulationError
+            If the source is invalid, a group is missing, a cell has no region,
+            the elements are not first-order simplices, a boundary group is not
+            on the outer surface, or (2d_axisymmetric) the mesh reaches r < 0.
+        """
+        if source is None:  # pragma: no cover - GmshMesher dispatches on "mesh"
+            msg = "geometry.source is required"
+            raise SimulationError(msg)
+        spec = parse_mesh_source(model, source, base_dir)
+        check_mesh_settings(model)
+        try:
+            import gmsh
+            from mpi4py import MPI
+        except ImportError as error:
+            raise engine_missing(error) from error
+
+        comm = MPI.COMM_WORLD
+        dimension = model.geometry.space.dimension
+        region_tags = {
+            str(name): index for index, name in enumerate(model.geometry.region_names, start=1)
+        }
+        boundary_tags = {
+            str(name): index for index, name in enumerate(model.geometry.boundary_names, start=1)
+        }
+        gmsh.initialize()
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+
+            def build() -> dict[str, Any]:
+                gmsh.open(str(spec.path))
+                _check_elements(gmsh, dimension, spec)
+                return _map(gmsh, spec, dimension, region_tags, boundary_tags, model)
+
+            report = on_root(comm, build)
+            meshed = to_dolfinx(gmsh, comm, dimension, region_tags, boundary_tags, report)
+        finally:
+            gmsh.finalize()
+        if spec.scale != 1.0:
+            meshed.handle.mesh.geometry.x[:] *= spec.scale
+        _check_outer(meshed, boundary_tags)
+        if model.geometry.space is Space.AXISYMMETRIC:
+            _check_radius(meshed)
+        return meshed
+
+
+def _check_elements(gmsh: Any, dimension: int, spec: MeshFile) -> None:
+    """Raise unless the cells are first-order simplices of the model's dimension."""
+    types = gmsh.model.mesh.getElementTypes(dimension)
+    if not len(types):
+        msg = f"{spec.path.name} has no elements of dimension {dimension}"
+        raise SimulationError(msg)
+    for kind in types:
+        name, _, order, *_ = gmsh.model.mesh.getElementProperties(kind)
+        if order != 1 or not str(name).startswith(_SIMPLICES[dimension]):
+            msg = (
+                f"{spec.path.name} has {name} elements; only first-order "
+                f"{_SIMPLICES[dimension].lower()}s are supported for now"
+            )
+            raise SimulationError(msg)
+
+
+def _elements(gmsh: Any, dim: int, tag: int) -> int:
+    """Count the mesh elements on one entity."""
+    _, tags, _ = gmsh.model.mesh.getElements(dim, tag)
+    return sum(len(t) for t in tags)
+
+
+def _groups(gmsh: Any, dim: int) -> dict[str, list[int]]:
+    """Physical groups of one dimension: name (or ``#tag``) to their entities."""
+    groups: dict[str, list[int]] = {}
+    for _, tag in gmsh.model.getPhysicalGroups(dim):
+        name = gmsh.model.getPhysicalName(dim, tag) or f"#{tag}"
+        entities = gmsh.model.getEntitiesForPhysicalGroup(dim, tag)
+        groups.setdefault(name, []).extend(int(e) for e in entities)
+    return groups
+
+
+def _map(
+    gmsh: Any,
+    spec: MeshFile,
+    dimension: int,
+    region_tags: Mapping[str, int],
+    boundary_tags: Mapping[str, int],
+    model: SimulationModel,
+) -> dict[str, Any]:
+    """Replace the file's physical groups with the model's; return the mapping report.
+
+    Raises
+    ------
+    SimulationError
+        If a group is missing, an entity is in two regions or boundaries, or
+        a cell has no region.
+    """
+    report: dict[str, Any] = {
+        "source": "mesh",
+        "file": str(spec.path),
+        "sha256": hashlib.sha256(spec.path.read_bytes()).hexdigest(),
+        "unit": spec.spec.unit or "m",
+    }
+    if model.mesh.max_size is not None or model.mesh.min_size is not None:
+        report["note"] = "mesh.max_size and mesh.min_size do not apply to a mesh file"
+    chosen: dict[str, dict[str, list[int]]] = {"regions": {}, "boundaries": {}}
+    for kind, dim, tags, what in (
+        ("regions", dimension, region_tags, "cells"),
+        ("boundaries", dimension - 1, boundary_tags, "facets"),
+    ):
+        groups = _groups(gmsh, dim)
+        owner: dict[int, str] = {}
+        entries: dict[str, Any] = {}
+        for name in tags:
+            wanted = spec.groups(kind, name)
+            missing = [g for g in wanted if g not in groups]
+            if missing:
+                available = ", ".join(sorted(groups)) or "(none)"
+                msg = (
+                    f"{'region' if kind == 'regions' else 'boundary'} {name}: no physical group "
+                    f"{', '.join(missing)} of dimension {dim} in {spec.path.name}; "
+                    f"groups: {available}"
+                )
+                raise SimulationError(msg)
+            entities = sorted({e for g in wanted for e in groups[g]})
+            for entity in entities:
+                if entity in owner and owner[entity] != name:
+                    msg = (
+                        f"mesh entity ({dim}, {entity}) is in both {kind} "
+                        f"{owner[entity]} and {name}"
+                    )
+                    raise SimulationError(msg)
+                owner[entity] = name
+            chosen[kind][name] = entities
+            entries[name] = {
+                "groups": wanted,
+                what: sum(_elements(gmsh, dim, e) for e in entities),
+            }
+        report[kind] = entries
+        if kind == "regions":
+            meshed = [t for _, t in gmsh.model.getEntities(dim) if _elements(gmsh, dim, t)]
+            orphans = [t for t in meshed if t not in owner]
+            if orphans:
+                cells = sum(_elements(gmsh, dim, t) for t in orphans)
+                msg = (
+                    f"{cells} cell(s) of {spec.path.name} belong to no region; "
+                    "put them in a physical group of a region"
+                )
+                raise SimulationError(msg)
+    gmsh.model.removePhysicalGroups()
+    for name, tag in region_tags.items():
+        gmsh.model.addPhysicalGroup(dimension, chosen["regions"][name], tag, name=name)
+    for name, tag in boundary_tags.items():
+        gmsh.model.addPhysicalGroup(dimension - 1, chosen["boundaries"][name], tag, name=name)
+    return report
+
+
+def _check_outer(meshed: MeshedGeometry, boundary_tags: Mapping[str, int]) -> None:
+    """Raise if a boundary has facets between two cells (conditions are on outer facets)."""
+    import numpy as np
+    from dolfinx.mesh import exterior_facet_indices
+    from mpi4py import MPI
+
+    data = meshed.handle
+    topology = data.mesh.topology
+    dim = topology.dim
+    topology.create_connectivity(dim - 1, dim)
+    outer = exterior_facet_indices(topology)
+    owned = topology.index_map(dim - 1).size_local
+    for name, tag in boundary_tags.items():
+        facets = data.facet_tags.find(tag)
+        facets = facets[facets < owned]
+        inner = int(np.count_nonzero(~np.isin(facets, outer)))
+        inner = data.mesh.comm.allreduce(inner, op=MPI.SUM)
+        if inner:
+            msg = (
+                f"boundary {name} has {inner} facet(s) between two cells; "
+                "conditions apply on the outer surface only for now"
+            )
+            raise SimulationError(msg)
+
+
+def _check_radius(meshed: MeshedGeometry) -> None:
+    """Raise if a 2d_axisymmetric mesh reaches r < 0 (x is the radius)."""
+    from mpi4py import MPI
+
+    mesh = meshed.handle.mesh
+    x = mesh.geometry.x
+    low = float(x[:, 0].min()) if len(x) else 0.0
+    low = mesh.comm.allreduce(low, op=MPI.MIN)
+    span = float(abs(x[:, 0]).max()) if len(x) else 0.0
+    span = mesh.comm.allreduce(span, op=MPI.MAX)
+    if low < -1e-9 * max(span, 1.0):
+        msg = (
+            "a 2d_axisymmetric mesh must lie at r >= 0 (x is the radius); "
+            f"it reaches r = {low:g} m"
+        )
+        raise SimulationError(msg)

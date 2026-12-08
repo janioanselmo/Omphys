@@ -176,6 +176,12 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
   (empilhada na `feat/axisymmetric`), com push: parâmetro errado aponta a linha do próprio
   parâmetro (`...boundary_conditions[1].heat_transfer_coefficient`); erros de referência cruzada
   ganham linha e campo (`ProblemPath` no domínio, `ModelValidationError.paths`).
+- **Malha Gmsh pronta (`.msh`)** (autônomo, 08/12/2026), branch `feat/mesh-file` (empilhada na
+  `fix/validation-line`), com push: `geometry.source.mesh` lê `.msh` (formato 2 ou 4); grupos
+  físicos viram regiões/contornos por nome (padrão: o nome da região; vários grupos por região),
+  `unit` opcional; recusa célula sem região, contorno entre células (checado na malha dolfinx,
+  `exterior_facet_indices`), elemento de 2ª ordem ou não simplex e r < 0 no axissimétrico.
+  Nota na ADR 0014. 9 testes de integração (série e `mpirun -n 2`).
 - Pendências conhecidas (não feitas): escolher grau P2 no YAML (precisa
   de decisão: onde fica no domínio, ADR 0013 carrega formulações como instâncias); saída sem
   perda em alta ordem (VTX/ADIOS2); condições em faces internas (integrais `dS`).
