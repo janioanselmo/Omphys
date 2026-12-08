@@ -77,7 +77,7 @@ def model_file(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def fake_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api, "GmshPrimitiveMesher", FakeMesher)
+    monkeypatch.setattr(api, "GmshMesher", FakeMesher)
     monkeypatch.setattr(api, "FenicsxSolverBackend", FakeSolver)
 
 
@@ -117,7 +117,7 @@ def test_cli_run_reports_validation_problems(model_file: Path) -> None:
 
 
 def test_cli_run_reports_solver_errors(model_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api, "GmshPrimitiveMesher", FakeMesher)
+    monkeypatch.setattr(api, "GmshMesher", FakeMesher)
     monkeypatch.setattr(api, "FenicsxSolverBackend", FailingSolver)
     result = runner.invoke(app, ["run", str(model_file)])
     assert result.exit_code == 1

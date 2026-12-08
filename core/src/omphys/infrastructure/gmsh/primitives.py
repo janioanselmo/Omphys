@@ -29,10 +29,11 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 
 from omphys.application.dto.convert import quantity
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
-from omphys.domain.geometry import CellShape, Space
+from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError
 from omphys.infrastructure.engine import engine_missing
+from omphys.infrastructure.gmsh.common import apply_mesh_settings, check_mesh_settings, to_dolfinx
 
 Side = Literal["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"]
 _DIMENSION = {"interval": 1, "rectangle": 2, "box": 3}
@@ -141,12 +142,7 @@ class GmshPrimitiveMesher:
         dimension = _DIMENSION[spec.primitive]
         size = _lengths(spec.size, "size", dimension)
         origin = _lengths(spec.origin, "origin", dimension) if spec.origin else [0.0] * dimension
-        if model.mesh.cell_shape is not CellShape.SIMPLEX:
-            msg = "only simplex cells are supported for now"
-            raise SimulationError(msg)
-        if model.mesh.geometric_order != 1:
-            msg = "only geometric_order 1 is supported for now"
-            raise SimulationError(msg)
+        check_mesh_settings(model)
         region = str(model.geometry.region_names[0])
         boundaries = [str(name) for name in model.geometry.boundary_names]
         return _build(spec, size, origin, region, boundaries, model)
@@ -162,7 +158,6 @@ def _build(
 ) -> MeshedGeometry:
     try:
         import gmsh
-        from dolfinx.io import gmsh as gmshio
         from mpi4py import MPI
     except ImportError as error:
         raise engine_missing(error) from error
@@ -183,23 +178,11 @@ def _build(
             for name, side_list in spec.sides.items():
                 tags = [sides[side] for side in side_list]
                 gmsh.model.addPhysicalGroup(dimension - 1, tags, boundary_tags[name], name=name)
-            if model.mesh.max_size is not None:
-                gmsh.option.setNumber("Mesh.CharacteristicLengthMax", model.mesh.max_size.meters)
-            if model.mesh.min_size is not None:
-                gmsh.option.setNumber("Mesh.CharacteristicLengthMin", model.mesh.min_size.meters)
+            apply_mesh_settings(gmsh, model)
             gmsh.model.mesh.generate(dimension)
-        data = gmshio.model_to_mesh(gmsh.model, comm, 0, gdim=dimension)
+        return to_dolfinx(gmsh, comm, dimension, region_tags, boundary_tags)
     finally:
         gmsh.finalize()
-    topology = data.mesh.topology
-    topology.create_entities(0)
-    return MeshedGeometry(
-        handle=data,
-        region_tags=region_tags,
-        boundary_tags=boundary_tags,
-        cells=topology.index_map(dimension).size_global,
-        vertices=topology.index_map(0).size_global,
-    )
 
 
 def _add_primitive(gmsh: Any, primitive: str, origin: list[float], size: list[float]) -> int:

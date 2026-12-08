@@ -154,6 +154,7 @@ def run_model(
         "python": platform.python_version(),
         "platform": platform.platform(),
         "mesh": {"cells": mesh.cells, "vertices": mesh.vertices},
+        **({"geometry": dict(mesh.report)} if mesh.report else {}),
         "engine": dict(result.info),
         "fields": [_field_entry(f) for f in result.fields],
         "files": [str(p) for p in result.files],

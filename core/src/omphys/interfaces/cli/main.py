@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
 from omphys import __version__
+from omphys.application.ports.simulation import SimulationError
 from omphys.application.use_cases.list_modules import ModuleStatus
-from omphys.interfaces.api import installed_modules, model_schema, run, validate
+from omphys.interfaces.api import cad_entities, installed_modules, model_schema, run, validate
 
 app = typer.Typer(
     name="omphys",
@@ -119,10 +121,52 @@ def run_command(
         return
     mesh = report.mesh
     typer.echo(f"ok  {origin}: {mesh.cells} cells, {mesh.vertices} vertices")
+    for line in _mapping_lines(mesh.report):
+        typer.echo(f"    {line}")
     for f in report.result.fields:
         at = "" if f.time is None else f" at t = {f.time:g} s"
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")
     typer.echo(f"    results in {report.output_dir}")
+
+
+def _mapping_lines(report: Mapping[str, Any]) -> list[str]:
+    """Lines saying which CAD solids and faces became each region and boundary (RF-31)."""
+    if report.get("source") != "cad":
+        return []
+    lines = []
+    for name, entry in report.get("regions", {}).items():
+        cad = ", ".join(entry["cad_names"]) or "unnamed"
+        lines.append(f"region {name}: {entry['solids']} solid(s) ({cad})")
+    for name, entry in report.get("boundaries", {}).items():
+        lines.append(f"boundary {name}: {entry['faces']} face(s), {entry['area_m2']:.4g} m^2")
+    free = report.get("unselected_outer_faces", 0)
+    if free:
+        lines.append(f"{free} outer face(s) without a boundary: natural condition")
+    return lines
+
+
+@app.command()
+def cad(
+    path: Annotated[Path, typer.Argument(help="CAD file: STEP, IGES or BREP.")],
+    unit: Annotated[
+        str | None, typer.Option("--unit", "-u", help="Length unit of a BREP file, e.g. mm.")
+    ] = None,
+) -> None:
+    """List the solids and faces of a CAD file (in m), to write geometry.source."""
+    try:
+        entities = cad_entities(path, unit)
+    except SimulationError as error:
+        typer.echo(f"ERR {path}: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    for dim, title, unit_name in ((3, "Solids", "m^3"), (2, "Faces", "m^2")):
+        listed = [e for e in entities if e.dim == dim]
+        typer.echo(f"{title} ({len(listed)}):")
+        for e in listed:
+            low = ", ".join(f"{v:.6g}" for v in e.low)
+            high = ", ".join(f"{v:.6g}" for v in e.high)
+            name = e.name or "-"
+            size = f"{e.size:<12.6g} {unit_name}"
+            typer.echo(f"  #{e.tag:<4} {name:<20} {size}  [{low}] to [{high}]")
 
 
 def _mpi_rank() -> int:

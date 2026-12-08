@@ -73,8 +73,9 @@ else:
 
 ## What runs today
 
-Stationary and transient studies of one physics at a time, on a single
-Gmsh primitive (see `geometry.source` in the [model file reference](../reference/model-file.md)),
+Stationary and transient studies of one physics at a time, on a Gmsh
+primitive or a CAD file (STEP, IGES, BREP; see `geometry.source` in the
+[model file reference](../reference/model-file.md)),
 with constant material properties and boundary data constant in time. Each step
 of a study starts from the fields of the previous steps; a transient step whose
 physics was not solved before starts from `initial`. A transient heat study
@@ -100,4 +101,4 @@ processes, and solver threads made each factorisation much slower. Set
 `OMP_NUM_THREADS` (or `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`) to choose
 otherwise.
 
-CAD geometry and coupling come next.
+Coupling, STL and FreeCAD geometry come next.

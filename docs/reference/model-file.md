@@ -93,7 +93,51 @@ on the primitive). A side belongs to at most one boundary; sides not named get
 the physics' natural condition (insulated, for heat). `mesh.max_size` caps the
 element size: values larger than Gmsh's default (about a tenth of the domain)
 do not coarsen the mesh. Only simplex cells and `geometric_order: 1` are
-supported for now. CAD files (STEP, FreeCAD) come later (ADR 0009).
+supported for now.
+
+### CAD file
+
+`cad` names a STEP (`.step`, `.stp`), IGES (`.iges`, `.igs`) or BREP (`.brep`)
+file, relative to the model file. Regions are made of CAD solids; boundaries of
+CAD faces (ADR 0014). Only `space: 3d` for now.
+
+```yaml
+geometry:
+  space: 3d
+  regions: [plate, insulation]
+  boundaries: [heated, cooled]
+  source:
+    cad: layers.step              # coordinates converted to metres from the file's unit
+    unit: mm                      # only for BREP, which carries no unit
+    regions:                      # optional
+      plate: AluminiumPlate       # CAD solid name(s): one, or a list
+      insulation: {box: [[0 m, 0 m, 5 mm], [100 mm, 100 mm, 25 mm]]}   # solids inside a box
+    boundaries:
+      heated: {plane: {z: 0 m}}   # faces lying in the plane z = 0
+      cooled: {box: [[0 m, 0 m, 25 mm], [100 mm, 100 mm, 25 mm]]}      # faces inside a box
+```
+
+- **CAD names.** A solid's name is the last part of its label, which for STEP
+  is the product name your CAD program writes (for example the part name); the
+  full label also works. List them with `omphys cad FILE`.
+- **Regions.** A region without an entry takes the solids named like the
+  region. A model with a single region takes every solid. Every solid must
+  belong to exactly one region.
+- **Boundaries.** STEP files rarely carry face names, so faces are usually
+  selected by position: `plane` (one of `x`, `y`, `z`) takes the faces lying
+  in that plane; `box` (two opposite corners) takes the faces that lie inside
+  it. A boundary without an entry takes the faces named like it, if the file
+  has face names. A face belongs to at most one boundary, and must be an outer
+  face: faces between two solids cannot carry a condition yet. Faces not
+  selected get the physics' natural condition (insulated, for heat).
+- **Conforming mesh.** Touching solids are fragmented so that they share
+  faces and the mesh is continuous across them; overlapping solids are an error.
+- **Report.** `omphys run` prints, and `manifest.json` records under
+  `geometry`, the file's SHA-256 and, for each region and boundary, its
+  selector, the CAD names, the number of solids or faces and the volume or
+  area (RF-31).
+
+STL meshes and FreeCAD files come later (ADR 0009).
 
 ## What `omphys validate` checks
 

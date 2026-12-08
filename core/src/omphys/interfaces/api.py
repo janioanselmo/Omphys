@@ -14,7 +14,8 @@ from omphys.application.use_cases.list_modules import ModuleReport, list_modules
 from omphys.application.use_cases.run_model import RunReport, run_model
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
-from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
+from omphys.infrastructure.gmsh.cad import CadEntity, inventory
+from omphys.infrastructure.gmsh.mesher import GmshMesher
 from omphys.infrastructure.io.manifest import JsonManifestWriter
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
@@ -96,11 +97,33 @@ def run(
         reader=YamlDocumentReader(),
         catalog=EntryPointPhysicsCatalog(),
         materials=_material_library(model_file, material_folders),
-        mesher=GmshPrimitiveMesher(),
+        mesher=GmshMesher(),
         solver=FenicsxSolverBackend(),
         manifest_writer=JsonManifestWriter(),
         core_version=__version__,
     )
+
+
+def cad_entities(path: str | Path, unit: str | None = None) -> tuple[CadEntity, ...]:
+    """List the solids and faces of a CAD file (STEP, IGES, BREP), in metres.
+
+    Use it to write ``geometry.source``: solid names select regions, and the
+    face bounding boxes help to choose ``plane`` or ``box`` selectors for
+    boundaries. Needs Gmsh.
+
+    Parameters
+    ----------
+    path : str or Path
+        The CAD file.
+    unit : str, optional
+        Length unit of a BREP file (e.g. ``mm``); STEP and IGES carry their own.
+
+    Raises
+    ------
+    SimulationError
+        If the file cannot be read or Gmsh is missing.
+    """
+    return inventory(Path(path), unit)
 
 
 def _material_library(

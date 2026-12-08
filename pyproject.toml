@@ -43,7 +43,7 @@ omphys-heat = { workspace = true }
 line-length = 99
 target-version = "py311"
 src = ["core/src", "modules/heat/src"]
-extend-exclude = ["docs/conf.py"]
+extend-exclude = ["docs/conf.py", ".claude"]
 
 [tool.ruff.lint]
 select = [

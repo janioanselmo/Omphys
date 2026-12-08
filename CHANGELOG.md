@@ -80,6 +80,15 @@ All notable changes to this project are documented here. The format follows
   and against lumped radiative cooling (Crank-Nicolson and backward Euler).
 - The FEniCSx backend limits BLAS and OpenMP to one thread while solving (`threadpoolctl`,
   added to `environment.yml`), unless `OMP_NUM_THREADS` or similar is set.
+- CAD geometry (RF-02, RF-31; ADR 0014): `geometry.source.cad` reads STEP, IGES and
+  BREP files through Gmsh/OpenCASCADE in metres; regions select CAD solids by name
+  (or box), boundaries select outer faces by `plane` or `box`; touching solids are
+  fragmented into a conforming mesh. The mapping (file SHA-256, selectors, CAD names,
+  counts, volumes, areas) is printed by `omphys run` and recorded in the manifest
+  under `geometry`. `omphys cad FILE` and `cad_entities()` list a file's solids and
+  faces. `GmshCadMesher`, `GmshMesher` (dispatch); `MeshedGeometry.report`.
+- Example `examples/thermal/layered_plate` (two-layer plate from a STEP file, with
+  analytical solution).
 - `ParameterSpec.needed_by_transient`: an optional material property that transient steps
   need. `SimulationModel` (and so `omphys validate`) reports materials that lack it in a
   physics solved by a transient step; heat flags `density` and `heat_capacity`.
