@@ -16,7 +16,7 @@ Crank-Nicolson) studies, with FEniCSx (`omphys_heat.infrastructure.fenicsx`).
 | Declarative physics description (domain) | `src/omphys_heat/domain/` |
 | Weak form for at least one engine | `src/omphys_heat/infrastructure/fenicsx/` |
 | Verification benchmarks (MMS + at least one analytical solution) | `benchmarks/` |
-| Theory page and tutorial | `docs/` |
+| Theory page and tutorial | main docs: `docs/theory/heat-transfer.md`, `docs/tutorials/first-heat-simulation.md` |
 | Tests | `tests/` |
 | Entry point | `pyproject.toml`, group `omphys.modules` |
 

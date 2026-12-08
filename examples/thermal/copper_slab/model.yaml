@@ -1,4 +1,6 @@
-# Copper slab warming up from 20 degC: one face held at 100 degC, the other cooled by air.
+# Copper slab starting at 20 degC: one face held at 100 degC, the other cooled by air.
+# Copper is so conductive that 1 cm reaches steady state in about 1 s, within the first
+# 5 s step; to watch the warm-up use span: {end: 2 s, step: 20 ms} (see the tutorial).
 # Check it with:  omphys validate examples/thermal/copper_slab/model.yaml
 # Run it with:    omphys run examples/thermal/copper_slab/model.yaml   (needs the FEM engine)
 schema_version: 1

@@ -50,5 +50,5 @@ Without activating, prefix single commands with
 - Files under `/mnt/c`, `/mnt/f`... are slower than the Linux file system. For
   large runs, write results to `~/` or copy the repository there.
 - ParaView for Windows opens result files written inside WSL through
-  `\wsl$\Ubuntu\home\<user>\...`.
+  `\wsl$\Ubuntu-26.04\home\<user>\...` (use your distribution's name).
 - Checked on 2026-12-08 with Ubuntu 26.04 and dolfinx 0.11.0.

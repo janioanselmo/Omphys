@@ -13,6 +13,7 @@ from omphys.application.ports.simulation import (
     SimulationError,
     SolveResult,
 )
+from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.study import LinearSolver, SolverSettings, Stationary, Step, Transient
@@ -79,6 +80,12 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
+        if model.geometry.space is Space.AXISYMMETRIC:
+            msg = (
+                "2d_axisymmetric models are not supported by the FEniCSx backend yet "
+                "(the radial weight r is not applied); model the part in 3d or as 2d"
+            )
+            raise SimulationError(msg)
         try:
             import dolfinx
             from mpi4py import MPI

@@ -7,7 +7,7 @@ and a short README explaining what it shows.
 | --- | --- |
 | [`thermal/steel_wall`](thermal/steel_wall/README.md) | Steady conduction with fixed temperature and convection, against the 1D analytical solution. |
 | [`thermal/layered_plate`](thermal/layered_plate/README.md) | Two-layer plate from a STEP file: regions from CAD solid names, boundaries by plane, against the analytical solution. |
-| [`thermal/copper_slab`](thermal/copper_slab/model.yaml) | Transient conduction with fixed temperature and convection: a 10-minute warm-up, written every minute. |
+| [`thermal/copper_slab`](thermal/copper_slab/model.yaml) | Transient conduction with fixed temperature and convection, written every minute for 10 minutes; copper reaches steady state within the first step (the tutorial shows how to watch the warm-up). |
 
 ```bash
 uv run omphys validate examples/thermal/copper_slab/model.yaml

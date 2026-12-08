@@ -24,7 +24,7 @@ modules/<name>/
 │   └── infrastructure/
 │       └── fenicsx/            # weak forms (UFL), lazy imports
 ├── benchmarks/                 # MMS + analytical solutions
-├── docs/                       # theory page + tutorial
+├── docs/                       # README pointing to the module's pages in the main docs
 └── tests/
 ```
 
@@ -110,4 +110,5 @@ uv run lint-imports
 
 - Manufactured solution with the expected convergence rate (P1 and P2).
 - At least one analytical solution.
-- Theory page with strong form, weak form, assumptions and references.
+- Theory page with strong form, weak form, assumptions and references, in the main
+  documentation (`docs/theory/`), plus a tutorial in `docs/tutorials/`.
