@@ -1,11 +1,16 @@
 """Steps shared by the Gmsh meshers: mesh settings, MPI-safe building and conversion to dolfinx.
 
-Gmsh, dolfinx and mpi4py are imported inside the functions (infrastructure rule).
+Interfaces between regions (ADR 0020) are found here, after distribution,
+from the cell tags: the same code for every geometry source.
+
+Gmsh, dolfinx, numpy and mpi4py are imported inside the functions
+(infrastructure rule).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
@@ -75,6 +80,28 @@ def on_root[T](comm: Any, build: Callable[[], T]) -> T | None:
     return shared
 
 
+def outer_boundary_names(model: SimulationModel) -> list[str]:
+    """Names of the outer boundaries, in declaration order (interfaces left out)."""
+    return [str(b.name) for b in model.geometry.boundaries if not b.is_interface]
+
+
+def model_tags(model: SimulationModel) -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
+    """Physical tags of the regions, the outer boundaries and the interfaces of a model.
+
+    Regions are numbered from 1, outer boundaries from 1 and interfaces after
+    the outer boundaries (they share the facet tags).
+    """
+    geometry = model.geometry
+    regions = {str(name): index for index, name in enumerate(geometry.region_names, start=1)}
+    outer = outer_boundary_names(model)
+    boundaries = {name: index for index, name in enumerate(outer, start=1)}
+    interfaces = {
+        str(name): index
+        for index, name in enumerate(geometry.interface_names, start=len(outer) + 1)
+    }
+    return regions, boundaries, interfaces
+
+
 def to_dolfinx(
     gmsh: Any,
     comm: Any,
@@ -83,10 +110,18 @@ def to_dolfinx(
     boundary_tags: Mapping[str, int],
     report: Mapping[str, Any] | None = None,
 ) -> MeshedGeometry:
-    """Distribute the Gmsh mesh of rank 0 as a dolfinx mesh with its tags."""
-    from dolfinx.io import gmsh as gmshio
+    """Distribute the Gmsh mesh of rank 0 as a dolfinx mesh with its tags.
 
-    data = gmshio.model_to_mesh(gmsh.model, comm, 0, gdim=dimension)
+    Cells are ghosted across shared facets (``GhostMode.shared_facet``, for
+    every model: ADR 0020, answer 8), so that each facet between two
+    processes has both of its cells on each of them; integrals over internal
+    faces need it, and without it they lose those facets silently.
+    """
+    from dolfinx.io import gmsh as gmshio
+    from dolfinx.mesh import GhostMode, create_cell_partitioner
+
+    partitioner = create_cell_partitioner(GhostMode.shared_facet, 2) if comm.size > 1 else None
+    data = gmshio.model_to_mesh(gmsh.model, comm, 0, gdim=dimension, partitioner=partitioner)
     topology = data.mesh.topology
     topology.create_entities(0)
     return MeshedGeometry(
@@ -97,3 +132,167 @@ def to_dolfinx(
         vertices=topology.index_map(0).size_global,
         report=dict(report or {}),
     )
+
+
+def tag_interfaces(
+    meshed: MeshedGeometry,
+    model: SimulationModel,
+    interface_tags: Mapping[str, int],
+    selectors: Mapping[str, Any] | None = None,
+) -> MeshedGeometry:
+    """Tag the facets of each interface, on every process (ADR 0020).
+
+    An interface takes the facets shared by a cell of each of its two regions.
+    One named in ``selectors`` (``geometry.source.interfaces``) takes only
+    those of them that the source marked with the interface's tag; a marked
+    facet must still lie between the two regions. The facet tags are rebuilt
+    with the outer boundaries and the interfaces, and the report gains
+    ``interfaces``: regions, selector, facets and area (length in 2D).
+
+    Parameters
+    ----------
+    meshed : MeshedGeometry
+        The distributed mesh, in metres, with cell tags and facet tags.
+    model : SimulationModel
+        The model, for the two regions of each interface.
+    interface_tags : Mapping of str to int
+        Tag of each interface, as from :func:`model_tags`.
+    selectors : Mapping of str to Any, optional
+        Selector of each restricted interface, for the report.
+
+    Returns
+    -------
+    MeshedGeometry
+        The mesh with the new facet tags and ``interface_tags``.
+
+    Raises
+    ------
+    SimulationError
+        On every process, if an interface has no facet, a selected facet is
+        not between its two regions, a facet is in two interfaces, or a facet
+        between two cells has only one of them on its process.
+    """
+    if not interface_tags:
+        return meshed
+    import numpy as np
+    from dolfinx.mesh import entities_to_geometry, exterior_facet_indices, meshtags
+    from mpi4py import MPI
+
+    selectors = selectors or {}
+    data = meshed.handle
+    mesh = data.mesh
+    comm = mesh.comm
+    topology = mesh.topology
+    tdim = topology.dim
+    topology.create_connectivity(tdim - 1, tdim)
+    facet_map = topology.index_map(tdim - 1)
+    owned = facet_map.size_local
+    cell_map = topology.index_map(tdim)
+    region = np.full(cell_map.size_local + cell_map.num_ghosts, -1, dtype=np.int64)
+    region[data.cell_tags.indices] = data.cell_tags.values
+    f2c = topology.connectivity(tdim - 1, tdim)
+    offsets, links = f2c.offsets, f2c.array
+    counts = np.diff(offsets)
+    inner = np.flatnonzero(counts == 2).astype(np.int32)
+    first_cell = region[links[offsets[inner]]]
+    second_cell = region[links[offsets[inner] + 1]]
+    problems: list[str] = []
+
+    lonely = np.setdiff1d(np.flatnonzero(counts[:owned] == 1), exterior_facet_indices(topology))
+    if lonely.size:
+        problems.append(
+            f"{lonely.size} facet(s) between two cells have only one of them on process "
+            f"{comm.rank}; the mesh must be ghosted across shared facets"
+        )
+    if data.facet_tags is None:
+        empty = np.zeros(0, dtype=np.int32)
+        data = data._replace(facet_tags=meshtags(mesh, tdim - 1, empty, empty))
+    region_tags = meshed.region_tags
+    taken = np.zeros(owned + facet_map.num_ghosts, dtype=np.int64)
+    chosen: dict[str, Any] = {}
+    report: dict[str, Any] = {}
+    for name, tag in interface_tags.items():
+        first, second = model.geometry.boundary(name).sides or ("", "")
+        a, b = region_tags[str(first)], region_tags[str(second)]
+        between = inner[
+            ((first_cell == a) & (second_cell == b)) | ((first_cell == b) & (second_cell == a))
+        ]
+        if name in selectors:
+            marked = data.facet_tags.find(tag)
+            stray = np.setdiff1d(marked[marked < owned], between)
+            stray_count = comm.allreduce(int(stray.size), op=MPI.SUM)
+            if stray_count:
+                problems.append(
+                    f"interface {name}: {stray_count} facet(s) selected by "
+                    f"geometry.source.interfaces.{name} are not between {first} and {second}"
+                )
+            facets = np.intersect1d(between, marked)
+        else:
+            facets = between
+        mine = facets[facets < owned]
+        count = comm.allreduce(int(mine.size), op=MPI.SUM)
+        if not count:
+            why = (
+                "the selection in geometry.source.interfaces takes none"
+                if name in selectors
+                else "they share no facet"
+            )
+            problems.append(f"interface {name}: no facet between {first} and {second}; {why}")
+        both = np.flatnonzero(taken[facets])
+        clash = comm.allreduce(int(np.count_nonzero(facets[both] < owned)), op=MPI.SUM)
+        if clash:
+            others = sorted({_name_of(interface_tags, int(t)) for t in taken[facets[both]]})
+            problems.append(
+                f"interface {name} shares {clash} facet(s) with interface(s) "
+                f"{', '.join(others) or 'on another process'}; their selections must not overlap"
+            )
+        taken[facets] = tag
+        chosen[name] = facets
+        entry: dict[str, Any] = {"between": [str(first), str(second)]}
+        if name in selectors:
+            entry["selector"] = selectors[name]
+        entry["facets"] = count
+        if tdim > 1:
+            key = "area_m2" if tdim == 3 else "length_m"
+            entry[key] = comm.allreduce(_measure(mesh, tdim - 1, mine, entities_to_geometry))
+        report[name] = entry
+
+    everyone = [p for local in comm.allgather(problems) for p in local]
+    if everyone:
+        raise SimulationError("; ".join(dict.fromkeys(everyone)))
+
+    outer_values = np.array(list(meshed.boundary_tags.values()), dtype=np.int32)
+    keep = np.isin(data.facet_tags.values, outer_values)
+    indices = [data.facet_tags.indices[keep], *chosen.values()]
+    values = [
+        data.facet_tags.values[keep],
+        *(np.full(len(f), interface_tags[n], dtype=np.int32) for n, f in chosen.items()),
+    ]
+    all_indices = np.concatenate(indices).astype(np.int32)
+    all_values = np.concatenate(values).astype(np.int32)
+    order = np.argsort(all_indices, kind="stable")
+    tags = meshtags(mesh, tdim - 1, all_indices[order], all_values[order])
+    return replace(
+        meshed,
+        handle=data._replace(facet_tags=tags),
+        interface_tags=dict(interface_tags),
+        report={**meshed.report, "interfaces": report},
+    )
+
+
+def _name_of(tags: Mapping[str, int], tag: int) -> str:
+    return next((name for name, value in tags.items() if value == tag), str(tag))
+
+
+def _measure(mesh: Any, dim: int, facets: Any, entities_to_geometry: Any) -> float:
+    """Total length (``dim`` 1) or area (``dim`` 2) of straight facets, in m or m²."""
+    import numpy as np
+
+    if not len(facets):
+        return 0.0
+    nodes = entities_to_geometry(mesh, dim, facets)
+    points = mesh.geometry.x[nodes]
+    if dim == 1:
+        return float(np.linalg.norm(points[:, 1] - points[:, 0], axis=1).sum())
+    cross = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
+    return float(0.5 * np.linalg.norm(cross, axis=1).sum())
