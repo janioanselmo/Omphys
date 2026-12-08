@@ -1,0 +1,80 @@
+# Release (ADR 0016, section 6): a tag vX.Y.Z builds omphys and the official modules,
+# publishes them to PyPI with Trusted Publishing (no stored token; attestations on) and
+# creates the GitHub release, from which Zenodo mints a DOI.
+#
+# One-time setup, before the first release (docs/how-to/maintain-and-update.md):
+# a pending trusted publisher on PyPI for each package (workflow release.yml, environment
+# pypi) and the repository switched on in Zenodo's GitHub integration.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build distributions
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: The tag must match every package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for file in core/pyproject.toml modules/*/pyproject.toml; do
+            version=$(uv run --no-project python -c "import sys, tomllib; print(tomllib.load(open(sys.argv[1], 'rb'))['project']['version'])" "$file")
+            if [ "v${version}" != "${TAG}" ]; then
+              echo "::error file=${file}::version ${version} does not match tag ${TAG}"
+              exit 1
+            fi
+          done
+      - name: Build
+        run: |
+          uv build --package omphys --out-dir dist
+          for dir in modules/*/; do uv build "$dir" --out-dir dist; done
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  pypi:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/omphys
+    permissions:
+      id-token: write # Trusted Publishing (OIDC) and attestations
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    name: GitHub release
+    needs: pypi
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh release create "$TAG" dist/* --repo "$REPOSITORY" --title "Omphys $TAG" --generate-notes --verify-tag

@@ -147,6 +147,9 @@ All notable changes to this project are documented here. The format follows
   job (MPI_Init aborted on runners with an RDMA card).
 - Dependabot: grouped weekly updates for Actions, uv and pre-commit, 7-day cooldown.
 - Security: zizmor checks the workflows; OpenSSF Scorecard weekly.
+- Release workflow: a tag `vX.Y.Z` checks it against every package version, builds
+  `omphys` and the modules, publishes to PyPI with Trusted Publishing (attestations) and
+  creates the GitHub release (Zenodo DOI); one-time setup in the maintenance how-to.
 - FEM stack locked: `environment.yml` names dolfinx 0.11 and `conda-lock.yml` fixes every
   package (linux-64); CI and `scripts/setup-wsl.sh` create the environment from the lock, and a
   monthly workflow re-locks, runs the integration suite and opens an issue with the PR link
