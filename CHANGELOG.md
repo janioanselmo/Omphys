@@ -271,6 +271,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Newton's method no longer reports a wrong solution as converged when the initial value is
+  far off: the relative tolerance is now measured against the smaller of the starting
+  residual and the residual of the zero field, so it does not loosen with an absurd start
+  (a radiation plate at 300 K started from 1e5 K stopped at 717 K; now 300 K). Starts closer
+  than the zero field are unchanged.
 - `mesh.max_size` larger than Gmsh's default size (about a tenth of the bounding-box
   diagonal) now coarsens the mesh, for primitives and CAD files; point sizes are switched off
   when `max_size` is given (finer meshes unchanged).
