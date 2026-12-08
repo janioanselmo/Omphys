@@ -1,0 +1,253 @@
+"""Physics interfaces (what a physics offers) and their setup in a model."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from omphys.domain.physics.conditions import (
+    BoundaryCondition,
+    BoundaryConditionType,
+    Source,
+    SourceType,
+)
+from omphys.domain.physics.parameters import ParameterSpec, check_parameters
+from omphys.domain.physics.variables import FieldVariable, InitialCondition
+from omphys.domain.shared import (
+    Identifier,
+    InvariantViolationError,
+    UnitError,
+    UnknownEntityError,
+)
+
+
+def _repeated(items: Iterable[object]) -> list[str]:
+    return sorted(str(item) for item, count in Counter(items).items() if count > 1)
+
+
+def _listing(names: Iterable[object]) -> str:
+    return ", ".join(str(name) for name in names) or "(none)"
+
+
+@dataclass(frozen=True, slots=True)
+class PhysicsInterface:
+    """Declarative description of a physics, published by a module.
+
+    It states what the physics solves for and what a model may set: boundary
+    condition types, source types and the material properties it reads. The
+    core validates models against it; the module's infrastructure turns it
+    into weak forms (ADR 0008).
+
+    Parameters
+    ----------
+    name : Identifier
+        Physics identifier used in the model file and in the module manifest
+        (e.g. ``heat_transfer``).
+    variables : tuple of FieldVariable
+        Fields solved for; at least one, unique names.
+    boundary_condition_types : tuple of BoundaryConditionType, optional
+        Unique names.
+    source_types : tuple of SourceType, optional
+        Unique names.
+    material_properties : tuple of ParameterSpec, optional
+        Material properties the physics reads, with their dimensions; unique names.
+    description : str, optional
+        One line.
+
+    Raises
+    ------
+    InvariantViolationError
+        If there is no variable or a name repeats.
+    """
+
+    name: Identifier
+    variables: tuple[FieldVariable, ...]
+    boundary_condition_types: tuple[BoundaryConditionType, ...] = ()
+    source_types: tuple[SourceType, ...] = ()
+    material_properties: tuple[ParameterSpec, ...] = ()
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        for attr in ("variables", "boundary_condition_types", "source_types"):
+            object.__setattr__(self, attr, tuple(getattr(self, attr)))
+        object.__setattr__(self, "material_properties", tuple(self.material_properties))
+        if not self.variables:
+            msg = f"physics {self.name} needs at least one field variable"
+            raise InvariantViolationError(msg)
+        groups: list[tuple[str, list[Identifier]]] = [
+            ("field variables", [v.name for v in self.variables]),
+            ("boundary condition types", [b.name for b in self.boundary_condition_types]),
+            ("source types", [s.name for s in self.source_types]),
+            ("material properties", [p.name for p in self.material_properties]),
+        ]
+        for what, names in groups:
+            if repeated := _repeated(names):
+                msg = f"physics {self.name} repeats {what}: {', '.join(repeated)}"
+                raise InvariantViolationError(msg)
+
+    def variable(self, name: Identifier | str) -> FieldVariable:
+        """Return a field variable by name.
+
+        Raises
+        ------
+        UnknownEntityError
+            If the physics has no such variable.
+        """
+        wanted = Identifier(str(name))
+        for variable in self.variables:
+            if variable.name == wanted:
+                return variable
+        names = _listing(v.name for v in self.variables)
+        msg = f"physics {self.name} has no field {str(wanted)!r}; fields: {names}"
+        raise UnknownEntityError(msg)
+
+    def boundary_condition_type(self, name: Identifier | str) -> BoundaryConditionType:
+        """Return a boundary condition type by name.
+
+        Raises
+        ------
+        UnknownEntityError
+            If the physics has no such type; the message lists the valid ones.
+        """
+        wanted = Identifier(str(name))
+        for bc_type in self.boundary_condition_types:
+            if bc_type.name == wanted:
+                return bc_type
+        names = _listing(b.name for b in self.boundary_condition_types)
+        msg = f"physics {self.name} has no boundary condition {str(wanted)!r}; available: {names}"
+        raise UnknownEntityError(msg)
+
+    def source_type(self, name: Identifier | str) -> SourceType:
+        """Return a source type by name.
+
+        Raises
+        ------
+        UnknownEntityError
+            If the physics has no such type; the message lists the valid ones.
+        """
+        wanted = Identifier(str(name))
+        for source_type in self.source_types:
+            if source_type.name == wanted:
+                return source_type
+        names = _listing(s.name for s in self.source_types)
+        msg = f"physics {self.name} has no source {str(wanted)!r}; available: {names}"
+        raise UnknownEntityError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class PhysicsSetup:
+    """A physics as configured in a model: where it applies and with which conditions.
+
+    Everything that can be checked against the :class:`PhysicsInterface` is
+    checked here. References to the geometry and the materials are checked by
+    the model that holds the setup.
+
+    Parameters
+    ----------
+    label : Identifier
+        Name of this setup in the model (e.g. ``heat``); a model may hold two
+        setups of the same physics under different labels.
+    interface : PhysicsInterface
+        The physics being set up.
+    regions : tuple of Identifier, optional
+        Regions where the physics applies, no repeats; empty means all regions.
+    boundary_conditions : tuple of BoundaryCondition, optional
+        Applied boundary conditions. A boundary with an essential (Dirichlet)
+        condition takes no other condition, and a condition type is applied at
+        most once per boundary. Boundaries without a condition get the
+        physics' natural condition (usually zero flux).
+    sources : tuple of Source, optional
+        Applied volumetric sources, within ``regions`` when these are given.
+    initial_conditions : tuple of InitialCondition, optional
+        At most one per field variable.
+
+    Raises
+    ------
+    UnknownEntityError
+        If a condition, source or variable is not offered by the physics.
+    InvariantViolationError
+        If parameters are missing, unknown or out of bounds, or conditions conflict.
+    UnitError
+        If a value has the wrong dimension.
+    """
+
+    label: Identifier
+    interface: PhysicsInterface
+    regions: tuple[Identifier, ...] = ()
+    boundary_conditions: tuple[BoundaryCondition, ...] = ()
+    sources: tuple[Source, ...] = ()
+    initial_conditions: tuple[InitialCondition, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Validate the setup against its physics interface."""
+        for attr in ("regions", "boundary_conditions", "sources", "initial_conditions"):
+            object.__setattr__(self, attr, tuple(getattr(self, attr)))
+        if repeated := _repeated(self.regions):
+            msg = f"physics {self.label} lists regions more than once: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        self._check_boundary_conditions()
+        self._check_sources()
+        self._check_initial_conditions()
+
+    def _check_boundary_conditions(self) -> None:
+        applied: defaultdict[Identifier, list[BoundaryConditionType]] = defaultdict(list)
+        for bc in self.boundary_conditions:
+            bc_type = self.interface.boundary_condition_type(bc.type)
+            context = f"physics {self.label}, boundary condition {bc.type}"
+            check_parameters(bc.parameters, bc_type.parameters, context=context)
+            for boundary in bc.boundaries:
+                applied[boundary].append(bc_type)
+        for boundary, types in applied.items():
+            if repeated := _repeated(t.name for t in types):
+                msg = (
+                    f"physics {self.label}: boundary {boundary} gets "
+                    f"{', '.join(repeated)} more than once"
+                )
+                raise InvariantViolationError(msg)
+            essential = [t.name for t in types if t.kind.is_essential]
+            if essential and len(types) > 1:
+                others = _listing(t.name for t in types if t.name != essential[0])
+                msg = (
+                    f"physics {self.label}: boundary {boundary} has the essential condition "
+                    f"{essential[0]} and also {others}"
+                )
+                raise InvariantViolationError(msg)
+
+    def _check_sources(self) -> None:
+        for source in self.sources:
+            source_type = self.interface.source_type(source.type)
+            context = f"physics {self.label}, source {source.type}"
+            check_parameters(source.parameters, source_type.parameters, context=context)
+            outside = [r for r in source.regions if self.regions and r not in self.regions]
+            if outside:
+                msg = (
+                    f"{context}: regions {_listing(outside)} are outside the physics "
+                    f"regions ({_listing(self.regions)})"
+                )
+                raise InvariantViolationError(msg)
+
+    def _check_initial_conditions(self) -> None:
+        if repeated := _repeated(ic.variable for ic in self.initial_conditions):
+            msg = f"physics {self.label}: more than one initial value for {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        for ic in self.initial_conditions:
+            variable = self.interface.variable(ic.variable)
+            if not ic.value.has_dimension_of(variable.unit):
+                msg = (
+                    f"physics {self.label}: initial {variable.name} must have the dimension "
+                    f"of {variable.unit!r}, got {ic.value}"
+                )
+                raise UnitError(msg)
+
+    @property
+    def referenced_boundaries(self) -> tuple[Identifier, ...]:
+        """Boundaries named by the boundary conditions, sorted, without repeats."""
+        return tuple(sorted({b for bc in self.boundary_conditions for b in bc.boundaries}))
+
+    @property
+    def referenced_regions(self) -> tuple[Identifier, ...]:
+        """Regions named by the setup and its sources, sorted, without repeats."""
+        named = set(self.regions) | {r for s in self.sources for r in s.regions}
+        return tuple(sorted(named))

@@ -159,7 +159,7 @@ referências entre eles fecharem.
 | --- | --- | --- | --- |
 | Geometry | Forma, regiões e contornos nomeados | `Geometry`, `Region`, `Boundary`, `MeshSpec` | `RegionTag`, `BoundaryTag`, `MeshSize` |
 | Materials | Materiais de qualquer área e suas propriedades | `Material`, `MaterialLibrary` | `Property`, `PropertyModel`, `Reference` |
-| Physics | Abstrações de equações de campo | `PhysicsInterface` (concretas nos módulos) | `BoundaryCondition`, `Source`, `FieldVariable`, `InitialCondition` |
+| Physics | Abstrações de equações de campo | `PhysicsInterface` (descrição declarativa publicada pelos módulos), `PhysicsSetup` (a física configurada no modelo) | `BoundaryCondition`, `Source`, `FieldVariable`, `InitialCondition`, `ParameterSpec`, `Parameters` |
 | Coupling | Abstrações de acoplamento | `Coupling` (concretos nos módulos) | `CouplingDirection` |
 | Study | O que resolver e como avançar no tempo | `Study`, `Step` | `TimeSpan`, `SolverSettings`, `CouplingStrategy` |
 | Results | O que medir e exportar | `ResultSet`, `Probe`, `DerivedQuantity` | `FieldSnapshot`, `ExportFormat` |
