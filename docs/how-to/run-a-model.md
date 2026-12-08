@@ -26,11 +26,15 @@ ok  examples/thermal/steel_wall/model.yaml: 2624 cells, 705 vertices
     heat.temperature: 427.924 to 473.15 K
     heat.heat_flow through hot_face: -269.548 W
     heat.heat_flow through cooled_face: 269.548 W
+    heat.temperature at probe cooled_centre: 427.924 K
+    heat.temperature at probe across: 427.924 to 473.15 K (11 points)
     results in examples/thermal/steel_wall/results/steel_wall
 ```
 
 The `heat_flow` lines are the heat crossing each named boundary (6738.7 W/m²
-times the 0.04 m² face): see [Boundary quantities](#boundary-quantities).
+times the 0.04 m² face): see [Boundary quantities](#boundary-quantities). The
+`probe` lines are the temperature at the probes the model declares (see
+[Sample fields with probes](sample-fields-with-probes.md)).
 
 Options:
 
@@ -51,7 +55,9 @@ The results folder holds, for every study and physics, `<study>_<physics>.xdmf`
 with its data in `<study>_<physics>.h5`, and `manifest.json`. When a study has
 more than one step, the names carry the step number: `<study>_step<n>_<physics>`.
 A transient step writes a time series: the start, every `output_every` steps
-and the end; ParaView's time controls step through it.
+and the end; ParaView's time controls step through it. A model with `probes`
+also gets `<study>_<physics>_probes.csv`, the fields at given points and lines
+at the same instants (see [Sample fields with probes](sample-fields-with-probes.md)).
 
 XDMF stores fields at the degree of the mesh geometry (P1 on a linear mesh).
 A physics solved with higher-order elements is interpolated to the mesh nodes
