@@ -6,6 +6,8 @@ Schema for editor autocompletion with `omphys schema -o omphys.schema.json`.
 Physical values are text with a unit (`"5 mm"`, `"25 W/(m^2*K)"`, `"37 degC"`);
 a bare number is dimensionless. A lone `degC` is an absolute temperature.
 Where a list of names is expected, a single name may be written without brackets.
+Parameters of boundary conditions and sources, and initial values, may also vary
+in space, time or the solved field: see [Values that vary](#values-that-vary-expressions-and-tables).
 
 ```yaml
 schema_version: 1                 # required
@@ -178,10 +180,190 @@ geometry:
 
 STL meshes and FreeCAD files come later (ADR 0009).
 
+## Values that vary: expressions and tables
+
+A parameter of a boundary condition or source, and an initial value, is written
+in one of three forms (ADR 0015):
+
+```yaml
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      # 1. A constant, as everywhere else.
+      - {type: convection, boundaries: back, heat_transfer_coefficient: 10 W/(m^2*K),
+         external_temperature: 20 degC}
+
+      # 2. An expression in time: a ramp from 20 °C at 5 K/min, held at 80 °C.
+      - type: temperature
+        boundaries: hot_face
+        temperature: {expression: "min(20[degC] + 5[K/min]*t, 80[degC])"}
+
+      # 2. An expression in space: a Gaussian spot of 2 MW/m^2 on the top face.
+      - type: heat_flux
+        boundaries: top
+        heat_flux: {expression: "2[MW/m^2] * exp(-((x - 5[cm])^2 + (y - 5[cm])^2) / (1[cm])^2)"}
+
+      # 2. An expression in the solved field: h(T) for natural convection.
+      - type: convection
+        boundaries: side
+        heat_transfer_coefficient:
+          expression: "1.32[W/(m^1.75*K^1.25)] * (abs(temperature - 20[degC]) / 0.1[m])^0.25"
+        external_temperature: 20 degC
+
+    sources:
+      # 3. A table: measured power, linearly interpolated in time.
+      - type: heat_source
+        regions: coil
+        power_density:
+          table: {time: [0 s, 30 s, 60 s, 10 min], value: [0 W/m^3, 1 MW/m^3, 1 MW/m^3, 0 W/m^3]}
+          interpolation: linear        # linear | previous (piecewise constant)
+          extrapolation: constant      # constant | error
+
+    initial:
+      temperature: {expression: "20[degC] + 10[K/m]*z"}   # stratified start
+```
+
+A plain string is always a constant: `"20 degC + 5 K"` is an error, not an
+expression. Write `{expression: "..."}` to mean an expression.
+
+```{warning}
+`omphys validate` checks expressions and tables, but `omphys run` does not solve
+them yet: the FEniCSx backend refuses a model that has one and names the
+parameter. Solving them comes in the next phase of ADR 0015.
+```
+
+### The expression language
+
+**Numbers and units.** A number is dimensionless (`2`, `1.5e-3`, `.5`). A number
+followed by a unit in square brackets is one value: `5[K/min]`, `20[degC]`,
+`1[cm]`, `2[MW/m^2]`. The text in brackets is any unit a constant accepts. So
+`t/30[s]` is `t / (30 s)`. A unit cannot follow anything else: write `1[m]*x`,
+not `x[m]`.
+
+**Variables.**
+
+| Name | Meaning | Unit |
+| --- | --- | --- |
+| `x`, `y`, `z` | coordinates of the model's `space` (`1d`: `x`; `2d`: `x`, `y`; `3d`: `x`, `y`, `z`) | m |
+| `r`, `z` | coordinates of a `2d_axisymmetric` model (mesh x and y) | m |
+| `t` | time; in a stationary step, the end of the previous step of the study, or 0 s | s |
+| field names | the fields the physics solves, by their full name (`temperature`) | SI unit of the field |
+| `pi` | the constant π | dimensionless |
+
+A coordinate the space does not have (`z` in a `2d` model) and a field of another
+physics are errors.
+
+**Operators**, from the loosest to the tightest binding:
+
+| Operators | Notes |
+| --- | --- |
+| `or` | conditions only |
+| `and` | conditions only |
+| `not` | conditions only |
+| `<`, `<=`, `>`, `>=` | compare two values of the same dimension; cannot be chained (`a < b < c`): join with `and` |
+| `+`, `-` | same dimension on both sides |
+| `*`, `/` | dimensions multiply and divide |
+| unary `-` | `-2^2` is `-(2^2)` |
+| `^` | power, right-associative: `2^3^2` is `2^(3^2)`; `2*x^2` is `2*(x^2)` |
+
+There is no `**` (use `^`), no equality test, no implicit product (`2x` is an
+error) and no attribute access.
+
+**Functions.** Only these exist; there are no user-defined functions.
+
+| Function | Arguments and result |
+| --- | --- |
+| `if(condition, a, b)` | `a` where the condition holds, `b` elsewhere; `a` and `b` of the same dimension |
+| `min(a, b, ...)`, `max(a, b, ...)` | two or more values of the same dimension |
+| `abs(a)` | same dimension as `a` |
+| `sqrt(a)` | halves the exponents of the dimension: `sqrt(1[m^2])` is in m |
+| `exp`, `log`, `sin`, `cos`, `tan`, `tanh` | dimensionless argument and result (`log` is the natural logarithm) |
+| `atan2(y, x)` | two values of the same dimension; dimensionless result (radians) |
+
+**Unit rules.** Every expression is checked before anything is solved:
+
+- `+`, `-`, comparisons, `min`, `max`, `atan2` and the two values of `if` need
+  the same dimension;
+- `exp`, `log` and the trigonometric functions take dimensionless arguments,
+  so a time constant is written inside: `exp(-t/30[s])`;
+- in `a^b`, `b` is dimensionless; if `a` has a dimension, `b` must be a constant
+  number, which multiplies its exponents (`(1[m^2])^0.5` is in m, `x^(t/1[s])` is
+  an error);
+- the result must have the dimension of the parameter (a temperature in K, a
+  heat flux in W/m², and so on).
+
+**Temperatures.** As for constants, a lone `[degC]` or `[degF]` is an absolute
+temperature: `20[degC]` is 293.15 K. Inside a compound unit (`5[degC/min]`) the
+degree is a difference, and `[delta_degC]` writes a difference explicitly. So
+`20[degC] + 5[K/min]*t` and `temperature - 20[degC]` read as intended, but
+`temperature + 5[degC]` adds 278.15 K. `omphys validate` warns when a lone
+`[degC]` or `[degF]` is added to another absolute temperature or subtracted from
+a temperature difference, and suggests `5[K]` or `5[delta_degC]`; the model is
+still valid.
+
+**Limits.** At most 2000 characters, 50 nested parentheses, calls or prefix
+operators, and a tree 200 operations deep. Line breaks and tabs count as spaces,
+so long expressions may use YAML block scalars.
+
+### Tables
+
+A table gives the value at points of one variable, like a material table:
+
+```yaml
+heat_flux:
+  table: {time: [0 s, 1 min, 5 min], value: [0 W/m^2, 500 W/m^2, 500 W/m^2]}
+  interpolation: previous    # linear (default) | previous: the value of the last point reached
+  extrapolation: error       # constant (default): hold the end values | error
+```
+
+- The variable is `time`, a coordinate (`x`, `y`, `z` or `r`) or a solved field
+  (`temperature`), and its points must have its dimension, in strictly increasing
+  order; at least two points, as many values as points.
+- The values must have the parameter's dimension and are checked against its
+  bounds (an emissivity table above 1 is an error). Expressions are not
+  bound-checked.
+- A table in `time` with `extrapolation: error` must cover every time at which
+  its physics is solved: the span of each transient step, and the time of each
+  stationary step (the end of the previous step, or 0 s).
+
+Reading tables from a CSV file comes later.
+
+### What each parameter accepts
+
+A physics states, per parameter, what its value may depend on; anything else is
+reported. A parameter that accepts nothing takes constants only. For heat transfer:
+
+| Parameter | space | time | field |
+| --- | --- | --- | --- |
+| `temperature` (Dirichlet) | yes | yes | no |
+| `heat_flux`, `power_density` | yes | yes | yes |
+| `heat_transfer_coefficient`, `external_temperature` | yes | yes | yes |
+| `emissivity`, `ambient_temperature` | yes | yes | yes |
+| `initial.temperature` | yes | no | no |
+
+A value that depends on time in a physics that no transient step solves is
+reported too.
+
+### Errors
+
+Problems inside an expression give the file, line and field, then the column,
+with the expression and a caret under the problem:
+
+```text
+model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: cannot add K and K/s
+    20[degC] + 5[K/min]
+             ^
+```
+
 ## What `omphys validate` checks
 
 - Shape: required fields, allowed values, no unknown keys, no repeated keys.
 - Units and bounds of every parameter, against the physics interface.
+- Expressions and tables: syntax, units, variables (coordinates of the model's
+  space, fields of the physics, time), what each parameter may depend on, table
+  points and coverage; warnings for absolute `[degC]` literals added to
+  temperatures.
 - Names: regions and boundaries exist; each region has at most one material;
   every region where a physics applies has the material properties it needs.
 - Studies: steps name existing physics; a transient step has initial values
