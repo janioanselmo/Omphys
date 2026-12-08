@@ -21,7 +21,7 @@ class SimulationError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class MeshedGeometry:
-    """A mesh ready for the solver, with the tags of the named regions and boundaries.
+    """A mesh ready for the solver, with the tags of the named regions, boundaries and interfaces.
 
     Parameters
     ----------
@@ -30,7 +30,7 @@ class MeshedGeometry:
     region_tags : Mapping of str to int
         Physical tag of each region.
     boundary_tags : Mapping of str to int
-        Physical tag of each boundary.
+        Physical tag of each outer boundary.
     cells : int
         Number of cells (all processes).
     vertices : int
@@ -38,6 +38,9 @@ class MeshedGeometry:
     report : Mapping of str to Any, optional
         How the geometry was built, for the run manifest; for a CAD file, how
         its solids and faces were mapped to regions and boundaries (RF-31).
+    interface_tags : Mapping of str to int, optional
+        Tag of each interface between two regions (ADR 0020), in the same facet
+        tags as the outer boundaries of ``boundary_tags``. Empty by default.
     """
 
     handle: Any
@@ -46,6 +49,7 @@ class MeshedGeometry:
     cells: int
     vertices: int
     report: Mapping[str, Any] = field(default_factory=dict)
+    interface_tags: Mapping[str, int] = field(default_factory=dict)
 
 
 class GeometryMesher(Protocol):

@@ -61,7 +61,10 @@ from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.common import (
     apply_mesh_settings,
     check_mesh_settings,
+    model_tags,
     on_root,
+    outer_boundary_names,
+    tag_interfaces,
     to_dolfinx,
 )
 
@@ -129,6 +132,7 @@ class CadSource(BaseModel):
     unit: str | None = None
     regions: dict[str, BoxSelector | str | list[str]] = Field(default_factory=dict)
     boundaries: dict[str, Selector] = Field(default_factory=dict)
+    interfaces: dict[str, Selector] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +217,11 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
     if space is Space.LINE:
         msg = f"CAD geometry needs space 3d, 2d or 2d_axisymmetric, not {space.value}"
         raise SimulationError(msg)
-    for what, selectors in (("regions", spec.regions), ("boundaries", spec.boundaries)):
+    for what, selectors in (
+        ("regions", spec.regions),
+        ("boundaries", spec.boundaries),
+        ("interfaces", spec.interfaces),
+    ):
         for name, selector in selectors.items():
             _check_selector(selector, space, f"geometry.source.{what}.{name}")
     path = Path(spec.cad)
@@ -238,9 +246,11 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
     elif spec.unit is not None:
         msg = f"geometry.source.unit is only for BREP files; a {kind.upper()} file has its own"
         raise SimulationError(msg)
+    geometry = model.geometry
     for what, declared, given in (
-        ("regions", model.geometry.region_names, spec.regions),
-        ("boundaries", model.geometry.boundary_names, spec.boundaries),
+        ("regions", geometry.region_names, spec.regions),
+        ("boundaries", outer_boundary_names(model), spec.boundaries),
+        ("interfaces", geometry.interface_names, spec.interfaces),
     ):
         unknown = sorted(set(given) - {str(name) for name in declared})
         if unknown:
@@ -293,10 +303,7 @@ class GmshCadMesher:
             raise engine_missing(error) from error
 
         comm = MPI.COMM_WORLD
-        regions = [str(name) for name in model.geometry.region_names]
-        boundaries = [str(name) for name in model.geometry.boundary_names]
-        region_tags = {name: index for index, name in enumerate(regions, start=1)}
-        boundary_tags = {name: index for index, name in enumerate(boundaries, start=1)}
+        region_tags, boundary_tags, interface_tags = model_tags(model)
         gmsh.initialize()
         try:
             gmsh.option.setNumber("General.Terminal", 0)
@@ -306,14 +313,17 @@ class GmshCadMesher:
                 dim, entities = _import(gmsh, cad)
                 _check_fits_space(gmsh, cad, dim)
                 report = _map(gmsh, cad, entities, region_tags, boundary_tags)
+                _map_interfaces(gmsh, cad, model, region_tags, interface_tags)
                 apply_mesh_settings(gmsh, model)
                 gmsh.model.mesh.generate(cad.dim)
                 return report
 
             report = on_root(comm, build)
-            return to_dolfinx(gmsh, comm, cad.dim, region_tags, boundary_tags, report)
+            meshed = to_dolfinx(gmsh, comm, cad.dim, region_tags, boundary_tags, report)
         finally:
             gmsh.finalize()
+        selectors = {name: describe(s) for name, s in cad.spec.interfaces.items()}
+        return tag_interfaces(meshed, model, interface_tags, selectors)
 
 
 def _import(gmsh: Any, cad: CadFile) -> tuple[int, dict[int, str]]:
@@ -456,6 +466,49 @@ def _select(
     return {tag for tag, label in candidates.items() if matches(label, names)}
 
 
+def _map_interfaces(
+    gmsh: Any,
+    cad: CadFile,
+    model: SimulationModel,
+    region_tags: Mapping[str, int],
+    interface_tags: Mapping[str, int],
+) -> None:
+    """Mark the CAD faces (2D: edges) of each restricted interface with its tag (ADR 0020).
+
+    An interface without a selector takes every facet between its two regions,
+    found on the mesh (:func:`~omphys.infrastructure.gmsh.common.tag_interfaces`).
+
+    Raises
+    ------
+    SimulationError
+        If a selector takes no face between the interface's two regions.
+    """
+    dim = cad.dim
+    side = ENTITY[dim - 1]
+    regions = {
+        name: {int(t) for t in gmsh.model.getEntitiesForPhysicalGroup(dim, tag)}
+        for name, tag in region_tags.items()
+    }
+    sides = {
+        tag: gmsh.model.getEntityName(dim - 1, tag) for _, tag in gmsh.model.getEntities(dim - 1)
+    }
+    for name, selector in cad.spec.interfaces.items():
+        first, second = model.geometry.boundary(name).sides or ("", "")
+        a, b = regions[str(first)], regions[str(second)]
+        chosen = set()
+        for tag in _select(gmsh, dim - 1, selector, sides, cad.space):
+            up = set(gmsh.model.getAdjacencies(dim - 1, tag)[0])
+            if len(up) == 2 and up & a and up & b:
+                chosen.add(tag)
+        if not chosen:
+            msg = (
+                f"interface {name}: no CAD {side} between {first} and {second} matches "
+                f"{describe(selector)!r}"
+            )
+            raise SimulationError(msg)
+        gmsh.model.addPhysicalGroup(dim - 1, sorted(chosen), interface_tags[name], name=name)
+
+
 def _map(
     gmsh: Any,
     cad: CadFile,
@@ -537,7 +590,8 @@ def _map(
             if len(up) > 1:
                 msg = (
                     f"boundary {name} takes {side} #{tag}, which lies between two {top}s; "
-                    f"conditions apply on outer {side}s only for now"
+                    f"boundaries are outer {side}s: declare a {side} between two regions "
+                    "under geometry.interfaces"
                 )
                 raise SimulationError(msg)
             taken[tag] = name
@@ -574,6 +628,10 @@ class CadEntity:
         Volume in m^3, area in m^2 or length in m.
     low, high : tuple of float
         Bounding box corners, in m.
+    between : tuple of str, optional
+        For a face (2D: edge) shared by two solids (faces), their CAD names
+        (``#<tag>`` if unnamed): it can make an interface, not a boundary
+        (ADR 0020). Empty for an outer face and for solids.
     """
 
     dim: int
@@ -582,6 +640,7 @@ class CadEntity:
     size: float
     low: tuple[float, float, float]
     high: tuple[float, float, float]
+    between: tuple[str, ...] = ()
 
 
 def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
@@ -620,6 +679,12 @@ def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
             for _, tag in gmsh.model.getEntities(dim):
                 label = labelled.get(tag, "") if dim == top else gmsh.model.getEntityName(dim, tag)
                 box = gmsh.model.getBoundingBox(dim, tag)
+                up = gmsh.model.getAdjacencies(dim, tag)[0] if dim < top else []
+                between = (
+                    tuple(cad_name(labelled.get(int(t), "")) or f"#{t}" for t in up)
+                    if len(up) == 2
+                    else ()
+                )
                 entities.append(
                     CadEntity(
                         dim,
@@ -628,6 +693,7 @@ def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
                         float(gmsh.model.occ.getMass(dim, tag)),
                         (box[0], box[1], box[2]),
                         (box[3], box[4], box[5]),
+                        between,
                     )
                 )
         return tuple(entities)

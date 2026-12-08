@@ -39,7 +39,14 @@ from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError
 from omphys.infrastructure.engine import engine_missing
-from omphys.infrastructure.gmsh.common import check_mesh_settings, on_root, to_dolfinx
+from omphys.infrastructure.gmsh.common import (
+    check_mesh_settings,
+    model_tags,
+    on_root,
+    outer_boundary_names,
+    tag_interfaces,
+    to_dolfinx,
+)
 
 _SIMPLICES = {1: "Line", 2: "Triangle", 3: "Tetrahedron"}
 """Gmsh element family of the simplex of each dimension."""
@@ -61,6 +68,7 @@ class MeshFileSource(BaseModel):
     unit: str | None = None
     regions: dict[str, GroupNames] = Field(default_factory=dict)
     boundaries: dict[str, GroupNames] = Field(default_factory=dict)
+    interfaces: dict[str, GroupNames] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +80,7 @@ class MeshFile:
     scale: float
 
     def groups(self, kind: str, name: str) -> list[str]:
-        """Physical group names that make region or boundary ``name``."""
+        """Physical group names that make region, boundary or interface ``name``."""
         given: dict[str, list[str]] = getattr(self.spec, kind)
         return given.get(name, [name])
 
@@ -113,7 +121,8 @@ def parse_mesh_source(
             raise SimulationError(msg) from error
     for what, declared, given in (
         ("regions", model.geometry.region_names, spec.regions),
-        ("boundaries", model.geometry.boundary_names, spec.boundaries),
+        ("boundaries", outer_boundary_names(model), spec.boundaries),
+        ("interfaces", model.geometry.interface_names, spec.interfaces),
     ):
         unknown = sorted(set(given) - {str(name) for name in declared})
         if unknown:
@@ -150,12 +159,8 @@ class GmshMeshFileReader:
 
         comm = MPI.COMM_WORLD
         dimension = model.geometry.space.dimension
-        region_tags = {
-            str(name): index for index, name in enumerate(model.geometry.region_names, start=1)
-        }
-        boundary_tags = {
-            str(name): index for index, name in enumerate(model.geometry.boundary_names, start=1)
-        }
+        region_tags, boundary_tags, interface_tags = model_tags(model)
+        restricted = {name: interface_tags[name] for name in spec.spec.interfaces}
         gmsh.initialize()
         try:
             gmsh.option.setNumber("General.Terminal", 0)
@@ -163,7 +168,7 @@ class GmshMeshFileReader:
             def build() -> dict[str, Any]:
                 gmsh.open(str(spec.path))
                 _check_elements(gmsh, dimension, spec)
-                return _map(gmsh, spec, dimension, region_tags, boundary_tags, model)
+                return _map(gmsh, spec, dimension, region_tags, boundary_tags, restricted, model)
 
             report = on_root(comm, build)
             meshed = to_dolfinx(gmsh, comm, dimension, region_tags, boundary_tags, report)
@@ -174,7 +179,8 @@ class GmshMeshFileReader:
         _check_outer(meshed, boundary_tags)
         if model.geometry.space is Space.AXISYMMETRIC:
             _check_radius(meshed)
-        return meshed
+        selectors = {name: groups for name, groups in spec.spec.interfaces.items()}
+        return tag_interfaces(meshed, model, interface_tags, selectors)
 
 
 def _check_elements(gmsh: Any, dimension: int, spec: MeshFile) -> None:
@@ -209,15 +215,22 @@ def _groups(gmsh: Any, dim: int) -> dict[str, list[int]]:
     return groups
 
 
+_SINGULAR = {"regions": "region", "boundaries": "boundary", "interfaces": "interface"}
+
+
 def _map(
     gmsh: Any,
     spec: MeshFile,
     dimension: int,
     region_tags: Mapping[str, int],
     boundary_tags: Mapping[str, int],
+    interface_tags: Mapping[str, int],
     model: SimulationModel,
 ) -> dict[str, Any]:
     """Replace the file's physical groups with the model's; return the mapping report.
+
+    ``interface_tags`` has the restricted interfaces only: their groups mark
+    the facets they may take (the rest is found on the mesh).
 
     Raises
     ------
@@ -233,10 +246,11 @@ def _map(
     }
     if model.mesh.max_size is not None or model.mesh.min_size is not None:
         report["note"] = "mesh.max_size and mesh.min_size do not apply to a mesh file"
-    chosen: dict[str, dict[str, list[int]]] = {"regions": {}, "boundaries": {}}
+    chosen: dict[str, dict[str, list[int]]] = {"regions": {}, "boundaries": {}, "interfaces": {}}
     for kind, dim, tags, what in (
         ("regions", dimension, region_tags, "cells"),
         ("boundaries", dimension - 1, boundary_tags, "facets"),
+        ("interfaces", dimension - 1, interface_tags, "facets"),
     ):
         groups = _groups(gmsh, dim)
         owner: dict[int, str] = {}
@@ -247,7 +261,7 @@ def _map(
             if missing:
                 available = ", ".join(sorted(groups)) or "(none)"
                 msg = (
-                    f"{'region' if kind == 'regions' else 'boundary'} {name}: no physical group "
+                    f"{_SINGULAR[kind]} {name}: no physical group "
                     f"{', '.join(missing)} of dimension {dim} in {spec.path.name}; "
                     f"groups: {available}"
                 )
@@ -277,11 +291,21 @@ def _map(
                     "put them in a physical group of a region"
                 )
                 raise SimulationError(msg)
+    boundary_of = {e: n for n, entities in chosen["boundaries"].items() for e in entities}
+    for name, entities in chosen["interfaces"].items():
+        shared = sorted(set(entities) & set(boundary_of))
+        if shared:
+            msg = (
+                f"mesh entity ({dimension - 1}, {shared[0]}) is in both boundary "
+                f"{boundary_of[shared[0]]} and interface {name}"
+            )
+            raise SimulationError(msg)
     gmsh.model.removePhysicalGroups()
     for name, tag in region_tags.items():
         gmsh.model.addPhysicalGroup(dimension, chosen["regions"][name], tag, name=name)
-    for name, tag in boundary_tags.items():
-        gmsh.model.addPhysicalGroup(dimension - 1, chosen["boundaries"][name], tag, name=name)
+    for kind, tags in (("boundaries", boundary_tags), ("interfaces", interface_tags)):
+        for name, tag in tags.items():
+            gmsh.model.addPhysicalGroup(dimension - 1, chosen[kind][name], tag, name=name)
     return report
 
 
@@ -304,8 +328,9 @@ def _check_outer(meshed: MeshedGeometry, boundary_tags: Mapping[str, int]) -> No
         inner = data.mesh.comm.allreduce(inner, op=MPI.SUM)
         if inner:
             msg = (
-                f"boundary {name} has {inner} facet(s) between two cells; "
-                "conditions apply on the outer surface only for now"
+                f"boundary {name} has {inner} facet(s) between two cells; boundaries are "
+                "on the outer surface: declare facets between two regions under "
+                "geometry.interfaces"
             )
             raise SimulationError(msg)
 

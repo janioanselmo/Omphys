@@ -112,18 +112,26 @@ physics:
   order is the orientation: the normal points from `first` into `second`, and
   flows through the interface are counted from `first` into `second`.
 - **Faces.** By default an interface takes every face shared by a cell of
-  `first` and a cell of `second`. `geometry.source.interfaces` may restrict it,
-  with the same selectors as boundaries; it may only name declared interfaces.
-  Two interfaces between the same two regions need a selector each, or they
-  would take the same faces.
+  `first` and a cell of `second`, found on the mesh (the same for every
+  source). `geometry.source.interfaces` may restrict it, with the selectors of
+  boundaries: CAD names, `plane` or `box` (2D: `line` or `box`) for CAD and STL
+  files (STL: `plane` or `box`), physical group names for a Gmsh mesh file. A
+  selector takes only faces between the two regions; one that takes none, or
+  a mesh group with facets elsewhere, is an error. Two interfaces between the
+  same two regions need a selector each, or they would take the same faces.
+  `omphys cad FILE` marks each face shared by two solids with their names.
 - **Names.** Regions, boundaries and interfaces share one namespace. Conditions
   refer to interfaces in `boundaries:`, as to outer boundaries.
 - **Conditions.** Each condition type says where it goes: most only on outer
   boundaries, some only on interfaces (`surface_heat_source` for heat, a power
   per unit area deposited on the interface). An interface with no condition is
   perfect contact: the field and its flux are continuous.
-- **Not solved yet.** `omphys validate` checks all of the above; `omphys run`
-  refuses models with interfaces until the mesh and the solver support them.
+- **Report.** The mapping report (`manifest.json`, under `geometry`) has
+  `interfaces`: for each, `between`, the `selector` if any, the number of
+  `facets` and the `area_m2` (`length_m` in 2D).
+- **Not solved yet.** `omphys validate` checks all of the above and the
+  meshers tag the interfaces; `omphys run` refuses models with interfaces
+  until the solver supports them (ADR 0020, PR 3).
 
 ## Mesh size
 
@@ -303,7 +311,8 @@ geometry:
   in that plane; `box` (two opposite corners) takes the faces that lie inside
   it. A boundary without an entry takes the faces named like it, if the file
   has face names. A face belongs to at most one boundary, and must be an outer
-  face: faces between two solids cannot carry a condition yet. Faces not
+  face: a face between two solids belongs to an interface (see
+  [Interfaces](#interfaces-between-regions)). Faces not
   selected get the physics' natural condition (insulated, for heat).
 - **Conforming mesh.** Touching solids are fragmented so that they share
   faces and the mesh is continuous across them; overlapping solids are an error.
@@ -414,8 +423,8 @@ geometry:
 - **Faces.** Facets meeting at an angle above `feature_angle` start a new face
   (`classifySurfaces` in Gmsh); a face that is not a disk (the side of a
   cylinder) is split further, so the ends of a cylinder may come in several
-  pieces. Select them with `plane` or `box`; a face between two solids cannot
-  carry a condition yet.
+  pieces. Select them with `plane` or `box`; a face between two solids belongs
+  to an interface, not a boundary (see [Interfaces](#interfaces-between-regions)).
 - **Checks** (before meshing, on every MPI process): each solid must be closed
   (every edge shared by exactly two of its facets) and orientable; solids
   must not cross themselves or each other (an edge through a facet) nor lie
