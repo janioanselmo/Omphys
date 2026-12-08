@@ -5,7 +5,12 @@ domain boundary, ADR 0005 and ADR 0010) and :class:`Identifier`. Domain events
 will join later.
 """
 
-from omphys.domain.shared.errors import DomainError, InvariantViolationError, UnitError
+from omphys.domain.shared.errors import (
+    DomainError,
+    InvariantViolationError,
+    UnitError,
+    UnknownEntityError,
+)
 from omphys.domain.shared.identifiers import MAX_IDENTIFIER_LENGTH, Identifier
 from omphys.domain.shared.quantity import Quantity
 
@@ -16,4 +21,5 @@ __all__ = [
     "InvariantViolationError",
     "Quantity",
     "UnitError",
+    "UnknownEntityError",
 ]

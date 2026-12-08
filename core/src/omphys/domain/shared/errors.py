@@ -11,3 +11,7 @@ class InvariantViolationError(DomainError):
 
 class UnitError(DomainError):
     """Raised when a unit is unknown, malformed or has the wrong dimension."""
+
+
+class UnknownEntityError(DomainError):
+    """Raised when a model refers to something that does not exist (a region, a material...)."""
