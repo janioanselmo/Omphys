@@ -246,8 +246,17 @@ class StationaryDoc(_Strict):
     solver: SolverDoc | None = None
 
 
+class AdaptiveDoc(_Strict):
+    """Adaptive time stepping (ADR 0023); omitted fields keep their defaults."""
+
+    tolerance: float | None = None
+    initial_step: QuantityText | None = None
+    min_step: QuantityText | None = None
+    max_step: QuantityText | None = None
+
+
 class TransientDoc(_Strict):
-    """Time-dependent step."""
+    """Time-dependent step; with ``adaptive``, ``span.step`` is the output interval."""
 
     type: Literal["transient"]
     span: SpanDoc
@@ -255,6 +264,7 @@ class TransientDoc(_Strict):
     scheme: Literal["backward_euler", "crank_nicolson"] = "backward_euler"
     solver: SolverDoc | None = None
     output_every: int = 1
+    adaptive: AdaptiveDoc | None = None
 
 
 StepDoc = Annotated[StationaryDoc | TransientDoc, Field(discriminator="type")]

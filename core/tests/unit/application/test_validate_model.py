@@ -296,6 +296,62 @@ def test_schema_error_inside_a_transient_step_has_a_clean_location() -> None:
     assert "studies.main.steps[0].span.step: Field required" in messages(run(data))
 
 
+def _adaptive(adaptive: Any) -> dict[str, Any]:
+    data = base()
+    data["materials"]["copper"]["properties"] = {"density": "8960 kg/m^3"}
+    step = {"type": "transient", "span": {"end": "10 min", "step": "1 min"}, "adaptive": adaptive}
+    data["studies"]["main"]["steps"] = [step]
+    return data
+
+
+def test_adaptive_transient_step() -> None:
+    adaptive = {"tolerance": 1e-4, "initial_step": "1 s", "min_step": "1 ms", "max_step": "30 s"}
+    report = run(_adaptive(adaptive))
+    assert report.ok, messages(report)
+    assert report.model is not None
+    [step] = report.model.studies[0].steps
+    assert isinstance(step, Transient)
+    assert step.adaptive is not None
+    assert step.adaptive.tolerance == 1e-4
+    assert step.adaptive.initial_step is not None
+    assert step.adaptive.initial_step.si_value == pytest.approx(1.0)
+    assert step.adaptive.min_step is not None
+    assert step.adaptive.min_step.si_value == pytest.approx(1e-3)
+    assert step.adaptive.max_step is not None
+    assert step.adaptive.max_step.si_value == pytest.approx(30.0)
+
+
+def test_adaptive_defaults_and_fixed_step() -> None:
+    report = run(_adaptive({}))
+    assert report.ok, messages(report)
+    assert report.model is not None
+    [step] = report.model.studies[0].steps
+    assert isinstance(step, Transient)
+    assert step.adaptive is not None
+    assert step.adaptive.tolerance == 1e-3
+    data = _adaptive({})
+    del data["studies"]["main"]["steps"][0]["adaptive"]
+    report = run(data)
+    assert report.model is not None
+    [step] = report.model.studies[0].steps
+    assert isinstance(step, Transient)
+    assert step.adaptive is None
+
+
+@pytest.mark.parametrize(
+    ("adaptive", "message"),
+    [
+        ({"tolerance": 2}, "studies.main.steps[0]: tolerance must be in (0, 1)"),
+        ({"min_step": "1 m"}, "studies.main.steps[0]: min_step"),
+        ({"initial_step": "2 min"}, "adaptive initial_step (120 s) exceeds span.step (60 s)"),
+        ({"rtol": 1e-3}, "studies.main.steps[0].adaptive.rtol: Extra inputs are not permitted"),
+        ("yes", "studies.main.steps[0].adaptive"),
+    ],
+)
+def test_adaptive_problems_are_located(adaptive: Any, message: str) -> None:
+    assert message in messages(run(_adaptive(adaptive)))
+
+
 def test_schema_rules() -> None:
     data = base()
     data["materials"]["copper"] = {"regions": ["slab"]}

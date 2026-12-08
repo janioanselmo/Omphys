@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Adaptive time stepping (ADR 0023, proposed): an optional `adaptive` mapping on a transient
+  step (`tolerance`, `initial_step`, `min_step`, `max_step`) chooses the steps by step
+  doubling with an error-per-step controller; `span.step` becomes the output interval and its
+  instants are hit exactly. Backward Euler, Crank-Nicolson (backward Euler start-up) and
+  Newton transients; a failed solve is retried with a smaller step. The manifest reports
+  `time_steps_rejected`, `time_steps_failed`, `time_step_min_s` and `time_step_max_s`.
+  Verified: the final error scales as `tol^(1/2)` (Euler) and `tol^(2/3)` (Crank-Nicolson).
+  Fixed steps are unchanged. Domain: `AdaptiveStepping`, `StepController`, `StepStatistics`.
 - Newton's method falls back to pseudo-transient continuation when it fails (k(T) or
   radiation from a start far off); cases that converged before are unchanged. The manifest
   reports `newton_strategy` (and `newton_continued`, `newton_pseudo_steps`).

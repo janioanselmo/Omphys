@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.study.adaptive import AdaptiveStepping
 from omphys.domain.study.settings import (
     CouplingStrategy,
     SolverSettings,
@@ -44,14 +45,16 @@ class Stationary:
 
 @dataclass(frozen=True, slots=True)
 class Transient:
-    """Time-dependent step with a fixed time step.
+    """Time-dependent step, with a fixed or an adaptive time step.
 
-    Adaptive time stepping and eigenvalue steps (RF-21) come later.
+    Eigenvalue steps (RF-21) come later.
 
     Parameters
     ----------
     span : TimeSpan
-        Start, end and step.
+        Start, end and step. With ``adaptive`` the step is the output interval:
+        ``span.times`` are the output instants, hit exactly, and the controller
+        chooses the time steps between them (ADR 0023).
     physics : tuple of Identifier, optional
         Labels of the physics setups to solve; empty means all of them.
     scheme : TimeScheme, optional
@@ -59,12 +62,15 @@ class Transient:
     solver : SolverSettings, optional
         Solver settings.
     output_every : int, optional
-        Write results every this many steps; at least 1.
+        Write results every this many instants of ``span.times``; at least 1.
+    adaptive : AdaptiveStepping, optional
+        Adaptive time stepping; ``None`` (the default) keeps the fixed step.
 
     Raises
     ------
     InvariantViolationError
-        If ``output_every`` is not a positive integer or a physics repeats.
+        If ``output_every`` is not a positive integer, a physics repeats, or
+        the adaptive ``min_step`` or ``initial_step`` exceeds the output interval.
     """
 
     span: TimeSpan
@@ -72,6 +78,7 @@ class Transient:
     scheme: TimeScheme = TimeScheme.BACKWARD_EULER
     solver: SolverSettings = field(default_factory=SolverSettings)
     output_every: int = 1
+    adaptive: AdaptiveStepping | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -80,6 +87,14 @@ class Transient:
         if type(self.output_every) is not int or self.output_every < 1:
             msg = f"output_every must be a positive integer, got {self.output_every!r}"
             raise InvariantViolationError(msg)
+        if self.adaptive is None:
+            return
+        interval = self.span.step
+        for name in ("min_step", "initial_step"):
+            value = getattr(self.adaptive, name)
+            if value is not None and value.si_value > interval.si_value:
+                msg = f"adaptive {name} ({value}) exceeds span.step ({interval})"
+                raise InvariantViolationError(msg)
 
 
 Step = Stationary | Transient

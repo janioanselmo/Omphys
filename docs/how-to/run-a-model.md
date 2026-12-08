@@ -55,7 +55,7 @@ The results folder holds, for every study and physics, `<study>_<physics>.xdmf`
 with its data in `<study>_<physics>.h5`, and `manifest.json`. When a study has
 more than one step, the names carry the step number: `<study>_step<n>_<physics>`.
 A transient step writes a time series: the start, every `output_every` steps
-and the end; ParaView's time controls step through it. A model with `probes`
+(with adaptive steps, every `output_every` output intervals) and the end; ParaView's time controls step through it. A model with `probes`
 also gets `<study>_<physics>_probes.csv`, the fields at given points and lines
 at the same instants (see [Sample fields with probes](sample-fields-with-probes.md)).
 
@@ -195,12 +195,36 @@ of a study starts from the fields of the previous steps; a transient step whose
 physics was not solved before starts from `initial`. A transient heat study
 needs `density` and `heat_capacity` in every material.
 
-Time steps are fixed. `crank_nicolson` is second order: its first two steps
+Time steps are fixed unless the step has an `adaptive` key. `crank_nicolson` is second order: its first two steps
 are each taken as two backward Euler half-steps (Rannacher start-up), so an
 initial value that disagrees with a fixed boundary value (a body at 20 °C with
 a face held at 100 °C) neither oscillates nor spoils its accuracy; outputs are
 still written at the same times. `backward_euler`, the default, is first order
 and needs much smaller steps for the same accuracy.
+
+### Let Omphys choose the time step
+
+When the solution changes fast at first and slowly later (a sudden change of
+boundary temperature, a hot part cooling by radiation), a fixed step is either
+too small for the end or too large for the start. Add `adaptive` to the step
+and give the output interval as `span.step`:
+
+```yaml
+- type: transient
+  span: {end: 10 min, step: 30 s}    # results every 30 s, exactly
+  scheme: crank_nicolson
+  adaptive: {tolerance: 1e-4}
+```
+
+The results are written at 0 s, 30 s, ..., 10 min, as with a fixed step of
+30 s; between them the steps grow and shrink with the error estimate (step
+doubling, ADR 0023). A smaller `tolerance` costs more steps: dividing it by
+100 makes the error at the end about 20 times smaller with Crank-Nicolson and
+10 times with backward Euler. `manifest.json` reports the accepted, rejected
+and failed steps and the smallest and largest step (`time_step_min_s`,
+`time_step_max_s`). If a Newton step fails, the step is retried smaller; if
+the step falls below `min_step`, the run stops and says at which time. All
+keys are in the [model file reference](../reference/model-file.md#time-stepping).
 
 Nonlinear problems, such as heat with surface radiation, are solved with
 Newton's method (PETSc SNES with line search), in stationary and transient

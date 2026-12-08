@@ -68,6 +68,10 @@ studies:
         scheme: backward_euler    # backward_euler | crank_nicolson (starts with 4 BE half-steps)
         output_every: 12
         solver: {linear_solver: direct, relative_tolerance: 1e-8, max_iterations: 25}
+      - type: transient           # adaptive: span.step is the output interval (ADR 0023)
+        span: {end: 1 h, step: 1 min}
+        scheme: crank_nicolson
+        adaptive: {tolerance: 1e-4, initial_step: 0.1 s, min_step: 1 us, max_step: 30 s}
 
 probes:                           # optional; every solved field is sampled on each (ADR 0019)
   copper_centre: {point: [10 mm, 10 mm, 5 mm]}
@@ -91,6 +95,49 @@ Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
   without it, it coarsens a mesh whose default size is smaller.
 - A ready-made mesh file (`geometry.source.mesh`) is used as it is: both
   settings are ignored, and `omphys run` and `manifest.json` (`geometry.note`) say so.
+
+## Time stepping
+
+A transient step marches from `span.start` (0 s by default) to `span.end`
+with the θ scheme: `backward_euler` (first order, the default) or
+`crank_nicolson` (second order; it starts with backward Euler steps, which damp
+the oscillations of rough initial data).
+
+**Fixed step** (no `adaptive` key): every step is `span.step`, the last one
+shorter if needed to end at `span.end`. Results are written at the start, every
+`output_every` steps and at the end.
+
+**Adaptive step** (`adaptive` key, ADR 0023): `span.step` becomes the *output
+interval*. The instants `start, start + step, ..., end` are reached exactly and
+written as with a fixed step (the start, every `output_every`-th instant and
+the end); between them the step size is chosen to keep the local error of each
+step below the tolerance.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `tolerance` | `1e-3` | Relative local error allowed per step, in (0, 1): the largest nodal change between the estimate and the step, divided by the largest absolute nodal value of the field |
+| `initial_step` | 1 % of `span.step` | First step tried |
+| `min_step` | 1e-10 of the span | Smallest step: the run stops if the controller needs a smaller one |
+| `max_step` | none | Largest step; steps never cross an output instant anyway |
+
+`initial_step` and `min_step` may not exceed `span.step`, and `min_step <=
+initial_step <= max_step`. `adaptive: {}` uses every default.
+
+How it works. Each attempt takes one step of size `h` and, from the same
+start, two of `h/2` (step doubling); their difference estimates the error of
+the two half-steps, which are kept if it is within the tolerance. The next step
+is predicted from the ratio of tolerance and error (it grows at most three
+times per step); a rejected step, or one whose Newton or linear solve fails, is
+retried smaller. Each attempt costs three solves. With this "error per step"
+control the error at the end scales as `tolerance^(1/2)` with backward Euler
+and `tolerance^(2/3)` with Crank-Nicolson: dividing the tolerance by 100
+divides the error by about 10 and 20. The tolerance is relative to the largest
+value of the field: for a temperature in kelvin, `1e-4` allows about 0.03 K per
+step at 300 K.
+
+`manifest.json` reports, under `engine`, `time_steps` (accepted steps),
+`time_steps_rejected`, `time_steps_failed` and the smallest and largest
+accepted steps, `time_step_min_s` and `time_step_max_s`.
 
 ## Probes
 
