@@ -62,7 +62,8 @@ To check the workflows locally: `uvx zizmor .github`.
 One-time setup before the first release: on PyPI, add a *pending trusted publisher*
 for each package (`omphys`, `omphys-heat`): owner `janioanselmo`, repository `Omphys`,
 workflow `release.yml`, environment `pypi`; on zenodo.org, switch the repository on under
-GitHub integration.
+GitHub integration. Recommended: in the repository settings, give the `pypi`
+environment a required reviewer (you), so a tag only publishes after your approval.
 
 ## Yearly
 
