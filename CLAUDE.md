@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017 aceitas; 0014 e 0018 propostas)
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) `NEWTON_CONTINUATION`: PR da branch `feat/newton-pseudo-transient` (integração 143 em série; conferir `mpirun -n 2`) e merge com o ok do Jânio; (2) `STL_FCSTD_IMPORT`: integrar o agente do STL (branch `feat/stl-import`) em PR; (3) `NEWTON_FALSE_CONVERGENCE` (bug: resultado errado silencioso); (4) `TABULATED_RHO_CP` e `ADAPTIVE_TIME_STEP`, um depois do outro (mesmos arquivos); (5) respostas do Jânio às ADRs 0018–0022 (tickets `AGUARDA-AUTOR`).
+**COMECE AQUI (08/12/2026), ORDEM:** (1) `NEWTON_CONTINUATION`: PR da branch `feat/newton-pseudo-transient` (integração 143 em série; conferir `mpirun -n 2`) e merge com o ok do Jânio; (2) `STL_FCSTD_IMPORT`: integrar o agente do STL (branch `feat/stl-import`) em PR; (3) `NEWTON_FALSE_CONVERGENCE` (bug: resultado errado silencioso); (4) `TABULATED_RHO_CP` e `ADAPTIVE_TIME_STEP`, um depois do outro (mesmos arquivos); (5) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `INTERNAL_FACES_DS` (0020), `FREECAD_FEM_OR_WORKBENCH` (0021), `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
