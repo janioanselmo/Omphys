@@ -121,7 +121,9 @@ primitive (also `2d_axisymmetric`), a CAD file (STEP, IGES, BREP) or a Gmsh
 mesh file (`.msh`; see `geometry.source` in the
 [model file reference](../reference/model-file.md)),
 with constant material properties (thermal conductivity may also be a table in
-temperature, solved with Newton's method) and boundary data constant in time. Each step
+temperature, solved with Newton's method). Heat fluxes, convection, radiation
+and sources may be expressions or tables in space, time and temperature (see
+below); fixed temperatures and initial values must be constant. Each step
 of a study starts from the fields of the previous steps; a transient step whose
 physics was not solved before starts from `initial`. A transient heat study
 needs `density` and `heat_capacity` in every material.
@@ -139,8 +141,47 @@ steps. `solver.relative_tolerance`, `solver.absolute_tolerance` and
 `solver.max_iterations` of a step control it; `manifest.json` records the
 total number of Newton iterations. Newton starts from the previous step's
 result, else from `initial`, else from a value the physics chooses (for heat,
-the highest temperature in the boundary conditions). If it does not converge,
+the highest temperature in the boundary conditions, taking an expression in
+space or time by its mean over its boundaries). If it does not converge,
 try a smaller time step or a closer initial value.
+
+### Values that vary in space, time or temperature
+
+Natural conditions and sources accept expressions and tables (see
+[Values that vary](../reference/model-file.md#values-that-vary-expressions-and-tables)).
+The example `examples/thermal/heated_plate` heats a plate from below with a heat
+flux that varies along it:
+
+```yaml
+- type: heat_flux
+  boundaries: heated_face
+  heat_flux: {expression: "20[kW/m^2] + 10[kW/m^2] * cos(pi * x / 10[cm])"}
+```
+
+```bash
+omphys run examples/thermal/heated_plate/model.yaml
+```
+
+Its README gives the closed-form solution (322.013 K at the hottest corner;
+the run gives 322.011 K). A ramp in time, held after 10 minutes, and a
+convection coefficient that grows with the surface temperature are written the
+same way:
+
+```yaml
+- type: heat_flux
+  boundaries: top
+  heat_flux: {expression: "min(5[W/(m^2*s)] * t, 3[kW/m^2])"}
+- type: convection
+  boundaries: side
+  heat_transfer_coefficient:
+    expression: "5[W/(m^2*K)] + 0.05[W/(m^2*K^2)] * abs(temperature - 20[degC])"
+  external_temperature: 20 degC
+```
+
+Values in space and time keep the problem linear (one factorisation per
+transient step size; the loads are evaluated at each step). A value that
+depends on the temperature, or a convection coefficient that depends on time,
+is solved with Newton's method, and `manifest.json` records the iterations.
 
 While solving, `omphys run` limits BLAS and OpenMP to one thread (with
 `threadpoolctl`, part of `environment.yml`): parallelism comes from MPI

@@ -84,6 +84,12 @@ duplicate tag lookups, unit handling and material checks.
   for Pp elements; a variationally consistent (residual-based) flux, exactly
   conservative, is a possible later refinement. Optional, so the contract is
   extended without breaking it.
+- 2026-12-08 (values that vary, ADR 0015): the context gains
+  `value(value, fields)`, a UFL expression of a parameter value (a dolfinx
+  constant for a constant, UFL for an expression or a table), `coordinates`
+  and `depends_on(value)`. The bilinear form `a` returned by `stationary` must
+  not use `context.time`: the backend assembles it once per step size and
+  refuses it otherwise; time-dependent coefficients of `a` go in `nonlinear`.
 
 ## Alternatives considered
 

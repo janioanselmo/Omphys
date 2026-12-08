@@ -13,12 +13,26 @@ from functools import cached_property
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
+from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
 from omphys.domain.materials import ConstantModel, Extrapolation, Material, TabulatedModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
+from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity, UnknownEntityError
 from omphys.domain.study import Stationary, Step
+from omphys.infrastructure.fenicsx.expressions import UflScope, interpolate_table, to_ufl
+
+__all__ = [
+    "BoundaryIntegrand",
+    "BoundaryQuantities",
+    "FenicsxContext",
+    "FenicsxFormulation",
+    "LinearForms",
+    "NonlinearTerms",
+    "WeightedMeasure",
+    "interpolate_table",
+]
 
 
 @dataclass(slots=True)
@@ -175,27 +189,6 @@ class FenicsxFormulation(Protocol):
         ...
 
 
-def interpolate_table(table: TabulatedModel, x: Any) -> Any:
-    """UFL expression of a table, linearly interpolated in ``x`` and constant outside it.
-
-    Parameters
-    ----------
-    table : TabulatedModel
-        The table; points and values are used in SI units.
-    x : Any
-        UFL expression of the variable, in SI units.
-    """
-    import ufl
-
-    xs = [point.si_value for point in table.points]
-    ys = [value.si_value for value in table.values]
-    result: Any = ys[-1]
-    for i in range(len(xs) - 2, -1, -1):
-        slope = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])
-        result = ufl.conditional(ufl.lt(x, xs[i + 1]), ys[i] + slope * (x - xs[i]), result)
-    return ufl.conditional(ufl.lt(x, xs[0]), ys[0], result)
-
-
 class WeightedMeasure:
     """A UFL measure with a weight: ``f * WeightedMeasure(dx, w)`` is ``(f * w) * dx``.
 
@@ -343,6 +336,57 @@ class FenicsxContext:
         from dolfinx import default_scalar_type, fem
 
         return fem.Constant(self.mesh, default_scalar_type(value.si_value))
+
+    @cached_property
+    def coordinates(self) -> dict[str, Any]:
+        """Coordinate names of the model's space to UFL expressions, in m.
+
+        ``x``, ``y``, ``z`` as the space has them; ``r`` and ``z`` (mesh ``x``
+        and ``y``) on axisymmetric models.
+        """
+        import ufl
+
+        x = ufl.SpatialCoordinate(self.mesh)
+        names = self.model.geometry.space.coordinates
+        return {name: x[i] for i, name in enumerate(names)}
+
+    def value(self, value: ParameterValue, fields: Mapping[str, Any] | None = None) -> Any:
+        """UFL expression of a parameter value, in SI units (ADR 0015).
+
+        A constant becomes a dolfinx constant, as :meth:`constant` gives; an
+        expression or a table becomes UFL: coordinates are components of the
+        spatial coordinate (in m), ``t`` is :attr:`time` (so the time scheme
+        evaluates it at the instants it needs) and fields are taken from
+        ``fields``.
+
+        Terms with a value that depends on a field belong in the formulation's
+        ``nonlinear``; so do terms of the bilinear form ``a`` whose coefficient
+        depends on time, because the backend assembles ``a`` once (it refuses
+        an ``a`` that uses :attr:`time`). Time-dependent data of ``L`` are
+        fine: the right-hand side is assembled at every step.
+
+        Parameters
+        ----------
+        value : Quantity or Expression
+            The parameter value (``Parameters.value(name)``).
+        fields : Mapping[str, Any], optional
+            UFL objects of the solved fields by name, e.g. ``{"temperature": u}``,
+            in SI units.
+
+        Raises
+        ------
+        SimulationError
+            If the value depends on a field not in ``fields``, or is a table
+            in space or a field that refuses extrapolation.
+        """
+        if isinstance(value, Quantity):
+            return self.constant(value)
+        return to_ufl(value, UflScope(self.coordinates, self.time, dict(fields or {})))
+
+    @staticmethod
+    def depends_on(value: ParameterValue) -> frozenset[Dependence]:
+        """Return what a value depends on: space, time and/or a field; empty if constant."""
+        return value.depends_on() if isinstance(value, Expression) else frozenset()
 
     def _property_models(self, name: str) -> list[tuple[Identifier, Material, Any]]:
         """(region, material, property model) of a property over the physics' regions."""
