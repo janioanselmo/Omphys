@@ -96,6 +96,8 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["core/tests", "modules", "scripts/tests", "integrations/freecad_workbench/tests"]
 addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+# The FreeCAD add-on needs no install to be tested (the FEM CI job installs only core and heat).
+pythonpath = ["integrations/freecad_workbench"]
 markers = [
     "integration: needs the FEM stack (dolfinx, gmsh); run inside the Docker image",
     "mpi: needs MPI; run with mpirun",
