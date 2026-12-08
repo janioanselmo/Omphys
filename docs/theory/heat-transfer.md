@@ -250,24 +250,121 @@ previous time level $T^n$.
 
 ## Heat flow through a boundary
 
-After each solve (at the final time of a transient step) the module reports,
-for every named boundary $\Gamma_i$, the heat flowing out of the domain:
+After each solve the module reports, for every named boundary $\Gamma_b$, the
+heat flowing out of the domain,
 
 $$
-\dot Q_i = \int_{\Gamma_i} -k(T_h)\, \nabla T_h \cdot \mathbf{n} \, ds
+\dot Q_b = \int_{\Gamma_b} -k(T)\, \nabla T \cdot \mathbf{n} \, ds ,
 $$
 
-with the outward unit normal $\mathbf{n}$, so $\dot Q_i > 0$ when heat leaves.
+with the outward unit normal $\mathbf{n}$, so $\dot Q_b > 0$ when heat leaves.
 It is in W in 3D and axisymmetric models (the measure carries $2 \pi r$), W/m
-per unit depth in plane 2D and W/m² in 1D. In a steady state, with every outer
-face either in a named boundary or insulated, the energy balance is
-$\sum_i \dot Q_i = \int_\Omega Q \, dx$.
+per unit depth in plane 2D and W/m² in 1D.
 
-$\dot Q_i$ uses the gradient of the discrete field, which converges one order
-slower than the field: $O(h^p)$ for $P_p$ elements. The balance therefore holds
-up to that error, not to round-off. A variationally consistent flux (the
-residual of the weak form tested with the boundary's shape functions) would be
-exactly conservative; it is not implemented.
+### Why not the gradient
+
+Evaluating the integral above with the discrete field $T_h$ is simple, but its
+gradient converges one order slower than $T_h$ ($O(h^p)$ for $P_p$ elements),
+and nothing makes the flows of the boundaries add up to the sources: through a
+fixed-temperature face of a wall with a source, P1 with 10 cells gives 10 %
+less than the exact flow, and the energy balance misses by as much. For a
+comparison with another code that is too coarse.
+
+### The consistent (residual) flow
+
+Write the residual of the solved weak form as
+
+$$
+R(T; v) = a(T, v) - L(v) + N(T; v)
+$$
+
+(in a transient step, the residual of the θ step below). Integrating the
+conduction term by parts, for the exact solution and any $v \in H^1(\Omega)$,
+not only those vanishing on $\Gamma_D$,
+
+$$
+R(T; v) = \int_{\partial\Omega} k \nabla T \cdot \mathbf{n}\, v \, ds
++ \sum_{\Gamma_h} \int_{\Gamma_h} h (T - T_\infty) v \, ds
+- \sum_{\Gamma_q} \int_{\Gamma_q} q v \, ds
++ \sum_{\Gamma_r} \int_{\Gamma_r} \varepsilon\sigma (T^4 - T_{amb}^4) v \, ds .
+$$
+
+On the convection, flux and radiation boundaries the first term cancels the
+prescribed one; what is left is the flow through $\Gamma_D$, weighted by $v$.
+The discrete solution satisfies $R(T_h; \varphi_i) = 0$ for every shape
+function $\varphi_i$ that vanishes on $\Gamma_D$, but not for those of the
+fixed nodes: $-R(T_h; \varphi_i)$ is the heat that leaves through node $i$, the
+**reaction**. The consistent flow of a boundary is therefore
+
+$$
+\dot Q_b = \underbrace{\sum_{\text{prescribed terms on } \Gamma_b} \int_{\Gamma_b}
+\left(h (T_h - T_\infty) - q + \varepsilon\sigma (T_h^4 - T_{amb}^4)\right) ds}_{\text{prescribed flow}}
+\; - \sum_{i \text{ fixed on } \Gamma_b} w_{ib} \, R(T_h; \varphi_i),
+$$
+
+the boundary terms of the residual tested with $v = 1$, plus the reactions of
+its fixed nodes. Since the shape functions add up to one, the sum over all
+boundaries is $-R_{cells}(T_h; 1) = \int_\Omega Q \, dx$ minus the stored heat:
+**the energy balance closes to round-off** (to the solver tolerance with Newton
+or an iterative solver), on any mesh. The flow through a fixed-temperature face
+is also more accurate: it converges as the energy error squared, $O(h^{2p})$
+for smooth solutions (superconvergence), instead of $O(h^p)$. With a uniform
+source between two faces at the same temperature, P1 gives $QV/2$ through each
+face exactly, on any mesh (the linear function $1 - x/L$ belongs to the P1 space).
+
+The method is physics-agnostic (`omphys.infrastructure.fenicsx.reaction`): the
+backend assembles the residual from the forms the module already gives ($a$,
+$L$, $N$ and $m$), and heat only declares that `heat_flow` is the reaction of
+the temperature (`BoundaryReaction`). The gradient flow stays available as
+`HeatFenicsxFormulation.gradient_heat_flow`, for comparisons; it is not in the
+manifest.
+
+### Nodes shared by boundaries
+
+A node on an edge or corner where two named boundaries meet belongs to both.
+The rule:
+
+1. **Prescribed flows go by facet.** The convection, flux and radiation
+   integrals are taken over the facets of each boundary, so a convection face
+   gets exactly $\int_{\Gamma_b} h (T_h - T_\infty)\, ds$ and an insulated face
+   exactly zero, whatever nodes it shares.
+2. **Reactions go to the fixed boundaries.** The reaction of a fixed node goes
+   to the named boundaries containing it whose nodes are all fixed (the
+   fixed-temperature boundaries). A node shared by two of them (a corner
+   between two faces at different temperatures) gives each half
+   ($w_{ib} = 1/2$). A node that is fixed by a boundary condition on no named
+   boundary would give its reaction to the named boundaries containing it;
+   one on none is left out (not possible with model files).
+
+The total over all boundaries does not depend on this rule; the split at a
+shared node is a convention, as in every code that reports reactions. Near a
+corner between two fixed faces at different temperatures the flow is singular
+anyway; compare such boundaries by their sum.
+
+### Transient steps
+
+In a transient step the residual is that of the last time step,
+
+$$
+R(T^{n+1}; v) = \frac{m(T^{n+1} - T^n, v)}{\Delta t}
++ \theta \left[ a(T^{n+1}, v) - L(v; t_{n+1}) + N(T^{n+1}; v) \right]
++ (1 - \theta) \left[ a(T^n, v) - L(v; t_n) + N(T^n; v) \right],
+$$
+
+so the flows satisfy, for that step and exactly,
+
+$$
+\frac{1}{\Delta t}\int_\Omega \rho c_p (T^{n+1} - T^n)\, dx
++ \sum_b \dot Q_b = \theta \int_\Omega Q(t_{n+1}) \, dx + (1 - \theta) \int_\Omega Q(t_n) \, dx .
+$$
+
+With backward Euler (θ = 1) $\dot Q_b$ is the flow at the final instant, with
+the backward-difference storage term. With Crank–Nicolson it is the mean of the
+flows at $t_n$ and $t_{n+1}$, a second-order value at the middle of the last
+step; the manifest gives $t_n + \theta \Delta t$ as its `time` (the final time
+with backward Euler, the middle of the last step with Crank–Nicolson). If the
+last step is one of the backward Euler half-steps of the Crank–Nicolson
+start-up (a span of one or two steps), θ = 1 there.
 
 ## Assumptions and limitations
 
@@ -302,6 +399,12 @@ Confirmed by the code, as of this version:
 - **Axisymmetry.** `space: 2d_axisymmetric` assumes that geometry, materials,
   conditions and sources do not depend on the angle; there is no swirl and no
   angular heat flux.
+- **Boundary heat flow.** Exactly conservative only to the tolerance of the
+  solver: with Newton's method or the iterative linear solver the residual of
+  the free nodes is small but not zero, and the balance closes to that
+  tolerance. Flows through boundaries inside the domain (between regions) are
+  not reported. With Crank–Nicolson the value is the mean over the last step,
+  not the flow at the final instant.
 
 ## Verification
 
@@ -401,16 +504,28 @@ forms plus the manufactured source.
 
 ### Boundary heat flow
 
-`test_heat_boundary_flow.py`, values from `boundary_quantities`:
+`test_heat_boundary_flow.py`, values from `boundary_quantities` (consistent
+flow; "gradient" is `gradient_heat_flow`, reported by a test formulation for
+comparison). All also pass under `mpirun -n 2`.
 
 | Problem | Expected | Result |
 | --- | --- | --- |
-| Wall $L = 10$ cm, $k = 14.9$ W/(m·K), 473.15 K and 293.15 K on its faces, 1D, 2D and 3D (P1) | $\mp k \Delta T A / L$ on the hot and cold faces | Relative $10^{-14}$ (linear field) |
+| Wall $L = 10$ cm, $k = 14.9$ W/(m·K), 473.15 K and 293.15 K on its faces, 1D, 2D and 3D (P1) | $\mp k \Delta T A / L$ on the hot and cold faces | Relative $10^{-14}$ |
 | Same wall, 2D, convection ($h = 50$) on the cold face | $\mp (T_0 - T_\infty) A / (L/k + 1/h)$ | Relative $10^{-14}$ |
-| Same wall, $Q = 10^5$ W/m³, both faces at 293.15 K, 1D and 3D | $Q V / 2$ out of each face, sum $Q V$ | P2: relative $3 \times 10^{-13}$; P1 (10 cells): each face $Q (L - h)/2$, 10 % low, as the secant slope predicts |
-| Pipe wall, $r_1 = 5$, $r_2 = 8$ cm, $H = 1$ cm, $k = 0.5$, 450 K and 290 K (axisymmetric) | $2 \pi k \Delta T H / \ln(r_2/r_1) = 10.6947$ W | Mesh 2, 1, 0.5 mm: P1 inner face 1.6e-2, 8.5e-3, 4.2e-3 (order 1); P2 1.7e-4, 4.8e-5, 1.2e-5 (order 2) |
-| Kirchhoff wall above, $k(T)$ | $\mp h (T_s - T_\infty) = \mp 27703.3$ W/m² | P1 (5 mm): 0.7 % (hot), 0.9 % (cooled); P2: $5 \times 10^{-5}$, $8 \times 10^{-5}$ |
-| Wall between fixed temperatures, transient to 20 000 s ($\gg L^2/\alpha$) | Steady value at the final time | Relative $10^{-6}$ |
+| Same wall, $Q = 10^5$ W/m³, both faces at 293.15 K, P2, 1D and 3D | $Q V / 2$ out of each face, sum $Q V$ | Relative $10^{-13}$ |
+| Same wall, coarse P1 (1 cm cells; 2 cm in 3D), 1D, 2D and 3D | $Q V / 2$ out of each face, sum $Q V$ | Each face relative $\le 7 \times 10^{-14}$; gradient 10 % low in 1D (secant slope $Q(L-h)/2$), 8 % in 2D, 10 % in 3D |
+| Plate 10 × 5 cm, P1 and P2: left 400 K, bottom 300 K (corner between two fixed faces), right convection ($h = 25$, 290 K), top heat flux 2000 W/m² in, $Q = 10^5$ W/m³ | Right: $\int h (T_h - T_\infty) ds$; top: $-2000 \times 0.1 = -200$ W/m; sum $QV = 500$ W/m | Absolute $< 10^{-12} \times$ the largest flow |
+| Pipe wall, $r_1 = 5$, $r_2 = 8$ cm, $H = 1$ cm, $k = 0.5$, 450 K and 290 K (axisymmetric) | $2 \pi k \Delta T H / \ln(r_2/r_1) = 10.6947$ W | Mesh 2, 1, 0.5 mm, inner face: P1 6.3e-5, 1.7e-5, 4.0e-6 (**order 2.00**; gradient 1.6e-2, 8.5e-3, 4.2e-3, order 0.96); P2 3.1e-9, 2.1e-10, 1.2e-11 (**order 4.01**; gradient 1.7e-4, 4.8e-5, 1.2e-5, order 1.92) |
+| Kirchhoff wall above, $k(T)$ | $\mp h (T_s - T_\infty) = \mp 27703.3$ W/m² | P1 and P2 (5 mm): relative $< 10^{-13}$ (gradient P1: 0.7 % and 0.9 %) |
+| Plate 10 × 5 cm, left 400 K, right convection, top radiation (or not), source, from 300 K, 12 steps of 5 s, backward Euler and Crank–Nicolson | At every step (start-up half-steps included): stored heat rate + $\sum_b \dot Q_b = QV$ | Relative $\le 7 \times 10^{-14}$ (linear and Newton) |
+| Wall between fixed temperatures, transient to 20 000 s ($\gg L^2/\alpha$), backward Euler and Crank–Nicolson | Steady value; `time` 20 000 s (Euler) or 19 750 s (middle of the last step, CN) | Relative $10^{-6}$ |
+
+Elsewhere: the h(T) wall of `test_heat_expressions.py` gives the exact flows
+to Newton's tolerance ($5 \times 10^{-10}$, also with $k(T)$, where the
+gradient was 0.4 % off), the axisymmetric rod with a source in $r$ gives the
+generated power through its surface to round-off (the P1 gradient was 2.5 %
+low) and the `heated_plate` example gives back the prescribed 2000 W/m in and
+out.
 
 ### Steady limit and restart
 
@@ -441,3 +556,13 @@ forms plus the manufactured source.
    Springer, 2006. (Time discretisation and non-smooth initial data.)
 6. P. J. Roache. Code verification by the method of manufactured solutions.
    *Journal of Fluids Engineering* 124(1):4–10, 2002.
+7. G. F. Carey, S. S. Chow, M. K. Seager. Approximate boundary-flux
+   calculations. *Computer Methods in Applied Mechanics and Engineering*
+   50(2):107–120, 1985. (Consistent boundary flux and its superconvergence.)
+8. P. M. Gresho, R. L. Lee, R. L. Sani, M. K. Maslanik, B. J. Eaton. The
+   consistent Galerkin FEM for computing derived boundary quantities in
+   thermal and/or fluids problems. *International Journal for Numerical
+   Methods in Fluids* 7(4):371–394, 1987.
+9. T. J. R. Hughes, G. Engel, L. Mazzei, M. G. Larson. The continuous Galerkin
+   method is locally conservative. *Journal of Computational Physics*
+   163(2):467–488, 2000.

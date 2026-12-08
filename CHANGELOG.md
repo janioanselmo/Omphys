@@ -218,8 +218,32 @@ All notable changes to this project are documented here. The format follows
   and with `mpirun -n 2`. The P2 integration tests set the degree in their model files
   instead of monkeypatching the backend. `examples/thermal/pipe_insulation` uses P2
   (outer temperature error 1.4e-4 K, against 0.017 K with P1 on the same mesh).
+- Consistent (residual-based, "reaction") boundary flow: `BoundaryReaction(name, unit)`,
+  returned by a formulation's `boundary_quantities`, asks the backend for the outward flow
+  of the solved scalar field computed from the residual of the solve (`a - L + N`, and in a
+  transient step the residual of the last θ step) tested with the boundary's shape
+  functions (`infrastructure/fenicsx/reaction.py`, `boundary_reactions`). Exactly
+  conservative: the flows of all named boundaries add up to the source minus the stored
+  heat, to round-off. Prescribed flows (convection, flux, radiation) are counted on each
+  boundary's facets; the reaction of a node shared by two fixed boundaries is split
+  equally. The θ steppers keep the previous state, the residual and the instant of the last
+  step; `integrate` takes an optional `last_step` callback.
+  `HeatFenicsxFormulation.gradient_heat_flow` gives the old flow from the gradient.
+  Verified (serially and with `mpirun -n 2`): coarse P1 source wall Q V / 2 per face to
+  7e-14 in 1D, 2D and 3D (gradient 8 % to 10 % low); a plate with convection, heat flux, a
+  corner between two fixed faces and a source closes to 1e-12; pipe wall order 2.00 (P1)
+  and 4.01 (P2), 4e-6 and 1e-11 at 0.5 mm (gradient: order 1 and 2, 4e-3 and 1e-5); k(T)
+  Kirchhoff wall exact; stored heat plus flows equal the source at every time step to
+  7e-14 (backward Euler and Crank-Nicolson, with and without radiation).
 
 ### Changed
+
+- **Heat flow is now the consistent flow.** `heat_flow` in `manifest.json` and in `omphys
+  run` comes from the residual, not from -k ∇T·n of the discrete field: same sign and unit,
+  but exactly conservative and more accurate through fixed-temperature faces (order 2p
+  instead of p). In a transient step its `time` is that of the flow: the final time with
+  backward Euler, the middle of the last step with Crank-Nicolson (the value is the mean
+  over that step). `BoundaryQuantity.time` documents this.
 
 - **Python 3.12 or later** (was 3.11); CI tests 3.12, 3.13 and 3.14 (ADR 0016, amends ADR 0001).
 - CI: actions pinned by commit SHA and updated (`setup-uv` v10.4.2, `setup-micromamba` v3.2.1

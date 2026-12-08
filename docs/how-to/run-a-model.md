@@ -113,24 +113,40 @@ transient step), the boundary quantities and the files written.
 
 A physics may report quantities integrated over each named boundary; they are
 listed under `boundary_quantities` in `manifest.json` (study, step, physics,
-name, boundary, unit, value and, for a transient step, the final `time` in s)
-and printed by `omphys run`. Values are summed over all MPI processes.
+name, boundary, unit, value and, for a transient step, the `time` in s the
+value refers to) and printed by `omphys run`. Values are summed over all MPI
+processes.
 
 Heat reports `heat_flow`, the heat crossing the boundary,
 ∫ -k ∇T·n ds with the outward normal n:
 
 - **Sign:** positive when heat leaves the domain through the boundary,
-  negative when it enters. In a steady state the values over all boundaries add
-  up to the power of the sources (zero without sources), since outer faces
-  that belong to no named boundary are insulated.
+  negative when it enters.
 - **Unit:** W in 3D and `2d_axisymmetric` (the whole solid of revolution);
   W/m, per metre of depth, in plane 2D; W/m² in 1D.
-- **Accuracy:** it is computed from the gradient of the solved temperature, so
-  it converges more slowly than the temperature: first order in the cell size
-  with P1 elements. Through a fixed-temperature face of a wall with a heat
-  source, P1 with 10 cells across gives 10 % less than the exact value. Refine
-  the mesh near the boundaries of interest before comparing with another code.
-  With k(T), it uses k at the solved temperature.
+- **How it is computed:** from the residual of the weak form (the
+  *consistent* or *reaction* flow, as structural codes compute reaction
+  forces), not from the gradient of the temperature. See
+  [Heat flow through a boundary](../theory/heat-transfer.md#heat-flow-through-a-boundary).
+- **Energy balance:** the values over all named boundaries add up to the power
+  of the sources minus the heat stored, to round-off (to the solver tolerance
+  with radiation, k(T) or the iterative solver), on any mesh. Outer faces that
+  belong to no named boundary are insulated.
+- **Accuracy:** through a convection, heat-flux or radiation boundary the value
+  is the integral of the prescribed flow, e.g. ∫ h (T - T∞) ds with the solved
+  T. Through a fixed-temperature boundary it converges about twice as fast as
+  the temperature's gradient: with P1 the error falls as h² (h the cell size),
+  with P2 as h⁴. In a pipe wall P1 with 0.5 mm cells is within 4e-6 of the
+  exact value (the gradient was 0.4 % off).
+- **Shared edges and corners:** prescribed flows are counted on the facets of
+  each boundary. The reaction of a node shared by two fixed-temperature
+  boundaries is split equally between them; the total does not depend on this
+  split. Compare two fixed boundaries that meet at a corner at different
+  temperatures by their sum.
+- **Transient steps:** with backward Euler (the default) the value is the flow
+  at the final time. With Crank–Nicolson it is the mean flow over the last
+  time step, and its `time` is the middle of that step. Either way the stored
+  heat of that step plus the flows equals the source.
 
 ```json
 "boundary_quantities": [
