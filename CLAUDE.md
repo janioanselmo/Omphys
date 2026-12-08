@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0013 aceitas; 0014 proposta).
+Decisões: `docs/adr/` (0001–0013, 0015 e 0016 aceitas; 0014 proposta).
 
 ## Situação atual
 
@@ -60,12 +60,47 @@ Decisões: `docs/adr/` (0001–0013 aceitas; 0014 proposta).
   Teste de fumaça: condução 1D com fonte bate com a analítica (erro ~1e-12 K) e Gmsh → dolfinx
   funciona, também com `mpirun -n 2`. No WSL o TLS funciona sem ajuste. Recriar: `bash
   scripts/setup-wsl.sh`. Rodar: `~/.local/bin/micromamba run -n omphys <comando>`.
-- Nesta máquina Windows, o `uv` só baixa pacotes com `UV_NATIVE_TLS=1`
-  (erro `invalid peer certificate: UnknownIssuer` sem ela).
+- Nesta máquina Windows, desde o uv 0.13.13 (08/12/2026) o `uv` baixa pacotes sem
+  `UV_NATIVE_TLS=1`; se voltar o erro `invalid peer certificate: UnknownIssuer`, usar a variável.
 
 ### Para recomeçar
 
 Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/clear` e `/retomar`.
+
+- **`main` protegida (08/12/2026, Jânio aceitou):** só entra por PR com os checks verdes
+  (lint, unit 3.12/3.13/3.14, integração), também para administradores; sem force-push. Ao
+  mudar a matriz do Python, atualizar os checks exigidos (Settings → Branches).
+- **Manutenção (ADR 0016, aceita pelo Jânio em 08/12/2026, PRs #20, #22, #24):** levantamento
+  das versões em 08/12/2026 (fontes oficiais): pilha FEniCSx em dia (dolfinx 0.11.0; PETSc 3.26
+  e UFL 2026.2 bloqueados pelo dolfinx 0.11, esperar o 0.12); ações do CI atrasadas.
+  - Python **≥ 3.12**, CI em 3.12, 3.13 e 3.14 (emenda a ADR 0001).
+  - Actions fixadas por SHA (`setup-uv` v10.4.2, `setup-micromamba` v3.2.1 em Node 24,
+    `checkout` v7.0.1), runner `ubuntu-24.04`, `permissions: contents: read`.
+  - Dependabot (Actions, uv, pre-commit; agrupado; cooldown 7 dias) — antes não abria PR
+    (provável: `@v7` sem tags `@vN` novas). Alertas e atualizações de segurança ligados; CodeQL
+    (default setup), zizmor (sem achados) e OpenSSF Scorecard.
+  - Pilha FEM travada: `environment.yml` (dolfinx 0.11) + `conda-lock.yml` (301 pacotes); CI e
+    `scripts/setup-wsl.sh` usam o lock; `lock-refresh.yml` mensal re-trava, testa e abre issue
+    com link do PR (Actions não podem criar/aprovar PR aqui: decisão de segurança).
+  - `release.yml`: tag `vX.Y.Z` → PyPI (Trusted Publishing) + release GitHub (Zenodo).
+  - Passo a passo: `docs/how-to/maintain-and-update.md`.
+  - O dolfinx do conda-forge já tem ADIOS2 (`has_adios2 = True`): saída VTX possível.
+  - [ ] Jânio, antes do 1º release: no PyPI, "pending trusted publisher" para `omphys` e
+        `omphys-heat` (workflow `release.yml`, environment `pypi`); ligar o repositório no
+        Zenodo; (recomendado) revisor obrigatório no environment `pypi`.
+- **Fluxo de calor por contorno (PR #19, 08/12/2026):** `heat.heat_flow` (W; W/m em 2D plano;
+  positivo saindo) no manifesto e no `omphys run`; gancho opcional `boundary_quantities` da
+  formulação; verificado contra analíticas (P1 ordem 1, P2 ordem 2). Com P1 o balanço fecha só
+  até o erro de discretização: para o benchmark COMSOL usar P2 ou malha refinada (ou, depois,
+  fluxo consistente por resíduo).
+- **ADR 0015 (expressões e tabelas) aceita pelo Jânio (08/12/2026, "aceito as recomendações"),
+  PR #18;** respostas às 8 questões no fim da ADR. **Fase 1 pronta (PR #23):** `domain/expressions`
+  (parser sem eval, checagem de dimensão, dependências, aviso `[degC]`, tabelas), `varies_in`,
+  `{expression: ...}`/`{table: ...}` no YAML, `omphys validate` com coluna e circunflexo; `omphys
+  run` recusa até a fase 2. 629 testes unitários.
+- **Próximo (decisão do Jânio de 08/12/2026: "pode seguir"):** ADR 0015 fase 2 (tradução para UFL,
+  `FenicsxContext.value`, condições naturais e fontes; h(T) no `nonlinear`; MMS) e fase 3
+  (Dirichlet e condição inicial variáveis, `update()` nos steppers). Depois: saída VTX.
 
 - **Tudo na `main` (08/12/2026, Jânio: "faça você TUDO"):** PR #10 (ponta a ponta) e a pilha
   da noite, um PR por branch, com merge commit e CI verde: #11 transiente + radiação + CAD, #12
@@ -186,7 +221,8 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
   README atualizado e as correções da revisão). Não precisou de rebase: com merge commit no #10,
   a pilha já estava sobre a `main`.
   - Revisão independente por agente (só leitura) achou 3 problemas, corrigidos no topo: LaTeX
-    `ho` quebrado na teoria; unidade dos pontos de tabela não conferida (agora `omphys
+    `
+ho` quebrado na teoria; unidade dos pontos de tabela não conferida (agora `omphys
     validate` acusa, p. ex. números sem unidade em temperatura); tamanho negativo de primitiva
     (podia pôr seção axissimétrica em r < 0). Sem erro de física, MPI ou camadas.
   - Estado final: 57 testes de integração (série e `mpirun -n 2`), 401 unitários, ruff, mypy,
