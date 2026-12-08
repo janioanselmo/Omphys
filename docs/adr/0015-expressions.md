@@ -1,6 +1,6 @@
 # ADR 0015: Values that vary in space and time are unit-checked expressions and tables, parsed in the domain and translated to UFL
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08), with the answers to the open questions below
 - **Date:** 2026-12-08
 
 ## Context
@@ -140,7 +140,7 @@ fields and returns a UFL expression.
   (RNF-02). Worth keeping as an *explicit, installed-package* escape hatch,
   not as the main route.
 
-## Decision (proposed)
+## Decision
 
 **Option A, with tables as a first-class second form, and option D left for
 later as an opt-in escape hatch limited to installed packages.**
@@ -227,7 +227,7 @@ later phase.
   difference explicitly. So `20[degC] + 5[K/min]*t` and `temperature -
   20[degC]` read as intended, while `temperature + 5[degC]` adds 278.15 K;
   the reference page will warn about it, and the checker may flag an absolute
-  `degC` literal added to a temperature (see open questions).
+  `degC` literal added to a temperature (see the answers at the end).
 
 ### 3. What a parameter accepts
 
@@ -371,7 +371,7 @@ them on the degrees of freedom at each output instant (open question below).
   backward Euler and Crank-Nicolson preserved), field-dependent h(T) against
   an analytical 1D solution, and the parser and checker in pure unit tests.
 
-## Implementation plan (if accepted)
+## Implementation plan
 
 1. **Language and validation.** `Dimension` in the shared kernel; the
    `expressions` context (AST, parser, checker, dependences) with unit tests;
@@ -388,22 +388,24 @@ them on the degrees of freedom at each output instant (open question below).
 4. **Follow-ups.** CSV tables, run-time bound checks, Python evaluation of
    time-only tables and subexpressions, model-level parameters (if decided).
 
-## Open questions for the author
+## Answers to the questions left open
 
-1. Unit syntax inside expressions: square brackets like COMSOL (`5[K/min]`),
-   as proposed, or something else?
-2. Explicit form `{expression: "..."}` only, or also a short form in a plain
-   string?
-3. Field variables by their full name (`temperature`), or may a physics
-   declare a short symbol (`T`) for expressions?
-4. `[degC]` in expressions: keep ADR 0010's rule (lone = absolute), and
-   should the checker warn when an absolute temperature literal is added to
-   another temperature?
-5. Bounds of expression values: check on the degrees of freedom at run time
-   (error or warning?), or only check constants and tables?
-6. Value of `t` in a stationary step: 0 s (today's `context.time`), the end
-   of the previous transient step, or refuse time-dependent values there?
-7. Model-level named parameters (`parameters:`): in this decision or in the
-   parametric-sweep work (RF-22)?
-8. Keep option D (installed-package callables) as a future escape hatch, or
-   rule it out?
+Jânio accepted the recommendations on 2026-12-08; the questions the proposal
+left open were settled with these defaults, which later ADRs may revisit:
+
+1. **Unit syntax:** square brackets after a number, as proposed (`5[K/min]`).
+2. **Form:** explicit `{expression: "..."}` only. A plain string stays a
+   constant quantity (`"300 K"`), so a typo never turns into an expression.
+3. **Field variables:** full names only (`temperature`). Short symbols can
+   be added later without breaking files.
+4. **`[degC]`:** ADR 0010's rule holds (a lone `[degC]` is absolute). The
+   checker **warns** when an absolute temperature literal is added to or
+   subtracted from another temperature, suggesting `[K]` or `[delta_degC]`.
+5. **Bounds:** `omphys validate` checks constants and table values against
+   the parameter's limits; expressions are not bound-checked for now
+   (run-time checks on the degrees of freedom are a follow-up, phase 4).
+6. **`t` in a stationary step:** the end time of the previous step of the
+   same study, 0 s when there is none (today's behaviour for the first step).
+7. **Model-level `parameters:`:** not part of this decision; they belong to
+   the parametric-sweep work (RF-22).
+8. **Option D:** kept as a possible future opt-in, not implemented now.
