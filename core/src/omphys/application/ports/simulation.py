@@ -101,6 +101,43 @@ class FieldSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class BoundaryQuantity:
+    """A quantity integrated over a named boundary, for the run report.
+
+    For example the heat flowing out of the domain through a boundary.
+
+    Parameters
+    ----------
+    study : str
+        Name of the study.
+    step : int
+        Number of the step in the study, from 1.
+    physics : str
+        Label of the physics setup.
+    name : str
+        Quantity name, chosen by the physics (e.g. ``heat_flow``).
+    boundary : str
+        Name of the boundary.
+    unit : str
+        SI unit of ``value``. Per unit depth (e.g. W/m) on plane 2D models.
+    value : float
+        The integral, summed over all processes.
+    time : float or None, optional
+        Instant of the value, in s, for a transient step (its final time);
+        ``None`` for a stationary step.
+    """
+
+    study: str
+    step: int
+    physics: str
+    name: str
+    boundary: str
+    unit: str
+    value: float
+    time: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SolveResult:
     """What a solver produced.
 
@@ -112,11 +149,15 @@ class SolveResult:
         One summary per solved field.
     info : Mapping of str to Any
         Engine details for the run manifest (versions, processes, unknowns, timings).
+    boundary_quantities : tuple of BoundaryQuantity, optional
+        Quantities integrated over each named boundary, for the physics that
+        define them.
     """
 
     files: tuple[Path, ...]
     fields: tuple[FieldSummary, ...]
     info: Mapping[str, Any] = field(default_factory=dict)
+    boundary_quantities: tuple[BoundaryQuantity, ...] = ()
 
 
 class SolverBackend(Protocol):

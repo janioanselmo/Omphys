@@ -97,3 +97,25 @@ def test_axisymmetric_needs_a_formulation_that_supports_it(
 
 def test_heat_supports_axisymmetric_models() -> None:
     assert load_formulation("heat_transfer").supports_axisymmetric  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    ("space", "dimension", "unit"),
+    [("2d_axisymmetric", 2, "m^2"), ("3d", 3, "m^2"), ("2d", 2, "m"), ("1d", 1, "1")],
+)
+def test_boundary_measure_unit(space: str, dimension: int, unit: str, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from omphys.application.ports.simulation import MeshedGeometry
+    from omphys.infrastructure.fenicsx.context import FenicsxContext
+    from omphys.interfaces.api import validate
+
+    path = tmp_path / "model.yaml"
+    path.write_text(AXISYMMETRIC_MODEL.replace("2d_axisymmetric", space), encoding="utf-8")
+    model = validate(path).model
+    assert model is not None
+    mesh = SimpleNamespace(topology=SimpleNamespace(dim=dimension))
+    handle = SimpleNamespace(mesh=mesh, cell_tags=None, facet_tags=None)
+    meshed = MeshedGeometry(handle, {"disc": 1}, {"rim": 1}, cells=1, vertices=3)
+    context = FenicsxContext(model, meshed, model.physics[0], model.studies[0].steps[0])
+    assert context.boundary_measure_unit == unit

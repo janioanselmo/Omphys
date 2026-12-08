@@ -15,6 +15,7 @@ from omphys.application.dto.convert import Problem
 from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
 from omphys.application.ports.documents import DocumentReader
 from omphys.application.ports.simulation import (
+    BoundaryQuantity,
     FieldSummary,
     GeometryMesher,
     ManifestWriter,
@@ -81,6 +82,22 @@ def _field_entry(summary: FieldSummary) -> dict[str, Any]:
     }
     if summary.time is not None:
         entry["time"] = summary.time
+    return entry
+
+
+def _boundary_entry(quantity: BoundaryQuantity) -> dict[str, Any]:
+    """Manifest entry of a boundary quantity; ``time`` (s) only for transient steps."""
+    entry: dict[str, Any] = {
+        "study": quantity.study,
+        "step": quantity.step,
+        "physics": quantity.physics,
+        "name": quantity.name,
+        "boundary": quantity.boundary,
+        "unit": quantity.unit,
+        "value": quantity.value,
+    }
+    if quantity.time is not None:
+        entry["time"] = quantity.time
     return entry
 
 
@@ -157,6 +174,11 @@ def run_model(
         **({"geometry": dict(mesh.report)} if mesh.report else {}),
         "engine": dict(result.info),
         "fields": [_field_entry(f) for f in result.fields],
+        **(
+            {"boundary_quantities": [_boundary_entry(q) for q in result.boundary_quantities]}
+            if result.boundary_quantities
+            else {}
+        ),
         "files": [str(p) for p in result.files],
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)

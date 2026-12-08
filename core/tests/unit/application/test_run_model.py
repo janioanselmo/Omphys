@@ -157,6 +157,7 @@ def test_success_writes_the_manifest(model_file: Path, tmp_path: Path) -> None:
         {"physics": "heat", "name": "temperature", "unit": "K", "min": 273.15, "max": 373.15}
     ]
     assert manifest["files"] == [str(out / "heat.xdmf")]
+    assert "boundary_quantities" not in manifest
 
 
 def test_transient_fields_record_their_time(model_file: Path, tmp_path: Path) -> None:

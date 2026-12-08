@@ -13,6 +13,7 @@ from omphys.application.ports.documents import (
 )
 from omphys.application.ports.module_source import DiscoveredModule, ModuleSource
 from omphys.application.ports.simulation import (
+    BoundaryQuantity,
     FieldSummary,
     GeometryMesher,
     ManifestWriter,
@@ -23,6 +24,7 @@ from omphys.application.ports.simulation import (
 )
 
 __all__ = [
+    "BoundaryQuantity",
     "DiscoveredModule",
     "DocumentError",
     "DocumentReader",

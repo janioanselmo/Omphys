@@ -23,3 +23,10 @@ def test_degree_must_be_positive() -> None:
 def test_entry_point_points_to_the_formulation() -> None:
     [ep] = [ep for ep in entry_points(group="omphys.fenicsx") if ep.name == "heat_transfer"]
     assert ep.load() is HEAT_FENICSX
+
+
+def test_heat_flow_unit_follows_the_boundary_measure() -> None:
+    from omphys_heat.infrastructure.fenicsx.formulation import HEAT_FLOW_UNITS
+
+    assert callable(HEAT_FENICSX.boundary_quantities)
+    assert HEAT_FLOW_UNITS == {"m^2": "W", "m": "W/m", "1": "W/m^2"}

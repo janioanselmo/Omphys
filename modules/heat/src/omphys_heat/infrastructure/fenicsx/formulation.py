@@ -25,7 +25,15 @@ context's measures carry the weight :math:`2 \pi r`, which is all the scalar
 conduction operator needs in cylindrical coordinates :math:`(r, z)`. A
 transient step adds the mass term
 :math:`\int_\Omega \rho c_p \, \partial_t T \, v \, dx`; the backend builds the
-time scheme. dolfinx and ufl are imported inside the methods.
+time scheme.
+
+After solving, the heat flow out of the domain through each named boundary,
+:math:`\int_\Gamma -k \nabla T \cdot n \, ds` (outward normal :math:`n`,
+so positive when heat leaves), is reported as ``heat_flow``: in W, or W per metre
+of depth on plane 2D models. It is computed from the gradient of the discrete
+field, so it converges at the rate of the gradient (order p in the mesh size
+for Pp elements) and the energy balance holds up to that error. dolfinx and
+ufl are imported inside the methods.
 """
 
 from __future__ import annotations
@@ -34,13 +42,20 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import PhysicsSetup
-from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms, NonlinearTerms
+from omphys.infrastructure.fenicsx import (
+    BoundaryIntegrand,
+    FenicsxContext,
+    LinearForms,
+    NonlinearTerms,
+)
 
 FIELD = "temperature"
 STEFAN_BOLTZMANN = 5.670374419e-8
 """Stefan-Boltzmann constant, in W/(m^2*K^4) (exact in the 2019 SI)."""
 TEMPERATURE_PARAMETERS = ("temperature", "external_temperature", "ambient_temperature")
 """Condition parameters that are temperatures, for Newton's starting value."""
+HEAT_FLOW_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
+"""Unit of the boundary heat flow, by the unit of the boundary measure."""
 
 
 class HeatFenicsxFormulation:
@@ -174,6 +189,26 @@ class HeatFenicsxFormulation:
             points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
             guess = 0.5 * (min(points) + max(points))
         return NonlinearTerms(form, guess)
+
+    def boundary_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[BoundaryIntegrand]:
+        """Return the outward heat flow ``-k grad(T) . n``, integrated over each boundary.
+
+        Positive when heat leaves the domain. Uses k(T) when the conductivity
+        is tabulated.
+        """
+        import ufl
+
+        if context.material_tables("thermal_conductivity"):
+            k = context.material_expression("thermal_conductivity", {FIELD: u})
+        else:
+            k = context.material_field("thermal_conductivity")
+        n = ufl.FacetNormal(context.mesh)
+        flux = -k * ufl.dot(ufl.grad(u), n)
+        return [
+            BoundaryIntegrand("heat_flow", HEAT_FLOW_UNITS[context.boundary_measure_unit], flux)
+        ]
 
 
 HEAT_FENICSX = HeatFenicsxFormulation()

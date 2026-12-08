@@ -64,6 +64,50 @@ class NonlinearTerms:
     guess: float
 
 
+@dataclass(slots=True)
+class BoundaryIntegrand:
+    """A quantity a physics reports for each named boundary: the integral of a UFL expression.
+
+    The backend integrates ``integrand`` with :meth:`FenicsxContext.ds` over
+    each named boundary (so with the weight ``2 pi r`` on axisymmetric models),
+    sums over the processes and records the value in the run manifest.
+
+    Parameters
+    ----------
+    name : str
+        Quantity name, e.g. ``heat_flow``.
+    unit : str
+        SI unit of the integral (see :attr:`FenicsxContext.boundary_measure_unit`).
+    integrand : Any
+        Scalar UFL expression on the solved field, e.g. ``-k grad(T) . n``.
+    """
+
+    name: str
+    unit: str
+    integrand: Any
+
+
+class BoundaryQuantities(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: quantities integrated over boundaries."""
+
+    def boundary_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[BoundaryIntegrand]:
+        """Return the quantities to integrate over each named boundary.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The context the solved forms were built with.
+        setup : PhysicsSetup
+            The physics being reported.
+        u : Any
+            dolfinx function holding the solution (at the final time of a
+            transient step).
+        """
+        ...
+
+
 class FenicsxFormulation(Protocol):
     """Weak form of one physics for FEniCSx, published by a module (``omphys.fenicsx``).
 
@@ -78,6 +122,10 @@ class FenicsxFormulation(Protocol):
     otherwise. The context's measures already carry the weight ``2 pi r``, so a
     scalar physics whose operators are gradients needs nothing else; vector
     physics need the hoop terms too.
+
+    A formulation may also define ``boundary_quantities`` (see
+    :class:`BoundaryQuantities`): the backend then integrates them over each
+    named boundary after solving and records them in the run manifest.
     """
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
@@ -234,6 +282,17 @@ class FenicsxContext:
         if not self.axisymmetric:
             return measure
         return WeightedMeasure(measure, 2 * math.pi * self.radius)
+
+    @property
+    def boundary_measure_unit(self) -> str:
+        """SI unit of the boundary measure :meth:`ds`: m^2 in 3D and axisymmetric, else m or 1.
+
+        A plane 2D model stands for a unit depth, so a boundary integral is per
+        metre of depth; in 1D a boundary is a point.
+        """
+        if self.axisymmetric or self.dimension == 3:
+            return "m^2"
+        return "m" if self.dimension == 2 else "1"
 
     @property
     def dimension(self) -> int:
