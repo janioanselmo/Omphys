@@ -181,6 +181,15 @@ All notable changes to this project are documented here. The format follows
   and the new example `examples/thermal/heated_plate` (closed-form solution).
 - `Problem.column` and `Problem.excerpt`; `ValidationReport.warnings`, printed by
   `omphys validate` and `omphys run`. The JSON Schema offers the three forms of a value.
+- Lossless output of high-order fields: a Lagrange field of a higher degree than the mesh
+  geometry (P2 on a linear mesh) is also written to `<stem>.bp`, a VTX (ADIOS2) folder at
+  its own degree and at the same instants as the XDMF file, which stays as before (P1
+  view). Listed in the manifest's `files`; ParaView opens it with the ADIOS2 VTX reader.
+  P1 fields get no `.bp`. Without ADIOS2 in dolfinx the run writes only XDMF and reports
+  it in `engine.notes` and in a note of `omphys run`. Output writing moved to
+  `infrastructure/fenicsx/output.py` (`FieldOutput`). Verified by reading the `.bp` back
+  with the ADIOS2 C library: the P2 values of a source wall equal the exact (quadratic)
+  solution at every P2 node to 1e-12, serially and with `mpirun -n 2`.
 
 ### Changed
 
