@@ -19,6 +19,7 @@ geometry:
   source: {...}                   # how to build it; see "Geometry source" below
   regions: [slab]                 # at least one
   boundaries: [hot_face, cold_face]
+  interfaces: {}                  # optional; faces between two regions, see "Interfaces"
 
 mesh:                             # optional
   max_size: 5 mm
@@ -79,6 +80,50 @@ probes:                           # optional; every solved field is sampled on e
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
+
+## Interfaces between regions
+
+`geometry.interfaces` names internal faces: the faces two regions share
+(ADR 0020). `boundaries` keeps meaning **outer** faces.
+
+```yaml
+geometry:
+  space: 3d
+  regions: [plate, block]
+  boundaries: [cold, top]
+  interfaces:
+    joint:
+      between: [block, plate]     # order = orientation: normal from block into plate
+  source:
+    cad: plate.step
+    boundaries: {cold: {plane: {x: 100 mm}}, top: {plane: {z: 10 mm}}}
+    interfaces:                   # optional: restrict to some of the shared faces
+      joint: {box: [[0 mm, 0 mm, 0 mm], [20 mm, 20 mm, 10 mm]]}
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: cold, temperature: 20 degC}
+      - {type: surface_heat_source, boundaries: joint, heat_flux: 500 W/m^2}
+```
+
+- **`between: [first, second]`** names two different declared regions. The
+  order is the orientation: the normal points from `first` into `second`, and
+  flows through the interface are counted from `first` into `second`.
+- **Faces.** By default an interface takes every face shared by a cell of
+  `first` and a cell of `second`. `geometry.source.interfaces` may restrict it,
+  with the same selectors as boundaries; it may only name declared interfaces.
+  Two interfaces between the same two regions need a selector each, or they
+  would take the same faces.
+- **Names.** Regions, boundaries and interfaces share one namespace. Conditions
+  refer to interfaces in `boundaries:`, as to outer boundaries.
+- **Conditions.** Each condition type says where it goes: most only on outer
+  boundaries, some only on interfaces (`surface_heat_source` for heat, a power
+  per unit area deposited on the interface). An interface with no condition is
+  perfect contact: the field and its flux are continuous.
+- **Not solved yet.** `omphys validate` checks all of the above; `omphys run`
+  refuses models with interfaces until the mesh and the solver support them.
 
 ## Mesh size
 
@@ -593,6 +638,11 @@ model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: canno
   temperatures.
 - Names: regions and boundaries exist; each region has at most one material;
   every region where a physics applies has the material properties it needs.
+- Interfaces: `between` names two different declared regions; names are unique
+  among regions, boundaries and interfaces; `geometry.source.interfaces` names
+  declared interfaces; a condition goes where its type allows (outer boundary
+  or interface), and both sides of an interface with a condition are in the
+  physics' regions.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics.
 - Probes: either `point` or `line`; coordinates are lengths, as many as the
