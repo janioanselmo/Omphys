@@ -129,6 +129,27 @@ class ThetaStepper:
             )
         self.lhs = fem.form(lhs)
         self.rhs = fem.form(rhs)
+        self.previous = fem.Function(forms.space)  # u^n, copied from state before each step
+        previous = self.previous
+        change = rate * (ufl.action(mass, state) - ufl.action(mass, previous))
+        residual = change + ufl.action(forms.a, state) - forms.L
+        if self.theta.variable:
+            weight = self.theta.constant
+            old_load = ufl.replace(forms.L, {time: self.old_time})
+            residual = (
+                change
+                + weight * (ufl.action(forms.a, state) - forms.L)
+                + (1 - weight) * (ufl.action(forms.a, previous) - old_load)
+            )
+        self.residual = residual
+        """UFL residual of the last step at its solution, for the consistent boundary flows.
+
+        ``m(u1 - u0, v) / dt + θ R(u1; v) + (1 - θ) R(u0; v)`` with ``R = a - L``,
+        the constants (dt, θ, times) of the last step, ``u0`` in :attr:`previous`
+        and ``u1`` in ``state`` after :meth:`advance`.
+        """
+        self.instant = 0.0
+        """Time, in s, the last step's flows refer to: ``t_n + θ dt``."""
         self.solution = fem.Function(forms.space)
         self.vector = create_vector(forms.space)
         self.matrix: Any = None
@@ -201,6 +222,8 @@ class ThetaStepper:
         from petsc4py import PETSc
 
         weight = self.theta.set(theta)
+        self.previous.x.array[:] = self.state.x.array
+        self.instant = new_time - (1 - weight) * dt
         done = self.assembled_for
         if done is None or abs(dt - done[0]) > _SAME_STEP * dt or weight != done[1]:
             self._assemble_matrix(dt, weight)
@@ -274,19 +297,23 @@ class NewtonThetaStepper:
         self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
         self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
         self.theta = _Theta(mesh, theta)
-        u, a, load = unknown, forms.a, forms.L
-        change = self.rate * (ufl.action(mass, u) - ufl.action(mass, state))
+        self.previous = fem.Function(forms.space)  # u^n, copied from state before each step
+        self.instant = 0.0
+        u, a, load, previous = unknown, forms.a, forms.L, self.previous
+        change = self.rate * (ufl.action(mass, u) - ufl.action(mass, previous))
         residual = change + ufl.action(a, u) - load + nonlinear
         if self.theta.variable:  # backward Euler leaves out the old time level
             weight = self.theta.constant
             old = {time: self.old_time}
             old_load = ufl.replace(load, old)
-            old_nonlinear = ufl.replace(nonlinear, {**old, u: state})
+            old_nonlinear = ufl.replace(nonlinear, {**old, u: previous})
             residual = (
                 change
                 + weight * (ufl.action(a, u) - load + nonlinear)
-                + (1 - weight) * (ufl.action(a, state) - old_load + old_nonlinear)
+                + (1 - weight) * (ufl.action(a, previous) - old_load + old_nonlinear)
             )
+        self.residual = residual
+        """UFL residual of the last step at its solution (see :class:`ThetaStepper`)."""
         self.newton = NewtonSolver(residual, u, forms.bcs, options, prefix)
 
     def __enter__(self) -> NewtonThetaStepper:
@@ -313,7 +340,9 @@ class NewtonThetaStepper:
         ValueError
             If the stepper was built for backward Euler and ``theta`` is not 1.
         """
-        self.theta.set(theta)
+        weight = self.theta.set(theta)
+        self.instant = new_time - (1 - weight) * dt
+        self.previous.x.array[:] = self.state.x.array
         self.rate.value = 1 / dt
         self.old_time.value = new_time - dt
         self.time.value = new_time
@@ -341,6 +370,7 @@ def integrate(
     write: Callable[[float, Any], None] | None = None,
     nonlinear: NonlinearTerms | None = None,
     unknown: Any = None,
+    last_step: Callable[[Any, float], None] | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -367,6 +397,10 @@ def integrate(
         Nonlinear terms of the formulation; Newton's method is used when given.
     unknown : Any, optional
         The function ``nonlinear`` is built on; required with ``nonlinear``.
+    last_step : callable, optional
+        Called once at the end with the UFL residual of the last step at its
+        solution and the time, in s, its flows refer to (``residual`` and
+        ``instant`` of the stepper): what the consistent boundary flows need.
 
     Returns
     -------
@@ -419,6 +453,8 @@ def integrate(
                 stepper.advance(new, new - old)
             if write is not None and (number % step.output_every == 0 or number == last):
                 write(new, state)
+        if last_step is not None:
+            last_step(stepper.residual, stepper.instant)
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
 
 

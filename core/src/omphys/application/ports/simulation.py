@@ -102,7 +102,7 @@ class FieldSummary:
 
 @dataclass(frozen=True, slots=True)
 class BoundaryQuantity:
-    """A quantity integrated over a named boundary, for the run report.
+    """A quantity evaluated on a named boundary, for the run report.
 
     For example the heat flowing out of the domain through a boundary.
 
@@ -121,10 +121,12 @@ class BoundaryQuantity:
     unit : str
         SI unit of ``value``. Per unit depth (e.g. W/m) on plane 2D models.
     value : float
-        The integral, summed over all processes.
+        The value (an integral or a flow), summed over all processes.
     time : float or None, optional
-        Instant of the value, in s, for a transient step (its final time);
-        ``None`` for a stationary step.
+        Instant of the value, in s, for a transient step: its final time, or,
+        for a flow from the residual of the θ scheme, ``t_n + θ dt``
+        of the last time step (the final time with backward Euler, the middle
+        of the last step with Crank-Nicolson); ``None`` for a stationary step.
     """
 
     study: str

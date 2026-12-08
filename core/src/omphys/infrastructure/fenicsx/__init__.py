@@ -13,6 +13,7 @@ from omphys.infrastructure.fenicsx.backend import (
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryQuantities,
+    BoundaryReaction,
     FenicsxContext,
     FenicsxFormulation,
     LinearForms,
@@ -25,6 +26,7 @@ __all__ = [
     "THETA",
     "BoundaryIntegrand",
     "BoundaryQuantities",
+    "BoundaryReaction",
     "FenicsxContext",
     "FenicsxFormulation",
     "FenicsxSolverBackend",

@@ -42,10 +42,12 @@ right-hand side reassembled at each step).
 After solving, the heat flow out of the domain through each named boundary,
 :math:`\int_\Gamma -k \nabla T \cdot n \, ds` (outward normal :math:`n`,
 so positive when heat leaves), is reported as ``heat_flow``: in W, or W per metre
-of depth on plane 2D models. It is computed from the gradient of the discrete
-field, so it converges at the rate of the gradient (order p in the mesh size
-for Pp elements) and the energy balance holds up to that error. dolfinx and
-ufl are imported inside the methods.
+of depth on plane 2D models. It is the consistent (residual-based) flow that the
+backend derives from the weak form (``BoundaryReaction``), not the gradient of
+the discrete field: the flows add up to the sources minus the stored heat
+exactly, and through a fixed-temperature face they converge faster than the
+gradient. :meth:`HeatFenicsxFormulation.gradient_heat_flow` gives the flow from
+the gradient, for comparison. dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
@@ -61,6 +63,7 @@ from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
+    BoundaryReaction,
     FenicsxContext,
     LinearForms,
     NonlinearTerms,
@@ -269,11 +272,25 @@ class HeatFenicsxFormulation:
 
     def boundary_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
-    ) -> list[BoundaryIntegrand]:
-        """Return the outward heat flow ``-k grad(T) . n``, integrated over each boundary.
+    ) -> list[BoundaryIntegrand | BoundaryReaction]:
+        """Return the outward heat flow through each boundary, ``heat_flow``.
 
-        Positive when heat leaves the domain. Uses k(T) when the conductivity
-        is tabulated.
+        The consistent flow of the temperature, positive when heat leaves the
+        domain: the backend derives it from the residual of the weak form, whose
+        boundary terms are outflows (``h (T - T_inf)``, ``-q``, radiation), so its
+        sign and unit are those of ``-k grad(T) . n`` integrated over the boundary.
+        """
+        return [BoundaryReaction("heat_flow", HEAT_FLOW_UNITS[context.boundary_measure_unit])]
+
+    @staticmethod
+    def gradient_heat_flow(
+        context: FenicsxContext, u: Any, name: str = "heat_flow"
+    ) -> BoundaryIntegrand:
+        """Return the outward heat flow from the gradient, ``-k grad(T) . n``, as an integrand.
+
+        Not reported by default: it converges at the rate of the gradient
+        (order p for Pp elements) and is not conservative. For comparisons.
+        Uses k(T) when the conductivity is tabulated.
         """
         import ufl
 
@@ -283,9 +300,7 @@ class HeatFenicsxFormulation:
             k = context.material_field("thermal_conductivity")
         n = ufl.FacetNormal(context.mesh)
         flux = -k * ufl.dot(ufl.grad(u), n)
-        return [
-            BoundaryIntegrand("heat_flow", HEAT_FLOW_UNITS[context.boundary_measure_unit], flux)
-        ]
+        return BoundaryIntegrand(name, HEAT_FLOW_UNITS[context.boundary_measure_unit], flux)
 
 
 def _known_value(
