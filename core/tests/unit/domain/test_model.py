@@ -410,3 +410,32 @@ def test_plain_messages_have_no_path() -> None:
     error = ModelValidationError(["something is wrong", ("elsewhere", ("studies", "s"))])
     assert error.problems == ("something is wrong", "elsewhere")
     assert error.paths == ((), ("studies", "s"))
+
+
+def _tabulated(points: tuple[str, str]) -> Material:
+    from omphys.domain.materials import TabulatedModel
+
+    table = TabulatedModel(
+        i("temperature"), tuple(q(p) for p in points), (q("10 W/(m*K)"), q("30 W/(m*K)"))
+    )
+    return Material(
+        MaterialId("x/table"),
+        "x/table",
+        (Property(i("thermal_conductivity"), table, i("book")),),
+        (REF,),
+    )
+
+
+def test_table_points_must_have_the_dimension_of_the_solved_variable() -> None:
+    problems = problems_of(materials=everywhere(_tabulated(("0", "100"))))
+    assert problems == (
+        "physics heat: material x/table in region tissue: the table of thermal_conductivity is "
+        "in temperature, which has the dimension of 'K', but its points are 0",
+        "physics heat: material x/table in region electrode: the table of thermal_conductivity "
+        "is in temperature, which has the dimension of 'K', but its points are 0",
+    )
+
+
+def test_table_in_kelvin_or_celsius_is_accepted() -> None:
+    model(materials=everywhere(_tabulated(("250 K", "600 K"))))
+    model(materials=everywhere(_tabulated(("0 degC", "100 degC"))))

@@ -326,3 +326,57 @@ def _check_radius(meshed: MeshedGeometry) -> None:
             f"it reaches r = {low:g} m"
         )
         raise SimulationError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class MeshGroup:
+    """A physical group of a Gmsh mesh file, as listed by ``omphys cad``.
+
+    Parameters
+    ----------
+    dim : int
+        Dimension of the group (3 volumes, 2 surfaces, 1 curves, 0 points).
+    tag : int
+        Physical tag in the file.
+    name : str
+        Physical name (empty if the group has none).
+    elements : int
+        Number of mesh elements in the group.
+    """
+
+    dim: int
+    tag: int
+    name: str
+    elements: int
+
+
+def mesh_groups(path: Path) -> tuple[MeshGroup, ...]:
+    """List the physical groups of a Gmsh mesh file, highest dimension first.
+
+    Raises
+    ------
+    SimulationError
+        If the file is not a ``.msh`` file, is missing, or Gmsh is missing.
+    """
+    if path.suffix.lower() != ".msh":
+        msg = f"expected a Gmsh .msh file, got {path.suffix!r}"
+        raise SimulationError(msg)
+    if not path.is_file():
+        msg = f"file not found: {path}"
+        raise SimulationError(msg)
+    try:
+        import gmsh
+    except ImportError as error:
+        raise engine_missing(error) from error
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.open(str(path))
+        groups = []
+        for dim, tag in sorted(gmsh.model.getPhysicalGroups(), key=lambda g: (-g[0], g[1])):
+            entities = gmsh.model.getEntitiesForPhysicalGroup(dim, tag)
+            elements = sum(_elements(gmsh, dim, int(e)) for e in entities)
+            groups.append(MeshGroup(dim, tag, gmsh.model.getPhysicalName(dim, tag), elements))
+        return tuple(groups)
+    finally:
+        gmsh.finalize()

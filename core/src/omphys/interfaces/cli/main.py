@@ -12,7 +12,14 @@ import typer
 from omphys import __version__
 from omphys.application.ports.simulation import SimulationError
 from omphys.application.use_cases.list_modules import ModuleStatus
-from omphys.interfaces.api import cad_entities, installed_modules, model_schema, run, validate
+from omphys.interfaces.api import (
+    cad_entities,
+    installed_modules,
+    mesh_groups,
+    model_schema,
+    run,
+    validate,
+)
 
 app = typer.Typer(
     name="omphys",
@@ -159,12 +166,15 @@ def _mapping_lines(report: Mapping[str, Any]) -> list[str]:
 
 @app.command()
 def cad(
-    path: Annotated[Path, typer.Argument(help="CAD file: STEP, IGES or BREP.")],
+    path: Annotated[Path, typer.Argument(help="CAD file (STEP, IGES, BREP) or Gmsh mesh (.msh).")],
     unit: Annotated[
         str | None, typer.Option("--unit", "-u", help="Length unit of a BREP file, e.g. mm.")
     ] = None,
 ) -> None:
-    """List the solids and faces of a CAD file (in m), to write geometry.source."""
+    """List the solids and faces of a CAD file (in m), or a mesh's groups, for geometry.source."""
+    if path.suffix.lower() == ".msh":
+        _list_groups(path)
+        return
     try:
         entities = cad_entities(path, unit)
     except SimulationError as error:
@@ -179,6 +189,20 @@ def cad(
             name = e.name or "-"
             size = f"{e.size:<12.6g} {unit_name}"
             typer.echo(f"  #{e.tag:<4} {name:<20} {size}  [{low}] to [{high}]")
+
+
+def _list_groups(path: Path) -> None:
+    """Print the physical groups of a Gmsh mesh file."""
+    try:
+        groups = mesh_groups(path)
+    except SimulationError as error:
+        typer.echo(f"ERR {path}: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    kinds = {3: "volume", 2: "surface", 1: "curve", 0: "point"}
+    typer.echo(f"Physical groups ({len(groups)}):")
+    for g in groups:
+        name = g.name or "-"
+        typer.echo(f"  {kinds[g.dim]:<8} #{g.tag:<4} {name:<20} {g.elements} element(s)")
 
 
 def _mpi_rank() -> int:

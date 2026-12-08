@@ -166,6 +166,8 @@ geometry:
       hot: Inner                  # physical group "Inner"
 ```
 
+- `omphys cad FILE.msh` lists the file's physical groups (dimension, tag,
+  name, number of elements).
 - Every cell must be in a region; boundary groups must lie on the outer
   surface (conditions on faces between cells come later).
 - Only first-order simplices (lines, triangles, tetrahedra) for now.

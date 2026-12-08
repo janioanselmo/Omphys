@@ -170,8 +170,18 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     parede de tubo (log): 9e-7 (P1) e 3e-9 (P2); cilindro aquecido pela lateral, transiente
     (subida 2qt/(ρcR), rel 1e-9). Exemplo `examples/thermal/pipe_insulation` (P1, malha 5 mm:
     305,633 K × 305,650 K exato). WSL 41 testes de integração (série e `mpirun -n 2`).
-- Trabalho autônomo (Jânio foi dormir em 08/12/2026, pediu "o máximo sem mim" e desligar o PC no
-  fim): desligamento de segurança agendado para 08/12/2026 10:36 (`shutdown /a` cancela).
+- **Trabalho autônomo da noite de 08/12/2026** (Jânio foi dormir e pediu "o máximo sem mim" e
+  desligar o PC no fim). Pilha de branches, todas com push, nenhuma com PR nem merge, cada uma
+  sobre a anterior: `feat/transient-heat` → `feat/axisymmetric` → `fix/validation-line` →
+  `feat/mesh-file` → `feat/tabulated-properties` → `feat/mesh-groups-listing` (topo; inclui o
+  README atualizado e as correções da revisão). Depois do merge do PR #10: rebase da pilha em
+  `main` e um PR por branch, na ordem (ou juntar, se o Jânio preferir).
+  - Revisão independente por agente (só leitura) achou 3 problemas, corrigidos no topo: LaTeX
+    `ho` quebrado na teoria; unidade dos pontos de tabela não conferida (agora `omphys
+    validate` acusa, p. ex. números sem unidade em temperatura); tamanho negativo de primitiva
+    (podia pôr seção axissimétrica em r < 0). Sem erro de física, MPI ou camadas.
+  - Estado final: 57 testes de integração (série e `mpirun -n 2`), 401 unitários, ruff, mypy,
+    lint-imports e Sphinx `-W` limpos.
 - **Localização dos erros de validação** (autônomo, 08/12/2026), branch `fix/validation-line`
   (empilhada na `feat/axisymmetric`), com push: parâmetro errado aponta a linha do próprio
   parâmetro (`...boundary_conditions[1].heat_transfer_coefficient`); erros de referência cruzada
@@ -182,6 +192,8 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
   `unit` opcional; recusa célula sem região, contorno entre células (checado na malha dolfinx,
   `exterior_facet_indices`), elemento de 2ª ordem ou não simplex e r < 0 no axissimétrico.
   Nota na ADR 0014. 9 testes de integração (série e `mpirun -n 2`).
+- `omphys cad FILE.msh` / `api.mesh_groups` listam os grupos físicos (branch
+  `feat/mesh-groups-listing`, empilhada na `feat/tabulated-properties`, com push).
 - **k(T) tabelado pronto** (autônomo, 08/12/2026), branch `feat/tabulated-properties`
   (empilhada na `feat/mesh-file`), com push: `material_tables`/`material_expression` no contexto
   (interpolação linear em UFL, constante fora da tabela); calor põe a condução em `nonlinear`

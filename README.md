@@ -18,9 +18,10 @@ It is built on proven open-source tools ([FEniCSx](https://fenicsproject.org/),
 **module by module**: each field enters as a package that plugs into a
 physics-agnostic core.
 
-> **Status: pre-alpha (phase 0).** The architecture, tooling and module system
-> are in place; the first physics (heat transfer) is being implemented. Nothing
-> here is ready for research use yet.
+> **Status: pre-alpha (phase 1).** The core, the model file, the Gmsh and
+> FEniCSx adapters and the first physics (heat transfer) run end to end and are
+> verified; the cross-comparison with a COMSOL case is pending. Nothing here is
+> ready for research use yet.
 
 ## Why
 
@@ -73,7 +74,7 @@ Requirements: Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/janioanselmo/Omphys.git
-cd omphys
+cd Omphys
 uv sync                       # core + official modules + dev tools
 uv run omphys --version
 uv run omphys modules         # lists installed modules and checks them
@@ -90,30 +91,61 @@ docker build -f docker/Dockerfile -t omphys . && docker run --rm -it omphys omph
 
 On Windows, use WSL2 or Docker.
 
-## What a model will look like
+## What a model looks like
 
-Proposed format (phase 1; subject to change):
+A model file describes geometry, materials, physics and studies, with explicit
+units; `omphys validate` checks it anywhere and `omphys run` solves it
+(`examples/thermal/layered_plate`):
 
 ```yaml
 schema_version: 1
-name: heated-plate
+name: layered_plate
 geometry:
-  source: gmsh
-  file: plate.step            # STEP/IGES/BREP/STL, or a FreeCAD .FCStd (phase 2)
+  space: 3d
+  regions: [plate, insulation]
+  boundaries: [heated, cooled]
+  source:
+    cad: layers.step              # millimetres in the file; converted to metres
+    regions: {plate: AluminiumPlate, insulation: Insulation}   # CAD solid names
+    boundaries:                   # STEP faces have no names: select by position
+      heated: {plane: {z: 0 m}}
+      cooled: {plane: {z: 25 mm}}
+mesh: {max_size: 10 mm}
 materials:
-  plate: {library: metals/aluminium, region: plate}
+  aluminium: {regions: plate, properties: {thermal_conductivity: 237 W/(m*K)}}
+  insulation: {regions: insulation, properties: {thermal_conductivity: 0.04 W/(m*K)}}
 physics:
   heat:
     type: heat_transfer
-    boundaries:
-      heater: {heat_flux: 5 kW/m^2}
-      edges:  {convection: {h: 10 W/(m^2*K), ambient: 25 degC}}
+    boundary_conditions:
+      - {type: heat_flux, boundaries: heated, heat_flux: 200 W/m^2}
+      - type: convection
+        boundaries: cooled
+        heat_transfer_coefficient: 10 W/(m^2*K)
+        external_temperature: 20 degC
 studies:
-  - type: stationary
-outputs:
-  fields: [temperature]
-  derived: [max_temperature]
+  steady: {steps: [{type: stationary}]}
 ```
+
+```bash
+uv run omphys validate examples/thermal/layered_plate/model.yaml   # anywhere, also Windows
+omphys run examples/thermal/layered_plate/model.yaml               # needs the FEM engine
+```
+
+`omphys run` writes the fields (XDMF, for ParaView) and a `manifest.json` with
+the inputs' hashes, versions, mesh, CAD mapping and field summaries.
+
+### What runs today
+
+- **Geometry:** Gmsh primitives (1D, 2D, 2D axisymmetric, 3D), CAD files
+  (STEP, IGES, BREP; regions from solid names, boundaries by plane or box) and
+  ready-made Gmsh meshes (`.msh`, physical groups).
+- **Heat transfer:** conduction with fixed temperature, heat flux, convection,
+  radiation (Newton) and volumetric sources; thermal conductivity constant or
+  tabulated in temperature; stationary and transient studies (backward Euler,
+  Crank–Nicolson); serial or MPI (`mpirun -n 2 omphys run ...`).
+- **Verification:** MMS convergence rates and analytical solutions for every
+  feature, run in CI ([theory and results](docs/theory/heat-transfer.md)).
 
 ## Repository layout
 

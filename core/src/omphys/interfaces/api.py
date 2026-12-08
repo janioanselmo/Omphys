@@ -16,6 +16,8 @@ from omphys.application.use_cases.validate_model import ValidationReport, valida
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
 from omphys.infrastructure.gmsh.mesher import GmshMesher
+from omphys.infrastructure.gmsh.meshfile import MeshGroup
+from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
 from omphys.infrastructure.io.manifest import JsonManifestWriter
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
@@ -124,6 +126,21 @@ def cad_entities(path: str | Path, unit: str | None = None) -> tuple[CadEntity, 
         If the file cannot be read or Gmsh is missing.
     """
     return inventory(Path(path), unit)
+
+
+def mesh_groups(path: str | Path) -> tuple[MeshGroup, ...]:
+    """List the physical groups of a Gmsh mesh file (``.msh``), highest dimension first.
+
+    Use it to write ``geometry.source`` for a mesh file: groups of the mesh
+    dimension select regions, groups one dimension lower select boundaries.
+    Needs Gmsh.
+
+    Raises
+    ------
+    SimulationError
+        If the file cannot be read or Gmsh is missing.
+    """
+    return groups_of(Path(path))
 
 
 def _material_library(

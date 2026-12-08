@@ -345,10 +345,8 @@ forms plus the manufactured source.
   9e-7 relative (P1) and 3e-9 (P2).
 - **Cylinder heated through its side** (insulated ends, from a uniform 300 K,
   P2, backward Euler): after the start-up modes decay,
-  $T = T_0 + 2qt/(
-ho c_p R) + q r^2/(2kR) - qR/(4k)$. Minimum and maximum
-  match to relative $10^{-9}$; the rise $2q/(
-ho c_p R)$ checks that the
+  $T = T_0 + 2qt/(\rho c_p R) + q r^2/(2kR) - qR/(4k)$. Minimum and maximum
+  match to relative $10^{-9}$; the rise $2q/(\rho c_p R)$ checks that the
   side's area and the volume are weighed consistently (plane 2D would give
   half).
 

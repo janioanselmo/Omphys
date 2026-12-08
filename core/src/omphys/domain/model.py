@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from omphys.domain.geometry import Geometry, MeshSpec
-from omphys.domain.materials import ConstantModel, Material, Property
+from omphys.domain.materials import ConstantModel, Material, Property, TabulatedModel
 from omphys.domain.physics import ParameterSpec, PhysicsSetup
 from omphys.domain.shared import (
     DomainError,
@@ -370,6 +370,14 @@ def _check_property(
     if not material.has_property(spec.name):
         return [f"{where} lacks {spec.name}"] if spec.required else []
     prop: Property = material.get_property(spec.name)
+    if isinstance(prop.model, TabulatedModel):
+        solved = {v.name: v for v in setup.interface.variables}
+        variable = solved.get(prop.model.variable)
+        if variable is not None and not prop.model.points[0].has_dimension_of(variable.unit):
+            return [
+                f"{where}: the table of {spec.name} is in {prop.model.variable}, which has the "
+                f"dimension of {variable.unit!r}, but its points are {prop.model.points[0]}"
+            ]
     values: tuple[Quantity, ...] = (
         (prop.model.value,) if isinstance(prop.model, ConstantModel) else prop.model.values
     )

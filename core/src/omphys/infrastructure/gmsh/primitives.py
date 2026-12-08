@@ -110,6 +110,10 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
             f"(missing: {missing}; not declared: {extra})"
         )
         raise SimulationError(msg)
+    sizes = _lengths(spec.size, "size", _DIMENSION[spec.primitive])
+    if any(length <= 0 for length in sizes):
+        msg = f"geometry.source.size must be positive, got {', '.join(map(str, spec.size))}"
+        raise SimulationError(msg)
     if geometry.space is Space.AXISYMMETRIC and spec.origin:
         radius = _lengths(spec.origin, "origin", 2)[0]
         if radius < 0:
