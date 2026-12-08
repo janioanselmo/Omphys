@@ -37,12 +37,17 @@ Decisões: `docs/adr/` (0001–0011).
   `ConstantModel`, `TabulatedModel`, `Property`, `MaterialId`, `Material`, `MaterialLibrary`.
   `UnknownEntityError` passou para `domain/shared`. Faixa de validade é opcional no domínio;
   a exigência da RNF-04 fica para a validação da biblioteca de materiais (YAML, tarefa 6).
-- **Tarefa 4 da fase 1 feita** na branch `feat/domain-physics`: física declarativa. O módulo
+- **Tarefa 4 da fase 1 concluída** (PR #6, merge em 08/12/2026): física declarativa. O módulo
   publica uma `PhysicsInterface` (variáveis, tipos de condição de contorno e de fonte com
   `ParameterSpec` de unidade e limites, propriedades de material exigidas); o modelo usa um
   `PhysicsSetup`, validado contra ela (parâmetros, condição essencial exclusiva por contorno,
   fontes dentro das regiões da física, uma condição inicial por variável). Periódica e contato
   ficam para quando uma física precisar.
+- **Tarefa 5 da fase 1 feita** na branch `feat/domain-study-model`: `domain/study` (`TimeSpan`,
+  `Stationary`, `Transient`, `Study`, `SolverSettings`, esquemas e estratégias) e
+  `domain/model.py` (`SimulationModel`, `MaterialAssignment`, `ModelValidationError` com todos os
+  problemas de uma vez). Regra: passo transiente exige condição inicial, salvo se um passo
+  anterior do mesmo estudo resolve a física.
 - Ambiente para FEniCSx (tarefa 9 em diante): o PC tem **WSL2 com Ubuntu 26.04** (8 núcleos,
   32 GB de RAM, ~950 GB livres); **sem Docker** no Windows nem no WSL. Plano: instalar
   micromamba no WSL e criar o ambiente a partir de `environment.yml` (conda-forge).
@@ -51,10 +56,10 @@ Decisões: `docs/adr/` (0001–0011).
 
 ### Para recomeçar
 
-- [ ] Revisar e fazer o merge do PR da tarefa 4 (`feat/domain-physics`).
-- [ ] **Tarefa 5 da fase 1:** branch `feat/domain-study-model`; `Study`, `Stationary`, `Transient`
-      em `domain/study` e `SimulationModel` em `domain/model.py` (agregado raiz: confere regiões,
-      contornos e propriedades de material exigidas por cada `PhysicsSetup`); PR.
+- [ ] Revisar e fazer o merge do PR da tarefa 5 (`feat/domain-study-model`).
+- [ ] **Tarefa 6 da fase 1:** branch `feat/model-yaml`; schema Pydantic v2 do YAML
+      (`schema_version: 1`), conversão para o domínio, `use_cases/validate_model.py` e o comando
+      `omphys validate`; validar também a biblioteca `data/materials` (RNF-04); PR.
 - [ ] Antes da tarefa 9: micromamba + `environment.yml` no WSL2 e rodar `pytest -m integration` lá.
 - [ ] No primeiro release: reservar `omphys` no PyPI e no conda-forge (livres em 08/12/2026).
 
@@ -122,7 +127,7 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
 2. ✅ `domain/geometry`: `Region`, `Boundary`, `Geometry`, `MeshSpec`.
 3. ✅ `domain/materials`: `Property`, `PropertyModel` (constante, tabelado), `Reference`, `Material`.
 4. ✅ `domain/physics`: abstrações `PhysicsInterface`, `BoundaryCondition`, `Source`, `FieldVariable`.
-5. `domain/study` + `domain/model.py`: `Study`, `Stationary`, `Transient`, `SimulationModel`
+5. ✅ `domain/study` + `domain/model.py`: `Study`, `Stationary`, `Transient`, `SimulationModel`
    (agregado raiz que valida as referências cruzadas).
 6. `application/dto`: schema Pydantic v2 do YAML (`schema_version: 1`) e conversão para o domínio;
    `use_cases/validate_model.py`; comando `omphys validate`.

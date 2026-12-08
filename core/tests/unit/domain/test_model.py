@@ -1,0 +1,311 @@
+"""Tests for the SimulationModel aggregate, using a toy heat-like physics defined here."""
+
+import pytest
+
+from omphys.domain.geometry import Boundary, Geometry, Region, Space
+from omphys.domain.materials import (
+    ConstantModel,
+    Material,
+    MaterialId,
+    Property,
+    Reference,
+    TabulatedModel,
+)
+from omphys.domain.model import MaterialAssignment, ModelValidationError, SimulationModel
+from omphys.domain.physics import (
+    BoundaryCondition,
+    BoundaryConditionKind,
+    BoundaryConditionType,
+    FieldVariable,
+    InitialCondition,
+    Parameters,
+    ParameterSpec,
+    PhysicsInterface,
+    PhysicsSetup,
+    Source,
+    SourceType,
+)
+from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnknownEntityError
+from omphys.domain.study import Stationary, Study, TimeSpan, Transient
+
+
+def i(name: str) -> Identifier:
+    return Identifier(name)
+
+
+def q(text: str) -> Quantity:
+    return Quantity.parse(text)
+
+
+TOY = PhysicsInterface(
+    name=i("toy_heat"),
+    variables=(FieldVariable(i("temperature"), "K"),),
+    boundary_condition_types=(
+        BoundaryConditionType(
+            i("temperature"),
+            BoundaryConditionKind.DIRICHLET,
+            (ParameterSpec(i("temperature"), "K"),),
+        ),
+    ),
+    source_types=(SourceType(i("heat_source"), (ParameterSpec(i("power_density"), "W/m**3"),)),),
+    material_properties=(
+        ParameterSpec(i("thermal_conductivity"), "W/(m*K)", minimum=q("0 W/(m*K)")),
+        ParameterSpec(i("heat_capacity"), "J/(kg*K)", required=False),
+    ),
+)
+
+GEOMETRY = Geometry(
+    Space.SOLID,
+    regions=(Region(i("tissue")), Region(i("electrode"))),
+    boundaries=(Boundary(i("tip")), Boundary(i("ground"))),
+)
+
+REF = Reference(i("book"), "Author, Title, 2020.")
+
+
+def material(path: str, **props: str) -> Material:
+    return Material(
+        MaterialId(path),
+        path,
+        tuple(Property(i(k), ConstantModel(q(v)), i("book")) for k, v in props.items()),
+        (REF,),
+    )
+
+
+LIVER = material("bio/liver", thermal_conductivity="0.52 W/(m*K)")
+STEEL = material("metals/steel", thermal_conductivity="16 W/(m*K)")
+
+
+def everywhere(mat: Material) -> tuple[MaterialAssignment, ...]:
+    return (MaterialAssignment(i("all"), mat, (i("tissue"), i("electrode"))),)
+
+
+def heat(**overrides: object) -> PhysicsSetup:
+    fields: dict[str, object] = {
+        "label": i("heat"),
+        "interface": TOY,
+        "boundary_conditions": (
+            BoundaryCondition(
+                i("temperature"), (i("ground"),), Parameters.of({"temperature": q("37 degC")})
+            ),
+        ),
+    }
+    fields.update(overrides)
+    return PhysicsSetup(**fields)  # type: ignore[arg-type]
+
+
+def model(**overrides: object) -> SimulationModel:
+    fields: dict[str, object] = {
+        "name": i("ablation"),
+        "geometry": GEOMETRY,
+        "materials": (
+            MaterialAssignment(i("liver"), LIVER, (i("tissue"),)),
+            MaterialAssignment(i("probe"), STEEL, (i("electrode"),)),
+        ),
+        "physics": (heat(),),
+        "studies": (Study(i("main"), (Stationary(),)),),
+    }
+    fields.update(overrides)
+    return SimulationModel(**fields)  # type: ignore[arg-type]
+
+
+def problems_of(**overrides: object) -> tuple[str, ...]:
+    with pytest.raises(ModelValidationError) as info:
+        model(**overrides)
+    return info.value.problems
+
+
+# ----------------------------------------------------------------- happy path
+
+
+def test_valid_model() -> None:
+    m = model()
+    assert m.material_of("tissue") == LIVER
+    assert m.material_of(i("electrode")) == STEEL
+    assert m.physics_setup("heat").interface is TOY
+    assert m.regions_of(m.physics[0]) == (i("tissue"), i("electrode"))
+    assert m.mesh.geometric_order == 1
+
+
+def test_unknown_physics_label() -> None:
+    with pytest.raises(UnknownEntityError, match="unknown physics 'flow'; physics: heat"):
+        model().physics_setup("flow")
+
+
+def test_physics_restricted_to_some_regions_needs_material_only_there() -> None:
+    m = model(
+        materials=(MaterialAssignment(i("liver"), LIVER, (i("tissue"),)),),
+        physics=(heat(regions=(i("tissue"),)),),
+    )
+    assert m.material_of("electrode") is None
+    assert m.regions_of(m.physics[0]) == (i("tissue"),)
+
+
+def test_physics_without_material_properties_needs_no_material() -> None:
+    bare = PhysicsInterface(i("bare"), (FieldVariable(i("u"), ""),))
+    assert model(materials=(), physics=(PhysicsSetup(i("p"), bare),))
+
+
+def test_tabulated_property_is_checked_value_by_value() -> None:
+    table = TabulatedModel(
+        i("temperature"), (q("300 K"), q("400 K")), (q("1 W/(m*K)"), q("-1 W/(m*K)"))
+    )
+    bad = Material(
+        MaterialId("x/bad"),
+        "Bad",
+        (Property(i("thermal_conductivity"), table, i("book")),),
+        (REF,),
+    )
+    problems = problems_of(
+        materials=(MaterialAssignment(i("m"), bad, (i("tissue"), i("electrode"))),)
+    )
+    assert any("thermal_conductivity must be at least" in p for p in problems)
+
+
+def test_transient_with_initial_values() -> None:
+    span = TimeSpan(end=q("60 s"), step=q("1 s"))
+    m = model(
+        physics=(heat(initial_conditions=(InitialCondition(i("temperature"), q("37 degC")),)),),
+        studies=(Study(i("main"), (Transient(span),)),),
+    )
+    assert m.studies[0].steps[0] == Transient(span)
+
+
+def test_transient_after_stationary_needs_no_initial_value() -> None:
+    span = TimeSpan(end=q("60 s"), step=q("1 s"))
+    assert model(studies=(Study(i("main"), (Stationary(), Transient(span))),))
+
+
+# ----------------------------------------------------------------- problems
+
+
+def test_collects_every_problem_at_once() -> None:
+    problems = problems_of(
+        materials=(MaterialAssignment(i("liver"), LIVER, (i("tisue"),)),),
+        physics=(
+            heat(
+                boundary_conditions=(
+                    BoundaryCondition(
+                        i("temperature"), (i("tipp"),), Parameters.of({"temperature": q("300 K")})
+                    ),
+                )
+            ),
+        ),
+        studies=(Study(i("main"), (Stationary(physics=(i("flow"),)),)),),
+    )
+    text = "\n".join(problems)
+    assert "material assignment liver: unknown region tisue; regions: tissue, electrode" in text
+    assert "physics heat: unknown boundary tipp; boundaries: tip, ground" in text
+    assert "region tissue has no material (needs thermal_conductivity)" in text
+    assert "region electrode has no material" in text
+    assert "study main, step 1: unknown physics flow; physics: heat" in text
+    assert len(problems) == 5
+
+
+def test_error_message_lists_problems() -> None:
+    with pytest.raises(ModelValidationError, match=r"2 problem\(s\):\n- the model needs at least"):
+        model(physics=(), studies=())
+    assert issubclass(ModelValidationError, InvariantViolationError)
+
+
+def test_repeated_labels() -> None:
+    problems = problems_of(
+        physics=(heat(), heat()),
+        studies=(Study(i("s"), (Stationary(),)), Study(i("s"), (Stationary(),))),
+        materials=(
+            MaterialAssignment(i("m"), LIVER, (i("tissue"),)),
+            MaterialAssignment(i("m"), STEEL, (i("electrode"),)),
+        ),
+    )
+    assert "repeated material assignment labels: m" in problems
+    assert "repeated physics labels: heat" in problems
+    assert "repeated study names: s" in problems
+
+
+def test_region_with_two_materials() -> None:
+    problems = problems_of(
+        materials=(
+            MaterialAssignment(i("liver"), LIVER, (i("tissue"), i("electrode"))),
+            MaterialAssignment(i("probe"), STEEL, (i("electrode"),)),
+        )
+    )
+    assert problems == ("region electrode has more than one material: liver, probe",)
+
+
+def test_unknown_regions_in_physics_and_sources() -> None:
+    problems = problems_of(
+        physics=(
+            heat(
+                regions=(i("tissue"), i("bone")),
+                sources=(
+                    Source(
+                        i("heat_source"),
+                        (i("bone"),),
+                        Parameters.of({"power_density": q("1 W/m**3")}),
+                    ),
+                ),
+            ),
+        )
+    )
+    assert problems == ("physics heat: unknown region bone; regions: tissue, electrode",)
+
+
+def test_missing_and_ill_dimensioned_material_properties() -> None:
+    weird = material("x/weird", thermal_conductivity="5 W/m")
+    empty = material("x/empty")
+    problems = problems_of(
+        materials=(
+            MaterialAssignment(i("a"), weird, (i("tissue"),)),
+            MaterialAssignment(i("b"), empty, (i("electrode"),)),
+        )
+    )
+    assert any(
+        p.startswith("physics heat: material x/weird in region tissue: thermal_conductivity must")
+        for p in problems
+    )
+    assert (
+        "physics heat: material x/empty in region electrode lacks thermal_conductivity" in problems
+    )
+    assert len(problems) == 2
+
+
+def test_optional_material_property_is_checked_when_present() -> None:
+    odd = material("x/odd", thermal_conductivity="1 W/(m*K)", heat_capacity="1 m")
+    problems = problems_of(
+        materials=(MaterialAssignment(i("a"), odd, (i("tissue"), i("electrode"))),)
+    )
+    assert any("heat_capacity must have the dimension" in p for p in problems)
+
+
+def test_transient_without_initial_value() -> None:
+    span = TimeSpan(end=q("60 s"), step=q("1 s"))
+    problems = problems_of(studies=(Study(i("main"), (Transient(span),)),))
+    assert problems == (
+        "study main, step 1: physics heat needs an initial value for temperature "
+        "(or a previous step that solves it)",
+    )
+
+
+def test_previous_step_must_solve_the_same_physics() -> None:
+    other = PhysicsSetup(i("other"), PhysicsInterface(i("bare"), (FieldVariable(i("u"), ""),)))
+    span = TimeSpan(end=q("60 s"), step=q("1 s"))
+    problems = problems_of(
+        physics=(heat(), other),
+        studies=(
+            Study(
+                i("main"),
+                (Stationary(physics=(i("other"),)), Transient(span, physics=(i("heat"),))),
+            ),
+        ),
+    )
+    assert problems == (
+        "study main, step 2: physics heat needs an initial value for temperature "
+        "(or a previous step that solves it)",
+    )
+
+
+def test_material_assignment_invariants() -> None:
+    with pytest.raises(InvariantViolationError, match="at least one region"):
+        MaterialAssignment(i("m"), LIVER, ())
+    with pytest.raises(InvariantViolationError, match="repeats regions: a"):
+        MaterialAssignment(i("m"), LIVER, (i("a"), i("a")))
