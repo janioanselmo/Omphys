@@ -54,7 +54,7 @@ Decisões: `docs/adr/` (0001–0013 aceitas; 0014 proposta).
   físicas por entry point `omphys.physics` (ADR 0012), `HEAT_TRANSFER` declarativo no módulo heat,
   exemplo `examples/thermal/copper_slab`. Chave das condições é `boundaries` (YAML 1.1 lê `on`
   como `true`). Limitação: erros de referência cruzada só aparecem depois que as partes são
-  válidas, e sem número de linha.
+  válidas (desde 08/12/2026 com linha e campo: `ModelValidationError.paths`).
 - **Ambiente FEniCSx pronto no WSL2** (08/12/2026): Ubuntu 26.04, micromamba 2.10 em
   `~/.local/bin`, ambiente `omphys` em `~/micromamba` (dolfinx 0.11.0, MPICH, Gmsh, PyVista).
   Teste de fumaça: condução 1D com fonte bate com a analítica (erro ~1e-12 K) e Gmsh → dolfinx
@@ -172,8 +172,11 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     305,633 K × 305,650 K exato). WSL 41 testes de integração (série e `mpirun -n 2`).
 - Trabalho autônomo (Jânio foi dormir em 08/12/2026, pediu "o máximo sem mim" e desligar o PC no
   fim): desligamento de segurança agendado para 08/12/2026 10:36 (`shutdown /a` cancela).
-- Pendências conhecidas (não feitas): erro de validação aponta a linha da condição, não a do
-  parâmetro; escolher grau P2 no YAML (precisa
+- **Localização dos erros de validação** (autônomo, 08/12/2026), branch `fix/validation-line`
+  (empilhada na `feat/axisymmetric`), com push: parâmetro errado aponta a linha do próprio
+  parâmetro (`...boundary_conditions[1].heat_transfer_coefficient`); erros de referência cruzada
+  ganham linha e campo (`ProblemPath` no domínio, `ModelValidationError.paths`).
+- Pendências conhecidas (não feitas): escolher grau P2 no YAML (precisa
   de decisão: onde fica no domínio, ADR 0013 carrega formulações como instâncias); saída sem
   perda em alta ordem (VTX/ADIOS2); condições em faces internas (integrais `dS`).
 - Próximo: tarefa 11 (benchmark COMSOL) depende de o Jânio fornecer o caso. Fase 1 restante:

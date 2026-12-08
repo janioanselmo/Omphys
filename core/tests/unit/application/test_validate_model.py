@@ -376,10 +376,30 @@ def test_cross_reference_problems_come_from_the_model() -> None:
     data = base()
     data["materials"]["copper"]["regions"] = ["slb"]
     data["physics"]["heat"]["boundary_conditions"][0]["boundaries"] = ["hott"]
-    text = messages(run(data))
-    assert "model.yaml: material assignment copper: unknown region slb; regions: slab" in text
-    assert "physics heat: unknown boundary hott; boundaries: hot, cold" in text
-    assert "region slab has no material" in text
+    lines = {
+        ("materials", "copper", "regions"): 7,
+        ("physics", "heat", "boundary_conditions", 0, "boundaries"): 12,
+        ("physics", "heat"): 9,
+    }
+    text = messages(run(data, lines))
+    assert (
+        "model.yaml:7: materials.copper.regions: material assignment copper: unknown region slb; "
+        "regions: slab"
+    ) in text
+    assert (
+        "model.yaml:12: physics.heat.boundary_conditions[0].boundaries: physics heat: unknown "
+        "boundary hott; boundaries: hot, cold"
+    ) in text
+    assert "model.yaml:9: physics.heat: physics heat: region slab has no material" in text
+
+
+def test_unknown_physics_in_a_step_points_to_the_step() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [{"type": "stationary", "physics": ["fluid"]}]
+    text = messages(run(data, {("studies", "main", "steps", 0, "physics"): 30}))
+    assert (
+        "model.yaml:30: studies.main.steps[0].physics: study main, step 1: unknown physics" in text
+    )
 
 
 def test_transient_step_needs_properties_the_materials_lack() -> None:
@@ -388,8 +408,8 @@ def test_transient_step_needs_properties_the_materials_lack() -> None:
         {"type": "transient", "span": {"end": "1 min", "step": "1 s"}}
     ]
     assert messages(run(data)) == (
-        "model.yaml: study main, step 1: physics heat: material metals/copper in region slab "
-        "lacks density (needed by transient steps)"
+        "model.yaml: materials.copper: study main, step 1: physics heat: material "
+        "metals/copper in region slab lacks density (needed by transient steps)"
     )
     data["materials"]["copper"]["properties"] = {"density": "8960 kg/m^3"}
     report = run(data)

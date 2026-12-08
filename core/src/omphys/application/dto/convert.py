@@ -237,7 +237,10 @@ class _Converter:
                 description=doc.description,
             )
         except ModelValidationError as error:
-            self.problems.extend(Problem(p) for p in error.problems)
+            self.problems.extend(
+                Problem(message, path)
+                for message, path in zip(error.problems, error.paths, strict=True)
+            )
             return None
 
     def geometry(self, doc: ModelDoc) -> Geometry:
