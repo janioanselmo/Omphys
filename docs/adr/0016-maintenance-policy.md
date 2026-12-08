@@ -53,8 +53,8 @@ together with dolfinx, never on their own.
   conda-lock) fixes every package for CI and for reproducing a run.
 - The lock is refreshed monthly (patch builds within the same dolfinx minor) by the
   `lock-refresh` workflow: it re-solves, runs the integration suite with the new lock and
-  opens a PR. A PR opened with `GITHUB_TOKEN` does not start CI, so the maintainer closes
-  and reopens it before merging.
+  pushes a branch and opens an issue with the link to open the PR (Actions may not create
+  or approve PRs here), so the PR is opened by a person and CI runs on it.
 - A new dolfinx minor release is a planned task: read its release notes, update
   `environment.yml` and the lock, run the integration suite serially and with MPI,
   record what changed in the changelog. PETSc and UFL follow dolfinx.
