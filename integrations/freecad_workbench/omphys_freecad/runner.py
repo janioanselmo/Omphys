@@ -1,0 +1,207 @@
+"""Build the command that runs Omphys outside FreeCAD (ADR 0021).
+
+Omphys runs as a separate program, in one of three ways:
+
+``native``
+    ``omphys`` on the ``PATH`` (Linux, macOS: the conda environment's).
+``wsl``
+    On Windows, the default (ADR 0021, answer 5): the environment that
+    ``scripts/setup-wsl.sh`` creates, through
+    ``wsl.exe -d <distro> --cd <folder> -- bash -lc '<micromamba> run -r <root>
+    -n omphys omphys ...'``.
+``docker``
+    The official image (``docker/Dockerfile``), with the working folder
+    mounted at ``/work``.
+
+The functions here only build argument lists; :mod:`omphys_freecad.tasks`
+starts them. Nothing here needs FreeCAD.
+"""
+
+from __future__ import annotations
+
+import shlex
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, fields
+from pathlib import PureWindowsPath
+from typing import Any
+
+MODES = ("native", "wsl", "docker")
+"""Ways to run Omphys."""
+
+PARAMETER_GROUP = "User parameter:BaseApp/Preferences/Mod/Omphys"
+"""Where FreeCAD keeps the add-on's preferences."""
+
+
+def default_mode(platform: str = sys.platform) -> str:
+    """``wsl`` on Windows, ``native`` elsewhere."""
+    return "wsl" if platform.startswith("win") else "native"
+
+
+@dataclass(frozen=True, slots=True)
+class RunnerConfig:
+    """How to reach Omphys.
+
+    Parameters
+    ----------
+    mode : str, optional
+        One of :data:`MODES`; by default :func:`default_mode`.
+    executable : str, optional
+        The Omphys command inside the environment.
+    wsl_distribution : str, optional
+        WSL distribution (``wsl -l -v``); empty for the default one.
+    micromamba : str, optional
+        micromamba inside WSL; ``~/`` means the Linux home folder.
+    micromamba_root : str, optional
+        micromamba's root prefix inside WSL.
+    environment : str, optional
+        The conda environment with Omphys.
+    docker_image : str, optional
+        The Docker image with Omphys.
+    """
+
+    mode: str = default_mode()
+    executable: str = "omphys"
+    wsl_distribution: str = ""
+    micromamba: str = "~/.local/bin/micromamba"
+    micromamba_root: str = "~/micromamba"
+    environment: str = "omphys"
+    docker_image: str = "omphys"
+
+    def __post_init__(self) -> None:
+        """Check the mode."""
+        if self.mode not in MODES:
+            msg = f"runner mode {self.mode!r} is not one of {MODES}"
+            raise ValueError(msg)
+
+
+def config_from_parameters(parameters: Any) -> RunnerConfig:
+    """Read a :class:`RunnerConfig` from FreeCAD preferences.
+
+    Parameters
+    ----------
+    parameters : Any
+        A FreeCAD parameter group (``FreeCAD.ParamGet(PARAMETER_GROUP)``), or
+        anything with ``GetString(name, default)``. Keys are the field names
+        of :class:`RunnerConfig` in CamelCase (``Mode``, ``WslDistribution``...).
+
+    Returns
+    -------
+    RunnerConfig
+        Empty or missing preferences keep the defaults.
+    """
+    defaults = RunnerConfig()
+    values: dict[str, str] = {}
+    for item in fields(RunnerConfig):
+        key = "".join(part.capitalize() for part in item.name.split("_"))
+        default = str(getattr(defaults, item.name))
+        values[item.name] = str(parameters.GetString(key, default)).strip() or default
+    return RunnerConfig(**values)
+
+
+def windows_to_wsl(path: str) -> str:
+    r"""Translate a Windows path into the path WSL sees.
+
+    Examples
+    --------
+    >>> windows_to_wsl(r"F:\Projects\Omphys\run")
+    '/mnt/f/Projects/Omphys/run'
+    >>> windows_to_wsl(r"\\wsl.localhost\Ubuntu\home\me\run")
+    '/home/me/run'
+    >>> windows_to_wsl("/home/me/run")
+    '/home/me/run'
+    """
+    if path.startswith("/"):
+        return path
+    windows = PureWindowsPath(path)
+    parts = windows.parts
+    if windows.drive.startswith("\\\\"):
+        # \\wsl$\<distro>\... or \\wsl.localhost\<distro>\...: a path inside WSL.
+        host = windows.drive.lstrip("\\").split("\\")[0].lower()
+        if host in {"wsl$", "wsl.localhost"}:
+            return "/" + "/".join(parts[1:])
+        msg = f"cannot reach the network path {path!r} from WSL"
+        raise ValueError(msg)
+    if not windows.drive:
+        msg = f"expected an absolute Windows path, got {path!r}"
+        raise ValueError(msg)
+    drive = windows.drive.rstrip(":").lower()
+    return "/".join([f"/mnt/{drive}", *parts[1:]])
+
+
+def _shell_word(word: str) -> str:
+    """Quote a word for bash, keeping a leading ``~/`` as the home folder."""
+    if word.startswith("~/"):
+        return '"$HOME"/' + shlex.quote(word[2:])
+    return shlex.quote(word)
+
+
+def omphys_command(
+    config: RunnerConfig, arguments: Sequence[str], working_dir: str
+) -> tuple[list[str], str | None]:
+    """Build the command that runs ``omphys <arguments>`` in ``working_dir``.
+
+    Parameters
+    ----------
+    config : RunnerConfig
+        How to reach Omphys.
+    arguments : sequence of str
+        Arguments of ``omphys``, with paths relative to ``working_dir``
+        (e.g. ``["run", "model.yaml", "-o", "results"]``).
+    working_dir : str
+        The solver's working folder, as FreeCAD sees it.
+
+    Returns
+    -------
+    command : list of str
+        The program and its arguments.
+    cwd : str or None
+        The folder to start it in; ``None`` when the command sets it itself.
+    """
+    if config.mode == "native":
+        return [config.executable, *arguments], working_dir
+    if config.mode == "docker":
+        return [
+            "docker",
+            "run",
+            "--rm",
+            "-v",
+            f"{working_dir}:/work",
+            "-w",
+            "/work",
+            config.docker_image,
+            config.executable,
+            *arguments,
+        ], working_dir
+    script = " ".join(
+        [
+            _shell_word(config.micromamba),
+            "run",
+            "-r",
+            _shell_word(config.micromamba_root),
+            "-n",
+            shlex.quote(config.environment),
+            shlex.quote(config.executable),
+            *(shlex.quote(argument) for argument in arguments),
+        ]
+    )
+    command = ["wsl.exe"]
+    if config.wsl_distribution:
+        command += ["-d", config.wsl_distribution]
+    command += ["--cd", windows_to_wsl(working_dir), "--", "bash", "-lc", script]
+    return command, None
+
+
+def run_arguments(model_file: str = "model.yaml", results: str = "results") -> list[str]:
+    """Arguments of ``omphys`` that solve a model into a results folder."""
+    return ["run", model_file, "-o", results]
+
+
+def validate_arguments(model_file: str = "model.yaml") -> list[str]:
+    """Arguments of ``omphys`` that check a model without solving it."""
+    return ["validate", model_file]
+
+
+def describe(config: RunnerConfig) -> Mapping[str, str]:
+    """Return the configuration as text, for the status lines of the task panel."""
+    return {item.name: str(getattr(config, item.name)) for item in fields(RunnerConfig)}
