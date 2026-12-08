@@ -121,3 +121,10 @@ def test_axisymmetric_rectangle_must_lie_at_non_negative_radius(tmp_path: Path) 
     assert parse_source(model, {**source, "origin": ["2 mm", "0 m"]}).primitive == "rectangle"
     with pytest.raises(SimulationError, match=r"must lie at r >= 0 .* r = -0.001 m"):
         parse_source(model, {**source, "origin": ["-1 mm", "0 m"]})
+
+
+@pytest.mark.parametrize("size", [["-2 cm", "5 cm"], ["0 m", "5 cm"]])
+def test_primitive_sizes_must_be_positive(tmp_path: Path, size: list[str]) -> None:
+    source = {"primitive": "rectangle", "size": size, "sides": {"hot": "xmax", "cold": "ymax"}}
+    with pytest.raises(SimulationError, match="size must be positive"):
+        parse_source(_model(tmp_path, space="2d_axisymmetric"), source)
