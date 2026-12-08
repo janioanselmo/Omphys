@@ -122,6 +122,18 @@ All notable changes to this project are documented here. The format follows
   (slab cooling at dt = 0.02 s: error 0.047 K before, 0.00016 K now). Output times do
   not change.
 - Theory page "Heat transfer" and tutorial "Your first heat conduction simulation".
+- Heat flow through each named boundary, ∫ -k ∇T·n ds (positive when
+  heat leaves the domain; W, or W/m per unit depth in plane 2D), recorded as
+  `boundary_quantities` in `manifest.json` and printed by `omphys run`, at the final
+  time of transient steps. Generic hook: a formulation may define
+  `boundary_quantities(context, setup, u)` returning `BoundaryIntegrand`s, which the
+  backend integrates with `FenicsxContext.ds` over each boundary and sums over the MPI
+  processes (`BoundaryQuantity`, `SolveResult.boundary_quantities`,
+  `FenicsxContext.boundary_measure_unit`). Verified: walls between fixed temperatures
+  in 1D, 2D and 3D and with convection (relative 1e-14), source wall energy balance
+  with P2 (3e-13; P1 takes the secant slope of the last cell: 10 % low with 10
+  cells), pipe wall 2πkΔT·H/ln(r₂/r₁) (first order with P1, 0.4 % at 0.5 mm;
+  second order with P2, 1e-5), k(T) Kirchhoff wall and a long transient.
 - `ParameterSpec.needed_by_transient`: an optional material property that transient steps
   need. `SimulationModel` (and so `omphys validate`) reports materials that lack it in a
   physics solved by a transient step; heat flags `density` and `heat_capacity`.
