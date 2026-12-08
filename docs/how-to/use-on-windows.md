@@ -37,6 +37,7 @@ eval "$(~/.local/bin/micromamba shell hook -s bash)"
 micromamba activate omphys
 
 omphys validate examples/thermal/copper_slab/model.yaml
+omphys run examples/thermal/steel_wall/model.yaml   # see "Run a model"
 pytest -m integration                 # FEM stack checks
 mpirun -n 4 python -m pytest -m integration
 ```

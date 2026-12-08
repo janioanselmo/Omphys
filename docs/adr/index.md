@@ -19,5 +19,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0010-pint-in-the-domain
 0011-project-name
 0012-physics-entry-points
+0013-fenicsx-formulations
 template
 ```

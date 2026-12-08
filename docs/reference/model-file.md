@@ -14,7 +14,7 @@ description: Free text.
 
 geometry:
   space: 3d                       # 1d | 2d | 2d_axisymmetric | 3d
-  source: {...}                   # read by the geometry adapters (phase 1, task 8)
+  source: {...}                   # how to build it; see "Geometry source" below
   regions: [slab]                 # at least one
   boundaries: [hot_face, cold_face]
 
@@ -66,6 +66,34 @@ studies:
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
+
+## Geometry source
+
+`geometry.source` tells `omphys run` how to build the geometry; `omphys
+validate` does not read it. Today it describes one Gmsh primitive, which is
+the model's single region:
+
+```yaml
+geometry:
+  space: 3d
+  regions: [slab]
+  boundaries: [hot_face, cold_face, walls]
+  source:
+    primitive: box                # interval (1d) | rectangle (2d, 2d_axisymmetric) | box (3d)
+    size: [10 cm, 10 cm, 1 cm]    # one length per axis
+    origin: [0 m, 0 m, 0 m]       # optional; default: the origin
+    sides:                        # every declared boundary, one or more sides each
+      hot_face: zmin
+      cold_face: zmax
+      walls: [xmin, xmax, ymin, ymax]
+```
+
+Sides are `xmin`, `xmax`, `ymin`, `ymax`, `zmin` and `zmax` (those that exist
+on the primitive). A side belongs to at most one boundary; sides not named get
+the physics' natural condition (insulated, for heat). `mesh.max_size` caps the
+element size: values larger than Gmsh's default (about a tenth of the domain)
+do not coarsen the mesh. Only simplex cells and `geometric_order: 1` are
+supported for now. CAD files (STEP, FreeCAD) come later (ADR 0009).
 
 ## What `omphys validate` checks
 

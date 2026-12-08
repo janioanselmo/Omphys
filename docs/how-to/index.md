@@ -5,9 +5,10 @@ Recipes for a specific goal.
 ```{toctree}
 :maxdepth: 1
 
+run-a-model
 create-a-module
 use-on-windows
 ```
 
-Planned: import a STEP geometry, add a material, run with MPI, read a FreeCAD
+Planned: import a STEP geometry, add a material, read a FreeCAD
 `.FCStd` file, compare a result with another software.
