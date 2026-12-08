@@ -53,7 +53,9 @@ jobs:
       - uses: mamba-org/setup-micromamba@v2
         with:
           environment-file: environment.yml
-          cache-environment: true
+          # A restored environment cache made pytest exit with code 143 in 1 s
+          # (08/12/2026); cache only the downloaded packages.
+          cache-downloads: true
       - run: pip install -e ./core -e ./modules/heat
       - run: python -m pytest -m integration -q
       - name: Integration tests with MPI (2 processes)
