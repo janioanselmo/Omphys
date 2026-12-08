@@ -1,0 +1,552 @@
+# ADR 0018: Physics are coupled through shared fields and coupling terms, solved segregated or monolithic by the core
+
+- **Status:** Proposed
+- **Date:** 2026-12-08
+
+## Context
+
+Phase 2 of the roadmap brings coupled physics (RF-19, RF-23). The first target
+is **electrothermal coupling (Joule heating)**, as in a COMSOL model the author
+has: electric currents and heat transfer in solids, 3D, electrodes in a Petri
+dish. The equations are
+
+```text
+∇·(σ(T) ∇V) = 0                          electric currents, stationary / quasi-static
+ρ c_p ∂T/∂t − ∇·(k ∇T) = σ(T) |∇V|²      heat, with the Joule source
+```
+
+so the coupling goes both ways: the electric field heats the material, and
+the temperature changes the conductivity. Later couplings must fit the same
+design: thermal expansion (heat → solid mechanics, and possibly mechanical
+dissipation back), conjugate heat transfer with flow, Arrhenius damage
+(`modules/multiphysics/README.md`, `modules/bio/README.md`).
+
+The forces are:
+
+- **Modules do not depend on each other (CLAUDE.md rule 3, ADR 0008).** A
+  `PHYSICS` module (heat, electric) knows nothing of other physics; a
+  `COUPLING` module (`omphys-multiphysics`) depends only on physics modules;
+  the core knows no physics at all. Today the domain has an empty
+  `omphys.domain.coupling` package and a study-level `coupling_strategy`
+  (`monolithic` by default, `segregated`) that the backend ignores.
+- **The formulation contract (ADR 0013).** Each physics publishes a
+  formulation in `omphys.fenicsx` and builds its forms from a
+  `FenicsxContext`: `stationary` (`a`, `L`, Dirichlet conditions, space),
+  `mass`, `nonlinear` (`N(u; v)` built on the function `u` the backend gives
+  it) and optional `boundary_quantities`. The backend owns solvers, time
+  scheme, Newton, output and the manifest. ADR 0013 already notes that
+  coupling needs *forms* so that segregated and monolithic strategies can
+  combine them, and leaves "how forms of several physics are combined" to
+  this ADR.
+- **Values that depend on other physics (ADR 0015).** Expressions and tables
+  may depend on the fields *of the physics they belong to*; fields of other
+  physics are explicitly out of scope "until the coupling ADR". σ(T) in the
+  electric physics is exactly that case. Material tables are the same:
+  `FenicsxContext.material_expression` refuses a table in a variable the
+  physics does not solve.
+- **Newton and the θ scheme.** Field-dependent terms go through `nonlinear`
+  and Newton (SNES) with a UFL Jacobian; the θ steppers evaluate `L` and `N`
+  at tₙ and tₙ₊₁ by `ufl.replace`, with Rannacher start-up for
+  Crank-Nicolson. A coupled transient has a physics with a time derivative
+  (heat) and one without (quasi-static electric currents).
+- **MPI (RF-24).** Same file, same result on any number of processes; every
+  decision (convergence, errors) must be the same on every rank.
+- **Early validation (RNF-11).** `omphys validate`, without the FEM engine,
+  must report a coupling to a physics that is not in the model, a field that
+  no physics solves, a wrong dimension, or a study step that solves one side
+  of a coupling and not the other, with file, line and field.
+- **Manifest and outputs.** The run manifest must say how the coupled system
+  was solved (strategy, iterations, convergence) so a result can be judged.
+- **Verification (rule 6).** A coupling needs the same evidence as a physics:
+  an MMS of the coupled system with the expected rates, and analytical
+  solutions; later a cross-check with the COMSOL model.
+
+What the code does today (`infrastructure/fenicsx/backend.py`): for each
+study step the backend loops over the physics of the step, one after the
+other, each with its own `FenicsxContext`, and keeps the last solution of
+each physics in `states` (by label) to start the next step. Every physics is
+on the whole mesh (`check_whole_domain`) and all share the one dolfinx mesh,
+so a field of one physics can be used as a coefficient in the forms of
+another without interpolation. Nothing passes a field from one physics to
+another yet.
+
+### How comparable tools do it
+
+Only what is well known, for orientation:
+
+- **COMSOL** adds a *Multiphysics* node that links two physics interfaces;
+  for Joule heating it is "Electromagnetic Heating", which adds the resistive
+  losses to the heat equation, and the temperature from heat transfer can be
+  selected as the model input of temperature-dependent material properties.
+  The study's solver can be fully coupled or segregated (groups of variables
+  solved in turn); the user can change it in the solver sequence.
+- **MOOSE** solves several variables in one nonlinear system (fully coupled,
+  Newton or JFNK), with kernels that read the values of coupled variables. It
+  also offers MultiApps with Transfers, where separate applications exchange
+  fields and may iterate to a fixed point (Picard), for loosely or tightly
+  coupled problems with different meshes or time steps.
+- **FEniCS / dolfinx** offers mixed elements (one function space with
+  several sub-fields) and block assembly of several function spaces
+  (blocked or nest PETSc matrices); recent dolfinx releases also accept
+  lists of forms and functions in their nonlinear problem. There is no
+  coupling framework: the user writes the coupled forms.
+
+## Options
+
+All options share one observation: a physics formulation can take a field of
+another physics as an ordinary UFL coefficient (a dolfinx `Function` on the
+same mesh). Whether that function is frozen (the last iterate of the other
+physics) or an unknown of the same Newton system is a choice of the solver,
+not of the formulation. The options differ in what the backend does with it.
+
+### A. Monolithic: one system, all residuals together, one Newton
+
+The residuals of the coupled physics, `F_i = a_i(u_i) − L_i + N_i(u_i) +
+(coupling terms on i)`, are solved together; the Jacobian has blocks
+`J_ij = ∂F_i/∂u_j` derived by UFL (`ufl.derivative`), so the off-diagonal
+blocks (∂F_heat/∂V from the Joule source, ∂F_electric/∂T from σ(T)) come out
+of the forms automatically. Two ways in dolfinx:
+
+- **Mixed element:** one space `V × T`; each formulation would have to work on
+  sub-functions (`split`), which changes the contract (a formulation builds
+  its own space today).
+- **Block system:** each physics keeps its own space (and its own degree, see
+  ADR 0017); the backend assembles a block matrix or a nest
+  matrix from the list of residuals and unknowns.
+
+- **Pros:** quadratic Newton convergence for the whole system; robust for
+  strong two-way coupling (σ(T) with large dσ/dT, thermal runaway); the θ
+  scheme sees one residual; no extra tolerance to tune.
+- **Cons:** larger systems: a direct solver needs more memory and time per
+  factorisation, and iterative solvers need block (field-split)
+  preconditioners that depend on the physics; every term must be
+  differentiable; a failing Newton gives little hint of which physics is the
+  problem; one-way couplings pay for a system they do not need.
+
+### B. Segregated (staggered): each physics solved in turn, fields exchanged, iterated to a fixed point
+
+In each step (each time step for transients) the backend solves the coupled
+physics one after the other (Gauss-Seidel order), each with its own
+formulation and solver path (linear or Newton), the other fields frozen at
+their latest values, and repeats until the fields agree (Picard / fixed-point
+iteration), with a tolerance, an iteration limit and optional
+under-relaxation.
+
+- **Pros:** reuses each physics' solver path and preconditioner as it is
+  today; small systems, cheap per iteration, scales to large 3D models with
+  iterative solvers; one-way couplings take one pass with no iteration; easy
+  to report which physics did not converge; the electric field is often
+  nearly independent of T, so for Joule heating a few iterations suffice.
+- **Cons:** linear (at best) convergence of the outer loop; it may converge
+  slowly or diverge for strong coupling, which then needs relaxation or a
+  smaller time step; a transient with only one pass per time step ("loose"
+  staggering) loses accuracy and stability, so it must iterate per time step;
+  the matrix of a physics whose coefficients depend on another field is
+  reassembled each iteration (factorisation reuse lost).
+
+### C. Both, chosen per study (or step) in the model file
+
+The same forms feed either strategy; the model chooses (`coupling_strategy`
+already exists in the study schema).
+
+- **Pros:** the user picks speed or robustness per problem, as in COMSOL; the
+  two strategies check each other in the verification tests (same converged
+  answer); the formulation contract is the same for both.
+- **Cons:** two code paths in the backend to keep and test; two sets of
+  settings to document.
+
+### How a COUPLING module plugs in
+
+Whatever the strategy, two kinds of cross-physics data exist, and they need
+different machinery:
+
+1. **Property or value dependences** (σ(T), k(c), h(T) on a surface of
+   another physics): data only. The core can provide them with no physics
+   knowledge, by making the fields of other physics available to tables and
+   expressions. No coupling module is needed.
+2. **Coupling terms** (the Joule source σ|∇V|², thermal strain in the
+   stress, an interface flux between fluid and solid): physics knowledge, so
+   they belong to a `COUPLING` module. The module receives the unknowns, test
+   functions and contexts of the physics it couples, by role, and returns
+   residual contributions, each attached to the physics whose equation it
+   enters. It never builds a solver.
+
+Alternatives for (2) were: let the coupling module *wrap* the physics
+formulations and return a new combined formulation (more powerful, but each
+coupling module would re-implement the combination and the strategies), or
+let one physics declare "extension points" that a coupling fills (makes the
+physics aware of couplings). Returning residual contributions keeps the
+physics ignorant of couplings and leaves solving to the core.
+
+## Decision
+
+**Option C, implemented segregated first. Fields of other physics become
+ordinary coefficients that any formulation, table or expression may use;
+coupling terms come from `COUPLING` modules as residual contributions; the
+core groups the physics of a step by their dependences and solves each
+group by the chosen strategy.**
+
+### 1. The model file (Joule heating)
+
+```yaml
+schema_version: 1
+name: petri_dish_electrodes
+geometry: {space: 3d, source: {cad: {file: dish.step, unit: mm}}, ...}
+materials:
+  medium:    {library: bio/culture_medium, regions: medium}   # electrical_conductivity table in temperature
+  electrode: {library: metals/platinum, regions: [anode, cathode]}
+physics:
+  electric:
+    type: electric_currents
+    boundary_conditions:
+      - {type: electric_potential, boundaries: anode_top, electric_potential: 5 V}
+      - {type: ground, boundaries: cathode_top}
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: convection, boundaries: [lid, walls], heat_transfer_coefficient: 5 W/(m^2*K),
+         external_temperature: 37 degC}
+    initial: {temperature: 37 degC}
+couplings:
+  joule:                                    # label, like physics labels
+    type: joule_heating                     # from the omphys.couplings entry points
+    physics: {electric: electric, heat: heat}   # role of the coupling -> physics label
+    # regions: [medium, anode, cathode]     # optional; default: where both physics apply
+studies:
+  main:
+    coupling_strategy: segregated           # monolithic | segregated (study default)
+    steps:
+      - type: transient
+        span: {end: 600 s, step: 5 s}
+        physics: [electric, heat]           # both sides of the coupling in the same step
+        coupling: {tolerance: 1e-6, max_iterations: 30, relaxation: 1.0}  # segregated loop
+```
+
+σ(T) needs nothing in the coupling: the medium's `electrical_conductivity`
+is a table in `temperature` (or, once material expressions exist, an
+expression), and the electric physics gets the temperature of `heat` because
+`heat` is solved in the same step. An expression in a condition of the
+electric physics may likewise read `temperature` (section 5).
+
+`couplings` is a mapping of labels, like `physics` and `studies` (the list in
+the architecture sketch becomes a mapping). `physics:` binds the **roles**
+the coupling interface declares to physics labels; roles, not `from`/`to`,
+because many couplings act both ways. The schema stays `schema_version: 1`:
+the change only adds keys. A step may override the study's
+`coupling_strategy` and gives the settings of the outer loop in `coupling:`.
+
+### 2. Domain (pure Python)
+
+`omphys.domain.coupling` gets, replacing the planned `Coupling` and
+`CouplingDirection`:
+
+- **`CouplingRole`**: a name (`electric`, `heat`) and the fields the bound
+  physics must solve, by name and dimension (`electric_potential` V,
+  `temperature` K). Roles match by fields, not by physics type, so
+  `joule_heating` also binds a `bioheat` physics that solves `temperature`.
+  A role may also list the material properties the coupling reads
+  (`electrical_conductivity`, S/m).
+- **`CouplingInterface`**: published by a coupling module (entry-point group
+  `omphys.couplings`, as ADR 0012 anticipated), with a name, its roles, the
+  roles whose equations it writes into (`writes`: `heat`) and the fields it
+  reads (`reads`: `electric.electric_potential`, plus `heat.temperature`
+  through σ), and `ParameterSpec`s for its own parameters, if any (none for
+  Joule heating; an expansion coefficient reference temperature for thermal
+  expansion).
+- **`CouplingSetup`**: label, interface, role bindings, regions (default:
+  the regions where all bound physics apply), parameters. Checked against its
+  interface on construction, as `PhysicsSetup` is.
+- **Dependence graph.** `SimulationModel` builds, for each study step, a
+  directed graph whose nodes are the physics of the step and whose edges
+  "A needs a field of B" come from (i) couplings (`writes` ← `reads`), (ii)
+  material tables and (iii) expressions of A that name a field of B. Its
+  strongly connected components are the **coupled groups**; the groups in
+  topological order are the solve order. Electric ↔ heat with σ(T) is one
+  group; with constant σ the group splits and electric is solved once, then
+  heat (one-way, no iteration).
+
+`SimulationModel` validation adds, each problem with its `ProblemPath`:
+
+1. the coupling type is known; every role is bound, to an existing physics
+   label, and no physics is bound to two roles of one coupling;
+2. each bound physics solves the role's fields with the right dimension;
+3. the coupling's regions lie inside the regions of every bound physics and
+   are not empty; the materials there have the properties the coupling reads;
+4. a field named by a coupling, table or expression is solved by exactly one
+   physics in the model (a name solved by two physics, e.g. two heat setups,
+   is ambiguous and reported; qualified names may come later);
+5. in each study step, every field a solved physics needs is either solved
+   in the same step or by an earlier step of the same study (then it is
+   frozen at that result); otherwise the step is reported ("step 2 solves
+   `heat` but the coupling `joule` needs `electric_potential`, which no step
+   up to it solves");
+6. a coupling of the same type between the same physics appears at most once;
+7. a transient step where a coupled group has no physics with a time
+   derivative is allowed (it is solved as a sequence of stationary problems);
+8. `coupling:` settings are valid (tolerance in (0, 1), at least one
+   iteration, relaxation in (0, 1]); `monolithic` is refused with a clear
+   message until phase 3 ships it.
+
+`Study.coupling_strategy` stays and becomes the default of its steps;
+`Stationary` and `Transient` gain an optional strategy and a
+`CouplingSettings` value object (tolerance, maximum iterations, relaxation).
+
+### 3. Application
+
+- The Pydantic schema gains `couplings` and the step's `coupling:`;
+  conversion looks interfaces up in a `CouplingCatalog` port (like
+  `PhysicsCatalog`), so `omphys validate` checks couplings without the FEM
+  engine.
+- The scope of the expressions of a physics (ADR 0015) is extended with the
+  fields of the other physics of the model, with their dimensions; the
+  dependence analysis then names the physics each expression reads, which
+  feeds the dependence graph.
+- `omphys modules` lists couplings with the physics they need.
+
+### 4. Infrastructure (FEniCSx)
+
+**Contract for coupling modules.** A coupling module publishes, in a new
+entry-point group `omphys.fenicsx.couplings` (named like the coupling), an
+object satisfying
+
+```python
+class FenicsxCoupling(Protocol):
+    def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]: ...
+```
+
+`CoupledGroup` gives, by role: the physics' `FenicsxContext`, its unknown
+`u` (a dolfinx `Function`), its test function and its space. A
+`CouplingTerm` is a UFL form linear in the test function of one role, added
+to that physics' residual `a(u) − L + N(u)` (so a source enters with a minus
+sign), plus whether the core may treat it as independent of the target's
+own unknown. Joule heating returns one term on `heat`:
+
+```python
+sigma = ctx_e.material_expression("electrical_conductivity", group.fields)
+q = sigma * ufl.inner(ufl.grad(V), ufl.grad(V))
+return [CouplingTerm("heat", -q * v_T * ctx_h.dx(setup.regions))]
+```
+
+Optionally, like `boundary_quantities`, a coupling may report region
+integrals (`region_quantities`: total Joule power in W per region), recorded
+in the manifest; for Joule heating this gives the energy check P = Σ V·I over
+the electrodes.
+
+**Fields of other physics in the contexts.** `FenicsxContext` gains
+`fields`, a mapping from field name to the dolfinx functions of the *other*
+physics the step can see (members of the group, or results of earlier
+groups and steps). `value(...)` and `material_expression(...)` merge them
+into the fields the formulation passes, so a table of σ in `temperature`
+works in the electric formulation, which only passes
+`{"electric_potential": u}`. The electric formulation writes
+`a = σ ∇V·∇v dx` with σ = `material_expression(...)`; σ contains the function
+T, and the formulation never knows whether T is frozen or an unknown.
+
+A formulation still decides between `a` and `nonlinear` by its *own* field
+(`depends_on` on its own field name): σ(T) is linear in V, so it stays in
+`a`. The backend must then reassemble `a` whenever a field it contains
+changes (each outer iteration, each time step); as with `context.time`
+(ADR 0013 note), the backend detects coefficients of other physics in `a`
+from the form's coefficients and disables the "assemble once" path for it.
+
+**Backend loop.** For each step, the backend asks the domain for the
+coupled groups in order. A group of one physics is solved exactly as today.
+A larger group is solved by its strategy:
+
+- **Segregated** (phase 2): build every formulation and coupling term once
+  per step on functions that persist; then, per stationary solve or per time
+  step, sweep the physics in group order (the order of the step's
+  `physics:` list, then of the model), solving each with its usual path:
+  linear when its residual is affine in its unknown with fixed coefficients,
+  Newton otherwise (a coupling term on it that depends on its unknown sends
+  it to Newton). After each sweep, assemble every residual of the group with
+  the current fields; converged when each residual norm has dropped by
+  `tolerance` from the first sweep **and** the relative change of each field
+  (L2) is below `tolerance`. Norms are global (MPI all-reduce), so every
+  rank takes the same decision. Relaxation `ω` blends each new field with
+  the previous one. Not converging in `max_iterations` is an error naming
+  the physics with the largest residual and suggesting relaxation or a
+  smaller time step.
+- **Monolithic** (phase 3): the residuals of the group (with coupling terms)
+  and their unknowns go, as lists, to a blocked nonlinear problem; UFL
+  derives all blocks of the Jacobian. Each physics keeps its own space,
+  formulation and degree; no mixed element. The linear solver is direct by
+  default; iterative solves need field-split preconditioning, configured
+  later.
+
+**Transient steps.** A physics with a mass form gets the θ scheme as today
+(its residual θ-weighted between tₙ and tₙ₊₁, coupling terms included, which
+needs the old values of every field the term reads; the backend keeps them).
+A physics without a mass form in the group (quasi-static electric currents;
+`mass` may return `None`, an extension of the contract) is imposed at tₙ₊₁ in
+full. Rannacher start-up applies to the group as a whole. The segregated
+loop iterates inside each time step (one pass per time step is not offered:
+it changes the accuracy and stability of the scheme silently).
+
+**States, outputs and manifest.** `states` keeps one function per physics
+label as today. Each physics keeps its own output files. The manifest gains,
+per study step, `coupling`: the groups, the strategy, outer iterations
+(total and maximum per time step), the final residual of each physics, and
+any coupling quantities.
+
+### 5. Expressions and tables that read other physics (ADR 0015)
+
+Lifting ADR 0015's restriction:
+
+- An expression of a physics may name any field solved by another physics of
+  the model (`temperature` in a condition of `electric`, `electric_potential`
+  in a heat source). It is a `field` dependence for `varies_in`, so a
+  parameter that already accepts the physics' own fields accepts them;
+  the dimension check uses the other field's dimension.
+- A material table may be in the field of any physics (σ in `temperature`).
+  Material properties written as expressions stay a separate step (ADR 0015,
+  out of scope), but the same rule will apply to them.
+- Each such reference is an edge of the dependence graph, so the step must
+  solve or have solved that field (validation rule 5).
+
+Limits: fields only by bare name (unique in the model); no gradients or
+derived quantities of other fields in expressions (σ|∇V|² is a coupling term,
+not an expression); Dirichlet values still may not depend on fields; the
+reference is to the same mesh and the same instant (no time lag, no
+transfer between meshes).
+
+### 6. First modules
+
+- `omphys-electric` (`PHYSICS`): `electric_currents`, field
+  `electric_potential` (V), property `electrical_conductivity` (S/m),
+  conditions `electric_potential`, `ground`, `normal_current_density`,
+  natural insulation, source `current_source` (A/m³, mainly for MMS),
+  boundary quantity `current` (A); stationary, and quasi-static in transient
+  steps (no mass form); axisymmetric supported.
+- `omphys-multiphysics` (`COUPLING`, depends on heat and electric):
+  `joule_heating` with roles `electric` (field `electric_potential`, property
+  `electrical_conductivity`) and `heat` (field `temperature`), writing into
+  `heat`.
+
+## Verification plan
+
+- **Electric alone** (phase 1): MMS in 2D and 3D (rates p+1 in L2); coaxial
+  cylinders (log potential, axisymmetric too); a bar with a uniform field and
+  resistance `R = L/(σA)` checked through the boundary `current`.
+- **Coupled MMS:** manufactured V and T in 2D with σ(T) = σ₀(1 + α(T − T₀)),
+  stationary, all source terms derived from the model data; L2 rates for both
+  fields with P1 and P2, with segregated and (phase 3) monolithic giving the
+  same discrete solution to the tolerance. In time: the same with T
+  depending on t, backward Euler order 1 and Crank-Nicolson order 2 for the
+  coupled system.
+- **Analytical, constant properties:** a wire of radius R with a voltage U
+  over its length L and fixed surface temperature T_s:
+  `T(r) = T_s + σ (U/L)² (R² − r²) / (4k)` (3D and axisymmetric).
+- **Analytical, σ(T) (nonlinear, two-way):** with electrodes that are
+  equipotential and isothermal at the same temperature T₀, and all other
+  boundaries insulated electrically and thermally, the temperature is a
+  function of the potential alone:
+  `∫_{T₀}^{T} k(s)/σ(s) ds = (V − V₁)(V₂ − V)/2`, in any geometry. With
+  constant k and σ = σ₀/(1 + β(T − T₀)) it gives T(V) in closed form; a
+  1D bar and a 3D block with the same electrodes both check it.
+- **Energy:** total Joule power equals V·I at the electrodes (steady,
+  insulated sides) and, in a transient, the stored energy plus the losses.
+- **MPI:** every test serial and with `mpirun -n 2`, same iterations.
+- **Cross-check with COMSOL** (phase 4): the author's Petri dish model,
+  same mesh source and properties, comparing temperature and potential at
+  probes, total current and Joule power, documented with the differences
+  (`docs/how-to` guide on comparing with another code).
+
+## Alternatives considered
+
+- **Only monolithic (A):** simplest backend story and most robust, but every
+  coupled model pays for the large system, iterative solvers need
+  physics-specific block preconditioners before anything runs at scale, and
+  one-way couplings gain nothing.
+- **Only segregated (B):** cheapest to build and enough for Joule heating
+  with moderate dσ/dT, but RF-23 asks for both, and strong couplings
+  (thermal runaway, thermo-mechanics with contact) need the monolithic path.
+- **Mixed element for the monolithic path:** one space for all fields would
+  force formulations to work on sub-functions of a space they did not build,
+  breaking ADR 0013; block systems keep each formulation as it is.
+- **Coupling modules that wrap formulations:** see "How a COUPLING module
+  plugs in": each coupling would re-implement combination and strategies.
+- **Field transfer between separate meshes (MOOSE MultiApps style):** needed
+  for different meshes per physics or different time scales; out of scope
+  while all physics share one mesh.
+- **Require a coupling entry for every property dependence:** explicit, but
+  σ(T), k(c), h(T)… would each need a coupling type, and the data already
+  say what they depend on; the dependence graph and the validation report
+  make the implicit coupling visible instead.
+
+## Consequences
+
+- Physics modules stay independent: they take other fields as coefficients
+  without knowing which physics solves them; cross-physics terms live in
+  `omphys-multiphysics` and its successors.
+- `FenicsxContext` grows (`fields`; `mass` may return `None`), as ADR 0013
+  allows, without breaking existing formulations; a new protocol,
+  `FenicsxCoupling`, and two entry-point groups (`omphys.couplings`,
+  `omphys.fenicsx.couplings`) join the module contract.
+- The backend changes from "loop over physics" to "loop over coupled groups";
+  the θ steppers must handle a group (several residuals, some without mass)
+  and keep old values of every field. This is the largest change and is done
+  segregated first.
+- A bilinear form with coefficients from other physics is reassembled when
+  they change; models that do not couple keep today's speed.
+- `omphys validate` reports coupling problems and the solve order before any
+  FEM run; the manifest records how the coupled system converged.
+- The study-level `coupling_strategy` default must be settled (question 1).
+
+### Out of scope
+
+- Different meshes per physics, transfers between meshes, different time
+  steps per physics (sub-cycling), co-simulation with other codes (preCICE).
+- Physics on part of the geometry (today every physics is on the whole mesh):
+  the Petri dish may need electric currents only in the medium and the
+  electrodes; that needs sub-meshes and its own ADR (question 4).
+- Frequency-domain (AC) electric currents with displacement currents and
+  complex fields; electromagnetic heating beyond resistive losses.
+- Interface couplings on internal faces (conjugate heat transfer, contact
+  resistance), which need `dS` integrals; the contract allows them (a term
+  is any form), the context does not offer interior-facet measures yet.
+- Field-split preconditioners, Anderson/Aitken acceleration of the
+  segregated loop, adaptive time steps.
+
+## Implementation plan
+
+1. **`electric_currents` physics module** (stationary, quasi-static in
+   transient steps), with MMS, analytical cases, theory page and tutorial;
+   independent of everything below.
+2. **Coupling framework, segregated, and `joule_heating`.** Domain
+   (`CouplingRole`, `CouplingInterface`, `CouplingSetup`, dependence graph,
+   validation rules), schema and `omphys validate`; fields of other physics
+   in expressions and material tables; `FenicsxContext.fields`;
+   `FenicsxCoupling`; the backend's group loop with the segregated strategy
+   (stationary and transient); `omphys-multiphysics` with Joule heating; the
+   verification above (wire, σ(T) potential-temperature relation, coupled
+   MMS in space and time), serial and MPI.
+3. **Monolithic strategy:** blocked nonlinear problem over the group, θ
+   scheme on the group, equal answers to segregated in every coupled test,
+   Newton iterations reported; a first field-split option for iterative
+   solves if a benchmark needs it.
+4. **Validation against the COMSOL model** of the electrodes in a Petri dish
+   (needs the case files and, if required, physics on sub-domains).
+
+## Open questions for the author
+
+1. **Default strategy.** The schema already defaults `coupling_strategy` to
+   `monolithic`, which phase 2 will not have. *Recommendation:* change the
+   default to `segregated` now (no model file couples physics yet, so no file
+   changes behaviour) and keep it; `monolithic` is opt-in from phase 3.
+2. **Property dependences without a coupling entry.** Should σ(T) work
+   simply because the conductivity table is in `temperature` and `heat` is
+   in the step? *Recommendation:* yes (section 5), with `omphys validate`
+   printing the coupled groups so the dependence is visible.
+3. **Roles bound by fields, not by physics type.** *Recommendation:* yes, so
+   `joule_heating` works with `heat_transfer` and a future `bioheat` alike;
+   a coupling may still list accepted physics types if a term only makes
+   sense for one.
+4. **The COMSOL case.** How are the electrodes driven (fixed voltage, fixed
+   current through a terminal, AC), is the study stationary or transient,
+   does σ depend on T, and are electric currents only in the medium and
+   electrodes? *Recommendation:* first target DC (or AC as RMS with
+   negligible displacement current) with fixed voltages; a current-driven
+   terminal (floating potential) as a later electric feature; if currents
+   are restricted to part of the geometry, write the sub-domain ADR before
+   phase 4 and, until then, give the dish a very low conductivity.
