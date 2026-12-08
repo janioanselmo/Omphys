@@ -6,6 +6,7 @@ Recipes for a specific goal.
 :maxdepth: 1
 
 run-a-model
+sample-fields-with-probes
 create-a-module
 use-on-windows
 compare-with-another-code

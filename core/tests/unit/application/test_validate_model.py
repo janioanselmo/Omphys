@@ -549,3 +549,90 @@ def test_json_schema_documents_the_discretization() -> None:
     degree = schema["$defs"]["DiscretizationDoc"]["properties"]["degree"]
     assert degree["type"] == "integer"
     assert degree["default"] == 1
+
+
+# ----------------------------------------------------------------- probes (ADR 0019)
+
+ORIGIN = ["0 m", "0 m", "0 m"]
+CORNER = ["1 m", "0 m", "0 m"]
+
+
+def test_probes_are_converted_in_metres() -> None:
+    data = base()
+    data["probes"] = {
+        "centre": {"point": ["10 mm", "1 cm", "0.005 m"]},
+        "axis": {
+            "line": {
+                "from": ["0 mm", "25 mm", "5 mm"],
+                "to": ["100 mm", "25 mm", "5 mm"],
+                "points": 101,
+            }
+        },
+    }
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    centre, axis = report.model.probes
+    assert centre.name == i("centre")
+    assert centre.points == (pytest.approx((0.01, 0.01, 0.005)),)
+    assert axis.kind == "line"
+    assert len(axis.points) == 101
+    assert axis.points[-1] == pytest.approx((0.1, 0.025, 0.005))
+
+
+def test_probe_coordinate_without_a_length_points_to_its_line() -> None:
+    data = base()
+    data["probes"] = {
+        "centre": {"point": ["10 mm", 10, "5 K"]},
+        "edge": {"line": {"from": ORIGIN, "to": ["1 s", "0 mm", "0 mm"], "points": 3}},
+    }
+    lines = {
+        ("probes", "centre", "point", 1): 30,
+        ("probes", "centre", "point", 2): 30,
+        ("probes", "edge", "line", "to", 0): 31,
+    }
+    report = run(data, lines)
+    assert not report.ok
+    text = messages(report)
+    assert (
+        "model.yaml:30: probes.centre.point[1]: probe coordinate must have the dimension of 'm'"
+        in text
+    )
+    assert "model.yaml:30: probes.centre.point[2]: " in text
+    assert "model.yaml:31: probes.edge.line.to[0]: " in text
+
+
+def test_probe_problems_point_to_the_probe() -> None:
+    data = base()
+    data["probes"] = {"short": {"line": {"from": ORIGIN, "to": CORNER, "points": 1}}}
+    lines = {("probes", "flat", "point"): 40, ("probes", "short", "line"): 41}
+    text = messages(run(data, lines))
+    assert "model.yaml:41: probes.short.line: probe short: a line needs at least 2 points" in text
+    # Checked by the model against the space, once every part is valid.
+    data["probes"] = {"flat": {"point": ["1 mm", "2 mm"]}}
+    assert messages(run(data, lines)) == (
+        "model.yaml:40: probes.flat.point: probe flat: a 3d model needs 3 coordinate(s) "
+        "(x, y, z), got 2"
+    )
+
+
+def test_probe_schema_rules() -> None:
+    data = base()
+    data["probes"] = {
+        "both": {"point": ORIGIN, "line": {"from": ORIGIN, "to": CORNER, "points": 2}},
+        "neither": {},
+        "loose": {"line": {"from": ORIGIN, "to": CORNER, "points": "5"}},
+    }
+    text = messages(run(data))
+    assert "probes.both: Value error, give either 'point' or 'line'" in text
+    assert "probes.neither: Value error, give either 'point' or 'line'" in text
+    assert "probes.loose.line.points: Input should be a valid integer" in text
+    data["probes"] = {"bad name": {"point": ORIGIN}}
+    assert "probes.bad name: " in messages(run(data))
+
+
+def test_probe_schema_publishes_from_and_to() -> None:
+    from omphys.application.dto.schema import ModelDoc
+
+    line = ModelDoc.model_json_schema()["$defs"]["LineDoc"]
+    assert set(line["required"]) == {"from", "to", "points"}

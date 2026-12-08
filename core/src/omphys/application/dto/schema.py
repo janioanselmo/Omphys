@@ -267,6 +267,39 @@ class StudyDoc(_Strict):
     coupling_strategy: Literal["monolithic", "segregated"] = "monolithic"
 
 
+# --------------------------------------------------------------------------- probes
+
+
+class LineDoc(_Strict):
+    """A segment sampled at ``points`` equally spaced points, both ends included.
+
+    For example ``{from: [0 mm, 25 mm], to: [100 mm, 25 mm], points: 101}``.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    start: list[QuantityText] = Field(alias="from")
+    end: list[QuantityText] = Field(alias="to")
+    points: int = Field(strict=True)
+
+
+class ProbeDoc(_Strict):
+    """A probe (ADR 0019): a ``point`` or a ``line``, with length coordinates.
+
+    For example ``{point: [10 mm, 10 mm, 5 mm]}``.
+    """
+
+    point: list[QuantityText] | None = None
+    line: LineDoc | None = None
+
+    @model_validator(mode="after")
+    def _point_or_line(self) -> ProbeDoc:
+        if (self.point is None) == (self.line is None):
+            msg = "give either 'point' or 'line'"
+            raise ValueError(msg)
+        return self
+
+
 # --------------------------------------------------------------------------- model
 
 
@@ -281,3 +314,4 @@ class ModelDoc(_Strict):
     materials: dict[str, MaterialDoc] = Field(default_factory=dict)
     physics: dict[str, PhysicsDoc] = Field(min_length=1)
     studies: dict[str, StudyDoc] = Field(min_length=1)
+    probes: dict[str, ProbeDoc] = Field(default_factory=dict)

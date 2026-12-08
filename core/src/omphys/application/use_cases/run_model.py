@@ -20,11 +20,13 @@ from omphys.application.ports.simulation import (
     GeometryMesher,
     ManifestWriter,
     MeshedGeometry,
+    ProbeSummary,
     SimulationError,
     SolverBackend,
     SolveResult,
 )
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.domain.results import LineProbe, PointProbe, Probe
 
 MANIFEST_NAME = "manifest.json"
 RESULTS_FOLDER = "results"
@@ -101,6 +103,39 @@ def _boundary_entry(quantity: BoundaryQuantity) -> dict[str, Any]:
     return entry
 
 
+def _probe_entry(summary: ProbeSummary, probes: dict[str, Probe]) -> dict[str, Any]:
+    """Manifest entry of a field on a probe, at the last instant written.
+
+    A point gets its coordinates (m) and ``value``; a line its ends, number of
+    points, ``min`` and ``max``. ``time`` (s) only for transient steps.
+    """
+    entry: dict[str, Any] = {
+        "study": summary.study,
+        "step": summary.step,
+        "physics": summary.physics,
+        "field": summary.field,
+        "probe": summary.probe,
+        "kind": summary.kind,
+        "unit": summary.unit,
+    }
+    probe = probes.get(summary.probe)
+    if isinstance(probe, PointProbe):
+        entry["point"] = list(probe.points[0])
+    elif isinstance(probe, LineProbe):
+        entry["from"], entry["to"] = list(probe.points[0]), list(probe.points[-1])
+    if summary.kind == "point":
+        entry["value"] = summary.minimum
+    else:
+        entry["points"] = summary.points
+        entry["min"] = summary.minimum
+        entry["max"] = summary.maximum
+    if summary.time is not None:
+        entry["time"] = summary.time
+    if summary.file is not None:
+        entry["file"] = str(summary.file)
+    return entry
+
+
 def run_model(
     path: Path,
     output_dir: Path | None,
@@ -158,6 +193,7 @@ def run_model(
         problem = Problem(f"solving: {error}")
         return RunReport(validation, output_dir, mesh, problems=(problem,))
     finished = clock()
+    probes = {str(p.name): p for p in model.probes}
     manifest: dict[str, Any] = {
         "omphys_version": core_version,
         "model": {
@@ -186,6 +222,7 @@ def run_model(
             if result.boundary_quantities
             else {}
         ),
+        **({"probes": [_probe_entry(s, probes) for s in result.probes]} if result.probes else {}),
         "files": [str(p) for p in result.files],
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
