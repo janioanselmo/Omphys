@@ -273,3 +273,14 @@ def test_axisymmetric_mesh_must_not_cross_the_axis(
     report = run(write_model("cross", model), shared_dir / "out")
     [problem] = report.problems
     assert "must lie at r >= 0" in str(problem)
+
+
+def test_mesh_groups_lists_the_physical_groups(
+    msh_file: Callable[[str, Builder], Path],
+) -> None:
+    from omphys.interfaces.api import mesh_groups
+
+    path = msh_file("listed", _wall(1, {"wall": "Steel", "hot": "Inner", "cooled": "Outer"}))
+    groups = mesh_groups(path)
+    assert [(g.dim, g.name) for g in groups] == [(2, "Steel"), (1, "Inner"), (1, "Outer")]
+    assert groups[1].elements == 20  # 20 cm edge, 1 cm elements

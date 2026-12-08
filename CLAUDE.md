@@ -182,6 +182,8 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
   `unit` opcional; recusa célula sem região, contorno entre células (checado na malha dolfinx,
   `exterior_facet_indices`), elemento de 2ª ordem ou não simplex e r < 0 no axissimétrico.
   Nota na ADR 0014. 9 testes de integração (série e `mpirun -n 2`).
+- `omphys cad FILE.msh` / `api.mesh_groups` listam os grupos físicos (branch
+  `feat/mesh-groups-listing`, empilhada na `feat/tabulated-properties`, com push).
 - **k(T) tabelado pronto** (autônomo, 08/12/2026), branch `feat/tabulated-properties`
   (empilhada na `feat/mesh-file`), com push: `material_tables`/`material_expression` no contexto
   (interpolação linear em UFL, constante fora da tabela); calor põe a condução em `nonlinear`

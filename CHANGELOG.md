@@ -105,7 +105,8 @@ All notable changes to this project are documented here. The format follows
   name; several groups per region allowed), with an optional `unit`. Cells without a
   region, boundary groups between cells, higher-order or non-simplex elements and (in
   `2d_axisymmetric`) r < 0 are reported. The mapping goes to the manifest and the
-  `omphys run` output. `GmshMeshFileReader`, `parse_mesh_source`.
+  `omphys run` output. `GmshMeshFileReader`, `parse_mesh_source`. `omphys cad FILE.msh` and
+  `mesh_groups()` list a mesh file's physical groups.
 - Axisymmetric models: on `2d_axisymmetric` the context's `dx` and `ds` carry the
   weight 2πr (mesh x is r), so heat conduction is solved on the solid of revolution;
   `FenicsxContext.axisymmetric` and `radius`; formulations opt in with
