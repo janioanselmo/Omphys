@@ -43,6 +43,37 @@ MANIFEST = ModuleManifest(
 )
 ```
 
+### Describe the physics
+
+In `domain/`, describe each physics declaratively with a `PhysicsInterface`:
+the fields it solves for, the boundary conditions and sources a model may set
+(with the unit and bounds of each parameter), and the material properties it
+reads. The core validates every model against it, so the module only writes
+the weak forms.
+
+```python
+from omphys.domain.physics import (
+    BoundaryConditionKind, BoundaryConditionType, FieldVariable,
+    ParameterSpec, PhysicsInterface, SourceType,
+)
+from omphys.domain.shared import Identifier as I, Quantity
+
+ELECTRIC_CURRENTS = PhysicsInterface(
+    name=I("electric_currents"),
+    variables=(FieldVariable(I("potential"), "V"),),
+    boundary_condition_types=(
+        BoundaryConditionType(I("potential"), BoundaryConditionKind.DIRICHLET,
+                              (ParameterSpec(I("potential"), "V"),)),
+        BoundaryConditionType(I("current_density"), BoundaryConditionKind.NEUMANN,
+                              (ParameterSpec(I("current_density"), "A/m**2"),)),
+    ),
+    source_types=(SourceType(I("current_source"), (ParameterSpec(I("density"), "A/m**3"),)),),
+    material_properties=(
+        ParameterSpec(I("electrical_conductivity"), "S/m", minimum=Quantity.of(0, "S/m")),
+    ),
+)
+```
+
 ## 4. Publish the entry point
 
 ```toml

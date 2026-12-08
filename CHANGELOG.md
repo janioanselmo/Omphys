@@ -26,6 +26,10 @@ All notable changes to this project are documented here. The format follows
   extrapolation), `Property`, `MaterialId`, `Material` (with overrides, RF-09) and
   `MaterialLibrary` (suggests close ids).
 - `UnknownEntityError` moved to the shared kernel (still exported by `domain.geometry`).
+- Physics context: `PhysicsInterface` (declarative description published by a module),
+  `PhysicsSetup` (validated against the interface), `FieldVariable`, `InitialCondition`,
+  `BoundaryConditionKind`, `BoundaryConditionType`, `BoundaryCondition`, `SourceType`,
+  `Source`, `ParameterSpec` and `Parameters`.
 - ADR 0011: the project is named Omphys (packages stay `omphys`).
 
 ### Changed
