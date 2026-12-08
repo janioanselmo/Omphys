@@ -39,6 +39,48 @@ step. The continuation is compiled only when first needed.
 For heat this is a march towards steady state with an artificial capacity;
 it needs nothing from the physics (no scale, no parameter to ramp).
 
+Convergence test
+----------------
+SNES stops when ``||F(u)|| <= max(atol, rtol ||F(u_0)||)``, ``u_0`` being the
+start. Relative to the start alone, the test loosens as the start gets worse:
+a radiation plate whose walls and surroundings are at 300 K, started from
+1e5 K, has ``||F(u_0)|| = 2.4e11`` and SNES stopped after 17 iterations at a
+field of up to 717 K, "converged" (so the continuation never ran). Each plain
+Newton run therefore uses the relative tolerance
+
+.. math::
+
+    \mathrm{rtol}_\mathrm{eff} = \mathrm{rtol}
+        \min\left(1, \frac{\|F(0)\|}{\|F(u_0)\|}\right),
+
+so that it stops at ``||F|| <= max(atol, rtol min(||F(u_0)||, ||F(0)||))``:
+the result is at least as converged as if Newton had started from the zero
+field. ``F(0)`` (Dirichlet rows ``0 - g`` included) does not depend on the
+start and carries the problem's own data (Dirichlet values, sources, ambient
+temperatures, the previous step of a transient), in the residual's own units,
+so the test is dimensionless and scale-free; ``rtol`` keeps its meaning. A
+start at least as close as zero keeps ``rtol`` and the same iterates. If
+``F(0)`` is zero (a homogeneous problem) or not finite (a property undefined
+at 0), it is not a reference and ``rtol`` is unchanged. The pseudo-time steps
+keep plain ``rtol`` (their states are intermediate; the plain Newton run that
+ends the continuation uses the test above). Both norms are global, so every
+MPI process takes the same decision; the cost is two residual assemblies per
+Newton run.
+
+Rejected: checking ``atol`` after a stop by ``rtol`` (``atol`` is absolute, in
+the residual's units: ``1e-10`` is round-off for a residual of order 1e3 W and
+loose for one of order 1e-12, so it would wrongly fail or pass depending on the
+scale); the residual of the start with ``u`` replaced by the Dirichlet data
+only (the same as ``F(0)`` without Dirichlet conditions, and its rows at the
+conditions vanish, so it is often smaller than ``F(0)`` with no gain: ``F(0)``
+already passes the reproducer).
+
+Measured (08/12/2026): the reproducer above now takes 23 iterations to 300 K
+(``300.00000000003``), with no continuation. In the integration suite only
+the k(T) reproducer started at 600 K has ``||F(u_0)|| > ||F(0)||`` (1.7e5
+against 3.9e4); it still takes 5 iterations, to the same result to the last
+digit. Every other case keeps ``rtol`` and its iterates.
+
 Measurements (08/12/2026, WSL, dolfinx 0.11): the radiation MMS (3 iterations
 per solve, P1 and P2), the radiating wall (5), lumped radiative cooling (CN
 404, Euler 4000 over the step), the Kirchhoff k(T) wall (5; transient 69) and
@@ -53,7 +95,8 @@ broke radiation cases that converge with ``bt``, so the line search stays
 ``bt``. A Newton homotopy ``F(u) = (1 - lambda) F(u_0)`` stagnated as well.
 Pseudo-transient continuation solves it in 47 pseudo-steps (403 iterations,
 the failed first attempt included), to the solution Newton finds from a good
-start.
+start; remeasured at commit 4e56fc1, before and after the convergence test
+above: 25 pseudo-steps, 229 iterations (241 in the transient warm-up).
 """
 
 from __future__ import annotations
@@ -170,6 +213,8 @@ class NewtonSolver:
         self.problem = NonlinearProblem(
             residual, u, bcs=self.bcs, petsc_options=self.options, petsc_options_prefix=prefix
         )
+        self.rtol = float(self.problem.solver.getTolerances()[0])
+        """The study's relative tolerance (see :func:`_guess_free_rtol`)."""
         self.statistics = NewtonStatistics()
         """Counts over every call of :meth:`solve`."""
         self._pseudo: _PseudoTransient | None = None
@@ -191,7 +236,7 @@ class NewtonSolver:
         assign(self.u, start)
         done = NewtonStatistics(solves=1)
         try:
-            if _run(self.problem, self.u, done):
+            if _run(self.problem, self.u, done, self.rtol):
                 return done.iterations
             first = int(self.problem.solver.getConvergedReason())
             done.continued = 1
@@ -212,21 +257,55 @@ class NewtonSolver:
             self.statistics.add(done)
 
 
-def _run(problem: Any, u: Any, done: NewtonStatistics) -> bool:
+def _run(problem: Any, u: Any, done: NewtonStatistics, rtol: float | None = None) -> bool:
     """Solve ``problem`` from ``u`` (which receives the last iterate); return whether it converged.
 
-    Same steps as ``NonlinearProblem.solve`` of dolfinx.
+    Same steps as ``NonlinearProblem.solve`` of dolfinx. With ``rtol`` (the
+    study's relative tolerance) the relative test is measured against the
+    smaller of the starting residual and the zero-field residual (see
+    :func:`_guess_free_rtol`); without it, against the starting residual only.
     """
     from dolfinx.fem.petsc import assign
     from petsc4py import PETSc
 
     snes, x = problem.solver, problem.x
     assign(u, x)
+    if rtol is not None:
+        snes.setTolerances(rtol=_guess_free_rtol(snes, x, rtol))
     snes.solve(None, x)
     x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
     assign(x, u)
     done.iterations += int(snes.getIterationNumber())
     return int(snes.getConvergedReason()) > 0
+
+
+def _guess_free_rtol(snes: Any, x: Any, rtol: float) -> float:
+    """SNES relative tolerance that makes ``rtol`` relative to ``min(||F(x)||, ||F(0)||)``.
+
+    SNES stops when ``||F|| <= rtol ||F(x)||``, ``x`` being the start; the
+    returned value ``rtol min(1, ||F(0)|| / ||F(x)||)`` makes that
+    ``||F|| <= rtol min(||F(x)||, ||F(0)||)`` (see the module docstring). Both
+    norms are global, so every MPI process returns the same value. A zero or
+    non-finite ``||F(0)||`` is not a reference: ``rtol`` is returned unchanged.
+    The evaluation at zero overwrites the problem's unknown, which ``snes.solve``
+    sets again from ``x``.
+    """
+    import math
+
+    residual = x.duplicate()
+    zero = x.duplicate()
+    try:
+        snes.computeFunction(x, residual)
+        start = float(residual.norm())
+        zero.set(0.0)
+        snes.computeFunction(zero, residual)
+        reference = float(residual.norm())
+    finally:
+        residual.destroy()
+        zero.destroy()
+    if not (math.isfinite(reference) and 0 < reference < start):
+        return rtol
+    return rtol * reference / start
 
 
 class _PseudoTransient:
@@ -289,7 +368,7 @@ class _PseudoTransient:
             while done.pseudo_steps < MAX_PSEUDO_STEPS and tau >= PSEUDO_MIN:
                 if tau >= PSEUDO_END:
                     reached = newton.u.x.array.copy()
-                    if _run(newton.problem, newton.u, done):
+                    if _run(newton.problem, newton.u, done, newton.rtol):
                         return True
                     newton.u.x.array[:] = reached  # keep marching from the last pseudo-step
                     tau = PSEUDO_END / PSEUDO_GROWTH

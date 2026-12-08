@@ -103,6 +103,48 @@ def test_stationary_start_far_off_needs_and_passes_the_continuation(
     assert far == pytest.approx(_kirchhoff_face(), rel=2e-4)  # P1, 2 cm mesh: ~7e-5
 
 
+EQUILIBRIUM = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [cold, hot]
+  source: {{primitive: rectangle, size: [10 cm, 10 cm], sides: {{cold: xmin, hot: xmax}}}}
+mesh: {{max_size: 2 cm}}
+materials:
+  m:
+    regions: plate
+    properties:
+      thermal_conductivity: 1 W/(m*K)
+      density: 1000 kg/m^3
+      heat_capacity: 1000 J/(kg*K)
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {{type: temperature, boundaries: cold, temperature: 300 K}}
+      - {{type: radiation, boundaries: hot, emissivity: 1, ambient_temperature: 300 K}}
+    initial: {{temperature: {initial}}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+
+def test_stationary_absurd_start_is_not_taken_for_converged(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    # Wall and surroundings at 300 K: the solution is 300 K everywhere. From
+    # 1e5 K the residual starts at ~1e11 W, and SNES's relative tolerance alone
+    # (1e-8 of that) stopped at a field of up to ~717 K and called it converged.
+    path = write_model("absurd_start", EQUILIBRIUM.format(name="absurd_start", initial="1e5 K"))
+    report = run(path, shared_dir / "absurd")
+    assert report.ok, [str(p) for p in report.problems]
+    [field] = report.result.fields if report.result else []
+    assert field.maximum == pytest.approx(T_COLD, rel=1e-9)
+    assert field.minimum == pytest.approx(T_COLD, rel=1e-9)
+
+
 def test_transient_step_from_far_off_uses_the_continuation_and_reaches_steady_state(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:

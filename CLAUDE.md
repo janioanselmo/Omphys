@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017 e 0020 aceitas; 0014, 0018, 001
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) `NEWTON_FALSE_CONVERGENCE` (bug: resultado errado silencioso; agente em paralelo, branch `fix/newton-false-convergence`) e `ADAPTIVE_TIME_STEP` (agente em paralelo, branch `feat/adaptive-time-step`): revisar e abrir os PRs; (2) `INTERNAL_FACES_DS` (ADR 0020 aceita): PRs 1–4 da classe contínua (domínio já, em paralelo; o schema depois do `ADAPTIVE_TIME_STEP`, que mexe no mesmo arquivo); (3) `TABULATED_RHO_CP`, depois do `ADAPTIVE_TIME_STEP` (os dois mexem no `NewtonThetaStepper`); (4) `STL_FCSTD_IMPORT`: STL na `main` (PR #45); `.FCStd` espera a ADR 0021; (5) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `FREECAD_FEM_OR_WORKBENCH` (0021), `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
+**COMECE AQUI (08/12/2026), ORDEM:** (1) `ADAPTIVE_TIME_STEP` (agente em paralelo, branch `feat/adaptive-time-step`): revisar e abrir o PR; (2) `INTERNAL_FACES_DS` (ADR 0020 aceita): PRs 1–4 da classe contínua (domínio já, em paralelo; o schema depois do `ADAPTIVE_TIME_STEP`, que mexe no mesmo arquivo); (3) `TABULATED_RHO_CP`, depois do `ADAPTIVE_TIME_STEP` (os dois mexem no `NewtonThetaStepper`); (4) `STL_FCSTD_IMPORT`: STL na `main` (PR #45); `.FCStd` espera a ADR 0021; (5) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `FREECAD_FEM_OR_WORKBENCH` (0021), `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
