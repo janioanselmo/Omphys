@@ -198,7 +198,7 @@ class NewtonSolver:
             assign(start, self.u)
             if self._pseudo is None:
                 self._pseudo = _PseudoTransient(self)
-            if self._pseudo.march(done):
+            if self._pseudo.march(self, done):
                 return done.iterations
             msg = (
                 f"Newton's method did not converge (PETSc reason {first}), nor its "
@@ -230,7 +230,17 @@ def _run(problem: Any, u: Any, done: NewtonStatistics) -> bool:
 
 
 class _PseudoTransient:
-    """Pseudo-transient continuation of a :class:`NewtonSolver` (see the module docstring)."""
+    """Pseudo-transient continuation of a :class:`NewtonSolver` (see the module docstring).
+
+    It does not keep a reference to its :class:`NewtonSolver` (which owns it):
+    a reference cycle would leave both, and their PETSc objects, to Python's
+    cycle collector, which runs at different moments on different MPI
+    processes; dolfinx destroys a problem's SNES, matrices and vectors in
+    ``__del__``, and those destructions are collective, so one process would
+    wait for the others inside an unrelated solve (measured 08/12/2026: the
+    integration suite hung with ``mpirun -n 2``). Freed by reference counting,
+    the objects go at the same point of the program on every process.
+    """
 
     def __init__(self, newton: NewtonSolver) -> None:
         """Compile ``F(u) + kappa inner(u - u_old, v) dx`` and the mass matrix."""
@@ -241,7 +251,6 @@ class _PseudoTransient:
         u = newton.u
         space = u.function_space
         mesh = space.mesh
-        self.newton = newton
         self.old = fem.Function(space)
         self.kappa = fem.Constant(mesh, default_scalar_type(0.0))
         v = newton.residual.arguments()[0]
@@ -260,11 +269,10 @@ class _PseudoTransient:
         self.mass_diagonal = mass.getDiagonal()
         mass.destroy()
 
-    def march(self, done: NewtonStatistics) -> bool:
-        """March in pseudo-time from ``u``, then finish with Newton; return if it converged."""
+    def march(self, newton: NewtonSolver, done: NewtonStatistics) -> bool:
+        """March in pseudo-time from ``newton.u``, then finish with Newton; return if converged."""
         from dolfinx.fem.petsc import assign
 
-        newton = self.newton
         snes = newton.problem.solver
         x = newton.problem.x
         residual = x.duplicate()
