@@ -62,6 +62,24 @@ more extreme than what ParaView shows. Open the
 files written under `/mnt/<drive>/...` in WSL are in the same folder on the
 drive.
 
+### High-order fields without loss (`.bp`)
+
+When a field has a higher degree than the mesh geometry (for example P2 on a
+linear mesh), the run also writes `<study>_<physics>.bp`: a **folder** in the
+VTX format (ADIOS2) with the field at its own degree, at the same instants as
+the XDMF file. It is listed under `files` in `manifest.json`. Fields of the
+geometry degree (P1 models, the default) get no `.bp` folder: the XDMF file
+already holds them exactly.
+
+To open it in ParaView (5.12 or later), choose *File → Open*, select the
+`.bp` folder itself and pick the *ADIOS2VTXReader* if asked. ParaView then
+shows the field with its quadratic variation inside each cell; raise
+*Nonlinear Subdivision Level* in the display properties to see it curved.
+
+The `.bp` folder needs a dolfinx built with ADIOS2 (the conda-forge one is).
+Without it, the run writes only the XDMF file, `omphys run` prints a note and
+`manifest.json` records it under `engine.notes`.
+
 `manifest.json` records how the run was made (RNF-02): Omphys, Python, dolfinx
 and PETSc versions, platform, number of processes, the SHA-256 of the model
 content (independent of comments and key order), mesh size, unknowns, timings,

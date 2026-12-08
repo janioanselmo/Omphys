@@ -150,6 +150,8 @@ def run_command(
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")
     for line in _boundary_lines(report.result.boundary_quantities):
         typer.echo(f"    {line}")
+    for note in report.result.info.get("notes", ()):
+        typer.echo(f"    note: {note}")
     typer.echo(f"    results in {report.output_dir}")
 
 

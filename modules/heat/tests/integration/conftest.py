@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -91,3 +92,127 @@ def step_file(shared_dir: Path) -> Callable[[str, list[Box]], Path]:
         return path
 
     return write
+
+
+VtxStep = dict[str, Any]
+"""One step of a VTX file: ``"time"`` (s), ``"geometry"`` (n x 3) and the field's values."""
+
+
+def _adios2_c() -> Any | None:
+    """The ADIOS2 C library dolfinx uses, or ``None``; its Python bindings are not installed."""
+    import ctypes
+    import ctypes.util
+    import os
+
+    candidates = []
+    prefix = os.environ.get("CONDA_PREFIX")
+    if prefix and (Path(prefix) / "lib" / "libadios2_c.so").is_file():
+        candidates.append(str(Path(prefix) / "lib" / "libadios2_c.so"))
+    found = ctypes.util.find_library("adios2_c")
+    if found:
+        candidates.append(found)
+    for candidate in candidates:
+        try:
+            lib = ctypes.CDLL(candidate)
+        except OSError:  # pragma: no cover - depends on the environment
+            continue
+        vp, size, cint = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int
+        signatures: list[tuple[str, Any, list[Any]]] = [
+            ("adios2_init_serial", vp, []),
+            ("adios2_declare_io", vp, [vp, ctypes.c_char_p]),
+            ("adios2_open", vp, [vp, ctypes.c_char_p, cint]),
+            ("adios2_begin_step", cint, [vp, cint, ctypes.c_float, ctypes.POINTER(cint)]),
+            ("adios2_end_step", cint, [vp]),
+            ("adios2_inquire_variable", vp, [vp, ctypes.c_char_p]),
+            ("adios2_inquire_blockinfo", vp, [vp, vp, size]),
+            ("adios2_free_blockinfo", None, [vp]),
+            ("adios2_set_block_selection", cint, [vp, size]),
+            ("adios2_selection_size", cint, [ctypes.POINTER(size), vp]),
+            ("adios2_get", cint, [vp, vp, vp, cint]),
+            ("adios2_close", cint, [vp]),
+            ("adios2_finalize", cint, [vp]),
+        ]
+        for name, result, arguments in signatures:
+            function = getattr(lib, name)
+            function.restype = result
+            function.argtypes = arguments
+        return lib
+    return None
+
+
+def read_vtx(path: Path, field: str) -> list[VtxStep]:
+    """Read every step of a VTX file (``.bp`` folder) written by dolfinx, with the ADIOS2 C API.
+
+    The ``adios2`` Python bindings are not in the environment, so the C
+    library dolfinx links to is called through ctypes. Each MPI process that
+    wrote the file wrote one block (the nodes of its cells, ghosts included);
+    the blocks are concatenated.
+    """
+    import ctypes
+
+    import numpy as np
+
+    lib = _adios2_c()
+    assert lib is not None
+    read_mode, sync, step_read = 2, 5, 2  # adios2_mode_read, adios2_mode_sync, step_mode_read
+
+    def blocks(engine: Any, io: Any, name: str) -> Any:
+        variable = lib.adios2_inquire_variable(io, name.encode())
+        assert variable, f"no variable {name!r} in {path}"
+        info = lib.adios2_inquire_blockinfo(engine, variable, 0)
+        # adios2_varinfo: int Dims; size_t* Shape; int IsValue; int IsReverseDims; size_t nblocks
+        count = ctypes.cast(info, ctypes.POINTER(ctypes.c_size_t))[3]
+        lib.adios2_free_blockinfo(info)
+        values = []
+        for block in range(count):
+            assert lib.adios2_set_block_selection(variable, block) == 0
+            size = ctypes.c_size_t()
+            assert lib.adios2_selection_size(ctypes.byref(size), variable) == 0
+            data = np.empty(size.value, dtype=np.float64)
+            assert lib.adios2_get(engine, variable, data.ctypes.data, sync) == 0
+            values.append(data)
+        return np.concatenate(values)
+
+    adios = lib.adios2_init_serial()
+    io = lib.adios2_declare_io(adios, b"omphys_test_reader")
+    engine = lib.adios2_open(io, str(path).encode(), read_mode)
+    assert engine, f"ADIOS2 could not open {path}"
+    steps: list[VtxStep] = []
+    status = ctypes.c_int()
+    try:
+        while True:
+            assert lib.adios2_begin_step(engine, step_read, -1.0, ctypes.byref(status)) == 0
+            if status.value != 0:  # end of stream
+                break
+            steps.append(
+                {
+                    "time": float(blocks(engine, io, "step")[0]),
+                    "geometry": blocks(engine, io, "geometry").reshape(-1, 3),
+                    field: blocks(engine, io, field),
+                }
+            )
+            lib.adios2_end_step(engine)
+    finally:
+        lib.adios2_close(engine)
+        lib.adios2_finalize(adios)
+    return steps
+
+
+@pytest.fixture
+def vtx_steps() -> Callable[[Path, str], list[VtxStep]]:
+    """Read a VTX file on rank 0 and give its steps to every MPI process.
+
+    Skips the test (on every process) if the ADIOS2 C library is not found.
+    """
+    from mpi4py import MPI
+
+    if _adios2_c() is None:  # pragma: no cover - depends on the environment
+        pytest.skip("the ADIOS2 C library is not available to read VTX files back")
+
+    def read(path: Path, field: str) -> list[VtxStep]:
+        comm = MPI.COMM_WORLD
+        steps = read_vtx(path, field) if comm.rank == 0 else None
+        result: list[VtxStep] = comm.bcast(steps, root=0)
+        return result
+
+    return read

@@ -90,6 +90,14 @@ duplicate tag lookups, unit handling and material checks.
   and `depends_on(value)`. The bilinear form `a` returned by `stationary` must
   not use `context.time`: the backend assembles it once per step size and
   refuses it otherwise; time-dependent coefficients of `a` go in `nonlinear`.
+- 2026-12-08 (lossless high-order output): the backend's output files moved to
+  `infrastructure/fenicsx/output.py` (`FieldOutput`). XDMF is unchanged (fields
+  interpolated to the geometry degree, so every viewer reads them); a Lagrange
+  field of a higher degree than the geometry is also written with dolfinx's
+  `VTXWriter` to `<stem>.bp` (ADIOS2), at its own degree and at the same
+  instants, and listed in the files of `SolveResult`. If dolfinx has no
+  ADIOS2 the `.bp` is skipped and the result's `info["notes"]` says so. The
+  formulation contract does not change.
 
 ## Alternatives considered
 

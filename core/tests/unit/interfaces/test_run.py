@@ -123,6 +123,23 @@ def test_cli_run_reports_fields_and_output(model_file: Path, tmp_path: Path) -> 
     assert (out / "manifest.json").is_file()
 
 
+class NotingSolver(FakeSolver):
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        result = super().solve(model, mesh, output_dir)
+        info = {**result.info, "notes": ["no lossless .bp file"]}
+        return SolveResult(result.files, result.fields, info, result.boundary_quantities)
+
+
+def test_cli_run_prints_the_notes_of_the_solver(
+    model_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api, "GmshMesher", FakeMesher)
+    monkeypatch.setattr(api, "FenicsxSolverBackend", NotingSolver)
+    result = runner.invoke(app, ["run", str(model_file), "-o", str(tmp_path / "out")])
+    assert result.exit_code == 0, result.output
+    assert "    note: no lossless .bp file\n" in result.stdout
+
+
 def test_cli_run_reports_validation_problems(model_file: Path) -> None:
     text = model_file.read_text(encoding="utf-8").replace(
         "boundaries: [left]", "boundaries: [lft]"
