@@ -1,6 +1,22 @@
-"""FEniCSx adapter (phase 1): implements the ``SolverBackend`` port.
+"""FEniCSx adapter: implements the ``SolverBackend`` port.
 
-Planned files: ``backend.py`` (``FenicsxSolverBackend``) and ``solvers.py``
-(PETSc SNES/KSP configuration). Weak forms do not live here: each module ships
-its own formulation under ``<module>/infrastructure/fenicsx/`` (ADR 0002, 0008).
+Weak forms do not live here: each module publishes a :class:`FenicsxFormulation`
+in the ``omphys.fenicsx`` entry-point group, and builds its forms from a
+:class:`FenicsxContext` (ADR 0002, 0008, 0013). dolfinx is imported lazily.
 """
+
+from omphys.infrastructure.fenicsx.backend import (
+    FORMULATION_ENTRY_POINT_GROUP,
+    FenicsxSolverBackend,
+    load_formulation,
+)
+from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation, LinearForms
+
+__all__ = [
+    "FORMULATION_ENTRY_POINT_GROUP",
+    "FenicsxContext",
+    "FenicsxFormulation",
+    "FenicsxSolverBackend",
+    "LinearForms",
+    "load_formulation",
+]

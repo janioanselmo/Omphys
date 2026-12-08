@@ -1,10 +1,7 @@
 """Ports: abstract interfaces implemented by infrastructure adapters.
 
-Available: ``ModuleSource``, ``DocumentReader``, ``PhysicsCatalog`` and
-``MaterialRepository``.
-
-Planned for phase 1 (see ``docs/explanation/architecture.md``): ``GeometrySource``,
-``MeshGenerator``, ``SolverBackend`` and ``ResultWriter``.
+Available: ``ModuleSource``, ``DocumentReader``, ``PhysicsCatalog``,
+``MaterialRepository``, ``GeometryMesher``, ``SolverBackend`` and ``ManifestWriter``.
 """
 
 from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
@@ -15,14 +12,30 @@ from omphys.application.ports.documents import (
     SourceDocument,
 )
 from omphys.application.ports.module_source import DiscoveredModule, ModuleSource
+from omphys.application.ports.simulation import (
+    FieldSummary,
+    GeometryMesher,
+    ManifestWriter,
+    MeshedGeometry,
+    SimulationError,
+    SolverBackend,
+    SolveResult,
+)
 
 __all__ = [
     "DiscoveredModule",
     "DocumentError",
     "DocumentReader",
+    "FieldSummary",
+    "GeometryMesher",
     "Location",
+    "ManifestWriter",
     "MaterialRepository",
+    "MeshedGeometry",
     "ModuleSource",
     "PhysicsCatalog",
+    "SimulationError",
+    "SolveResult",
+    "SolverBackend",
     "SourceDocument",
 ]

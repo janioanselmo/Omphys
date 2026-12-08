@@ -65,15 +65,47 @@ Decisões: `docs/adr/` (0001–0012).
 
 ### Para recomeçar
 
-- [ ] Merge do PR do ambiente WSL2 (`chore/wsl2-fem-environment`), conferindo o novo job
-      `integration` do CI.
-- [ ] Proposta do Claude (crítica de 08/12/2026), a decidir com o Jânio: fundir as tarefas 7–10 num
-      caminho mínimo de ponta a ponta (YAML → Gmsh → FEniCSx → XDMF) para calor estacionário;
-      ADRs de expressões (espaço/tempo) e de composição de formas no acoplamento; avaliar ser
-      solver dentro do FreeCAD FEM em vez de workbench próprio.
-- [ ] **Tarefa 7 da fase 1:** branch `feat/application-ports`; portas `GeometrySource`,
-      `MeshGenerator`, `SolverBackend`, `ResultWriter` (Protocol) e o caso de uso `run_study`
-      orquestrando-as com dublês de teste; PR.
+Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/clear` e `/retomar`.
+
+- PR #9 (ambiente WSL2 + job `integration` no CI) **com merge em 08/12/2026**.
+- **Em andamento: caminho mínimo de ponta a ponta** (decisão do Jânio, 08/12/2026: "monte o
+  caminho mínimo de ponta a ponta"; absorve as tarefas 7–10), branch `feat/end-to-end-heat`,
+  commit WIP. Escopo: primitivas Gmsh (intervalo, retângulo, caixa com lados nomeados) → calor
+  **estacionário linear** (temperatura, fluxo, convecção, fonte) → XDMF + `manifest.json` →
+  `omphys run`. Transiente, radiação (não linear) e CAD ficam para depois.
+  - Feito (passa em ruff, mypy, lint-imports e pytest, **ainda não rodado no WSL**):
+    - `application/ports/simulation.py`: `GeometryMesher`, `SolverBackend`, `ManifestWriter`,
+      `MeshedGeometry`, `SolveResult`, `FieldSummary`, `SimulationError`;
+    - `application/use_cases/run_model.py`: `run_model` (valida → malha → resolve → manifesto,
+      com hash SHA-256 do modelo); `ValidationReport` ganhou `document` e `data`;
+    - `infrastructure/gmsh/primitives.py`: `GmshPrimitiveMesher`, `parse_source` (formato de
+      `geometry.source`: `primitive`, `size`, `origin`, `sides: {nome: xmin|...}`);
+    - `infrastructure/fenicsx/context.py` (`FenicsxContext`, `LinearForms`,
+      `FenicsxFormulation`) e `backend.py` (`FenicsxSolverBackend`, grupo de entry points
+      `omphys.fenicsx`, `load_formulation`, `petsc_options`);
+    - `infrastructure/io/manifest.py`: `JsonManifestWriter` (só o rank 0 grava);
+    - `modules/heat/.../infrastructure/fenicsx/formulation.py`: `HeatFenicsxFormulation(degree)`
+      e `HEAT_FENICSX`, publicado em `omphys.fenicsx` no `pyproject.toml` do módulo;
+    - overrides do mypy para dolfinx, ufl, gmsh, numpy e outros (não têm stubs; vêm do conda).
+  - Falta, nesta ordem:
+    - [ ] `interfaces/api.py`: `run(path, output_dir, material_folders)`; CLI `omphys run MODEL
+          [-o DIR] [-m DIR]` (saída padrão `results/<nome>` ao lado do modelo);
+    - [ ] o exemplo `copper_slab` usa o formato antigo `source: {box: {...}}`: passar para o novo
+          e criar um exemplo estacionário (placa com temperatura numa face e convecção na outra,
+          que tem solução analítica 1D);
+    - [ ] testes unitários (sem dolfinx): `run_model` com dublês, `parse_source` (erros),
+          `petsc_options`, `JsonManifestWriter`, a formulação ser importável;
+    - [ ] testes de integração: ponta a ponta × solução analítica 1D com convecção, em 1D,
+          2D e 3D; MMS do calor (P1 → taxa L2 ≈ 2, P2 → ≈ 3); rodar também com `mpirun -n 2`;
+    - [ ] rodar no WSL (`bash` com script no scratchpad; veja a memória do ambiente) e abrir o
+          resultado no ParaView;
+    - [ ] ADR 0013: formulações publicadas por entry point `omphys.fenicsx` e `FenicsxContext`
+          (citada no docstring de `infrastructure/fenicsx/__init__.py`);
+    - [ ] docs: `docs/reference/model-file.md` (seção `geometry.source`), how-to "run a model",
+          CHANGELOG; marcar as tarefas 7–10 aqui; PR.
+- [ ] Ainda a decidir com o Jânio (crítica de 08/12/2026): ADRs de expressões (espaço/tempo) e de
+      composição de formas no acoplamento; avaliar ser solver dentro do FreeCAD FEM em vez de
+      workbench próprio.
 - [ ] No primeiro release: reservar `omphys` no PyPI e no conda-forge (livres em 08/12/2026).
 
 ## Comandos

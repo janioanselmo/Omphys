@@ -1,0 +1,150 @@
+"""Use case: validate a model, mesh it, solve it and record the run."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import platform
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from omphys.application.dto.convert import Problem
+from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
+from omphys.application.ports.documents import DocumentReader
+from omphys.application.ports.simulation import (
+    GeometryMesher,
+    ManifestWriter,
+    MeshedGeometry,
+    SimulationError,
+    SolverBackend,
+    SolveResult,
+)
+from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+
+MANIFEST_NAME = "manifest.json"
+
+
+@dataclass(frozen=True, slots=True)
+class RunReport:
+    """Result of :func:`run_model`.
+
+    Parameters
+    ----------
+    validation : ValidationReport
+        The validation step; when it fails nothing else runs.
+    output_dir : Path
+        Where results were (or would have been) written.
+    mesh : MeshedGeometry or None
+        The mesh, when meshing succeeded.
+    result : SolveResult or None
+        The solver output, when solving succeeded.
+    problems : tuple of Problem
+        Validation, meshing or solving problems.
+    manifest : dict
+        The run manifest written next to the results.
+    """
+
+    validation: ValidationReport
+    output_dir: Path
+    mesh: MeshedGeometry | None = None
+    result: SolveResult | None = None
+    problems: tuple[Problem, ...] = ()
+    manifest: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def ok(self) -> bool:
+        """Whether the run finished without problems."""
+        return self.result is not None and not self.problems
+
+
+def model_fingerprint(data: Any) -> str:
+    """SHA-256 of the parsed model content, independent of comments and key order."""
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def run_model(
+    path: Path,
+    output_dir: Path,
+    *,
+    reader: DocumentReader,
+    catalog: PhysicsCatalog,
+    materials: MaterialRepository,
+    mesher: GeometryMesher,
+    solver: SolverBackend,
+    manifest_writer: ManifestWriter,
+    core_version: str,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> RunReport:
+    """Validate, mesh and solve a model, then write a manifest of the run (RNF-02).
+
+    Parameters
+    ----------
+    path : Path
+        The model file.
+    output_dir : Path
+        Folder for result files and the manifest.
+    reader, catalog, materials
+        As in :func:`validate_model`.
+    mesher : GeometryMesher
+        Builds and meshes the geometry.
+    solver : SolverBackend
+        Solves the studies and writes the fields.
+    manifest_writer : ManifestWriter
+        Writes the run manifest.
+    core_version : str
+        Version of the core, recorded in the manifest.
+    clock : callable, optional
+        Source of the run time (tests pass a fixed one).
+
+    Returns
+    -------
+    RunReport
+        The outcome; ``report.ok`` tells whether it succeeded.
+    """
+    validation = validate_model(path, reader, catalog, materials)
+    if not validation.ok or validation.model is None or validation.document is None:
+        return RunReport(validation, output_dir, problems=validation.problems)
+    model = validation.model
+    started = clock()
+    try:
+        mesh = mesher.mesh(model, validation.document.geometry.source, path.parent)
+    except SimulationError as error:
+        return RunReport(validation, output_dir, problems=(Problem(f"meshing: {error}"),))
+    try:
+        result = solver.solve(model, mesh, output_dir)
+    except SimulationError as error:
+        problem = Problem(f"solving: {error}")
+        return RunReport(validation, output_dir, mesh, problems=(problem,))
+    finished = clock()
+    manifest: dict[str, Any] = {
+        "omphys_version": core_version,
+        "model": {
+            "name": str(model.name),
+            "file": str(path),
+            "sha256": model_fingerprint(validation.data),
+        },
+        "started": started.isoformat(),
+        "finished": finished.isoformat(),
+        "elapsed_s": round((finished - started).total_seconds(), 3),
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "mesh": {"cells": mesh.cells, "vertices": mesh.vertices},
+        "engine": dict(result.info),
+        "fields": [
+            {
+                "physics": f.physics,
+                "name": f.name,
+                "unit": f.unit,
+                "min": f.minimum,
+                "max": f.maximum,
+            }
+            for f in result.fields
+        ],
+        "files": [str(p) for p in result.files],
+    }
+    manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
+    return RunReport(validation, output_dir, mesh, result, (), manifest)
