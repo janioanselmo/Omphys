@@ -21,6 +21,11 @@ All notable changes to this project are documented here. The format follows
 - Geometry context: `Space` (1D, 2D, 2D axisymmetric, 3D), `Region`, `Boundary`,
   `RegionTag`, `BoundaryTag`, `Geometry` (unique names and tags, lookups with
   helpful errors), `MeshSize`, `MeshSpec` and `CellShape`.
+- Materials context: `Reference` (citation, DOI or URL), `ValidityRange`,
+  `ConstantModel`, `TabulatedModel` (linear interpolation, constant or error
+  extrapolation), `Property`, `MaterialId`, `Material` (with overrides, RF-09) and
+  `MaterialLibrary` (suggests close ids).
+- `UnknownEntityError` moved to the shared kernel (still exported by `domain.geometry`).
 - ADR 0011: the project is named Omphys (packages stay `omphys`).
 
 ### Changed

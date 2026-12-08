@@ -8,11 +8,7 @@ from dataclasses import dataclass
 
 from omphys.domain.geometry.entities import Boundary, Region
 from omphys.domain.geometry.space import Space
-from omphys.domain.shared import DomainError, Identifier, InvariantViolationError
-
-
-class UnknownEntityError(DomainError):
-    """Raised when a model refers to a region or boundary the geometry lacks."""
+from omphys.domain.shared import Identifier, InvariantViolationError, UnknownEntityError
 
 
 def _duplicates(items: Iterable[object]) -> list[str]:

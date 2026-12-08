@@ -5,7 +5,7 @@ file or FreeCAD): that is the job of the ``GeometrySource`` port (ADR 0009).
 """
 
 from omphys.domain.geometry.entities import Boundary, BoundaryTag, Region, RegionTag
-from omphys.domain.geometry.geometry import Geometry, UnknownEntityError
+from omphys.domain.geometry.geometry import Geometry
 from omphys.domain.geometry.mesh_spec import (
     SUPPORTED_GEOMETRIC_ORDERS,
     CellShape,
@@ -13,6 +13,7 @@ from omphys.domain.geometry.mesh_spec import (
     MeshSpec,
 )
 from omphys.domain.geometry.space import Space
+from omphys.domain.shared import UnknownEntityError  # re-exported for convenience
 
 __all__ = [
     "SUPPORTED_GEOMETRIC_ORDERS",
