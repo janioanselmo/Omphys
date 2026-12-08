@@ -393,6 +393,20 @@ physics:
   `omphys cad` marks faces between two solids with both names. Primitives are
   single regions, so they have no interface until `layers` (answer 6).
 
+- **PR 2b, interval layers (2026-12-08).** `geometry.source.layers` on the
+  `interval` primitive replaces `size` (exactly one of the two): every
+  declared region once, in the order of `geometry.regions` (their order along
+  x from the origin), each a positive length. The segments are OCC lines that
+  share their end points, so the mesh is conforming without a fragment; one
+  physical group per region, `xmin`/`xmax` as before, and the interfaces come
+  from `common.tag_interfaces` (one facet, a point, per pair of consecutive
+  layers, serial and MPI); layers that do not touch fail with its "share no
+  facet" error. `geometry.source.interfaces` is refused for primitives (a
+  primitive interface is always all the shared facets). The `sides` check now
+  compares with the outer boundaries only, so a primitive model may declare
+  interfaces. No mapping report for primitives: the interfaces entry from
+  `tag_interfaces` is the only one.
+
 - **Feasibility on dolfinx 0.11 (2026-12-08, standalone prototypes, WSL, P1/P2, 2D/3D,
   serial and 2–4 processes, one partition with every interface facet on a process
   boundary).** Interface facets from the cell tags: counts exact (612/612 in 3D),

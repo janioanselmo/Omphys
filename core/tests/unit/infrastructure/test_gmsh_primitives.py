@@ -128,3 +128,108 @@ def test_primitive_sizes_must_be_positive(tmp_path: Path, size: list[str]) -> No
     source = {"primitive": "rectangle", "size": size, "sides": {"hot": "xmax", "cold": "ymax"}}
     with pytest.raises(SimulationError, match="size must be positive"):
         parse_source(_model(tmp_path, space="2d_axisymmetric"), source)
+
+
+# ------------------------------------------------------------- interval layers (ADR 0020, 6)
+
+LAYERED = """\
+schema_version: 1
+name: wall
+geometry:
+  space: 1d
+  regions: [copper, steel, brick]
+  boundaries: [hot, cold]
+{interfaces}materials:
+  m: {{regions: [copper, steel, brick], properties: {{thermal_conductivity: 16 W/(m*K)}}}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {{type: temperature, boundaries: [hot], temperature: 100 degC}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+LAYERS: dict[str, Any] = {
+    "primitive": "interval",
+    "layers": {"copper": "10 mm", "steel": "2 cm", "brick": "5 cm"},
+    "sides": {"hot": "xmin", "cold": "xmax"},
+}
+
+
+def _layered(tmp_path: Path, interfaces: str = "") -> SimulationModel:
+    path = tmp_path / "wall.yaml"
+    path.write_text(LAYERED.format(interfaces=interfaces), encoding="utf-8")
+    report = validate(path)
+    assert report.model is not None, [str(p) for p in report.problems]
+    return report.model
+
+
+def _without(source: dict[str, Any], key: str, **changes: Any) -> dict[str, Any]:
+    return {**{k: v for k, v in source.items() if k != key}, **changes}
+
+
+def test_layers_name_the_regions_in_order(tmp_path: Path) -> None:
+    spec = parse_source(_layered(tmp_path), LAYERS)
+    assert spec.size is None
+    assert list(spec.layers or {}) == ["copper", "steel", "brick"]
+
+
+def test_layers_with_interfaces_declared_in_the_model(tmp_path: Path) -> None:
+    # Interfaces are not boundaries: sides name only the outer ones.
+    interfaces = "  interfaces:\n    joint: {between: [copper, steel]}\n"
+    spec = parse_source(_layered(tmp_path, interfaces), LAYERS)
+    assert spec.sides == {"hot": ["xmin"], "cold": ["xmax"]}
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ({**LAYERS, "size": ["1 m"]}, "geometry.source: .*exactly one of size and layers"),
+        (_without(LAYERS, "layers"), "exactly one of size and layers"),
+        ({**LAYERS, "layers": {}}, "geometry.source.layers"),
+        (
+            {**LAYERS, "layers": {"copper": "1 mm", "steel": "1 mm"}},
+            r"name every declared region .*missing: brick; not declared: -",
+        ),
+        (
+            {**LAYERS, "layers": {"copper": "1 mm", "steel": "1 mm", "brick": "1 mm", "x": 1}},
+            r"missing: -; not declared: x",
+        ),
+        (
+            {**LAYERS, "layers": {"steel": "1 mm", "copper": "1 mm", "brick": "1 mm"}},
+            r"order of geometry.regions \(copper, steel, brick\).*got steel, copper, brick",
+        ),
+        (
+            {**LAYERS, "layers": {"copper": "0 mm", "steel": "1 mm", "brick": "1 mm"}},
+            "layers.copper must be a positive length, got 0 mm",
+        ),
+        (
+            {**LAYERS, "layers": {"copper": "1 mm", "steel": "-1 cm", "brick": "1 mm"}},
+            "layers.steel must be a positive length",
+        ),
+        (
+            {**LAYERS, "layers": {"copper": "1 mm", "steel": "1 s", "brick": "1 mm"}},
+            "geometry.source.layers.steel",
+        ),
+        (
+            {**LAYERS, "interfaces": {"joint": {"plane": {"x": "1 cm"}}}},
+            "geometry.source.interfaces is not supported for primitives",
+        ),
+    ],
+)
+def test_invalid_layers(tmp_path: Path, source: dict[str, Any], message: str) -> None:
+    with pytest.raises(SimulationError, match=message):
+        parse_source(_layered(tmp_path), source)
+
+
+def test_layers_only_on_an_interval(tmp_path: Path) -> None:
+    source = _without(BOX, "size", layers={"a": "1 cm", "b": "1 cm"})
+    with pytest.raises(SimulationError, match="only for the interval primitive, not box"):
+        parse_source(_model(tmp_path, regions="[a, b]"), source)
+
+
+def test_interval_without_layers_is_still_a_single_region(tmp_path: Path) -> None:
+    source = _without(LAYERS, "layers", size=["1 m"])
+    with pytest.raises(SimulationError, match="single region, but the model declares 3"):
+        parse_source(_layered(tmp_path), source)

@@ -270,6 +270,30 @@ the physics' natural condition (insulated, for heat). The element size comes
 from `mesh.max_size` (see [Mesh size](#mesh-size)). Only simplex cells and
 `geometric_order: 1` are supported for now.
 
+An `interval` may be a wall of several regions: `layers` replaces `size` and
+gives each declared region its thickness, every region once, in the order of
+`geometry.regions`, which is their order along x from the origin (ADR 0020,
+answer 6):
+
+```yaml
+geometry:
+  space: 1d
+  regions: [copper, steel]
+  boundaries: [left, right]
+  interfaces:                     # optional; perfect contact needs none
+    joint: {between: [copper, steel]}
+  source:
+    primitive: interval
+    layers: {copper: 10 mm, steel: 20 mm}   # instead of size
+    sides: {left: xmin, right: xmax}
+```
+
+Consecutive layers share their end point, so the mesh is conforming and the
+temperature is continuous across them. An interface between consecutive
+layers is that point; one between layers that do not touch is refused.
+`geometry.source.interfaces` does not apply to primitives. Rectangles and
+boxes are single regions.
+
 On `2d_axisymmetric` models the rectangle is a half-section of the solid of
 revolution: `x` is the radius r (it must be at r ≥ 0) and `y` the axial
 coordinate z. Integrals are weighed by 2πr, so fluxes, sources and results are
