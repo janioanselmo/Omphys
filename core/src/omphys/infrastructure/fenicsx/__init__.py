@@ -11,12 +11,16 @@ from omphys.infrastructure.fenicsx.backend import (
     load_formulation,
 )
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation, LinearForms
+from omphys.infrastructure.fenicsx.transient import THETA, ThetaStepper, integrate
 
 __all__ = [
     "FORMULATION_ENTRY_POINT_GROUP",
+    "THETA",
     "FenicsxContext",
     "FenicsxFormulation",
     "FenicsxSolverBackend",
     "LinearForms",
+    "ThetaStepper",
+    "integrate",
     "load_formulation",
 ]

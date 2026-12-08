@@ -65,16 +65,19 @@ class Mesher:
 
 
 class Solver:
-    def __init__(self, error: str | None = None) -> None:
+    def __init__(self, error: str | None = None, *, transient: bool = False) -> None:
         self.error = error
+        self.transient = transient
         self.calls: list[tuple[MeshedGeometry, Path]] = []
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
         self.calls.append((mesh, output_dir))
         if self.error:
             raise SimulationError(self.error)
-        field = FieldSummary("heat", "temperature", "K", 273.15, 373.15)
-        return SolveResult((output_dir / "heat.xdmf",), (field,), {"processes": 1})
+        fields = [FieldSummary("heat", "temperature", "K", 273.15, 373.15)]
+        if self.transient:
+            fields.append(FieldSummary("heat", "temperature", "K", 280.0, 300.0, 600.0))
+        return SolveResult((output_dir / "heat.xdmf",), tuple(fields), {"processes": 1})
 
 
 class Writer:
@@ -154,6 +157,20 @@ def test_success_writes_the_manifest(model_file: Path, tmp_path: Path) -> None:
         {"physics": "heat", "name": "temperature", "unit": "K", "min": 273.15, "max": 373.15}
     ]
     assert manifest["files"] == [str(out / "heat.xdmf")]
+
+
+def test_transient_fields_record_their_time(model_file: Path, tmp_path: Path) -> None:
+    report = _run(model_file, tmp_path, solver=Solver(transient=True))
+    steady, transient = report.manifest["fields"]
+    assert "time" not in steady
+    assert transient == {
+        "physics": "heat",
+        "name": "temperature",
+        "unit": "K",
+        "min": 280.0,
+        "max": 300.0,
+        "time": 600.0,
+    }
 
 
 def test_default_output_is_named_after_the_model(model_file: Path) -> None:

@@ -1,4 +1,4 @@
-r"""Stationary heat conduction for FEniCSx.
+r"""Heat conduction for FEniCSx, stationary and transient.
 
 Weak form, for :math:`T` in K and every test function :math:`v` vanishing
 where the temperature is fixed:
@@ -11,8 +11,10 @@ where the temperature is fixed:
     + \sum_{\text{flux}} \int_{\Gamma} q v \, ds
     + \sum_{\text{conv}} \int_{\Gamma} h T_\infty v \, ds
 
-Boundaries without a condition are insulated. Radiation is nonlinear and comes
-with the nonlinear solver. dolfinx and ufl are imported inside the methods.
+Boundaries without a condition are insulated. A transient step adds the mass
+term :math:`\int_\Omega \rho c_p \, \partial_t T \, v \, dx`; the backend builds the
+time scheme. Radiation is nonlinear and comes with the nonlinear solver. dolfinx
+and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ FIELD = "temperature"
 
 
 class HeatFenicsxFormulation:
-    """Lagrange finite elements for stationary heat conduction.
+    """Lagrange finite elements for heat conduction.
 
     Parameters
     ----------
@@ -87,6 +89,21 @@ class HeatFenicsxFormulation:
             power = context.constant(source.parameters.get("power_density"))
             rhs += power * v * context.dx(source.regions)
         return LinearForms(FIELD, space, a, rhs, bcs)
+
+    def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
+        """Build ``m(T, v) = rho c_p T v dx``, in J/(m^3*K) times the field.
+
+        Raises
+        ------
+        SimulationError
+            If a material lacks ``density`` or ``heat_capacity``.
+        """
+        import ufl
+
+        t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        rho = context.material_field("density")
+        c_p = context.material_field("heat_capacity")
+        return rho * c_p * t * v * context.dx()
 
 
 HEAT_FENICSX = HeatFenicsxFormulation()

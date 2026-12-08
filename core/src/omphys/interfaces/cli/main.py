@@ -120,7 +120,8 @@ def run_command(
     mesh = report.mesh
     typer.echo(f"ok  {origin}: {mesh.cells} cells, {mesh.vertices} vertices")
     for f in report.result.fields:
-        typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}")
+        at = "" if f.time is None else f" at t = {f.time:g} s"
+        typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")
     typer.echo(f"    results in {report.output_dir}")
 
 

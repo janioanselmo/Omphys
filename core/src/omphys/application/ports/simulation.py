@@ -83,6 +83,9 @@ class FieldSummary:
         SI unit of ``minimum`` and ``maximum``.
     minimum, maximum : float
         Range of the nodal values.
+    time : float or None, optional
+        Instant of the range, in s, for a transient step (its final time);
+        ``None`` for a stationary step.
     """
 
     physics: str
@@ -90,6 +93,7 @@ class FieldSummary:
     unit: str
     minimum: float
     maximum: float
+    time: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

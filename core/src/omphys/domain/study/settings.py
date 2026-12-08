@@ -60,6 +60,17 @@ class TimeSpan:
         """Number of steps to reach ``end``; the last one may be shorter."""
         return max(1, math.ceil(self.duration / self.step.si_value * (1 - _RELATIVE_SLACK)))
 
+    @property
+    def times(self) -> tuple[float, ...]:
+        """Instants of the step, in s: start, start + step, ..., end.
+
+        There are ``number_of_steps + 1`` instants; the last interval may be
+        shorter than ``step`` so that the step ends exactly at ``end``.
+        """
+        start, step = self.start.si_value, self.step.si_value
+        inner = tuple(start + k * step for k in range(self.number_of_steps))
+        return (*inner, self.end.si_value)
+
 
 class TimeScheme(Enum):
     """Time integration scheme of a transient step.

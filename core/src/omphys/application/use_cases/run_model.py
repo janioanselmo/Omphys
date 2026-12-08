@@ -15,6 +15,7 @@ from omphys.application.dto.convert import Problem
 from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
 from omphys.application.ports.documents import DocumentReader
 from omphys.application.ports.simulation import (
+    FieldSummary,
     GeometryMesher,
     ManifestWriter,
     MeshedGeometry,
@@ -67,6 +68,20 @@ def model_fingerprint(data: Any) -> str:
     """SHA-256 of the parsed model content, independent of comments and key order."""
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _field_entry(summary: FieldSummary) -> dict[str, Any]:
+    """Manifest entry of a solved field; ``time`` (s) only for transient steps."""
+    entry: dict[str, Any] = {
+        "physics": summary.physics,
+        "name": summary.name,
+        "unit": summary.unit,
+        "min": summary.minimum,
+        "max": summary.maximum,
+    }
+    if summary.time is not None:
+        entry["time"] = summary.time
+    return entry
 
 
 def run_model(
@@ -140,16 +155,7 @@ def run_model(
         "platform": platform.platform(),
         "mesh": {"cells": mesh.cells, "vertices": mesh.vertices},
         "engine": dict(result.info),
-        "fields": [
-            {
-                "physics": f.physics,
-                "name": f.name,
-                "unit": f.unit,
-                "min": f.minimum,
-                "max": f.maximum,
-            }
-            for f in result.fields
-        ],
+        "fields": [_field_entry(f) for f in result.fields],
         "files": [str(p) for p in result.files],
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
