@@ -33,6 +33,8 @@ jobs:
         run: uv run mypy
       - name: import-linter (DDD layer rules)
         run: uv run lint-imports
+      - name: Work queue gate (governance/FILA.md)
+        run: uv run python scripts/session.py check
 
   tests:
     name: Unit tests (Python ${{ matrix.python }})
