@@ -2,7 +2,7 @@
 
 from importlib import metadata
 
-project = "omphys"
+project = "Omphys"
 author = "Jânio Anselmo and omphys contributors"
 copyright = "2026, Jânio Anselmo and omphys contributors"  # noqa: A001
 try:
@@ -32,4 +32,4 @@ autodoc_member_order = "bysource"
 
 exclude_patterns = ["_build"]
 html_theme = "furo"
-html_title = f"omphys {release}"
+html_title = f"Omphys {release}"

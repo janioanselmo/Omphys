@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use omphys in your research, please cite it as below."
-title: "omphys: open, modular multiphysics simulation for STEM"
+title: "Omphys: open, modular multiphysics simulation for STEM"
 type: software
 authors:
   - family-names: "Anselmo"

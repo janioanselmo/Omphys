@@ -17,8 +17,8 @@ amadurecem com os primeiros casos reais. Por isso este documento é vivo e cada
 decisão estrutural vira um ADR.
 
 **Nome:** "OpenSim" já é um software consagrado de biomecânica (Stanford) e
-"MPhys" já é uma biblioteca multifísica do ecossistema OpenMDAO. O pacote usa o
-nome provisório `omphys` até a decisão final.
+"MPhys" já é uma biblioteca multifísica do ecossistema OpenMDAO. O nome definitivo é
+**Omphys** (ADR 0011, 08/12/2026); os pacotes Python continuam `omphys`.
 
 ## Visão e escopo
 
@@ -135,10 +135,11 @@ Resumo; detalhes em `docs/adr/`.
 | 0004 | Modelo em YAML validado por Pydantic v2 |
 | 0005 | Unidades com pint, SI na fronteira |
 | 0006 | DDD + arquitetura hexagonal |
-| 0007 | Licença BSD-3-Clause (proposta) |
+| 0007 | Licença BSD-3-Clause (aceita pelo autor em 08/12/2026) |
 | 0008 | Núcleo genérico + módulos como plugins com verificação obrigatória |
 | 0009 | Porta `GeometrySource` com adaptadores Gmsh, arquivos CAD e FreeCAD; workbench do FreeCAD como primeira GUI |
 | 0010 | pint permitido no domínio, só no núcleo compartilhado (`domain/shared`) |
+| 0011 | Nome do projeto: Omphys (pacotes `omphys`) |
 
 **Tensão entre DDD e FEM:** uma forma fraca é escrita na linguagem do motor
 (UFL) e não pode morar no domínio puro. O domínio descreve a física de forma
@@ -324,8 +325,6 @@ flowchart TB
 
 | Decisão | Recomendação |
 | --- | --- |
-| Nome do projeto | Curto, neutro quanto à área; checar GitHub, PyPI e conda-forge |
-| Licença | BSD-3-Clause; confirmar com a universidade |
 | Conta do repositório | Organização no GitHub desde o início |
 | Idioma da documentação | Inglês nas docs públicas; tutoriais em português depois |
 | Malha a partir de imagens | Ferramenta externa (3D Slicer, ITK) com importador |

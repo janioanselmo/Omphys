@@ -1,4 +1,4 @@
-# omphys
+# Omphys
 
 Open, modular multiphysics simulation for STEM.
 

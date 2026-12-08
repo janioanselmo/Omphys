@@ -17,5 +17,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0008-modules
 0009-geometry-sources-and-freecad
 0010-pint-in-the-domain
+0011-project-name
 template
 ```
