@@ -1,0 +1,46 @@
+# Steady conduction through a copper slab, then cooling in air.
+# Check it with:  omphys validate examples/thermal/copper_slab/model.yaml
+schema_version: 1
+name: copper_slab
+description: Copper slab held at 100 degC on one side and cooled by air on the other.
+
+geometry:
+  space: 3d
+  # Read by the geometry adapters from phase 1, task 8; regions and boundaries are named here.
+  source: {box: {size: [10 cm, 10 cm, 1 cm]}}
+  regions: [slab]
+  boundaries: [hot_face, cold_face]
+
+mesh:
+  max_size: 5 mm
+
+materials:
+  copper:
+    regions: slab
+    properties:
+      thermal_conductivity: {value: 401 W/(m*K), reference: incropera}
+      density: {value: 8933 kg/m^3, reference: incropera}
+      heat_capacity: {value: 385 J/(kg*K), reference: incropera}
+    references:
+      incropera:
+        citation: >-
+          F. P. Incropera, D. P. DeWitt, T. L. Bergman, A. S. Lavine, Fundamentals of
+          Heat and Mass Transfer, 6th ed., Wiley, 2007, Table A.1 (pure copper, 300 K).
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: hot_face, temperature: 100 degC}
+      - type: convection
+        boundaries: cold_face
+        heat_transfer_coefficient: 25 W/(m^2*K)
+        external_temperature: 20 degC
+    initial: {temperature: 20 degC}
+
+studies:
+  warm_up:
+    steps:
+      - type: transient
+        span: {end: 10 min, step: 5 s}
+        output_every: 12

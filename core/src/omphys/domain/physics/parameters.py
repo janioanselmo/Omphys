@@ -86,11 +86,21 @@ class ParameterSpec:
             msg = f"{where}{self.name} must have the dimension of {self.unit!r}, got {value}"
             raise UnitError(msg)
         if self.minimum is not None and value.si_value < self.minimum.si_value:
-            msg = f"{where}{self.name} must be at least {self.minimum}, got {value}"
+            msg = (
+                f"{where}{self.name} must be at least {self.show(self.minimum)}, "
+                f"got {self.show(value)}"
+            )
             raise InvariantViolationError(msg)
         if self.maximum is not None and value.si_value > self.maximum.si_value:
-            msg = f"{where}{self.name} must be at most {self.maximum}, got {value}"
+            msg = (
+                f"{where}{self.name} must be at most {self.show(self.maximum)}, "
+                f"got {self.show(value)}"
+            )
             raise InvariantViolationError(msg)
+
+    def show(self, value: Quantity) -> str:
+        """Format a value in this parameter's unit, e.g. ``"-1 W/(m**2*K)"``."""
+        return f"{value.to(self.unit):g} {self.unit}".rstrip()
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +132,7 @@ class Parameters:
         object.__setattr__(self, "items", tuple(sorted(self.items, key=lambda kv: kv[0])))
 
     @classmethod
-    def of(cls, values: Mapping[Identifier | str, Quantity]) -> Parameters:
+    def of(cls, values: Mapping[str, Quantity] | Mapping[Identifier, Quantity]) -> Parameters:
         """Create parameters from a mapping of names (``str`` or ``Identifier``) to values."""
         return cls(tuple((Identifier(str(name)), value) for name, value in values.items()))
 

@@ -240,37 +240,41 @@ omphys/
 └── .github/{workflows,ISSUE_TEMPLATE}
 ```
 
-### Exemplo de modelo YAML (formato proposto)
+### Exemplo de modelo YAML (`schema_version: 1`)
 
-Usando os módulos `heat`, `electric`, `multiphysics` e `bio`:
+O formato da fase 1 está em `docs/reference/model-file.md` e já é validado por
+`omphys validate`. Exemplo pretendido para a fase 3, com os módulos `heat`,
+`electric`, `multiphysics` e `bio` (acoplamentos e saídas ainda não existem no schema):
 
 ```yaml
 schema_version: 1
 name: ablacao-rf-figado
-requires: [heat, electric, multiphysics, bio]
 geometry:
-  source: gmsh
-  file: geometria/eletrodo_figado.step
+  space: 3d
+  source: {file: geometria/eletrodo_figado.step}
+  regions: [tissue, electrode]
+  boundaries: [active_tip, ground_plate]
 materials:
-  figado: {library: bio/liver, region: tissue}
-  eletrodo: {library: metals/stainless_steel_304, region: electrode}
+  figado: {library: bio/liver, regions: tissue}
+  eletrodo: {library: metals/stainless_steel_304, regions: electrode}
 physics:
   electric:
     type: electric_currents
-    boundaries:
-      ponta_ativa: {potential: 20 V}
-      placa_terra: {ground: true}
+    boundary_conditions:
+      - {type: potential, boundaries: active_tip, potential: 20 V}
+      - {type: ground, boundaries: ground_plate}
   heat:
     type: bioheat
     initial: {temperature: 37 degC}
-couplings:
+couplings:                       # fase 2
   - {type: joule_heating, from: electric, to: heat}
   - {type: thermal_damage, on: heat, model: arrhenius}
 studies:
-  - type: transient
-    span: {end: 600 s, step: 1 s}
+  main:
     coupling_strategy: segregated
-outputs:
+    steps:
+      - {type: transient, span: {end: 600 s, step: 1 s}}
+outputs:                         # fase 2
   fields: [temperature, potential, damage]
   derived: [lesion_volume, max_temperature]
 ```

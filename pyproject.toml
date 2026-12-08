@@ -18,6 +18,7 @@ dev = [
     "pytest>=8",
     "pytest-cov>=6",
     "ruff>=0.9",
+    "types-pyyaml>=6",
 ]
 docs = [
     "furo>=2024.8.6",
@@ -140,7 +141,7 @@ allow_indirect_imports = true
 name = "Application does not touch the engine or I/O libraries"
 type = "forbidden"
 source_modules = ["omphys.application"]
-forbidden_modules = ["dolfinx", "ufl", "petsc4py", "gmsh", "FreeCAD", "typer"]
+forbidden_modules = ["dolfinx", "ufl", "petsc4py", "gmsh", "FreeCAD", "typer", "yaml"]
 
 [[tool.importlinter.contracts]]
 name = "Core never imports modules"

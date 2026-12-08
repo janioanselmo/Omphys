@@ -1,5 +1,5 @@
-"""I/O adapters (phase 1).
+"""File input and output adapters: YAML documents now; XDMF/VTX results in task 10."""
 
-YAML model repository, XDMF/VTX result writer and the run manifest
-(model hash, package versions, commit, mesh, MPI size; RNF-02).
-"""
+from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
+
+__all__ = ["YamlDocumentReader"]

@@ -1,0 +1,217 @@
+"""Pydantic v2 schema of the model and material files, ``schema_version: 1`` (ADR 0004).
+
+These classes only describe the shape of the files. Units, names and
+cross-references are checked when the documents are converted into domain
+objects (:mod:`omphys.application.dto.convert`).
+
+Physical values are written as text with a unit, such as ``"5 mm"`` or
+``"37 degC"``; a bare number means a dimensionless value.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+
+QuantityText = Annotated[str | int | float, Field(union_mode="left_to_right")]
+"""A value with its unit (``"401 W/(m*K)"``); a bare number is dimensionless."""
+
+
+def _as_list(value: Any) -> Any:
+    return [value] if isinstance(value, str) else value
+
+
+NameList = Annotated[list[str], BeforeValidator(_as_list)]
+"""A list of names; a single name may be written without brackets."""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# --------------------------------------------------------------------------- materials
+
+
+class ReferenceDoc(_Strict):
+    """A bibliographic reference."""
+
+    citation: str
+    doi: str | None = None
+    url: str | None = None
+
+
+class PropertyDoc(_Strict):
+    """A material property: a constant ``value`` or a ``table`` of one variable.
+
+    A table has the variable's points and the ``value`` list, e.g.
+    ``{temperature: ["300 K", "400 K"], value: ["401 W/(m*K)", "393 W/(m*K)"]}``.
+    """
+
+    value: QuantityText | None = None
+    table: dict[str, list[QuantityText]] | None = None
+    interpolation: Literal["linear"] = "linear"
+    extrapolation: Literal["constant", "error"] = "constant"
+    valid_for: dict[str, tuple[QuantityText, QuantityText]] = Field(default_factory=dict)
+    reference: str | None = None
+
+    @model_validator(mode="after")
+    def _value_or_table(self) -> PropertyDoc:
+        if (self.value is None) == (self.table is None):
+            msg = "give either 'value' or 'table'"
+            raise ValueError(msg)
+        return self
+
+
+class MaterialFileDoc(_Strict):
+    """A material library file (``data/materials/<field>/<name>.yaml``)."""
+
+    schema_version: Literal[1]
+    id: str
+    name: str
+    description: str = ""
+    properties: dict[str, PropertyDoc]
+    references: dict[str, ReferenceDoc]
+
+
+class MaterialDoc(_Strict):
+    """A material used in a model: from the library, inline, or a library one with overrides."""
+
+    library: str | None = None
+    name: str | None = None
+    regions: NameList
+    properties: dict[str, PropertyDoc | QuantityText] = Field(default_factory=dict)
+    references: dict[str, ReferenceDoc] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _library_or_properties(self) -> MaterialDoc:
+        if self.library is None and not self.properties:
+            msg = "give a 'library' material or inline 'properties'"
+            raise ValueError(msg)
+        return self
+
+
+# --------------------------------------------------------------------------- geometry and mesh
+
+
+class GeometryDoc(_Strict):
+    """Space and named regions and boundaries.
+
+    ``source`` (Gmsh primitives or a CAD file) is read by the geometry adapters
+    from phase 1, task 8; until then it is stored but not interpreted.
+    """
+
+    space: Literal["1d", "2d", "2d_axisymmetric", "3d"]
+    regions: NameList = Field(min_length=1)
+    boundaries: NameList = Field(default_factory=list)
+    source: dict[str, Any] | None = None
+
+
+class MeshDoc(_Strict):
+    """Meshing settings."""
+
+    max_size: QuantityText | None = None
+    min_size: QuantityText | None = None
+    geometric_order: int = 1
+    cell_shape: Literal["simplex", "hypercube"] = "simplex"
+
+
+# --------------------------------------------------------------------------- physics
+
+
+class BoundaryConditionDoc(BaseModel):
+    """A boundary condition: its ``type``, its ``boundaries`` and its parameters.
+
+    Every other key is a parameter, e.g.
+    ``{type: convection, boundaries: [skin], heat_transfer_coefficient: "10 W/(m^2*K)"}``.
+    (The key is not ``on``: YAML 1.1 reads ``on`` as the boolean ``true``.)
+    """
+
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    type: str
+    boundaries: NameList = Field(min_length=1)
+
+
+class SourceDoc(BaseModel):
+    """A volumetric source: its ``type``, optional ``regions`` and its parameters."""
+
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    type: str
+    regions: NameList = Field(default_factory=list)
+
+
+class PhysicsDoc(_Strict):
+    """A physics setup."""
+
+    type: str
+    regions: NameList = Field(default_factory=list)
+    boundary_conditions: list[BoundaryConditionDoc] = Field(default_factory=list)
+    sources: list[SourceDoc] = Field(default_factory=list)
+    initial: dict[str, QuantityText] = Field(default_factory=dict)
+
+
+# --------------------------------------------------------------------------- studies
+
+
+class SolverDoc(_Strict):
+    """Solver settings; omitted fields keep their defaults."""
+
+    linear_solver: Literal["direct", "iterative"] | None = None
+    relative_tolerance: float | None = None
+    absolute_tolerance: float | None = None
+    max_iterations: int | None = None
+
+
+class SpanDoc(_Strict):
+    """Time interval of a transient step."""
+
+    start: QuantityText | None = None
+    end: QuantityText
+    step: QuantityText
+
+
+class StationaryDoc(_Strict):
+    """Steady-state step."""
+
+    type: Literal["stationary"]
+    physics: NameList = Field(default_factory=list)
+    solver: SolverDoc | None = None
+
+
+class TransientDoc(_Strict):
+    """Time-dependent step."""
+
+    type: Literal["transient"]
+    span: SpanDoc
+    physics: NameList = Field(default_factory=list)
+    scheme: Literal["backward_euler", "crank_nicolson"] = "backward_euler"
+    solver: SolverDoc | None = None
+    output_every: int = 1
+
+
+StepDoc = Annotated[StationaryDoc | TransientDoc, Field(discriminator="type")]
+
+
+class StudyDoc(_Strict):
+    """A study: steps solved in order."""
+
+    steps: list[StepDoc] = Field(min_length=1)
+    coupling_strategy: Literal["monolithic", "segregated"] = "monolithic"
+
+
+# --------------------------------------------------------------------------- model
+
+
+class ModelDoc(_Strict):
+    """A model file."""
+
+    schema_version: Literal[1]
+    name: str
+    description: str = ""
+    geometry: GeometryDoc
+    mesh: MeshDoc = Field(default_factory=MeshDoc)
+    materials: dict[str, MaterialDoc] = Field(default_factory=dict)
+    physics: dict[str, PhysicsDoc] = Field(min_length=1)
+    studies: dict[str, StudyDoc] = Field(min_length=1)

@@ -87,6 +87,10 @@ ELECTRIC_CURRENTS = PhysicsInterface(
 ```toml
 [project.entry-points."omphys.modules"]
 electric = "omphys_electric.manifest:MANIFEST"
+
+# One entry per physics interface (ADR 0012); the name must match the interface name.
+[project.entry-points."omphys.physics"]
+electric_currents = "omphys_electric.domain.electric:ELECTRIC_CURRENTS"
 ```
 
 ## 5. Register it in the workspace

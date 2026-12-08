@@ -1,5 +1,5 @@
-"""Material library adapter (phase 1).
+"""Material library adapters."""
 
-Reads ``data/materials/**.yaml`` and module-provided libraries into domain
-``Material`` objects (RF-07).
-"""
+from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
+
+__all__ = ["YamlMaterialLibrary"]

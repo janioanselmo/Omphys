@@ -16,5 +16,9 @@ dependencies = ["omphys>=0.0.1,<0.1"]
 [project.entry-points."omphys.modules"]
 heat = "omphys_heat.manifest:MANIFEST"
 
+# One entry per physics interface (ADR 0012); the name must match the interface name.
+[project.entry-points."omphys.physics"]
+heat_transfer = "omphys_heat.domain.heat_transfer:HEAT_TRANSFER"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/omphys_heat"]

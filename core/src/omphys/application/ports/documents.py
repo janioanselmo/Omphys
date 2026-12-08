@@ -1,0 +1,73 @@
+"""Port for reading structured documents (model and material files)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+Location = tuple[str | int, ...]
+"""Path to a value inside a document, e.g. ``("physics", "heat", "boundary_conditions", 0)``."""
+
+
+class DocumentError(Exception):
+    """Raised when a document cannot be read or parsed.
+
+    Parameters
+    ----------
+    message : str
+        What went wrong.
+    origin : str
+        File or other source of the document.
+    line : int or None, optional
+        1-based line of the problem, when known.
+    """
+
+    def __init__(self, message: str, origin: str, line: int | None = None) -> None:
+        self.message = message
+        self.origin = origin
+        self.line = line
+        where = f"{origin}:{line}" if line is not None else origin
+        super().__init__(f"{where}: {message}")
+
+
+@dataclass(frozen=True, slots=True)
+class SourceDocument:
+    """A parsed document and where each of its values came from.
+
+    Parameters
+    ----------
+    data : Any
+        Parsed content (mappings, lists, strings and numbers).
+    origin : str
+        File or other source, for messages.
+    lines : Mapping of Location to int, optional
+        1-based line of each value, by location.
+    """
+
+    data: Any
+    origin: str
+    lines: Mapping[Location, int] = field(default_factory=dict)
+
+    def line_of(self, location: Location) -> int | None:
+        """Return the line of a location, or of its closest known parent."""
+        for end in range(len(location), -1, -1):
+            line = self.lines.get(location[:end])
+            if line is not None:
+                return line
+        return None
+
+
+class DocumentReader(Protocol):
+    """Something that reads a document from a path."""
+
+    def read(self, path: Path) -> SourceDocument:
+        """Read and parse a document.
+
+        Raises
+        ------
+        DocumentError
+            If the file is missing or malformed.
+        """
+        ...

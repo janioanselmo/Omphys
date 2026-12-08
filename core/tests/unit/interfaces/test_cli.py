@@ -20,3 +20,50 @@ def test_no_arguments_shows_help() -> None:
 def test_modules_command_runs() -> None:
     result = runner.invoke(app, ["modules"])
     assert result.exit_code in (0, 1)
+
+
+def _write(tmp_path, text):  # type: ignore[no-untyped-def]
+    path = tmp_path / "model.yaml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+GOOD_MODEL = """\
+schema_version: 1
+name: slab
+geometry: {space: 1d, regions: [bar], boundaries: [left, right]}
+materials:
+  steel: {regions: bar, properties: {thermal_conductivity: 16 W/(m*K)}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: [left], temperature: 100 degC}
+      - {type: temperature, boundaries: [right], temperature: 0 degC}
+studies:
+  main: {steps: [{type: stationary}]}
+"""
+
+
+def test_validate_ok(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    result = runner.invoke(app, ["validate", str(_write(tmp_path, GOOD_MODEL))])
+    assert result.exit_code == 0, result.output
+    assert "ok" in result.stdout
+    assert "model slab with 1 region(s), 1 physics, 1 study(ies)" in result.stdout
+
+
+def test_validate_reports_problems(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    bad = GOOD_MODEL.replace("boundaries: [left]", "boundaries: [lft]")
+    result = runner.invoke(app, ["validate", str(_write(tmp_path, bad)), "-m", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "1 problem(s)" in result.stderr
+    assert "unknown boundary lft" in result.stderr
+
+
+def test_schema_command(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    result = runner.invoke(app, ["schema"])
+    assert result.exit_code == 0
+    assert '"schema_version"' in result.stdout
+    out = tmp_path / "schema.json"
+    assert runner.invoke(app, ["schema", "-o", str(out)]).exit_code == 0
+    assert '"title": "ModelDoc"' in out.read_text(encoding="utf-8")

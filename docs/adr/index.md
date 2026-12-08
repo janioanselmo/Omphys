@@ -18,5 +18,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0009-geometry-sources-and-freecad
 0010-pint-in-the-domain
 0011-project-name
+0012-physics-entry-points
 template
 ```

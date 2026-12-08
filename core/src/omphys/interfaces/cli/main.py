@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from omphys import __version__
 from omphys.application.use_cases.list_modules import ModuleStatus
-from omphys.interfaces.api import installed_modules
+from omphys.interfaces.api import installed_modules, model_schema, validate
 
 app = typer.Typer(
     name="omphys",
@@ -61,3 +63,40 @@ def modules() -> None:
             typer.echo(f"      - {problem}")
     if not report.ok:
         raise typer.Exit(code=1)
+
+
+@app.command(name="validate")
+def validate_command(
+    model: Annotated[Path, typer.Argument(help="Model file (YAML).")],
+    materials: Annotated[
+        list[Path] | None,
+        typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
+    ] = None,
+) -> None:
+    """Check a model file completely (shape, units, names, materials) without solving it."""
+    report = validate(model, materials or ())
+    if report.ok and report.model is not None:
+        m = report.model
+        typer.echo(
+            f"ok  {report.origin}: model {m.name} with {len(m.geometry.regions)} region(s), "
+            f"{len(m.physics)} physics, {len(m.studies)} study(ies)"
+        )
+        return
+    typer.echo(f"ERR {report.origin}: {len(report.problems)} problem(s)", err=True)
+    for problem in report.problems:
+        typer.echo(f"  {problem}", err=True)
+    raise typer.Exit(code=1)
+
+
+@app.command()
+def schema(
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="Write to this file instead of stdout.")
+    ] = None,
+) -> None:
+    """Print the JSON Schema of model files, for editor autocompletion."""
+    text = json.dumps(model_schema(), indent=2)
+    if output is None:
+        typer.echo(text)
+    else:
+        output.write_text(text + "\n", encoding="utf-8")

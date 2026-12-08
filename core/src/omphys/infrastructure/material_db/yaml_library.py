@@ -1,0 +1,76 @@
+"""``MaterialRepository`` adapter: one YAML file per material in one or more folders."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from omphys.application.dto.convert import to_library_material
+from omphys.application.dto.schema import MaterialFileDoc
+from omphys.application.ports.documents import DocumentError, DocumentReader
+from omphys.domain.materials import Material, MaterialId
+from omphys.domain.shared import InvariantViolationError, UnknownEntityError
+from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
+
+
+class YamlMaterialLibrary:
+    """Materials stored as ``<root>/<id>.yaml``, e.g. ``data/materials/metals/copper.yaml``.
+
+    Parameters
+    ----------
+    roots : iterable of Path
+        Folders searched in order; the first match wins.
+    reader : DocumentReader, optional
+        File reader; YAML by default.
+    """
+
+    def __init__(self, roots: Iterable[Path], reader: DocumentReader | None = None) -> None:
+        """Store the folders and the reader."""
+        self._roots = tuple(roots)
+        self._reader = reader or YamlDocumentReader()
+        self._cache: dict[MaterialId, Material] = {}
+
+    def get(self, material_id: MaterialId) -> Material:
+        """Load a material, checking its file against the schema and RNF-04.
+
+        Raises
+        ------
+        UnknownEntityError
+            If no folder has the file.
+        DocumentError
+            If the file is malformed or its id does not match its path.
+        DomainError
+            If it describes an invalid material.
+        """
+        if material_id in self._cache:
+            return self._cache[material_id]
+        for root in self._roots:
+            path = root.joinpath(*str(material_id).split("/")).with_suffix(".yaml")
+            if path.is_file():
+                material = self._load(path, material_id)
+                self._cache[material_id] = material
+                return material
+        searched = ", ".join(str(r) for r in self._roots) or "(no folder given)"
+        msg = f"unknown material {str(material_id)!r}; searched: {searched}"
+        raise UnknownEntityError(msg)
+
+    def _load(self, path: Path, material_id: MaterialId) -> Material:
+        document = self._reader.read(path)
+        try:
+            doc = MaterialFileDoc.model_validate(document.data)
+        except ValidationError as error:
+            first = error.errors()[0]
+            location = tuple(p for p in first["loc"] if isinstance(p, str | int))
+            field = ".".join(str(p) for p in location)
+            raise DocumentError(
+                f"{field}: {first['msg']}", document.origin, document.line_of(location)
+            ) from error
+        if doc.id != str(material_id):
+            msg = f"file declares id {doc.id!r} but lives at {str(material_id)!r}"
+            raise DocumentError(msg, document.origin, document.line_of(("id",)))
+        try:
+            return to_library_material(doc)
+        except InvariantViolationError as error:
+            raise DocumentError(str(error), document.origin) from error
