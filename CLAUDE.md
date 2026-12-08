@@ -33,12 +33,17 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017, 0020, 0021, 0023 e 0024 aceita
 
 ### Para recomeçar
 
-Sessão nova: `/retomar`. Para encerrar: `/fechar`, depois `/clear` e `/retomar`.
+Sessão nova: `/retomar`. Para trocar de sessão no meio do dia, com tudo na `main`: só `/clear` e
+`/retomar`. No fim do dia (ou com trabalho fora da `main`): `/fechar`, depois `/clear` e `/retomar`.
 
 - **Fechamento contínuo:** ticket que termina fecha no mesmo commit da mudança, com a prova
   (`governance/README.md` §3).
 - **Regra de sessão (Jânio, 08/12/2026):** quando a conversa ficar muito grande (já resumida uma
   vez, ~3 PRs ou paralelos concluídos), registrar, encerrar e abrir chat novo.
+- **Encerramento por último (Jânio, 08/12/2026):** o `/fechar` completo demora; no meio do
+  dia, se cada PR já levou fila e ORDEM (fechamento contínuo) e nada está fora da `main`, basta
+  `scripts/session.py check` e `/clear` + `/retomar`. O `/fechar` (verificação completa, memória,
+  limpeza de worktrees) fica para o fim do dia. Ele não envia nada ao Overleaf (isso é dos artigos).
 - **Paralelo (Jânio, 08/12/2026):** o que puder ser feito em paralelo, fazer com agentes em
   worktrees, sem tarefas concorrentes (arquivos distintos); `CLAUDE.md` e `governance/` só a
   sessão principal edita.
