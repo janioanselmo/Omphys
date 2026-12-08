@@ -15,8 +15,10 @@ Locally, after a merge: `uv sync`.
 
 ## Monthly: FEM stack lock
 
-The lock refresh PR updates `conda-lock.yml` within the same dolfinx minor release.
-Merge it when the integration job (serial and `mpirun -n 2`) is green. To refresh by
+On the 3rd of each month the `lock-refresh` workflow re-solves `environment.yml` within
+the same dolfinx minor release and runs the integration suite with it. When the lock
+changed and the suite passed, it pushes `build/lock-refresh-<YYYY-MM>` and opens an issue
+with the link: open the PR from it, wait for CI and merge. To refresh by
 hand, in WSL2 or Linux:
 
 ```bash

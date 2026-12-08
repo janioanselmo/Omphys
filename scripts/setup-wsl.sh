@@ -20,13 +20,10 @@ if [[ ! -x "$MM" ]]; then
 fi
 "$MM" --version
 
-if "$MM" env list | grep -qE '^\s*omphys\s'; then
-  echo "== Updating environment omphys"
-  "$MM" install -y -n omphys -f "$ROOT/environment.yml"
-else
-  echo "== Creating environment omphys (large download)"
-  "$MM" create -y -n omphys -f "$ROOT/environment.yml"
-fi
+# Exact versions from conda-lock.yml (ADR 0016), the same ones CI uses; an existing
+# environment is recreated so that it matches the lock.
+echo "== Creating environment omphys from conda-lock.yml (large download the first time)"
+"$MM" create -y -n omphys -f "$ROOT/conda-lock.yml"
 
 echo "== Installing omphys (editable)"
 "$MM" run -n omphys pip install -q -e "$ROOT/core" -e "$ROOT/modules/heat"

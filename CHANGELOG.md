@@ -147,6 +147,10 @@ All notable changes to this project are documented here. The format follows
   job (MPI_Init aborted on runners with an RDMA card).
 - Dependabot: grouped weekly updates for Actions, uv and pre-commit, 7-day cooldown.
 - Security: zizmor checks the workflows; OpenSSF Scorecard weekly.
+- FEM stack locked: `environment.yml` names dolfinx 0.11 and `conda-lock.yml` fixes every
+  package (linux-64); CI and `scripts/setup-wsl.sh` create the environment from the lock, and a
+  monthly workflow re-locks, runs the integration suite and opens an issue with the PR link
+  (ADR 0016).
 - Docs: ADR 0016 (dependency, toolchain, security and release policy) and the how-to
   "Maintain and update the project".
 - The pint import-linter contract forbids only direct imports, so every context can use `Quantity`.

@@ -71,7 +71,9 @@ jobs:
           persist-credentials: false
       - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
         with:
-          environment-file: environment.yml
+          # Exact versions (ADR 0016); refreshed monthly by lock-refresh.yml.
+          environment-file: conda-lock.yml
+          environment-name: omphys
           cache-environment: true
       - run: pip install -e ./core -e ./modules/heat
       - run: python -m pytest -m integration -q

@@ -1,0 +1,78 @@
+# Monthly refresh of conda-lock.yml (ADR 0016, section 3): re-solve environment.yml (same
+# dolfinx minor release), run the integration suite with the new lock and, when the lock
+# changed and the suite passed, push a branch and open an issue linking to it. The
+# maintainer opens the pull request from that link, so CI runs on it as on any other PR
+# (Actions are not allowed to create or approve pull requests in this repository).
+name: Lock refresh
+
+on:
+  schedule:
+    - cron: "23 5 3 * *" # 3rd of each month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lock-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Re-lock and test the FEM stack
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # push the refresh branch
+      issues: write # announce the refresh
+    env:
+      UCX_TLS: self,sm,tcp # see ci.yml
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-name: tools
+          create-args: conda-lock
+          cache-environment: false
+      - name: Re-solve environment.yml
+        run: conda-lock lock -f environment.yml -p linux-64 --micromamba
+      - name: Did the lock change?
+        id: diff
+        run: |
+          if git diff --quiet -- conda-lock.yml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "conda-lock.yml is current." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create the environment from the new lock
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          micromamba create -y -n omphys -f conda-lock.yml
+          micromamba run -n omphys pip install -e ./core -e ./modules/heat
+      - name: Integration tests (1 process)
+        if: steps.diff.outputs.changed == 'true'
+        run: micromamba run -n omphys python -m pytest -m integration -q
+      - name: Integration tests (2 processes)
+        if: steps.diff.outputs.changed == 'true'
+        run: micromamba run -n omphys mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider
+      - name: Push the branch and open an issue
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          month="$(date -u +%Y-%m)"
+          branch="build/lock-refresh-${month}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -qam "build: refresh conda-lock.yml (${month})"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" "$branch"
+          link="https://github.com/${REPOSITORY}/compare/main...${branch}?expand=1"
+          gh issue create --repo "$REPOSITORY" --title "Lock refresh ready: conda-lock.yml (${month})"             --body "The monthly re-lock changed conda-lock.yml and the integration suite passed with it, serially and with 2 MPI processes (ADR 0016). Open the pull request: ${link}"             || true
+          echo "Branch ${branch} pushed; open the PR: ${link}" >> "$GITHUB_STEP_SUMMARY"
