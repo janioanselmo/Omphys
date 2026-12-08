@@ -1,7 +1,9 @@
 # Full environment with the FEM stack (conda-forge).
-#   conda env create -f environment.yml   (or: mamba / micromamba)
-#   conda activate omphys
-# Linux and macOS. On Windows use WSL2 or the Docker image (RNF-08).
+#   Linux/WSL2, one step:   bash scripts/setup-wsl.sh
+#   By hand:                micromamba create -n omphys -f environment.yml   (or conda / mamba)
+#                           micromamba run -n omphys pip install -e ./core -e ./modules/heat
+# Linux and macOS. On Windows use WSL2 (docs/how-to/use-on-windows.md) or the Docker image (RNF-08).
+# Checked on 2026-12-08: dolfinx 0.11.0, Ubuntu 26.04 under WSL2.
 name: omphys
 channels:
   - conda-forge
@@ -13,8 +15,6 @@ dependencies:
   - python-gmsh
   - pyvista
   - pip
-  - pip:
-      - -e ./core
-      - -e ./modules/heat
+  - pytest
 # Optional, for the FreeCAD adapter and workbench (phase 2 and 4):
-#   conda install -c conda-forge freecad
+#   micromamba install -n omphys -c conda-forge freecad

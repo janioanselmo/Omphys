@@ -6,6 +6,7 @@ Recipes for a specific goal.
 :maxdepth: 1
 
 create-a-module
+use-on-windows
 ```
 
 Planned: import a STEP geometry, add a material, run with MPI, read a FreeCAD
