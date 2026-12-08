@@ -1,0 +1,47 @@
+# A steel wall whose front face is heated at a steady rate of 5 K/min; the back face is insulated.
+# Run it with:  omphys run examples/thermal/ramped_wall/model.yaml
+# The solution is known as a series (see README.md): after 10 minutes the front face is at
+# 343.15 K (70 degC) and the back face lags behind it by beta L^2 / (2 alpha) = 4.444 K,
+# at 338.706 K.
+schema_version: 1
+name: ramped_wall
+description: Steel wall 2 cm thick, front face ramped from 20 degC at 5 K/min, back face insulated.
+
+geometry:
+  space: 1d                       # the wall is thin compared with its other dimensions
+  regions: [wall]
+  boundaries: [front_face, back_face]
+  source:
+    primitive: interval
+    size: [2 cm]
+    sides: {front_face: xmin, back_face: xmax}   # nothing on back_face: insulated
+
+mesh:
+  max_size: 0.5 mm
+
+materials:
+  steel:
+    regions: wall
+    properties:
+      # Illustrative values, of the order of a stainless steel's.
+      thermal_conductivity: 15 W/(m*K)
+      density: 8000 kg/m^3
+      heat_capacity: 500 J/(kg*K)
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      # A fixed temperature that varies in time: interpolated again at every time step.
+      - type: temperature
+        boundaries: front_face
+        temperature: {expression: "20[degC] + 5[K/min]*t"}
+    initial: {temperature: 20 degC}
+
+studies:
+  heating:
+    steps:
+      - type: transient
+        span: {end: 10 min, step: 5 s}
+        scheme: crank_nicolson
+        output_every: 12          # one output per minute

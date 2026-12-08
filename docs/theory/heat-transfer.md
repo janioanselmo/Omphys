@@ -193,10 +193,12 @@ with
 | `backward_euler` (default) | 1 | 1 |
 | `crank_nicolson` | ½ | 2 |
 
-Since $\Delta t$ and the data are constant, the left-hand matrix is assembled
+Since $\Delta t$ and the coefficients of $a$ and $m$ do not change in time, the left-hand matrix is assembled
 and factorised once and reused at every step; only the right-hand side is
 assembled again (and the matrix once more when the last interval is shorter).
-Dirichlet values are imposed at each step through lifting.
+Dirichlet values are imposed at each step through lifting; a fixed temperature
+that varies in time is interpolated again at $t_{n+1}$ (and at the end of each
+start-up half-step) before the right-hand side is assembled.
 
 With radiation, each step solves the nonlinear residual
 
@@ -274,11 +276,12 @@ Confirmed by the code, as of this version:
 - **Isotropic properties.** $k$, $\rho$ and $c_p$ are scalars. $k$ may be
   tabulated in temperature; $\rho$ and $c_p$ must be constant in each region
   (a table is refused with an error).
-- **Fixed temperatures and initial values constant.** $q$, $h$, $T_\infty$,
-  $\varepsilon$, $T_{amb}$ and $Q$ may be expressions or tables in space, time
-  and $T$ (ADR 0015); the θ scheme evaluates them at $t_n$ and $t_{n+1}$, and
-  those that depend on $T$ (and an $h$ that depends on time) are solved with
-  Newton's method. $T_D$ and the initial temperature must be constant for now.
+- **Data that vary (ADR 0015).** $q$, $h$, $T_\infty$, $\varepsilon$,
+  $T_{amb}$ and $Q$ may be expressions or tables in space, time and $T$; the θ
+  scheme evaluates them at $t_n$ and $t_{n+1}$, and those that depend on $T$
+  (and an $h$ that depends on time) are solved with Newton's method. $T_D$ may
+  vary in space and time and is interpolated into the finite element space (so
+  it is imposed at the nodes); the initial temperature may vary in space.
 - **Radiation to the surroundings only.** Each radiating surface exchanges heat
   with a black enclosure at $T_{amb}$: gray, diffuse surface with a constant
   emissivity, no view factors, no surface-to-surface exchange, no

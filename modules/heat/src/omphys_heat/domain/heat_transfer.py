@@ -11,8 +11,7 @@ boundaries. The weak form lives in ``omphys_heat.infrastructure.fenicsx``
 (phase 1, task 9). This module is pure Python.
 
 ``varies_in`` states which parameters may be expressions or tables and what
-they may depend on (ADR 0015). The FEniCSx formulation evaluates them in natural
-conditions and sources; fixed temperatures and initial values that vary come in phase 3.
+they may depend on (ADR 0015); the FEniCSx formulation evaluates them all.
 """
 
 from __future__ import annotations

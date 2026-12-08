@@ -8,8 +8,8 @@ Status: conduction, fixed temperature, heat flux, convection, surface radiation
 (Newton) and volumetric sources, in stationary and transient (backward Euler,
 Crank-Nicolson) studies, with FEniCSx (`omphys_heat.infrastructure.fenicsx`).
 Heat flux, convection, radiation and sources may be expressions or tables in
-space, time and temperature (ADR 0015); fixed temperatures and initial values
-are constant for now.
+space, time and temperature, fixed temperatures in space and time, and the
+initial temperature in space (ADR 0015).
 
 ## What a module must contain (ADR 0008)
 
@@ -44,3 +44,11 @@ are constant for now.
   time tables (linear and previous) equal to the equivalent expressions, and t of a
   stationary step at the end of the previous step; axisymmetric rod with a source
   in r (centre rel 6e-5); example `heated_plate` (0.0025 K, heat flow 0.03 %).
+- Fixed temperatures and initial values that vary (`test_heat_dirichlet.py`): MMS in
+  2D with the temperature fixed to an expression in x and y, L2 rates P1 2.08, P2 3.09
+  (linear and Newton paths); MMS in time with the temperature fixed to an expression in
+  x and t at both ends, backward Euler 0.98, Crank-Nicolson 2.00 (linear and Newton
+  paths); decay of an initial profile sin(pi x / L) between faces at 300 K, centre
+  within 0.003 K of exp(-alpha (pi/L)^2 t) and face heat flows within 1 %; a stationary
+  step after a ramp takes the face temperature at the end of the ramp; example
+  `ramped_wall` against its series solution (1e-7 K).
