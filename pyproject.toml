@@ -123,6 +123,18 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Only the shared kernel imports pint (ADR 0010)"
+type = "forbidden"
+source_modules = [
+    "omphys.domain.coupling", "omphys.domain.geometry", "omphys.domain.materials",
+    "omphys.domain.modules", "omphys.domain.physics", "omphys.domain.results",
+    "omphys.domain.study", "omphys.domain.verification",
+    "omphys.application",
+    "omphys_heat.domain",
+]
+forbidden_modules = ["pint"]
+
+[[tool.importlinter.contracts]]
 name = "Application does not touch the engine or I/O libraries"
 type = "forbidden"
 source_modules = ["omphys.application"]

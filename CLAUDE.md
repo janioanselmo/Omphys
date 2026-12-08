@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0009).
+Decisões: `docs/adr/` (0001–0010).
 
 ## Situação atual
 
@@ -19,6 +19,30 @@ Decisões: `docs/adr/` (0001–0009).
   pre-commit, docs Sphinx e sistema de módulos (manifest, registry, entry points,
   `omphys modules`).
 - **Próxima: fase 1** (veja "Próximas tarefas" abaixo).
+
+### Onde paramos (08/12/2026)
+
+- Repositório **público**: https://github.com/janioanselmo/Omphys. Renomeado de `omphys`
+  para `Omphys` em 08/12/2026 (decisão do Jânio); o GitHub redireciona o endereço antigo
+  do repositório, mas **não** o do Pages. O pacote Python continua `omphys` (minúsculo, PEP 8).
+- Documentação no ar e conferida (08/12/2026): https://janioanselmo.github.io/Omphys/
+  (com "O" maiúsculo; `/omphys/` dá 404).
+- Dependabot rodou em 06/12/2026 sem abrir PRs (nada a atualizar).
+- **Tarefa 1 da fase 1 feita** na branch `feat/domain-shared-quantity`: `Quantity`,
+  `Identifier` e `UnitError` em `domain/shared`; `pint` no núcleo; ADR 0010 (pint só no
+  núcleo compartilhado do domínio, garantido por contrato do import-linter).
+- Nesta máquina Windows, o `uv` só baixa pacotes com `UV_NATIVE_TLS=1`
+  (erro `invalid peer certificate: UnknownIssuer` sem ela).
+
+### Para recomeçar
+
+- [ ] Revisar e fazer o merge do PR da tarefa 1 (`feat/domain-shared-quantity`).
+- [ ] **Tarefa 2 da fase 1:** `domain/geometry` (`Region`, `Boundary`, `Geometry`, `MeshSpec`),
+      usando `Identifier` e `Quantity`.
+- [ ] Responder: tem WSL2 ou Docker no PC? Necessário a partir da tarefa 9 (FEniCSx não roda
+      nativo no Windows).
+- [ ] Pendentes de decisão: licença (universidade) e nome definitivo, agora em repositório público.
+- [ ] Aceitar (ou não) as ADRs 0005 e 0010, ainda "Proposed".
 
 ## Comandos
 
@@ -78,7 +102,7 @@ docs/              Sphinx + MyST, Diátaxis, ADRs
 
 Faça em pequenos PRs, nesta ordem, cada um com testes:
 
-1. `domain/shared`: `Quantity` (valor + unidade via pint, conversão para SI) e identificadores.
+1. ✅ `domain/shared`: `Quantity` (valor + unidade via pint, conversão para SI) e identificadores.
    Adicionar `pint` às dependências do núcleo. Decidir em ADR se pint pode ser
    importado no domínio (recomendado: sim, é uma biblioteca pura) e ajustar o import-linter.
 2. `domain/geometry`: `Region`, `Boundary`, `Geometry`, `MeshSpec`.

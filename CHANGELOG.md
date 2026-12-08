@@ -14,3 +14,7 @@ All notable changes to this project are documented here. The format follows
   `omphys.modules` entry-point group, `omphys modules` command.
 - Tooling: uv workspace, Ruff (PEP 8), mypy strict, pytest, pre-commit, GitHub Actions.
 - Documentation skeleton (Sphinx + MyST, Diátaxis), architecture document and ADRs 0001–0009.
+- `Quantity` value object: explicit units parsed with pint and stored in SI, with
+  absolute/difference temperatures and dimension checks (ADR 0005, ADR 0010).
+- `Identifier` value object for naming model entities.
+- `UnitError` domain error.

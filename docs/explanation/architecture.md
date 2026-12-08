@@ -138,6 +138,7 @@ Resumo; detalhes em `docs/adr/`.
 | 0007 | Licença BSD-3-Clause (proposta) |
 | 0008 | Núcleo genérico + módulos como plugins com verificação obrigatória |
 | 0009 | Porta `GeometrySource` com adaptadores Gmsh, arquivos CAD e FreeCAD; workbench do FreeCAD como primeira GUI |
+| 0010 | pint permitido no domínio, só no núcleo compartilhado (`domain/shared`) |
 
 **Tensão entre DDD e FEM:** uma forma fraca é escrita na linguagem do motor
 (UFL) e não pode morar no domínio puro. O domínio descreve a física de forma

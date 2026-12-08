@@ -18,10 +18,11 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-# Phase 1 adds: pydantic>=2 (ADR 0004), pyyaml, pint (ADR 0005).
+# Phase 1 adds: pydantic>=2 (ADR 0004) and pyyaml. pint: ADR 0005 and ADR 0010.
 # dolfinx, petsc4py, mpi4py and gmsh come from conda-forge or Docker (see environment.yml).
 dependencies = [
     "packaging>=24",
+    "pint>=0.24",
     "typer>=0.15",
 ]
 
