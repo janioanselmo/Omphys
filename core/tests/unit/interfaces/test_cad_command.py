@@ -62,3 +62,17 @@ def test_mapping_lines_only_for_cad() -> None:
         "boundary hot: 2 face(s), 0.0002 m^2",
         "4 outer face(s) without a boundary: natural condition",
     ]
+
+
+def test_mapping_lines_for_a_mesh_file() -> None:
+    report = {
+        "source": "mesh",
+        "regions": {"wall": {"groups": ["Steel"], "cells": 120}},
+        "boundaries": {"hot": {"groups": ["Inner", "Lip"], "facets": 6}},
+        "note": "mesh.max_size and mesh.min_size do not apply to a mesh file",
+    }
+    assert _mapping_lines(report) == [
+        "region wall: 120 cell(s) (groups Steel)",
+        "boundary hot: 6 facet(s) (groups Inner, Lip)",
+        "mesh.max_size and mesh.min_size do not apply to a mesh file",
+    ]

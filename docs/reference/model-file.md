@@ -143,6 +143,35 @@ geometry:
   selector, the CAD names, the number of solids or faces and the volume or
   area (RF-31).
 
+### Gmsh mesh file
+
+`mesh` names a ready-made Gmsh mesh (`.msh`, format 2 or 4), relative to the
+model file, for meshes made in Gmsh's GUI, by a script or by another tool. Its
+physical groups give the regions (groups of the mesh dimension) and the
+boundaries (one dimension lower). Works in every `space`.
+
+```yaml
+geometry:
+  space: 2d
+  regions: [wall]
+  boundaries: [hot, cooled]
+  source:
+    mesh: wall.msh
+    unit: mm                      # optional: the file's length unit (default m)
+    regions:                      # optional; by default a region takes the physical
+      wall: [Plate, Weld]         #   group named like it; here two groups
+    boundaries:
+      hot: Inner                  # physical group "Inner"
+```
+
+- Every cell must be in a region; boundary groups must lie on the outer
+  surface (conditions on faces between cells come later).
+- Only first-order simplices (lines, triangles, tetrahedra) for now.
+- The mesh is used as it is: `mesh.max_size` and `mesh.min_size` do not apply.
+- `omphys run` prints, and `manifest.json` records under `geometry`, the
+  file's SHA-256, its unit and, for each region and boundary, its groups and
+  number of cells or facets.
+
 STL meshes and FreeCAD files come later (ADR 0009).
 
 ## What `omphys validate` checks

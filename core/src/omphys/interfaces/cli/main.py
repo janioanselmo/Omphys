@@ -130,7 +130,19 @@ def run_command(
 
 
 def _mapping_lines(report: Mapping[str, Any]) -> list[str]:
-    """Lines saying which CAD solids and faces became each region and boundary (RF-31)."""
+    """Lines saying which CAD solids and faces, or mesh groups, became each region and boundary."""
+    if report.get("source") == "mesh":
+        lines = [
+            f"region {name}: {entry['cells']} cell(s) (groups {', '.join(entry['groups'])})"
+            for name, entry in report.get("regions", {}).items()
+        ]
+        lines += [
+            f"boundary {name}: {entry['facets']} facet(s) (groups {', '.join(entry['groups'])})"
+            for name, entry in report.get("boundaries", {}).items()
+        ]
+        if "note" in report:
+            lines.append(str(report["note"]))
+        return lines
     if report.get("source") != "cad":
         return []
     lines = []
