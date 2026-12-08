@@ -33,7 +33,17 @@ T(r₂) = 305.650 K (32.50 °C)
 q' = 2π k (T₁ - T(r₂)) / ln(r₂/r₁) = 62.83 W/m
 ```
 
-The example's mesh (5 mm, P1) gives 305.633 K on the outer surface, 0.017 K
-below the exact value; the logarithm is not in the P1 space. With a 1 mm mesh
-the error is about 9e-7 relative (P1) and 3e-9 (P2), which the integration
-tests check (`modules/heat/tests/integration/test_heat_axisymmetric.py`).
+The model uses quadratic (P2) elements, chosen in the model file
+(`discretization: {degree: 2}`, ADR 0017). On its 5 mm mesh the outer surface
+temperature is:
+
+| Elements | Unknowns | T(r₂) | Error |
+| --- | --- | --- | --- |
+| P1 (`degree: 1`, or no `discretization`) | 172 | 305.6334 K | -0.017 K (5e-5 relative) |
+| P2 (the example) | 633 | 305.6498 K | -1.4e-4 K (5e-7) |
+| P3 (`degree: 3`) | 1384 | 305.64991 K | -7e-6 K (2e-8) |
+
+The logarithm is in none of these spaces, but a parabola follows it much better
+than a straight line on each element. With a 1 mm mesh the error is about 9e-7
+relative (P1) and 3e-9 (P2), which the integration tests check
+(`modules/heat/tests/integration/test_heat_axisymmetric.py`).

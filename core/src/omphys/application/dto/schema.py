@@ -198,6 +198,15 @@ class SourceDoc(BaseModel):
     regions: NameList = Field(default_factory=list)
 
 
+class DiscretizationDoc(_Strict):
+    """Finite elements of a physics (ADR 0017): Lagrange elements of ``degree`` (1 is P1).
+
+    Which degrees are allowed depends on the physics; the conversion checks it.
+    """
+
+    degree: int = Field(default=1, strict=True)
+
+
 class PhysicsDoc(_Strict):
     """A physics setup."""
 
@@ -206,6 +215,7 @@ class PhysicsDoc(_Strict):
     boundary_conditions: list[BoundaryConditionDoc] = Field(default_factory=list)
     sources: list[SourceDoc] = Field(default_factory=list)
     initial: dict[str, ParameterValueDoc] = Field(default_factory=dict)
+    discretization: DiscretizationDoc | None = None
 
 
 # --------------------------------------------------------------------------- studies

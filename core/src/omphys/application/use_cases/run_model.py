@@ -171,6 +171,13 @@ def run_model(
         "python": platform.python_version(),
         "platform": platform.platform(),
         "mesh": {"cells": mesh.cells, "vertices": mesh.vertices},
+        "physics": {
+            str(setup.label): {
+                "type": str(setup.interface.name),
+                "discretization": {"degree": setup.discretization.degree},
+            }
+            for setup in model.physics
+        },
         **({"geometry": dict(mesh.report)} if mesh.report else {}),
         "engine": dict(result.info),
         "fields": [_field_entry(f) for f in result.fields],

@@ -206,6 +206,18 @@ All notable changes to this project are documented here. The format follows
   `infrastructure/fenicsx/output.py` (`FieldOutput`). Verified by reading the `.bp` back
   with the ADIOS2 C library: the P2 values of a source wall equal the exact (quadratic)
   solution at every P2 node to 1e-12, serially and with `mpirun -n 2`.
+- Element degree per physics in the model file (ADR 0017): optional
+  `physics.<label>.discretization: {degree: p}` (Lagrange; default 1, so existing models
+  are unchanged; still `schema_version: 1`). Domain: `Discretization` on `PhysicsSetup`,
+  checked against `PhysicsInterface.degrees` (P1 only unless a module lists more);
+  problems located at `...discretization.degree`. `FenicsxContext.degree`; the published
+  heat formulation builds its space with it (heat offers P1, P2 and P3). The run manifest
+  records `physics.<label>.discretization`, and `omphys run` prints the element type when
+  it is not P1. Verified by MMS driven by the model file (L2 rates P1 2.14, P2 3.16, P3
+  4.14) and through `omphys run` (quadratic exact with P2, cubic exact with P3), serially
+  and with `mpirun -n 2`. The P2 integration tests set the degree in their model files
+  instead of monkeypatching the backend. `examples/thermal/pipe_insulation` uses P2
+  (outer temperature error 1.4e-4 K, against 0.017 K with P1 on the same mesh).
 
 ### Changed
 

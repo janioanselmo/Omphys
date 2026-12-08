@@ -46,6 +46,7 @@ physics:
   heat:                           # setup label
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
+    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default), 2, 3
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}
       - type: convection
@@ -70,6 +71,35 @@ studies:
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
+
+## Discretization (element degree)
+
+Each physics chooses the polynomial degree of its finite elements (ADR 0017):
+
+```yaml
+physics:
+  heat:
+    type: heat_transfer
+    discretization:
+      degree: 2                   # 1 (P1, the default) | 2 (P2) | 3 (P3) for heat
+```
+
+- The elements are continuous Lagrange elements; `degree: 1` is P1 (linear in
+  each cell), `2` is P2 (quadratic), `3` is P3 (cubic). Without
+  `discretization` a physics uses P1, as before.
+- Each physics lists the degrees it offers; `omphys validate` reports any other
+  at `physics.<label>.discretization.degree`, with the degrees available.
+  Heat transfer offers 1, 2 and 3.
+- On the same mesh, a higher degree is more accurate for smooth solutions and
+  costs more unknowns: about 4 times those of P1 for P2 and 9 times for P3 in
+  2D (8 and 27 in 3D). A temperature that is a polynomial of the degree, or
+  lower, is reproduced exactly.
+- The degree is not the geometry order (`mesh.geometric_order`): the cells stay
+  straight.
+- Results: the XDMF file holds the field at the mesh nodes; a field of degree 2
+  or more is also written without loss to a `.bp` folder (see
+  [Run a model](../how-to/run-a-model.md)). `manifest.json` records the degree
+  under `physics.<label>.discretization`.
 
 ## Geometry source
 
@@ -376,6 +406,7 @@ model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: canno
 
 - Shape: required fields, allowed values, no unknown keys, no repeated keys.
 - Units and bounds of every parameter, against the physics interface.
+- The element degree (`discretization.degree`), against the degrees the physics offers.
 - Expressions and tables: syntax, units, variables (coordinates of the model's
   space, fields of the physics, time), what each parameter may depend on, table
   points and coverage; warnings for absolute `[degC]` literals added to

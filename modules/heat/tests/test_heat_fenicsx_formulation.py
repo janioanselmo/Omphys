@@ -9,12 +9,18 @@ import pytest
 from omphys_heat.infrastructure.fenicsx import HEAT_FENICSX, HeatFenicsxFormulation
 
 
-def test_published_formulation_is_p1() -> None:
+def test_published_formulation_follows_the_model_degree() -> None:
     assert isinstance(HEAT_FENICSX, HeatFenicsxFormulation)
-    assert HEAT_FENICSX.degree == 1
+    assert HEAT_FENICSX.degree is None  # the model's discretization.degree (ADR 0017)
+
+    class Context:
+        degree = 3
+
+    assert HEAT_FENICSX.element_degree(Context()) == 3  # type: ignore[arg-type]
+    assert HeatFenicsxFormulation(2).element_degree(Context()) == 2  # type: ignore[arg-type]
 
 
-def test_degree_must_be_positive() -> None:
+def test_fixed_degree_must_be_positive() -> None:
     assert HeatFenicsxFormulation(2).degree == 2
     with pytest.raises(ValueError, match="degree must be at least 1"):
         HeatFenicsxFormulation(0)

@@ -101,6 +101,12 @@ duplicate tag lookups, unit handling and material checks.
   Essential conditions come from `dirichlet(space, boundaries, value)`, which
   the backend keeps up to date in time through `update()`; `interpolate`
   fills a function with a value (initial values).
+- 2026-12-08 (element degree, ADR 0017): the context gains `degree`, the
+  Lagrange degree the model file chose for the physics
+  (`discretization.degree`, 1 by default). A formulation builds the spaces of
+  its fields with it, so one published instance serves every degree; its
+  physics interface lists the degrees it offers (`degrees`, P1 only by
+  default). An addition, so the contract is extended without breaking it.
 
 ## Alternatives considered
 

@@ -13,6 +13,7 @@ from omphys import __version__
 from omphys.application.dto.convert import Problem
 from omphys.application.ports.simulation import BoundaryQuantity, SimulationError
 from omphys.application.use_cases.list_modules import ModuleStatus
+from omphys.domain.physics import Discretization
 from omphys.interfaces.api import (
     cad_entities,
     installed_modules,
@@ -145,6 +146,10 @@ def run_command(
     _echo_warnings(report.validation.warnings)
     for line in _mapping_lines(mesh.report):
         typer.echo(f"    {line}")
+    solved = report.validation.model
+    for setup in solved.physics if solved is not None else ():
+        if setup.discretization != Discretization():  # P1 goes without saying
+            typer.echo(f"    {setup.label}: Lagrange {setup.discretization} elements")
     for f in report.result.fields:
         at = "" if f.time is None else f" at t = {f.time:g} s"
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")

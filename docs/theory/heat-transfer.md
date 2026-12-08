@@ -124,10 +124,10 @@ $$
 In the code, `HeatFenicsxFormulation.stationary` returns $a$, $L$ and the
 Dirichlet conditions (`LinearForms`), and `HeatFenicsxFormulation.nonlinear`
 returns $N$ (`NonlinearTerms`), or nothing when the model has no radiation.
-The temperature is approximated with continuous Lagrange elements, degree 1 by
-default (`HEAT_FENICSX`, the formulation published in the `omphys.fenicsx`
-entry-point group). Degree 2 is available from Python
-(`HeatFenicsxFormulation(2)`); model files do not choose the degree yet.
+The temperature is approximated with continuous Lagrange elements of the
+degree the model file chooses, `discretization: {degree: p}` with p = 1 (the
+default), 2 or 3 (ADR 0017); `HEAT_FENICSX`, the formulation published in the
+`omphys.fenicsx` entry-point group, reads it from the context.
 
 Without radiation the stationary problem is linear and is solved directly
 (`LinearProblem`): LU with MUMPS by default (`solver.linear_solver: direct`),
@@ -296,8 +296,9 @@ Confirmed by the code, as of this version:
   fixed boundary temperature (for example a body at 20 °C with a face held at
   100 °C), the jump is carried for many steps and the error decreases only
   slowly as $\Delta t$ is refined. Backward Euler, the default, damps it.
-- **Output.** Results are written to XDMF, which takes P1 fields; degree 2
-  results would need interpolation first.
+- **Output.** XDMF takes fields at the mesh nodes, so P2 and P3 results are
+  interpolated to P1 there; they are also written without loss to a VTX
+  (`.bp`) folder at their own degree.
 - **Axisymmetry.** `space: 2d_axisymmetric` assumes that geometry, materials,
   conditions and sources do not depend on the angle; there is no swirl and no
   angular heat flux.
@@ -327,6 +328,15 @@ iterations.
 | --- | --- | --- |
 | Convection | 2.09 | 3.10 |
 | Radiation | 2.09 | 3.10 |
+
+`test_heat_discretization.py`: the same exact solution with the temperature
+fixed on all four sides and the source, both written as expressions in the
+model file, and the degree chosen there (`discretization: {degree: p}`), so
+the published formulation is used as `omphys run` uses it. Meshes with
+`max_size` 1/8, 1/16, 1/32: L2 rates **P1 2.14, P2 3.16, P3 4.14** (expected 2,
+3, 4). Through `omphys run`: a quadratic temperature in 2D is reproduced by P2
+at every node of the `.bp` output to 1e-12 relative, and a cubic one by P3
+(largest nodal error 3e-12 K), which P2 misses (4e-4 K on a 0.25 m mesh).
 
 ### Method of manufactured solutions in time
 

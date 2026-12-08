@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from omphys.application.dto.schema import (
     BoundaryConditionDoc,
+    DiscretizationDoc,
     ExpressionDoc,
     MaterialDoc,
     MaterialFileDoc,
@@ -58,6 +59,7 @@ from omphys.domain.materials import (
 from omphys.domain.model import MaterialAssignment, ModelValidationError, SimulationModel
 from omphys.domain.physics import (
     BoundaryCondition,
+    Discretization,
     InitialCondition,
     Parameters,
     ParameterSpec,
@@ -486,10 +488,16 @@ class _Converter:
         regions = self.attempt(
             (*where, "regions"), lambda: tuple(Identifier(r) for r in doc.regions)
         )
-        parts = [interface, regions, *conditions, *sources, *initial]
+        discretization = self.attempt(
+            (*where, "discretization", "degree"),
+            _discretization,
+            doc.discretization,
+            interface,
+        )
+        parts = [interface, regions, discretization, *conditions, *sources, *initial]
         if any(part is None for part in parts):
             return None
-        assert interface is not None and regions is not None
+        assert interface is not None and regions is not None and discretization is not None
         return self.attempt(
             where,
             lambda: PhysicsSetup(
@@ -499,6 +507,7 @@ class _Converter:
                 tuple(c for c in conditions if c is not None),
                 tuple(s for s in sources if s is not None),
                 tuple(i for i in initial if i is not None),
+                discretization,
             ),
         )
 
@@ -550,6 +559,16 @@ def _source(doc: SourceDoc, interface: PhysicsInterface | None, *, scope: Scope)
             source.parameters, source_type.parameters, context=f"{source.type}", scope=scope
         )
     return source
+
+
+def _discretization(
+    doc: DiscretizationDoc | None, interface: PhysicsInterface | None
+) -> Discretization:
+    """Read the element degree and check it against the physics, if the physics is known."""
+    discretization = Discretization() if doc is None else Discretization(doc.degree)
+    if interface is not None:  # check here too, so the error points to the degree
+        interface.check_discretization(discretization)
+    return discretization
 
 
 def _initial(
