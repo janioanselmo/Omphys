@@ -46,7 +46,13 @@ The results folder holds, for every study and physics, `<study>_<physics>.xdmf`
 with its data in `<study>_<physics>.h5`, and `manifest.json`. When a study has
 more than one step, the names carry the step number: `<study>_step<n>_<physics>`.
 A transient step writes a time series: the start, every `output_every` steps
-and the end; ParaView's time controls step through it. Open the
+and the end; ParaView's time controls step through it.
+
+XDMF stores fields at the degree of the mesh geometry (P1 on a linear mesh).
+A physics solved with higher-order elements is interpolated to the mesh nodes
+before it is written, so ParaView shows a piecewise-linear field; the minimum
+and maximum in `manifest.json` come from the full solution and can be slightly
+more extreme than what ParaView shows. Open the
 `.xdmf` file in ParaView (choose the *Xdmf3 Reader S* if asked). From Windows,
 files written under `/mnt/<drive>/...` in WSL are in the same folder on the
 drive.

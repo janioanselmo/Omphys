@@ -89,6 +89,10 @@ All notable changes to this project are documented here. The format follows
   faces. `GmshCadMesher`, `GmshMesher` (dispatch); `MeshedGeometry.report`.
 - Example `examples/thermal/layered_plate` (two-layer plate from a STEP file, with
   analytical solution).
+- Fields of any Lagrange degree can be written: a field whose degree differs from the
+  mesh geometry degree (for example P2 on a linear mesh) is interpolated to the mesh
+  nodes before it is written to XDMF; the reported minimum and maximum come from the
+  solution itself.
 - `ParameterSpec.needed_by_transient`: an optional material property that transient steps
   need. `SimulationModel` (and so `omphys validate`) reports materials that lack it in a
   physics solved by a transient step; heat flags `density` and `heat_capacity`.
