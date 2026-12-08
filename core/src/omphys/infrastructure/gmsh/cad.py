@@ -17,11 +17,29 @@ each region and which faces make each boundary::
           heated: {plane: {z: 0 m}}     #   faces lying in a plane
           cooled: {box: [[0 m, 0 m, 3 mm], [10 mm, 10 mm, 3 mm]]}   # faces inside a box
 
-A solid's CAD name is the last part of its label (STEP product name); the full
-label also matches. Touching solids are fragmented so that the mesh is
-conforming across them. Every solid must belong to one region; faces not
-selected get the physics' natural condition. The mapping is reported in the
-run manifest (RF-31). Gmsh, dolfinx and mpi4py are imported inside the functions.
+In 2D (``space: 2d`` or ``2d_axisymmetric``) the file holds planar faces in the
+plane z = 0: regions take named faces, and boundaries take outer edges, by
+``line`` (edges lying on a line normal to an axis) or ``box`` (two coordinates
+per corner). Axes are the model's coordinates: ``x``/``y`` in 2d, ``r``/``z``
+(the file's x and y) in 2d_axisymmetric, where the faces must lie at r >= 0::
+
+    geometry:
+      space: 2d_axisymmetric
+      regions: [pipe, insulation]
+      boundaries: [inner, outer]
+      source:
+        cad: section.step
+        regions: {pipe: Steel, insulation: Foam}
+        boundaries:
+          inner: {line: {r: 10 mm}}
+          outer: {box: [[30 mm, 0 m], [30 mm, 50 mm]]}
+
+A solid's or face's CAD name is the last part of its label (STEP product name);
+the full label also matches. Touching solids (faces) are fragmented so that the
+mesh is conforming across them. Every solid (face) must belong to one region;
+faces (edges) not selected get the physics' natural condition. The mapping is
+reported in the run manifest (RF-31). Gmsh, dolfinx and mpi4py are imported
+inside the functions.
 """
 
 from __future__ import annotations
@@ -52,9 +70,15 @@ FORMATS = {".step": "step", ".stp": "step", ".iges": "iges", ".igs": "iges", ".b
 
 Coordinate = str | float
 
+ENTITY = {3: "solid", 2: "face", 1: "edge"}
+"""Name of a CAD entity of each dimension."""
+
 
 class BoxSelector(BaseModel):
-    """Entities whose bounding box lies inside a box given by two opposite corners."""
+    """Entities whose bounding box lies inside a box given by two opposite corners.
+
+    Corners have three coordinates in 3D and two in 2D (the plane z = 0).
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -62,22 +86,37 @@ class BoxSelector(BaseModel):
 
     @field_validator("box")
     @classmethod
-    def _three_coordinates(cls, corners: list[list[Coordinate]]) -> list[list[Coordinate]]:
-        if any(len(corner) != 3 for corner in corners):
-            msg = "each corner needs three coordinates, e.g. [0 m, 0 m, 0 m]"
+    def _two_or_three_coordinates(cls, corners: list[list[Coordinate]]) -> list[list[Coordinate]]:
+        sizes = {len(corner) for corner in corners}
+        if len(sizes) != 1 or sizes - {2, 3}:
+            msg = (
+                "each corner needs three coordinates in 3d (e.g. [0 m, 0 m, 0 m]) "
+                "or two in 2d (e.g. [0 m, 0 m])"
+            )
             raise ValueError(msg)
         return corners
 
 
 class PlaneSelector(BaseModel):
-    """Entities lying in a plane normal to an axis, e.g. ``{plane: {z: 0 m}}``."""
+    """Faces (3D) lying in a plane normal to an axis, e.g. ``{plane: {z: 0 m}}``."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     plane: dict[Literal["x", "y", "z"], Coordinate] = Field(min_length=1, max_length=1)
 
 
-Selector = BoxSelector | PlaneSelector | str | list[str]
+class LineSelector(BaseModel):
+    """Edges (2D) lying on a line normal to an axis, e.g. ``{line: {x: 0 m}}``.
+
+    The axis is ``x`` or ``y`` in 2d, ``r`` or ``z`` in 2d_axisymmetric.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    line: dict[Literal["x", "y", "r", "z"], Coordinate] = Field(min_length=1, max_length=1)
+
+
+Selector = BoxSelector | PlaneSelector | LineSelector | str | list[str]
 """CAD names, or a geometric selector."""
 
 
@@ -94,12 +133,18 @@ class CadSource(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class CadFile:
-    """A checked CAD source: the file, its format and the scale to metres."""
+    """A checked CAD source: the file, its format, the scale to metres and the model's space."""
 
     spec: CadSource
     path: Path
     format: str
     scale: float
+    space: Space = Space.SOLID
+
+    @property
+    def dim(self) -> int:
+        """Dimension of the CAD entities that make the regions (3 solids, 2 faces)."""
+        return self.space.dimension
 
 
 def _meters(value: Coordinate, where: str) -> float:
@@ -110,6 +155,43 @@ def _meters(value: Coordinate, where: str) -> float:
     return q.si_value
 
 
+def _check_selector(selector: Selector, space: Space, where: str) -> None:
+    """Raise unless a geometric selector fits the space (corners, plane or line, axes).
+
+    Raises
+    ------
+    SimulationError
+        If a box corner has the wrong number of coordinates, a ``plane`` is
+        used in 2D or a ``line`` in 3D, or a line's axis is not a coordinate
+        of the space.
+    """
+    solid = space is Space.SOLID
+    if isinstance(selector, BoxSelector) and len(selector.box[0]) != (3 if solid else 2):
+        msg = (
+            f"{where}: each corner needs three coordinates in 3d, e.g. [0 m, 0 m, 0 m]"
+            if solid
+            else f"{where}: each corner needs two coordinates in {space.value}, e.g. [0 m, 0 m]"
+        )
+        raise SimulationError(msg)
+    if isinstance(selector, PlaneSelector) and not solid:
+        msg = (
+            f"{where}: plane selects faces of 3d models; in {space.value} select edges "
+            f"with line, e.g. {{line: {{{space.coordinates[0]}: 0 m}}}}"
+        )
+        raise SimulationError(msg)
+    if isinstance(selector, LineSelector):
+        if solid:
+            msg = f"{where}: line selects edges of 2d models; in 3d select faces with plane"
+            raise SimulationError(msg)
+        [axis] = selector.line
+        if axis not in space.coordinates:
+            msg = (
+                f"{where}: the axis of a line in {space.value} is "
+                f"{' or '.join(space.coordinates)}, not {axis}"
+            )
+            raise SimulationError(msg)
+
+
 def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir: Path) -> CadFile:
     """Check a CAD ``geometry.source`` against the model, without opening the file.
 
@@ -117,7 +199,8 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
     ------
     SimulationError
         If the source is malformed, the file is missing or of an unknown kind,
-        a BREP file has no unit, the space is not 3D or a name is not declared.
+        a BREP file has no unit, the space is 1D, a selector does not fit the
+        space or a name is not declared.
     """
     try:
         spec = CadSource.model_validate(source)
@@ -126,9 +209,13 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
         where = ".".join(str(p) for p in first["loc"])
         msg = f"geometry.source.{where}: {first['msg']}"
         raise SimulationError(msg) from error
-    if model.geometry.space is not Space.SOLID:
-        msg = f"CAD geometry needs space 3d for now, not {model.geometry.space.value}"
+    space = model.geometry.space
+    if space is Space.LINE:
+        msg = f"CAD geometry needs space 3d, 2d or 2d_axisymmetric, not {space.value}"
         raise SimulationError(msg)
+    for what, selectors in (("regions", spec.regions), ("boundaries", spec.boundaries)):
+        for name, selector in selectors.items():
+            _check_selector(selector, space, f"geometry.source.{what}.{name}")
     path = Path(spec.cad)
     if not path.is_absolute():
         path = base_dir / path
@@ -156,7 +243,7 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
         if unknown:
             msg = f"geometry.source.{what} names undeclared {what}: {', '.join(unknown)}"
             raise SimulationError(msg)
-    return CadFile(spec, path, kind, scale)
+    return CadFile(spec, path, kind, scale, space)
 
 
 def cad_name(label: str) -> str:
@@ -177,7 +264,7 @@ def describe(selector: Selector) -> Any:
 
 
 class GmshCadMesher:
-    """Import a CAD file, map its solids and faces to regions and boundaries, and mesh it."""
+    """Import a CAD file, map its solids (faces) and faces (edges) to regions and boundaries."""
 
     def mesh(
         self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
@@ -188,7 +275,8 @@ class GmshCadMesher:
         ------
         SimulationError
             If the source is invalid, a selector matches nothing or overlaps
-            another, a solid has no region, or the file cannot be read.
+            another, a solid (face) has no region, the file does not fit the
+            space, or the file cannot be read.
         """
         if source is None:  # pragma: no cover - GmshMesher dispatches on "cad"
             msg = "geometry.source is required"
@@ -212,25 +300,33 @@ class GmshCadMesher:
 
             def build() -> dict[str, Any]:
                 gmsh.model.add(str(model.name))
-                solids = _import(gmsh, cad)
-                report = _map(gmsh, cad, solids, region_tags, boundary_tags)
+                dim, entities = _import(gmsh, cad)
+                _check_fits_space(gmsh, cad, dim)
+                report = _map(gmsh, cad, entities, region_tags, boundary_tags)
                 apply_mesh_settings(gmsh, model)
-                gmsh.model.mesh.generate(3)
+                gmsh.model.mesh.generate(cad.dim)
                 return report
 
             report = on_root(comm, build)
-            return to_dolfinx(gmsh, comm, 3, region_tags, boundary_tags, report)
+            return to_dolfinx(gmsh, comm, cad.dim, region_tags, boundary_tags, report)
         finally:
             gmsh.finalize()
 
 
-def _import(gmsh: Any, cad: CadFile) -> dict[int, str]:
-    """Import the file in metres and fragment it; return the solids and their labels.
+def _import(gmsh: Any, cad: CadFile) -> tuple[int, dict[int, str]]:
+    """Import the file in metres and fragment its highest-dimension entities.
+
+    Returns
+    -------
+    tuple
+        The dimension of the entities (3 solids, 2 faces) and their labels by
+        tag after fragmenting.
 
     Raises
     ------
     SimulationError
-        If the file has no solid, cannot be read, or two solids overlap.
+        If the file has neither solid nor face, cannot be read, or two of its
+        solids (faces) overlap.
     """
     occ = gmsh.model.occ
     if cad.format in ("step", "iges"):
@@ -241,16 +337,20 @@ def _import(gmsh: Any, cad: CadFile) -> dict[int, str]:
         msg = f"cannot read {cad.path.name}: {error}"
         raise SimulationError(msg) from error
     occ.synchronize()
-    entities = gmsh.model.getEntities(3)
+    dim = 3 if gmsh.model.getEntities(3) else 2
+    entities = gmsh.model.getEntities(dim)
     if not entities:
-        msg = f"{cad.path.name} has no solid; CAD geometry needs closed solids"
+        msg = (
+            f"{cad.path.name} has no solid or face; CAD geometry needs closed solids (3d) "
+            "or planar faces (2d)"
+        )
         raise SimulationError(msg)
     if cad.scale != 1.0:
         occ.dilate(entities, 0, 0, 0, cad.scale, cad.scale, cad.scale)
         occ.synchronize()
-    labels = {tag: gmsh.model.getEntityName(3, tag) for _, tag in entities}
+    labels = {tag: gmsh.model.getEntityName(dim, tag) for _, tag in entities}
     if len(entities) == 1:
-        return labels
+        return dim, labels
     _, pieces = occ.fragment(entities, [])
     occ.synchronize()
     fragmented: dict[int, str] = {}
@@ -258,12 +358,55 @@ def _import(gmsh: Any, cad: CadFile) -> dict[int, str]:
         for _, part in parts:
             if part in fragmented:
                 msg = (
-                    f"CAD solids {labels[tag] or tag} and {fragmented[part] or part} overlap; "
-                    "a point must belong to one solid only"
+                    f"CAD {ENTITY[dim]}s {cad_name(labels[tag]) or tag} and "
+                    f"{cad_name(fragmented[part]) or part} "
+                    f"overlap; a point must belong to one {ENTITY[dim]} only"
                 )
                 raise SimulationError(msg)
             fragmented[part] = labels[tag]
-    return fragmented
+    return dim, fragmented
+
+
+def _check_fits_space(gmsh: Any, cad: CadFile, dim: int) -> None:
+    """Raise unless the imported entities suit the model's space.
+
+    3D needs solids; 2D needs faces in the plane z = 0, and 2d_axisymmetric
+    also needs them at r = x >= 0.
+
+    Raises
+    ------
+    SimulationError
+        If the file has solids in 2D or only faces in 3D, the faces of a 2D
+        model leave the plane z = 0, or an axisymmetric section reaches r < 0.
+    """
+    space = cad.space
+    if dim != cad.dim:
+        msg = (
+            f"space 3d needs closed solids, but {cad.path.name} has faces only "
+            "(for a planar section use space 2d or 2d_axisymmetric)"
+            if space is Space.SOLID
+            else f"space {space.value} needs planar faces in the plane z = 0, "
+            f"but {cad.path.name} has solids"
+        )
+        raise SimulationError(msg)
+    if dim == 3:
+        return
+    padded = gmsh.model.getBoundingBox(-1, -1)
+    box = [v + _OCC_PADDING for v in padded[:3]] + [v - _OCC_PADDING for v in padded[3:]]
+    tol = _tolerance(gmsh)
+    if box[2] < -tol or box[5] > tol:
+        msg = (
+            f"space {space.value} needs the faces of {cad.path.name} in the plane z = 0, "
+            f"but they span z = {box[2]:.6g} m to {box[5]:.6g} m; "
+            "move or project the section onto z = 0 in the CAD program"
+        )
+        raise SimulationError(msg)
+    if space is Space.AXISYMMETRIC and box[0] < -tol:
+        msg = (
+            "a 2d_axisymmetric geometry must lie at r >= 0 (x is the radius); "
+            f"{cad.path.name} reaches r = {box[0]:.6g} m"
+        )
+        raise SimulationError(msg)
 
 
 _OCC_PADDING = 1e-7
@@ -284,18 +427,27 @@ def _in_box(gmsh: Any, dim: int, low: list[float], high: list[float]) -> set[int
     return {tag for _, tag in gmsh.model.getEntitiesInBoundingBox(*lo, *hi, dim)}
 
 
-def _select(gmsh: Any, dim: int, selector: Selector, candidates: Mapping[int, str]) -> set[int]:
+def _select(
+    gmsh: Any, dim: int, selector: Selector, candidates: Mapping[int, str], space: Space
+) -> set[int]:
     if isinstance(selector, BoxSelector):
         corners = [
-            [_meters(value, "geometry.source box") for value in corner] for corner in selector.box
+            [_meters(value, "geometry.source box") for value in corner] + [0.0] * (3 - len(corner))
+            for corner in selector.box
         ]
         return _in_box(gmsh, dim, corners[0], corners[1]) & set(candidates)
-    if isinstance(selector, PlaneSelector):
-        [(axis, value)] = selector.plane.items()
-        index = "xyz".index(axis)
+    if isinstance(selector, PlaneSelector | LineSelector):
+        axis: str
+        if isinstance(selector, PlaneSelector):
+            [(axis, value)] = selector.plane.items()
+            axes: tuple[str, ...] = ("x", "y", "z")
+        else:
+            [(axis, value)] = selector.line.items()
+            axes = space.coordinates
+        index = axes.index(axis)
         box = gmsh.model.getBoundingBox(-1, -1)
         low, high = list(box[:3]), list(box[3:])
-        low[index] = high[index] = _meters(value, "geometry.source plane")
+        low[index] = high[index] = _meters(value, f"geometry.source {axis}")
         return _in_box(gmsh, dim, low, high) & set(candidates)
     names = [selector] if isinstance(selector, str) else selector
     return {tag for tag, label in candidates.items() if matches(label, names)}
@@ -304,108 +456,119 @@ def _select(gmsh: Any, dim: int, selector: Selector, candidates: Mapping[int, st
 def _map(
     gmsh: Any,
     cad: CadFile,
-    solids: Mapping[int, str],
+    entities: Mapping[int, str],
     region_tags: Mapping[str, int],
     boundary_tags: Mapping[str, int],
 ) -> dict[str, Any]:
     """Create the physical groups; return the mapping report.
 
+    Regions take the solids (3D) or faces (2D) in ``entities``; boundaries
+    take faces (3D) or edges (2D) of the outer boundary.
+
     Raises
     ------
     SimulationError
-        If a selector matches nothing or overlaps another, a solid has no
-        region, or a boundary takes faces between two solids.
+        If a selector matches nothing or overlaps another, a solid (face) has
+        no region, or a boundary takes faces (edges) between two of them.
     """
     occ = gmsh.model.occ
     spec = cad.spec
+    dim = cad.dim
+    top, side = ENTITY[dim], ENTITY[dim - 1]
+    size_key, side_size_key = ("volume_m3", "area_m2") if dim == 3 else ("area_m2", "length_m")
     region_names = list(region_tags)
     owner: dict[int, str] = {}
     regions_report: dict[str, Any] = {}
-    available = ", ".join(sorted({cad_name(label) for label in solids.values() if label}))
+    available = ", ".join(sorted({cad_name(label) for label in entities.values() if label}))
     for name in region_names:
         explicit = name in spec.regions
         selector: Selector = spec.regions.get(name, name)
-        chosen = _select(gmsh, 3, selector, solids)
+        chosen = _select(gmsh, dim, selector, entities, cad.space)
         if not chosen and not explicit and len(region_names) == 1:
-            selector, chosen = "(all solids)", set(solids)
+            selector, chosen = f"(all {top}s)", set(entities)
         if not chosen:
             msg = (
-                f"region {name}: no CAD solid matches {describe(selector)!r}; "
-                f"solids in {cad.path.name}: {available or '(unnamed)'}"
+                f"region {name}: no CAD {top} matches {describe(selector)!r}; "
+                f"{top}s in {cad.path.name}: {available or '(unnamed)'}"
             )
             raise SimulationError(msg)
         for tag in sorted(chosen):
             if tag in owner:
-                msg = f"CAD solid {solids[tag] or tag} is in both regions {owner[tag]} and {name}"
+                msg = (
+                    f"CAD {top} {entities[tag] or tag} is in both regions {owner[tag]} and {name}"
+                )
                 raise SimulationError(msg)
             owner[tag] = name
-        gmsh.model.addPhysicalGroup(3, sorted(chosen), region_tags[name], name=name)
+        gmsh.model.addPhysicalGroup(dim, sorted(chosen), region_tags[name], name=name)
         regions_report[name] = {
             "selector": describe(selector),
-            "cad_names": sorted({cad_name(solids[t]) for t in chosen if solids[t]}),
-            "solids": len(chosen),
-            "volume_m3": sum(occ.getMass(3, t) for t in chosen),
+            "cad_names": sorted({cad_name(entities[t]) for t in chosen if entities[t]}),
+            f"{top}s": len(chosen),
+            size_key: sum(occ.getMass(dim, t) for t in chosen),
         }
-    unassigned = sorted(set(solids) - set(owner))
+    unassigned = sorted(set(entities) - set(owner))
     if unassigned:
-        listed = ", ".join(cad_name(solids[t]) or f"#{t}" for t in unassigned)
-        msg = f"CAD solids without a region: {listed}; add them to a region in geometry.source"
+        listed = ", ".join(cad_name(entities[t]) or f"#{t}" for t in unassigned)
+        msg = f"CAD {top}s without a region: {listed}; add them to a region in geometry.source"
         raise SimulationError(msg)
 
-    faces = {tag: gmsh.model.getEntityName(2, tag) for _, tag in gmsh.model.getEntities(2)}
+    sides = {
+        tag: gmsh.model.getEntityName(dim - 1, tag) for _, tag in gmsh.model.getEntities(dim - 1)
+    }
     taken: dict[int, str] = {}
     boundaries_report: dict[str, Any] = {}
     for name in boundary_tags:
         selector = spec.boundaries.get(name, name)
-        chosen = _select(gmsh, 2, selector, faces)
+        chosen = _select(gmsh, dim - 1, selector, sides, cad.space)
         if not chosen:
-            msg = f"boundary {name}: no CAD face matches {describe(selector)!r}"
+            msg = f"boundary {name}: no CAD {side} matches {describe(selector)!r}"
             if name not in spec.boundaries:
-                msg += " (faces rarely have names in STEP files: select them with plane or box)"
+                how = "plane or box" if dim == 3 else "line or box"
+                msg += f" ({side}s rarely have names in STEP files: select them with {how})"
             raise SimulationError(msg)
         for tag in sorted(chosen):
             if tag in taken:
-                msg = f"CAD face #{tag} is in both boundaries {taken[tag]} and {name}"
+                msg = f"CAD {side} #{tag} is in both boundaries {taken[tag]} and {name}"
                 raise SimulationError(msg)
-            up, _ = gmsh.model.getAdjacencies(2, tag)
+            up, _ = gmsh.model.getAdjacencies(dim - 1, tag)
             if len(up) > 1:
                 msg = (
-                    f"boundary {name} takes face #{tag}, which lies between two solids; "
-                    "conditions apply on outer faces only for now"
+                    f"boundary {name} takes {side} #{tag}, which lies between two {top}s; "
+                    f"conditions apply on outer {side}s only for now"
                 )
                 raise SimulationError(msg)
             taken[tag] = name
-        gmsh.model.addPhysicalGroup(2, sorted(chosen), boundary_tags[name], name=name)
+        gmsh.model.addPhysicalGroup(dim - 1, sorted(chosen), boundary_tags[name], name=name)
         boundaries_report[name] = {
             "selector": describe(selector),
-            "faces": len(chosen),
-            "area_m2": sum(occ.getMass(2, t) for t in chosen),
+            f"{side}s": len(chosen),
+            side_size_key: sum(occ.getMass(dim - 1, t) for t in chosen),
         }
-    outer = [t for t in faces if len(gmsh.model.getAdjacencies(2, t)[0]) == 1]
+    outer = [t for t in sides if len(gmsh.model.getAdjacencies(dim - 1, t)[0]) == 1]
     return {
         "source": "cad",
         "file": str(cad.path),
         "sha256": hashlib.sha256(cad.path.read_bytes()).hexdigest(),
         "regions": regions_report,
         "boundaries": boundaries_report,
-        "unselected_outer_faces": len([t for t in outer if t not in taken]),
+        f"unselected_outer_{side}s": len([t for t in outer if t not in taken]),
     }
 
 
 @dataclass(frozen=True, slots=True)
 class CadEntity:
-    """A solid or face of a CAD file, as ``omphys cad`` lists it.
+    """A solid, face or edge of a CAD file, as ``omphys cad`` lists it.
 
     Parameters
     ----------
     dim : int
-        3 for a solid, 2 for a face.
+        3 for a solid, 2 for a face, 1 for an edge.
     tag : int
         Gmsh tag after fragmenting (stable for a given file).
     name : str
         CAD name (empty if none).
     size : float
-        Volume in m^3 or area in m^2.
+        Volume in m^3, area in m^2 or length in m.
     low, high : tuple of float
         Bounding box corners, in m.
     """
@@ -419,12 +582,16 @@ class CadEntity:
 
 
 def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
-    """List the solids and faces of a CAD file, in metres, as the CAD mesher sees them.
+    """List a CAD file's entities, in metres, as the CAD mesher sees them.
+
+    A file with solids lists its solids and faces; a file of faces (a 2D
+    section) lists its faces and edges.
 
     Raises
     ------
     SimulationError
-        If the file cannot be read, has no solid, or a BREP file has no unit.
+        If the file cannot be read, has neither solid nor face, or a BREP file
+        has no unit.
     """
     kind = FORMATS.get(path.suffix.lower())
     if kind is None:
@@ -444,11 +611,11 @@ def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
     gmsh.initialize()
     try:
         gmsh.option.setNumber("General.Terminal", 0)
-        solids = _import(gmsh, CadFile(CadSource(cad=str(path)), path, kind, scale))
+        top, labelled = _import(gmsh, CadFile(CadSource(cad=str(path)), path, kind, scale))
         entities = []
-        for dim in (3, 2):
+        for dim in (top, top - 1):
             for _, tag in gmsh.model.getEntities(dim):
-                label = solids.get(tag, "") if dim == 3 else gmsh.model.getEntityName(2, tag)
+                label = labelled.get(tag, "") if dim == top else gmsh.model.getEntityName(dim, tag)
                 box = gmsh.model.getBoundingBox(dim, tag)
                 entities.append(
                     CadEntity(

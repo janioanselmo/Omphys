@@ -180,7 +180,8 @@ else:
 ## What runs today
 
 Stationary and transient studies of one physics at a time, on a Gmsh
-primitive (also `2d_axisymmetric`), a CAD file (STEP, IGES, BREP) or a Gmsh
+primitive (also `2d_axisymmetric`), a CAD file (STEP, IGES, BREP: solids in
+3D, a section of planar faces in `2d` and `2d_axisymmetric`) or a Gmsh
 mesh file (`.msh`; see `geometry.source` in the
 [model file reference](../reference/model-file.md)),
 with constant material properties (thermal conductivity may also be a table in

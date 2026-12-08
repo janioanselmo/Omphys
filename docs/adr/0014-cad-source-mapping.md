@@ -52,6 +52,15 @@ Gmsh 4.15 and OpenCASCADE 8.0 (2026-12-08) showed:
   boundaries on the outer surface (checked on the distributed mesh), errors
   shared by every MPI process, mapping report in the manifest. It works in 1D,
   2D, 2D axisymmetric and 3D.
+- 2026-12-08 (2D sections): in `2d` and `2d_axisymmetric` the CAD file holds
+  planar faces in z = 0. Named faces (or a `box` with two coordinates per
+  corner) make the regions, and outer edges make the boundaries, selected with
+  `line` (axes `x`/`y`, or `r`/`z` when axisymmetric) or `box`. Faces off
+  z = 0, solids in a 2D model, a file of faces in a 3D model and r < 0 are
+  errors; the other rules are those of 3D (fragmenting, no overlap, every face
+  in one region, only outer edges as boundaries, errors on all ranks). The
+  report gives `faces`/`area_m2`, `edges`/`length_m` and
+  `unselected_outer_edges`.
 
 ## Alternatives considered
 

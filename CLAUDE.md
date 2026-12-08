@@ -18,11 +18,11 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017 aceitas; 0014 e 0018 propostas)
 - **Fase 0 concluída:** monorepo, CI, Ruff, mypy strict, import-linter,
   pre-commit, docs Sphinx e sistema de módulos (manifest, registry, entry points,
   `omphys modules`).
-- **Fase 1 em andamento:** tarefas 1–10 concluídas; falta a 11 (benchmark COMSOL).
+- **Fase 1 concluída (08/12/2026):** tarefas 1–11; a 11, benchmark COMSOL, nos PRs #36 e #40.
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) `PROBES_YAML` e (2) `COMSOL_BENCHMARK`: integrar o que os agentes em paralelo entregarem (sondas na branch `feat/probes`; benchmark rebaseado na `feat/comsol-benchmark`, falta o push forçado), depois `compare.py` nos pontos e na linha; (3) `ADOPT_QUEUE_OTHER_PROJECTS`, se o Jânio autorizar; (4) `INTERNAL_FACES_DS` (desenho a propor).
+**COMECE AQUI (08/12/2026), ORDEM:** (1) `NEWTON_CONTINUATION`: PR da branch `feat/newton-pseudo-transient` (integração 143 em série; conferir `mpirun -n 2`) e merge com o ok do Jânio; (2) `STL_FCSTD_IMPORT`: integrar o agente do STL (branch `feat/stl-import`) em PR; (3) `NEWTON_FALSE_CONVERGENCE` (bug: resultado errado silencioso); (4) `TABULATED_RHO_CP` e `ADAPTIVE_TIME_STEP`, um depois do outro (mesmos arquivos); (5) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `INTERNAL_FACES_DS` (0020), `FREECAD_FEM_OR_WORKBENCH` (0021), `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
@@ -141,8 +141,8 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
    (P1 → 2,09, P2 → 3,10) + analíticas 1D/2D/3D. Job `integration` no CI. Transiente: MMS no tempo (Euler 1,01; CN 2,00), Fourier e limite estacionário.
    Radiação (Newton): MMS P1 2,09 / P2 3,10, parede 1D e resfriamento concentrado.
 10. ✅ `infrastructure/fenicsx` + `infrastructure/io`: `omphys run` de ponta a ponta, saída XDMF e manifesto da execução.
-11. Benchmark de comparação cruzada com o COMSOL (caso `benchmarks/validation/heat_plate_comsol`,
-    referência gerada; faltam sondas e `compare.py`).
+11. ✅ Benchmark de comparação cruzada com o COMSOL (`benchmarks/validation/heat_plate_comsol`,
+    PRs #36 e #40): dentro da dispersão do próprio COMSOL em temperaturas, pontos, linha e fluxos.
 
 ## Decisões pendentes (confirmar com o autor antes de fixar)
 

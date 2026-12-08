@@ -11,6 +11,7 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import (
     BoxSelector,
+    LineSelector,
     PlaneSelector,
     cad_name,
     describe,
@@ -105,9 +106,49 @@ def test_invalid_sources(change: dict[str, Any], message: str, tmp_path: Path, s
         parse_cad_source(_model(tmp_path), {**SOURCE, **change}, tmp_path)
 
 
-def test_cad_geometry_needs_3d(tmp_path: Path, step: Path) -> None:
-    with pytest.raises(SimulationError, match="needs space 3d"):
-        parse_cad_source(_model(tmp_path, "2d"), SOURCE, tmp_path)
+def test_cad_geometry_is_not_1d(tmp_path: Path, step: Path) -> None:
+    with pytest.raises(SimulationError, match="needs space 3d, 2d or 2d_axisymmetric, not 1d"):
+        parse_cad_source(_model(tmp_path, "1d"), SOURCE, tmp_path)
+
+
+SOURCE_2D: dict[str, Any] = {
+    "cad": "part.step",
+    "regions": {"plate": "Plate", "foam": {"box": [["0 m", "1 mm"], ["1 m", "3 mm"]]}},
+    "boundaries": {
+        "hot": {"line": {"x": "0 m"}},
+        "cold": {"box": [["0 m", "0 m"], ["1 m", "0 m"]]},
+    },
+}
+
+
+@pytest.mark.parametrize(("space", "axis"), [("2d", "x"), ("2d", "y"), ("2d_axisymmetric", "r")])
+def test_2d_sources_take_lines_and_flat_boxes(
+    space: str, axis: str, tmp_path: Path, step: Path
+) -> None:
+    source = {**SOURCE_2D, "boundaries": {"hot": {"line": {axis: "0 m"}}}}
+    cad = parse_cad_source(_model(tmp_path, space), source, tmp_path)
+    assert cad.dim == 2
+    assert isinstance(cad.spec.boundaries["hot"], LineSelector)
+    assert isinstance(cad.spec.regions["foam"], BoxSelector)
+
+
+@pytest.mark.parametrize(
+    ("space", "boundary", "message"),
+    [
+        ("2d", {"plane": {"z": "0 m"}}, r"boundaries.hot: plane selects faces of 3d models"),
+        ("2d", {"line": {"r": "0 m"}}, r"line in 2d is x or y, not r"),
+        ("2d_axisymmetric", {"line": {"x": "0 m"}}, r"line in 2d_axisymmetric is r or z, not x"),
+        ("2d", {"box": [["0 m", "0 m", "0 m"], ["1 m", "1 m", "0 m"]]}, "two coordinates in 2d"),
+        ("3d", {"line": {"x": "0 m"}}, "line selects edges of 2d models"),
+        ("3d", {"box": [["0 m", "0 m", "0 m"], ["1 m", "1 m"]]}, "geometry.source.boundaries"),
+    ],
+)
+def test_selectors_must_fit_the_space(
+    space: str, boundary: dict[str, Any], message: str, tmp_path: Path, step: Path
+) -> None:
+    source = {**(SOURCE if space == "3d" else SOURCE_2D), "boundaries": {"hot": boundary}}
+    with pytest.raises(SimulationError, match=message):
+        parse_cad_source(_model(tmp_path, space), source, tmp_path)
 
 
 def test_names_match_the_last_part_of_the_label_or_the_whole_label() -> None:

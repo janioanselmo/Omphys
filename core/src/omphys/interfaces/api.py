@@ -111,7 +111,8 @@ def cad_entities(path: str | Path, unit: str | None = None) -> tuple[CadEntity, 
 
     Use it to write ``geometry.source``: solid names select regions, and the
     face bounding boxes help to choose ``plane`` or ``box`` selectors for
-    boundaries. Needs Gmsh.
+    boundaries. A file of planar faces (a 2D section) lists its faces and
+    edges instead, for ``line`` or ``box`` selectors. Needs Gmsh.
 
     Parameters
     ----------

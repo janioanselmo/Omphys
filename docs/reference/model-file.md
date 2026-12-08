@@ -174,8 +174,10 @@ symmetry makes it insulated. See `examples/thermal/pipe_insulation`.
 ### CAD file
 
 `cad` names a STEP (`.step`, `.stp`), IGES (`.iges`, `.igs`) or BREP (`.brep`)
-file, relative to the model file. Regions are made of CAD solids; boundaries of
-CAD faces (ADR 0014). Only `space: 3d` for now.
+file, relative to the model file. In `space: 3d`, regions are made of CAD
+solids and boundaries of CAD faces; in `2d` and `2d_axisymmetric`, regions are
+made of planar CAD faces and boundaries of their edges (ADR 0014; see
+*2D sections from CAD* below).
 
 ```yaml
 geometry:
@@ -212,6 +214,43 @@ geometry:
   `geometry`, the file's SHA-256 and, for each region and boundary, its
   selector, the CAD names, the number of solids or faces and the volume or
   area (RF-31).
+
+#### 2D sections from CAD
+
+With `space: 2d` or `2d_axisymmetric` the file holds a section: planar faces
+(surfaces, not solids) lying in the plane z = 0. The faces play the part of the
+solids and their edges the part of the faces:
+
+```yaml
+geometry:
+  space: 2d_axisymmetric          # x of the file is r, y is z
+  regions: [pipe, insulation]
+  boundaries: [inner, outer]
+  source:
+    cad: section.step
+    regions:                      # optional, as in 3D: CAD face names or a box
+      pipe: Steel
+      insulation: {box: [[20 mm, 0 m], [30 mm, 10 mm]]}   # two coordinates per corner
+    boundaries:
+      inner: {line: {r: 10 mm}}   # edges lying on the line r = 10 mm
+      outer: {box: [[30 mm, 0 m], [30 mm, 10 mm]]}         # edges inside a box
+```
+
+- **Plane.** Every face must lie in z = 0 (move or project the section there
+  in the CAD program); a file with solids, or with faces elsewhere, is an
+  error. A 3D model given a file of faces is an error too.
+- **Selectors.** `line` (the 2D form of `plane`) names one axis of the model:
+  `x` or `y` in `2d`, `r` or `z` in `2d_axisymmetric`; `plane` is refused in
+  2D and `line` in 3D. `box` corners have two coordinates in 2D, three in 3D.
+- **Axisymmetric.** The section must lie at r ≥ 0; sizes in the report are
+  areas of the section (m²) and lengths of the edges (m), not volumes of
+  revolution.
+- **Same rules as in 3D:** touching faces fragmented (conforming mesh),
+  overlapping faces, a face without a region, a selector that matches nothing,
+  an edge in two boundaries and an edge between two faces are errors, on every
+  MPI process. The report gives `faces` and `area_m2` per region, `edges` and
+  `length_m` per boundary, and `unselected_outer_edges`; `omphys cad FILE`
+  lists the faces and edges.
 
 ### Gmsh mesh file
 
