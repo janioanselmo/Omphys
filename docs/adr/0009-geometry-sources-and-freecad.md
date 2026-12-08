@@ -19,6 +19,10 @@ Define a `GeometrySource` port with three adapters:
    Spreadsheet parameters for geometric sweeps (phase 3), and a FreeCAD workbench
    that selects faces, assigns materials and conditions, exports the YAML and runs it (phase 4).
 
+**Amended by ADR 0021 (Jânio, 2026-12-08):** the first FreeCAD GUI is a solver inside the FEM
+workbench (phase 2, heat first); the own workbench of item 3 comes later and only if users
+miss something; the `.FCStd` reader drops to low priority.
+
 ## Alternatives considered
 
 - Gmsh only: loses parametric CAD and a ready-made GUI.
