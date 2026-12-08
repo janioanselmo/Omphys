@@ -372,8 +372,10 @@ class FenicsxSolverBackend:
                     sampler.write(uh, now)
         states[label] = uh
         local = uh.x.array[: uh.function_space.dofmap.index_map.size_local]
-        low = comm.allreduce(float(local.min()), op=MPI.MIN)
-        high = comm.allreduce(float(local.max()), op=MPI.MAX)
+        # A process may own no degree of freedom (a mesh of a few cells under MPI): the
+        # identities keep the reduction collective instead of raising on that process only.
+        low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
+        high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
         index_map = uh.function_space.dofmap.index_map
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
         summary = FieldSummary(label, forms.field_name, variable.si_unit, low, high, instant)

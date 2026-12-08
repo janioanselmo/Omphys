@@ -485,7 +485,7 @@ geometry:
   regions: [wall]
   boundaries: [inner, outer]
   source: {{primitive: interval, size: [1 cm], sides: {{inner: xmin, outer: xmax}}}}
-mesh: {{max_size: 5 mm}}
+mesh: {{max_size: 1 mm}}  # enough cells for every process under mpirun -n 2
 materials:
   m:
     regions: wall
@@ -576,7 +576,7 @@ def test_lumped_references_match_the_adr() -> None:
 @pytest.mark.parametrize(
     ("scheme", "steps", "expected", "finest"),
     [
-        ("backward_euler", [2.0, 1.0, 0.5], 1.0, 0.25),
+        ("backward_euler", [4.0, 2.0, 1.0], 1.0, 0.4),
         ("crank_nicolson", [8.0, 4.0, 2.0], 2.0, 5e-3),
     ],
 )
