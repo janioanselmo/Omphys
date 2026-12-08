@@ -68,9 +68,30 @@ studies:
         scheme: backward_euler    # backward_euler | crank_nicolson (starts with 4 BE half-steps)
         output_every: 12
         solver: {linear_solver: direct, relative_tolerance: 1e-8, max_iterations: 25}
+
+probes:                           # optional; every solved field is sampled on each (ADR 0019)
+  copper_centre: {point: [10 mm, 10 mm, 5 mm]}
+  centre_line: {line: {from: [0 mm, 25 mm, 5 mm], to: [100 mm, 25 mm, 5 mm], points: 101}}
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
+
+## Probes
+
+`probes` names points and lines where every field solved in every study step
+is sampled, at each instant written to the XDMF file. A probe is either
+
+- `point: [x, y, z]`, or
+- `line: {from: [...], to: [...], points: N}`, `N >= 2` equally spaced points,
+  both ends included.
+
+Coordinates are lengths with a unit (a bare number is refused), one per
+coordinate of the space: `[x]` in 1d, `[x, y]` in 2d, `[r, z]` in
+`2d_axisymmetric` (with `r >= 0`) and `[x, y, z]` in 3d. Names follow the
+rules of other names and are unique. A point outside the mesh is reported
+when the run starts, before solving (the mesh is not known before). The
+values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
+[Sample fields with probes](../how-to/sample-fields-with-probes.md).
 
 ## Discretization (element degree)
 
@@ -415,6 +436,9 @@ model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: canno
   every region where a physics applies has the material properties it needs.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics.
+- Probes: either `point` or `line`; coordinates are lengths, as many as the
+  space has, `r >= 0` on axisymmetric models; a line has at least 2 points and
+  distinct ends. Whether a point is inside the mesh is checked by `omphys run`.
 
 Problems inside one part (a condition, a material) are reported with file,
 line and field. Cross-reference problems are reported once every part is valid.

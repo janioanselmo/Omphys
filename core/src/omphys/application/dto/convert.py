@@ -22,6 +22,7 @@ from omphys.application.dto.schema import (
     MeshDoc,
     ModelDoc,
     PhysicsDoc,
+    ProbeDoc,
     PropertyDoc,
     QuantityText,
     ReferenceDoc,
@@ -70,6 +71,7 @@ from omphys.domain.physics import (
     check_initial_value,
     check_parameters,
 )
+from omphys.domain.results import LineProbe, PointProbe, Probe
 from omphys.domain.shared import (
     DomainError,
     Identifier,
@@ -337,6 +339,7 @@ class _Converter:
         assignments = [self.material(label, m, doc.name) for label, m in doc.materials.items()]
         physics = [self.physics(label, p) for label, p in doc.physics.items()]
         studies = [self.study(label, s) for label, s in doc.studies.items()]
+        probes = [self.probe(label, p) for label, p in doc.probes.items()]
         if self.problems:
             return None
         assert name is not None and geometry is not None and mesh is not None
@@ -349,6 +352,7 @@ class _Converter:
                 studies=tuple(s for s in studies if s is not None),
                 mesh=mesh,
                 description=doc.description,
+                probes=tuple(p for p in probes if p is not None),
             )
         except ModelValidationError as error:
             self.problems.extend(
@@ -527,6 +531,35 @@ class _Converter:
                 CouplingStrategy(doc.coupling_strategy),
             ),
         )
+
+    def probe(self, label: str, doc: ProbeDoc) -> Probe | None:
+        """Convert a probe, reporting a coordinate that is not a length at its own index."""
+        where: Location = ("probes", label)
+        name = self.attempt(where, lambda: Identifier(label))
+
+        def lengths(path: Location, values: list[QuantityText]) -> tuple[Quantity, ...] | None:
+            read = [
+                self.attempt((*path, index), _length, value) for index, value in enumerate(values)
+            ]
+            good = [q for q in read if q is not None]
+            return None if len(good) < len(read) else tuple(good)
+
+        if doc.point is not None:
+            point = lengths((*where, "point"), doc.point)
+            if name is None or point is None:
+                return None
+            return self.attempt((*where, "point"), PointProbe, name, point)
+        assert doc.line is not None
+        start = lengths((*where, "line", "from"), doc.line.start)
+        end = lengths((*where, "line", "to"), doc.line.end)
+        if name is None or start is None or end is None:
+            return None
+        return self.attempt((*where, "line"), LineProbe, name, start, end, doc.line.points)
+
+
+def _length(value: QuantityText) -> Quantity:
+    """Read a probe coordinate, which must be a length (a bare number is not)."""
+    return quantity(value).require_dimension("m", name="probe coordinate")
 
 
 def _model_property(name: str, value: PropertyDoc | QuantityText) -> Property:

@@ -11,7 +11,11 @@ import typer
 
 from omphys import __version__
 from omphys.application.dto.convert import Problem
-from omphys.application.ports.simulation import BoundaryQuantity, SimulationError
+from omphys.application.ports.simulation import (
+    BoundaryQuantity,
+    ProbeSummary,
+    SimulationError,
+)
 from omphys.application.use_cases.list_modules import ModuleStatus
 from omphys.domain.physics import Discretization
 from omphys.interfaces.api import (
@@ -155,6 +159,8 @@ def run_command(
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")
     for line in _boundary_lines(report.result.boundary_quantities):
         typer.echo(f"    {line}")
+    for line in _probe_lines(report.result.probes):
+        typer.echo(f"    {line}")
     for note in report.result.info.get("notes", ()):
         typer.echo(f"    note: {note}")
     typer.echo(f"    results in {report.output_dir}")
@@ -171,6 +177,22 @@ def _boundary_lines(quantities: Iterable[BoundaryQuantity]) -> list[str]:
         lines.append(
             f"{q.physics}.{q.name} through {q.boundary}: {q.value:.6g} {q.unit}{at}{where}"
         )
+    return lines
+
+
+def _probe_lines(probes: Iterable[ProbeSummary]) -> list[str]:
+    """Lines with each field on each probe at the last instant; the step named when it matters."""
+    probes = tuple(probes)
+    steps = {(p.study, p.step) for p in probes}
+    lines = []
+    for p in probes:
+        where = f" ({p.study}, step {p.step})" if len(steps) > 1 else ""
+        at = "" if p.time is None else f" at t = {p.time:g} s"
+        if p.kind == "point":
+            value = f"{p.minimum:.6g} {p.unit}"
+        else:
+            value = f"{p.minimum:.6g} to {p.maximum:.6g} {p.unit} ({p.points} points)"
+        lines.append(f"{p.physics}.{p.field} at probe {p.probe}: {value}{at}{where}")
     return lines
 
 

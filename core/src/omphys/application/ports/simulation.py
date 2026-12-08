@@ -140,6 +140,51 @@ class BoundaryQuantity:
 
 
 @dataclass(frozen=True, slots=True)
+class ProbeSummary:
+    """A field sampled on a probe at the last instant written, for the run report (ADR 0019).
+
+    Parameters
+    ----------
+    study : str
+        Name of the study.
+    step : int
+        Number of the step in the study, from 1.
+    physics : str
+        Label of the physics setup.
+    field : str
+        Field name (e.g. ``temperature``).
+    probe : str
+        Name of the probe.
+    kind : str
+        ``"point"`` or ``"line"``.
+    unit : str
+        SI unit of the values.
+    minimum, maximum : float
+        Smallest and largest value on the probe's points (equal for a point).
+    points : int
+        Number of points sampled.
+    time : float or None, optional
+        Instant of the values, in s, for a transient step (its final time);
+        ``None`` for a stationary step.
+    file : Path or None, optional
+        CSV file with the values at every instant written.
+    """
+
+    study: str
+    step: int
+    physics: str
+    field: str
+    probe: str
+    kind: str
+    unit: str
+    minimum: float
+    maximum: float
+    points: int
+    time: float | None = None
+    file: Path | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SolveResult:
     """What a solver produced.
 
@@ -154,12 +199,15 @@ class SolveResult:
     boundary_quantities : tuple of BoundaryQuantity, optional
         Quantities integrated over each named boundary, for the physics that
         define them.
+    probes : tuple of ProbeSummary, optional
+        Each solved field on each probe of the model, at the last instant written.
     """
 
     files: tuple[Path, ...]
     fields: tuple[FieldSummary, ...]
     info: Mapping[str, Any] = field(default_factory=dict)
     boundary_quantities: tuple[BoundaryQuantity, ...] = ()
+    probes: tuple[ProbeSummary, ...] = ()
 
 
 class SolverBackend(Protocol):
