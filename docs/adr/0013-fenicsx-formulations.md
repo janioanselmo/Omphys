@@ -1,6 +1,6 @@
 # ADR 0013: Modules publish FEniCSx formulations through `omphys.fenicsx`, built from a `FenicsxContext`
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08)
 - **Date:** 2026-12-08
 
 ## Context

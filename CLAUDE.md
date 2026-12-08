@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0013; a 0013 está proposta).
+Decisões: `docs/adr/` (0001–0013, todas aceitas).
 
 ## Situação atual
 
@@ -77,7 +77,7 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     padrão autorizada pelo Jânio, 08/12/2026). Só o rank 0 imprime e grava o manifesto.
   - Sem motor FEM (Windows), `infrastructure/engine.py` dá mensagem dizendo como instalar.
   - Formulações publicadas no grupo `omphys.fenicsx` e montadas com `FenicsxContext`
-    (**ADR 0013, proposta**: falta o Jânio aceitar).
+    (ADR 0013, aceita pelo Jânio em 08/12/2026).
   - Verificação do calor: MMS 2D com convecção, taxas L2 **P1 2,09; P2 3,10**; analíticas em
     1D, 2D e 3D (`modules/heat/tests/integration/`). Exemplo `examples/thermal/steel_wall`
     bate com a analítica (T(L) = 427,924 K) em 12 algarismos.
@@ -88,7 +88,7 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     `mesh.max_size` acima do padrão do Gmsh (~1/10 do domínio) não engrossa a malha; um só
     material constante por região; física no domínio todo.
   - [ ] Jânio: abrir `examples/thermal/steel_wall/results/steel_wall/steady_heat.xdmf` no
-        ParaView (gerado em 08/12/2026, ignorado pelo git) e aceitar ou não a ADR 0013.
+        ParaView (gerado em 08/12/2026, ignorado pelo git).
   - [ ] Conferir o CI do PR (job `integration` roda os testes novos) e fazer o merge (Jânio).
 - **Próximo passo proposto (fase 1, depois do merge):** estudo transiente do calor (Euler
   implícito e Crank–Nicolson, condição inicial, `output_every`), para o `copper_slab` rodar;
