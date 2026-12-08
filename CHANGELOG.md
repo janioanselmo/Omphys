@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- STL geometry: `geometry.source.cad` accepts `.stl` files (ASCII or binary, one or a list)
+  with a required `unit`, 3D only; each closed shell is a solid (regions by solid name or
+  `box`), faces from Gmsh's classification by `feature_angle` are selected by `plane` or
+  `box`; open, non-manifold, self-crossing, overlapping and nested solids are refused;
+  faceted geometry; mapping report in the manifest; `omphys cad FILE.stl --unit mm`.
 - CAD import in 2D (`space: 2d` and `2d_axisymmetric`): named planar faces in z = 0 become
   regions and outer edges become boundaries, selected with the new `line` selector
   (`{line: {x: 0 m}}`, axes `r`/`z` when axisymmetric) or a two-coordinate `box`; report with
