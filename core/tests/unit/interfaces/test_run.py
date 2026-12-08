@@ -12,6 +12,7 @@ import pytest
 from typer.testing import CliRunner
 
 from omphys.application.ports.simulation import (
+    BoundaryQuantity,
     FieldSummary,
     MeshedGeometry,
     SimulationError,
@@ -59,7 +60,12 @@ class FakeSolver:
         xdmf.write_text("", encoding="utf-8")
         steady = FieldSummary("heat", "temperature", "K", 273.15, 373.15)
         transient = FieldSummary("heat", "temperature", "K", 280.0, 300.0, 600.0)
-        return SolveResult((xdmf,), (steady, transient), {"engine": "fake"})
+        flows = (
+            BoundaryQuantity("main", 1, "heat", "heat_flow", "left", "W/m^2", -1600.0),
+            BoundaryQuantity("main", 1, "heat", "heat_flow", "right", "W/m^2", 1600.0),
+            BoundaryQuantity("main", 2, "heat", "heat_flow", "right", "W/m^2", 12.5, 600.0),
+        )
+        return SolveResult((xdmf,), (steady, transient), {"engine": "fake"}, flows)
 
 
 class FailingSolver:
@@ -91,6 +97,16 @@ def test_api_run_writes_to_results_named_after_the_model(model_file: Path) -> No
     assert manifest["model"]["name"] == "slab"
     assert manifest["mesh"] == {"cells": 10, "vertices": 11}
     assert manifest["engine"] == {"engine": "fake"}
+    assert manifest["boundary_quantities"][0] == {
+        "study": "main",
+        "step": 1,
+        "physics": "heat",
+        "name": "heat_flow",
+        "boundary": "left",
+        "unit": "W/m^2",
+        "value": -1600.0,
+    }
+    assert manifest["boundary_quantities"][2]["time"] == 600.0
 
 
 @pytest.mark.usefixtures("fake_engine")
@@ -102,6 +118,8 @@ def test_cli_run_reports_fields_and_output(model_file: Path, tmp_path: Path) -> 
     assert "10 cells, 11 vertices" in result.stdout
     assert "heat.temperature: 273.15 to 373.15 K\n" in result.stdout
     assert "heat.temperature: 280 to 300 K at t = 600 s" in result.stdout
+    assert "heat.heat_flow through left: -1600 W/m^2 (main, step 1)\n" in result.stdout
+    assert "heat.heat_flow through right: 12.5 W/m^2 at t = 600 s (main, step 2)" in result.stdout
     assert (out / "manifest.json").is_file()
 
 
@@ -143,3 +161,11 @@ def test_cli_run_prints_only_on_the_first_mpi_process(
     result = runner.invoke(app, ["run", str(model_file), "-o", str(tmp_path / "out")])
     assert result.exit_code == 0
     assert result.output == ""
+
+
+def test_boundary_lines_name_the_step_only_when_there_are_several() -> None:
+    from omphys.interfaces.cli.main import _boundary_lines
+
+    flow = BoundaryQuantity("main", 1, "heat", "heat_flow", "hot", "W", -2.5)
+    assert _boundary_lines([flow]) == ["heat.heat_flow through hot: -2.5 W"]
+    assert _boundary_lines([]) == []

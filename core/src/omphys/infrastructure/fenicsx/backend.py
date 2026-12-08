@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from omphys.application.ports.simulation import (
+    BoundaryQuantity,
     FieldSummary,
     MeshedGeometry,
     SimulationError,
@@ -18,7 +19,12 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.study import LinearSolver, SolverSettings, Stationary, Step, Transient
 from omphys.infrastructure.engine import engine_missing, single_threaded
-from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation, LinearForms
+from omphys.infrastructure.fenicsx.context import (
+    BoundaryIntegrand,
+    FenicsxContext,
+    FenicsxFormulation,
+    LinearForms,
+)
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, newton_options
 from omphys.infrastructure.fenicsx.transient import integrate
 
@@ -70,6 +76,10 @@ class FenicsxSolverBackend:
     space before it is written: the file keeps its values at the mesh nodes
     and loses the higher-order part between them. The field summaries
     (minimum and maximum) come from the solution itself, not from the file.
+
+    A formulation with ``boundary_quantities`` gets them integrated over each
+    named boundary of the model after the solve (at the final time of a
+    transient step) and summed over the MPI processes.
     """
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
@@ -100,6 +110,7 @@ class FenicsxSolverBackend:
         output_dir.mkdir(parents=True, exist_ok=True)
         files: list[Path] = []
         fields: list[FieldSummary] = []
+        boundary: list[BoundaryQuantity] = []
         unknowns = 0
         time_steps = 0
         newton_iterations = 0
@@ -114,9 +125,15 @@ class FenicsxSolverBackend:
                     where = f"{study.name}_step{number}" if numbered else str(study.name)
                     stem = f"{where}_{setup.label}"
                     with single_threaded():
-                        path, summary, dofs, iterations = self._solve_one(
+                        path, summary, dofs, iterations, quantities = self._solve_one(
                             model, mesh, setup, step, output_dir, stem, states
                         )
+                    boundary.extend(
+                        BoundaryQuantity(
+                            str(study.name), number, summary.physics, name, b, unit, value, at
+                        )
+                        for name, b, unit, value, at in quantities
+                    )
                     newton_iterations += iterations
                     files.extend((path, path.with_suffix(".h5")))
                     fields.append(summary)
@@ -135,7 +152,7 @@ class FenicsxSolverBackend:
             info["time_steps"] = time_steps
         if newton_iterations:
             info["newton_iterations"] = newton_iterations
-        return SolveResult(tuple(files), tuple(fields), info)
+        return SolveResult(tuple(files), tuple(fields), info, tuple(boundary))
 
     def _solve_one(
         self,
@@ -146,8 +163,12 @@ class FenicsxSolverBackend:
         output_dir: Path,
         stem: str,
         states: dict[str, Any],
-    ) -> tuple[Path, FieldSummary, int, int]:
-        """Solve one physics in one step: file, summary, unknowns and Newton iterations."""
+    ) -> tuple[Path, FieldSummary, int, int, list[_Integral]]:
+        """Solve one physics in one step.
+
+        Returns the file, the field summary, the unknowns, the Newton
+        iterations and the boundary quantities (name, boundary, unit, value, time).
+        """
         import ufl
         from dolfinx import fem
         from dolfinx.io import XDMFFile
@@ -204,7 +225,43 @@ class FenicsxSolverBackend:
         index_map = uh.function_space.dofmap.index_map
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
         summary = FieldSummary(label, forms.field_name, variable.si_unit, low, high, instant)
-        return path, summary, dofs, iterations
+        report = getattr(formulation, "boundary_quantities", None)
+        integrands: list[BoundaryIntegrand] = [] if report is None else report(context, setup, uh)
+        quantities = [
+            (item.name, name, item.unit, value, instant)
+            for item in integrands
+            for name, value in integrate_over_boundaries(context, item.integrand)
+        ]
+        return path, summary, dofs, iterations, quantities
+
+
+_Integral = tuple[str, str, str, float, float | None]
+"""A boundary quantity before it is labelled: name, boundary, unit, value and time."""
+
+
+def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[tuple[str, float]]:
+    """Integrate ``integrand`` over each named boundary of the model, summed over the processes.
+
+    Uses :meth:`FenicsxContext.ds`, so axisymmetric models carry the weight
+    ``2 pi r``. Each exterior facet belongs to one process, so the local
+    integrals add up to the global one.
+
+    Returns
+    -------
+    list of (str, float)
+        Boundary name and value, in the order of the model's boundaries.
+    """
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    comm = context.mesh.comm
+    values = []
+    for name in context.model.geometry.boundary_names:
+        if str(name) not in context.meshed.boundary_tags:  # pragma: no cover - mesher ensures it
+            continue
+        local = fem.assemble_scalar(fem.form(integrand * context.ds([name])))
+        values.append((str(name), float(comm.allreduce(float(local), op=MPI.SUM))))
+    return values
 
 
 def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> Any:

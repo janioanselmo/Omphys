@@ -246,6 +246,27 @@ started above the solution approach it from above and do not overshoot below
 absolute zero. In a transient step Newton starts each time step from the
 previous time level $T^n$.
 
+## Heat flow through a boundary
+
+After each solve (at the final time of a transient step) the module reports,
+for every named boundary $\Gamma_i$, the heat flowing out of the domain:
+
+$$
+\dot Q_i = \int_{\Gamma_i} -k(T_h)\, \nabla T_h \cdot \mathbf{n} \, ds
+$$
+
+with the outward unit normal $\mathbf{n}$, so $\dot Q_i > 0$ when heat leaves.
+It is in W in 3D and axisymmetric models (the measure carries $2 \pi r$), W/m
+per unit depth in plane 2D and W/m² in 1D. In a steady state, with every outer
+face either in a named boundary or insulated, the energy balance is
+$\sum_i \dot Q_i = \int_\Omega Q \, dx$.
+
+$\dot Q_i$ uses the gradient of the discrete field, which converges one order
+slower than the field: $O(h^p)$ for $P_p$ elements. The balance therefore holds
+up to that error, not to round-off. A variationally consistent flux (the
+residual of the weak form tested with the boundary's shape functions) would be
+exactly conservative; it is not implemented.
+
 ## Assumptions and limitations
 
 Confirmed by the code, as of this version:
@@ -363,6 +384,19 @@ forms plus the manufactured source.
   same value (relative $10^{-7}$).
 - **MMS:** the convection MMS above with a five-point table of $k$ between 250
   and 450 K. L2 rates measured: P1 2.09, P2 2.91.
+
+### Boundary heat flow
+
+`test_heat_boundary_flow.py`, values from `boundary_quantities`:
+
+| Problem | Expected | Result |
+| --- | --- | --- |
+| Wall $L = 10$ cm, $k = 14.9$ W/(m·K), 473.15 K and 293.15 K on its faces, 1D, 2D and 3D (P1) | $\mp k \Delta T A / L$ on the hot and cold faces | Relative $10^{-14}$ (linear field) |
+| Same wall, 2D, convection ($h = 50$) on the cold face | $\mp (T_0 - T_\infty) A / (L/k + 1/h)$ | Relative $10^{-14}$ |
+| Same wall, $Q = 10^5$ W/m³, both faces at 293.15 K, 1D and 3D | $Q V / 2$ out of each face, sum $Q V$ | P2: relative $3 \times 10^{-13}$; P1 (10 cells): each face $Q (L - h)/2$, 10 % low, as the secant slope predicts |
+| Pipe wall, $r_1 = 5$, $r_2 = 8$ cm, $H = 1$ cm, $k = 0.5$, 450 K and 290 K (axisymmetric) | $2 \pi k \Delta T H / \ln(r_2/r_1) = 10.6947$ W | Mesh 2, 1, 0.5 mm: P1 inner face 1.6e-2, 8.5e-3, 4.2e-3 (order 1); P2 1.7e-4, 4.8e-5, 1.2e-5 (order 2) |
+| Kirchhoff wall above, $k(T)$ | $\mp h (T_s - T_\infty) = \mp 27703.3$ W/m² | P1 (5 mm): 0.7 % (hot), 0.9 % (cooled); P2: $5 \times 10^{-5}$, $8 \times 10^{-5}$ |
+| Wall between fixed temperatures, transient to 20 000 s ($\gg L^2/\alpha$) | Steady value at the final time | Relative $10^{-6}$ |
 
 ### Steady limit and restart
 

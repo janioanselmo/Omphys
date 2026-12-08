@@ -27,3 +27,7 @@ Crank-Nicolson) studies, with FEniCSx (`omphys_heat.infrastructure.fenicsx`).
 - Closed-form solutions: steady walls in 1D, 2D and 3D (temperature, flux,
   convection, source); 1D wall with radiation and convection; Fourier series of
   a cooling slab; lumped radiative cooling; steady limit of a long transient.
+- Boundary heat flow (`heat_flow` in the manifest): walls with fixed
+  temperatures or convection exact to 1e-14; source wall energy balance exact
+  with P2; pipe wall converges at order 1 (P1) and 2 (P2), relative error
+  4e-3 and 1e-5 with a 0.5 mm mesh.

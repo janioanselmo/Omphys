@@ -24,8 +24,13 @@ omphys run examples/thermal/steel_wall/model.yaml
 ```text
 ok  examples/thermal/steel_wall/model.yaml: 2624 cells, 705 vertices
     heat.temperature: 427.924 to 473.15 K
+    heat.heat_flow through hot_face: -269.548 W
+    heat.heat_flow through cooled_face: 269.548 W
     results in examples/thermal/steel_wall/results/steel_wall
 ```
+
+The `heat_flow` lines are the heat crossing each named boundary (6738.7 W/m²
+times the 0.04 m² face): see [Boundary quantities](#boundary-quantities).
 
 Options:
 
@@ -61,7 +66,39 @@ drive.
 and PETSc versions, platform, number of processes, the SHA-256 of the model
 content (independent of comments and key order), mesh size, unknowns, timings,
 the range of each field (at the final time, given as `time` in s, for a
-transient step) and the files written.
+transient step), the boundary quantities and the files written.
+
+### Boundary quantities
+
+A physics may report quantities integrated over each named boundary; they are
+listed under `boundary_quantities` in `manifest.json` (study, step, physics,
+name, boundary, unit, value and, for a transient step, the final `time` in s)
+and printed by `omphys run`. Values are summed over all MPI processes.
+
+Heat reports `heat_flow`, the heat crossing the boundary,
+∫ -k ∇T·n ds with the outward normal n:
+
+- **Sign:** positive when heat leaves the domain through the boundary,
+  negative when it enters. In a steady state the values over all boundaries add
+  up to the power of the sources (zero without sources), since outer faces
+  that belong to no named boundary are insulated.
+- **Unit:** W in 3D and `2d_axisymmetric` (the whole solid of revolution);
+  W/m, per metre of depth, in plane 2D; W/m² in 1D.
+- **Accuracy:** it is computed from the gradient of the solved temperature, so
+  it converges more slowly than the temperature: first order in the cell size
+  with P1 elements. Through a fixed-temperature face of a wall with a heat
+  source, P1 with 10 cells across gives 10 % less than the exact value. Refine
+  the mesh near the boundaries of interest before comparing with another code.
+  With k(T), it uses k at the solved temperature.
+
+```json
+"boundary_quantities": [
+  {"study": "steady", "step": 1, "physics": "heat", "name": "heat_flow",
+   "boundary": "hot_face", "unit": "W", "value": -269.5477386934654},
+  {"study": "steady", "step": 1, "physics": "heat", "name": "heat_flow",
+   "boundary": "cooled_face", "unit": "W", "value": 269.5477386934684}
+]
+```
 
 ## From Python
 

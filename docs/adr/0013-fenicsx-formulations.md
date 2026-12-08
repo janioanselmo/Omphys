@@ -68,6 +68,22 @@ duplicate tag lookups, unit handling and material checks.
   `supports_axisymmetric = True` when its forms hold on such models (vector
   physics need hoop terms); the backend refuses the model otherwise. An
   optional attribute, so the contract is extended without breaking it.
+- 2026-12-08 (boundary quantities): a formulation may define
+  `boundary_quantities(context, setup, u) -> list[BoundaryIntegrand]`, each a
+  name, an SI unit and a scalar UFL integrand on the solution `u`. After each
+  solve (at the final time of a transient step) the backend integrates every
+  integrand with `context.ds` over each named boundary of the model (so with
+  the 2πr weight on axisymmetric models), sums over the MPI processes and
+  returns the values as `BoundaryQuantity` in `SolveResult`; the run manifest
+  records them under `boundary_quantities` and `omphys run` prints them. The
+  core stays physics-agnostic: it only integrates what the module gives.
+  `context.boundary_measure_unit` (m², m on plane 2D, 1 in 1D) lets the module
+  state the unit of the integral. Heat reports `heat_flow`, -k∇T·n with the
+  outward normal (positive when heat leaves), with k(T) when tabulated. It is
+  computed from the gradient of the discrete field, so it converges at order p
+  for Pp elements; a variationally consistent (residual-based) flux, exactly
+  conservative, is a possible later refinement. Optional, so the contract is
+  extended without breaking it.
 
 ## Alternatives considered
 

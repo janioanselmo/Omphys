@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
 
 from omphys import __version__
-from omphys.application.ports.simulation import SimulationError
+from omphys.application.ports.simulation import BoundaryQuantity, SimulationError
 from omphys.application.use_cases.list_modules import ModuleStatus
 from omphys.interfaces.api import (
     cad_entities,
@@ -133,7 +133,23 @@ def run_command(
     for f in report.result.fields:
         at = "" if f.time is None else f" at t = {f.time:g} s"
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")
+    for line in _boundary_lines(report.result.boundary_quantities):
+        typer.echo(f"    {line}")
     typer.echo(f"    results in {report.output_dir}")
+
+
+def _boundary_lines(quantities: Iterable[BoundaryQuantity]) -> list[str]:
+    """Lines with each quantity integrated over a boundary; the step is named when it matters."""
+    quantities = tuple(quantities)
+    steps = {(q.study, q.step) for q in quantities}
+    lines = []
+    for q in quantities:
+        where = f" ({q.study}, step {q.step})" if len(steps) > 1 else ""
+        at = "" if q.time is None else f" at t = {q.time:g} s"
+        lines.append(
+            f"{q.physics}.{q.name} through {q.boundary}: {q.value:.6g} {q.unit}{at}{where}"
+        )
+    return lines
 
 
 def _mapping_lines(report: Mapping[str, Any]) -> list[str]:
