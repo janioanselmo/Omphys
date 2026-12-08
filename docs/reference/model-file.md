@@ -39,7 +39,7 @@ materials:
         extrapolation: constant   # constant | error (the FEniCSx backend needs constant)
         valid_for: {temperature: [250 K, 450 K]}
     # Heat: thermal_conductivity may be a table in temperature (solved with Newton);
-    # density and heat_capacity must be constant for now.
+    # density and heat_capacity may be tables in temperature too (ADR 0024).
     references:
       book: {citation: "Author, Title, Publisher, Year.", doi: 10.xxxx/yyyy}
 

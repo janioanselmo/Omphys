@@ -13,6 +13,7 @@ inside the functions.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -79,6 +80,174 @@ def interpolate_table(
             piece = ys[i] + slope * (x - xs[i])
         result = ufl.conditional(ufl.lt(x, xs[i + 1]), piece, result)
     return ufl.conditional(ufl.lt(x, xs[0]), ys[0], result)
+
+
+TableFactor = float | TableLike
+"""A factor of :func:`table_product_integral`: a constant (SI) or a table in the variable."""
+
+
+def _table_value(points: Sequence[float], values: Sequence[float], x: float) -> float:
+    """Linear interpolation of a table at ``x``, held constant outside its points."""
+    if x <= points[0]:
+        return values[0]
+    if x >= points[-1]:
+        return values[-1]
+    for i in range(len(points) - 1):
+        if x <= points[i + 1]:
+            weight = (x - points[i]) / (points[i + 1] - points[i])
+            return values[i] + weight * (values[i + 1] - values[i])
+    return values[-1]  # pragma: no cover - the loop returns
+
+
+def _multiply(p: Sequence[float], q: Sequence[float]) -> list[float]:
+    """Coefficients (lowest degree first) of the product of two polynomials."""
+    result = [0.0] * (len(p) + len(q) - 1)
+    for i, a in enumerate(p):
+        for j, b in enumerate(q):
+            result[i + j] += a * b
+    return result
+
+
+def _horner(coefficients: Sequence[float], s: float) -> float:
+    """Value of a polynomial (lowest degree first) at ``s``."""
+    result = 0.0
+    for c in reversed(coefficients):
+        result = result * s + c
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class PiecewisePolynomial:
+    r"""A piecewise polynomial in one variable, as :func:`table_product_integral` builds it.
+
+    With knots :math:`x_0 < \dots < x_n` there are :math:`n + 2` pieces: below
+    :math:`x_0`, one per interval :math:`[x_{i-1}, x_i)` and from :math:`x_n` on.
+    Piece ``k`` is :math:`\sum_j c_{kj} (x - o_k)^j` with the origin
+    :math:`o_k` of :attr:`origins`. Without knots there is one piece.
+
+    Parameters
+    ----------
+    knots : tuple of float
+        Where the pieces change, strictly increasing (SI units).
+    origins : tuple of float
+        Origin of each piece's variable ``s = x - origin``.
+    pieces : tuple of tuple of float
+        Coefficients of each piece in ``s``, lowest degree first.
+    """
+
+    knots: tuple[float, ...]
+    origins: tuple[float, ...]
+    pieces: tuple[tuple[float, ...], ...]
+
+    def piece(self, x: float) -> int:
+        """Index of the piece that holds ``x`` (a knot belongs to the piece on its right)."""
+        for i, knot in enumerate(self.knots):
+            if x < knot:
+                return i
+        return len(self.knots)
+
+    def __call__(self, x: float) -> float:
+        """Value at ``x``."""
+        k = self.piece(x)
+        return _horner(self.pieces[k], x - self.origins[k])
+
+
+def table_product_integral(
+    factors: Sequence[TableFactor], reference: float
+) -> PiecewisePolynomial:
+    r"""Exact antiderivative of a product of tables, zero at ``reference`` (ADR 0024).
+
+    Each factor is a constant or a table, linear between its points and held
+    constant outside them (as :func:`interpolate_table` evaluates it). The
+    product is a polynomial on each interval between the union of the points,
+    so its antiderivative :math:`H(x) = \int_{x_{ref}}^{x} \prod_i f_i(s) \, ds`
+    is a polynomial of one degree more there (cubic for two tables). Outside
+    the points every factor is constant and :math:`H` is linear. :math:`H` is
+    continuous with a continuous derivative, the product itself.
+
+    Parameters
+    ----------
+    factors : sequence of float or TableLike
+        The factors: constants and tables, all in the same variable, in SI units.
+    reference : float
+        Where :math:`H` vanishes, in SI units of the variable.
+
+    Returns
+    -------
+    PiecewisePolynomial
+        :math:`H`, with the union of the table points as knots.
+    """
+    tables = [
+        ([p.si_value for p in f.points], [v.si_value for v in f.values])
+        for f in factors
+        if not isinstance(f, float | int)
+    ]
+    constant = 1.0
+    for f in factors:
+        if isinstance(f, float | int):
+            constant *= float(f)
+    knots = sorted({x for points, _ in tables for x in points})
+    if not knots:
+        return PiecewisePolynomial((), (reference,), ((0.0, constant),))
+
+    def linear(start: float, end: float | None) -> list[float]:
+        """Product on [start, end] (constant beyond the last knot) as a polynomial in s."""
+        product = [constant]
+        for points, values in tables:
+            low = _table_value(points, values, start)
+            slope = (
+                0.0 if end is None else (_table_value(points, values, end) - low) / (end - start)
+            )
+            product = _multiply(product, [low, slope])
+        return product
+
+    def antiderivative(product: Sequence[float], at_origin: float) -> tuple[float, ...]:
+        return (at_origin, *(c / (j + 1) for j, c in enumerate(product)))
+
+    below = linear(knots[0], None)[:1]  # constant: every table is at its first value
+    origins = [knots[0]]
+    pieces = [antiderivative(below, 0.0)]
+    value = 0.0  # H(knots[i]) with H(knots[0]) = 0 for now
+    for start, end in itertools.pairwise(knots):
+        piece = antiderivative(linear(start, end), value)
+        origins.append(start)
+        pieces.append(piece)
+        value = _horner(piece, end - start)
+    origins.append(knots[-1])
+    pieces.append(antiderivative(linear(knots[-1], None)[:1], value))
+    shifted = PiecewisePolynomial(tuple(knots), tuple(origins), tuple(pieces))
+    offset = shifted(reference)
+    return PiecewisePolynomial(
+        shifted.knots,
+        shifted.origins,
+        tuple((p[0] - offset, *p[1:]) for p in shifted.pieces),
+    )
+
+
+def integrate_table_product(factors: Sequence[TableFactor], x: Any, reference: float) -> Any:
+    """UFL expression of :func:`table_product_integral` in ``x`` (SI units).
+
+    A nested ``ufl.conditional`` of the polynomial pieces, with the structure
+    of :func:`interpolate_table`; UFL differentiates it branch by branch, so
+    its derivative in ``x`` is the product of the interpolated tables.
+    """
+    import ufl
+
+    h = table_product_integral(factors, reference)
+
+    def piece(k: int) -> Any:
+        s = x - h.origins[k]
+        result: Any = h.pieces[k][-1]
+        for c in reversed(h.pieces[k][:-1]):
+            result = result * s + c
+        return result
+
+    if not h.knots:
+        return piece(0)
+    result = piece(len(h.knots))
+    for k in range(len(h.knots) - 1, -1, -1):
+        result = ufl.conditional(ufl.lt(x, h.knots[k]), piece(k), result)
+    return result
 
 
 def _functions() -> dict[str, Callable[..., Any]]:

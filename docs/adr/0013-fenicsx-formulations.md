@@ -156,6 +156,17 @@ duplicate tag lookups, unit handling and material checks.
   user and whose residual carries the problem's own data (Dirichlet values,
   sources, ambient, previous time step), in the residual's units. Starts at
   least as close as zero are unchanged. Details in the `nonlinear.py` docstring.
+- 2026-12-08 (nonlinear storage, ADR 0024): a formulation may define
+  `storage(context, setup, u) -> form | None` (protocol `Storage`), called only
+  in transient steps. A form `S(u; v)` replaces `mass`: the θ step takes
+  `(S(u^{n+1}; v) - S(u^n; v)) / dt`, not θ-weighted, and goes through Newton
+  (`NewtonThetaStepper` and `integrate` take `storage`; `nonlinear` may then
+  be `None`). The context gains `material_integral(names, fields, reference)`,
+  the exact antiderivative in a solved field of a product of properties
+  (piecewise polynomial for tables, DG0 product times `x - reference` for
+  constants). Heat uses it for H(T) = ∫ρc_p dT when ρ or c_p is tabulated.
+  Manifest: `nonlinear_storage` lists the physics. Optional, so the contract
+  is extended without breaking it.
 
 ## Alternatives considered
 
