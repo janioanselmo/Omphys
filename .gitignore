@@ -28,6 +28,8 @@ docs/_build/
 *.msh
 results/
 runs/
+!**/src/**/results/
+!**/src/**/runs/
 !benchmarks/**/reference/**
 
 # FreeCAD backups
@@ -38,3 +40,6 @@ runs/
 .DS_Store
 .idea/
 .vscode/
+
+# Tool caches
+.import_linter_cache/

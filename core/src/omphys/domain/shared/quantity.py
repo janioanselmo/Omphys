@@ -50,7 +50,8 @@ def _as_pint(value: float, unit: str, *, difference: bool) -> PlainQuantity[Any]
     except (pint.UndefinedUnitError, pint.errors.DefinitionSyntaxError) as error:
         msg = f"unknown unit {unit!r}: {error}"
         raise UnitError(msg) from error
-    except (AttributeError, TypeError, ValueError, pint.PintError) as error:
+    except (AssertionError, AttributeError, TypeError, ValueError, pint.PintError) as error:
+        # pint 0.26 on Python 3.11 fails some malformed expressions with an assert.
         msg = f"cannot read unit {unit!r}: {error}"
         raise UnitError(msg) from error
     return quantity
