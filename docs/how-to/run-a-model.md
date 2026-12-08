@@ -181,7 +181,9 @@ else:
 
 Stationary and transient studies of one physics at a time, on a Gmsh
 primitive (also `2d_axisymmetric`), a CAD file (STEP, IGES, BREP: solids in
-3D, a section of planar faces in `2d` and `2d_axisymmetric`) or a Gmsh
+3D, a section of planar faces in `2d` and `2d_axisymmetric`), STL surface
+meshes (closed shells as solids, 3D; see
+[Mesh an STL geometry](mesh-an-stl-file.md)) or a Gmsh
 mesh file (`.msh`; see `geometry.source` in the
 [model file reference](../reference/model-file.md)),
 with constant material properties (thermal conductivity may also be a table in
@@ -273,4 +275,4 @@ processes, and solver threads made each factorisation much slower. Set
 `OMP_NUM_THREADS` (or `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`) to choose
 otherwise.
 
-Coupling, STL and FreeCAD geometry come next.
+Coupling and FreeCAD geometry come next.

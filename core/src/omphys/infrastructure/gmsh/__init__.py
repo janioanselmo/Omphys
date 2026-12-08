@@ -3,8 +3,9 @@
 Primitives (interval, rectangle, box) with named sides, and CAD files (STEP,
 IGES, BREP) through OpenCASCADE, with CAD solid names as regions and geometric
 selectors for boundaries (RF-02, RF-31; ADR 0003, 0009, 0014), and ready-made
-Gmsh meshes (``.msh``) whose physical groups are the regions and boundaries.
-STL and FreeCAD files come later.
+Gmsh meshes (``.msh``) whose physical groups are the regions and boundaries,
+and STL surface meshes (closed shells become solids, faceted). FreeCAD files
+come later.
 """
 
 from omphys.infrastructure.gmsh.cad import (
@@ -25,6 +26,13 @@ from omphys.infrastructure.gmsh.primitives import (
     PrimitiveSource,
     parse_source,
 )
+from omphys.infrastructure.gmsh.stl import (
+    GmshStlMesher,
+    StlSource,
+    parse_stl_source,
+    read_stl,
+    stl_inventory,
+)
 
 __all__ = [
     "CadEntity",
@@ -33,10 +41,15 @@ __all__ = [
     "GmshMeshFileReader",
     "GmshMesher",
     "GmshPrimitiveMesher",
+    "GmshStlMesher",
     "MeshFileSource",
     "PrimitiveSource",
+    "StlSource",
     "inventory",
     "parse_cad_source",
     "parse_mesh_source",
     "parse_source",
+    "parse_stl_source",
+    "read_stl",
+    "stl_inventory",
 ]

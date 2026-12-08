@@ -225,14 +225,19 @@ def _mapping_lines(report: Mapping[str, Any]) -> list[str]:
     free = report.get(f"unselected_outer_{side}s", 0)
     if free:
         lines.append(f"{free} outer {side}(s) without a boundary: natural condition")
+    if "note" in report:
+        lines.append(str(report["note"]))
     return lines
 
 
 @app.command()
 def cad(
-    path: Annotated[Path, typer.Argument(help="CAD file (STEP, IGES, BREP) or Gmsh mesh (.msh).")],
+    path: Annotated[
+        Path, typer.Argument(help="CAD file (STEP, IGES, BREP, STL) or Gmsh mesh (.msh).")
+    ],
     unit: Annotated[
-        str | None, typer.Option("--unit", "-u", help="Length unit of a BREP file, e.g. mm.")
+        str | None,
+        typer.Option("--unit", "-u", help="Length unit of a BREP or STL file, e.g. mm."),
     ] = None,
 ) -> None:
     """List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's groups."""

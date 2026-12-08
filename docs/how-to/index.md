@@ -7,6 +7,7 @@ Recipes for a specific goal.
 
 run-a-model
 sample-fields-with-probes
+mesh-an-stl-file
 create-a-module
 use-on-windows
 compare-with-another-code
