@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
   `time_steps_rejected`, `time_steps_failed`, `time_step_min_s` and `time_step_max_s`.
   Verified: the final error scales as `tol^(1/2)` (Euler) and `tol^(2/3)` (Crank-Nicolson).
   Fixed steps are unchanged. Domain: `AdaptiveStepping`, `StepController`, `StepStatistics`.
+- Interfaces between regions in the domain (ADR 0020, step 1): `Boundary.sides` and
+  `restricted`, `Geometry.interfaces`, condition `Placement` (outer, interface, any),
+  `BoundaryConditionKind.CONTACT`, and the validation rules 1–6 with located errors; heat
+  declares `surface_heat_source` (interfaces only) and `temperature` anywhere. Not yet in
+  the model file; `omphys run` refuses models with interfaces until they are meshed.
 - Newton's method falls back to pseudo-transient continuation when it fails (k(T) or
   radiation from a start far off); cases that converged before are unchanged. The manifest
   reports `newton_strategy` (and `newton_continued`, `newton_pseudo_steps`).
@@ -279,6 +284,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Newton's method no longer reports a wrong solution as converged when the initial value is
+  far off: the relative tolerance is now measured against the smaller of the starting
+  residual and the residual of the zero field, so it does not loosen with an absurd start
+  (a radiation plate at 300 K started from 1e5 K stopped at 717 K; now 300 K). Starts closer
+  than the zero field are unchanged.
 - `mesh.max_size` larger than Gmsh's default size (about a tenth of the bounding-box
   diagonal) now coarsens the mesh, for primitives and CAD files; point sizes are switched off
   when `max_size` is given (finer meshes unchanged).

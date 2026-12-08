@@ -16,6 +16,7 @@ from omphys.domain.physics.conditions import (
     BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
+    Placement,
     Source,
     SourceType,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "Parameters",
     "PhysicsInterface",
     "PhysicsSetup",
+    "Placement",
     "SetupValue",
     "Source",
     "SourceType",

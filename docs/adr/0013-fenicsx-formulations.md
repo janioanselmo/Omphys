@@ -147,6 +147,15 @@ duplicate tag lookups, unit handling and material checks.
   nleqerr, newtontr) and with a Newton homotopy; pseudo-transient needs nothing
   from the physics. Manifest: `newton_strategy`, and `newton_continued` /
   `newton_pseudo_steps` when used; `newton_iterations` counts failed attempts.
+- 2026-12-08 (ticket NEWTON_FALSE_CONVERGENCE): the Newton stopping test no
+  longer depends on the start. SNES's `rtol` is relative to the starting
+  residual, so an absurd start (1e5 K) let it stop at a wrong field and call
+  it converged. Before each Newton run the effective `rtol` becomes
+  `rtol · min(1, ‖F(0)‖ / ‖F(u₀)‖)`: the result must be as converged as if
+  Newton had started from the zero field, a start that does not depend on the
+  user and whose residual carries the problem's own data (Dirichlet values,
+  sources, ambient, previous time step), in the residual's units. Starts at
+  least as close as zero are unchanged. Details in the `nonlinear.py` docstring.
 
 ## Alternatives considered
 
