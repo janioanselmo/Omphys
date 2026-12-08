@@ -80,6 +80,9 @@ All notable changes to this project are documented here. The format follows
   and against lumped radiative cooling (Crank-Nicolson and backward Euler).
 - The FEniCSx backend limits BLAS and OpenMP to one thread while solving (`threadpoolctl`,
   added to `environment.yml`), unless `OMP_NUM_THREADS` or similar is set.
+- `ParameterSpec.needed_by_transient`: an optional material property that transient steps
+  need. `SimulationModel` (and so `omphys validate`) reports materials that lack it in a
+  physics solved by a transient step; heat flags `density` and `heat_capacity`.
 
 ### Changed
 

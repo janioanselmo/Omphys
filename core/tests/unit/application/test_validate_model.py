@@ -68,7 +68,10 @@ TOY = PhysicsInterface(
         ),
     ),
     source_types=(SourceType(i("heat_source"), (ParameterSpec(i("power_density"), "W/m**3"),)),),
-    material_properties=(ParameterSpec(i("thermal_conductivity"), "W/(m*K)"),),
+    material_properties=(
+        ParameterSpec(i("thermal_conductivity"), "W/(m*K)"),
+        ParameterSpec(i("density"), "kg/m**3", required=False, needed_by_transient=True),
+    ),
 )
 
 COPPER = Material(
@@ -177,6 +180,7 @@ def test_full_options() -> None:
         "geometric_order": 2,
         "cell_shape": "hypercube",
     }
+    data["materials"]["copper"]["properties"] = {"density": "8960 kg/m^3"}
     data["studies"] = {
         "main": {
             "coupling_strategy": "segregated",
@@ -347,6 +351,20 @@ def test_cross_reference_problems_come_from_the_model() -> None:
     assert "model.yaml: material assignment copper: unknown region slb; regions: slab" in text
     assert "physics heat: unknown boundary hott; boundaries: hot, cold" in text
     assert "region slab has no material" in text
+
+
+def test_transient_step_needs_properties_the_materials_lack() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [
+        {"type": "transient", "span": {"end": "1 min", "step": "1 s"}}
+    ]
+    assert messages(run(data)) == (
+        "model.yaml: study main, step 1: physics heat: material metals/copper in region slab "
+        "lacks density (needed by transient steps)"
+    )
+    data["materials"]["copper"]["properties"] = {"density": "8960 kg/m^3"}
+    report = run(data)
+    assert report.ok, messages(report)
 
 
 def test_physics_level_problem() -> None:

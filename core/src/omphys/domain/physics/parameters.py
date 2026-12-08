@@ -34,13 +34,18 @@ class ParameterSpec:
         Inclusive bounds, with the dimension of ``unit``.
     description : str, optional
         One line for documentation and error messages.
+    needed_by_transient : bool, optional
+        For an optional material property (``required=False``): whether every
+        material of a physics solved in a transient step must give it (e.g.
+        density and heat capacity for heat transfer). ``False`` by default.
 
     Raises
     ------
     UnitError
         If ``unit`` is unknown or a bound has another dimension.
     InvariantViolationError
-        If ``minimum > maximum``.
+        If ``minimum > maximum``, or ``needed_by_transient`` is set on a
+        required parameter (it is needed everywhere already).
     """
 
     name: Identifier
@@ -49,9 +54,16 @@ class ParameterSpec:
     minimum: Quantity | None = None
     maximum: Quantity | None = None
     description: str = ""
+    needed_by_transient: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        if self.required and self.needed_by_transient:
+            msg = (
+                f"parameter {self.name}: needed_by_transient applies only to optional "
+                "parameters (required=False)"
+            )
+            raise InvariantViolationError(msg)
         Quantity.of(1, self.unit)  # raises UnitError if the unit is unknown
         for bound in (self.minimum, self.maximum):
             if bound is not None:

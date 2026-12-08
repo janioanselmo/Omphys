@@ -1,5 +1,7 @@
 """Tests for the SimulationModel aggregate, using a toy heat-like physics defined here."""
 
+from dataclasses import replace
+
 import pytest
 
 from omphys.domain.geometry import Boundary, Geometry, Region, Space
@@ -309,3 +311,83 @@ def test_material_assignment_invariants() -> None:
         MaterialAssignment(i("m"), LIVER, ())
     with pytest.raises(InvariantViolationError, match="repeats regions: a"):
         MaterialAssignment(i("m"), LIVER, (i("a"), i("a")))
+
+
+# ----------------------------------------------------------------- needed by transient steps
+
+TRANSIENT_TOY = replace(
+    TOY,
+    material_properties=(
+        *TOY.material_properties,
+        ParameterSpec(i("density"), "kg/m**3", required=False, needed_by_transient=True),
+    ),
+)
+SPAN = TimeSpan(end=q("60 s"), step=q("1 s"))
+WARM = (InitialCondition(i("temperature"), q("37 degC")),)
+
+
+def transient_heat() -> PhysicsSetup:
+    return heat(interface=TRANSIENT_TOY, initial_conditions=WARM)
+
+
+def test_transient_step_needs_flagged_properties() -> None:
+    problems = problems_of(
+        physics=(transient_heat(),), studies=(Study(i("main"), (Transient(SPAN),)),)
+    )
+    assert problems == (
+        "study main, step 1: physics heat: material bio/liver in region tissue lacks density "
+        "(needed by transient steps)",
+        "study main, step 1: physics heat: material metals/steel in region electrode lacks "
+        "density (needed by transient steps)",
+    )
+
+
+def test_stationary_steps_do_not_need_flagged_properties() -> None:
+    assert model(physics=(transient_heat(),), studies=(Study(i("main"), (Stationary(),)),))
+
+
+def test_flagged_property_present_is_accepted() -> None:
+    dense = material("x/dense", thermal_conductivity="1 W/(m*K)", density="1000 kg/m**3")
+    assert model(
+        materials=everywhere(dense),
+        physics=(transient_heat(),),
+        studies=(Study(i("main"), (Transient(SPAN),)),),
+    )
+
+
+def test_flagged_property_reported_once_across_steps_and_studies() -> None:
+    problems = problems_of(
+        materials=everywhere(LIVER),
+        physics=(transient_heat(),),
+        studies=(
+            Study(i("a"), (Stationary(), Transient(SPAN), Transient(SPAN))),
+            Study(i("b"), (Transient(SPAN),)),
+        ),
+    )
+    assert problems == (
+        "study a, step 2: physics heat: material bio/liver in region tissue lacks density "
+        "(needed by transient steps)",
+        "study a, step 2: physics heat: material bio/liver in region electrode lacks density "
+        "(needed by transient steps)",
+    )
+
+
+def test_flagged_property_only_for_physics_in_the_transient_step() -> None:
+    other = PhysicsSetup(i("other"), PhysicsInterface(i("bare"), (FieldVariable(i("u"), ""),)))
+    assert model(
+        physics=(transient_heat(), replace(other, initial_conditions=())),
+        studies=(Study(i("main"), (Stationary(), Transient(SPAN, physics=(i("other"),)))),),
+    )
+
+
+def test_region_without_material_is_not_reported_twice() -> None:
+    problems = problems_of(
+        materials=(MaterialAssignment(i("liver"), LIVER, (i("tissue"),)),),
+        physics=(transient_heat(),),
+        studies=(Study(i("main"), (Transient(SPAN),)),),
+    )
+    assert problems == (
+        "physics heat: region electrode has no material (needs thermal_conductivity)",
+        "study main, step 1: physics heat: material bio/liver in region tissue lacks density "
+        "(needed by transient steps)",
+    )

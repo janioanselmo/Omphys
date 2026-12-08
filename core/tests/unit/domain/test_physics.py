@@ -120,11 +120,21 @@ def test_parameter_spec_accepts_compatible_units() -> None:
         ({"unit": "blorp"}, UnitError),
         ({"unit": "K", "minimum": q("1 m")}, UnitError),
         ({"unit": "K", "minimum": q("10 K"), "maximum": q("1 K")}, InvariantViolationError),
+        ({"unit": "K", "needed_by_transient": True}, InvariantViolationError),
     ],
 )
 def test_parameter_spec_invariants(kw: dict[str, object], error: type) -> None:
     with pytest.raises(error):
         ParameterSpec(i("x"), **kw)  # type: ignore[arg-type]
+
+
+def test_parameter_spec_needed_by_transient() -> None:
+    assert not spec("k", "W/(m*K)").needed_by_transient
+    rho = spec("rho", "kg/m**3", required=False, needed_by_transient=True)
+    assert rho.needed_by_transient
+    assert not rho.required
+    with pytest.raises(InvariantViolationError, match="only to optional parameters"):
+        spec("rho", "kg/m**3", needed_by_transient=True)
 
 
 def test_parameters_behave_like_a_small_mapping() -> None:
