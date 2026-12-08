@@ -28,6 +28,7 @@ from omphys.infrastructure.fenicsx.context import (
     LinearForms,
 )
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, newton_options
+from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.transient import integrate
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
@@ -76,8 +77,10 @@ class FenicsxSolverBackend:
     XDMF holds only fields of the mesh's geometry degree (P1 on a linear
     mesh). A field of another degree, such as P2, is interpolated into that
     space before it is written: the file keeps its values at the mesh nodes
-    and loses the higher-order part between them. The field summaries
-    (minimum and maximum) come from the solution itself, not from the file.
+    and loses the higher-order part between them. A Lagrange field of a
+    higher degree than the geometry is also written, without loss, to a VTX
+    file ``<stem>.bp`` (see :class:`FieldOutput`). The field summaries
+    (minimum and maximum) come from the solution itself, not from the files.
 
     A formulation with ``boundary_quantities`` gets them integrated over each
     named boundary of the model after the solve (at the final time of a
@@ -112,6 +115,7 @@ class FenicsxSolverBackend:
         comm = MPI.COMM_WORLD
         output_dir.mkdir(parents=True, exist_ok=True)
         files: list[Path] = []
+        notes: list[str] = []
         fields: list[FieldSummary] = []
         boundary: list[BoundaryQuantity] = []
         unknowns = 0
@@ -129,7 +133,7 @@ class FenicsxSolverBackend:
                     where = f"{study.name}_step{number}" if numbered else str(study.name)
                     stem = f"{where}_{setup.label}"
                     with single_threaded():
-                        path, summary, dofs, iterations, quantities = self._solve_one(
+                        written, summary, dofs, iterations, quantities = self._solve_one(
                             model, mesh, setup, step, output_dir, stem, states, now
                         )
                     boundary.extend(
@@ -139,7 +143,9 @@ class FenicsxSolverBackend:
                         for name, b, unit, value, at in quantities
                     )
                     newton_iterations += iterations
-                    files.extend((path, path.with_suffix(".h5")))
+                    files.extend(written.files)
+                    if written.note is not None and written.note not in notes:
+                        notes.append(written.note)
                     fields.append(summary)
                     unknowns += dofs
                     if isinstance(step, Transient):
@@ -158,6 +164,8 @@ class FenicsxSolverBackend:
             info["time_steps"] = time_steps
         if newton_iterations:
             info["newton_iterations"] = newton_iterations
+        if notes:
+            info["notes"] = notes
         return SolveResult(tuple(files), tuple(fields), info, tuple(boundary))
 
     def _solve_one(
@@ -170,17 +178,16 @@ class FenicsxSolverBackend:
         stem: str,
         states: dict[str, Any],
         now: float = 0.0,
-    ) -> tuple[Path, FieldSummary, int, int, list[_Integral]]:
+    ) -> tuple[FieldOutput, FieldSummary, int, int, list[_Integral]]:
         """Solve one physics in one step.
 
         ``now`` (s) is the time of a stationary step; a transient step starts
-        at the start of its span. Returns the file, the field summary, the
-        unknowns, the Newton iterations and the boundary quantities (name,
+        at the start of its span. Returns the output (files written and note),
+        the field summary, the unknowns, the Newton iterations and the boundary quantities (name,
         boundary, unit, value, time).
         """
         import ufl
         from dolfinx import fem
-        from dolfinx.io import XDMFFile
         from mpi4py import MPI
 
         formulation = load_formulation(str(setup.interface.name))
@@ -195,12 +202,9 @@ class FenicsxSolverBackend:
         prefix = f"omphys_{stem}_"
         previous = states.get(label)
         comm = context.mesh.comm
-        path = output_dir / f"{stem}.xdmf"
-        output = _output_function(forms.space, forms.field_name)
         instant: float | None = None
         iterations = 0
-        with XDMFFile(comm, str(path), "w") as xdmf:
-            xdmf.write_mesh(context.mesh)
+        with FieldOutput(output_dir, stem, forms.space, forms.field_name) as output:
             try:
                 if isinstance(step, Stationary) and terms is None:
                     uh = _solve_linear(forms, options, prefix)
@@ -218,7 +222,7 @@ class FenicsxSolverBackend:
                     mass = formulation.mass(context, setup, forms.space)
 
                     def write(at: float, state: Any) -> None:
-                        _write_field(xdmf, state, output, at)
+                        output.write(state, at)
 
                     iterations = integrate(
                         context, forms, mass, uh, step, options, prefix, write, terms, unknown
@@ -227,7 +231,7 @@ class FenicsxSolverBackend:
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             if instant is None:
-                _write_field(xdmf, uh, output)
+                output.write(uh)
         states[label] = uh
         local = uh.x.array[: uh.function_space.dofmap.index_map.size_local]
         low = comm.allreduce(float(local.min()), op=MPI.MIN)
@@ -243,7 +247,7 @@ class FenicsxSolverBackend:
             for item in integrands
             for name, value in integrate_over_boundaries(context, item.integrand)
         ]
-        return path, summary, dofs, iterations, quantities
+        return output, summary, dofs, iterations, quantities
 
 
 _Integral = tuple[str, str, str, float, float | None]
@@ -345,35 +349,6 @@ def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> A
         raise SimulationError(msg)
     uh.name = forms.field_name
     return uh
-
-
-def _output_function(space: Any, name: str) -> Any | None:
-    """Return a function to write fields of ``space`` in XDMF, or ``None`` if not needed.
-
-    XDMF needs a Lagrange field of the same degree as the mesh geometry. For
-    any other space, return a function of that degree on the same mesh (and
-    with the same value shape), into which the fields are interpolated.
-    """
-    from dolfinx import fem
-
-    mesh = space.mesh
-    geometry_degree = mesh.geometry.cmaps[0].degree
-    element = space.ufl_element()
-    if element.embedded_superdegree == geometry_degree and not element.discontinuous:
-        return None
-    shape = tuple(element.reference_value_shape)
-    target = fem.functionspace(
-        mesh, ("Lagrange", geometry_degree, shape) if shape else ("Lagrange", geometry_degree)
-    )
-    return fem.Function(target, name=name)
-
-
-def _write_field(xdmf: Any, field: Any, output: Any | None, at: float = 0.0) -> None:
-    """Write ``field`` at time ``at``, interpolated into ``output`` when it is given."""
-    if output is not None:
-        output.interpolate(field)
-        field = output
-    xdmf.write_function(field, at)
 
 
 def _set_start(state: Any, setup: PhysicsSetup, previous: Any, guess: float | None) -> None:
