@@ -175,7 +175,8 @@ $$
 The time scheme is generic: the backend builds it from $a$, $L$, $m$ (and $N$)
 given by the formulation (`ThetaStepper` and `NewtonThetaStepper` in
 `transient.py`). The step is divided into instants
-$t_0 < t_1 < \dots < t_M = t_f$ with a fixed step $\Delta t$ (`span.step`); the
+$t_0 < t_1 < \dots < t_M = t_f$ with a fixed step $\Delta t$ (`span.step`; see
+[Adaptive time step](#adaptive-time-step) for the alternative); the
 last interval is shorter when $\Delta t$ does not divide the span, so the
 integration ends exactly at $t_f$. One step from $t_n$ to $t_{n+1}$ solves, for
 the linear problem,
@@ -214,6 +215,37 @@ with Newton's method (next section), starting from $T^n$.
 The initial value $T^0$ is, in order of preference, the result of an earlier
 step of the same study for this physics, or the uniform `initial` temperature
 of the physics. Model validation requires one of the two for a transient step.
+
+### Adaptive time step
+
+With `adaptive` (ADR 0023) the instants $t_k$ of the span are output instants
+and the steps between them vary. From $T^n$ with a step $h$, one θ step gives
+$T_h$ and two steps of $h/2$ give $T_{h/2}$. For a scheme of order $p$ their
+difference estimates the local error of $T_{h/2}$ (Richardson):
+
+$$
+\mathrm{err} = \frac{\lVert T_{h/2} - T_h \rVert_\infty}{(2^p - 1)\,
+\max(\lVert T_{h/2} \rVert_\infty, \lVert T^n \rVert_\infty)} ,
+$$
+
+maximum norms over the nodal values, reduced over the MPI processes. If
+$\mathrm{err} \le \mathrm{tol}$ the step is accepted with $T^{n+1} = T_{h/2}$;
+in any case the next step is
+
+$$
+h_\text{new} = h \cdot \min\!\left(3,\ \max\!\left(0.2,\ 0.9
+\left(\frac{\mathrm{tol}}{\mathrm{err}}\right)^{1/(p+1)}\right)\right)
+$$
+
+(the step is kept when an accepted step could grow by less than 25 %, so the
+factorised matrix is reused), and a step whose solve fails is retried with
+$h/4$. Since the local error is $O(h^{p+1})$, the steps scale as
+$\mathrm{tol}^{-1/(p+1)}$ in number and the global error as
+$\mathrm{tol}^{p/(p+1)}$: $\mathrm{tol}^{1/2}$ for backward Euler,
+$\mathrm{tol}^{2/3}$ for Crank–Nicolson (measured 0.51 and 0.74 on a
+manufactured solution). With Crank–Nicolson the first two accepted steps are
+backward Euler ($p = 1$), the adaptive form of the Rannacher start-up. Steps
+are shortened to land exactly on each output instant.
 
 ## Newton's method for radiation
 
@@ -417,7 +449,8 @@ Confirmed by the code, as of this version:
   participating medium.
 - **Pure conduction in a solid.** No advection by a moving medium, no phase
   change, no contact resistance between regions.
-- **Fixed time step.** No adaptive time stepping.
+- **Adaptive time step by step doubling.** Three solves per attempt; the
+  error allowed is `absolute_tolerance + tolerance * max T` (ADR 0023).
 - **Physics on the whole domain.** The FEniCSx backend rejects a physics
   restricted to part of the geometry.
 - **Crank–Nicolson and non-smooth initial data.** Crank–Nicolson does not damp

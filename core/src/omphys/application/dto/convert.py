@@ -14,6 +14,7 @@ from typing import Any, TypeVar
 from pydantic import ValidationError
 
 from omphys.application.dto.schema import (
+    AdaptiveDoc,
     BoundaryConditionDoc,
     DiscretizationDoc,
     ExpressionDoc,
@@ -80,6 +81,7 @@ from omphys.domain.shared import (
     UnitError,
 )
 from omphys.domain.study import (
+    AdaptiveStepping,
     CouplingStrategy,
     LinearSolver,
     SolverSettings,
@@ -639,13 +641,33 @@ def _solver(doc: SolverDoc | None) -> SolverSettings:
     return SolverSettings(**given)
 
 
+def _adaptive(doc: AdaptiveDoc | None) -> AdaptiveStepping | None:
+    if doc is None:
+        return None
+    given: dict[str, Any] = {
+        name: quantity(value)
+        for name, value in doc.model_dump(exclude_none=True).items()
+        if name != "tolerance"
+    }
+    if doc.tolerance is not None:
+        given["tolerance"] = doc.tolerance
+    return AdaptiveStepping(**given)
+
+
 def _step(doc: StationaryDoc | TransientDoc) -> Step:
     physics = tuple(Identifier(p) for p in doc.physics)
     if isinstance(doc, StationaryDoc):
         return Stationary(physics, _solver(doc.solver))
     start = {"start": quantity(doc.span.start)} if doc.span.start is not None else {}
     span = TimeSpan(end=quantity(doc.span.end), step=quantity(doc.span.step), **start)
-    return Transient(span, physics, TimeScheme(doc.scheme), _solver(doc.solver), doc.output_every)
+    return Transient(
+        span,
+        physics,
+        TimeScheme(doc.scheme),
+        _solver(doc.solver),
+        doc.output_every,
+        _adaptive(doc.adaptive),
+    )
 
 
 def to_model(

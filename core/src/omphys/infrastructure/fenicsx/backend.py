@@ -19,7 +19,14 @@ from omphys.application.ports.simulation import (
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.domain.study import LinearSolver, SolverSettings, Stationary, Step, Transient
+from omphys.domain.study import (
+    LinearSolver,
+    SolverSettings,
+    Stationary,
+    Step,
+    StepStatistics,
+    Transient,
+)
 from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
@@ -86,6 +93,12 @@ class FenicsxSolverBackend:
     ``newton_continued`` (solves) and ``newton_pseudo_steps``. Coupling comes
     in phase 2.
 
+    ``time_steps`` counts the time steps of every transient solve; with
+    adaptive steps (ADR 0023) these are the accepted ones, and the manifest
+    adds ``time_steps_rejected`` (error above the tolerance),
+    ``time_steps_failed`` (solver failures retried with a smaller step) and
+    ``time_step_min_s`` / ``time_step_max_s`` (accepted steps, in s).
+
     XDMF holds only fields of the mesh's geometry degree (P1 on a linear
     mesh). A field of another degree, such as P2, is interpolated into that
     space before it is written: the file keeps its values at the mesh nodes
@@ -147,6 +160,7 @@ class FenicsxSolverBackend:
         unknowns = 0
         time_steps = 0
         newton = NewtonStatistics()
+        stepping = StepStatistics()  # adaptive transient steps
         started = time.perf_counter()
         for study in model.studies:
             states: dict[str, Any] = {}
@@ -160,7 +174,16 @@ class FenicsxSolverBackend:
                     stem = f"{where}_{setup.label}"
                     with single_threaded():
                         written, summary, dofs, statistics, quantities, sampled = self._solve_one(
-                            model, mesh, setup, step, output_dir, stem, states, now, points
+                            model,
+                            mesh,
+                            setup,
+                            step,
+                            output_dir,
+                            stem,
+                            states,
+                            now,
+                            points,
+                            stepping,
                         )
                     boundary.extend(
                         BoundaryQuantity(
@@ -193,7 +216,7 @@ class FenicsxSolverBackend:
                         notes.append(written.note)
                     fields.append(summary)
                     unknowns += dofs
-                    if isinstance(step, Transient):
+                    if isinstance(step, Transient) and step.adaptive is None:
                         time_steps += step.span.number_of_steps
                 if isinstance(step, Transient):
                     now = step.span.end.si_value
@@ -205,8 +228,14 @@ class FenicsxSolverBackend:
             "unknowns": unknowns,
             "solve_s": round(time.perf_counter() - started, 3),
         }
+        time_steps += stepping.accepted
         if time_steps:
             info["time_steps"] = time_steps
+        if stepping.accepted:
+            info["time_steps_rejected"] = stepping.rejected
+            info["time_steps_failed"] = stepping.failed
+            info["time_step_min_s"] = stepping.smallest
+            info["time_step_max_s"] = stepping.largest
         if newton.solves:
             info["newton_iterations"] = newton.iterations
             info["newton_strategy"] = newton.strategy
@@ -228,6 +257,7 @@ class FenicsxSolverBackend:
         states: dict[str, Any],
         now: float = 0.0,
         points: ProbePoints | None = None,
+        stepping: StepStatistics | None = None,
     ) -> tuple[
         FieldOutput, FieldSummary, int, NewtonStatistics, list[_Integral], ProbeOutput | None
     ]:
@@ -238,7 +268,8 @@ class FenicsxSolverBackend:
         the field summary, the unknowns, the counts of Newton's method, the boundary
         quantities (name, boundary, unit, value, time) and the probe output (``None``
         without probes). The probes are sampled at the instants the field is written (the
-        time of a stationary step is ``now``).
+        time of a stationary step is ``now``). ``stepping`` receives the counts of an
+        adaptive transient step.
         """
         import ufl
         from dolfinx import fem
@@ -312,6 +343,7 @@ class FenicsxSolverBackend:
                         unknown,
                         last_step,
                         statistics,
+                        stepping,
                     )
                     instant = step.span.end.si_value
             except SimulationError as error:

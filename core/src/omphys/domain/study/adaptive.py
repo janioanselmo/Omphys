@@ -1,0 +1,287 @@
+r"""Adaptive time stepping: settings, step-size controller and step counts (ADR 0023).
+
+The controller is pure logic and knows nothing of the solver: the backend takes
+a step of the size it proposes, estimates the local error of that step and asks
+the controller to judge it. The estimate is the relative error of the step
+(an error norm divided by the size of the field, both global over the MPI
+processes). With a scheme of order :math:`p` the local error behaves as
+:math:`C\,\Delta t^{p+1}`, so the step that would just meet the tolerance is
+
+.. math::
+
+    \Delta t_\text{new} = \Delta t \cdot s \left(\frac{\text{tol}}{\text{err}}\right)^{1/(p+1)}
+
+with a safety factor :math:`s` (Hairer, Nørsett and Wanner, *Solving Ordinary
+Differential Equations I*, 2nd ed., Springer 1993, section II.4). The growth and
+the shrinkage per step are bounded, and a step whose new size would differ by
+less than :data:`KEEP` from the current one keeps it, so that a linear solve
+may reuse its factorised matrix.
+
+Every decision depends only on the numbers it is given, so processes that pass
+the same (globally reduced) error take the same branch.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from omphys.domain.shared import InvariantViolationError, Quantity
+
+SAFETY = 0.9
+"""Safety factor on the step predicted from the error estimate."""
+
+GROW = 3.0
+"""Largest growth of the step from one accepted step to the next."""
+
+SHRINK = 0.2
+"""Smallest factor a rejected step is multiplied by."""
+
+FAILED = 0.25
+"""Factor applied to the step after the solver fails (Newton or linear)."""
+
+KEEP = 1.25
+"""An accepted step that could grow by less than this factor is kept as it is."""
+
+INITIAL_FRACTION = 0.01
+"""Default first step, as a fraction of the output interval (``span.step``)."""
+
+MIN_FRACTION = 1e-10
+"""Default smallest step, as a fraction of the duration of the span."""
+
+_SLIVER = 0.1
+"""A step that would leave less than this fraction of itself before an output instant
+is stretched to land on it."""
+
+
+def _time(value: Quantity | None, name: str) -> float | None:
+    if value is None:
+        return None
+    value.require_dimension("s", name=name)
+    if not (math.isfinite(value.si_value) and value.si_value > 0):
+        msg = f"{name} must be positive, got {value}"
+        raise InvariantViolationError(msg)
+    return value.si_value
+
+
+@dataclass(frozen=True, slots=True)
+class AdaptiveStepping:
+    """Settings of adaptive time stepping (ADR 0023).
+
+    Parameters
+    ----------
+    tolerance : float, optional
+        Relative local error allowed per step: the largest change of a nodal
+        value between the estimate and the step, divided by the largest
+        absolute nodal value of the field; in (0, 1). 1e-4 by default
+        (ADR 0023, answer 6).
+    absolute_tolerance : Quantity, optional
+        Absolute local error allowed per step, in the unit of the field (the
+        model checks the dimension). A step is accepted when its error is at
+        most ``absolute_tolerance + tolerance * max|u|`` (ADR 0023, answer 2);
+        none by default (relative only).
+    initial_step : Quantity, optional
+        First step to try, in s; by default :data:`INITIAL_FRACTION` of the
+        output interval.
+    min_step : Quantity, optional
+        Smallest step, in s; the run stops if the controller needs a smaller
+        one. By default :data:`MIN_FRACTION` of the duration of the span.
+        Steps shortened to land on an output instant may be smaller.
+    max_step : Quantity, optional
+        Largest step, in s; steps never cross an output instant anyway.
+
+    Raises
+    ------
+    UnitError
+        If a step is not a time.
+    InvariantViolationError
+        If the tolerance is out of range, a step or the absolute tolerance is
+        not positive, or
+        ``min_step <= initial_step <= max_step`` does not hold.
+    """
+
+    tolerance: float = 1e-4
+    initial_step: Quantity | None = None
+    min_step: Quantity | None = None
+    max_step: Quantity | None = None
+    absolute_tolerance: Quantity | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        tolerance = self.tolerance
+        if isinstance(tolerance, bool) or not isinstance(tolerance, int | float):
+            msg = f"tolerance must be a number, got {tolerance!r}"
+            raise InvariantViolationError(msg)
+        if not (math.isfinite(tolerance) and 0 < tolerance < 1):
+            msg = f"tolerance must be in (0, 1), got {tolerance!r}"
+            raise InvariantViolationError(msg)
+        if self.absolute_tolerance is not None:
+            absolute = self.absolute_tolerance.si_value
+            if not (math.isfinite(absolute) and absolute > 0):
+                msg = f"absolute_tolerance must be positive, got {self.absolute_tolerance}"
+                raise InvariantViolationError(msg)
+        initial = _time(self.initial_step, "initial_step")
+        low = _time(self.min_step, "min_step")
+        high = _time(self.max_step, "max_step")
+        if low is not None and high is not None and low > high:
+            msg = f"min_step ({self.min_step}) is larger than max_step ({self.max_step})"
+            raise InvariantViolationError(msg)
+        if initial is not None and low is not None and initial < low:
+            msg = f"initial_step ({self.initial_step}) is smaller than min_step ({self.min_step})"
+            raise InvariantViolationError(msg)
+        if initial is not None and high is not None and initial > high:
+            msg = f"initial_step ({self.initial_step}) is larger than max_step ({self.max_step})"
+            raise InvariantViolationError(msg)
+
+
+@dataclass(slots=True)
+class StepStatistics:
+    """Counts of an adaptive integration; the backend reports them in the manifest.
+
+    Attributes
+    ----------
+    accepted : int
+        Steps accepted.
+    rejected : int
+        Steps rejected because the error estimate exceeded the tolerance.
+    failed : int
+        Steps whose solve failed (Newton or the linear solver) and were retried smaller.
+    smallest : float
+        Smallest accepted step, in s (``inf`` before any).
+    largest : float
+        Largest accepted step, in s (0 before any).
+    """
+
+    accepted: int = 0
+    rejected: int = 0
+    failed: int = 0
+    smallest: float = math.inf
+    largest: float = 0.0
+
+    def accept(self, step: float) -> None:
+        """Count an accepted step of ``step`` seconds."""
+        self.accepted += 1
+        self.smallest = min(self.smallest, step)
+        self.largest = max(self.largest, step)
+
+    def add(self, other: StepStatistics) -> None:
+        """Add the counts of ``other`` to these."""
+        self.accepted += other.accepted
+        self.rejected += other.rejected
+        self.failed += other.failed
+        self.smallest = min(self.smallest, other.smallest)
+        self.largest = max(self.largest, other.largest)
+
+
+class StepController:
+    """Propose time steps and judge them by their error estimates.
+
+    Parameters
+    ----------
+    settings : AdaptiveStepping
+        Tolerance and step bounds.
+    interval : float
+        Output interval (``span.step``), in s; sets the default first step.
+    duration : float
+        Duration of the span, in s; sets the default smallest step.
+
+    Notes
+    -----
+    Usage: ``new = propose(now, target)``; solve from ``now`` to ``new``;
+    ``judge(new - now, error, order)`` accepts (advance ``now``) or rejects
+    (start again from ``now``); after a solver failure call :meth:`fail`.
+    Stop when :attr:`exhausted` is true.
+    """
+
+    def __init__(self, settings: AdaptiveStepping, interval: float, duration: float) -> None:
+        """Start with the first step of ``settings``."""
+        self.tolerance = settings.tolerance
+        absolute = settings.absolute_tolerance
+        self.absolute = absolute.si_value if absolute is not None else 0.0
+        """Absolute tolerance in SI units of the field (0: relative only)."""
+        low = settings.min_step.si_value if settings.min_step is not None else None
+        high = settings.max_step.si_value if settings.max_step is not None else None
+        self.min_step = low if low is not None else MIN_FRACTION * duration
+        self.max_step = high if high is not None else math.inf
+        initial = (
+            settings.initial_step.si_value
+            if settings.initial_step is not None
+            else INITIAL_FRACTION * interval
+        )
+        self.step = min(max(initial, self.min_step), self.max_step)
+        """Step the controller would take next, ignoring output instants, in s."""
+        self.statistics = StepStatistics()
+
+    @property
+    def exhausted(self) -> bool:
+        """Whether the step has fallen below the smallest allowed."""
+        return self.step < self.min_step
+
+    def propose(self, now: float, target: float) -> float:
+        """End, in s, of the next step from ``now`` towards the output instant ``target``.
+
+        A step that reaches ``target`` or would leave a sliver before it returns
+        ``target`` itself, so the instant is hit exactly; one that would leave
+        less than a step splits the rest in two equal steps.
+        """
+        remaining = target - now
+        step = self.step
+        if remaining <= step * (1 + _SLIVER):
+            return target
+        if remaining < 2 * step:
+            return now + remaining / 2
+        return now + step
+
+    def relative_error(self, difference: float, size: float) -> float:
+        """Error estimate ``difference`` (SI) of a field of size ``size`` (SI), for :meth:`judge`.
+
+        Returns ``difference / (size + absolute / tolerance)``: compared with
+        the tolerance in :meth:`judge`, the step passes when ``difference <=
+        absolute + tolerance * size``. With no absolute tolerance it is the
+        error relative to the size of the field; ``inf`` for a nonzero
+        difference on a field of size and tolerance zero.
+        """
+        scale = size + self.absolute / self.tolerance
+        if scale > 0:
+            return difference / scale
+        return 0.0 if difference == 0 else math.inf
+
+    def judge(self, taken: float, error: float, order: int) -> bool:
+        """Accept or reject a step of ``taken`` seconds with relative error ``error``.
+
+        Parameters
+        ----------
+        taken : float
+            The step just solved, in s.
+        error : float
+            Its estimated relative local error (global over the processes).
+        order : int
+            Order of the scheme that took it (1 backward Euler, 2 Crank-Nicolson).
+
+        Returns
+        -------
+        bool
+            True if accepted.
+        """
+        ratio = error / self.tolerance
+        ideal = math.inf if ratio == 0 else taken * SAFETY * ratio ** (-1 / (order + 1))
+        if ratio > 1 or math.isnan(ratio):
+            self.statistics.rejected += 1
+            shrunk = taken * SHRINK if math.isnan(ratio) else max(taken * SHRINK, ideal)
+            self.step = min(shrunk, self.max_step)
+            return False
+        self.statistics.accept(taken)
+        shortened = taken < self.step * (1 - 1e-12)
+        if shortened:  # cut to land on an output instant: only learn if it must shrink
+            self.step = min(self.step, ideal)
+        else:
+            factor = min(GROW, ideal / taken)
+            if not 1 <= factor < KEEP:
+                self.step = taken * factor
+        self.step = min(max(self.step, self.min_step), self.max_step)
+        return True
+
+    def fail(self, taken: float) -> None:
+        """Shrink the step after the solver failed on a step of ``taken`` seconds."""
+        self.statistics.failed += 1
+        self.step = min(taken, self.step) * FAILED

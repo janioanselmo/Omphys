@@ -355,6 +355,7 @@ class SimulationModel:
                         for message in _check_initial_values(where, in_step, solved)
                     )
                     problems.extend(self._check_transient_properties(where, in_step, reported))
+                    problems.extend(_check_absolute_tolerance(where, step, in_step, path))
                 solved.update(p.label for p in in_step)
         return problems
 
@@ -583,6 +584,30 @@ def _check_property(
     except DomainError as error:
         return [f"{where}: {error}"]
     return []
+
+
+def _check_absolute_tolerance(
+    where: str, step: Transient, in_step: Iterable[PhysicsSetup], path: ProblemPath
+) -> list[Located]:
+    """Report an adaptive absolute tolerance whose unit is not that of every solved field."""
+    if step.adaptive is None or step.adaptive.absolute_tolerance is None:
+        return []
+    value = step.adaptive.absolute_tolerance
+    wrong = [
+        f"{setup.label}.{variable.name} ({variable.unit})"
+        for setup in in_step
+        for variable in setup.interface.variables
+        if not value.has_dimension_of(variable.unit)
+    ]
+    if not wrong:
+        return []
+    return [
+        (
+            f"{where}: adaptive absolute_tolerance ({value}) must have the unit of the "
+            f"fields it bounds: {', '.join(wrong)}",
+            (*path, "adaptive", "absolute_tolerance"),
+        )
+    ]
 
 
 def _check_initial_values(

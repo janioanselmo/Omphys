@@ -154,3 +154,18 @@ def test_transient_step_from_far_off_uses_the_continuation_and_reaches_steady_st
     assert engine["newton_strategy"] == "line_search+pseudo_transient"
     assert engine["newton_continued"] >= 1
     assert final == pytest.approx(steady, rel=1e-9)
+
+
+def test_adaptive_transient_from_far_off_shrinks_the_step_instead_of_continuing(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """ADR 0023, answer 3: in adaptive steps a failed Newton solve shrinks the step."""
+    steady, _ = _solve(write_model, shared_dir / "asteady", "asteady", "600 K")
+    step = (
+        "{type: transient, span: {end: 1e7 s, step: 1e7 s}, scheme: backward_euler, "
+        "adaptive: {tolerance: 1e-3, initial_step: 1e6 s}}"
+    )
+    final, engine = _solve(write_model, shared_dir / "awarm", "awarm", "10 K", step)
+    assert engine["time_steps_failed"] >= 1  # the far-off first step does not converge
+    assert engine.get("newton_continued", 0) == 0  # shrinking the step was enough
+    assert final == pytest.approx(steady, rel=1e-6)

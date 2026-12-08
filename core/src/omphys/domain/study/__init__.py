@@ -1,9 +1,11 @@
 """Study context: what to solve and how to march in time.
 
 A :class:`Study` is a sequence of steps (:class:`Stationary`, :class:`Transient`).
-Eigenvalue steps, adaptive time stepping and parametric sweeps come later.
+A transient step marches with a fixed step or adaptively (:class:`AdaptiveStepping`,
+:class:`StepController`). Eigenvalue steps and parametric sweeps come later.
 """
 
+from omphys.domain.study.adaptive import AdaptiveStepping, StepController, StepStatistics
 from omphys.domain.study.settings import (
     CouplingStrategy,
     LinearSolver,
@@ -14,11 +16,14 @@ from omphys.domain.study.settings import (
 from omphys.domain.study.study import Stationary, Step, Study, Transient
 
 __all__ = [
+    "AdaptiveStepping",
     "CouplingStrategy",
     "LinearSolver",
     "SolverSettings",
     "Stationary",
     "Step",
+    "StepController",
+    "StepStatistics",
     "Study",
     "TimeScheme",
     "TimeSpan",

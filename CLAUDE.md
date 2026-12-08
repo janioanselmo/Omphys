@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0013, 0015–0017 e 0020–0021 aceitas; 0014, 0018, 0019 e 0022 propostas).
+Decisões: `docs/adr/` (0001–0013, 0015–0017, 0020, 0021, 0023 e 0024 aceitas; 0014, 0018, 0019 e 0022 propostas).
 
 ## Situação atual
 
@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017 e 0020–0021 aceitas; 0014, 00
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) `ADAPTIVE_TIME_STEP` (agente em paralelo, branch `feat/adaptive-time-step`): revisar e abrir o PR; (2) `INTERNAL_FACES_DS` (ADR 0020 aceita): PRs 1–4 da classe contínua (domínio já, em paralelo; o schema depois do `ADAPTIVE_TIME_STEP`, que mexe no mesmo arquivo); (3) `TABULATED_RHO_CP`, depois do `ADAPTIVE_TIME_STEP` (os dois mexem no `NewtonThetaStepper`); (4) `FREECAD_FEM_SOLVER` (ADR 0021 aceita), depois das faces internas; (5) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
+**COMECE AQUI (08/12/2026), ORDEM:** (1) `INTERNAL_FACES_DS` (ADR 0020 aceita; domínio na `main`, PR #49; viabilidade medida, ADR §5): schema/DTO do PR 1, depois PRs 2–4; (2) `TABULATED_RHO_CP` (ADR 0024 aceita: forma de entalpia), depois do PR do passo adaptativo; (3) `FREECAD_FEM_SOLVER` (ADR 0021 aceita), depois das faces internas; (4) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O

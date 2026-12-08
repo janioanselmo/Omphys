@@ -19,6 +19,10 @@ time constant (ADR 0015); ``a`` must not depend on time, since its matrix is
 reused. Dirichlet data that vary in time are interpolated again at each new time
 level through an ``update`` hook. dolfinx is imported lazily.
 
+The step is fixed (the instants of the span) or, with ``Transient.adaptive``,
+chosen by step doubling between the instants of the span, which are then
+output instants (:func:`_march_adaptive`, ADR 0023).
+
 Crank-Nicolson start-up (Rannacher). Crank-Nicolson does not damp the
 high-frequency part of the error: its amplification factor tends to -1 for stiff
 modes. Non-smooth initial data (a body at 400 K whose faces are held at 300 K,
@@ -48,7 +52,7 @@ from types import TracebackType
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.study import TimeScheme, Transient
+from omphys.domain.study import StepController, StepStatistics, TimeScheme, Transient
 from omphys.infrastructure.fenicsx.context import FenicsxContext, LinearForms, NonlinearTerms
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 
@@ -85,6 +89,11 @@ class ThetaStepper:
     update : callable, optional
         Called after the time is set to a new level and before assembling, to
         interpolate time-dependent Dirichlet data (``FenicsxContext.update``).
+    keep : int, optional
+        Factorised matrices kept, one per (step, θ), most recently used first;
+        1 (the default) for a fixed step. Adaptive stepping alternates a step and
+        its half and keeps two, so neither is factorised again while the step
+        does not change.
     """
 
     def __init__(
@@ -97,12 +106,12 @@ class ThetaStepper:
         petsc_options: Mapping[str, Any],
         prefix: str,
         update: Callable[[], None] | None = None,
+        keep: int = 1,
     ) -> None:
         """Compile the forms and set up the solver."""
         import ufl
         from dolfinx import default_scalar_type, fem
         from dolfinx.fem.petsc import create_vector
-        from petsc4py import PETSc
 
         mesh = forms.space.mesh
         self.time = time
@@ -152,16 +161,9 @@ class ThetaStepper:
         """Time, in s, the last step's flows refer to: ``t_n + θ dt``."""
         self.solution = fem.Function(forms.space)
         self.vector = create_vector(forms.space)
-        self.matrix: Any = None
-        self.assembled_for: tuple[float, float] | None = None  # (dt, θ)
-        self.solver = PETSc.KSP().create(mesh.comm)
-        self.solver.setOptionsPrefix(prefix)
-        options = PETSc.Options()
-        for key, value in self.options.items():
-            options[f"{prefix}{key}"] = value
-        self.solver.setFromOptions()
-        for key in self.options:
-            del options[f"{prefix}{key}"]
+        self.keep = keep
+        self.operators: list[_Operator] = []  # most recently used last
+        self.comm = mesh.comm
 
     def __enter__(self) -> ThetaStepper:
         """Return the stepper."""
@@ -178,21 +180,42 @@ class ThetaStepper:
 
     def close(self) -> None:
         """Free the PETSc objects."""
-        self.solver.destroy()
+        for operator in self.operators:
+            operator.destroy()
+        self.operators.clear()
         self.vector.destroy()
-        if self.matrix is not None:
-            self.matrix.destroy()
 
-    def _assemble_matrix(self, dt: float, theta: float) -> None:
+    def _solver_for(self, dt: float, theta: float) -> Any:
+        """KSP with the matrix of step ``dt`` and ``theta``, assembled if not kept.
+
+        Sets :attr:`rate` to the inverse of the step the matrix was assembled
+        for, which may differ from ``dt`` by rounding (``_SAME_STEP``), so that
+        the right-hand side matches the matrix.
+        """
         from dolfinx.fem.petsc import assemble_matrix
+        from petsc4py import PETSc
 
+        for index, operator in enumerate(self.operators):
+            if abs(dt - operator.dt) <= _SAME_STEP * dt and theta == operator.theta:
+                self.operators.append(self.operators.pop(index))
+                self.rate.value = 1 / operator.dt
+                return operator.solver
         self.rate.value = 1 / dt
-        if self.matrix is not None:
-            self.matrix.destroy()
-        self.matrix = assemble_matrix(self.lhs, bcs=self.bcs)
-        self.matrix.assemble()
-        self.solver.setOperators(self.matrix)
-        self.assembled_for = (dt, theta)
+        if len(self.operators) >= self.keep:
+            self.operators.pop(0).destroy()
+        matrix = assemble_matrix(self.lhs, bcs=self.bcs)
+        matrix.assemble()
+        solver = PETSc.KSP().create(self.comm)
+        solver.setOptionsPrefix(self.prefix)
+        options = PETSc.Options()
+        for key, value in self.options.items():
+            options[f"{self.prefix}{key}"] = value
+        solver.setFromOptions()
+        for key in self.options:
+            del options[f"{self.prefix}{key}"]
+        solver.setOperators(matrix)
+        self.operators.append(_Operator(dt, theta, matrix, solver))
+        return solver
 
     def advance(self, new_time: float, dt: float, theta: float | None = None) -> Any:
         """Solve for the state at ``new_time`` (s), one step ``dt`` (s) after the current one.
@@ -224,9 +247,7 @@ class ThetaStepper:
         weight = self.theta.set(theta)
         self.previous.x.array[:] = self.state.x.array
         self.instant = new_time - (1 - weight) * dt
-        done = self.assembled_for
-        if done is None or abs(dt - done[0]) > _SAME_STEP * dt or weight != done[1]:
-            self._assemble_matrix(dt, weight)
+        solver = self._solver_for(dt, weight)
         self.old_time.value = new_time - dt
         self.time.value = new_time
         if self.update is not None:  # Dirichlet data at the new time level
@@ -237,8 +258,8 @@ class ThetaStepper:
         apply_lifting(self.vector, [self.lhs], [self.bcs])
         self.vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
         set_bc(self.vector, self.bcs)
-        self.solver.solve(self.vector, self.solution.x.petsc_vec)
-        reason = self.solver.getConvergedReason()
+        solver.solve(self.vector, self.solution.x.petsc_vec)
+        reason = solver.getConvergedReason()
         if reason < 0:
             msg = f"linear solver did not converge at t = {new_time:g} s (PETSc reason {reason})"
             raise SimulationError(msg)
@@ -372,6 +393,7 @@ def integrate(
     unknown: Any = None,
     last_step: Callable[[Any, float], None] | None = None,
     statistics: NewtonStatistics | None = None,
+    steps: StepStatistics | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -405,6 +427,9 @@ def integrate(
     statistics : NewtonStatistics, optional
         Receives the counts of Newton's method over the step (iterations,
         solves and continuation fallbacks, see ``NewtonSolver``).
+    steps : StepStatistics, optional
+        Receives the counts of adaptive time stepping (accepted, rejected and
+        failed steps, smallest and largest step); untouched with a fixed step.
 
     Returns
     -------
@@ -416,6 +441,10 @@ def integrate(
     Essential conditions that depend on time (``FenicsxContext.dirichlet``) are
     interpolated again each time a step sets the context's time to its new
     level, half-steps of the Crank-Nicolson start-up included.
+
+    With ``step.adaptive`` the instants of the span are output instants, each
+    reached exactly, and the steps between them are chosen by step doubling
+    (see :func:`_march_adaptive` and ADR 0023).
     """
     times = step.span.times
     last = len(times) - 1
@@ -426,8 +455,9 @@ def integrate(
     update = context.update if context.time_dependent_conditions else None
     stepper: ThetaStepper | NewtonThetaStepper
     if nonlinear is None:
+        keep = 1 if step.adaptive is None else 2
         stepper = ThetaStepper(
-            forms, mass, context.time, state, theta, petsc_options, prefix, update
+            forms, mass, context.time, state, theta, petsc_options, prefix, update, keep
         )
     else:
         if unknown is None:
@@ -448,20 +478,157 @@ def integrate(
         )
     startup = STARTUP_STEPS if theta != 1 else 0
     with stepper:
-        for number, (old, new) in enumerate(pairwise(times), start=1):
-            if number <= startup:  # Rannacher: two backward Euler half-steps
-                half = (new - old) / 2
-                stepper.advance(old + half, half, theta=1.0)
-                stepper.advance(new, half, theta=1.0)
-            else:
-                stepper.advance(new, new - old)
-            if write is not None and (number % step.output_every == 0 or number == last):
-                write(new, state)
+        if step.adaptive is not None:
+            counts = _march_adaptive(stepper, step, state, theta, write)
+            if steps is not None:
+                steps.add(counts)
+        else:
+            for number, (old, new) in enumerate(pairwise(times), start=1):
+                if number <= startup:  # Rannacher: two backward Euler half-steps
+                    half = (new - old) / 2
+                    stepper.advance(old + half, half, theta=1.0)
+                    stepper.advance(new, half, theta=1.0)
+                else:
+                    stepper.advance(new, new - old)
+                if write is not None and (number % step.output_every == 0 or number == last):
+                    write(new, state)
         if last_step is not None:
             last_step(stepper.residual, stepper.instant)
     if statistics is not None and isinstance(stepper, NewtonThetaStepper):
         statistics.add(stepper.newton.statistics)
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
+
+
+def _march_adaptive(
+    stepper: ThetaStepper | NewtonThetaStepper,
+    step: Transient,
+    state: Any,
+    theta: float,
+    write: Callable[[float, Any], None] | None,
+) -> StepStatistics:
+    r"""Integrate over ``step.span`` with adaptive steps chosen by step doubling.
+
+    Each attempt from :math:`t` with step :math:`h` takes one step of :math:`h`
+    (:math:`u_h`) and, from the same start, two of :math:`h/2`
+    (:math:`u_{h/2}`). For a scheme of order :math:`p` the local error of
+    :math:`u_{h/2}` is estimated by Richardson's
+    :math:`\|u_{h/2} - u_h\|_\infty / (2^p - 1)`, divided by the size of the
+    field :math:`\max(\|u_{h/2}\|_\infty, \|u(t)\|_\infty)`; both norms are
+    reduced over the processes, so every process takes the same decision.
+    An accepted attempt keeps :math:`u_{h/2}` (not extrapolated: local
+    extrapolation would make Crank-Nicolson unstable for stiff modes). A
+    rejected one, or one whose solve failed (``SimulationError``: Newton or the
+    linear solver did not converge), starts again from :math:`u(t)` with the
+    smaller step the :class:`~omphys.domain.study.StepController` proposes.
+
+    With Newton's method the pseudo-transient continuation is off: a step
+    whose Newton solve fails is retried smaller, which is the natural
+    continuation of a transient (ADR 0023, answer 3). Only if the step would
+    fall below ``min_step`` is the continuation turned on, for one attempt at
+    ``min_step``, as a last resort.
+
+    With Crank-Nicolson the first :data:`STARTUP_STEPS` accepted steps are
+    backward Euler (order 1), as in the Rannacher start-up of the fixed step.
+    The instants of the span are hit exactly and written as with a fixed step
+    (every ``output_every`` instants and the last).
+
+    Raises
+    ------
+    SimulationError
+        If the step falls below the smallest allowed (``min_step``).
+    """
+    import numpy as np
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    assert step.adaptive is not None
+    span = step.span
+    controller = StepController(step.adaptive, span.step.si_value, span.duration)
+    space = state.function_space
+    owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+    comm = space.mesh.comm
+    start = fem.Function(space)
+    coarse = fem.Function(space)
+    startup = STARTUP_STEPS if theta != 1 else 0
+    times = span.times
+    last = len(times) - 1
+    now = times[0]
+    newton = getattr(stepper, "newton", None)  # NewtonSolver of a NewtonThetaStepper
+    if newton is not None:
+        newton.continuation = False
+    for number, target in enumerate(times[1:], start=1):
+        while now < target:
+            new = controller.propose(now, target)
+            dt = new - now
+            weight = 1.0 if controller.statistics.accepted < startup else theta
+            order = 1 if weight == 1 else 2
+            start.x.array[:] = state.x.array
+            try:
+                stepper.advance(new, dt, weight)
+                coarse.x.array[:] = state.x.array
+                state.x.array[:] = start.x.array
+                stepper.advance(now + dt / 2, dt / 2, weight)
+                stepper.advance(new, dt / 2, weight)
+            except SimulationError as error:
+                state.x.array[:] = start.x.array
+                controller.fail(dt)
+                if controller.exhausted and newton is not None and not newton.continuation:
+                    newton.continuation = True  # last resort, one attempt at min_step
+                    controller.step = controller.min_step
+                    continue
+                if controller.exhausted:
+                    msg = (
+                        f"adaptive time step fell below min_step ({controller.min_step:g} s) "
+                        f"at t = {now:g} s after a failed solve: {error}"
+                    )
+                    raise SimulationError(msg) from error
+                continue
+            fine = state.x.array[:owned]
+            local = np.array(
+                [
+                    np.max(np.abs(fine - coarse.x.array[:owned]), initial=0.0),
+                    max(
+                        np.max(np.abs(fine), initial=0.0),
+                        np.max(np.abs(start.x.array[:owned]), initial=0.0),
+                    ),
+                ]
+            )
+            norms = np.empty_like(local)
+            comm.Allreduce(local, norms, op=MPI.MAX)
+            difference, size = (float(v) for v in norms)
+            error_estimate = controller.relative_error(difference / (2**order - 1), size)
+            if newton is not None:
+                newton.continuation = False
+            if controller.judge(dt, error_estimate, order):
+                now = new
+                continue
+            state.x.array[:] = start.x.array
+            if controller.exhausted:
+                msg = (
+                    f"adaptive time step fell below min_step ({controller.min_step:g} s) "
+                    f"at t = {now:g} s: the error estimate {error_estimate:.3g} stays above "
+                    f"the tolerance {controller.tolerance:g}"
+                )
+                raise SimulationError(msg)
+        if write is not None and (number % step.output_every == 0 or number == last):
+            write(target, state)
+    return controller.statistics
+
+
+class _Operator:
+    """A matrix of :class:`ThetaStepper` for one (step, θ) and the KSP that factorised it."""
+
+    def __init__(self, dt: float, theta: float, matrix: Any, solver: Any) -> None:
+        """Keep the step (s), θ, the PETSc matrix and its KSP."""
+        self.dt = dt
+        self.theta = theta
+        self.matrix = matrix
+        self.solver = solver
+
+    def destroy(self) -> None:
+        """Free the KSP and the matrix."""
+        self.solver.destroy()
+        self.matrix.destroy()
 
 
 class _Theta:
