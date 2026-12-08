@@ -68,9 +68,46 @@ studies:
         scheme: backward_euler    # backward_euler | crank_nicolson (starts with 4 BE half-steps)
         output_every: 12
         solver: {linear_solver: direct, relative_tolerance: 1e-8, max_iterations: 25}
+
+probes:                           # optional; every solved field is sampled on each (ADR 0019)
+  copper_centre: {point: [10 mm, 10 mm, 5 mm]}
+  centre_line: {line: {from: [0 mm, 25 mm, 5 mm], to: [100 mm, 25 mm, 5 mm], points: 101}}
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
+
+## Mesh size
+
+`mesh.max_size` and `mesh.min_size` apply when Omphys meshes the geometry with
+Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
+
+- `max_size` is the target element size everywhere: a larger value gives a
+  coarser mesh, a smaller one a finer mesh. Gmsh aims at the size; in 3D the
+  longest edge of a tetrahedron may reach about twice it.
+- Without `max_size`, Gmsh's default applies: about a tenth of the diagonal of
+  the geometry's bounding box.
+- `min_size` (not larger than `max_size`) raises any size below it; with
+  `max_size` set it has no effect yet (there are no local refinements), and
+  without it, it coarsens a mesh whose default size is smaller.
+- A ready-made mesh file (`geometry.source.mesh`) is used as it is: both
+  settings are ignored, and `omphys run` and `manifest.json` (`geometry.note`) say so.
+
+## Probes
+
+`probes` names points and lines where every field solved in every study step
+is sampled, at each instant written to the XDMF file. A probe is either
+
+- `point: [x, y, z]`, or
+- `line: {from: [...], to: [...], points: N}`, `N >= 2` equally spaced points,
+  both ends included.
+
+Coordinates are lengths with a unit (a bare number is refused), one per
+coordinate of the space: `[x]` in 1d, `[x, y]` in 2d, `[r, z]` in
+`2d_axisymmetric` (with `r >= 0`) and `[x, y, z]` in 3d. Names follow the
+rules of other names and are unique. A point outside the mesh is reported
+when the run starts, before solving (the mesh is not known before). The
+values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
+[Sample fields with probes](../how-to/sample-fields-with-probes.md).
 
 ## Discretization (element degree)
 
@@ -124,10 +161,9 @@ geometry:
 
 Sides are `xmin`, `xmax`, `ymin`, `ymax`, `zmin` and `zmax` (those that exist
 on the primitive). A side belongs to at most one boundary; sides not named get
-the physics' natural condition (insulated, for heat). `mesh.max_size` caps the
-element size: values larger than Gmsh's default (about a tenth of the domain)
-do not coarsen the mesh. Only simplex cells and `geometric_order: 1` are
-supported for now.
+the physics' natural condition (insulated, for heat). The element size comes
+from `mesh.max_size` (see [Mesh size](#mesh-size)). Only simplex cells and
+`geometric_order: 1` are supported for now.
 
 On `2d_axisymmetric` models the rectangle is a half-section of the solid of
 revolution: `x` is the radius r (it must be at r ≥ 0) and `y` the axial
@@ -454,6 +490,9 @@ model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: canno
   every region where a physics applies has the material properties it needs.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics.
+- Probes: either `point` or `line`; coordinates are lengths, as many as the
+  space has, `r >= 0` on axisymmetric models; a line has at least 2 points and
+  distinct ends. Whether a point is inside the mesh is checked by `omphys run`.
 
 Problems inside one part (a condition, a material) are reported with file,
 line and field. Cross-reference problems are reported once every part is valid.

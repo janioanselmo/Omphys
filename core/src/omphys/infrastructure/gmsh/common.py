@@ -30,8 +30,19 @@ def check_mesh_settings(model: SimulationModel) -> None:
 
 
 def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> None:
-    """Pass ``mesh.max_size`` and ``mesh.min_size`` (in m) to Gmsh."""
+    """Pass ``mesh.max_size`` and ``mesh.min_size`` (in m) to Gmsh.
+
+    OpenCASCADE points (primitives and imported CAD files) carry no mesh size,
+    so Gmsh gives each one a default of a tenth of the model's bounding-box
+    diagonal and, with ``Mesh.MeshSizeFromPoints`` on, never meshes coarser
+    than that: a ``max_size`` above it had no effect. When ``max_size`` is
+    given, the point sizes are switched off, so the target size is
+    ``max_size`` everywhere. Without it Gmsh's default (a tenth of the
+    diagonal) stays, and ``min_size`` raises any size below it. Meshes finer
+    than the default are unchanged by this.
+    """
     if model.mesh.max_size is not None:
+        gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 0)
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", model.mesh.max_size.meters)
     if model.mesh.min_size is not None:
         gmsh.option.setNumber("Mesh.CharacteristicLengthMin", model.mesh.min_size.meters)

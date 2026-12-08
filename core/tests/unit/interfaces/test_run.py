@@ -15,6 +15,7 @@ from omphys.application.ports.simulation import (
     BoundaryQuantity,
     FieldSummary,
     MeshedGeometry,
+    ProbeSummary,
     SimulationError,
     SolveResult,
 )
@@ -186,3 +187,16 @@ def test_boundary_lines_name_the_step_only_when_there_are_several() -> None:
     flow = BoundaryQuantity("main", 1, "heat", "heat_flow", "hot", "W", -2.5)
     assert _boundary_lines([flow]) == ["heat.heat_flow through hot: -2.5 W"]
     assert _boundary_lines([]) == []
+
+
+def test_probe_lines_give_points_lines_and_steps() -> None:
+    from omphys.interfaces.cli.main import _probe_lines
+
+    point = ProbeSummary("main", 1, "heat", "temperature", "c", "point", "K", 300.5, 300.5, 1)
+    line = ProbeSummary("main", 2, "heat", "temperature", "l", "line", "K", 290, 310, 5, 60.0)
+    assert _probe_lines([point]) == ["heat.temperature at probe c: 300.5 K"]
+    assert _probe_lines([point, line]) == [
+        "heat.temperature at probe c: 300.5 K (main, step 1)",
+        "heat.temperature at probe l: 290 to 310 K (5 points) at t = 60 s (main, step 2)",
+    ]
+    assert _probe_lines([]) == []

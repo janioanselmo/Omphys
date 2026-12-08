@@ -25,5 +25,8 @@ is never edited away, it is *Superseded* by a new ADR.
 0016-maintenance-policy
 0017-element-degree
 0018-coupling
+0019-probes
+0020-internal-faces
+0021-freecad-integration
 template
 ```
