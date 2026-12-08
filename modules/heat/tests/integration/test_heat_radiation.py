@@ -188,6 +188,7 @@ def test_wall_with_radiation_and_convection(
     assert field.minimum == pytest.approx(t_right, rel=1e-9)
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert 1 <= manifest["engine"]["newton_iterations"] <= 10
+    assert manifest["engine"]["newton_strategy"] == "line_search"  # no fallback needed
 
 
 @pytest.mark.parametrize(

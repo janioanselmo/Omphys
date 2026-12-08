@@ -50,7 +50,7 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import TimeScheme, Transient
 from omphys.infrastructure.fenicsx.context import FenicsxContext, LinearForms, NonlinearTerms
-from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, newton_options
+from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 
 THETA = {TimeScheme.BACKWARD_EULER: 1.0, TimeScheme.CRANK_NICOLSON: 0.5}
 """Weight of the new time level in each scheme."""
@@ -371,6 +371,7 @@ def integrate(
     nonlinear: NonlinearTerms | None = None,
     unknown: Any = None,
     last_step: Callable[[Any, float], None] | None = None,
+    statistics: NewtonStatistics | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -401,6 +402,9 @@ def integrate(
         Called once at the end with the UFL residual of the last step at its
         solution and the time, in s, its flows refer to (``residual`` and
         ``instant`` of the stepper): what the consistent boundary flows need.
+    statistics : NewtonStatistics, optional
+        Receives the counts of Newton's method over the step (iterations,
+        solves and continuation fallbacks, see ``NewtonSolver``).
 
     Returns
     -------
@@ -455,6 +459,8 @@ def integrate(
                 write(new, state)
         if last_step is not None:
             last_step(stepper.residual, stepper.instant)
+    if statistics is not None and isinstance(stepper, NewtonThetaStepper):
+        statistics.add(stepper.newton.statistics)
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
 
 

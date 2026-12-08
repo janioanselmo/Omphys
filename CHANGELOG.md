@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Newton's method falls back to pseudo-transient continuation when it fails (k(T) or
+  radiation from a start far off); cases that converged before are unchanged. The manifest
+  reports `newton_strategy` (and `newton_continued`, `newton_pseudo_steps`).
 - STL geometry: `geometry.source.cad` accepts `.stl` files (ASCII or binary, one or a list)
   with a required `unit`, 3D only; each closed shell is a solid (regions by solid name or
   `box`), faces from Gmsh's classification by `feature_angle` are selected by `plane` or

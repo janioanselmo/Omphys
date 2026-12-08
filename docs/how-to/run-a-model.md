@@ -209,8 +209,11 @@ steps. `solver.relative_tolerance`, `solver.absolute_tolerance` and
 total number of Newton iterations. Newton starts from the previous step's
 result, else from `initial`, else from a value the physics chooses (for heat,
 the highest temperature in the boundary conditions, taking an expression in
-space or time by its mean over its boundaries). If it does not converge,
-try a smaller time step or a closer initial value.
+space or time by its mean over its boundaries). If Newton's method fails, the
+solve restarts from the same value with pseudo-transient continuation (a march
+towards the solution in a pseudo-time) and the manifest says so
+(`newton_strategy: line_search+pseudo_transient`). If that fails too, try a
+smaller time step or a closer initial value.
 
 ### Values that vary in space, time or temperature
 

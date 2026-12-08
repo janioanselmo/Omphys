@@ -230,9 +230,34 @@ the radiation term, $\int_{\Gamma_r} 4 \varepsilon \sigma T^3 \, \delta T \, v \
 The study's `solver` settings control it: `relative_tolerance` (default
 $10^{-8}$), `absolute_tolerance` (default $10^{-10}$) and `max_iterations`
 (default 25); the linear systems inside Newton use the same `linear_solver`.
-A run that does not converge stops with an error that suggests a smaller time
+
+If Newton's method fails (it can stagnate when the start is far off and the
+Jacobian there misses the nonlinearity, as with a conductivity table entered
+from a temperature outside it, where $k$ is constant), the solve restarts from
+the same starting value with **pseudo-transient continuation**: it marches
+
+$$
+F(T^{k+1}; v) + \frac{s}{\tau_k} \int_\Omega (T^{k+1} - T^k)\, v \, dx = 0
+$$
+
+towards the steady state, each step solved by the same SNES, with a
+dimensionless pseudo-time step $\tau_k$ (the scale $s$ is the ratio of the
+mean diagonals of the Jacobian and of the mass matrix, so $\tau = 1$ damps as
+much as the Jacobian's own diagonal). $\tau$ starts at 1, grows as the residual
+falls (switched evolution relaxation, at least doubling after an easy step),
+shrinks by 4 after a failed step, and once it reaches $10^6$ plain Newton
+finishes. For heat this is a march with an artificial heat capacity; it needs
+nothing from the physics. A problem that Newton solves directly never reaches
+the fallback, so its iterations and result do not change. The same fallback
+applies to each time step of a transient step. Design and measurements:
+docstring of `nonlinear.py`.
+
+A run that fails even so stops with an error that suggests a smaller time
 step, a closer initial value or more iterations. `manifest.json` records the
-total number of Newton iterations (`engine.newton_iterations`).
+total number of Newton iterations (`engine.newton_iterations`, failed attempts
+included) and `engine.newton_strategy` (`line_search`, or
+`line_search+pseudo_transient` if any solve needed the fallback, then also
+`newton_continued`, the number of such solves, and `newton_pseudo_steps`).
 
 Starting value of a stationary step (`_set_start` in `backend.py`), in order of
 preference:
@@ -501,6 +526,20 @@ forms plus the manufactured source.
   same value (relative $10^{-7}$).
 - **MMS:** the convection MMS above with a five-point table of $k$ between 250
   and 450 K. L2 rates measured: P1 2.09, P2 2.91.
+
+### Newton's fallback (pseudo-transient continuation)
+
+`test_heat_newton_continuation.py`: 2D plate 10 × 10 cm (2 cm mesh, P1), 300 K
+on one side, radiation ($\varepsilon = 1$) from 2000 K on the other, $k$ linear
+in $T$ from 1 W/(m·K) at 300 K to 1000 W/(m·K) at 1000 K, started from 10 K.
+Newton's method with line search stagnates (it did before the fallback, with
+every SNES line search tried); the continuation converges (47 pseudo-steps,
+403 iterations in all) to the solution Newton finds from 600 K (relative
+$10^{-9}$), which matches the 1D Kirchhoff solution
+$\int_{300}^{T_s} k \, dT / L = \sigma (T_{amb}^4 - T_s^4)$, 653.830 K, to
+relative $7 \times 10^{-5}$ (mesh). Crank–Nicolson from 10 K with steps of
+$10^6$ s needs the fallback in its first step and reaches the same steady
+state.
 
 ### Boundary heat flow
 
