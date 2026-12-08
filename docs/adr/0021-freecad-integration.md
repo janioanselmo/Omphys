@@ -1,6 +1,6 @@
 # ADR 0021: FreeCAD integration: a solver in the FEM workbench first, an own workbench later
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08), with the answers to the questions below
 - **Date:** 2026-12-08
 
 ## Context
@@ -286,7 +286,7 @@ reusing A's runner, mesh export and result loader.
   every FreeCAD. It needs discussion with the FEM maintainers first, and a
   stable Omphys release on conda-forge.
 
-## Decision (proposed)
+## Decision
 
 **Option C.** Phase 2–3: a thin add-on that makes Omphys a solver of the FEM
 workbench (machine framework, no upstream change needed), mapping heat
@@ -334,7 +334,23 @@ FEM) and leaves items 1–2 (Gmsh, CAD files, `.FCStd`) unchanged.
 - The heat flux sign and unit conventions of each FEM constraint need a
   verification test (one analytic case per constraint, run through FreeCAD).
 
-## Open questions for the author (Jânio)
+## Answers to the questions left open
+
+Jânio (2026-12-08) accepted the recommendations given with the questions:
+
+1. Option C, with the amendment to ADR 0009: FEM solver first, own workbench later and only if needed.
+2. When: phase 2, heat only, after the internal faces (ADR 0020); Joule heating when ADR 0018 lands.
+3. FreeCAD 26.3 and later only.
+4. Mesh: the add-on runs Gmsh itself and writes `.msh` with physical groups, with the
+   parameters of the user's Gmsh mesh object; reading FreeCAD's `.unv`/`.vtk` later, if needed.
+5. Windows: WSL2 by default, Docker documented as the alternative.
+6. Licence of the add-on: BSD-3-Clause.
+7. Upstreaming: not now; decide after use on real cases.
+8. Distribution: Addon Manager only, for now.
+9. The `.FCStd` reader of ADR 0009 item 3 drops to low priority: FreeCAD users reach Omphys
+   through the solver; reading `.FCStd` from `omphys run` waits for a user who asks for it.
+
+The questions as they were proposed:
 
 1. Accept option C, and with it the amendment to ADR 0009 (FEM solver first,
    own workbench later and only if needed)?

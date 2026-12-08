@@ -377,6 +377,28 @@ physics:
   the meshers separate interfaces from outer boundaries (PR 2), `omphys run`
   refuses a model with interfaces before meshing.
 
+- **Feasibility on dolfinx 0.11 (2026-12-08, standalone prototypes, WSL, P1/P2, 2D/3D,
+  serial and 2–4 processes, one partition with every interface facet on a process
+  boundary).** Interface facets from the cell tags: counts exact (612/612 in 3D),
+  and a Gmsh physical group on an internal surface arrives as interior facet tags.
+  O1 works: with ordered entities `∫ n('+')·e_x dS / area = 1.000` everywhere; without
+  them the sign is arbitrary (measured −1, +1, −0.917, +0.25, 0), so O2 is not needed.
+  **G1 is mandatory, not a choice:** without `shared_facet`, interface facets on a
+  process boundary are dropped silently (L2 error 4e-2 to 1e-1 instead of 1e-16,
+  interface flow −0.33 to −0.75 instead of −1); with it, results equal serial, at
+  +4 % to +9 % cells per process. Rule 7 gains: refuse an interface facet with one
+  local cell. Surface source on the 1D composite wall exact to round-off (P1, P2);
+  MMS L2 rates p+1. Gradient flow converges at order p; the consistent (residual)
+  flow at ≥ 2p (3D P2: 3.9e-5 → 1.4e-8): publish the consistent one. COMSOL
+  benchmark, copper → steel: **19.333172 W** (P2, 2 mm, consistent), balance closed to
+  1e-11 W serial and MPI; the gradient flow is off by 4–12 % (re-entrant edge); the
+  COMSOL side still needs the surface integral over the block faces. J2 spike
+  (sub-meshes, `entity_maps`, block system) assembles and solves without
+  workarounds: linear jump exact, MMS p+1, interface flow 2.6e-5 → 9.3e-9 (3D P2),
+  MPI equal to serial; J2 confirmed, J3 dropped, so PR 5 reduces to this note. Not
+  measured: axisymmetric weight on `dS`, fixed value on an internal surface, DOF
+  attribution where an interface meets a fixed face, Newton/θ on blocks, R_c → 0.
+
 ## Verification plan
 
 Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut
