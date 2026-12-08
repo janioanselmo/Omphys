@@ -243,6 +243,7 @@ class FenicsxContext:
         self.mesh = data.mesh
         self.cell_tags = data.cell_tags
         self.facet_tags = data.facet_tags
+        self._updates: list[tuple[Any, Any]] = []  # (function, compiled expression) in time
 
     @cached_property
     def time(self) -> Any:
@@ -382,6 +383,99 @@ class FenicsxContext:
         if isinstance(value, Quantity):
             return self.constant(value)
         return to_ufl(value, UflScope(self.coordinates, self.time, dict(fields or {})))
+
+    def _compiled(self, value: Expression, space: Any, what: str) -> Any:
+        """Compile a value that does not depend on a field for interpolation into ``space``.
+
+        Raises
+        ------
+        SimulationError
+            If the value depends on a solved field.
+        """
+        from dolfinx import fem
+
+        if Dependence.FIELD in value.depends_on():
+            msg = (
+                f"physics {self.setup.label}: {what} cannot depend on a solved field "
+                f"({value}); it may vary in space and time"
+            )
+            raise SimulationError(msg)
+        return fem.Expression(self.value(value), space.element.interpolation_points)
+
+    def interpolate(self, target: Any, value: ParameterValue, what: str = "the value") -> None:
+        """Fill a dolfinx function with a value at the current :attr:`time`.
+
+        A constant fills every degree of freedom; an expression or a table in
+        space and time is interpolated into the function's space.
+
+        Parameters
+        ----------
+        target : Any
+            dolfinx function to fill.
+        value : Quantity or Expression
+            The value, e.g. an initial temperature.
+        what : str, optional
+            What the value is, for messages.
+
+        Raises
+        ------
+        SimulationError
+            If the value depends on a solved field.
+        """
+        if isinstance(value, Quantity):
+            target.x.array[:] = value.si_value
+            return
+        target.interpolate(self._compiled(value, target.function_space, what))
+        target.x.scatter_forward()
+
+    def dirichlet(
+        self, space: Any, boundaries: Iterable[Identifier], value: ParameterValue
+    ) -> Any:
+        """Essential condition fixing the field to ``value`` on some boundaries (ADR 0015).
+
+        A constant gives a plain dolfinx condition, as before. An expression or a
+        table in space and/or time is interpolated into a function of ``space``;
+        when it depends on time, :meth:`update` interpolates it again, and the
+        backend calls that after each change of :attr:`time` (so a θ step uses the
+        value at its new time level).
+
+        Parameters
+        ----------
+        space : Any
+            dolfinx function space of the field.
+        boundaries : iterable of Identifier
+            Boundaries where the field is fixed.
+        value : Quantity or Expression
+            The prescribed value, in SI units once evaluated.
+
+        Raises
+        ------
+        SimulationError
+            If the value depends on a solved field.
+        """
+        from dolfinx import default_scalar_type, fem
+
+        dofs = self.boundary_dofs(space, boundaries)
+        if isinstance(value, Quantity):
+            return fem.dirichletbc(default_scalar_type(value.si_value), dofs, space)
+        compiled = self._compiled(value, space, "the value of an essential condition")
+        prescribed = fem.Function(space)
+        prescribed.interpolate(compiled)
+        prescribed.x.scatter_forward()
+        if Dependence.TIME in value.depends_on():
+            self._updates.append((prescribed, compiled))
+        return fem.dirichletbc(prescribed, dofs)
+
+    @property
+    def time_dependent_conditions(self) -> bool:
+        """Whether some essential condition depends on time (see :meth:`update`)."""
+        return bool(self._updates)
+
+    def update(self) -> None:
+        """Interpolate the time-dependent essential conditions again at the current time."""
+        for prescribed, compiled in self._updates:
+            prescribed.interpolate(compiled)
+            prescribed.x.scatter_forward()
 
     @staticmethod
     def depends_on(value: ParameterValue) -> frozenset[Dependence]:

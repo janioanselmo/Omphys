@@ -14,11 +14,9 @@ from omphys.application.ports.simulation import (
     SimulationError,
     SolveResult,
 )
-from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.domain.shared import Quantity
 from omphys.domain.study import LinearSolver, SolverSettings, Stationary, Step, Transient
 from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx.context import (
@@ -95,7 +93,6 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
-        _refuse_varying_values(model)
         if model.geometry.space is Space.AXISYMMETRIC:
             for setup in model.physics:
                 formulation = load_formulation(str(setup.interface.name))
@@ -210,7 +207,9 @@ class FenicsxSolverBackend:
                     uh = _solve_linear(forms, options, prefix)
                 elif isinstance(step, Stationary) and terms is not None:
                     uh = unknown
-                    _set_start(uh, setup, previous, terms.guess)
+                    _set_start(uh, context, previous, terms.guess)
+                    for bc in forms.bcs:  # start from the prescribed values
+                        bc.set(uh.x.array)
                     residual = ufl.action(forms.a, uh) - forms.L + terms.form
                     newton = NewtonSolver(
                         residual, uh, forms.bcs, newton_options(step.solver, options), prefix
@@ -218,7 +217,7 @@ class FenicsxSolverBackend:
                     iterations = newton.solve()
                 elif isinstance(step, Transient):
                     uh = fem.Function(forms.space, name=forms.field_name)
-                    _set_start(uh, setup, previous, None)
+                    _set_start(uh, context, previous, None)
                     mass = formulation.mass(context, setup, forms.space)
 
                     def write(at: float, state: Any) -> None:
@@ -279,42 +278,6 @@ def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[t
     return values
 
 
-def _refuse_varying_values(model: SimulationModel) -> None:
-    """Refuse varying essential (Dirichlet) data and initial values (ADR 0015, phase 3).
-
-    Natural conditions and sources may be expressions and tables; the values
-    of essential conditions and initial values must still be constant.
-
-    Raises
-    ------
-    SimulationError
-        Naming the first such value that is not constant.
-    """
-    for setup in model.physics:
-        for item in setup.varying_values:
-            if item.path[0] == "initial":
-                what = "an initial value"
-            elif item.path[0] == "boundary_conditions":
-                index = item.path[1]
-                assert isinstance(index, int)
-                condition = setup.boundary_conditions[index]
-                kind = setup.interface.boundary_condition_type(condition.type).kind
-                if not kind.is_essential:
-                    continue
-                what = f"the value of an essential condition ({condition.type})"
-            else:
-                continue
-            table = isinstance(item.value, Expression) and item.value.table is not None
-            form = "a table" if table else "an expression"
-            msg = (
-                f"physics {setup.label}, {item.owner}: {item.name} is given as {form} "
-                f"({item.value}); the FEniCSx backend needs {what} to be constant for now "
-                "(they come in phase 3 of ADR 0015; expressions and tables already work "
-                "in natural conditions and sources, and omphys validate checks them all)"
-            )
-            raise SimulationError(msg)
-
-
 def _refuse_time_in_bilinear_form(context: FenicsxContext, forms: LinearForms) -> None:
     """Refuse a bilinear form that uses the time: the backend assembles it once.
 
@@ -351,26 +314,27 @@ def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> A
     return uh
 
 
-def _set_start(state: Any, setup: PhysicsSetup, previous: Any, guess: float | None) -> None:
+def _set_start(state: Any, context: FenicsxContext, previous: Any, guess: float | None) -> None:
     """Fill ``state`` with the start of a step.
 
-    In order of preference: the previous step's result, the initial condition,
-    then ``guess`` (the formulation's starting value for Newton's method).
+    In order of preference: the previous step's result, the initial condition
+    (a constant, or an expression or table in space interpolated at the
+    context's current time), then ``guess`` (the formulation's starting value
+    for Newton's method).
 
     Raises
     ------
     SimulationError
         If there is none of them (the model validation prevents it for
-        transient steps).
+        transient steps), or an initial value depends on a solved field.
     """
     name = state.name
     if previous is not None:
         state.interpolate(previous)
         return
-    for condition in setup.initial_conditions:
+    for condition in context.setup.initial_conditions:
         if str(condition.variable) == name:
-            assert isinstance(condition.value, Quantity)  # varying values refused in solve()
-            state.x.array[:] = condition.value.si_value
+            context.interpolate(state, condition.value, f"the initial value of {name}")
             return
     if guess is not None:
         state.x.array[:] = guess

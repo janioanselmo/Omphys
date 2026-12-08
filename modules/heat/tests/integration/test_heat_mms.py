@@ -1,10 +1,10 @@
 """Method of manufactured solutions for the stationary heat formulation (CLAUDE.md, rule 6).
 
 The forms come from the formulation itself (conduction and convection terms);
-the test only adds the manufactured source and Dirichlet data in UFL (fixed
-temperatures that vary in space are ADR 0015, phase 3; the same check with
-data written in the model file is in ``test_heat_expressions.py``). Expected
-L2 rates: P1 -> 2, P2 -> 3.
+the test only adds the manufactured source and Dirichlet data in UFL (the
+same checks with data written in the model file are in
+``test_heat_expressions.py`` and ``test_heat_dirichlet.py``). Expected L2
+rates: P1 -> 2, P2 -> 3.
 """
 
 from __future__ import annotations

@@ -16,7 +16,8 @@ Crank-Nicolson start-up, a shorter last step) assembles it again. With nonlinear
 terms each step is solved with Newton's method (:class:`NewtonThetaStepper`).
 Time-dependent data enter ``L`` and the nonlinear terms through the context's
 time constant (ADR 0015); ``a`` must not depend on time, since its matrix is
-reused. Dirichlet data are constant in time for now. dolfinx is imported lazily.
+reused. Dirichlet data that vary in time are interpolated again at each new time
+level through an ``update`` hook. dolfinx is imported lazily.
 
 Crank-Nicolson start-up (Rannacher). Crank-Nicolson does not damp the
 high-frequency part of the error: its amplification factor tends to -1 for stiff
@@ -81,6 +82,9 @@ class ThetaStepper:
         PETSc options of the linear solver.
     prefix : str
         PETSc options prefix, unique per solve.
+    update : callable, optional
+        Called after the time is set to a new level and before assembling, to
+        interpolate time-dependent Dirichlet data (``FenicsxContext.update``).
     """
 
     def __init__(
@@ -92,6 +96,7 @@ class ThetaStepper:
         theta: float,
         petsc_options: Mapping[str, Any],
         prefix: str,
+        update: Callable[[], None] | None = None,
     ) -> None:
         """Compile the forms and set up the solver."""
         import ufl
@@ -104,6 +109,7 @@ class ThetaStepper:
         self.state = state
         self.bcs = forms.bcs
         self.prefix = prefix
+        self.update = update
         self.options = dict(petsc_options)
         self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
         self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
@@ -200,6 +206,8 @@ class ThetaStepper:
             self._assemble_matrix(dt, weight)
         self.old_time.value = new_time - dt
         self.time.value = new_time
+        if self.update is not None:  # Dirichlet data at the new time level
+            self.update()
         with self.vector.localForm() as local:
             local.set(0.0)
         assemble_vector(self.vector, self.rhs)
@@ -235,6 +243,8 @@ class NewtonThetaStepper:
         PETSc SNES options (see ``newton_options``).
     prefix : str
         PETSc options prefix, unique per solve.
+    update : callable, optional
+        As in :class:`ThetaStepper`; Newton then starts from the new Dirichlet values.
     """
 
     def __init__(
@@ -248,6 +258,7 @@ class NewtonThetaStepper:
         theta: float,
         options: Mapping[str, Any],
         prefix: str,
+        update: Callable[[], None] | None = None,
     ) -> None:
         """Build the residual of one step and the Newton solver."""
         import ufl
@@ -257,6 +268,8 @@ class NewtonThetaStepper:
         self.time = time
         self.state = state
         self.unknown = unknown
+        self.update = update
+        self.bcs = forms.bcs
         self.iterations = 0
         self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
         self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
@@ -304,7 +317,11 @@ class NewtonThetaStepper:
         self.rate.value = 1 / dt
         self.old_time.value = new_time - dt
         self.time.value = new_time
+        if self.update is not None:  # Dirichlet data at the new time level
+            self.update()
         self.unknown.x.array[:] = self.state.x.array
+        for bc in self.bcs:  # start Newton from the new Dirichlet values
+            bc.set(self.unknown.x.array)
         try:
             self.iterations += self.newton.solve()
         except SimulationError as error:
@@ -355,6 +372,12 @@ def integrate(
     -------
     int
         Newton iterations over the whole step (0 for a linear problem).
+
+    Notes
+    -----
+    Essential conditions that depend on time (``FenicsxContext.dirichlet``) are
+    interpolated again each time a step sets the context's time to its new
+    level, half-steps of the Crank-Nicolson start-up included.
     """
     times = step.span.times
     last = len(times) - 1
@@ -362,16 +385,28 @@ def integrate(
     if write is not None:
         write(times[0], state)
     theta = THETA[step.scheme]
+    update = context.update if context.time_dependent_conditions else None
     stepper: ThetaStepper | NewtonThetaStepper
     if nonlinear is None:
-        stepper = ThetaStepper(forms, mass, context.time, state, theta, petsc_options, prefix)
+        stepper = ThetaStepper(
+            forms, mass, context.time, state, theta, petsc_options, prefix, update
+        )
     else:
         if unknown is None:
             msg = "integrate needs the unknown function of the nonlinear terms"
             raise ValueError(msg)
         options = newton_options(step.solver, petsc_options)
         stepper = NewtonThetaStepper(
-            forms, mass, context.time, state, unknown, nonlinear.form, theta, options, prefix
+            forms,
+            mass,
+            context.time,
+            state,
+            unknown,
+            nonlinear.form,
+            theta,
+            options,
+            prefix,
+            update,
         )
     startup = STARTUP_STEPS if theta != 1 else 0
     with stepper:

@@ -138,9 +138,7 @@ class HeatFenicsxFormulation:
             kind = str(condition.type)
             p = condition.parameters
             if kind == "temperature":
-                value = default_scalar_type(p.get("temperature").si_value)
-                dofs = context.boundary_dofs(space, condition.boundaries)
-                bcs.append(fem.dirichletbc(value, dofs, space))
+                bcs.append(context.dirichlet(space, condition.boundaries, p.value("temperature")))
             elif kind == "heat_flux":
                 q = p.value("heat_flux")
                 if not _on_field(q):

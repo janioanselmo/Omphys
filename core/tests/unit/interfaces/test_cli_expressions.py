@@ -105,52 +105,23 @@ class FakeMesher:
         return MeshedGeometry(None, {"plate": 1}, {"hot": 1, "cold": 2, "top": 3}, 1, 3)
 
 
-def test_run_refuses_a_varying_fixed_temperature_with_a_clear_message(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_run_accepts_every_varying_value(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Since ADR 0015 phase 3 nothing is refused: without the engine, run stops at it."""
+    pytest.importorskip("omphys_heat")
+    try:
+        import dolfinx  # noqa: F401
+    except ImportError:
+        pass
+    else:
+        pytest.skip("the FEM engine is installed; the integration tests solve such models")
+    report = api.validate(_write(tmp_path, MODEL))
+    assert report.model is not None, report.problems
+    names = [str(v.name) for v in report.model.physics[0].varying_values]
+    assert names == ["temperature", "heat_transfer_coefficient", "heat_flux", "temperature"]
+    with pytest.raises(SimulationError, match="the FEM engine is not available"):
+        FenicsxSolverBackend().solve(report.model, None, tmp_path)  # type: ignore[arg-type]
     monkeypatch.setattr(api, "GmshMesher", FakeMesher)
     result = runner.invoke(app, ["run", str(_write(tmp_path, MODEL))])
     assert result.exit_code == 1
-    assert (
-        "solving: physics heat, boundary condition temperature: temperature is given as an "
-        "expression (min(20[degC] + 5[K/min]*t, 80[degC])); the FEniCSx backend needs the "
-        "value of an essential condition (temperature) to be constant for now (they come in "
-        "phase 3 of ADR 0015"
-    ) in " ".join(result.stderr.split())
+    assert "the FEM engine is not available" in " ".join(result.stderr.split())
     assert "Traceback" not in result.output
-
-
-def _model(tmp_path: Path, text: str) -> SimulationModel:
-    report = api.validate(_write(tmp_path, text))
-    assert report.model is not None, report.problems
-    return report.model
-
-
-RAMP = '{expression: "min(20[degC] + 5[K/min]*t, 80[degC])"}'
-
-
-def test_backend_refuses_varying_initial_values(tmp_path: Path) -> None:
-    model = _model(tmp_path, MODEL.replace(RAMP, "300 K"))
-    with pytest.raises(SimulationError, match="initial value: temperature is given as an expr"):
-        FenicsxSolverBackend().solve(model, None, tmp_path)  # type: ignore[arg-type]
-
-
-def test_backend_names_tables_of_fixed_temperatures(tmp_path: Path) -> None:
-    table = "{table: {time: [0 s, 1 h], value: [300 K, 400 K]}}"
-    model = _model(tmp_path, MODEL.replace(RAMP, table))
-    with pytest.raises(SimulationError, match=r"temperature is given as a table \(table in time"):
-        FenicsxSolverBackend().solve(model, None, tmp_path)  # type: ignore[arg-type]
-
-
-def test_backend_accepts_varying_natural_conditions_and_sources(tmp_path: Path) -> None:
-    text = MODEL.replace(RAMP, "300 K").replace(
-        '{temperature: {expression: "20[degC] + 10[K/m]*y"}}', "{temperature: 300 K}"
-    )
-    model = _model(tmp_path, text)
-    names = [str(v.name) for v in model.physics[0].varying_values]
-    assert names == ["heat_transfer_coefficient", "heat_flux"]
-    try:
-        import dolfinx  # noqa: F401
-    except ImportError:  # past the refusal, the backend looks for the engine
-        with pytest.raises(SimulationError, match="the FEM engine is not available"):
-            FenicsxSolverBackend().solve(model, None, tmp_path)  # type: ignore[arg-type]
