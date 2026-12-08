@@ -1,6 +1,6 @@
 # ADR 0023: Adaptive time stepping by step doubling, with the span as output grid
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08), with the answers to the questions below
 - **Date:** 2026-12-08
 
 ## Context
@@ -31,7 +31,8 @@ parallel behaviour.
      scheme: crank_nicolson
      output_every: 2                   # every second output instant
      adaptive:
-       tolerance: 1e-4                 # relative local error per step; default 1e-3
+       tolerance: 1e-4                 # relative local error per step; default 1e-4
+       absolute_tolerance: 10 mK       # in the unit of the field; default none
        initial_step: 0.1 s             # default: 1 % of span.step
        min_step: 1 us                  # default: 1e-10 of the span; the run stops below it
        max_step: 10 s                  # default: none (steps never cross an output instant)
@@ -135,13 +136,36 @@ parallel behaviour.
   when the step changes by 25 % or more, or at an output instant.
 - The tolerance is relative to the largest value of the field. For a
   temperature in kelvin, 1e-4 allows about 0.03 K per step at 300 K whatever
-  the size of the change; an absolute tolerance would control that better
-  (open question 2).
+  the size of the change; hence `absolute_tolerance` (answer 2).
 - Newton's pseudo-transient fallback (ADR 0013) still runs inside a time step
   before the controller sees a failure; in adaptive mode a smaller time step
-  is usually the cheaper cure (open question 3).
+  is usually the cheaper cure; so it is off there (answer 3).
 
-## Open questions for the author
+## Answers to the questions left open
+
+Jânio (2026-12-08) accepted every recommendation, implemented in the same PR:
+
+1. **Syntax:** the `adaptive:` mapping with `span.step` as the output
+   interval; an `output_times` list only when a user needs irregular instants.
+2. **Tolerance:** `absolute_tolerance` added, in the unit of the field (the
+   model checks the dimension against every solved field of the step); a step
+   passes when its error is at most `absolute_tolerance + tolerance * max|u|`.
+   Implemented as the relative error to an effective size
+   `max|u| + absolute_tolerance / tolerance`
+   (`StepController.relative_error`), so the controller is unchanged.
+3. **Newton fallback:** off inside adaptive steps (`NewtonSolver.continuation`);
+   a failed Newton solve shrinks the step. Only when the step would fall below
+   `min_step` is the continuation turned on for one attempt at `min_step`, as a
+   last resort, and off again after it. Measured: the plate of
+   `test_heat_newton_continuation` started at 10 K, adaptive, reaches the steady
+   solution with failed steps and no continuation.
+4. **Cost:** step doubling (three solves per attempt) for now; a
+   predictor-corrector later behind the same YAML.
+5. **Control:** error per step.
+6. **Defaults:** as proposed, except the tolerance: `1e-4` (with `1e-3`
+   relative to a temperature in kelvin, about 0.3 K per step at 300 K).
+
+The questions as they were proposed:
 
 1. **Syntax:** keep the `adaptive:` mapping with `span.step` as the output
    interval, or prefer an explicit `output_times` list (or both)?

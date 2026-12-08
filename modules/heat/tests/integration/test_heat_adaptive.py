@@ -332,3 +332,48 @@ def test_march_retries_failed_steps_and_stops_below_min_step() -> None:
     )
     with pytest.raises(SimulationError, match=r"fell below min_step.*too large a step"):
         _march_adaptive(_Decay(state, 0.05), Transient(span, adaptive=tight), state, 1.0, None)
+
+
+class _Switch:
+    """Stands for a NewtonSolver: only the continuation switch is read."""
+
+    continuation = True
+
+
+class _Stiff(_Decay):
+    """A Newton stepper whose solve fails unless the continuation is on (and the step small)."""
+
+    def __init__(self, state: Any, limit: float) -> None:
+        super().__init__(state, limit)
+        self.newton = _Switch()
+        self.continued: list[float] = []
+
+    def advance(self, new_time: float, dt: float, theta: float | None = None) -> Any:
+        if not self.newton.continuation:
+            msg = f"Newton's method did not converge at {dt:g} s"
+            raise SimulationError(msg)
+        self.continued.append(dt)
+        return super().advance(new_time, dt, theta)
+
+
+def test_continuation_is_off_in_adaptive_steps_and_a_last_resort_at_min_step() -> None:
+    """ADR 0023, answer 3: shrink the step first; the continuation only at min_step."""
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    from omphys.domain.shared import Quantity
+    from omphys.domain.study import AdaptiveStepping, TimeSpan
+    from omphys.infrastructure.fenicsx.transient import _march_adaptive
+
+    space = fem.functionspace(mesh.create_unit_interval(MPI.COMM_WORLD, 4), ("Lagrange", 1))
+    state = fem.Function(space)
+    state.x.array[:] = 1.0
+    span = TimeSpan(end=Quantity.parse("1 s"), step=Quantity.parse("1 s"))
+    settings = AdaptiveStepping(
+        1e-3, initial_step=Quantity.parse("1 s"), min_step=Quantity.parse("0.01 s")
+    )
+    stepper = _Stiff(state, 1.0)
+    stats = _march_adaptive(stepper, Transient(span, adaptive=settings), state, 1.0, None)
+    assert stepper.continued[0] == pytest.approx(0.01)  # first success: at min_step
+    assert stepper.newton.continuation is False  # turned off again after the step
+    assert stats.failed >= 1

@@ -73,7 +73,13 @@ class AdaptiveStepping:
     tolerance : float, optional
         Relative local error allowed per step: the largest change of a nodal
         value between the estimate and the step, divided by the largest
-        absolute nodal value of the field; in (0, 1). 1e-3 by default.
+        absolute nodal value of the field; in (0, 1). 1e-4 by default
+        (ADR 0023, answer 6).
+    absolute_tolerance : Quantity, optional
+        Absolute local error allowed per step, in the unit of the field (the
+        model checks the dimension). A step is accepted when its error is at
+        most ``absolute_tolerance + tolerance * max|u|`` (ADR 0023, answer 2);
+        none by default (relative only).
     initial_step : Quantity, optional
         First step to try, in s; by default :data:`INITIAL_FRACTION` of the
         output interval.
@@ -89,14 +95,16 @@ class AdaptiveStepping:
     UnitError
         If a step is not a time.
     InvariantViolationError
-        If the tolerance is out of range, a step is not positive, or
+        If the tolerance is out of range, a step or the absolute tolerance is
+        not positive, or
         ``min_step <= initial_step <= max_step`` does not hold.
     """
 
-    tolerance: float = 1e-3
+    tolerance: float = 1e-4
     initial_step: Quantity | None = None
     min_step: Quantity | None = None
     max_step: Quantity | None = None
+    absolute_tolerance: Quantity | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -107,6 +115,11 @@ class AdaptiveStepping:
         if not (math.isfinite(tolerance) and 0 < tolerance < 1):
             msg = f"tolerance must be in (0, 1), got {tolerance!r}"
             raise InvariantViolationError(msg)
+        if self.absolute_tolerance is not None:
+            absolute = self.absolute_tolerance.si_value
+            if not (math.isfinite(absolute) and absolute > 0):
+                msg = f"absolute_tolerance must be positive, got {self.absolute_tolerance}"
+                raise InvariantViolationError(msg)
         initial = _time(self.initial_step, "initial_step")
         low = _time(self.min_step, "min_step")
         high = _time(self.max_step, "max_step")
@@ -183,6 +196,9 @@ class StepController:
     def __init__(self, settings: AdaptiveStepping, interval: float, duration: float) -> None:
         """Start with the first step of ``settings``."""
         self.tolerance = settings.tolerance
+        absolute = settings.absolute_tolerance
+        self.absolute = absolute.si_value if absolute is not None else 0.0
+        """Absolute tolerance in SI units of the field (0: relative only)."""
         low = settings.min_step.si_value if settings.min_step is not None else None
         high = settings.max_step.si_value if settings.max_step is not None else None
         self.min_step = low if low is not None else MIN_FRACTION * duration
@@ -215,6 +231,20 @@ class StepController:
         if remaining < 2 * step:
             return now + remaining / 2
         return now + step
+
+    def relative_error(self, difference: float, size: float) -> float:
+        """Error estimate ``difference`` (SI) of a field of size ``size`` (SI), for :meth:`judge`.
+
+        Returns ``difference / (size + absolute / tolerance)``: compared with
+        the tolerance in :meth:`judge`, the step passes when ``difference <=
+        absolute + tolerance * size``. With no absolute tolerance it is the
+        error relative to the size of the field; ``inf`` for a nonzero
+        difference on a field of size and tolerance zero.
+        """
+        scale = size + self.absolute / self.tolerance
+        if scale > 0:
+            return difference / scale
+        return 0.0 if difference == 0 else math.inf
 
     def judge(self, taken: float, error: float, order: int) -> bool:
         """Accept or reject a step of ``taken`` seconds with relative error ``error``.

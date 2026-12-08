@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   `time_steps_rejected`, `time_steps_failed`, `time_step_min_s` and `time_step_max_s`.
   Verified: the final error scales as `tol^(1/2)` (Euler) and `tol^(2/3)` (Crank-Nicolson).
   Fixed steps are unchanged. Domain: `AdaptiveStepping`, `StepController`, `StepStatistics`.
+  ADR 0023 accepted: `absolute_tolerance` (unit of the field), default tolerance 1e-4, and
+  Newton's continuation off inside adaptive steps (a last resort at `min_step`).
 - Interfaces between regions in the domain (ADR 0020, step 1): `Boundary.sides` and
   `restricted`, `Geometry.interfaces`, condition `Placement` (outer, interface, any),
   `BoundaryConditionKind.CONTACT`, and the validation rules 1–6 with located errors; heat

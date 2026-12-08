@@ -321,6 +321,17 @@ def test_adaptive_transient_step() -> None:
     assert step.adaptive.max_step.si_value == pytest.approx(30.0)
 
 
+def test_adaptive_absolute_tolerance_in_the_unit_of_the_field() -> None:
+    report = run(_adaptive({"absolute_tolerance": "10 mK"}))
+    assert report.ok, messages(report)
+    assert report.model is not None
+    [step] = report.model.studies[0].steps
+    assert isinstance(step, Transient)
+    assert step.adaptive is not None
+    assert step.adaptive.absolute_tolerance is not None
+    assert step.adaptive.absolute_tolerance.si_value == pytest.approx(0.01)
+
+
 def test_adaptive_defaults_and_fixed_step() -> None:
     report = run(_adaptive({}))
     assert report.ok, messages(report)
@@ -328,7 +339,7 @@ def test_adaptive_defaults_and_fixed_step() -> None:
     [step] = report.model.studies[0].steps
     assert isinstance(step, Transient)
     assert step.adaptive is not None
-    assert step.adaptive.tolerance == 1e-3
+    assert step.adaptive.tolerance == 1e-4
     data = _adaptive({})
     del data["studies"]["main"]["steps"][0]["adaptive"]
     report = run(data)
@@ -345,6 +356,10 @@ def test_adaptive_defaults_and_fixed_step() -> None:
         ({"min_step": "1 m"}, "studies.main.steps[0]: min_step"),
         ({"initial_step": "2 min"}, "adaptive initial_step (120 s) exceeds span.step (60 s)"),
         ({"rtol": 1e-3}, "studies.main.steps[0].adaptive.rtol: Extra inputs are not permitted"),
+        (
+            {"absolute_tolerance": "1 m"},
+            "adaptive absolute_tolerance (1 m) must have the unit of the fields it bounds",
+        ),
         ("yes", "studies.main.steps[0].adaptive"),
     ],
 )

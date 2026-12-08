@@ -1,6 +1,6 @@
 # ADR 0024: Density and heat capacity tabulated in temperature enter the θ scheme as a difference of stored energy (enthalpy form)
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08), with the references checked below
 - **Date:** 2026-12-08
 
 ## Context
@@ -323,8 +323,7 @@ smooth data. It is the steep table that separates them.
   order on smooth data, but not conservative, and it still skips peaks (same
   −2.38 K). It also needs C′ in the Jacobian for no gain.
 - **Averaged apparent capacity** (Morgan, Lewis and Zienkiewicz, 1978;
-  Lemmon, 1979, as usually cited; references to check before acceptance:
-  C from ΔH/ΔT or from spatial gradients of H): these
+  Lemmon, 1979: C from ΔH/ΔT or from spatial gradients of H): these
   approximate the chord, which the enthalpy form is exactly, and they need a
   guard for ΔT → 0.
 - **Separate enthalpy unknown** (mixed H–T formulation, or H as the primary
@@ -395,7 +394,11 @@ smooth data. It is the steep table that separates them.
   phase change problems: a review", Int. J. Numer. Methods Eng. 30 (1990)
   875–898.
 - K. Morgan, R. W. Lewis and O. C. Zienkiewicz, "An improved algorithm for heat
-  conduction problems with phase change", Int. J. Numer. Methods Eng. 12 (1978)
-  1191–1195.
-- E. C. Lemmon, "Phase-change techniques for finite element conduction codes",
-  in Numerical Methods in Thermal Problems, Pineridge Press (1979) 149–158.
+  conduction problems with phase change", Int. J. Numer. Methods Eng. 12 (1978),
+  doi:10.1002/nme.1620120710 (journal, volume and DOI checked on 2026-12-08; the
+  page range 1191–1195 was not confirmed).
+- "Phase-change techniques for finite element conduction codes", conference on
+  numerical methods in thermal problems, Swansea, 2 July 1979, OSTI 6202489,
+  report CONF-790710-2, https://www.osti.gov/servlets/purl/6202489 (title and
+  conference checked on 2026-12-08; usually cited as E. C. Lemmon, author and
+  publisher not confirmed).

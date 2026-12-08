@@ -115,7 +115,8 @@ step below the tolerance.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `tolerance` | `1e-3` | Relative local error allowed per step, in (0, 1): the largest nodal change between the estimate and the step, divided by the largest absolute nodal value of the field |
+| `tolerance` | `1e-4` | Relative local error allowed per step, in (0, 1): the largest nodal change between the estimate and the step, divided by the largest absolute nodal value of the field |
+| `absolute_tolerance` | none | Absolute local error allowed per step, in the unit of the field (e.g. `10 mK`); a step passes when its error is at most `absolute_tolerance + tolerance * max abs(field)` |
 | `initial_step` | 1 % of `span.step` | First step tried |
 | `min_step` | 1e-10 of the span | Smallest step: the run stops if the controller needs a smaller one |
 | `max_step` | none | Largest step; steps never cross an output instant anyway |
@@ -128,12 +129,16 @@ start, two of `h/2` (step doubling); their difference estimates the error of
 the two half-steps, which are kept if it is within the tolerance. The next step
 is predicted from the ratio of tolerance and error (it grows at most three
 times per step); a rejected step, or one whose Newton or linear solve fails, is
-retried smaller. Each attempt costs three solves. With this "error per step"
+retried smaller. With Newton's method a failed solve does not fall back to the
+pseudo-transient continuation: the step is retried smaller, and only at
+`min_step` is the continuation tried once, as a last resort. Each attempt
+costs three solves. With this "error per step"
 control the error at the end scales as `tolerance^(1/2)` with backward Euler
 and `tolerance^(2/3)` with Crank-Nicolson: dividing the tolerance by 100
 divides the error by about 10 and 20. The tolerance is relative to the largest
 value of the field: for a temperature in kelvin, `1e-4` allows about 0.03 K per
-step at 300 K.
+step at 300 K and 0.1 K at 1000 K. To bound the error in kelvin whatever the
+level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 
 `manifest.json` reports, under `engine`, `time_steps` (accepted steps),
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest

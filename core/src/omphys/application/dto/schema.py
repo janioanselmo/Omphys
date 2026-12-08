@@ -253,6 +253,7 @@ class AdaptiveDoc(_Strict):
     initial_step: QuantityText | None = None
     min_step: QuantityText | None = None
     max_step: QuantityText | None = None
+    absolute_tolerance: QuantityText | None = None
 
 
 class TransientDoc(_Strict):

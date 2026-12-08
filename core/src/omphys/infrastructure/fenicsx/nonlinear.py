@@ -218,6 +218,9 @@ class NewtonSolver:
         self.statistics = NewtonStatistics()
         """Counts over every call of :meth:`solve`."""
         self._pseudo: _PseudoTransient | None = None
+        self.continuation = True
+        """Whether a failed solve falls back to the continuation; an adaptive time
+        step turns it off and shrinks the step instead (ADR 0023, answer 3)."""
 
     def solve(self) -> int:
         """Run Newton's method, with continuation if needed; return the iterations.
@@ -239,8 +242,14 @@ class NewtonSolver:
             if _run(self.problem, self.u, done, self.rtol):
                 return done.iterations
             first = int(self.problem.solver.getConvergedReason())
-            done.continued = 1
             assign(start, self.u)
+            if not self.continuation:
+                msg = (
+                    f"Newton's method did not converge (PETSc reason {first}, "
+                    f"{done.iterations} iterations)"
+                )
+                raise SimulationError(msg)
+            done.continued = 1
             if self._pseudo is None:
                 self._pseudo = _PseudoTransient(self)
             if self._pseudo.march(self, done):

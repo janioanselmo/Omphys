@@ -450,8 +450,7 @@ Confirmed by the code, as of this version:
 - **Pure conduction in a solid.** No advection by a moving medium, no phase
   change, no contact resistance between regions.
 - **Adaptive time step by step doubling.** Three solves per attempt; the
-  tolerance is relative to the largest temperature (in kelvin), with no
-  absolute tolerance (ADR 0023).
+  error allowed is `absolute_tolerance + tolerance * max T` (ADR 0023).
 - **Physics on the whole domain.** The FEniCSx backend rejects a physics
   restricted to part of the geometry.
 - **Crank–Nicolson and non-smooth initial data.** Crank–Nicolson does not damp

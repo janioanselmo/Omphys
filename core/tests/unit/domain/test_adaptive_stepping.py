@@ -35,7 +35,7 @@ def q(text: str) -> Quantity:
 
 def test_adaptive_defaults() -> None:
     settings = AdaptiveStepping()
-    assert settings.tolerance == 1e-3
+    assert settings.tolerance == 1e-4
     assert settings.initial_step is None
     assert settings.min_step is None
     assert settings.max_step is None
@@ -58,6 +58,11 @@ def test_adaptive_with_steps() -> None:
         ({"initial_step": q("1 m")}, UnitError, "initial_step"),
         ({"min_step": q("0 s")}, InvariantViolationError, "min_step must be positive"),
         ({"max_step": q("-1 s")}, InvariantViolationError, "max_step must be positive"),
+        (
+            {"absolute_tolerance": q("0 K")},
+            InvariantViolationError,
+            "absolute_tolerance must be positive",
+        ),
         (
             {"min_step": q("2 s"), "max_step": q("1 s")},
             InvariantViolationError,
@@ -239,3 +244,22 @@ def test_statistics_add() -> None:
     first.add(second)
     assert (first.accepted, first.rejected, first.failed) == (3, 2, 1)
     assert (first.smallest, first.largest) == (0.05, 0.3)
+
+
+def test_absolute_tolerance_bounds_the_error_with_the_relative_one() -> None:
+    """ADR 0023, answer 2: a step passes when its error <= atol + rtol * max|u|."""
+    settings = AdaptiveStepping(1e-4, absolute_tolerance=q("0.01 K"))
+    c = StepController(settings, 1.0, 10.0)
+    allowed = 0.01 + 1e-4 * 300.0  # K, for a field of 300 K
+    assert c.relative_error(allowed, 300.0) == pytest.approx(1e-4)
+    assert c.judge(0.1, c.relative_error(allowed * 0.999, 300.0), order=1)
+    assert not c.judge(0.1, c.relative_error(allowed * 1.001, 300.0), order=1)
+
+
+def test_relative_error_without_absolute_tolerance_is_relative_to_the_field() -> None:
+    c = StepController(AdaptiveStepping(1e-4), 1.0, 10.0)
+    assert c.relative_error(0.03, 300.0) == pytest.approx(1e-4)
+    assert c.relative_error(0.0, 0.0) == 0.0
+    assert c.relative_error(1e-9, 0.0) == math.inf
+    with_absolute = StepController(AdaptiveStepping(absolute_tolerance=q("1 K")), 1.0, 10.0)
+    assert with_absolute.relative_error(1e-9, 0.0) < math.inf  # a field at zero is fine

@@ -46,7 +46,6 @@ time-marching", J. Comput. Finance 9 (2006) 89-112.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from itertools import pairwise
 from types import TracebackType
@@ -522,6 +521,12 @@ def _march_adaptive(
     linear solver did not converge), starts again from :math:`u(t)` with the
     smaller step the :class:`~omphys.domain.study.StepController` proposes.
 
+    With Newton's method the pseudo-transient continuation is off: a step
+    whose Newton solve fails is retried smaller, which is the natural
+    continuation of a transient (ADR 0023, answer 3). Only if the step would
+    fall below ``min_step`` is the continuation turned on, for one attempt at
+    ``min_step``, as a last resort.
+
     With Crank-Nicolson the first :data:`STARTUP_STEPS` accepted steps are
     backward Euler (order 1), as in the Rannacher start-up of the fixed step.
     The instants of the span are hit exactly and written as with a fixed step
@@ -548,6 +553,9 @@ def _march_adaptive(
     times = span.times
     last = len(times) - 1
     now = times[0]
+    newton = getattr(stepper, "newton", None)  # NewtonSolver of a NewtonThetaStepper
+    if newton is not None:
+        newton.continuation = False
     for number, target in enumerate(times[1:], start=1):
         while now < target:
             new = controller.propose(now, target)
@@ -564,6 +572,10 @@ def _march_adaptive(
             except SimulationError as error:
                 state.x.array[:] = start.x.array
                 controller.fail(dt)
+                if controller.exhausted and newton is not None and not newton.continuation:
+                    newton.continuation = True  # last resort, one attempt at min_step
+                    controller.step = controller.min_step
+                    continue
                 if controller.exhausted:
                     msg = (
                         f"adaptive time step fell below min_step ({controller.min_step:g} s) "
@@ -584,10 +596,9 @@ def _march_adaptive(
             norms = np.empty_like(local)
             comm.Allreduce(local, norms, op=MPI.MAX)
             difference, size = (float(v) for v in norms)
-            if size > 0:
-                error_estimate = difference / (2**order - 1) / size
-            else:
-                error_estimate = 0.0 if difference == 0 else math.inf
+            error_estimate = controller.relative_error(difference / (2**order - 1), size)
+            if newton is not None:
+                newton.continuation = False
             if controller.judge(dt, error_estimate, order):
                 now = new
                 continue
