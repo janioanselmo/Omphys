@@ -63,6 +63,12 @@ class FenicsxSolverBackend:
     whose physics has not been solved yet starts from its initial condition.
     A formulation with nonlinear terms is solved with Newton's method (PETSc
     SNES). Coupling comes in phase 2.
+
+    XDMF holds only fields of the mesh's geometry degree (P1 on a linear
+    mesh). A field of another degree, such as P2, is interpolated into that
+    space before it is written: the file keeps its values at the mesh nodes
+    and loses the higher-order part between them. The field summaries
+    (minimum and maximum) come from the solution itself, not from the file.
     """
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
@@ -148,6 +154,7 @@ class FenicsxSolverBackend:
         previous = states.get(label)
         comm = context.mesh.comm
         path = output_dir / f"{stem}.xdmf"
+        output = _output_function(forms.space, forms.field_name)
         instant: float | None = None
         iterations = 0
         with XDMFFile(comm, str(path), "w") as xdmf:
@@ -169,7 +176,7 @@ class FenicsxSolverBackend:
                     mass = formulation.mass(context, setup, forms.space)
 
                     def write(at: float, state: Any) -> None:
-                        xdmf.write_function(state, at)
+                        _write_field(xdmf, state, output, at)
 
                     iterations = integrate(
                         context, forms, mass, uh, step, options, prefix, write, terms, unknown
@@ -178,7 +185,7 @@ class FenicsxSolverBackend:
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             if instant is None:
-                xdmf.write_function(uh)
+                _write_field(xdmf, uh, output)
         states[label] = uh
         local = uh.x.array[: uh.function_space.dofmap.index_map.size_local]
         low = comm.allreduce(float(local.min()), op=MPI.MIN)
@@ -205,6 +212,35 @@ def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> A
         raise SimulationError(msg)
     uh.name = forms.field_name
     return uh
+
+
+def _output_function(space: Any, name: str) -> Any | None:
+    """Return a function to write fields of ``space`` in XDMF, or ``None`` if not needed.
+
+    XDMF needs a Lagrange field of the same degree as the mesh geometry. For
+    any other space, return a function of that degree on the same mesh (and
+    with the same value shape), into which the fields are interpolated.
+    """
+    from dolfinx import fem
+
+    mesh = space.mesh
+    geometry_degree = mesh.geometry.cmaps[0].degree
+    element = space.ufl_element()
+    if element.embedded_superdegree == geometry_degree and not element.discontinuous:
+        return None
+    shape = tuple(element.reference_value_shape)
+    target = fem.functionspace(
+        mesh, ("Lagrange", geometry_degree, shape) if shape else ("Lagrange", geometry_degree)
+    )
+    return fem.Function(target, name=name)
+
+
+def _write_field(xdmf: Any, field: Any, output: Any | None, at: float = 0.0) -> None:
+    """Write ``field`` at time ``at``, interpolated into ``output`` when it is given."""
+    if output is not None:
+        output.interpolate(field)
+        field = output
+    xdmf.write_function(field, at)
 
 
 def _set_start(state: Any, setup: PhysicsSetup, previous: Any, guess: float | None) -> None:
