@@ -24,20 +24,40 @@ from omphys.domain.shared import (
 )
 from omphys.domain.study import Study, Transient
 
+ProblemPath = tuple[str | int, ...]
+"""Where a problem is in the model, as keys and indices, e.g. ``("physics", "heat")``.
+
+The keys follow the model file layout (``materials``, ``physics``,
+``studies``...), so a reader can turn them into a line number.
+"""
+
 
 class ModelValidationError(InvariantViolationError):
     """Raised when the parts of a model do not fit together.
+
+    Parameters
+    ----------
+    problems : iterable of str or (str, ProblemPath)
+        Every problem found, one sentence each, optionally with its path.
 
     Attributes
     ----------
     problems : tuple of str
         Every problem found, one sentence each.
+    paths : tuple of ProblemPath
+        Where each problem is (same order; empty when not known).
     """
 
-    def __init__(self, problems: Iterable[str]) -> None:
-        self.problems = tuple(problems)
+    def __init__(self, problems: Iterable[str | tuple[str, ProblemPath]]) -> None:
+        pairs = [(p, ()) if isinstance(p, str) else p for p in problems]
+        self.problems = tuple(message for message, _ in pairs)
+        self.paths: tuple[ProblemPath, ...] = tuple(path for _, path in pairs)
         lines = "\n".join(f"- {problem}" for problem in self.problems)
         super().__init__(f"the model has {len(self.problems)} problem(s):\n{lines}")
+
+
+Located = tuple[str, ProblemPath]
+"""A problem message and where it is."""
 
 
 def _repeated(items: Iterable[object]) -> list[str]:
@@ -167,12 +187,19 @@ class SimulationModel:
 
     # ------------------------------------------------------------ checks
 
-    def _check_labels(self) -> list[str]:
-        problems = []
+    def _assignment_of(self, region: Identifier) -> Identifier | None:
+        """Label of the (first) material assignment of a region."""
+        for assignment in self.materials:
+            if region in assignment.regions:
+                return assignment.label
+        return None
+
+    def _check_labels(self) -> list[Located]:
+        problems: list[Located] = []
         if not self.physics:
-            problems.append("the model needs at least one physics")
+            problems.append(("the model needs at least one physics", ()))
         if not self.studies:
-            problems.append("the model needs at least one study")
+            problems.append(("the model needs at least one study", ()))
         groups = [
             ("material assignment labels", [m.label for m in self.materials]),
             ("physics labels", [p.label for p in self.physics]),
@@ -180,44 +207,72 @@ class SimulationModel:
         ]
         for what, names in groups:
             if repeated := _repeated(names):
-                problems.append(f"repeated {what}: {', '.join(repeated)}")
+                problems.append((f"repeated {what}: {', '.join(repeated)}", ()))
         return problems
 
-    def _check_material_regions(self) -> list[str]:
-        problems = []
+    def _check_material_regions(self) -> list[Located]:
+        problems: list[Located] = []
         owners: dict[Identifier, list[Identifier]] = {}
         for assignment in self.materials:
+            where: ProblemPath = ("materials", str(assignment.label), "regions")
             for region in assignment.regions:
                 if not self.geometry.has_region(region):
                     problems.append(
-                        f"material assignment {assignment.label}: unknown region {region}; "
-                        f"regions: {_listing(self.geometry.region_names)}"
+                        (
+                            f"material assignment {assignment.label}: unknown region {region}; "
+                            f"regions: {_listing(self.geometry.region_names)}",
+                            where,
+                        )
                     )
                 owners.setdefault(region, []).append(assignment.label)
         for region, labels in owners.items():
             if len(labels) > 1:
-                problems.append(f"region {region} has more than one material: {_listing(labels)}")
+                problems.append(
+                    (
+                        f"region {region} has more than one material: {_listing(labels)}",
+                        ("materials", str(labels[1]), "regions"),
+                    )
+                )
         return problems
 
-    def _check_physics_references(self) -> list[str]:
-        problems = []
+    def _check_physics_references(self) -> list[Located]:
+        problems: list[Located] = []
         for setup in self.physics:
+            base: ProblemPath = ("physics", str(setup.label))
+            # First place each name appears, for the problem's path.
+            regions: dict[Identifier, ProblemPath] = {}
+            for region in setup.regions:
+                regions.setdefault(region, (*base, "regions"))
+            for index, source in enumerate(setup.sources):
+                for region in source.regions:
+                    regions.setdefault(region, (*base, "sources", index, "regions"))
+            boundaries: dict[Identifier, ProblemPath] = {}
+            for index, condition in enumerate(setup.boundary_conditions):
+                for boundary in condition.boundaries:
+                    path = (*base, "boundary_conditions", index, "boundaries")
+                    boundaries.setdefault(boundary, path)
             for region in setup.referenced_regions:
                 if not self.geometry.has_region(region):
                     problems.append(
-                        f"physics {setup.label}: unknown region {region}; "
-                        f"regions: {_listing(self.geometry.region_names)}"
+                        (
+                            f"physics {setup.label}: unknown region {region}; "
+                            f"regions: {_listing(self.geometry.region_names)}",
+                            regions.get(region, base),
+                        )
                     )
             for boundary in setup.referenced_boundaries:
                 if not self.geometry.has_boundary(boundary):
                     problems.append(
-                        f"physics {setup.label}: unknown boundary {boundary}; "
-                        f"boundaries: {_listing(self.geometry.boundary_names)}"
+                        (
+                            f"physics {setup.label}: unknown boundary {boundary}; "
+                            f"boundaries: {_listing(self.geometry.boundary_names)}",
+                            boundaries.get(boundary, base),
+                        )
                     )
         return problems
 
-    def _check_material_properties(self) -> list[str]:
-        problems = []
+    def _check_material_properties(self) -> list[Located]:
+        problems: list[Located] = []
         for setup in self.physics:
             specs = setup.interface.material_properties
             if not specs:
@@ -229,30 +284,46 @@ class SimulationModel:
                 if material is None:
                     needed = _listing(s.name for s in specs if s.required)
                     problems.append(
-                        f"physics {setup.label}: region {region} has no material (needs {needed})"
+                        (
+                            f"physics {setup.label}: region {region} has no material "
+                            f"(needs {needed})",
+                            ("physics", str(setup.label)),
+                        )
                     )
                     continue
+                label = self._assignment_of(region)
+                where: ProblemPath = ("materials", str(label)) if label else ()
                 for spec in specs:
-                    problems.extend(_check_property(setup, region, material, spec))
+                    problems.extend(
+                        (message, where)
+                        for message in _check_property(setup, region, material, spec)
+                    )
         return problems
 
-    def _check_studies(self) -> list[str]:
-        problems = []
+    def _check_studies(self) -> list[Located]:
+        problems: list[Located] = []
         labels = {p.label for p in self.physics}
         reported: set[tuple[Identifier, Identifier, Identifier]] = set()
         for study in self.studies:
             solved: set[Identifier] = set()
             for number, step in enumerate(study.steps, start=1):
                 where = f"study {study.name}, step {number}"
+                path: ProblemPath = ("studies", str(study.name), "steps", number - 1)
                 unknown = [p for p in step.physics if p not in labels]
                 if unknown:
                     problems.append(
-                        f"{where}: unknown physics {_listing(unknown)}; "
-                        f"physics: {_listing(p.label for p in self.physics)}"
+                        (
+                            f"{where}: unknown physics {_listing(unknown)}; "
+                            f"physics: {_listing(p.label for p in self.physics)}",
+                            (*path, "physics"),
+                        )
                     )
                 in_step = [p for p in self.physics if not step.physics or p.label in step.physics]
                 if isinstance(step, Transient):
-                    problems.extend(_check_initial_values(where, in_step, solved))
+                    problems.extend(
+                        (message, path)
+                        for message in _check_initial_values(where, in_step, solved)
+                    )
                     problems.extend(self._check_transient_properties(where, in_step, reported))
                 solved.update(p.label for p in in_step)
         return problems
@@ -262,14 +333,14 @@ class SimulationModel:
         where: str,
         in_step: list[PhysicsSetup],
         reported: set[tuple[Identifier, Identifier, Identifier]],
-    ) -> list[str]:
+    ) -> list[Located]:
         """Report properties needed by transient steps that a material lacks.
 
         Each (physics, region, property) is reported once, at the first
         transient step that needs it. Regions that are unknown or have no
         material were already reported by ``_check_material_properties``.
         """
-        problems = []
+        problems: list[Located] = []
         for setup in in_step:
             specs = [s for s in setup.interface.material_properties if s.needed_by_transient]
             for region in self.regions_of(setup):
@@ -281,9 +352,13 @@ class SimulationModel:
                     if material.has_property(spec.name) or key in reported:
                         continue
                     reported.add(key)
+                    label = self._assignment_of(region)
                     problems.append(
-                        f"{where}: physics {setup.label}: material {material.id} in region "
-                        f"{region} lacks {spec.name} (needed by transient steps)"
+                        (
+                            f"{where}: physics {setup.label}: material {material.id} in region "
+                            f"{region} lacks {spec.name} (needed by transient steps)",
+                            ("materials", str(label)) if label else (),
+                        )
                     )
         return problems
 

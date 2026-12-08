@@ -313,16 +313,24 @@ def test_conversion_problems_are_collected_with_locations() -> None:
     data["physics"]["heat"]["sources"][0]["power_density"] = ["1", "2"]
     data["physics"]["heat"]["initial"] = {"temperature": "hot"}
     data["materials"]["copper"]["library"] = "metals/coper"
-    report = run(data, {("physics", "heat", "boundary_conditions", 1): 12})
+    lines = {
+        ("physics", "heat", "boundary_conditions", 1): 12,
+        ("physics", "heat", "boundary_conditions", 1, "heat_transfer_coefficient"): 14,
+    }
+    report = run(data, lines)
     text = messages(report)
     assert report.model is None
     assert "name: invalid identifier 'not a name'" in text
     assert "mesh.max_size: mesh size must have the dimension of 'm'" in text
-    assert (
-        "model.yaml:12: physics.heat.boundary_conditions[1]: convection: "
-        "heat_transfer_coefficient must be at least 0 W/(m**2*K), got -1 W/(m**2*K)"
+    assert (  # at the parameter's own line, not the condition's
+        "model.yaml:14: physics.heat.boundary_conditions[1].heat_transfer_coefficient: "
+        "convection: heat_transfer_coefficient must be at least 0 W/(m**2*K), "
+        "got -1 W/(m**2*K)"
     ) in text
-    assert "physics.heat.sources[0]: parameter power_density: expected a value with a unit" in text
+    assert (
+        "physics.heat.sources[0].power_density: parameter power_density: "
+        "expected a value with a unit"
+    ) in text
     assert "physics.heat.initial.temperature: cannot read quantity 'hot'" in text
     assert "materials.copper: unknown material 'metals/coper'" in text
 
@@ -332,6 +340,27 @@ def test_unknown_physics_type_lists_installed() -> None:
     data["physics"]["heat"]["type"] = "fluid_flow"
     text = messages(run(data))
     assert "physics.heat.type: unknown physics type 'fluid_flow'; installed: toy_heat" in text
+
+
+def test_parameter_with_a_wrong_unit_points_to_its_line() -> None:
+    data = base()
+    data["physics"]["heat"]["boundary_conditions"][0]["temperature"] = "300 m"
+    lines = {
+        ("physics", "heat", "boundary_conditions", 0): 20,
+        ("physics", "heat", "boundary_conditions", 0, "temperature"): 22,
+    }
+    text = messages(run(data, lines))
+    assert "model.yaml:22: physics.heat.boundary_conditions[0].temperature: " in text
+    assert "temperature must have the dimension of 'K'" in text
+
+
+def test_unknown_and_missing_parameters_point_to_the_condition() -> None:
+    data = base()
+    condition = data["physics"]["heat"]["boundary_conditions"][0]
+    condition["colour"] = "1 m"
+    text = messages(run(data))
+    assert "physics.heat.boundary_conditions[0]: " in text
+    assert "unknown parameters colour" in text
 
 
 def test_unknown_condition_type_points_to_the_condition() -> None:
@@ -347,10 +376,30 @@ def test_cross_reference_problems_come_from_the_model() -> None:
     data = base()
     data["materials"]["copper"]["regions"] = ["slb"]
     data["physics"]["heat"]["boundary_conditions"][0]["boundaries"] = ["hott"]
-    text = messages(run(data))
-    assert "model.yaml: material assignment copper: unknown region slb; regions: slab" in text
-    assert "physics heat: unknown boundary hott; boundaries: hot, cold" in text
-    assert "region slab has no material" in text
+    lines = {
+        ("materials", "copper", "regions"): 7,
+        ("physics", "heat", "boundary_conditions", 0, "boundaries"): 12,
+        ("physics", "heat"): 9,
+    }
+    text = messages(run(data, lines))
+    assert (
+        "model.yaml:7: materials.copper.regions: material assignment copper: unknown region slb; "
+        "regions: slab"
+    ) in text
+    assert (
+        "model.yaml:12: physics.heat.boundary_conditions[0].boundaries: physics heat: unknown "
+        "boundary hott; boundaries: hot, cold"
+    ) in text
+    assert "model.yaml:9: physics.heat: physics heat: region slab has no material" in text
+
+
+def test_unknown_physics_in_a_step_points_to_the_step() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [{"type": "stationary", "physics": ["fluid"]}]
+    text = messages(run(data, {("studies", "main", "steps", 0, "physics"): 30}))
+    assert (
+        "model.yaml:30: studies.main.steps[0].physics: study main, step 1: unknown physics" in text
+    )
 
 
 def test_transient_step_needs_properties_the_materials_lack() -> None:
@@ -359,8 +408,8 @@ def test_transient_step_needs_properties_the_materials_lack() -> None:
         {"type": "transient", "span": {"end": "1 min", "step": "1 s"}}
     ]
     assert messages(run(data)) == (
-        "model.yaml: study main, step 1: physics heat: material metals/copper in region slab "
-        "lacks density (needed by transient steps)"
+        "model.yaml: materials.copper: study main, step 1: physics heat: material "
+        "metals/copper in region slab lacks density (needed by transient steps)"
     )
     data["materials"]["copper"]["properties"] = {"density": "8960 kg/m^3"}
     report = run(data)

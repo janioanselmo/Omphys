@@ -45,6 +45,7 @@ from omphys.domain.physics import (
     BoundaryCondition,
     InitialCondition,
     Parameters,
+    ParameterSpec,
     PhysicsInterface,
     PhysicsSetup,
     Source,
@@ -236,7 +237,10 @@ class _Converter:
                 description=doc.description,
             )
         except ModelValidationError as error:
-            self.problems.extend(Problem(p) for p in error.problems)
+            self.problems.extend(
+                Problem(message, path)
+                for message, path in zip(error.problems, error.paths, strict=True)
+            )
             return None
 
     def geometry(self, doc: ModelDoc) -> Geometry:
@@ -299,17 +303,57 @@ class _Converter:
 
         return self.attempt(where, build)
 
+    def with_parameters(
+        self,
+        where: Location,
+        doc: BoundaryConditionDoc | SourceDoc,
+        specs_of: Callable[[Identifier], tuple[ParameterSpec, ...] | None],
+        build: Callable[[Any, PhysicsInterface | None], T],
+        interface: PhysicsInterface | None,
+    ) -> T | None:
+        """Build a condition or source, reporting a bad parameter at the parameter's own key.
+
+        Each value is read and checked against its specification first, located
+        at ``where + (name,)``; the whole item (type, unknown or missing
+        parameters) is then built and checked at ``where``.
+        """
+        try:
+            specs = specs_of(Identifier(doc.type))
+        except DomainError:
+            specs = None  # an unknown type is reported by ``build``, at ``where``
+        by_name = {str(spec.name): spec for spec in specs or ()}
+        context = str(doc.type)
+        good = True
+        for name, value in (doc.model_extra or {}).items():
+            checked = self.attempt((*where, name), _parameter, name, value, by_name, context)
+            good = good and checked is not None
+        if not good:
+            return None
+        return self.attempt(where, build, doc, interface)
+
     def physics(self, label: str, doc: PhysicsDoc) -> PhysicsSetup | None:
         where: Location = ("physics", label)
         interface = self.attempt((*where, "type"), lambda: self.catalog.get(doc.type))
         conditions = [
-            self.attempt(
-                (*where, "boundary_conditions", index), _boundary_condition, bc, interface
+            self.with_parameters(
+                (*where, "boundary_conditions", index),
+                bc,
+                lambda kind: (
+                    interface.boundary_condition_type(kind).parameters if interface else None
+                ),
+                _boundary_condition,
+                interface,
             )
             for index, bc in enumerate(doc.boundary_conditions)
         ]
         sources = [
-            self.attempt((*where, "sources", index), _source, src, interface)
+            self.with_parameters(
+                (*where, "sources", index),
+                src,
+                lambda kind: interface.source_type(kind).parameters if interface else None,
+                _source,
+                interface,
+            )
             for index, src in enumerate(doc.sources)
         ]
         initial = [
@@ -385,14 +429,23 @@ def _initial(variable: str, value: QuantityText) -> InitialCondition:
     return InitialCondition(Identifier(variable), quantity(value))
 
 
+def _value(name: str, value: Any) -> Quantity:
+    if not isinstance(value, str | int | float):
+        msg = f"parameter {name}: expected a value with a unit, such as '5 mm', got {value!r}"
+        raise UnitError(msg)
+    return quantity(value)
+
+
+def _parameter(name: str, value: Any, specs: dict[str, ParameterSpec], context: str) -> Quantity:
+    """Read one parameter and check it against its specification, if one is known."""
+    q = _value(name, value)
+    if name in specs:
+        specs[name].check(q, context=context)
+    return q
+
+
 def _parameters(extra: dict[str, Any] | None) -> Parameters:
-    values = {}
-    for name, value in (extra or {}).items():
-        if not isinstance(value, str | int | float):
-            msg = f"parameter {name}: expected a value with a unit, such as '5 mm', got {value!r}"
-            raise UnitError(msg)
-        values[name] = quantity(value)
-    return Parameters.of(values)
+    return Parameters.of({name: _value(name, value) for name, value in (extra or {}).items()})
 
 
 def _solver(doc: SolverDoc | None) -> SolverSettings:

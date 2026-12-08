@@ -391,3 +391,22 @@ def test_region_without_material_is_not_reported_twice() -> None:
         "study main, step 1: physics heat: material bio/liver in region tissue lacks density "
         "(needed by transient steps)",
     )
+
+
+def test_problems_carry_their_path_in_the_model() -> None:
+    with pytest.raises(ModelValidationError) as info:
+        model(physics=(heat(regions=(i("bone"),)),))
+    error = info.value
+    assert len(error.paths) == len(error.problems)
+    located = dict(zip(error.problems, error.paths, strict=True))
+    assert located["physics heat: unknown region bone; regions: tissue, electrode"] == (
+        "physics",
+        "heat",
+        "regions",
+    )
+
+
+def test_plain_messages_have_no_path() -> None:
+    error = ModelValidationError(["something is wrong", ("elsewhere", ("studies", "s"))])
+    assert error.problems == ("something is wrong", "elsewhere")
+    assert error.paths == ((), ("studies", "s"))
