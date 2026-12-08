@@ -1,6 +1,6 @@
 # ADR 0004: YAML model files validated by Pydantic v2
 
-- **Status:** Proposed
+- **Status:** Accepted (author's decision, 2026-12-08)
 - **Date:** 2026-12-06
 
 ## Context

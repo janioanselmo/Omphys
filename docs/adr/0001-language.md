@@ -1,6 +1,6 @@
 # ADR 0001: Python as the project language
 
-- **Status:** Proposed
+- **Status:** Accepted (author's decision, 2026-12-08)
 - **Date:** 2026-12-06
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR 0006: Domain-Driven Design with hexagonal architecture
 
-- **Status:** Proposed
+- **Status:** Accepted (author's decision, 2026-12-08)
 - **Date:** 2026-12-06
 
 ## Context

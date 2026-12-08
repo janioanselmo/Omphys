@@ -1,6 +1,6 @@
 # ADR 0003: Gmsh for geometry primitives, CAD import and meshing
 
-- **Status:** Proposed
+- **Status:** Accepted (author's decision, 2026-12-08)
 - **Date:** 2026-12-06
 
 ## Context
