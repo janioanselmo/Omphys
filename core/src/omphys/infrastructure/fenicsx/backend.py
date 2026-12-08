@@ -121,6 +121,7 @@ class FenicsxSolverBackend:
         for study in model.studies:
             states: dict[str, Any] = {}
             numbered = len(study.steps) > 1
+            now = 0.0  # t of a stationary step: end of the previous step (ADR 0015, answer 6)
             for number, step in enumerate(study.steps, start=1):
                 for setup in model.physics:
                     if step.physics and setup.label not in step.physics:
@@ -129,7 +130,7 @@ class FenicsxSolverBackend:
                     stem = f"{where}_{setup.label}"
                     with single_threaded():
                         path, summary, dofs, iterations, quantities = self._solve_one(
-                            model, mesh, setup, step, output_dir, stem, states
+                            model, mesh, setup, step, output_dir, stem, states, now
                         )
                     boundary.extend(
                         BoundaryQuantity(
@@ -143,6 +144,8 @@ class FenicsxSolverBackend:
                     unknowns += dofs
                     if isinstance(step, Transient):
                         time_steps += step.span.number_of_steps
+                if isinstance(step, Transient):
+                    now = step.span.end.si_value
         info: dict[str, Any] = {
             "engine": "fenicsx",
             "dolfinx": dolfinx.__version__,
@@ -166,11 +169,14 @@ class FenicsxSolverBackend:
         output_dir: Path,
         stem: str,
         states: dict[str, Any],
+        now: float = 0.0,
     ) -> tuple[Path, FieldSummary, int, int, list[_Integral]]:
         """Solve one physics in one step.
 
-        Returns the file, the field summary, the unknowns, the Newton
-        iterations and the boundary quantities (name, boundary, unit, value, time).
+        ``now`` (s) is the time of a stationary step; a transient step starts
+        at the start of its span. Returns the file, the field summary, the
+        unknowns, the Newton iterations and the boundary quantities (name,
+        boundary, unit, value, time).
         """
         import ufl
         from dolfinx import fem
@@ -179,9 +185,11 @@ class FenicsxSolverBackend:
 
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
+        context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
         forms = formulation.stationary(context, setup)
         unknown = fem.Function(forms.space, name=forms.field_name)
         terms = formulation.nonlinear(context, setup, unknown)
+        _refuse_time_in_bilinear_form(context, forms)
         label = str(setup.label)
         options = petsc_options(step.solver)
         prefix = f"omphys_{stem}_"
@@ -268,24 +276,58 @@ def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[t
 
 
 def _refuse_varying_values(model: SimulationModel) -> None:
-    """Refuse expressions and tables: this backend does not evaluate them yet (ADR 0015).
+    """Refuse varying essential (Dirichlet) data and initial values (ADR 0015, phase 3).
+
+    Natural conditions and sources may be expressions and tables; the values
+    of essential conditions and initial values must still be constant.
 
     Raises
     ------
     SimulationError
-        Naming the first value that is not constant.
+        Naming the first such value that is not constant.
     """
     for setup in model.physics:
         for item in setup.varying_values:
+            if item.path[0] == "initial":
+                what = "an initial value"
+            elif item.path[0] == "boundary_conditions":
+                index = item.path[1]
+                assert isinstance(index, int)
+                condition = setup.boundary_conditions[index]
+                kind = setup.interface.boundary_condition_type(condition.type).kind
+                if not kind.is_essential:
+                    continue
+                what = f"the value of an essential condition ({condition.type})"
+            else:
+                continue
             table = isinstance(item.value, Expression) and item.value.table is not None
-            kind = "a table" if table else "an expression"
+            form = "a table" if table else "an expression"
             msg = (
-                f"physics {setup.label}, {item.owner}: {item.name} is given as {kind} "
-                f"({item.value}); the FEniCSx backend solves only constant values for now "
-                "(expressions and tables come in phase 2 of ADR 0015; omphys validate "
-                "already checks them)"
+                f"physics {setup.label}, {item.owner}: {item.name} is given as {form} "
+                f"({item.value}); the FEniCSx backend needs {what} to be constant for now "
+                "(they come in phase 3 of ADR 0015; expressions and tables already work "
+                "in natural conditions and sources, and omphys validate checks them all)"
             )
             raise SimulationError(msg)
+
+
+def _refuse_time_in_bilinear_form(context: FenicsxContext, forms: LinearForms) -> None:
+    """Refuse a bilinear form that uses the time: the backend assembles it once.
+
+    Raises
+    ------
+    SimulationError
+        Telling the module author to move such terms to ``nonlinear``.
+    """
+    if "time" not in vars(context):  # the time constant was never created
+        return
+    if any(c is context.time for c in forms.a.constants()):
+        msg = (
+            "the bilinear form a depends on time, but the backend assembles it once; "
+            "the formulation must put time-dependent coefficients of a in its nonlinear "
+            "terms"
+        )
+        raise SimulationError(msg)
 
 
 def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> Any:

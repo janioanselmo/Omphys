@@ -27,6 +27,18 @@ transient step adds the mass term
 :math:`\int_\Omega \rho c_p \, \partial_t T \, v \, dx`; the backend builds the
 time scheme.
 
+Heat flux, convection (``h`` and :math:`T_\infty`), radiation (:math:`\varepsilon`
+and :math:`T_{amb}`) and sources may be expressions or tables in space, time
+and temperature (ADR 0015), turned into UFL by ``FenicsxContext.value``. Data
+in space and time stay in the linear forms: time-dependent loads are
+evaluated by the time scheme at the instants it needs. A term moves into
+:math:`N`, where Newton's method handles it, when a value depends on the
+temperature (:math:`q(T)`, :math:`Q(T)`, :math:`h(T)`, ...) and also when the
+convection coefficient depends on time: :math:`h(t) T v` belongs to the
+bilinear form, which the backend assembles once. So a linear problem whose
+data vary only in time or space keeps the linear path (one factorisation,
+right-hand side reassembled at each step).
+
 After solving, the heat flow out of the domain through each named boundary,
 :math:`\int_\Gamma -k \nabla T \cdot n \, ds` (outward normal :math:`n`,
 so positive when heat leaves), is reported as ``heat_flow``: in W, or W per metre
@@ -38,10 +50,15 @@ ufl are imported inside the methods.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.expressions import Dependence, Expression, constant_value
+from omphys.domain.materials import TabulatedModel
 from omphys.domain.physics import PhysicsSetup
+from omphys.domain.physics.parameters import ParameterValue
+from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     FenicsxContext,
@@ -56,6 +73,20 @@ TEMPERATURE_PARAMETERS = ("temperature", "external_temperature", "ambient_temper
 """Condition parameters that are temperatures, for Newton's starting value."""
 HEAT_FLOW_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
 """Unit of the boundary heat flow, by the unit of the boundary measure."""
+
+
+def _on_field(*values: ParameterValue) -> bool:
+    """Whether any of the values depends on the temperature."""
+    return any(Dependence.FIELD in FenicsxContext.depends_on(v) for v in values)
+
+
+def _convection_is_nonlinear(h: ParameterValue, t_ext: ParameterValue) -> bool:
+    """Whether a convection term goes to ``nonlinear``: h(T), h(t) or T_ext(T).
+
+    ``h`` multiplies the unknown, so an ``h`` that depends on time would make
+    the bilinear form change in time; Newton's method takes it instead.
+    """
+    return _on_field(h, t_ext) or Dependence.TIME in FenicsxContext.depends_on(h)
 
 
 class HeatFenicsxFormulation:
@@ -80,7 +111,8 @@ class HeatFenicsxFormulation:
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
         """Build ``a(T, v) = L(v)`` and the fixed-temperature conditions.
 
-        Radiation is left to :meth:`nonlinear`.
+        Radiation, and the terms whose data depend on the temperature (or a
+        convection coefficient that depends on time), are left to :meth:`nonlinear`.
 
         Raises
         ------
@@ -110,14 +142,18 @@ class HeatFenicsxFormulation:
                 dofs = context.boundary_dofs(space, condition.boundaries)
                 bcs.append(fem.dirichletbc(value, dofs, space))
             elif kind == "heat_flux":
-                q = context.constant(p.get("heat_flux"))
-                rhs += q * v * context.ds(condition.boundaries)
+                q = p.value("heat_flux")
+                if not _on_field(q):
+                    rhs += context.value(q) * v * context.ds(condition.boundaries)
             elif kind == "convection":
-                h = context.constant(p.get("heat_transfer_coefficient"))
-                t_ext = context.constant(p.get("external_temperature"))
+                h = p.value("heat_transfer_coefficient")
+                t_ext = p.value("external_temperature")
+                if _convection_is_nonlinear(h, t_ext):
+                    continue
+                h_ufl = context.value(h)
                 ds = context.ds(condition.boundaries)
-                a += h * t * v * ds
-                rhs += h * t_ext * v * ds
+                a += h_ufl * t * v * ds
+                rhs += h_ufl * context.value(t_ext) * v * ds
             elif kind == "radiation":
                 continue
             else:
@@ -127,8 +163,9 @@ class HeatFenicsxFormulation:
                 )
                 raise SimulationError(msg)
         for source in setup.sources:
-            power = context.constant(source.parameters.get("power_density"))
-            rhs += power * v * context.dx(source.regions)
+            power = source.parameters.value("power_density")
+            if not _on_field(power):
+                rhs += context.value(power) * v * context.dx(source.regions)
         return LinearForms(FIELD, space, a, rhs, bcs)
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
@@ -149,46 +186,78 @@ class HeatFenicsxFormulation:
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:
-        """Build the nonlinear terms; ``None`` without radiation or a tabulated conductivity.
+        """Build the nonlinear terms; ``None`` when the problem is linear.
 
         Radiation gives ``eps sigma (T^4 - T_amb^4) v ds``; a conductivity
-        tabulated in temperature gives ``k(T) grad T . grad v dx``. Newton
-        starts, when nothing better is known, from the highest temperature
-        given in the boundary conditions (T^4 is convex, so Newton converges
-        from above without going below absolute zero), or else from the middle
-        of the conductivity tables.
+        tabulated in temperature gives ``k(T) grad T . grad v dx``; a heat
+        flux or source that depends on the temperature gives ``-q(T) v ds``
+        or ``-Q(T) v dx``; a convection whose coefficient depends on the
+        temperature or on time, or whose external temperature depends on the
+        temperature, gives ``h (T - T_ext) v ds``.
+
+        Newton starts, when nothing better is known, from the highest
+        temperature given in the boundary conditions (T^4 is convex, so Newton
+        converges from above without going below absolute zero); a temperature
+        given as an expression in space or time counts with its mean over its
+        boundaries at the current time. Without any, it starts from the middle
+        of the conductivity tables, or else from 293.15 K.
         """
         import ufl
 
-        radiation = [c for c in setup.boundary_conditions if str(c.type) == "radiation"]
-        tables = context.material_tables("thermal_conductivity")
-        if not radiation and not tables:
-            return None
         v = ufl.TestFunction(u.function_space)
+        fields = {FIELD: u}
         terms: list[Any] = []
+        tables = context.material_tables("thermal_conductivity")
         if tables:
-            k = context.material_expression("thermal_conductivity", {FIELD: u})
+            k = context.material_expression("thermal_conductivity", fields)
             terms.append(k * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx())
-        for condition in radiation:
-            eps = context.constant(condition.parameters.get("emissivity"))
-            t_amb = context.constant(condition.parameters.get("ambient_temperature"))
+        for condition in setup.boundary_conditions:
+            kind = str(condition.type)
+            p = condition.parameters
             ds = context.ds(condition.boundaries)
-            terms.append(eps * STEFAN_BOLTZMANN * (u**4 - t_amb**4) * v * ds)
+            if kind == "radiation":
+                eps = context.value(p.value("emissivity"), fields)
+                t_amb = context.value(p.value("ambient_temperature"), fields)
+                terms.append(eps * STEFAN_BOLTZMANN * (u**4 - t_amb**4) * v * ds)
+            elif kind == "heat_flux" and _on_field(p.value("heat_flux")):
+                terms.append(-context.value(p.value("heat_flux"), fields) * v * ds)
+            elif kind == "convection":
+                h = p.value("heat_transfer_coefficient")
+                t_ext = p.value("external_temperature")
+                if _convection_is_nonlinear(h, t_ext):
+                    h_ufl = context.value(h, fields)
+                    terms.append(h_ufl * (u - context.value(t_ext, fields)) * v * ds)
+        for source in setup.sources:
+            power = source.parameters.value("power_density")
+            if _on_field(power):
+                terms.append(-context.value(power, fields) * v * context.dx(source.regions))
+        if not terms:
+            return None
         form = terms[0]
         for term in terms[1:]:
             form = form + term
-        temperatures = [
-            condition.parameters.get(name).si_value
-            for condition in setup.boundary_conditions
-            for name in TEMPERATURE_PARAMETERS
-            if name in condition.parameters
-        ]
+        return NonlinearTerms(form, self._guess(context, setup, tables))
+
+    @staticmethod
+    def _guess(
+        context: FenicsxContext, setup: PhysicsSetup, tables: Iterable[TabulatedModel]
+    ) -> float:
+        """Newton's uniform starting value, in K (see :meth:`nonlinear`)."""
+        temperatures = []
+        for condition in setup.boundary_conditions:
+            for name in TEMPERATURE_PARAMETERS:
+                if name not in condition.parameters:
+                    continue
+                value = condition.parameters.value(name)
+                known = _known_value(context, value, condition.boundaries)
+                if known is not None:
+                    temperatures.append(known)
         if temperatures:
-            guess = max(temperatures)
-        else:
-            points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
-            guess = 0.5 * (min(points) + max(points))
-        return NonlinearTerms(form, guess)
+            return max(temperatures)
+        points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
+        if points:
+            return 0.5 * (min(points) + max(points))
+        return 293.15
 
     def boundary_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -209,6 +278,33 @@ class HeatFenicsxFormulation:
         return [
             BoundaryIntegrand("heat_flow", HEAT_FLOW_UNITS[context.boundary_measure_unit], flux)
         ]
+
+
+def _known_value(
+    context: FenicsxContext, value: ParameterValue, boundaries: Iterable[Identifier]
+) -> float | None:
+    """SI value of a temperature for Newton's start: the constant, or a boundary mean.
+
+    An expression in space or time gives its mean over ``boundaries`` at the
+    context's current time; one that depends on the temperature gives ``None``.
+    """
+    if isinstance(value, Quantity):
+        return value.si_value
+    assert isinstance(value, Expression)
+    folded = constant_value(value)
+    if folded is not None:
+        return folded
+    if _on_field(value):
+        return None
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    ds = context.ds(boundaries)
+    comm = context.mesh.comm
+    total = comm.allreduce(fem.assemble_scalar(fem.form(context.value(value) * ds)), op=MPI.SUM)
+    one = context.constant(Quantity.dimensionless(1))
+    area = comm.allreduce(fem.assemble_scalar(fem.form(one * ds)), op=MPI.SUM)
+    return float(total / area) if area > 0 else None
 
 
 HEAT_FENICSX = HeatFenicsxFormulation()

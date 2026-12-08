@@ -1,0 +1,42 @@
+# A plate heated from below by a heat flux that varies along it, written as an expression.
+# Run it with:  omphys run examples/thermal/heated_plate/model.yaml
+# The solution is known in closed form (see README.md): 322.013 K (48.86 degC) at the
+# bottom-left corner, 304.287 K at the bottom-right one, and 2000 W per metre of depth
+# leaving through the cooled top face.
+schema_version: 1
+name: heated_plate
+description: Plate 10 cm x 2 cm, heated from below by q(x) = 20 + 10 cos(pi x / 10 cm) kW/m^2.
+
+geometry:
+  space: 2d                       # a section of a long plate: results are per metre of depth
+  regions: [plate]
+  boundaries: [heated_face, cooled_face]
+  source:
+    primitive: rectangle
+    size: [10 cm, 2 cm]
+    sides: {heated_face: ymin, cooled_face: ymax}   # the ends (xmin, xmax) are insulated
+
+mesh:
+  max_size: 2 mm
+
+materials:
+  plate:
+    regions: plate
+    properties:
+      # Illustrative value, of the order of a carbon steel's.
+      thermal_conductivity: 20 W/(m*K)
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: cooled_face, temperature: 20 degC}
+      # More power at x = 0 than at x = 10 cm; x is in metres, so it is divided by a length.
+      - type: heat_flux
+        boundaries: heated_face
+        heat_flux: {expression: "20[kW/m^2] + 10[kW/m^2] * cos(pi * x / 10[cm])"}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
