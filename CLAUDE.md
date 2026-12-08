@@ -71,10 +71,12 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
   da noite, um PR por branch, com merge commit e CI verde: #11 transiente + radiação + CAD, #12
   axissimétrico, #13 localização da validação, #14 malha `.msh`, #15 k(T), #16 grupos da malha +
   README. Branches apagadas. Nenhuma branch de trabalho aberta.
-- **CI corrigido** (08/12/2026): o job `integration` morria com código 143 em 1 s, antes de
-  qualquer teste, sempre que o `setup-micromamba` restaurava o ambiente do cache ("Cache hit");
-  com "Cache miss" passava. Trocado `cache-environment` por `cache-downloads` (commit `848afd2`,
-  no PR #12). Os e-mails de falha que o Jânio recebeu vinham daí.
+- **CI corrigido** (08/12/2026): o job `integration` morria às vezes com código 143 em 1 s.
+  Investigado com `strace`: o `MPI_Init` (via `PetscInitialize` no import do petsc4py) abortava
+  porque o UCX do MPICH tentava a placa RDMA (Azure MANA, `mana_0`) de alguns runners: "Address
+  not valid". Correção: `UCX_TLS=self,sm,tcp` no job (PR #17). O cache do ambiente não era a
+  causa (a troca para `cache-downloads` no PR #12 foi desfeita). Os e-mails de falha vinham daí.
+  Se um usuário vir o mesmo erro numa VM da Azure, a saída é a mesma variável.
 - PR #9 (ambiente WSL2 + job `integration` no CI) **com merge em 08/12/2026**.
 - **Caminho mínimo de ponta a ponta pronto** (decisão do Jânio, 08/12/2026: "monte o caminho
   mínimo de ponta a ponta"; absorve as tarefas 7–10), branch `feat/end-to-end-heat`, **PR
