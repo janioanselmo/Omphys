@@ -99,8 +99,9 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
           L = 10 cm, 200 °C × convecção h = 50 W/(m²·K) a 20 °C; analítica q = 6738,69 W/m²,
           T(L) = 154,774 °C, no README do exemplo). `tests/unit/test_examples.py` valida todos
           os exemplos e o `parse_source` de cada um (08/12/2026);
-    - [ ] testes unitários (sem dolfinx): `run_model` com dublês, `parse_source` (erros),
-          `petsc_options`, `JsonManifestWriter`, a formulação ser importável;
+    - [x] testes unitários (sem dolfinx): `run_model` com dublês, `parse_source` (erros),
+          `petsc_options`, `load_formulation`, `JsonManifestWriter`, a formulação ser
+          importável e publicada (338 testes, 08/12/2026);
     - [ ] testes de integração: ponta a ponta × solução analítica 1D com convecção, em 1D,
           2D e 3D; MMS do calor (P1 → taxa L2 ≈ 2, P2 → ≈ 3); rodar também com `mpirun -n 2`;
     - [ ] rodar no WSL (`bash` com script no scratchpad; veja a memória do ambiente) e abrir o

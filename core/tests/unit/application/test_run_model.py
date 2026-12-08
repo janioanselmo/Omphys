@@ -1,0 +1,208 @@
+"""The run_model use case with fake mesher, solver and manifest writer."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from omphys.application.ports.simulation import (
+    FieldSummary,
+    MeshedGeometry,
+    SimulationError,
+    SolveResult,
+)
+from omphys.application.use_cases.run_model import (
+    MANIFEST_NAME,
+    RunReport,
+    model_fingerprint,
+    run_model,
+)
+from omphys.domain.model import SimulationModel
+from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
+from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
+from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
+
+MODEL = """\
+schema_version: 1
+name: bar
+geometry:
+  space: 1d
+  regions: [rod]
+  boundaries: [left, right]
+  source: {primitive: interval, size: [1 m], sides: {left: xmin, right: xmax}}
+materials:
+  steel: {regions: rod, properties: {thermal_conductivity: 16 W/(m*K)}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: [left], temperature: 100 degC}
+      - {type: temperature, boundaries: [right], temperature: 0 degC}
+studies:
+  main: {steps: [{type: stationary}]}
+"""
+
+START = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+MESH = MeshedGeometry("handle", {"rod": 1}, {"left": 1, "right": 2}, cells=8, vertices=9)
+
+
+class Mesher:
+    def __init__(self, error: str | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple[Mapping[str, Any] | None, Path]] = []
+
+    def mesh(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> MeshedGeometry:
+        self.calls.append((source, base_dir))
+        if self.error:
+            raise SimulationError(self.error)
+        return MESH
+
+
+class Solver:
+    def __init__(self, error: str | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple[MeshedGeometry, Path]] = []
+
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        self.calls.append((mesh, output_dir))
+        if self.error:
+            raise SimulationError(self.error)
+        field = FieldSummary("heat", "temperature", "K", 273.15, 373.15)
+        return SolveResult((output_dir / "heat.xdmf",), (field,), {"processes": 1})
+
+
+class Writer:
+    def __init__(self) -> None:
+        self.written: list[tuple[Path, Mapping[str, Any]]] = []
+
+    def write(self, path: Path, manifest: Mapping[str, Any]) -> None:
+        self.written.append((path, manifest))
+
+
+class Clock:
+    """Returns START, then START + 2.5 s, ..."""
+
+    def __init__(self) -> None:
+        self.ticks = 0
+
+    def __call__(self) -> datetime:
+        now = START + timedelta(seconds=2.5 * self.ticks)
+        self.ticks += 1
+        return now
+
+
+@pytest.fixture
+def model_file(tmp_path: Path) -> Path:
+    path = tmp_path / "case.yaml"
+    path.write_text(MODEL, encoding="utf-8")
+    return path
+
+
+def _run(
+    path: Path,
+    output_dir: Path | None = None,
+    mesher: Mesher | None = None,
+    solver: Solver | None = None,
+    writer: Writer | None = None,
+) -> RunReport:
+    return run_model(
+        path,
+        output_dir,
+        reader=YamlDocumentReader(),
+        catalog=EntryPointPhysicsCatalog(),
+        materials=YamlMaterialLibrary(()),
+        mesher=mesher or Mesher(),
+        solver=solver or Solver(),
+        manifest_writer=writer or Writer(),
+        core_version="9.9.9",
+        clock=Clock(),
+    )
+
+
+def test_success_writes_the_manifest(model_file: Path, tmp_path: Path) -> None:
+    mesher, solver, writer = Mesher(), Solver(), Writer()
+    out = tmp_path / "out"
+    report = _run(model_file, out, mesher, solver, writer)
+    assert report.ok
+    assert report.output_dir == out
+    assert report.mesh is MESH
+    assert mesher.calls == [
+        (
+            {"primitive": "interval", "size": ["1 m"], "sides": {"left": "xmin", "right": "xmax"}},
+            model_file.parent,
+        )
+    ]
+    assert solver.calls == [(MESH, out)]
+    [(path, manifest)] = writer.written
+    assert path == out / MANIFEST_NAME
+    assert manifest is report.manifest
+    assert manifest["omphys_version"] == "9.9.9"
+    assert manifest["model"]["name"] == "bar"
+    assert manifest["model"]["file"] == str(model_file)
+    assert len(manifest["model"]["sha256"]) == 64
+    assert manifest["started"] == START.isoformat()
+    assert manifest["elapsed_s"] == 2.5
+    assert manifest["mesh"] == {"cells": 8, "vertices": 9}
+    assert manifest["engine"] == {"processes": 1}
+    assert manifest["fields"] == [
+        {"physics": "heat", "name": "temperature", "unit": "K", "min": 273.15, "max": 373.15}
+    ]
+    assert manifest["files"] == [str(out / "heat.xdmf")]
+
+
+def test_default_output_is_named_after_the_model(model_file: Path) -> None:
+    report = _run(model_file)
+    assert report.output_dir == model_file.parent / "results" / "bar"
+
+
+def test_invalid_model_stops_before_meshing(model_file: Path) -> None:
+    model_file.write_text(MODEL.replace("[left]", "[lft]"), encoding="utf-8")
+    mesher, writer = Mesher(), Writer()
+    report = _run(model_file, mesher=mesher, writer=writer)
+    assert not report.ok
+    assert report.output_dir is None
+    assert any("unknown boundary lft" in str(p) for p in report.problems)
+    assert mesher.calls == []
+    assert writer.written == []
+
+
+def test_meshing_error_stops_before_solving(model_file: Path, tmp_path: Path) -> None:
+    solver, writer = Solver(), Writer()
+    report = _run(model_file, tmp_path, Mesher("bad side"), solver, writer)
+    assert not report.ok
+    assert report.mesh is None
+    assert [p.message for p in report.problems] == ["meshing: bad side"]
+    assert solver.calls == []
+    assert writer.written == []
+
+
+def test_solving_error_is_reported_without_manifest(model_file: Path, tmp_path: Path) -> None:
+    writer = Writer()
+    report = _run(model_file, tmp_path, solver=Solver("diverged"), writer=writer)
+    assert not report.ok
+    assert report.mesh is MESH
+    assert report.result is None
+    assert [p.message for p in report.problems] == ["solving: diverged"]
+    assert writer.written == []
+
+
+def test_fingerprint_ignores_key_order_and_sees_values() -> None:
+    a = model_fingerprint({"name": "x", "mesh": {"max_size": "1 mm", "min_size": "1 um"}})
+    b = model_fingerprint({"mesh": {"min_size": "1 um", "max_size": "1 mm"}, "name": "x"})
+    c = model_fingerprint({"name": "x", "mesh": {"max_size": "2 mm", "min_size": "1 um"}})
+    assert a == b
+    assert a != c
+
+
+def test_fingerprint_ignores_comments(model_file: Path, tmp_path: Path) -> None:
+    other = tmp_path / "commented.yaml"
+    other.write_text("# a comment\n" + MODEL, encoding="utf-8")
+    first = _run(model_file, tmp_path / "a").manifest["model"]["sha256"]
+    second = _run(other, tmp_path / "b").manifest["model"]["sha256"]
+    assert first == second
