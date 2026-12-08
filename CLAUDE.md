@@ -91,30 +91,28 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
         ParaView (gerado em 08/12/2026, ignorado pelo git).
   - [ ] Jânio: revisar e fazer o merge do PR #10 (CI verde em 08/12/2026; uma falha do job
         `integration` com código 143 em 1 s foi do runner: passou ao rodar de novo).
-- **Em andamento: estudo transiente do calor** (decisão do Jânio, 08/12/2026: "pode seguir
-  para o transiente"), branch `feat/transient-heat`, criada a partir de `feat/end-to-end-heat`
-  (empilhada no PR #10; depois do merge, fazer rebase em `main`). **Nada implementado ainda.**
-  Plano (o domínio já tem `Transient`: `span` com start/end/step, `scheme`, `output_every`,
-  `solver`; e `InitialCondition` uniforme):
-  - [ ] `FenicsxFormulation` ganha `mass(context, setup, space)`, que devolve a forma de massa
-        (calor: `rho*c_p*u*v*dx`, com `material_field`). O backend monta o esquema θ de forma
-        genérica a partir de `a`, `L` e `m` da formulação: `(m/dt + θ a) uⁿ⁺¹ = m(uⁿ)/dt −
-        (1−θ) a(uⁿ) + L`, com `ufl.action`; θ = 1 (Euler implícito), ½ (Crank–Nicolson).
-        Atualizar a ADR 0013 só com uma nota ("métodos transientes entram no protocolo"; ela
-        já previa isso) ou nova ADR, se a mudança for maior.
-  - [ ] Montar a matriz uma vez e reaproveitar a fatoração (dt constante); reatribuir só o
-        vetor a cada passo. Conferir a API de `dolfinx.fem.petsc` 0.11 no WSL antes de usar.
-  - [ ] Estado por física dentro do estudo: passo estacionário anterior fornece uⁿ inicial;
-        senão a `InitialCondition`. Nome do arquivo com o número do passo quando o estudo tem
-        mais de um passo (hoje `<estudo>_<física>` seria sobrescrito).
-  - [ ] XDMF em série temporal (malha uma vez, campo em t₀ e a cada `output_every` passos e no
-        fim); `FieldSummary` ganha `time` opcional (faixa no instante final) e o manifesto o
-        registra.
-  - [ ] Verificação: (a) MMS no tempo, taxa ≈ 1 (Euler) e ≈ 2 (CN) refinando dt com malha P2
-        fina; (b) analítica: placa semi-infinita com temperatura imposta (erfc) ou série de
-        Fourier da placa 1D com faces a temperatura fixa; (c) longo prazo tende ao estacionário.
-  - [ ] `copper_slab` passa a rodar; atualizar `examples/README.md`, how-to "Run a model",
-        CHANGELOG.
+- **Estudo transiente do calor pronto** (decisão do Jânio, 08/12/2026: "pode seguir para o
+  transiente"), branch `feat/transient-heat`, empilhada no PR #10 (depois do merge, rebase em
+  `main` e abrir o PR). Commits `457e42e` (código) e `563c273` (docs), com push. Verificado no
+  WSL em série e com `mpirun -n 2` (15 testes de integração); Windows: 341 testes.
+  - `FenicsxFormulation.mass()`; esquema θ genérico em `infrastructure/fenicsx/transient.py`
+    (`ThetaStepper`, `integrate`): Euler implícito e Crank-Nicolson, matriz fatorada uma vez
+    (só o último passo, se mais curto, remonta). `FenicsxContext.time` (constante dolfinx) para
+    dados dependentes do tempo; o θ avalia `L` em tₙ e tₙ₊₁ via `ufl.replace`. Nota na ADR 0013.
+  - Cada passo parte do resultado do passo anterior (interpolado) ou do `initial`. Arquivos
+    `<estudo>_step<n>_<física>` quando o estudo tem mais de um passo. XDMF em série temporal
+    (t₀, a cada `output_every` e no fim); `FieldSummary.time`, `time` no manifesto,
+    `engine.time_steps`; a CLI imprime "at t = … s". `TimeSpan.times` no domínio.
+  - Verificação: MMS no tempo (P2, malha fina): Euler **1,01**, CN **2,00**; série de Fourier da
+    placa 1D (erro 0,046 K com dt = 0,02 s, linear em dt); longo prazo → estacionário (rel 1e-9);
+    estacionário → transiente permanece estacionário; falta de `density` vira problema claro.
+  - `copper_slab` roda (120 passos, 11 instantes no XDMF; ΔT entre faces ≈ 0,05 K, coerente).
+  - Limitações: dados de contorno constantes no tempo (expressões dependem da ADR pendente);
+    passo fixo; CN não amortece condição inicial incompatível com Dirichlet (erro ~ igual ao de
+    Euler no teste de Fourier; documentado no how-to; futuro: partida com passos de Euler);
+    falta de `density`/`heat_capacity` só aparece no `run`, não no `validate`.
+  - [ ] Jânio: abrir `examples/thermal/copper_slab/results/copper_slab/warm_up_heat.xdmf` no
+        ParaView (série temporal; gerado em 08/12/2026, ignorado pelo git).
 - Depois do transiente: radiação (não linear, Newton) e importação STEP (RF-31). A tarefa 11
   (benchmark com caso COMSOL) depende de o Jânio fornecer o caso.
 - [ ] Ainda a decidir com o Jânio (crítica de 08/12/2026): ADRs de expressões (espaço/tempo) e de
@@ -192,8 +190,8 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
    `use_cases/validate_model.py`; comando `omphys validate`.
 7. ✅ `application/ports`: `GeometryMesher`, `SolverBackend`, `ManifestWriter` (caminho de ponta a ponta).
 8. 🟠 `infrastructure/gmsh`: primitivas ✅; importação STEP preservando nomes (RF-31) pendente.
-9. ✅ `modules/heat`: `HeatTransfer` no domínio + formulação FEniCSx (estacionária) + teste MMS
-   (P1 → 2,09, P2 → 3,10) + analíticas 1D/2D/3D. Job `integration` no CI. Transiente pendente.
+9. ✅ `modules/heat`: `HeatTransfer` no domínio + formulação FEniCSx (estacionária e transiente) + teste MMS
+   (P1 → 2,09, P2 → 3,10) + analíticas 1D/2D/3D. Job `integration` no CI. Transiente: MMS no tempo (Euler 1,01; CN 2,00), Fourier e limite estacionário.
 10. ✅ `infrastructure/fenicsx` + `infrastructure/io`: `omphys run` de ponta a ponta, saída XDMF e manifesto da execução.
 11. Benchmark de comparação cruzada com um caso COMSOL fornecido pelo autor.
 
