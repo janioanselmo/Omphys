@@ -152,6 +152,9 @@ def test_success_writes_the_manifest(model_file: Path, tmp_path: Path) -> None:
     assert manifest["started"] == START.isoformat()
     assert manifest["elapsed_s"] == 2.5
     assert manifest["mesh"] == {"cells": 8, "vertices": 9}
+    assert manifest["physics"] == {
+        "heat": {"type": "heat_transfer", "discretization": {"degree": 1}}
+    }
     assert manifest["engine"] == {"processes": 1}
     assert manifest["fields"] == [
         {"physics": "heat", "name": "temperature", "unit": "K", "min": 273.15, "max": 373.15}
@@ -224,3 +227,14 @@ def test_fingerprint_ignores_comments(model_file: Path, tmp_path: Path) -> None:
     first = _run(model_file, tmp_path / "a").manifest["model"]["sha256"]
     second = _run(other, tmp_path / "b").manifest["model"]["sha256"]
     assert first == second
+
+
+def test_manifest_records_the_element_degree(tmp_path: Path) -> None:
+    path = tmp_path / "p2.yaml"
+    text = MODEL.replace(
+        "    type: heat_transfer\n", "    type: heat_transfer\n    discretization: {degree: 2}\n"
+    )
+    path.write_text(text, encoding="utf-8")
+    report = _run(path, tmp_path / "out")
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.manifest["physics"]["heat"]["discretization"] == {"degree": 2}

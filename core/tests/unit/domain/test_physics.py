@@ -9,6 +9,7 @@ from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
+    Discretization,
     FieldRank,
     FieldVariable,
     InitialCondition,
@@ -368,3 +369,67 @@ def test_initial_conditions() -> None:
                 InitialCondition(i("temperature"), q("310 K")),
             ]
         )
+
+
+# ----------------------------------------------------------------- Discretization (ADR 0017)
+
+
+def test_discretization_defaults_to_p1() -> None:
+    assert Discretization().degree == 1
+    assert str(Discretization(3)) == "P3"
+    assert Discretization(2) == Discretization(2)
+
+
+@pytest.mark.parametrize(
+    ("degree", "message"),
+    [
+        (0, "element degree must be at least 1, got 0"),
+        (-1, "at least 1"),
+        (2.0, "element degree must be a whole number, got 2.0"),
+        (True, "whole number, got True"),
+        ("2", "whole number, got '2'"),
+    ],
+)
+def test_discretization_rejects_bad_degrees(degree: object, message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        Discretization(degree)  # type: ignore[arg-type]
+
+
+def test_interface_offers_p1_by_default() -> None:
+    assert TOY.degrees == (1,)
+    TOY.check_discretization(Discretization())
+    with pytest.raises(
+        InvariantViolationError,
+        match=r"physics heat: physics toy_heat does not offer element degree 2; degrees: 1$",
+    ):
+        TOY.check_discretization(Discretization(2), context="physics heat")
+
+
+@pytest.mark.parametrize(
+    ("degrees", "message"),
+    [
+        ((), "must offer at least one element degree"),
+        ((1, 0), "p: element degree must be at least 1, got 0"),
+        ((1, 1.5), "p: element degree must be a whole number"),
+        ((1, 2, 2), "repeats element degrees: 2"),
+    ],
+)
+def test_interface_degrees_invariants(degrees: tuple[int, ...], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        PhysicsInterface(i("p"), (FieldVariable(i("t"), "K"),), degrees=degrees)
+
+
+def test_setup_checks_the_degree_against_the_interface() -> None:
+    assert setup().discretization == Discretization(1)
+    wide = PhysicsInterface(
+        i("toy_heat"), (FieldVariable(i("temperature"), "K"),), degrees=[3, 1, 2]
+    )
+    assert wide.degrees == (3, 1, 2)
+    assert setup(interface=wide, discretization=Discretization(3)).discretization.degree == 3
+    with pytest.raises(
+        InvariantViolationError,
+        match="physics heat: physics toy_heat does not offer element degree 4; degrees: 1, 2, 3",
+    ):
+        setup(interface=wide, discretization=Discretization(4))
+    with pytest.raises(InvariantViolationError, match="does not offer element degree 2"):
+        setup(discretization=Discretization(2))

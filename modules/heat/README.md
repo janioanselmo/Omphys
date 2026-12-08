@@ -9,7 +9,8 @@ Status: conduction, fixed temperature, heat flux, convection, surface radiation
 Crank-Nicolson) studies, with FEniCSx (`omphys_heat.infrastructure.fenicsx`).
 Heat flux, convection, radiation and sources may be expressions or tables in
 space, time and temperature, fixed temperatures in space and time, and the
-initial temperature in space (ADR 0015).
+initial temperature in space (ADR 0015). The model file chooses Lagrange P1 (default),
+P2 or P3 elements (`discretization: {degree: 2}`, ADR 0017).
 
 ## What a module must contain (ADR 0008)
 
@@ -26,6 +27,10 @@ initial temperature in space (ADR 0015).
 ## Verification (`tests/integration/`)
 
 - MMS in 2D, P1 and P2: L2 rates 2.09 and 3.10, with convection and with radiation.
+- Element degree from the model file (`test_heat_discretization.py`): MMS in 2D with the
+  data and the degree written in the model file, L2 rates P1 2.14, P2 3.16, P3 4.14;
+  through `omphys run`, a quadratic temperature reproduced by P2 and a cubic one by P3 at
+  every node of the `.bp` output (P2 misses the cubic by 4e-4 K).
 - MMS in time: backward Euler 1.01, Crank-Nicolson 2.00.
 - Closed-form solutions: steady walls in 1D, 2D and 3D (temperature, flux,
   convection, source); 1D wall with radiation and convection; Fourier series of

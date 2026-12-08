@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from omphys.domain.expressions import COORDINATES, Expression, Scope
 from omphys.domain.physics.conditions import (
@@ -13,6 +13,7 @@ from omphys.domain.physics.conditions import (
     Source,
     SourceType,
 )
+from omphys.domain.physics.discretization import Discretization, check_degree
 from omphys.domain.physics.parameters import ParameterSpec, ParameterValue, check_parameters
 from omphys.domain.physics.variables import FieldVariable, InitialCondition
 from omphys.domain.shared import (
@@ -113,11 +114,18 @@ class PhysicsInterface:
         Material properties the physics reads, with their dimensions; unique names.
     description : str, optional
         One line.
+    degrees : tuple of int, optional
+        Finite-element degrees a model may choose for this physics
+        (``discretization.degree``, ADR 0017); unique, each at least 1. Only
+        P1 by default: a module lists a higher degree once its formulation
+        builds its spaces with the model's degree and its verification (MMS)
+        covers it.
 
     Raises
     ------
     InvariantViolationError
-        If there is no variable or a name repeats.
+        If there is no variable, a name repeats, or the degrees are empty,
+        repeated or below 1.
     """
 
     name: Identifier
@@ -126,9 +134,19 @@ class PhysicsInterface:
     source_types: tuple[SourceType, ...] = ()
     material_properties: tuple[ParameterSpec, ...] = ()
     description: str = ""
+    degrees: tuple[int, ...] = (1,)
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        object.__setattr__(self, "degrees", tuple(self.degrees))
+        if not self.degrees:
+            msg = f"physics {self.name} must offer at least one element degree"
+            raise InvariantViolationError(msg)
+        for degree in self.degrees:
+            check_degree(degree, what=f"physics {self.name}: element degree")
+        if repeated := _repeated(self.degrees):
+            msg = f"physics {self.name} repeats element degrees: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
         for attr in ("variables", "boundary_condition_types", "source_types"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         object.__setattr__(self, "material_properties", tuple(self.material_properties))
@@ -161,6 +179,24 @@ class PhysicsInterface:
         names = _listing(v.name for v in self.variables)
         msg = f"physics {self.name} has no field {str(wanted)!r}; fields: {names}"
         raise UnknownEntityError(msg)
+
+    def check_discretization(self, discretization: Discretization, *, context: str = "") -> None:
+        """Check that the physics offers the element degree a model chose.
+
+        Raises
+        ------
+        InvariantViolationError
+            If the degree is not in :attr:`degrees`; the message lists them.
+        """
+        if discretization.degree in self.degrees:
+            return
+        where = f"{context}: " if context else ""
+        offered = _listing(sorted(self.degrees))
+        msg = (
+            f"{where}physics {self.name} does not offer element degree "
+            f"{discretization.degree}; degrees: {offered}"
+        )
+        raise InvariantViolationError(msg)
 
     def scope(self, coordinates: Iterable[str] = COORDINATES) -> Scope:
         """Variables an expression of this physics may use: its fields, coordinates and time.
@@ -231,13 +267,17 @@ class PhysicsSetup:
         Applied volumetric sources, within ``regions`` when these are given.
     initial_conditions : tuple of InitialCondition, optional
         At most one per field variable.
+    discretization : Discretization, optional
+        Finite elements of the fields (ADR 0017); P1 by default. The degree
+        must be one the physics offers.
 
     Raises
     ------
     UnknownEntityError
         If a condition, source or variable is not offered by the physics.
     InvariantViolationError
-        If parameters are missing, unknown or out of bounds, or conditions conflict.
+        If parameters are missing, unknown or out of bounds, conditions
+        conflict, or the physics does not offer the element degree.
     UnitError
         If a value has the wrong dimension.
     """
@@ -248,6 +288,7 @@ class PhysicsSetup:
     boundary_conditions: tuple[BoundaryCondition, ...] = ()
     sources: tuple[Source, ...] = ()
     initial_conditions: tuple[InitialCondition, ...] = ()
+    discretization: Discretization = field(default_factory=Discretization)
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
@@ -256,6 +297,7 @@ class PhysicsSetup:
         if repeated := _repeated(self.regions):
             msg = f"physics {self.label} lists regions more than once: {', '.join(repeated)}"
             raise InvariantViolationError(msg)
+        self.interface.check_discretization(self.discretization, context=f"physics {self.label}")
         self._check_boundary_conditions()
         self._check_sources()
         self._check_initial_conditions()

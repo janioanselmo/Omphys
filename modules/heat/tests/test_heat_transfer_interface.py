@@ -1,3 +1,7 @@
+from pathlib import Path
+
+import pytest
+
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import BoundaryConditionKind
 from omphys.domain.shared import Quantity
@@ -51,3 +55,38 @@ def test_varies_in_follows_adr_0015() -> None:
     }
     assert HEAT_TRANSFER.variable("temperature").initial_varies_in == {space}
     assert all(not p.varies_in for p in HEAT_TRANSFER.material_properties)
+
+
+def test_offers_p1_to_p3() -> None:
+    assert HEAT_TRANSFER.degrees == (1, 2, 3)  # each verified by MMS (test_heat_discretization)
+
+
+PIPE = Path(__file__).parents[3] / "examples" / "thermal" / "pipe_insulation" / "model.yaml"
+
+
+@pytest.mark.parametrize("degree", [1, 2, 3])
+def test_model_file_chooses_an_offered_degree(degree: int, tmp_path: Path) -> None:
+    from omphys.interfaces.api import validate
+
+    path = tmp_path / "pipe.yaml"
+    text = PIPE.read_text(encoding="utf-8")
+    path.write_text(text.replace("degree: 2", f"degree: {degree}"), encoding="utf-8")
+    report = validate(path)
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.model is not None
+    assert report.model.physics[0].discretization.degree == degree
+
+
+def test_model_file_with_an_unoffered_degree_is_located(tmp_path: Path) -> None:
+    from omphys.interfaces.api import validate
+
+    path = tmp_path / "pipe.yaml"
+    lines = PIPE.read_text(encoding="utf-8").splitlines()
+    [line] = [n for n, text in enumerate(lines, start=1) if "degree: 2" in text]
+    lines[line - 1] = lines[line - 1].replace("degree: 2", "degree: 4")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    report = validate(path)
+    assert [str(p) for p in report.problems] == [
+        f"{path}:{line}: physics.heat.discretization.degree: physics heat_transfer does not "
+        "offer element degree 4; degrees: 1, 2, 3"
+    ]

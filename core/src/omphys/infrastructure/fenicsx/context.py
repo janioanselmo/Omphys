@@ -137,6 +137,11 @@ class FenicsxFormulation(Protocol):
     scalar physics whose operators are gradients needs nothing else; vector
     physics need the hoop terms too.
 
+    The degree of the finite elements is the model's (ADR 0017): a formulation
+    builds the spaces of its fields with :attr:`FenicsxContext.degree`. Its
+    physics interface lists the degrees it offers (``degrees``), and the model
+    is validated against that list.
+
     A formulation may also define ``boundary_quantities`` (see
     :class:`BoundaryQuantities`): the backend then integrates them over each
     named boundary after solving and records them in the run manifest.
@@ -256,6 +261,16 @@ class FenicsxContext:
         from dolfinx import default_scalar_type, fem
 
         return fem.Constant(self.mesh, default_scalar_type(0.0))
+
+    @property
+    def degree(self) -> int:
+        """Degree of the Lagrange elements the model chose for this physics (ADR 0017).
+
+        From ``discretization.degree`` in the model file; 1 (P1) by default.
+        Formulations build the spaces of their fields with it, e.g.
+        ``fem.functionspace(context.mesh, ("Lagrange", context.degree))``.
+        """
+        return self.setup.discretization.degree
 
     @property
     def axisymmetric(self) -> bool:

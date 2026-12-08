@@ -18,7 +18,7 @@ Mesh coordinates are (r, z); the context weighs every integral by 2 pi r.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -151,21 +151,13 @@ materials:
 physics:
   heat:
     type: heat_transfer
+    discretization: {{degree: {degree}}}
     boundary_conditions:
 {conditions}
 {extra}
 studies:
   main: {{steps: [{step}]}}
 """
-
-
-@pytest.fixture
-def degree_two(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Make the backend use the heat formulation with P2 elements."""
-    import omphys.infrastructure.fenicsx.backend as backend
-
-    monkeypatch.setattr(backend, "load_formulation", lambda *_: HeatFenicsxFormulation(2))
-    yield
 
 
 def _field(path: Path, out: Path) -> tuple[float, float]:
@@ -176,11 +168,12 @@ def _field(path: Path, out: Path) -> tuple[float, float]:
 
 
 def test_solid_cylinder_with_source_and_convection_is_exact_with_p2(
-    degree_two: None, write_model: Callable[[str, str], Path], shared_dir: Path
+    write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     radius, q, k, h, t_inf = 0.02, 1.0e6, 15.0, 50.0, 300.0
     model = CYLINDER.format(
         name="rod",
+        degree=2,
         boundaries="surface",
         r1=0,
         width=radius,
@@ -208,16 +201,13 @@ def test_solid_cylinder_with_source_and_convection_is_exact_with_p2(
 def test_pipe_wall_matches_the_logarithmic_profile(
     degree: int,
     rel: float,
-    monkeypatch: pytest.MonkeyPatch,
     write_model: Callable[[str, str], Path],
     shared_dir: Path,
 ) -> None:
-    import omphys.infrastructure.fenicsx.backend as backend
-
-    monkeypatch.setattr(backend, "load_formulation", lambda *_: HeatFenicsxFormulation(degree))
     r1, r2, k, h, t1, t_inf = 0.05, 0.08, 0.5, 20.0, 450.0, 290.0
     model = CYLINDER.format(
         name=f"pipe{degree}",
+        degree=degree,
         boundaries="inner, outer",
         r1=r1,
         width=r2 - r1,
@@ -243,11 +233,12 @@ def test_pipe_wall_matches_the_logarithmic_profile(
 
 
 def test_side_heated_cylinder_warms_at_the_rate_of_its_area_to_volume_ratio(
-    degree_two: None, write_model: Callable[[str, str], Path], shared_dir: Path
+    write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     radius, q, k, rho_c, t0, end = 0.01, 1.0e3, 10.0, 1.0e4, 300.0, 5.0
     model = CYLINDER.format(
         name="warm",
+        degree=2,
         boundaries="side",
         r1=0,
         width=radius,

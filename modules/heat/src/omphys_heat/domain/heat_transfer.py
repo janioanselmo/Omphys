@@ -12,6 +12,9 @@ boundaries. The weak form lives in ``omphys_heat.infrastructure.fenicsx``
 
 ``varies_in`` states which parameters may be expressions or tables and what
 they may depend on (ADR 0015); the FEniCSx formulation evaluates them all.
+
+A model chooses Lagrange elements of degree 1, 2 or 3 for the temperature
+(``discretization: {degree: 2}``, ADR 0017); each is verified by MMS.
 """
 
 from __future__ import annotations
@@ -151,4 +154,5 @@ HEAT_TRANSFER = PhysicsInterface(
             minimum=_non_negative("J/(kg*K)"),
         ),
     ),
+    degrees=(1, 2, 3),
 )

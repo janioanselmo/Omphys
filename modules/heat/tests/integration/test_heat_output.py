@@ -1,7 +1,7 @@
 """Output of fields of degree 2: XDMF at the mesh nodes, and VTX at degree 2 without loss.
 
-The backend loads the published (P1) formulation by entry point; the P2 tests
-replace it with ``HeatFenicsxFormulation(2)``. The field summaries come from
+The P2 models choose their degree in the model file (``discretization:
+{degree: 2}``, ADR 0017). The field summaries come from
 the P2 solution itself. The VTX files are read back with the ADIOS2 C library
 (see ``read_vtx`` in ``conftest.py``) and compared with the exact solution,
 which P2 reproduces.
@@ -18,7 +18,6 @@ import numpy as np
 import pytest
 
 from omphys.interfaces.api import run
-from omphys_heat.infrastructure.fenicsx import HeatFenicsxFormulation
 
 pytestmark = pytest.mark.integration
 
@@ -47,6 +46,7 @@ materials:
 physics:
   heat:
     type: heat_transfer
+    discretization: {{degree: {degree}}}
     boundary_conditions:
       - {{type: temperature, boundaries: [left, right], temperature: 20 degC}}
     sources:
@@ -59,14 +59,6 @@ studies:
 ReadVtx = Callable[[Path, str], list[dict[str, np.ndarray]]]
 
 
-@pytest.fixture
-def degree_two(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the backend use the heat formulation with P2 elements."""
-    import omphys.infrastructure.fenicsx.backend as backend
-
-    monkeypatch.setattr(backend, "load_formulation", lambda *_: HeatFenicsxFormulation(2))
-
-
 def exact(x: np.ndarray) -> np.ndarray:
     """Steady temperature of the wall, T0 + Q x (L - x) / (2 k), quadratic in x."""
     return T0 + Q * x * (L - x) / (2 * K)
@@ -77,11 +69,10 @@ def _files(out: Path, stem: str) -> tuple[Path, Path, Path]:
     return xdmf, xdmf.with_suffix(".h5"), xdmf.with_suffix(".bp")
 
 
-@pytest.mark.usefixtures("degree_two")
 def test_stationary_p2_is_written_and_summarised(
     write_model: Callable[[str, str], Path], shared_dir: Path, vtx_steps: ReadVtx
 ) -> None:
-    model = WALL.format(name="p2_steady", k=K, rho=7900, q=Q, step="{type: stationary}")
+    model = WALL.format(name="p2_steady", k=K, rho=7900, q=Q, degree=2, step="{type: stationary}")
     out = shared_dir / "out"
     report = run(write_model("p2_steady", model), out)
     assert report.ok, [str(p) for p in report.problems]
@@ -114,13 +105,12 @@ def test_stationary_p2_is_written_and_summarised(
     np.testing.assert_allclose(step["temperature"], exact(x), rtol=1e-12)
 
 
-@pytest.mark.usefixtures("degree_two")
 def test_transient_p2_writes_a_time_series(
     write_model: Callable[[str, str], Path], shared_dir: Path, vtx_steps: ReadVtx
 ) -> None:
     # With rho c_p = 1 J/(m^3*K) the wall settles (time constant ~7e-5 s) well before 1 s.
     step = "{type: transient, span: {end: 1 s, step: 0.1 s}, output_every: 4}"
-    model = WALL.format(name="p2_transient", k=K, rho=1, q=Q, step=step)
+    model = WALL.format(name="p2_transient", k=K, rho=1, q=Q, degree=2, step=step)
     out = shared_dir / "out"
     report = run(write_model("p2_transient", model), out)
     assert report.ok, [str(p) for p in report.problems]
@@ -148,7 +138,7 @@ def test_transient_p2_writes_a_time_series(
 
 
 def test_p1_gets_no_vtx_file(write_model: Callable[[str, str], Path], shared_dir: Path) -> None:
-    model = WALL.format(name="p1_steady", k=K, rho=7900, q=Q, step="{type: stationary}")
+    model = WALL.format(name="p1_steady", k=K, rho=7900, q=Q, degree=1, step="{type: stationary}")
     out = shared_dir / "out"
     report = run(write_model("p1_steady", model), out)
     assert report.ok, [str(p) for p in report.problems]
@@ -161,7 +151,6 @@ def test_p1_gets_no_vtx_file(write_model: Callable[[str, str], Path], shared_dir
     assert report.result.info["unknowns"] == 11
 
 
-@pytest.mark.usefixtures("degree_two")
 def test_p2_without_adios2_skips_the_vtx_file_with_a_note(
     write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -170,7 +159,9 @@ def test_p2_without_adios2_skips_the_vtx_file_with_a_note(
     from omphys.infrastructure.fenicsx.output import VTX_SKIPPED
 
     monkeypatch.setattr(dolfinx, "has_adios2", False)
-    model = WALL.format(name="p2_no_adios2", k=K, rho=7900, q=Q, step="{type: stationary}")
+    model = WALL.format(
+        name="p2_no_adios2", k=K, rho=7900, q=Q, degree=2, step="{type: stationary}"
+    )
     out = shared_dir / "out"
     report = run(write_model("p2_no_adios2", model), out)
     assert report.ok, [str(p) for p in report.problems]

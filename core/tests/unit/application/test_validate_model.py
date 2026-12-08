@@ -47,6 +47,7 @@ def i(name: str) -> Identifier:
 
 TOY = PhysicsInterface(
     name=i("toy_heat"),
+    degrees=(1, 2),
     variables=(FieldVariable(i("temperature"), "K"),),
     boundary_condition_types=(
         BoundaryConditionType(
@@ -480,3 +481,71 @@ def test_library_material_requires_reference_and_range() -> None:
         to_library_material(doc(valid_for={"temperature": ["250 K", "400 K"]}))
     with pytest.raises(InvariantViolationError, match="validity range"):
         to_library_material(doc(reference="book"))
+
+
+# ----------------------------------------------------------------- discretization (ADR 0017)
+
+
+def test_discretization_is_optional_and_defaults_to_p1() -> None:
+    report = run(base())
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.physics[0].discretization.degree == 1
+
+
+def test_discretization_degree_is_read() -> None:
+    data = base()
+    data["physics"]["heat"]["discretization"] = {"degree": 2}
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.physics[0].discretization.degree == 2
+    data["physics"]["heat"]["discretization"] = {}
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.physics[0].discretization.degree == 1
+
+
+def test_degree_the_physics_does_not_offer_points_to_its_line() -> None:
+    data = base()
+    data["physics"]["heat"]["discretization"] = {"degree": 3}
+    report = run(data, {("physics", "heat", "discretization", "degree"): 17})
+    assert report.model is None
+    assert messages(report) == (
+        "model.yaml:17: physics.heat.discretization.degree: physics toy_heat does not offer "
+        "element degree 3; degrees: 1, 2"
+    )
+
+
+@pytest.mark.parametrize(
+    ("degree", "message"),
+    [
+        (0, "physics.heat.discretization.degree: element degree must be at least 1, got 0"),
+        ("2", "physics.heat.discretization.degree: Input should be a valid integer"),
+        (2.5, "physics.heat.discretization.degree: Input should be a valid integer"),
+        (True, "physics.heat.discretization.degree: Input should be a valid integer"),
+    ],
+)
+def test_bad_degrees_are_located(degree: object, message: str) -> None:
+    data = base()
+    data["physics"]["heat"]["discretization"] = {"degree": degree}
+    report = run(data, {("physics", "heat", "discretization", "degree"): 17})
+    assert report.model is None
+    assert f"model.yaml:17: {message}" in messages(report)
+
+
+def test_discretization_rejects_unknown_keys() -> None:
+    data = base()
+    data["physics"]["heat"]["discretization"] = {"degree": 2, "family": "nedelec"}
+    text = messages(run(data))
+    assert "physics.heat.discretization.family: Extra inputs are not permitted" in text
+
+
+def test_json_schema_documents_the_discretization() -> None:
+    from omphys.application.dto import ModelDoc
+
+    schema = ModelDoc.model_json_schema()
+    degree = schema["$defs"]["DiscretizationDoc"]["properties"]["degree"]
+    assert degree["type"] == "integer"
+    assert degree["default"] == 1

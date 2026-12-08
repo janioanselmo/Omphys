@@ -92,21 +92,31 @@ def _convection_is_nonlinear(h: ParameterValue, t_ext: ParameterValue) -> bool:
 class HeatFenicsxFormulation:
     """Lagrange finite elements for heat conduction.
 
+    The temperature's degree is the model's (``discretization.degree``, read
+    through ``context.degree``; ADR 0017), unless the formulation is built
+    with a fixed one.
+
     Parameters
     ----------
-    degree : int, optional
-        Polynomial degree of the temperature (1 by default).
+    degree : int or None, optional
+        Fixed polynomial degree of the temperature, which then ignores the
+        model's (for scripts and tests that build forms by hand). ``None``
+        (the default, and the published formulation) follows the model.
     """
 
     supports_axisymmetric = True
     """The forms hold on 2d_axisymmetric models (gradients only, weighted measures)."""
 
-    def __init__(self, degree: int = 1) -> None:
-        """Store the element degree."""
-        if degree < 1:
+    def __init__(self, degree: int | None = None) -> None:
+        """Store the fixed element degree, if any."""
+        if degree is not None and degree < 1:
             msg = f"degree must be at least 1, got {degree}"
             raise ValueError(msg)
         self.degree = degree
+
+    def element_degree(self, context: FenicsxContext) -> int:
+        """Degree of the temperature: the fixed one, or else the model's."""
+        return self.degree if self.degree is not None else context.degree
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
         """Build ``a(T, v) = L(v)`` and the fixed-temperature conditions.
@@ -123,7 +133,7 @@ class HeatFenicsxFormulation:
         from dolfinx import default_scalar_type, fem
 
         context.check_whole_domain()
-        space = fem.functionspace(context.mesh, ("Lagrange", self.degree))
+        space = fem.functionspace(context.mesh, ("Lagrange", self.element_degree(context)))
         t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
@@ -306,4 +316,4 @@ def _known_value(
 
 
 HEAT_FENICSX = HeatFenicsxFormulation()
-"""Default formulation (P1), published in the ``omphys.fenicsx`` entry-point group."""
+"""Formulation published in the ``omphys.fenicsx`` entry-point group; the model sets the degree."""
