@@ -1,0 +1,42 @@
+# Insulation around a steam pipe, as a 2d_axisymmetric model: (r, z) half-section.
+# Run it with:  omphys run examples/thermal/pipe_insulation/model.yaml
+# The ends are insulated, so the solution is the radial one (see README.md):
+# 32.50 degC on the outer surface and a heat loss of 62.83 W per metre of pipe.
+schema_version: 1
+name: pipe_insulation
+description: Insulation layer (5 cm to 8 cm radius) on a pipe at 150 degC, cooled by air at 20 degC.
+
+geometry:
+  space: 2d_axisymmetric          # x is the radius r, y is the axial coordinate z
+  regions: [insulation]
+  boundaries: [pipe_surface, outer_surface]
+  source:
+    primitive: rectangle
+    origin: [5 cm, 0 m]           # inner radius 5 cm
+    size: [3 cm, 10 cm]           # 3 cm thick, 10 cm long (ends insulated)
+    sides: {pipe_surface: xmin, outer_surface: xmax}
+
+mesh:
+  max_size: 5 mm
+
+materials:
+  mineral_wool:
+    regions: insulation
+    properties:
+      # Illustrative value, typical of mineral wool near room temperature.
+      thermal_conductivity: 0.04 W/(m*K)
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: pipe_surface, temperature: 150 degC}
+      - type: convection
+        boundaries: outer_surface
+        heat_transfer_coefficient: 10 W/(m^2*K)
+        external_temperature: 20 degC
+
+studies:
+  steady:
+    steps:
+      - type: stationary

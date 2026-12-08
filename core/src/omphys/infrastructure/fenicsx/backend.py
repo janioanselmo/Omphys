@@ -81,11 +81,14 @@ class FenicsxSolverBackend:
             If a feature is not supported yet, or PETSc fails.
         """
         if model.geometry.space is Space.AXISYMMETRIC:
-            msg = (
-                "2d_axisymmetric models are not supported by the FEniCSx backend yet "
-                "(the radial weight r is not applied); model the part in 3d or as 2d"
-            )
-            raise SimulationError(msg)
+            for setup in model.physics:
+                formulation = load_formulation(str(setup.interface.name))
+                if not getattr(formulation, "supports_axisymmetric", False):
+                    msg = (
+                        f"physics {setup.label}: its FEniCSx formulation does not support "
+                        "2d_axisymmetric models; model the part in 3d"
+                    )
+                    raise SimulationError(msg)
         try:
             import dolfinx
             from mpi4py import MPI

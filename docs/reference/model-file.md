@@ -13,7 +13,7 @@ name: copper_slab                 # letters, digits, _ - . ; starts with a lette
 description: Free text.
 
 geometry:
-  space: 3d                       # 1d | 2d | 2d_axisymmetric | 3d
+  space: 3d                       # 1d | 2d | 2d_axisymmetric (x = r, y = z) | 3d
   source: {...}                   # how to build it; see "Geometry source" below
   regions: [slab]                 # at least one
   boundaries: [hot_face, cold_face]
@@ -94,6 +94,12 @@ the physics' natural condition (insulated, for heat). `mesh.max_size` caps the
 element size: values larger than Gmsh's default (about a tenth of the domain)
 do not coarsen the mesh. Only simplex cells and `geometric_order: 1` are
 supported for now.
+
+On `2d_axisymmetric` models the rectangle is a half-section of the solid of
+revolution: `x` is the radius r (it must be at r ≥ 0) and `y` the axial
+coordinate z. Integrals are weighed by 2πr, so fluxes, sources and results are
+those of the full 3D body. A side on the axis (r = 0) needs no condition: the
+symmetry makes it insulated. See `examples/thermal/pipe_insulation`.
 
 ### CAD file
 

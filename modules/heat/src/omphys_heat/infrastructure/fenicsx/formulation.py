@@ -18,7 +18,10 @@ nonlinear term
 
     N(T; v) = \sum_{\text{rad}} \int_{\Gamma} \varepsilon \sigma (T^4 - T_{amb}^4) v \, ds
 
-and the backend then uses Newton's method. A transient step adds the mass term
+and the backend then uses Newton's method. On ``2d_axisymmetric`` models the
+context's measures carry the weight :math:`2 \pi r`, which is all the scalar
+conduction operator needs in cylindrical coordinates :math:`(r, z)`. A
+transient step adds the mass term
 :math:`\int_\Omega \rho c_p \, \partial_t T \, v \, dx`; the backend builds the
 time scheme. dolfinx and ufl are imported inside the methods.
 """
@@ -46,6 +49,9 @@ class HeatFenicsxFormulation:
     degree : int, optional
         Polynomial degree of the temperature (1 by default).
     """
+
+    supports_axisymmetric = True
+    """The forms hold on 2d_axisymmetric models (gradients only, weighted measures)."""
 
     def __init__(self, degree: int = 1) -> None:
         """Store the element degree."""
