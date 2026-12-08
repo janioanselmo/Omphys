@@ -134,11 +134,10 @@ Try it: change `50 W/(m^2*K)` to `50 W/m^2` and validate again:
 
 ```text
 ERR examples/thermal/steel_wall/model.yaml: 1 problem(s)
-  examples/thermal/steel_wall/model.yaml:38: physics.heat.boundary_conditions[1]: convection: heat_transfer_coefficient must have the dimension of 'W/(m**2*K)', got 50 kg/s**3
+  examples/thermal/steel_wall/model.yaml:40: physics.heat.boundary_conditions[1].heat_transfer_coefficient: convection: heat_transfer_coefficient must have the dimension of 'W/(m**2*K)', got 50 kg/s**3
 ```
 
-The problem gives the line where the condition starts, the field and the unit
-expected. Undo the change before going on.
+The problem gives the line of the parameter, the field and the unit expected. Undo the change before going on.
 
 ## 3. Run it
 

@@ -115,4 +115,7 @@ All notable changes to this project are documented here. The format follows
 - ADRs 0001–0011 and 0013 accepted (0007: BSD-3-Clause).
 - Repository renamed to `janioanselmo/Omphys`.
 - `examples/thermal/copper_slab` uses the new `geometry.source` format, and now runs.
+- A boundary condition or source parameter with a wrong unit or out of bounds is reported
+  at the parameter's own line and field (`...boundary_conditions[1].heat_transfer_coefficient`),
+  not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
