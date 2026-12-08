@@ -1,0 +1,417 @@
+r"""Time integration of a physics with the θ scheme.
+
+A formulation gives ``a(u, v)``, ``L(v)`` (from ``stationary``) and ``m(u, v)``
+(from ``mass``) for :math:`m(\partial_t u, v) + a(u, v) = L(v)`. One step from
+:math:`t_n` to :math:`t_{n+1} = t_n + \Delta t` solves
+
+.. math::
+
+    \frac{m(u^{n+1}, v)}{\Delta t} + \theta\, a(u^{n+1}, v)
+    = \frac{m(u^n, v)}{\Delta t} - (1 - \theta)\, a(u^n, v)
+    + \theta L(v; t_{n+1}) + (1 - \theta) L(v; t_n)
+
+with θ = 1 (backward Euler) or θ = ½ (Crank-Nicolson). The matrix is assembled
+once and its factorisation reused; only a change of step or of θ (the
+Crank-Nicolson start-up, a shorter last step) assembles it again. With nonlinear
+terms each step is solved with Newton's method (:class:`NewtonThetaStepper`).
+Dirichlet data are constant in time for now. dolfinx is imported lazily.
+
+Crank-Nicolson start-up (Rannacher). Crank-Nicolson does not damp the
+high-frequency part of the error: its amplification factor tends to -1 for stiff
+modes. Non-smooth initial data (a body at 400 K whose faces are held at 300 K,
+so that the initial field does not meet the Dirichlet conditions) then spoil its
+second order: the error at the centre of such a slab was first order in Δt and
+as large as backward Euler's. Following Rannacher, the first
+:data:`STARTUP_STEPS` Crank-Nicolson steps are each replaced by two backward
+Euler half-steps. The strongly damping implicit Euler steps smooth the data, and
+a fixed number of them adds only :math:`O(\Delta t^2)` to the error, so the
+scheme stays second order for smooth data too. The half-steps keep the time grid
+(the variant analysed by Giles and Carter), so output instants do not change.
+
+References
+----------
+R. Rannacher, "Finite element solution of diffusion problems with irregular
+data", Numer. Math. 43 (1984) 309-327.
+
+M. B. Giles and R. Carter, "Convergence analysis of Crank-Nicolson and Rannacher
+time-marching", J. Comput. Finance 9 (2006) 89-112.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from itertools import pairwise
+from types import TracebackType
+from typing import Any
+
+from omphys.application.ports.simulation import SimulationError
+from omphys.domain.study import TimeScheme, Transient
+from omphys.infrastructure.fenicsx.context import FenicsxContext, LinearForms, NonlinearTerms
+from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, newton_options
+
+THETA = {TimeScheme.BACKWARD_EULER: 1.0, TimeScheme.CRANK_NICOLSON: 0.5}
+"""Weight of the new time level in each scheme."""
+
+STARTUP_STEPS = 2
+"""Crank-Nicolson steps replaced by two backward Euler half-steps each (Rannacher)."""
+
+_SAME_STEP = 1e-12
+
+
+class ThetaStepper:
+    """Advance one physics in time; use it as a context manager to free PETSc objects.
+
+    Parameters
+    ----------
+    forms : LinearForms
+        ``a``, ``L`` and the Dirichlet conditions, from the formulation.
+    mass : Any
+        UFL bilinear form ``m(u, v)``, from the formulation.
+    time : Any
+        The dolfinx constant that ``L`` uses for the time (``FenicsxContext.time``).
+    state : Any
+        dolfinx function with :math:`u^n`; each step overwrites it with :math:`u^{n+1}`.
+    theta : float
+        1 for backward Euler, 0.5 for Crank-Nicolson. With θ ≠ 1 the forms are
+        compiled with θ as a constant, so :meth:`advance` may also take
+        backward Euler steps (the Crank-Nicolson start-up).
+    petsc_options : Mapping
+        PETSc options of the linear solver.
+    prefix : str
+        PETSc options prefix, unique per solve.
+    """
+
+    def __init__(
+        self,
+        forms: LinearForms,
+        mass: Any,
+        time: Any,
+        state: Any,
+        theta: float,
+        petsc_options: Mapping[str, Any],
+        prefix: str,
+    ) -> None:
+        """Compile the forms and set up the solver."""
+        import ufl
+        from dolfinx import default_scalar_type, fem
+        from dolfinx.fem.petsc import create_vector
+        from petsc4py import PETSc
+
+        mesh = forms.space.mesh
+        self.time = time
+        self.state = state
+        self.bcs = forms.bcs
+        self.prefix = prefix
+        self.options = dict(petsc_options)
+        self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
+        self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
+        self.theta = _Theta(mesh, theta)
+        rate = self.rate  # UFL multiplies forms by constants but does not divide them
+        lhs = rate * mass + forms.a
+        rhs = rate * ufl.action(mass, state) + forms.L
+        if self.theta.variable:  # backward Euler leaves out the old time level
+            weight = self.theta.constant
+            old_load = ufl.replace(forms.L, {time: self.old_time})
+            lhs = rate * mass + weight * forms.a
+            rhs = (
+                rate * ufl.action(mass, state)
+                - (1 - weight) * ufl.action(forms.a, state)
+                + weight * forms.L
+                + (1 - weight) * old_load
+            )
+        self.lhs = fem.form(lhs)
+        self.rhs = fem.form(rhs)
+        self.solution = fem.Function(forms.space)
+        self.vector = create_vector(forms.space)
+        self.matrix: Any = None
+        self.assembled_for: tuple[float, float] | None = None  # (dt, θ)
+        self.solver = PETSc.KSP().create(mesh.comm)
+        self.solver.setOptionsPrefix(prefix)
+        options = PETSc.Options()
+        for key, value in self.options.items():
+            options[f"{prefix}{key}"] = value
+        self.solver.setFromOptions()
+        for key in self.options:
+            del options[f"{prefix}{key}"]
+
+    def __enter__(self) -> ThetaStepper:
+        """Return the stepper."""
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        """Free the PETSc objects."""
+        self.close()
+
+    def close(self) -> None:
+        """Free the PETSc objects."""
+        self.solver.destroy()
+        self.vector.destroy()
+        if self.matrix is not None:
+            self.matrix.destroy()
+
+    def _assemble_matrix(self, dt: float, theta: float) -> None:
+        from dolfinx.fem.petsc import assemble_matrix
+
+        self.rate.value = 1 / dt
+        if self.matrix is not None:
+            self.matrix.destroy()
+        self.matrix = assemble_matrix(self.lhs, bcs=self.bcs)
+        self.matrix.assemble()
+        self.solver.setOperators(self.matrix)
+        self.assembled_for = (dt, theta)
+
+    def advance(self, new_time: float, dt: float, theta: float | None = None) -> Any:
+        """Solve for the state at ``new_time`` (s), one step ``dt`` (s) after the current one.
+
+        Parameters
+        ----------
+        new_time : float
+            Time of the new level, in s.
+        dt : float
+            Step, in s.
+        theta : float, optional
+            θ of this step; by default the one given to the constructor.
+
+        Returns
+        -------
+        Any
+            The state function, now holding :math:`u^{n+1}`.
+
+        Raises
+        ------
+        SimulationError
+            If the linear solver does not converge.
+        ValueError
+            If the stepper was built for backward Euler and ``theta`` is not 1.
+        """
+        from dolfinx.fem.petsc import apply_lifting, assemble_vector, set_bc
+        from petsc4py import PETSc
+
+        weight = self.theta.set(theta)
+        done = self.assembled_for
+        if done is None or abs(dt - done[0]) > _SAME_STEP * dt or weight != done[1]:
+            self._assemble_matrix(dt, weight)
+        self.old_time.value = new_time - dt
+        self.time.value = new_time
+        with self.vector.localForm() as local:
+            local.set(0.0)
+        assemble_vector(self.vector, self.rhs)
+        apply_lifting(self.vector, [self.lhs], [self.bcs])
+        self.vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+        set_bc(self.vector, self.bcs)
+        self.solver.solve(self.vector, self.solution.x.petsc_vec)
+        reason = self.solver.getConvergedReason()
+        if reason < 0:
+            msg = f"linear solver did not converge at t = {new_time:g} s (PETSc reason {reason})"
+            raise SimulationError(msg)
+        self.solution.x.scatter_forward()
+        self.state.x.array[:] = self.solution.x.array
+        return self.state
+
+
+class NewtonThetaStepper:
+    r"""Advance a nonlinear physics in time with the θ scheme and Newton's method.
+
+    The residual of one step adds the nonlinear terms :math:`N` to the linear
+    scheme of :class:`ThetaStepper`, weighted like :math:`a`:
+    :math:`\theta N(u^{n+1}) + (1 - \theta) N(u^n)`.
+
+    Parameters
+    ----------
+    forms, mass, time, state, theta
+        As in :class:`ThetaStepper`.
+    unknown : Any
+        dolfinx function on which ``nonlinear`` is built; holds :math:`u^{n+1}`.
+    nonlinear : Any
+        UFL form ``N(u; v)`` built on ``unknown``.
+    options : Mapping
+        PETSc SNES options (see ``newton_options``).
+    prefix : str
+        PETSc options prefix, unique per solve.
+    """
+
+    def __init__(
+        self,
+        forms: LinearForms,
+        mass: Any,
+        time: Any,
+        state: Any,
+        unknown: Any,
+        nonlinear: Any,
+        theta: float,
+        options: Mapping[str, Any],
+        prefix: str,
+    ) -> None:
+        """Build the residual of one step and the Newton solver."""
+        import ufl
+        from dolfinx import default_scalar_type, fem
+
+        mesh = forms.space.mesh
+        self.time = time
+        self.state = state
+        self.unknown = unknown
+        self.iterations = 0
+        self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
+        self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
+        self.theta = _Theta(mesh, theta)
+        u, a, load = unknown, forms.a, forms.L
+        change = self.rate * (ufl.action(mass, u) - ufl.action(mass, state))
+        residual = change + ufl.action(a, u) - load + nonlinear
+        if self.theta.variable:  # backward Euler leaves out the old time level
+            weight = self.theta.constant
+            old = {time: self.old_time}
+            old_load = ufl.replace(load, old)
+            old_nonlinear = ufl.replace(nonlinear, {**old, u: state})
+            residual = (
+                change
+                + weight * (ufl.action(a, u) - load + nonlinear)
+                + (1 - weight) * (ufl.action(a, state) - old_load + old_nonlinear)
+            )
+        self.newton = NewtonSolver(residual, u, forms.bcs, options, prefix)
+
+    def __enter__(self) -> NewtonThetaStepper:
+        """Return the stepper."""
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        """Nothing to free: dolfinx releases the SNES objects."""
+
+    def advance(self, new_time: float, dt: float, theta: float | None = None) -> Any:
+        """Solve for the state at ``new_time`` (s), starting Newton from the current state.
+
+        The parameters are those of :meth:`ThetaStepper.advance`.
+
+        Raises
+        ------
+        SimulationError
+            If Newton's method does not converge.
+        ValueError
+            If the stepper was built for backward Euler and ``theta`` is not 1.
+        """
+        self.theta.set(theta)
+        self.rate.value = 1 / dt
+        self.old_time.value = new_time - dt
+        self.time.value = new_time
+        self.unknown.x.array[:] = self.state.x.array
+        try:
+            self.iterations += self.newton.solve()
+        except SimulationError as error:
+            raise SimulationError(f"at t = {new_time:g} s: {error}") from error
+        self.state.x.array[:] = self.unknown.x.array
+        return self.state
+
+
+def integrate(
+    context: FenicsxContext,
+    forms: LinearForms,
+    mass: Any,
+    state: Any,
+    step: Transient,
+    petsc_options: Mapping[str, Any],
+    prefix: str,
+    write: Callable[[float, Any], None] | None = None,
+    nonlinear: NonlinearTerms | None = None,
+    unknown: Any = None,
+) -> int:
+    """Integrate a physics over a transient step, from the initial ``state``.
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        Context of the physics; its ``time`` follows the integration.
+    forms, mass
+        As in :class:`ThetaStepper`.
+    state : Any
+        dolfinx function holding the initial value; it ends with the final one.
+    step : Transient
+        Time span, scheme, output frequency and solver settings.
+    petsc_options : Mapping
+        PETSc options of the linear solver.
+    prefix : str
+        PETSc options prefix, unique per solve.
+    write : callable, optional
+        Called with ``(time, state)`` at the start, every ``output_every`` steps
+        and at the end. Steps are those of the span: the backward Euler
+        half-steps of the Crank-Nicolson start-up (see the module docstring)
+        do not change the output instants.
+    nonlinear : NonlinearTerms, optional
+        Nonlinear terms of the formulation; Newton's method is used when given.
+    unknown : Any, optional
+        The function ``nonlinear`` is built on; required with ``nonlinear``.
+
+    Returns
+    -------
+    int
+        Newton iterations over the whole step (0 for a linear problem).
+    """
+    times = step.span.times
+    last = len(times) - 1
+    context.time.value = times[0]
+    if write is not None:
+        write(times[0], state)
+    theta = THETA[step.scheme]
+    stepper: ThetaStepper | NewtonThetaStepper
+    if nonlinear is None:
+        stepper = ThetaStepper(forms, mass, context.time, state, theta, petsc_options, prefix)
+    else:
+        if unknown is None:
+            msg = "integrate needs the unknown function of the nonlinear terms"
+            raise ValueError(msg)
+        options = newton_options(step.solver, petsc_options)
+        stepper = NewtonThetaStepper(
+            forms, mass, context.time, state, unknown, nonlinear.form, theta, options, prefix
+        )
+    startup = STARTUP_STEPS if theta != 1 else 0
+    with stepper:
+        for number, (old, new) in enumerate(pairwise(times), start=1):
+            if number <= startup:  # Rannacher: two backward Euler half-steps
+                half = (new - old) / 2
+                stepper.advance(old + half, half, theta=1.0)
+                stepper.advance(new, half, theta=1.0)
+            else:
+                stepper.advance(new, new - old)
+            if write is not None and (number % step.output_every == 0 or number == last):
+                write(new, state)
+    return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
+
+
+class _Theta:
+    """θ of a stepper: fixed for backward Euler, a dolfinx constant otherwise.
+
+    With θ = 1 the terms of the old time level are left out of the forms
+    (cheaper, and UFL does not allow a zero multiple of a form). Any other θ is
+    compiled as a constant, so the same forms also take backward Euler steps.
+    """
+
+    def __init__(self, mesh: Any, theta: float) -> None:
+        """Create the constant on ``mesh`` with the value ``theta``."""
+        from dolfinx import default_scalar_type, fem
+
+        self.default = theta
+        self.variable = theta != 1
+        self.constant = fem.Constant(mesh, default_scalar_type(theta))
+
+    def set(self, theta: float | None) -> float:
+        """Use ``theta`` (the default if ``None``) for the next step; return it.
+
+        Raises
+        ------
+        ValueError
+            If the forms were compiled for backward Euler and ``theta`` is not 1.
+        """
+        value = self.default if theta is None else theta
+        if not self.variable and value != 1:
+            msg = f"a backward Euler stepper cannot take a step with theta = {value:g}"
+            raise ValueError(msg)
+        self.constant.value = value
+        return value

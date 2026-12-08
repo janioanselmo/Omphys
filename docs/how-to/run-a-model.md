@@ -43,7 +43,16 @@ mpirun -n 4 omphys run examples/thermal/steel_wall/model.yaml
 ## 3. Look at the results
 
 The results folder holds, for every study and physics, `<study>_<physics>.xdmf`
-with its data in `<study>_<physics>.h5`, and `manifest.json`. Open the
+with its data in `<study>_<physics>.h5`, and `manifest.json`. When a study has
+more than one step, the names carry the step number: `<study>_step<n>_<physics>`.
+A transient step writes a time series: the start, every `output_every` steps
+and the end; ParaView's time controls step through it.
+
+XDMF stores fields at the degree of the mesh geometry (P1 on a linear mesh).
+A physics solved with higher-order elements is interpolated to the mesh nodes
+before it is written, so ParaView shows a piecewise-linear field; the minimum
+and maximum in `manifest.json` come from the full solution and can be slightly
+more extreme than what ParaView shows. Open the
 `.xdmf` file in ParaView (choose the *Xdmf3 Reader S* if asked). From Windows,
 files written under `/mnt/<drive>/...` in WSL are in the same folder on the
 drive.
@@ -51,7 +60,8 @@ drive.
 `manifest.json` records how the run was made (RNF-02): Omphys, Python, dolfinx
 and PETSc versions, platform, number of processes, the SHA-256 of the model
 content (independent of comments and key order), mesh size, unknowns, timings,
-the range of each field and the files written.
+the range of each field (at the final time, given as `time` in s, for a
+transient step) and the files written.
 
 ## From Python
 
@@ -69,7 +79,34 @@ else:
 
 ## What runs today
 
-Stationary, linear studies of one physics at a time, on a single Gmsh
-primitive (see `geometry.source` in the [model file reference](../reference/model-file.md)),
-with constant material properties. Transient studies, radiation (nonlinear),
-CAD geometry and coupling come next.
+Stationary and transient studies of one physics at a time, on a Gmsh
+primitive or a CAD file (STEP, IGES, BREP; see `geometry.source` in the
+[model file reference](../reference/model-file.md)),
+with constant material properties and boundary data constant in time. Each step
+of a study starts from the fields of the previous steps; a transient step whose
+physics was not solved before starts from `initial`. A transient heat study
+needs `density` and `heat_capacity` in every material.
+
+Time steps are fixed. `crank_nicolson` is second order: its first two steps
+are each taken as two backward Euler half-steps (Rannacher start-up), so an
+initial value that disagrees with a fixed boundary value (a body at 20 °C with
+a face held at 100 °C) neither oscillates nor spoils its accuracy; outputs are
+still written at the same times. `backward_euler`, the default, is first order
+and needs much smaller steps for the same accuracy.
+
+Nonlinear problems, such as heat with surface radiation, are solved with
+Newton's method (PETSc SNES with line search), in stationary and transient
+steps. `solver.relative_tolerance`, `solver.absolute_tolerance` and
+`solver.max_iterations` of a step control it; `manifest.json` records the
+total number of Newton iterations. Newton starts from the previous step's
+result, else from `initial`, else from a value the physics chooses (for heat,
+the highest temperature in the boundary conditions). If it does not converge,
+try a smaller time step or a closer initial value.
+
+While solving, `omphys run` limits BLAS and OpenMP to one thread (with
+`threadpoolctl`, part of `environment.yml`): parallelism comes from MPI
+processes, and solver threads made each factorisation much slower. Set
+`OMP_NUM_THREADS` (or `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`) to choose
+otherwise.
+
+Coupling, STL and FreeCAD geometry come next.

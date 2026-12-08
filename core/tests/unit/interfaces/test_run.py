@@ -57,13 +57,14 @@ class FakeSolver:
         output_dir.mkdir(parents=True, exist_ok=True)
         xdmf = output_dir / "heat.xdmf"
         xdmf.write_text("", encoding="utf-8")
-        field = FieldSummary("heat", "temperature", "K", 273.15, 373.15)
-        return SolveResult((xdmf,), (field,), {"engine": "fake"})
+        steady = FieldSummary("heat", "temperature", "K", 273.15, 373.15)
+        transient = FieldSummary("heat", "temperature", "K", 280.0, 300.0, 600.0)
+        return SolveResult((xdmf,), (steady, transient), {"engine": "fake"})
 
 
 class FailingSolver:
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
-        msg = "transient steps are not supported yet"
+        msg = "linear solver did not converge"
         raise SimulationError(msg)
 
 
@@ -76,7 +77,7 @@ def model_file(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def fake_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api, "GmshPrimitiveMesher", FakeMesher)
+    monkeypatch.setattr(api, "GmshMesher", FakeMesher)
     monkeypatch.setattr(api, "FenicsxSolverBackend", FakeSolver)
 
 
@@ -99,7 +100,8 @@ def test_cli_run_reports_fields_and_output(model_file: Path, tmp_path: Path) -> 
     assert result.exit_code == 0, result.output
     assert "ok" in result.stdout
     assert "10 cells, 11 vertices" in result.stdout
-    assert "heat.temperature: 273.15 to 373.15 K" in result.stdout
+    assert "heat.temperature: 273.15 to 373.15 K\n" in result.stdout
+    assert "heat.temperature: 280 to 300 K at t = 600 s" in result.stdout
     assert (out / "manifest.json").is_file()
 
 
@@ -115,11 +117,11 @@ def test_cli_run_reports_validation_problems(model_file: Path) -> None:
 
 
 def test_cli_run_reports_solver_errors(model_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(api, "GmshPrimitiveMesher", FakeMesher)
+    monkeypatch.setattr(api, "GmshMesher", FakeMesher)
     monkeypatch.setattr(api, "FenicsxSolverBackend", FailingSolver)
     result = runner.invoke(app, ["run", str(model_file)])
     assert result.exit_code == 1
-    assert "solving: transient steps are not supported yet" in result.stderr
+    assert "solving: linear solver did not converge" in result.stderr
 
 
 @pytest.mark.skipif(

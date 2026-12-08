@@ -108,8 +108,9 @@ class SimulationModel:
     ModelValidationError
         With every problem found: unknown regions or boundaries, regions
         without material or with two, missing or ill-dimensioned material
-        properties, unknown physics in a study, or a transient step whose
-        fields have no initial value.
+        properties, unknown physics in a study, a transient step whose
+        fields have no initial value, or a material that lacks a property its
+        physics needs in transient steps (``ParameterSpec.needed_by_transient``).
     """
 
     name: Identifier
@@ -238,6 +239,7 @@ class SimulationModel:
     def _check_studies(self) -> list[str]:
         problems = []
         labels = {p.label for p in self.physics}
+        reported: set[tuple[Identifier, Identifier, Identifier]] = set()
         for study in self.studies:
             solved: set[Identifier] = set()
             for number, step in enumerate(study.steps, start=1):
@@ -251,7 +253,38 @@ class SimulationModel:
                 in_step = [p for p in self.physics if not step.physics or p.label in step.physics]
                 if isinstance(step, Transient):
                     problems.extend(_check_initial_values(where, in_step, solved))
+                    problems.extend(self._check_transient_properties(where, in_step, reported))
                 solved.update(p.label for p in in_step)
+        return problems
+
+    def _check_transient_properties(
+        self,
+        where: str,
+        in_step: list[PhysicsSetup],
+        reported: set[tuple[Identifier, Identifier, Identifier]],
+    ) -> list[str]:
+        """Report properties needed by transient steps that a material lacks.
+
+        Each (physics, region, property) is reported once, at the first
+        transient step that needs it. Regions that are unknown or have no
+        material were already reported by ``_check_material_properties``.
+        """
+        problems = []
+        for setup in in_step:
+            specs = [s for s in setup.interface.material_properties if s.needed_by_transient]
+            for region in self.regions_of(setup):
+                material = self.material_of(region)
+                if material is None or not self.geometry.has_region(region):
+                    continue
+                for spec in specs:
+                    key = (setup.label, region, spec.name)
+                    if material.has_property(spec.name) or key in reported:
+                        continue
+                    reported.add(key)
+                    problems.append(
+                        f"{where}: physics {setup.label}: material {material.id} in region "
+                        f"{region} lacks {spec.name} (needed by transient steps)"
+                    )
         return problems
 
 

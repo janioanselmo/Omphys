@@ -33,7 +33,7 @@ _NUMBER_AND_UNIT = re.compile(
 
 
 @cache
-def _registry() -> pint.UnitRegistry:
+def _registry() -> pint.UnitRegistry:  # type: ignore[type-arg,unused-ignore]  # generic in pint 0.25
     """Return the single unit registry used by the whole domain."""
     return pint.UnitRegistry()
 

@@ -98,6 +98,7 @@ HEAT_TRANSFER = PhysicsInterface(
             "kg/m**3",
             "Density rho; needed by transient studies.",
             required=False,
+            needed_by_transient=True,
             minimum=_non_negative("kg/m**3"),
         ),
         _spec(
@@ -105,6 +106,7 @@ HEAT_TRANSFER = PhysicsInterface(
             "J/(kg*K)",
             "Specific heat capacity c_p; needed by transient studies.",
             required=False,
+            needed_by_transient=True,
             minimum=_non_negative("J/(kg*K)"),
         ),
     ),

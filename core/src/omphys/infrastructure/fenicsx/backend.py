@@ -13,11 +13,14 @@ from omphys.application.ports.simulation import (
     SimulationError,
     SolveResult,
 )
+from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.domain.study import LinearSolver, SolverSettings, Stationary
-from omphys.infrastructure.engine import engine_missing
-from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
+from omphys.domain.study import LinearSolver, SolverSettings, Stationary, Step, Transient
+from omphys.infrastructure.engine import engine_missing, single_threaded
+from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation, LinearForms
+from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, newton_options
+from omphys.infrastructure.fenicsx.transient import integrate
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 """Entry-point group where modules publish their FEniCSx formulations, by physics name."""
@@ -54,10 +57,19 @@ def petsc_options(settings: SolverSettings) -> dict[str, Any]:
 
 
 class FenicsxSolverBackend:
-    """Solve the stationary steps of a model with FEniCSx and write one XDMF file per physics.
+    """Solve the steps of a model with FEniCSx and write one XDMF file per physics and step.
 
-    Physics are solved one after the other (no coupling yet). Transient steps,
-    coupling and nonlinear problems come in the next steps of phase 1 and 2.
+    Physics are solved one after the other (no coupling yet). Within a study,
+    each step starts from the fields of the previous steps; a transient step
+    whose physics has not been solved yet starts from its initial condition.
+    A formulation with nonlinear terms is solved with Newton's method (PETSc
+    SNES). Coupling comes in phase 2.
+
+    XDMF holds only fields of the mesh's geometry degree (P1 on a linear
+    mesh). A field of another degree, such as P2, is interpolated into that
+    space before it is written: the file keeps its values at the mesh nodes
+    and loses the higher-order part between them. The field summaries
+    (minimum and maximum) come from the solution itself, not from the file.
     """
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
@@ -66,8 +78,14 @@ class FenicsxSolverBackend:
         Raises
         ------
         SimulationError
-            If a step type or feature is not supported yet, or PETSc fails.
+            If a feature is not supported yet, or PETSc fails.
         """
+        if model.geometry.space is Space.AXISYMMETRIC:
+            msg = (
+                "2d_axisymmetric models are not supported by the FEniCSx backend yet "
+                "(the radial weight r is not applied); model the part in 3d or as 2d"
+            )
+            raise SimulationError(msg)
         try:
             import dolfinx
             from mpi4py import MPI
@@ -80,26 +98,29 @@ class FenicsxSolverBackend:
         files: list[Path] = []
         fields: list[FieldSummary] = []
         unknowns = 0
+        time_steps = 0
+        newton_iterations = 0
         started = time.perf_counter()
         for study in model.studies:
+            states: dict[str, Any] = {}
+            numbered = len(study.steps) > 1
             for number, step in enumerate(study.steps, start=1):
-                if not isinstance(step, Stationary):
-                    msg = (
-                        f"study {study.name}, step {number}: only stationary steps are "
-                        "supported by the FEniCSx backend for now"
-                    )
-                    raise SimulationError(msg)
                 for setup in model.physics:
                     if step.physics and setup.label not in step.physics:
                         continue
-                    stem = f"{study.name}_{setup.label}"
-                    path, summary, dofs = self._solve_one(
-                        model, mesh, setup, step, output_dir, stem
-                    )
+                    where = f"{study.name}_step{number}" if numbered else str(study.name)
+                    stem = f"{where}_{setup.label}"
+                    with single_threaded():
+                        path, summary, dofs, iterations = self._solve_one(
+                            model, mesh, setup, step, output_dir, stem, states
+                        )
+                    newton_iterations += iterations
                     files.extend((path, path.with_suffix(".h5")))
                     fields.append(summary)
                     unknowns += dofs
-        info = {
+                    if isinstance(step, Transient):
+                        time_steps += step.span.number_of_steps
+        info: dict[str, Any] = {
             "engine": "fenicsx",
             "dolfinx": dolfinx.__version__,
             "petsc": ".".join(str(v) for v in PETSc.Sys.getVersion()),
@@ -107,6 +128,10 @@ class FenicsxSolverBackend:
             "unknowns": unknowns,
             "solve_s": round(time.perf_counter() - started, 3),
         }
+        if time_steps:
+            info["time_steps"] = time_steps
+        if newton_iterations:
+            info["newton_iterations"] = newton_iterations
         return SolveResult(tuple(files), tuple(fields), info)
 
     def _solve_one(
@@ -114,41 +139,139 @@ class FenicsxSolverBackend:
         model: SimulationModel,
         mesh: MeshedGeometry,
         setup: PhysicsSetup,
-        step: Stationary,
+        step: Step,
         output_dir: Path,
         stem: str,
-    ) -> tuple[Path, FieldSummary, int]:
-        from dolfinx.fem.petsc import LinearProblem
+        states: dict[str, Any],
+    ) -> tuple[Path, FieldSummary, int, int]:
+        """Solve one physics in one step: file, summary, unknowns and Newton iterations."""
+        import ufl
+        from dolfinx import fem
         from dolfinx.io import XDMFFile
         from mpi4py import MPI
 
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
         forms = formulation.stationary(context, setup)
-        problem = LinearProblem(
-            forms.a,
-            forms.L,
-            bcs=forms.bcs,
-            petsc_options=petsc_options(step.solver),
-            petsc_options_prefix=f"omphys_{stem}_",
-        )
-        solution = problem.solve()
-        uh = solution[0] if isinstance(solution, tuple) else solution
-        reason = problem.solver.getConvergedReason()
-        if reason < 0:
-            msg = f"physics {setup.label}: linear solver did not converge (PETSc reason {reason})"
-            raise SimulationError(msg)
-        uh.name = forms.field_name
+        unknown = fem.Function(forms.space, name=forms.field_name)
+        terms = formulation.nonlinear(context, setup, unknown)
+        label = str(setup.label)
+        options = petsc_options(step.solver)
+        prefix = f"omphys_{stem}_"
+        previous = states.get(label)
         comm = context.mesh.comm
+        path = output_dir / f"{stem}.xdmf"
+        output = _output_function(forms.space, forms.field_name)
+        instant: float | None = None
+        iterations = 0
+        with XDMFFile(comm, str(path), "w") as xdmf:
+            xdmf.write_mesh(context.mesh)
+            try:
+                if isinstance(step, Stationary) and terms is None:
+                    uh = _solve_linear(forms, options, prefix)
+                elif isinstance(step, Stationary) and terms is not None:
+                    uh = unknown
+                    _set_start(uh, setup, previous, terms.guess)
+                    residual = ufl.action(forms.a, uh) - forms.L + terms.form
+                    newton = NewtonSolver(
+                        residual, uh, forms.bcs, newton_options(step.solver, options), prefix
+                    )
+                    iterations = newton.solve()
+                elif isinstance(step, Transient):
+                    uh = fem.Function(forms.space, name=forms.field_name)
+                    _set_start(uh, setup, previous, None)
+                    mass = formulation.mass(context, setup, forms.space)
+
+                    def write(at: float, state: Any) -> None:
+                        _write_field(xdmf, state, output, at)
+
+                    iterations = integrate(
+                        context, forms, mass, uh, step, options, prefix, write, terms, unknown
+                    )
+                    instant = step.span.end.si_value
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
+            if instant is None:
+                _write_field(xdmf, uh, output)
+        states[label] = uh
         local = uh.x.array[: uh.function_space.dofmap.index_map.size_local]
         low = comm.allreduce(float(local.min()), op=MPI.MIN)
         high = comm.allreduce(float(local.max()), op=MPI.MAX)
-        path = output_dir / f"{stem}.xdmf"
-        with XDMFFile(comm, str(path), "w") as xdmf:
-            xdmf.write_mesh(context.mesh)
-            xdmf.write_function(uh)
         variable = setup.interface.variable(forms.field_name)
         index_map = uh.function_space.dofmap.index_map
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
-        summary = FieldSummary(str(setup.label), forms.field_name, variable.si_unit, low, high)
-        return path, summary, dofs
+        summary = FieldSummary(label, forms.field_name, variable.si_unit, low, high, instant)
+        return path, summary, dofs, iterations
+
+
+def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> Any:
+    """Solve ``a(u, v) = L(v)``; return the solution, named after the field."""
+    from dolfinx.fem.petsc import LinearProblem
+
+    problem = LinearProblem(
+        forms.a, forms.L, bcs=forms.bcs, petsc_options=options, petsc_options_prefix=prefix
+    )
+    solution = problem.solve()
+    uh = solution[0] if isinstance(solution, tuple) else solution
+    reason = problem.solver.getConvergedReason()
+    if reason < 0:
+        msg = f"linear solver did not converge (PETSc reason {reason})"
+        raise SimulationError(msg)
+    uh.name = forms.field_name
+    return uh
+
+
+def _output_function(space: Any, name: str) -> Any | None:
+    """Return a function to write fields of ``space`` in XDMF, or ``None`` if not needed.
+
+    XDMF needs a Lagrange field of the same degree as the mesh geometry. For
+    any other space, return a function of that degree on the same mesh (and
+    with the same value shape), into which the fields are interpolated.
+    """
+    from dolfinx import fem
+
+    mesh = space.mesh
+    geometry_degree = mesh.geometry.cmaps[0].degree
+    element = space.ufl_element()
+    if element.embedded_superdegree == geometry_degree and not element.discontinuous:
+        return None
+    shape = tuple(element.reference_value_shape)
+    target = fem.functionspace(
+        mesh, ("Lagrange", geometry_degree, shape) if shape else ("Lagrange", geometry_degree)
+    )
+    return fem.Function(target, name=name)
+
+
+def _write_field(xdmf: Any, field: Any, output: Any | None, at: float = 0.0) -> None:
+    """Write ``field`` at time ``at``, interpolated into ``output`` when it is given."""
+    if output is not None:
+        output.interpolate(field)
+        field = output
+    xdmf.write_function(field, at)
+
+
+def _set_start(state: Any, setup: PhysicsSetup, previous: Any, guess: float | None) -> None:
+    """Fill ``state`` with the start of a step.
+
+    In order of preference: the previous step's result, the initial condition,
+    then ``guess`` (the formulation's starting value for Newton's method).
+
+    Raises
+    ------
+    SimulationError
+        If there is none of them (the model validation prevents it for
+        transient steps).
+    """
+    name = state.name
+    if previous is not None:
+        state.interpolate(previous)
+        return
+    for condition in setup.initial_conditions:
+        if str(condition.variable) == name:
+            state.x.array[:] = condition.value.si_value
+            return
+    if guess is not None:
+        state.x.array[:] = guess
+        return
+    msg = f"no initial value for {name}"
+    raise SimulationError(msg)

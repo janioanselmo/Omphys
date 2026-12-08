@@ -9,14 +9,15 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.materials import ConstantModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.domain.shared import Identifier, Quantity
-from omphys.domain.study import Stationary
+from omphys.domain.shared import Identifier, Quantity, UnknownEntityError
+from omphys.domain.study import Stationary, Step
 
 
 @dataclass(slots=True)
@@ -42,16 +43,79 @@ class LinearForms:
     bcs: list[Any] = field(default_factory=list)
 
 
+@dataclass(slots=True)
+class NonlinearTerms:
+    """Terms of the residual that depend nonlinearly on the field.
+
+    The backend solves ``a(u, v) - L(v) + N(u; v) = 0`` with Newton's method.
+
+    Parameters
+    ----------
+    form : Any
+        UFL form ``N(u; v)``, linear in the test function, built on the
+        function ``u`` given to :meth:`FenicsxFormulation.nonlinear`.
+    guess : float
+        Uniform starting value of the field, in SI units, for Newton's method
+        when neither a previous step nor an initial condition gives one.
+    """
+
+    form: Any
+    guess: float
+
+
 class FenicsxFormulation(Protocol):
-    """Weak form of one physics for FEniCSx, published by a module (``omphys.fenicsx``)."""
+    """Weak form of one physics for FEniCSx, published by a module (``omphys.fenicsx``).
+
+    A transient step solves ``m(du/dt, v) + a(u, v) = L(v)``: the backend builds
+    the time scheme from ``a`` and ``L`` (given by :meth:`stationary`) and ``m``
+    (given by :meth:`mass`). Time-dependent data use :attr:`FenicsxContext.time`.
+    Terms that depend nonlinearly on the field come from :meth:`nonlinear`; the
+    backend then uses Newton's method.
+    """
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
-        """Return the linear forms of a stationary step.
+        """Return the linear forms of the steady problem (also the spatial part of a transient).
 
         Raises
         ------
         SimulationError
             If the setup uses a feature the formulation does not support yet.
+        """
+        ...
+
+    def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
+        """Return the bilinear form ``m(u, v)`` multiplying the time derivative.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`stationary`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        space : Any
+            The function space returned by :meth:`stationary`.
+
+        Raises
+        ------
+        SimulationError
+            If a material lacks a property needed by transient studies.
+        """
+        ...
+
+    def nonlinear(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> NonlinearTerms | None:
+        """Return the nonlinear terms of the residual, or ``None`` if the problem is linear.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`stationary`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        u : Any
+            dolfinx function, in the space returned by :meth:`stationary`, that
+            stands for the unknown field in ``N(u; v)``.
         """
         ...
 
@@ -67,12 +131,12 @@ class FenicsxContext:
         The mesh; its handle is a dolfinx ``MeshData``.
     setup : PhysicsSetup
         The physics being formulated.
-    step : Stationary
+    step : Step
         The study step being solved.
     """
 
     def __init__(
-        self, model: SimulationModel, mesh: MeshedGeometry, setup: PhysicsSetup, step: Stationary
+        self, model: SimulationModel, mesh: MeshedGeometry, setup: PhysicsSetup, step: Step
     ) -> None:
         """Store the inputs; dolfinx objects are created on demand."""
         self.model = model
@@ -83,6 +147,18 @@ class FenicsxContext:
         self.mesh = data.mesh
         self.cell_tags = data.cell_tags
         self.facet_tags = data.facet_tags
+
+    @cached_property
+    def time(self) -> Any:
+        """Current time, in s, as a dolfinx constant (0 s until the backend sets it).
+
+        In a transient step it holds the time being solved for; formulations may
+        use it in time-dependent data, and the time scheme evaluates their forms
+        at the times it needs.
+        """
+        from dolfinx import default_scalar_type, fem
+
+        return fem.Constant(self.mesh, default_scalar_type(0.0))
 
     @property
     def dimension(self) -> int:
@@ -137,7 +213,8 @@ class FenicsxContext:
         Raises
         ------
         SimulationError
-            If a region's property is tabulated (not supported by the backend yet).
+            If a region's material lacks the property, or the property is
+            tabulated (not supported by the backend yet).
         """
         from dolfinx import fem
 
@@ -148,7 +225,12 @@ class FenicsxContext:
             if material is None:  # pragma: no cover - the model already checks this
                 msg = f"region {region} has no material"
                 raise SimulationError(msg)
-            prop = material.get_property(name)
+            try:
+                prop = material.get_property(name)
+            except UnknownEntityError as error:
+                kind = "stationary" if isinstance(self.step, Stationary) else "transient"
+                msg = f"physics {self.setup.label}: {error} (needed by the {kind} step)"
+                raise SimulationError(msg) from error
             if not isinstance(prop.model, ConstantModel):
                 msg = (
                     f"material {material.id}: {name} is tabulated; the FEniCSx backend "

@@ -60,10 +60,54 @@ All notable changes to this project are documented here. The format follows
   P2 3.10) and against closed-form solutions in 1D, 2D and 3D.
 - Example `examples/thermal/steel_wall` (steady, with analytical solution);
   how-to "Run a model".
+- Transient studies in the FEniCSx backend: θ scheme (backward Euler,
+  Crank-Nicolson) built from the formulation's `a`, `L` and a new `mass` form
+  (`ThetaStepper`, `integrate`); the matrix is factorised once. Each step starts
+  from the previous step's fields or the initial condition. Results are an XDMF
+  time series (start, every `output_every` steps and the end); the manifest and
+  `omphys run` give the final time of each transient field; `TimeSpan.times`;
+  `FenicsxContext.time` for time-dependent data.
+- `omphys-heat`: transient heat conduction (`rho c_p dT/dt`), verified by MMS in
+  time (rates: backward Euler 1.01, Crank-Nicolson 2.00), against the Fourier
+  series of a cooling slab and by its steady limit.
+- Nonlinear problems in the FEniCSx backend: formulations may return
+  `NonlinearTerms` from a new `nonlinear` method; the backend then solves with
+  Newton's method (PETSc SNES, `NewtonSolver`, `newton_options`), in stationary
+  steps and in transient steps (`NewtonThetaStepper`). The manifest records
+  `newton_iterations`.
+- `omphys-heat`: surface radiation `eps sigma (T^4 - T_amb^4)`, verified by MMS
+  (L2 rates: P1 2.09, P2 3.10), against a 1D wall with radiation and convection
+  and against lumped radiative cooling (Crank-Nicolson and backward Euler).
+- The FEniCSx backend limits BLAS and OpenMP to one thread while solving (`threadpoolctl`,
+  added to `environment.yml`), unless `OMP_NUM_THREADS` or similar is set.
+- CAD geometry (RF-02, RF-31; ADR 0014): `geometry.source.cad` reads STEP, IGES and
+  BREP files through Gmsh/OpenCASCADE in metres; regions select CAD solids by name
+  (or box), boundaries select outer faces by `plane` or `box`; touching solids are
+  fragmented into a conforming mesh. The mapping (file SHA-256, selectors, CAD names,
+  counts, volumes, areas) is printed by `omphys run` and recorded in the manifest
+  under `geometry`. `omphys cad FILE` and `cad_entities()` list a file's solids and
+  faces. `GmshCadMesher`, `GmshMesher` (dispatch); `MeshedGeometry.report`.
+- Example `examples/thermal/layered_plate` (two-layer plate from a STEP file, with
+  analytical solution).
+- Fields of any Lagrange degree can be written: a field whose degree differs from the
+  mesh geometry degree (for example P2 on a linear mesh) is interpolated to the mesh
+  nodes before it is written to XDMF; the reported minimum and maximum come from the
+  solution itself.
+- Crank-Nicolson starts with a Rannacher start-up: each of its first two steps is taken
+  as two backward Euler half-steps, so it stays second order with rough initial data
+  (slab cooling at dt = 0.02 s: error 0.047 K before, 0.00016 K now). Output times do
+  not change.
+- Theory page "Heat transfer" and tutorial "Your first heat conduction simulation".
+- `ParameterSpec.needed_by_transient`: an optional material property that transient steps
+  need. `SimulationModel` (and so `omphys validate`) reports materials that lack it in a
+  physics solved by a transient step; heat flags `density` and `heat_capacity`.
 
 ### Changed
 
 - The pint import-linter contract forbids only direct imports, so every context can use `Quantity`.
 - ADRs 0001–0011 and 0013 accepted (0007: BSD-3-Clause).
 - Repository renamed to `janioanselmo/Omphys`.
-- `examples/thermal/copper_slab` uses the new `geometry.source` format.
+- `examples/thermal/copper_slab` uses the new `geometry.source` format, and now runs.
+- The FEniCSx backend refuses `2d_axisymmetric` models (they were solved as plane 2D,
+  without the radial weight).
+- With more than one step in a study, result files are named `<study>_step<n>_<physics>`.

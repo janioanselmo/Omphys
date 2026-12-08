@@ -11,14 +11,14 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0013, todas aceitas).
+Decisões: `docs/adr/` (0001–0013 aceitas; 0014 proposta).
 
 ## Situação atual
 
 - **Fase 0 concluída:** monorepo, CI, Ruff, mypy strict, import-linter,
   pre-commit, docs Sphinx e sistema de módulos (manifest, registry, entry points,
   `omphys modules`).
-- **Fase 1 em andamento:** tarefas 1–7, 9 e 10 concluídas (8 em parte; veja "Próximas tarefas").
+- **Fase 1 em andamento:** tarefas 1–10 concluídas; falta a 11 (benchmark COMSOL).
 
 ### Onde paramos (08/12/2026)
 
@@ -70,7 +70,7 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
 - PR #9 (ambiente WSL2 + job `integration` no CI) **com merge em 08/12/2026**.
 - **Caminho mínimo de ponta a ponta pronto** (decisão do Jânio, 08/12/2026: "monte o caminho
   mínimo de ponta a ponta"; absorve as tarefas 7–10), branch `feat/end-to-end-heat`, **PR
-  aberto** (veja `gh pr list`), CI a conferir. Rodado no WSL em série e com `mpirun -n 2`.
+  #10 aberto, CI todo verde** (08/12/2026). Rodado no WSL em série e com `mpirun -n 2`.
   - `omphys run MODEL [-o DIR] [-m DIR]` e `api.run`: valida → malha (primitivas Gmsh com lados
     nomeados em `geometry.source`) → calor **estacionário linear** (temperatura, fluxo,
     convecção, fonte) → XDMF + `.h5` + `manifest.json` em `results/<name do modelo>` (saída
@@ -89,11 +89,84 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     material constante por região; física no domínio todo.
   - [ ] Jânio: abrir `examples/thermal/steel_wall/results/steel_wall/steady_heat.xdmf` no
         ParaView (gerado em 08/12/2026, ignorado pelo git).
-  - [ ] Conferir o CI do PR (job `integration` roda os testes novos) e fazer o merge (Jânio).
-- **Próximo passo proposto (fase 1, depois do merge):** estudo transiente do calor (Euler
-  implícito e Crank–Nicolson, condição inicial, `output_every`), para o `copper_slab` rodar;
-  depois radiação (não linear, Newton) e importação STEP (RF-31). A tarefa 11 (benchmark com
-  caso COMSOL) depende de o Jânio fornecer o caso.
+  - [ ] Jânio: revisar e fazer o merge do PR #10 (CI verde em 08/12/2026; uma falha do job
+        `integration` com código 143 em 1 s foi do runner: passou ao rodar de novo).
+- **Estudo transiente do calor pronto** (decisão do Jânio, 08/12/2026: "pode seguir para o
+  transiente"), branch `feat/transient-heat`, empilhada no PR #10 (depois do merge, rebase em
+  `main` e abrir o PR). Commits `457e42e` (código) e `563c273` (docs), com push. Verificado no
+  WSL em série e com `mpirun -n 2` (15 testes de integração); Windows: 341 testes.
+  - `FenicsxFormulation.mass()`; esquema θ genérico em `infrastructure/fenicsx/transient.py`
+    (`ThetaStepper`, `integrate`): Euler implícito e Crank-Nicolson, matriz fatorada uma vez
+    (só o último passo, se mais curto, remonta). `FenicsxContext.time` (constante dolfinx) para
+    dados dependentes do tempo; o θ avalia `L` em tₙ e tₙ₊₁ via `ufl.replace`. Nota na ADR 0013.
+  - Cada passo parte do resultado do passo anterior (interpolado) ou do `initial`. Arquivos
+    `<estudo>_step<n>_<física>` quando o estudo tem mais de um passo. XDMF em série temporal
+    (t₀, a cada `output_every` e no fim); `FieldSummary.time`, `time` no manifesto,
+    `engine.time_steps`; a CLI imprime "at t = … s". `TimeSpan.times` no domínio.
+  - Verificação: MMS no tempo (P2, malha fina): Euler **1,01**, CN **2,00**; série de Fourier da
+    placa 1D (erro 0,046 K com dt = 0,02 s, linear em dt); longo prazo → estacionário (rel 1e-9);
+    estacionário → transiente permanece estacionário; falta de `density` vira problema claro.
+  - `copper_slab` roda (120 passos, 11 instantes no XDMF; ΔT entre faces ≈ 0,05 K, coerente).
+  - Limitações: dados de contorno constantes no tempo (expressões dependem da ADR pendente);
+    passo fixo; CN não amortece condição inicial incompatível com Dirichlet (erro ~ igual ao de
+    Euler no teste de Fourier; documentado no how-to; futuro: partida com passos de Euler);
+    falta de `density`/`heat_capacity` só aparece no `run`, não no `validate`.
+  - [ ] Jânio: abrir `examples/thermal/copper_slab/results/copper_slab/warm_up_heat.xdmf` no
+        ParaView (série temporal; gerado em 08/12/2026, ignorado pelo git).
+- **Radiação (não linear, Newton) pronta** (decisão do Jânio, 08/12/2026: "pode seguir para a
+  radiação"), mesma branch `feat/transient-heat`, commits `726dad4` (código) e `aed1889` (docs).
+  - Protocolo: `nonlinear(context, setup, u) -> NonlinearTerms | None` (forma `N(u; v)` + valor
+    inicial do Newton); nota na ADR 0013. Backend: resíduo `a(u) - L + N(u)` com SNES
+    (`infrastructure/fenicsx/nonlinear.py`: `NewtonSolver`, `newton_options`; Jacobiano pelo
+    UFL), também no transiente (`NewtonThetaStepper`; θ aplicado a `N`). Física linear segue no
+    caminho linear (fatoração única). Newton parte do passo anterior > `initial` > palpite da
+    física (calor: maior temperatura das condições). Manifesto: `newton_iterations`.
+  - Calor: `eps*sigma*(T^4 - T_amb^4)` (σ = 5,670374419e-8). Verificação: MMS 2D com radiação
+    **P1 2,09; P2 3,10**; parede 1D com radiação + convecção (rel 1e-9); resfriamento radiativo
+    concentrado (CN: erro 0,012 K; Euler dt 0,1 s: 0,084 K, linear em dt).
+  - **Achado de desempenho:** threads OpenMP/BLAS do MUMPS deixavam cada fatoração ~50× mais
+    lenta. Backend resolve dentro de `single_threaded()` (`infrastructure/engine.py`, usa
+    `threadpoolctl`, adicionado ao `environment.yml` e instalado no WSL), salvo se o usuário
+    definir `OMP_NUM_THREADS`/`OPENBLAS_NUM_THREADS`/`MKL_NUM_THREADS`. Variável de ambiente não
+    serve: o OpenBLAS carrega com o numpy, antes do `run`. Suíte de integração: 150 s → 13 s
+    (série), 460 s → 55 s (`mpirun -n 2`); 20 testes de integração, 344 unitários.
+  - Limitações: Newton sem continuação (palpite ruim pode divergir; mensagem sugere passo
+    menor); radiação só para o ambiente (sem troca entre superfícies/fatores de forma).
+- **Importação STEP/IGES/BREP pronta** (decisão do Jânio, 08/12/2026: "pode seguir com a
+  importação STEP"), mesma branch, commit `f92e76a`. **ADR 0014 proposta, falta o Jânio aceitar.**
+  - `geometry.source.cad`: Gmsh/OCC em metros (`Geometry.OCCTargetUnit = "M"`; BREP exige
+    `unit`). Regiões = sólidos por nome CAD (nome do produto STEP, última parte do rótulo) ou
+    `box`; contornos = faces externas por `plane`/`box` (Gmsh não importa nomes de face do STEP,
+    e CADs quase nunca exportam). Sólidos encostados fragmentados (malha conforme); sobreposição,
+    sólido sem região, seleção vazia/duplicada e face interna viram erro, em todos os ranks
+    (`on_root` faz bcast). Relatório no manifesto (`geometry`) e na saída do `run`; `omphys cad
+    FILE` lista sólidos e faces. `GmshMesher` despacha primitiva × CAD; `gmsh/common.py`.
+  - Só 3D por enquanto. Exemplo `examples/thermal/layered_plate` (STEP gerado por
+    `make_step.py`, que renomeia os produtos no texto) bate com a analítica (413,154 K), também
+    com `mpirun -n 2`.
+  - Achado: a unidade do OCC persiste no processo entre sessões do Gmsh (até para gravar);
+    sempre definir antes de importar/gravar.
+- **Trabalho em paralelo com agentes** (pedido do Jânio, 08/12/2026: "o que puder fazer em
+  paralelo, faça, sem tarefas concorrentes"); integrado por cherry-pick, worktrees removidas:
+  - `5a39001` validação: `ParameterSpec.needed_by_transient`; `omphys validate` acusa material
+    sem `density`/`heat_capacity` em passo transiente.
+  - `21666c3` saída P2: campo de grau ≠ geometria é interpolado para P1 no XDMF; min/max do
+    manifesto vêm da solução completa.
+  - `9271100` docs: página de teoria do calor e tutorial "first heat simulation".
+  - `68cb543` Crank-Nicolson com partida de Rannacher (2 passos viram 4 meios-passos de Euler):
+    erro na placa de Fourier com dt 0,02 s caiu de 0,047 K para 0,00016 K; taxa CN segue 2,00.
+  - `f7703ef` achado da revisão dos docs: `2d_axisymmetric` era resolvido como 2D plano (sem
+    peso r); agora o backend recusa com mensagem. Corrigidos textos do `copper_slab` (entra em
+    regime no 1º passo de 5 s), caminho `\wsl$` e onde ficam as páginas de teoria dos módulos.
+  - `28a66af` anotação do pint compatível com Python 3.11 (pint 0.25 é genérico; 0.26 não).
+  - Tudo integrado: WSL 35 testes de integração (série 16 s; `mpirun -n 2` 63 s); Windows
+    377 unitários; ruff, mypy, lint-imports e Sphinx `-W` limpos (08/12/2026).
+- Pendências conhecidas (não feitas): erro de validação aponta a linha da condição, não a do
+  parâmetro; axissimétrico de verdade (peso r em `dx`/`ds`); escolher grau P2 no YAML (precisa
+  de decisão: onde fica no domínio, ADR 0013 carrega formulações como instâncias); saída sem
+  perda em alta ordem (VTX/ADIOS2); condições em faces internas (integrais `dS`).
+- Próximo: tarefa 11 (benchmark COMSOL) depende de o Jânio fornecer o caso. Fase 1 restante:
+  ver "Próximas tarefas".
 - [ ] Ainda a decidir com o Jânio (crítica de 08/12/2026): ADRs de expressões (espaço/tempo) e de
       composição de formas no acoplamento; avaliar ser solver dentro do FreeCAD FEM em vez de
       workbench próprio.
@@ -168,9 +241,11 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
 6. ✅ `application/dto`: schema Pydantic v2 do YAML (`schema_version: 1`) e conversão para o domínio;
    `use_cases/validate_model.py`; comando `omphys validate`.
 7. ✅ `application/ports`: `GeometryMesher`, `SolverBackend`, `ManifestWriter` (caminho de ponta a ponta).
-8. 🟠 `infrastructure/gmsh`: primitivas ✅; importação STEP preservando nomes (RF-31) pendente.
-9. ✅ `modules/heat`: `HeatTransfer` no domínio + formulação FEniCSx (estacionária) + teste MMS
-   (P1 → 2,09, P2 → 3,10) + analíticas 1D/2D/3D. Job `integration` no CI. Transiente pendente.
+8. ✅ `infrastructure/gmsh`: primitivas e CAD (STEP/IGES/BREP; regiões por nome, contornos por
+   plano/caixa, relatório RF-31; ADR 0014 proposta). STL e `.FCStd` ficam para a fase 2.
+9. ✅ `modules/heat`: `HeatTransfer` no domínio + formulação FEniCSx (estacionária e transiente) + teste MMS
+   (P1 → 2,09, P2 → 3,10) + analíticas 1D/2D/3D. Job `integration` no CI. Transiente: MMS no tempo (Euler 1,01; CN 2,00), Fourier e limite estacionário.
+   Radiação (Newton): MMS P1 2,09 / P2 3,10, parede 1D e resfriamento concentrado.
 10. ✅ `infrastructure/fenicsx` + `infrastructure/io`: `omphys run` de ponta a ponta, saída XDMF e manifesto da execução.
 11. Benchmark de comparação cruzada com um caso COMSOL fornecido pelo autor.
 

@@ -1,0 +1,65 @@
+# ADR 0014: CAD sources map solids by name and faces by position, with a mapping report
+
+- **Status:** Proposed
+- **Date:** 2026-12-08
+
+## Context
+
+RF-02 and RF-31 ask for STEP, IGES and BREP import that keeps CAD names as
+regions and boundaries, with a report of the mapping. ADR 0009 chose Gmsh with
+OpenCASCADE and warned that name preservation is the hard part. Testing with
+Gmsh 4.15 and OpenCASCADE 8.0 (2026-12-08) showed:
+
+- Solid names survive: Gmsh labels each solid of a STEP file with its product
+  path (`Shapes/<assembly>/<n>/<part>`), whose last part is the part name the
+  CAD program wrote.
+- Face names do not: names written on `ADVANCED_FACE` entities are not
+  imported, and most CAD programs do not export face names to STEP anyway.
+- `Geometry.OCCTargetUnit = "M"` converts coordinates from the file's unit to
+  metres; the setting persists in the OpenCASCADE session of the process, so it
+  must be set before every import and export.
+- Fragmenting touching solids keeps their names and makes shared faces, which
+  a conforming mesh across materials needs.
+
+## Decision
+
+1. `geometry.source.cad` names the file; a CAD mesher (`GmshCadMesher`) builds
+   it, chosen by a dispatching `GmshMesher` (primitives stay as they are).
+2. **Regions** select solids by CAD name (last label part, or the full label),
+   a list of names, or a `box`. Default: the region's own name; a single region
+   takes every solid. Every solid must belong to exactly one region.
+3. **Boundaries** select outer faces by `plane` or `box` (or by name, for files
+   that have face names). Faces between solids are rejected until the physics
+   support interior conditions. Unselected faces get the natural condition.
+4. Coordinates are converted to metres on import (STEP, IGES: from the file;
+   BREP: `unit` is required). Only 3D for now.
+5. Touching solids are fragmented; overlapping solids are an error.
+6. The **mapping report** (file SHA-256; per region and boundary: selector,
+   CAD names, count, volume or area; unselected outer faces) goes into
+   `MeshedGeometry.report`, then into the run manifest under `geometry`, and
+   `omphys run` prints it. `omphys cad FILE` lists solids and faces (names,
+   sizes, bounding boxes) to help write the selectors.
+7. Errors found while building on rank 0 are broadcast, so that every MPI
+   process fails with the same message instead of waiting forever.
+
+## Alternatives considered
+
+- **Face names only:** most STEP files would be unusable.
+- **Entity tags (`faces: [3, 7]`):** tags change whenever the CAD model
+  changes; the position of a face changes less often and reads better.
+- **Physical groups made in Gmsh's GUI and saved as `.msh`:** useful, and the
+  natural route for RF-02's mesh import, but it moves the mapping out of the
+  model file.
+- **FreeCAD as the reader:** keeps more names (labels, groups) but is heavy
+  and optional (ADR 0009); it stays the planned `.FCStd` adapter.
+
+## Consequences
+
+- A model is tied to the CAD file's coordinates: moving the part in CAD may
+  break `plane` and `box` selectors; the report and the clear errors (no face
+  matched, face shared by two boundaries, solid without region) make that
+  visible.
+- `geometry.source` now has two shapes (`primitive` or `cad`); `omphys
+  validate` still does not read it (the mesher checks it when running).
+- Interior boundaries (contact resistance, thin layers) need a later decision
+  on interior-facet integrals.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from importlib.metadata import EntryPoint
+from pathlib import Path
 
 import pytest
 
@@ -45,3 +46,41 @@ def test_missing_formulation_is_a_simulation_error(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(backend, "entry_points", lambda group: [])
     with pytest.raises(SimulationError, match="no FEniCSx formulation is installed for physics"):
         load_formulation("acoustics")
+
+
+def test_newton_options_use_the_study_tolerances_and_linear_solver() -> None:
+    from omphys.infrastructure.fenicsx.nonlinear import newton_options
+
+    settings = SolverSettings(relative_tolerance=1e-7, absolute_tolerance=1e-9, max_iterations=12)
+    options = newton_options(settings, petsc_options(settings))
+    assert options["snes_type"] == "newtonls"
+    assert options["snes_rtol"] == 1e-7
+    assert options["snes_atol"] == 1e-9
+    assert options["snes_max_it"] == 12
+    assert options["pc_factor_mat_solver_type"] == "mumps"
+
+
+def test_axisymmetric_models_are_refused_before_solving(tmp_path: Path) -> None:
+    from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
+    from omphys.interfaces.api import validate
+
+    path = tmp_path / "model.yaml"
+    path.write_text(
+        """schema_version: 1
+name: disc
+geometry: {space: 2d_axisymmetric, regions: [disc], boundaries: [rim]}
+materials:
+  m: {regions: disc, properties: {thermal_conductivity: 1 W/(m*K)}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions: [{type: temperature, boundaries: rim, temperature: 300 K}]
+studies:
+  main: {steps: [{type: stationary}]}
+""",
+        encoding="utf-8",
+    )
+    report = validate(path)
+    assert report.model is not None, report.problems
+    with pytest.raises(SimulationError, match="2d_axisymmetric models are not supported"):
+        FenicsxSolverBackend().solve(report.model, None, tmp_path)  # type: ignore[arg-type]

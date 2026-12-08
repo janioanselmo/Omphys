@@ -43,7 +43,7 @@ omphys-heat = { workspace = true }
 line-length = 99
 target-version = "py311"
 src = ["core/src", "modules/heat/src"]
-extend-exclude = ["docs/conf.py"]
+extend-exclude = ["docs/conf.py", ".claude"]
 
 [tool.ruff.lint]
 select = [
@@ -81,7 +81,7 @@ warn_unreachable = true
 
 # The FEM stack is installed with conda (WSL2/Linux), not with uv; it has no type stubs.
 [[tool.mypy.overrides]]
-module = ["dolfinx.*", "ufl.*", "basix.*", "petsc4py.*", "mpi4py.*", "gmsh.*", "numpy.*"]
+module = ["dolfinx.*", "ufl.*", "basix.*", "petsc4py.*", "mpi4py.*", "gmsh.*", "numpy.*", "threadpoolctl.*"]
 ignore_missing_imports = true
 
 # --------------------------------------------------------------------- pytest

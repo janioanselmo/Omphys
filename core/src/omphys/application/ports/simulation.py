@@ -35,6 +35,9 @@ class MeshedGeometry:
         Number of cells (all processes).
     vertices : int
         Number of vertices (all processes).
+    report : Mapping of str to Any, optional
+        How the geometry was built, for the run manifest; for a CAD file, how
+        its solids and faces were mapped to regions and boundaries (RF-31).
     """
 
     handle: Any
@@ -42,6 +45,7 @@ class MeshedGeometry:
     boundary_tags: Mapping[str, int]
     cells: int
     vertices: int
+    report: Mapping[str, Any] = field(default_factory=dict)
 
 
 class GeometryMesher(Protocol):
@@ -83,6 +87,9 @@ class FieldSummary:
         SI unit of ``minimum`` and ``maximum``.
     minimum, maximum : float
         Range of the nodal values.
+    time : float or None, optional
+        Instant of the range, in s, for a transient step (its final time);
+        ``None`` for a stationary step.
     """
 
     physics: str
@@ -90,6 +97,7 @@ class FieldSummary:
     unit: str
     minimum: float
     maximum: float
+    time: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

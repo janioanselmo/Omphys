@@ -1,0 +1,54 @@
+# Aluminium plate heated from below, under an insulation layer cooled by air.
+# The geometry is a STEP file with two named solids (make it with make_step.py).
+# See what is inside:  omphys cad examples/thermal/layered_plate/layers.step
+# Run it with:         omphys run examples/thermal/layered_plate/model.yaml   (needs the FEM engine)
+schema_version: 1
+name: layered_plate
+description: Two-layer plate from a STEP file; regions from CAD solid names, boundaries by plane.
+
+geometry:
+  space: 3d
+  regions: [plate, insulation]
+  boundaries: [heated, cooled]
+  source:
+    cad: layers.step              # millimetres in the file; Omphys converts to metres
+    regions:
+      plate: AluminiumPlate       # CAD solid name
+      insulation: Insulation
+    boundaries:                   # STEP faces have no names: select them by position
+      heated: {plane: {z: 0 m}}
+      cooled: {plane: {z: 25 mm}}
+    # The four sides of each layer are not selected: insulated.
+
+mesh:
+  max_size: 10 mm
+
+materials:
+  aluminium:
+    regions: plate
+    properties:
+      thermal_conductivity: {value: 237 W/(m*K), reference: incropera}
+    references:
+      incropera:
+        citation: >-
+          F. P. Incropera, D. P. DeWitt, T. L. Bergman, A. S. Lavine, Fundamentals of
+          Heat and Mass Transfer, 6th ed., Wiley, 2007, Table A.1 (pure aluminum, 300 K).
+  insulation:
+    regions: insulation
+    properties:
+      thermal_conductivity: 0.04 W/(m*K)   # illustrative value for a mineral wool board
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: heat_flux, boundaries: heated, heat_flux: 200 W/m^2}
+      - type: convection
+        boundaries: cooled
+        heat_transfer_coefficient: 10 W/(m^2*K)
+        external_temperature: 20 degC
+
+studies:
+  steady:
+    steps:
+      - type: stationary

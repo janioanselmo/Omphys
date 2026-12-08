@@ -37,6 +37,15 @@ def test_time_span_tolerates_rounding() -> None:
     assert TimeSpan(end=q("1 s"), step=q("1 s")).number_of_steps == 1
 
 
+def test_time_span_instants_end_exactly_at_end() -> None:
+    span = TimeSpan(start=q("1 min"), end=q("2 min"), step=q("25 s"))
+    assert span.times == pytest.approx((60, 85, 110, 120))
+    assert span.times[-1] == 120
+    exact = TimeSpan(end=q("0.3 s"), step=q("0.1 s"))
+    assert exact.times == pytest.approx((0, 0.1, 0.2, 0.3))
+    assert len(exact.times) == exact.number_of_steps + 1
+
+
 @pytest.mark.parametrize(
     ("kw", "error", "message"),
     [

@@ -38,6 +38,23 @@ duplicate tag lookups, unit handling and material checks.
    options, the solve, the convergence check, the output files (XDMF) and the
    field summaries for the run manifest.
 
+## Notes
+
+- 2026-12-08 (transient studies): the protocol gains `mass(context, setup,
+  space)`, the bilinear form multiplying the time derivative, as point 2
+  anticipated. The backend builds the time scheme (θ method) from `a`, `L` and
+  `m`, so a module writes no time-stepping code; `stationary` gives the spatial
+  part of a transient problem. `FenicsxContext.time` is a dolfinx constant that
+  formulations may use for time-dependent data. This extends the contract
+  without breaking it, so it needs no new ADR.
+- 2026-12-08 (nonlinear problems): the protocol gains `nonlinear(context,
+  setup, u) -> NonlinearTerms | None`. The formulation keeps its linear part in
+  `stationary` and returns only the terms that depend nonlinearly on the field,
+  built on the function `u` the backend gives it, with a starting value for
+  Newton. The backend forms the residual `a(u) - L + N(u)` (and its θ scheme in
+  time) and derives the Jacobian with UFL. A linear physics returns `None` and
+  keeps the faster linear path (matrix factorised once).
+
 ## Alternatives considered
 
 - **Put the formulation in the `PhysicsInterface`:** the interface is in the

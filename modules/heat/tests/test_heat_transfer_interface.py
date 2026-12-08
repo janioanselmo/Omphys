@@ -21,6 +21,8 @@ def test_variables_conditions_and_properties() -> None:
     }
     required = {str(p.name) for p in HEAT_TRANSFER.material_properties if p.required}
     assert required == {"thermal_conductivity"}
+    transient = {str(p.name) for p in HEAT_TRANSFER.material_properties if p.needed_by_transient}
+    assert transient == {"density", "heat_capacity"}
 
 
 def test_emissivity_is_bounded() -> None:
