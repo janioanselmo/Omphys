@@ -11,14 +11,14 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0013, todas aceitas).
+Decisões: `docs/adr/` (0001–0013 aceitas; 0014 proposta).
 
 ## Situação atual
 
 - **Fase 0 concluída:** monorepo, CI, Ruff, mypy strict, import-linter,
   pre-commit, docs Sphinx e sistema de módulos (manifest, registry, entry points,
   `omphys modules`).
-- **Fase 1 em andamento:** tarefas 1–7, 9 e 10 concluídas (8 em parte; veja "Próximas tarefas").
+- **Fase 1 em andamento:** tarefas 1–10 concluídas; falta a 11 (benchmark COMSOL).
 
 ### Onde paramos (08/12/2026)
 
@@ -132,8 +132,41 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
     (série), 460 s → 55 s (`mpirun -n 2`); 20 testes de integração, 344 unitários.
   - Limitações: Newton sem continuação (palpite ruim pode divergir; mensagem sugere passo
     menor); radiação só para o ambiente (sem troca entre superfícies/fatores de forma).
-- Próximo: importação STEP (RF-31, tarefa 8). A tarefa 11 (benchmark COMSOL) depende de o Jânio
-  fornecer o caso.
+- **Importação STEP/IGES/BREP pronta** (decisão do Jânio, 08/12/2026: "pode seguir com a
+  importação STEP"), mesma branch, commit `f92e76a`. **ADR 0014 proposta, falta o Jânio aceitar.**
+  - `geometry.source.cad`: Gmsh/OCC em metros (`Geometry.OCCTargetUnit = "M"`; BREP exige
+    `unit`). Regiões = sólidos por nome CAD (nome do produto STEP, última parte do rótulo) ou
+    `box`; contornos = faces externas por `plane`/`box` (Gmsh não importa nomes de face do STEP,
+    e CADs quase nunca exportam). Sólidos encostados fragmentados (malha conforme); sobreposição,
+    sólido sem região, seleção vazia/duplicada e face interna viram erro, em todos os ranks
+    (`on_root` faz bcast). Relatório no manifesto (`geometry`) e na saída do `run`; `omphys cad
+    FILE` lista sólidos e faces. `GmshMesher` despacha primitiva × CAD; `gmsh/common.py`.
+  - Só 3D por enquanto. Exemplo `examples/thermal/layered_plate` (STEP gerado por
+    `make_step.py`, que renomeia os produtos no texto) bate com a analítica (413,154 K), também
+    com `mpirun -n 2`.
+  - Achado: a unidade do OCC persiste no processo entre sessões do Gmsh (até para gravar);
+    sempre definir antes de importar/gravar.
+- **Trabalho em paralelo com agentes** (pedido do Jânio, 08/12/2026: "o que puder fazer em
+  paralelo, faça, sem tarefas concorrentes"); integrado por cherry-pick, worktrees removidas:
+  - `5a39001` validação: `ParameterSpec.needed_by_transient`; `omphys validate` acusa material
+    sem `density`/`heat_capacity` em passo transiente.
+  - `21666c3` saída P2: campo de grau ≠ geometria é interpolado para P1 no XDMF; min/max do
+    manifesto vêm da solução completa.
+  - `9271100` docs: página de teoria do calor e tutorial "first heat simulation".
+  - `68cb543` Crank-Nicolson com partida de Rannacher (2 passos viram 4 meios-passos de Euler):
+    erro na placa de Fourier com dt 0,02 s caiu de 0,047 K para 0,00016 K; taxa CN segue 2,00.
+  - `f7703ef` achado da revisão dos docs: `2d_axisymmetric` era resolvido como 2D plano (sem
+    peso r); agora o backend recusa com mensagem. Corrigidos textos do `copper_slab` (entra em
+    regime no 1º passo de 5 s), caminho `\wsl$` e onde ficam as páginas de teoria dos módulos.
+  - `28a66af` anotação do pint compatível com Python 3.11 (pint 0.25 é genérico; 0.26 não).
+  - Tudo integrado: WSL 35 testes de integração (série 16 s; `mpirun -n 2` 63 s); Windows
+    377 unitários; ruff, mypy, lint-imports e Sphinx `-W` limpos (08/12/2026).
+- Pendências conhecidas (não feitas): erro de validação aponta a linha da condição, não a do
+  parâmetro; axissimétrico de verdade (peso r em `dx`/`ds`); escolher grau P2 no YAML (precisa
+  de decisão: onde fica no domínio, ADR 0013 carrega formulações como instâncias); saída sem
+  perda em alta ordem (VTX/ADIOS2); condições em faces internas (integrais `dS`).
+- Próximo: tarefa 11 (benchmark COMSOL) depende de o Jânio fornecer o caso. Fase 1 restante:
+  ver "Próximas tarefas".
 - [ ] Ainda a decidir com o Jânio (crítica de 08/12/2026): ADRs de expressões (espaço/tempo) e de
       composição de formas no acoplamento; avaliar ser solver dentro do FreeCAD FEM em vez de
       workbench próprio.
@@ -208,7 +241,8 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
 6. ✅ `application/dto`: schema Pydantic v2 do YAML (`schema_version: 1`) e conversão para o domínio;
    `use_cases/validate_model.py`; comando `omphys validate`.
 7. ✅ `application/ports`: `GeometryMesher`, `SolverBackend`, `ManifestWriter` (caminho de ponta a ponta).
-8. 🟠 `infrastructure/gmsh`: primitivas ✅; importação STEP preservando nomes (RF-31) pendente.
+8. ✅ `infrastructure/gmsh`: primitivas e CAD (STEP/IGES/BREP; regiões por nome, contornos por
+   plano/caixa, relatório RF-31; ADR 0014 proposta). STL e `.FCStd` ficam para a fase 2.
 9. ✅ `modules/heat`: `HeatTransfer` no domínio + formulação FEniCSx (estacionária e transiente) + teste MMS
    (P1 → 2,09, P2 → 3,10) + analíticas 1D/2D/3D. Job `integration` no CI. Transiente: MMS no tempo (Euler 1,01; CN 2,00), Fourier e limite estacionário.
    Radiação (Newton): MMS P1 2,09 / P2 3,10, parede 1D e resfriamento concentrado.
