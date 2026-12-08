@@ -1,0 +1,415 @@
+"""Tests for the model schema, its conversion and the validate_model use case.
+
+Uses in-memory fakes for the reader, the physics catalog and the material library.
+"""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from omphys.application.dto import Problem, to_library_material
+from omphys.application.dto.convert import quantity
+from omphys.application.dto.schema import MaterialFileDoc
+from omphys.application.ports import DocumentError, SourceDocument
+from omphys.application.use_cases import validate_model
+from omphys.domain.geometry import CellShape, Space
+from omphys.domain.materials import (
+    ConstantModel,
+    Extrapolation,
+    Material,
+    MaterialId,
+    Property,
+    Reference,
+    TabulatedModel,
+)
+from omphys.domain.physics import (
+    BoundaryConditionKind,
+    BoundaryConditionType,
+    FieldVariable,
+    ParameterSpec,
+    PhysicsInterface,
+    SourceType,
+)
+from omphys.domain.shared import (
+    Identifier,
+    InvariantViolationError,
+    Quantity,
+    UnitError,
+    UnknownEntityError,
+)
+from omphys.domain.study import LinearSolver, Stationary, TimeScheme, Transient
+
+
+def i(name: str) -> Identifier:
+    return Identifier(name)
+
+
+TOY = PhysicsInterface(
+    name=i("toy_heat"),
+    variables=(FieldVariable(i("temperature"), "K"),),
+    boundary_condition_types=(
+        BoundaryConditionType(
+            i("temperature"),
+            BoundaryConditionKind.DIRICHLET,
+            (ParameterSpec(i("temperature"), "K"),),
+        ),
+        BoundaryConditionType(
+            i("convection"),
+            BoundaryConditionKind.ROBIN,
+            (
+                ParameterSpec(
+                    i("heat_transfer_coefficient"),
+                    "W/(m**2*K)",
+                    minimum=Quantity.of(0, "W/(m**2*K)"),
+                ),
+                ParameterSpec(i("external_temperature"), "K"),
+            ),
+        ),
+    ),
+    source_types=(SourceType(i("heat_source"), (ParameterSpec(i("power_density"), "W/m**3"),)),),
+    material_properties=(ParameterSpec(i("thermal_conductivity"), "W/(m*K)"),),
+)
+
+COPPER = Material(
+    MaterialId("metals/copper"),
+    "Copper",
+    (
+        Property(
+            i("thermal_conductivity"), ConstantModel(Quantity.parse("401 W/(m*K)")), i("book")
+        ),
+    ),
+    (Reference(i("book"), "Handbook, 2020."),),
+)
+
+
+class FakeCatalog:
+    def names(self) -> tuple[str, ...]:
+        return ("toy_heat",)
+
+    def get(self, name: str) -> PhysicsInterface:
+        if name != "toy_heat":
+            msg = f"unknown physics type {name!r}; installed: toy_heat"
+            raise UnknownEntityError(msg)
+        return TOY
+
+
+class FakeLibrary:
+    def get(self, material_id: MaterialId) -> Material:
+        if str(material_id) != "metals/copper":
+            msg = f"unknown material {str(material_id)!r}"
+            raise UnknownEntityError(msg)
+        return COPPER
+
+
+class FakeReader:
+    def __init__(self, data: Any, lines: dict[tuple[str | int, ...], int] | None = None) -> None:
+        self.data = data
+        self.lines = lines or {}
+
+    def read(self, path: Path) -> SourceDocument:
+        if self.data is None:
+            raise DocumentError("cannot read file: missing", str(path))
+        return SourceDocument(self.data, str(path), self.lines)
+
+
+def base() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "name": "slab",
+        "geometry": {"space": "3d", "regions": ["slab"], "boundaries": ["hot", "cold"]},
+        "materials": {"copper": {"library": "metals/copper", "regions": "slab"}},
+        "physics": {
+            "heat": {
+                "type": "toy_heat",
+                "boundary_conditions": [
+                    {"type": "temperature", "boundaries": "hot", "temperature": "100 degC"},
+                    {
+                        "type": "convection",
+                        "boundaries": ["cold"],
+                        "heat_transfer_coefficient": "25 W/(m^2*K)",
+                        "external_temperature": "20 degC",
+                    },
+                ],
+                "sources": [{"type": "heat_source", "power_density": "1 kW/m^3"}],
+                "initial": {"temperature": "20 degC"},
+            }
+        },
+        "studies": {"main": {"steps": [{"type": "stationary"}]}},
+    }
+
+
+def run(data: Any, lines: dict[tuple[str | int, ...], int] | None = None):  # type: ignore[no-untyped-def]
+    return validate_model(
+        Path("model.yaml"), FakeReader(data, lines), FakeCatalog(), FakeLibrary()
+    )
+
+
+def messages(report: Any) -> str:
+    return "\n".join(str(p) for p in report.problems)
+
+
+# ----------------------------------------------------------------- happy path
+
+
+def test_valid_model() -> None:
+    report = run(base())
+    assert report.ok, messages(report)
+    model = report.model
+    assert model is not None
+    assert model.name == i("slab")
+    assert model.geometry.space is Space.SOLID
+    assert model.material_of("slab") == COPPER
+    heat = model.physics_setup("heat")
+    assert heat.boundary_conditions[0].parameters.get("temperature").si_value == pytest.approx(
+        373.15
+    )
+    assert heat.sources[0].parameters.get("power_density").si_value == pytest.approx(1000)
+    assert heat.initial_conditions[0].value.si_value == pytest.approx(293.15)
+    assert isinstance(model.studies[0].steps[0], Stationary)
+
+
+def test_full_options() -> None:
+    data = base()
+    data["mesh"] = {
+        "max_size": "5 mm",
+        "min_size": "1 mm",
+        "geometric_order": 2,
+        "cell_shape": "hypercube",
+    }
+    data["studies"] = {
+        "main": {
+            "coupling_strategy": "segregated",
+            "steps": [
+                {
+                    "type": "stationary",
+                    "physics": "heat",
+                    "solver": {"linear_solver": "iterative"},
+                },
+                {
+                    "type": "transient",
+                    "span": {"start": "1 min", "end": "10 min", "step": "5 s"},
+                    "scheme": "crank_nicolson",
+                    "solver": {"max_iterations": 10},
+                    "output_every": 12,
+                },
+            ],
+        }
+    }
+    report = run(data)
+    assert report.ok, messages(report)
+    model = report.model
+    assert model is not None
+    assert model.mesh.max_size is not None
+    assert model.mesh.max_size.meters == pytest.approx(0.005)
+    assert model.mesh.cell_shape is CellShape.HYPERCUBE
+    first, second = model.studies[0].steps
+    assert isinstance(first, Stationary)
+    assert first.solver.linear_solver is LinearSolver.ITERATIVE
+    assert isinstance(second, Transient)
+    assert second.span.start.si_value == pytest.approx(60)
+    assert second.scheme is TimeScheme.CRANK_NICOLSON
+    assert second.solver.max_iterations == 10
+
+
+def test_library_material_with_overrides_and_default_reference() -> None:
+    data = base()
+    data["materials"]["copper"]["properties"] = {"thermal_conductivity": "390 W/(m*K)"}
+    data["materials"]["copper"]["name"] = "Cold-worked copper"
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    material = report.model.material_of("slab")
+    assert material is not None
+    assert material.name == "Cold-worked copper"
+    prop = material.get_property("thermal_conductivity")
+    assert prop.model == ConstantModel(Quantity.parse("390 W/(m*K)"))
+    assert prop.reference == i("model")
+    assert material.get_reference("model").citation == "Value given in model slab."
+
+
+def test_inline_material_with_table_and_reference() -> None:
+    data = base()
+    data["materials"] = {
+        "alloy": {
+            "regions": ["slab"],
+            "properties": {
+                "thermal_conductivity": {
+                    "table": {
+                        "temperature": ["300 K", "400 K"],
+                        "value": ["10 W/(m*K)", "12 W/(m*K)"],
+                    },
+                    "extrapolation": "error",
+                    "valid_for": {"temperature": ["250 K", "450 K"]},
+                    "reference": "paper",
+                }
+            },
+            "references": {"paper": {"citation": "A. Author, 2021.", "doi": "10.1000/xyz"}},
+        }
+    }
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    material = report.model.material_of("slab")
+    assert material is not None
+    assert material.id == MaterialId("model/alloy")
+    model = material.get_property("thermal_conductivity").model
+    assert isinstance(model, TabulatedModel)
+    assert model.extrapolation is Extrapolation.ERROR
+    assert material.get_reference("paper").link == "https://doi.org/10.1000/xyz"
+
+
+# ----------------------------------------------------------------- problems
+
+
+def test_unreadable_document() -> None:
+    report = run(None)
+    assert not report.ok
+    assert messages(report) == "model.yaml: cannot read file: missing"
+
+
+def test_schema_errors_point_to_line_and_field() -> None:
+    data = base()
+    data["geometry"]["space"] = "4d"
+    del data["studies"]
+    data["physics"]["heat"]["boundary_conditions"][0].pop("boundaries")
+    report = run(
+        data, {("geometry", "space"): 4, ("physics", "heat", "boundary_conditions", 0): 9}
+    )
+    text = messages(report)
+    assert (
+        "model.yaml:4: geometry.space: Input should be '1d', '2d', '2d_axisymmetric' or '3d'"
+        in text
+    )
+    assert "studies: Field required" in text
+    assert "model.yaml:9: physics.heat.boundary_conditions[0].boundaries: Field required" in text
+
+
+def test_schema_error_inside_a_transient_step_has_a_clean_location() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [{"type": "transient", "span": {"end": "1 s"}}]
+    assert "studies.main.steps[0].span.step: Field required" in messages(run(data))
+
+
+def test_schema_rules() -> None:
+    data = base()
+    data["materials"]["copper"] = {"regions": ["slab"]}
+    data["unexpected"] = 1
+    text = messages(run(data))
+    assert "give a 'library' material or inline 'properties'" in text
+    assert "unexpected: Extra inputs are not permitted" in text
+
+
+def test_conversion_problems_are_collected_with_locations() -> None:
+    data = base()
+    data["name"] = "not a name"
+    data["mesh"] = {"max_size": "5 s"}
+    data["physics"]["heat"]["type"] = "toy_heat"
+    data["physics"]["heat"]["boundary_conditions"][1]["heat_transfer_coefficient"] = "-1 W/(m^2*K)"
+    data["physics"]["heat"]["sources"][0]["power_density"] = ["1", "2"]
+    data["physics"]["heat"]["initial"] = {"temperature": "hot"}
+    data["materials"]["copper"]["library"] = "metals/coper"
+    report = run(data, {("physics", "heat", "boundary_conditions", 1): 12})
+    text = messages(report)
+    assert report.model is None
+    assert "name: invalid identifier 'not a name'" in text
+    assert "mesh.max_size: mesh size must have the dimension of 'm'" in text
+    assert (
+        "model.yaml:12: physics.heat.boundary_conditions[1]: convection: "
+        "heat_transfer_coefficient must be at least 0 W/(m**2*K), got -1 W/(m**2*K)"
+    ) in text
+    assert "physics.heat.sources[0]: parameter power_density: expected a value with a unit" in text
+    assert "physics.heat.initial.temperature: cannot read quantity 'hot'" in text
+    assert "materials.copper: unknown material 'metals/coper'" in text
+
+
+def test_unknown_physics_type_lists_installed() -> None:
+    data = base()
+    data["physics"]["heat"]["type"] = "fluid_flow"
+    text = messages(run(data))
+    assert "physics.heat.type: unknown physics type 'fluid_flow'; installed: toy_heat" in text
+
+
+def test_unknown_condition_type_points_to_the_condition() -> None:
+    data = base()
+    data["physics"]["heat"]["boundary_conditions"][0]["type"] = "symmetry"
+    text = messages(run(data))
+    assert (
+        "physics.heat.boundary_conditions[0]: physics toy_heat has no boundary condition" in text
+    )
+
+
+def test_cross_reference_problems_come_from_the_model() -> None:
+    data = base()
+    data["materials"]["copper"]["regions"] = ["slb"]
+    data["physics"]["heat"]["boundary_conditions"][0]["boundaries"] = ["hott"]
+    text = messages(run(data))
+    assert "model.yaml: material assignment copper: unknown region slb; regions: slab" in text
+    assert "physics heat: unknown boundary hott; boundaries: hot, cold" in text
+    assert "region slab has no material" in text
+
+
+def test_physics_level_problem() -> None:
+    data = base()
+    data["physics"]["heat"]["regions"] = ["slab", "slab"]
+    assert "physics.heat: physics heat lists regions more than once: slab" in messages(run(data))
+
+
+def test_bad_inline_property_and_reference() -> None:
+    data = base()
+    data["materials"]["copper"] = {
+        "regions": "slab",
+        "properties": {
+            "k": {"table": {"temperature": ["300 K"], "x": ["1 W"], "value": ["1 W"]}},
+        },
+        "references": {"r": {"citation": "  "}},
+    }
+    text = messages(run(data))
+    assert "materials.copper.properties.k: a table needs exactly one variable" in text
+    assert "materials.copper.references.r: reference r needs a citation" in text
+
+
+def test_value_or_table_is_required() -> None:
+    data = base()
+    data["materials"]["copper"]["properties"] = {"k": {"reference": "x"}}
+    assert "give either 'value' or 'table'" in messages(run(data))
+
+
+# ----------------------------------------------------------------- helpers
+
+
+def test_quantity_reader() -> None:
+    assert quantity("5 mm").si_value == pytest.approx(0.005)
+    assert quantity(0.5) == Quantity.dimensionless(0.5)
+    with pytest.raises(UnitError, match="expected a value with a unit"):
+        quantity(True)
+
+
+def test_problem_formatting() -> None:
+    assert str(Problem("bad", ("physics", "heat", "boundary_conditions", 0), 9, "m.yaml")) == (
+        "m.yaml:9: physics.heat.boundary_conditions[0]: bad"
+    )
+    assert str(Problem("whole model")) == "whole model"
+    assert Problem("x", ("a", 1, "b")).field == "a[1].b"
+
+
+def test_library_material_requires_reference_and_range() -> None:
+    def doc(**prop: Any) -> MaterialFileDoc:
+        return MaterialFileDoc.model_validate(
+            {
+                "schema_version": 1,
+                "id": "metals/copper",
+                "name": "Copper",
+                "properties": {"thermal_conductivity": {"value": "401 W/(m*K)", **prop}},
+                "references": {"book": {"citation": "Handbook, 2020."}},
+            }
+        )
+
+    good = to_library_material(
+        doc(reference="book", valid_for={"temperature": ["250 K", "400 K"]})
+    )
+    assert good.get_property("thermal_conductivity").valid_for[0].maximum.si_value == 400
+    with pytest.raises(InvariantViolationError, match="must cite a reference"):
+        to_library_material(doc(valid_for={"temperature": ["250 K", "400 K"]}))
+    with pytest.raises(InvariantViolationError, match="validity range"):
+        to_library_material(doc(reference="book"))

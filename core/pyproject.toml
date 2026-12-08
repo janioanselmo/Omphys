@@ -23,6 +23,8 @@ classifiers = [
 dependencies = [
     "packaging>=24",
     "pint>=0.24",
+    "pydantic>=2.9",
+    "pyyaml>=6",
     "typer>=0.15",
 ]
 

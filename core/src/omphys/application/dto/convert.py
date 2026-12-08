@@ -1,0 +1,437 @@
+"""Conversion of model and material documents into domain objects.
+
+Every problem is collected with its location in the document, so that a user
+sees all of them at once, each pointing to a field (RNF-11).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from typing import Any, TypeVar
+
+from omphys.application.dto.schema import (
+    BoundaryConditionDoc,
+    MaterialDoc,
+    MaterialFileDoc,
+    MeshDoc,
+    ModelDoc,
+    PhysicsDoc,
+    PropertyDoc,
+    QuantityText,
+    ReferenceDoc,
+    SolverDoc,
+    SourceDoc,
+    StationaryDoc,
+    StudyDoc,
+    TransientDoc,
+)
+from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
+from omphys.application.ports.documents import DocumentError, Location
+from omphys.domain.geometry import Boundary, CellShape, Geometry, MeshSize, MeshSpec, Region, Space
+from omphys.domain.materials import (
+    ConstantModel,
+    Extrapolation,
+    Material,
+    MaterialId,
+    Property,
+    PropertyModel,
+    Reference,
+    TabulatedModel,
+    ValidityRange,
+)
+from omphys.domain.model import MaterialAssignment, ModelValidationError, SimulationModel
+from omphys.domain.physics import (
+    BoundaryCondition,
+    InitialCondition,
+    Parameters,
+    PhysicsInterface,
+    PhysicsSetup,
+    Source,
+    check_parameters,
+)
+from omphys.domain.shared import (
+    DomainError,
+    Identifier,
+    InvariantViolationError,
+    Quantity,
+    UnitError,
+)
+from omphys.domain.study import (
+    CouplingStrategy,
+    LinearSolver,
+    SolverSettings,
+    Stationary,
+    Step,
+    Study,
+    TimeScheme,
+    TimeSpan,
+    Transient,
+)
+
+T = TypeVar("T")
+
+MODEL_REFERENCE_KEY = "model"
+"""Reference key given to property values written in a model without a reference."""
+
+
+@dataclass(frozen=True, slots=True)
+class Problem:
+    """One problem found in a document.
+
+    Parameters
+    ----------
+    message : str
+        What is wrong.
+    location : Location, optional
+        Where in the document; empty for problems of the model as a whole.
+    line : int or None, optional
+        1-based line in the file, when known.
+    origin : str, optional
+        File name.
+    """
+
+    message: str
+    location: Location = ()
+    line: int | None = None
+    origin: str = ""
+
+    @property
+    def field(self) -> str:
+        """Location as a dotted path, e.g. ``physics.heat.boundary_conditions[0]``."""
+        text = ""
+        for part in self.location:
+            text += f"[{part}]" if isinstance(part, int) else f".{part}"
+        return text.lstrip(".")
+
+    def __str__(self) -> str:
+        """Return ``file:line: field: message``, leaving out what is unknown."""
+        where = self.origin
+        if self.line is not None:
+            where += f":{self.line}"
+        parts = [p for p in (where, self.field) if p]
+        return ": ".join([*parts, self.message])
+
+
+def quantity(value: QuantityText) -> Quantity:
+    """Read a value written in a document: text with a unit, or a bare number.
+
+    Raises
+    ------
+    UnitError
+        If the value is neither.
+    """
+    if isinstance(value, str):
+        return Quantity.parse(value)
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return Quantity.dimensionless(value)
+    msg = f"expected a value with a unit, such as '5 mm', got {value!r}"
+    raise UnitError(msg)
+
+
+# --------------------------------------------------------------------------- materials
+
+
+def to_reference(key: str, doc: ReferenceDoc) -> Reference:
+    """Convert a reference document."""
+    return Reference(Identifier(key), doc.citation, doc.doi, doc.url)
+
+
+def to_property_model(doc: PropertyDoc) -> PropertyModel:
+    """Convert the value or table of a property document."""
+    if doc.value is not None:
+        return ConstantModel(quantity(doc.value))
+    table = dict(doc.table or {})
+    values = table.pop("value", None)
+    if values is None or len(table) != 1:
+        msg = (
+            "a table needs exactly one variable and a 'value' list, "
+            "e.g. {temperature: [...], value: [...]}"
+        )
+        raise InvariantViolationError(msg)
+    ((variable, points),) = table.items()
+    return TabulatedModel(
+        Identifier(variable),
+        tuple(quantity(p) for p in points),
+        tuple(quantity(v) for v in values),
+        Extrapolation(doc.extrapolation),
+    )
+
+
+def to_property(name: str, doc: PropertyDoc, *, default_reference: str) -> Property:
+    """Convert a property document; ``default_reference`` is used when it cites none."""
+    return Property(
+        Identifier(name),
+        to_property_model(doc),
+        Identifier(doc.reference or default_reference),
+        tuple(
+            ValidityRange(Identifier(variable), quantity(low), quantity(high))
+            for variable, (low, high) in doc.valid_for.items()
+        ),
+    )
+
+
+def to_library_material(doc: MaterialFileDoc) -> Material:
+    """Convert a material library file, enforcing RNF-04.
+
+    Every property must cite a reference and give a validity range.
+
+    Raises
+    ------
+    DomainError
+        If the material is invalid or a property lacks a reference or a range.
+    """
+    for name, prop in doc.properties.items():
+        if prop.reference is None:
+            msg = f"property {name} must cite a reference (RNF-04)"
+            raise InvariantViolationError(msg)
+        if not prop.valid_for:
+            msg = f"property {name} must give a validity range in 'valid_for' (RNF-04)"
+            raise InvariantViolationError(msg)
+    return Material(
+        MaterialId(doc.id),
+        doc.name,
+        tuple(to_property(n, p, default_reference="") for n, p in doc.properties.items()),
+        tuple(to_reference(k, r) for k, r in doc.references.items()),
+        doc.description,
+    )
+
+
+# --------------------------------------------------------------------------- model
+
+
+class _Converter:
+    """Converts one model document, collecting problems instead of stopping at the first."""
+
+    def __init__(self, catalog: PhysicsCatalog, materials: MaterialRepository) -> None:
+        self.catalog = catalog
+        self.materials = materials
+        self.problems: list[Problem] = []
+
+    def attempt(self, location: Location, build: Callable[..., T], *args: Any) -> T | None:
+        try:
+            return build(*args)
+        except (DomainError, DocumentError) as error:
+            self.problems.append(Problem(str(error), location))
+            return None
+
+    def model(self, doc: ModelDoc) -> SimulationModel | None:
+        name = self.attempt(("name",), lambda: Identifier(doc.name))
+        geometry = self.attempt(("geometry",), lambda: self.geometry(doc))
+        mesh = self.mesh(doc.mesh)
+        assignments = [self.material(label, m, doc.name) for label, m in doc.materials.items()]
+        physics = [self.physics(label, p) for label, p in doc.physics.items()]
+        studies = [self.study(label, s) for label, s in doc.studies.items()]
+        if self.problems:
+            return None
+        assert name is not None and geometry is not None and mesh is not None
+        try:
+            return SimulationModel(
+                name=name,
+                geometry=geometry,
+                materials=tuple(a for a in assignments if a is not None),
+                physics=tuple(p for p in physics if p is not None),
+                studies=tuple(s for s in studies if s is not None),
+                mesh=mesh,
+                description=doc.description,
+            )
+        except ModelValidationError as error:
+            self.problems.extend(Problem(p) for p in error.problems)
+            return None
+
+    def geometry(self, doc: ModelDoc) -> Geometry:
+        g = doc.geometry
+        return Geometry(
+            Space(g.space),
+            tuple(Region(Identifier(r)) for r in g.regions),
+            tuple(Boundary(Identifier(b)) for b in g.boundaries),
+        )
+
+    def mesh(self, doc: MeshDoc) -> MeshSpec | None:
+        def size(field: str, value: QuantityText | None) -> MeshSize | None:
+            if value is None:
+                return None
+            return self.attempt(("mesh", field), lambda: MeshSize(quantity(value)))
+
+        max_size = size("max_size", doc.max_size)
+        min_size = size("min_size", doc.min_size)
+        return self.attempt(
+            ("mesh",),
+            lambda: MeshSpec(max_size, min_size, doc.geometric_order, CellShape(doc.cell_shape)),
+        )
+
+    def material(self, label: str, doc: MaterialDoc, model_name: str) -> MaterialAssignment | None:
+        where: Location = ("materials", label)
+        props = [
+            self.attempt((*where, "properties", name), _model_property, name, value)
+            for name, value in doc.properties.items()
+        ]
+        refs = [
+            self.attempt((*where, "references", key), to_reference, key, ref_doc)
+            for key, ref_doc in doc.references.items()
+        ]
+        if any(item is None for item in [*props, *refs]):
+            return None
+        props_ok = [p for p in props if p is not None]
+        refs_ok = [r for r in refs if r is not None]
+        uses_default = any(p.reference == Identifier(MODEL_REFERENCE_KEY) for p in props_ok)
+        if uses_default and MODEL_REFERENCE_KEY not in doc.references:
+            refs_ok.append(
+                Reference(Identifier(MODEL_REFERENCE_KEY), f"Value given in model {model_name}.")
+            )
+
+        def build() -> MaterialAssignment:
+            if doc.library is not None:
+                base = self.materials.get(MaterialId(doc.library))
+                material = base.with_overrides(props_ok, refs_ok)
+                if doc.name is not None:
+                    material = replace(material, name=doc.name)
+            else:
+                material = Material(
+                    MaterialId(f"model/{label}"),
+                    doc.name or label,
+                    tuple(props_ok),
+                    tuple(refs_ok),
+                )
+            return MaterialAssignment(
+                Identifier(label), material, tuple(Identifier(r) for r in doc.regions)
+            )
+
+        return self.attempt(where, build)
+
+    def physics(self, label: str, doc: PhysicsDoc) -> PhysicsSetup | None:
+        where: Location = ("physics", label)
+        interface = self.attempt((*where, "type"), lambda: self.catalog.get(doc.type))
+        conditions = [
+            self.attempt(
+                (*where, "boundary_conditions", index), _boundary_condition, bc, interface
+            )
+            for index, bc in enumerate(doc.boundary_conditions)
+        ]
+        sources = [
+            self.attempt((*where, "sources", index), _source, src, interface)
+            for index, src in enumerate(doc.sources)
+        ]
+        initial = [
+            self.attempt((*where, "initial", variable), _initial, variable, value)
+            for variable, value in doc.initial.items()
+        ]
+        regions = self.attempt(
+            (*where, "regions"), lambda: tuple(Identifier(r) for r in doc.regions)
+        )
+        parts = [interface, regions, *conditions, *sources, *initial]
+        if any(part is None for part in parts):
+            return None
+        assert interface is not None and regions is not None
+        return self.attempt(
+            where,
+            lambda: PhysicsSetup(
+                Identifier(label),
+                interface,
+                regions,
+                tuple(c for c in conditions if c is not None),
+                tuple(s for s in sources if s is not None),
+                tuple(i for i in initial if i is not None),
+            ),
+        )
+
+    def study(self, label: str, doc: StudyDoc) -> Study | None:
+        where: Location = ("studies", label)
+        steps = [
+            self.attempt((*where, "steps", index), _step, step)
+            for index, step in enumerate(doc.steps)
+        ]
+        if any(step is None for step in steps):
+            return None
+        return self.attempt(
+            where,
+            lambda: Study(
+                Identifier(label),
+                tuple(s for s in steps if s is not None),
+                CouplingStrategy(doc.coupling_strategy),
+            ),
+        )
+
+
+def _model_property(name: str, value: PropertyDoc | QuantityText) -> Property:
+    doc = value if isinstance(value, PropertyDoc) else PropertyDoc(value=value)
+    return to_property(name, doc, default_reference=MODEL_REFERENCE_KEY)
+
+
+def _boundary_condition(
+    doc: BoundaryConditionDoc, interface: PhysicsInterface | None
+) -> BoundaryCondition:
+    condition = BoundaryCondition(
+        Identifier(doc.type),
+        tuple(Identifier(b) for b in doc.boundaries),
+        _parameters(doc.model_extra),
+    )
+    if interface is not None:  # check here too, so the error points to this condition
+        bc_type = interface.boundary_condition_type(condition.type)
+        check_parameters(condition.parameters, bc_type.parameters, context=f"{condition.type}")
+    return condition
+
+
+def _source(doc: SourceDoc, interface: PhysicsInterface | None) -> Source:
+    regions = tuple(Identifier(r) for r in doc.regions)
+    source = Source(Identifier(doc.type), regions, _parameters(doc.model_extra))
+    if interface is not None:  # check here too, so the error points to this source
+        source_type = interface.source_type(source.type)
+        check_parameters(source.parameters, source_type.parameters, context=f"{source.type}")
+    return source
+
+
+def _initial(variable: str, value: QuantityText) -> InitialCondition:
+    return InitialCondition(Identifier(variable), quantity(value))
+
+
+def _parameters(extra: dict[str, Any] | None) -> Parameters:
+    values = {}
+    for name, value in (extra or {}).items():
+        if not isinstance(value, str | int | float):
+            msg = f"parameter {name}: expected a value with a unit, such as '5 mm', got {value!r}"
+            raise UnitError(msg)
+        values[name] = quantity(value)
+    return Parameters.of(values)
+
+
+def _solver(doc: SolverDoc | None) -> SolverSettings:
+    if doc is None:
+        return SolverSettings()
+    given = doc.model_dump(exclude_none=True)
+    if "linear_solver" in given:
+        given["linear_solver"] = LinearSolver(given["linear_solver"])
+    return SolverSettings(**given)
+
+
+def _step(doc: StationaryDoc | TransientDoc) -> Step:
+    physics = tuple(Identifier(p) for p in doc.physics)
+    if isinstance(doc, StationaryDoc):
+        return Stationary(physics, _solver(doc.solver))
+    start = {"start": quantity(doc.span.start)} if doc.span.start is not None else {}
+    span = TimeSpan(end=quantity(doc.span.end), step=quantity(doc.span.step), **start)
+    return Transient(span, physics, TimeScheme(doc.scheme), _solver(doc.solver), doc.output_every)
+
+
+def to_model(
+    doc: ModelDoc, catalog: PhysicsCatalog, materials: MaterialRepository
+) -> tuple[SimulationModel | None, tuple[Problem, ...]]:
+    """Convert a model document into a :class:`SimulationModel`.
+
+    Parameters
+    ----------
+    doc : ModelDoc
+        The parsed and shape-checked model document.
+    catalog : PhysicsCatalog
+        Where to find the physics named by ``type``.
+    materials : MaterialRepository
+        Where to find the materials named by ``library``.
+
+    Returns
+    -------
+    tuple
+        The model (``None`` if anything is wrong) and every problem found.
+    """
+    converter = _Converter(catalog, materials)
+    model = converter.model(doc)
+    return model, tuple(converter.problems)

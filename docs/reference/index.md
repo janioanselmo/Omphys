@@ -1,7 +1,12 @@
 # Reference
 
-API generated from the docstrings. The YAML schema and the material and module
-catalogues will be added in phase 1.
+API generated from the docstrings.
+
+```{toctree}
+:maxdepth: 1
+
+model-file
+```
 
 ## Modules
 

@@ -34,6 +34,15 @@ All notable changes to this project are documented here. The format follows
   `CouplingStrategy`, `Stationary`, `Transient` and `Study`.
 - `SimulationModel` aggregate root with `MaterialAssignment`; it reports every
   cross-reference problem at once in a `ModelValidationError`.
+- Model file format `schema_version: 1` (Pydantic v2) and its conversion to the
+  domain, with every problem located by file, line and field.
+- `omphys validate` and `omphys schema` commands; `validate()` and `model_schema()` in the API.
+- Ports `DocumentReader`, `PhysicsCatalog` and `MaterialRepository`; adapters
+  `YamlDocumentReader` (safe, line numbers, rejects repeated keys),
+  `YamlMaterialLibrary` (enforces RNF-04) and `EntryPointPhysicsCatalog`.
+- ADR 0012: physics interfaces are published in the `omphys.physics` entry-point group.
+- `omphys-heat`: declarative `HEAT_TRANSFER` physics interface.
+- Example `examples/thermal/copper_slab`.
 - ADR 0011: the project is named Omphys (packages stay `omphys`).
 
 ### Changed
