@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from contextlib import nullcontext
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from omphys.application.ports.simulation import (
     BoundaryQuantity,
     FieldSummary,
     MeshedGeometry,
+    ProbeSummary,
     SimulationError,
     SolveResult,
 )
@@ -32,6 +34,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     newton_options,
 )
 from omphys.infrastructure.fenicsx.output import FieldOutput
+from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions
 from omphys.infrastructure.fenicsx.transient import integrate
 
@@ -98,6 +101,11 @@ class FenicsxSolverBackend:
     field, from the residual of the last solve (see
     :func:`~omphys.infrastructure.fenicsx.reaction.boundary_reactions`; in a
     transient step, that of the last time step, at ``t_n + θ dt``).
+
+    The model's probes (ADR 0019) are located on the mesh before anything is
+    solved (:class:`~omphys.infrastructure.fenicsx.probes.ProbePoints`) and
+    each field is sampled on them whenever it is written, into
+    ``<stem>_probes.csv``.
     """
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
@@ -125,11 +133,17 @@ class FenicsxSolverBackend:
             raise engine_missing(error) from error
 
         comm = MPI.COMM_WORLD
+        points = (
+            ProbePoints(mesh.handle.mesh, model.probes, model.geometry.space)
+            if model.probes
+            else None
+        )
         output_dir.mkdir(parents=True, exist_ok=True)
         files: list[Path] = []
         notes: list[str] = []
         fields: list[FieldSummary] = []
         boundary: list[BoundaryQuantity] = []
+        probes: list[ProbeSummary] = []
         unknowns = 0
         time_steps = 0
         newton = NewtonStatistics()
@@ -145,8 +159,8 @@ class FenicsxSolverBackend:
                     where = f"{study.name}_step{number}" if numbered else str(study.name)
                     stem = f"{where}_{setup.label}"
                     with single_threaded():
-                        written, summary, dofs, statistics, quantities = self._solve_one(
-                            model, mesh, setup, step, output_dir, stem, states, now
+                        written, summary, dofs, statistics, quantities, sampled = self._solve_one(
+                            model, mesh, setup, step, output_dir, stem, states, now, points
                         )
                     boundary.extend(
                         BoundaryQuantity(
@@ -154,6 +168,25 @@ class FenicsxSolverBackend:
                         )
                         for name, b, unit, value, at in quantities
                     )
+                    if sampled is not None:
+                        files.append(sampled.file)
+                        probes.extend(
+                            ProbeSummary(
+                                str(study.name),
+                                number,
+                                summary.physics,
+                                summary.name,
+                                s.probe,
+                                s.kind,
+                                summary.unit,
+                                s.minimum,
+                                s.maximum,
+                                s.points,
+                                summary.time,
+                                sampled.file,
+                            )
+                            for s in sampled.summaries()
+                        )
                     newton.add(statistics)
                     files.extend(written.files)
                     if written.note is not None and written.note not in notes:
@@ -182,7 +215,7 @@ class FenicsxSolverBackend:
             info["newton_pseudo_steps"] = newton.pseudo_steps
         if notes:
             info["notes"] = notes
-        return SolveResult(tuple(files), tuple(fields), info, tuple(boundary))
+        return SolveResult(tuple(files), tuple(fields), info, tuple(boundary), tuple(probes))
 
     def _solve_one(
         self,
@@ -194,13 +227,18 @@ class FenicsxSolverBackend:
         stem: str,
         states: dict[str, Any],
         now: float = 0.0,
-    ) -> tuple[FieldOutput, FieldSummary, int, NewtonStatistics, list[_Integral]]:
+        points: ProbePoints | None = None,
+    ) -> tuple[
+        FieldOutput, FieldSummary, int, NewtonStatistics, list[_Integral], ProbeOutput | None
+    ]:
         """Solve one physics in one step.
 
         ``now`` (s) is the time of a stationary step; a transient step starts
         at the start of its span. Returns the output (files written and note),
-        the field summary, the unknowns, the counts of Newton's method and the boundary
-        quantities (name, boundary, unit, value, time).
+        the field summary, the unknowns, the counts of Newton's method, the boundary
+        quantities (name, boundary, unit, value, time) and the probe output (``None``
+        without probes). The probes are sampled at the instants the field is written (the
+        time of a stationary step is ``now``).
         """
         import ufl
         from dolfinx import fem
@@ -222,7 +260,16 @@ class FenicsxSolverBackend:
         flow_instant: float | None = None
         residual: Any = None
         statistics = NewtonStatistics()
-        with FieldOutput(output_dir, stem, forms.space, forms.field_name) as output:
+        variable = setup.interface.variable(forms.field_name)
+        sampler = (
+            None
+            if points is None
+            else ProbeOutput(output_dir, stem, points, forms.field_name, variable.si_unit)
+        )
+        with (
+            FieldOutput(output_dir, stem, forms.space, forms.field_name) as output,
+            sampler if sampler is not None else nullcontext(),
+        ):
             try:
                 if isinstance(step, Stationary) and terms is None:
                     uh = _solve_linear(forms, options, prefix)
@@ -245,6 +292,8 @@ class FenicsxSolverBackend:
 
                     def write(at: float, state: Any) -> None:
                         output.write(state, at)
+                        if sampler is not None:
+                            sampler.write(state, at)
 
                     def last_step(form: Any, at: float) -> None:
                         nonlocal residual, flow_instant
@@ -269,11 +318,12 @@ class FenicsxSolverBackend:
                 raise SimulationError(f"physics {label}: {error}") from error
             if instant is None:
                 output.write(uh)
+                if sampler is not None:
+                    sampler.write(uh, now)
         states[label] = uh
         local = uh.x.array[: uh.function_space.dofmap.index_map.size_local]
         low = comm.allreduce(float(local.min()), op=MPI.MIN)
         high = comm.allreduce(float(local.max()), op=MPI.MAX)
-        variable = setup.interface.variable(forms.field_name)
         index_map = uh.function_space.dofmap.index_map
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
         summary = FieldSummary(label, forms.field_name, variable.si_unit, low, high, instant)
@@ -292,7 +342,7 @@ class FenicsxSolverBackend:
             else:
                 flows = integrate_over_boundaries(context, item.integrand)
                 quantities.extend((item.name, b, item.unit, v, instant) for b, v in flows)
-        return output, summary, dofs, statistics, quantities
+        return output, summary, dofs, statistics, quantities, sampler
 
 
 _Integral = tuple[str, str, str, float, float | None]

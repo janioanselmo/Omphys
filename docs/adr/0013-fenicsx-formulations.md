@@ -137,6 +137,16 @@ duplicate tag lookups, unit handling and material checks.
   the manifest. Scalar fields only (a vector field would need one value per
   component); an optional return type, so the contract is extended without
   breaking it.
+- 2026-12-08 (Newton fallback, ticket NEWTON_CONTINUATION): `NewtonSolver`
+  keeps `newtonls` + `bt` as the first try (identical results); on failure it
+  restarts from the same start with pseudo-transient continuation
+  F(u) + (s/τ) M (u − u_old) = 0, τ dimensionless (s = mean diagonal of J /
+  mean diagonal of M), switched-evolution-relaxation growth, plain Newton once
+  τ ≥ 1e6; the same per time step in the θ steppers. Chosen because the k(T)
+  reproducer stagnated with every SNES line search (bt, l2, cp, basic,
+  nleqerr, newtontr) and with a Newton homotopy; pseudo-transient needs nothing
+  from the physics. Manifest: `newton_strategy`, and `newton_continued` /
+  `newton_pseudo_steps` when used; `newton_iterations` counts failed attempts.
 
 ## Alternatives considered
 

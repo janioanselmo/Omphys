@@ -33,3 +33,11 @@ T(L) = T∞ + q / h = 154.774 °C   (427.924 K)
 Linear (P1) elements reproduce a linear field exactly, so the computed
 temperature matches T(x) up to the solver tolerance on any mesh. The
 integration tests use this case in 1D, 2D and 3D.
+
+## Probes
+
+The model samples the temperature at the centre of the cooled face
+(`cooled_centre`, 427.924 K) and at 11 points across the wall (`across`, from
+473.15 K to 427.924 K, linear). The values are in
+`results/steel_wall/steady_heat_probes.csv` and summarised in `manifest.json`;
+see [probes](../../../docs/how-to/sample-fields-with-probes.md).

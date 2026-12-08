@@ -19,7 +19,7 @@ from omphys.domain.expressions import (
     ExpressionError,
     check,
 )
-from omphys.domain.geometry import Geometry, MeshSpec
+from omphys.domain.geometry import Geometry, MeshSpec, Space
 from omphys.domain.materials import (
     ConstantModel,
     Extrapolation,
@@ -28,6 +28,7 @@ from omphys.domain.materials import (
     TabulatedModel,
 )
 from omphys.domain.physics import ParameterSpec, PhysicsSetup
+from omphys.domain.results import Probe
 from omphys.domain.shared import (
     DomainError,
     Identifier,
@@ -135,6 +136,10 @@ class SimulationModel:
         Meshing settings; mesher defaults if omitted.
     description : str, optional
         Free text.
+    probes : tuple of Probe, optional
+        Points and lines where every solved field is sampled (ADR 0019);
+        unique names, as many coordinates as the space, ``r >= 0`` on
+        axisymmetric models.
 
     Raises
     ------
@@ -146,7 +151,9 @@ class SimulationModel:
         physics needs in transient steps (``ParameterSpec.needed_by_transient``),
         or values that vary (ADR 0015) in a coordinate the space lacks, in time
         in a physics no transient step solves, or a time table with
-        ``extrapolation: error`` that does not cover the times it is used at.
+        ``extrapolation: error`` that does not cover the times it is used at,
+        and probes with a repeated name, the wrong number of coordinates or a
+        negative radius.
     """
 
     name: Identifier
@@ -156,10 +163,11 @@ class SimulationModel:
     studies: tuple[Study, ...]
     mesh: MeshSpec = field(default_factory=MeshSpec)
     description: str = ""
+    probes: tuple[Probe, ...] = ()
 
     def __post_init__(self) -> None:
         """Check that the parts fit together."""
-        for attr in ("materials", "physics", "studies"):
+        for attr in ("materials", "physics", "studies", "probes"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         problems = [
             *self._check_labels(),
@@ -168,6 +176,7 @@ class SimulationModel:
             *self._check_material_properties(),
             *self._check_studies(),
             *self._check_varying_values(),
+            *self._check_probes(),
         ]
         if problems:
             raise ModelValidationError(problems)
@@ -386,6 +395,27 @@ class SimulationModel:
                         (f"{where}: {message}", path)
                         for message in self._uncovered_times(setup, table.points)
                     )
+        return problems
+
+    def _check_probes(self) -> list[Located]:
+        """Check probe names and coordinates against the space (ADR 0019)."""
+        problems: list[Located] = []
+        if repeated := _repeated(p.name for p in self.probes):
+            problems.append((f"repeated probe names: {', '.join(repeated)}", ("probes",)))
+        space = self.geometry.space
+        for probe in self.probes:
+            path: ProblemPath = ("probes", str(probe.name), probe.kind)
+            if probe.dimension != space.dimension:
+                problems.append(
+                    (
+                        f"probe {probe.name}: a {space.value} model needs "
+                        f"{space.dimension} coordinate(s) ({', '.join(space.coordinates)}), "
+                        f"got {probe.dimension}",
+                        path,
+                    )
+                )
+            elif space is Space.AXISYMMETRIC and any(p[0] < 0 for p in probe.points):
+                problems.append((f"probe {probe.name}: the radius r must not be negative", path))
         return problems
 
     def _uncovered_times(self, setup: PhysicsSetup, points: tuple[Quantity, ...]) -> list[str]:
