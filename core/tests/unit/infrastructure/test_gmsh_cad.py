@@ -87,7 +87,7 @@ def test_brep_needs_a_unit_and_gets_its_scale(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"cad": "part.stl"}, "unknown CAD format '.stl'"),
+        ({"cad": "part.obj"}, "unknown CAD format '.obj'"),
         ({"cad": "missing.step"}, "file not found"),
         ({"unit": "mm"}, "only for BREP"),
         ({"regions": {"shell": "Shell"}}, "names undeclared regions: shell"),

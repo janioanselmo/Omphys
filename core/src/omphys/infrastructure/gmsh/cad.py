@@ -221,7 +221,10 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
         path = base_dir / path
     kind = FORMATS.get(path.suffix.lower())
     if kind is None:
-        msg = f"geometry.source.cad: unknown CAD format {path.suffix!r}; use {', '.join(FORMATS)}"
+        msg = (
+            f"geometry.source.cad: unknown CAD format {path.suffix!r}; "
+            f"use {', '.join(FORMATS)} or .stl"
+        )
         raise SimulationError(msg)
     if not path.is_file():
         msg = f"geometry.source.cad: file not found: {path}"
@@ -595,7 +598,7 @@ def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
     """
     kind = FORMATS.get(path.suffix.lower())
     if kind is None:
-        msg = f"unknown CAD format {path.suffix!r}; use {', '.join(FORMATS)}"
+        msg = f"unknown CAD format {path.suffix!r}; use {', '.join(FORMATS)} or .stl"
         raise SimulationError(msg)
     if not path.is_file():
         msg = f"file not found: {path}"
