@@ -1,0 +1,508 @@
+# ADR 0020: Conditions and quantities on internal faces are declared as oriented interfaces between two regions; a jumping field comes later, on sub-meshes
+
+- **Status:** Proposed
+- **Date:** 2026-12-08
+
+## Context
+
+Every condition and every boundary quantity today lives on the **outer**
+surface of the domain. Models with several regions (the layered plate, the
+COMSOL benchmark with a copper block in a steel plate, the electrodes of the
+Petri dish in ADR 0018) need things on the faces **between** regions:
+
+- **Thermal contact resistance** between two solids pressed together: the
+  heat flux is continuous but the temperature jumps,
+  `-k∇T·n = h_c (T_a - T_b)` with `h_c = 1/R_c`.
+- **Surface heat source on an interface**: a heater film, friction, a
+  reaction at a membrane; the temperature is continuous and the flux jumps,
+  `[-k∇T·n] = q_s`.
+- **Heat flow through an interface**: how much of the 20 W of the COMSOL
+  benchmark goes from the copper into the steel; nothing changes in the
+  equations, only a measurement.
+- **Later:** electrical contact resistance (same jump, for the potential,
+  with the Joule heat of the contact deposited on the interface, ADR 0018),
+  thin layers (a resistive layer is a contact resistance `R_c = d/k`; a
+  conductive foil or coating adds in-plane conduction along the interface),
+  fixed values on an internal surface (a thermostat plate inside a block),
+  conjugate heat transfer once a fluid exists.
+
+What the code does today:
+
+- `Boundary` (domain) already says it "may lie on the outer surface or
+  between two regions", but carries only a name and a tag; nothing records
+  which regions it separates.
+- `BoundaryConditionKind` has Dirichlet, Neumann and Robin, and its docstring
+  defers "contact between regions" to the physics that need it.
+- The CAD mesher (`infrastructure/gmsh/cad.py`) refuses a boundary that takes
+  a face shared by two solids; the `.msh` reader (`meshfile.py`,
+  `_check_outer`) refuses a boundary group with facets between two cells
+  (checked on the distributed mesh). Gmsh primitives are a single region, so
+  they have no internal faces at all.
+- `FenicsxContext` offers `dx(regions)` and `ds(boundaries)` (exterior-facet
+  measure over the facet `MeshTags`), both weighted by `2πr` on axisymmetric
+  models (`WeightedMeasure`). There is no interior-facet measure `dS`.
+- `boundary_quantities` integrates module integrands with `context.ds`, and
+  `BoundaryReaction` (`infrastructure/fenicsx/reaction.py`) computes the
+  consistent outflow from the residual: prescribed flows by exterior facet,
+  reactions at fixed DOFs. Both assume the boundary is outer.
+- The mesh is distributed by `gmshio.model_to_mesh` with dolfinx's default
+  partitioner, which does not ghost the cells across process boundaries.
+- ADR 0014 (CAD) and ADR 0018 (coupling, "Out of scope") both postponed
+  interior faces to "a later decision on interior-facet integrals". This is
+  that decision.
+
+The forces are the usual ones: the domain stays pure Python and validates
+early (RNF-11, `omphys validate` without the FEM engine); same results on any
+number of MPI processes (RF-24); the core stays physics-agnostic (rule 2);
+every new term needs MMS and an analytical case (rule 6); the YAML stays
+`schema_version: 1` (additions only).
+
+### Two different problems
+
+Conditions on internal faces split into two classes with very different cost:
+
+1. **The field stays continuous** across the interface: surface sources,
+   in-plane conduction of a thin conductive layer, a fixed value on an
+   internal surface, and every measurement. The current continuous Lagrange
+   space already represents these; they need only interior-facet integrals
+   (`dS`), facet tags on interior facets and the right ghosting.
+2. **The field jumps** across the interface: contact resistance (thermal,
+   electrical), a thin resistive layer. A single continuous space cannot
+   represent a jump, whatever the weak form: the space itself must be broken
+   along the interface.
+
+The decision handles the first class completely and fixes the model-file and
+domain shape for the second, whose implementation needs a spike first.
+
+## Options
+
+### Y. How a model file declares an internal face
+
+- **Y1. As a plain boundary; the mesher finds out it is internal.** No new
+  key: `boundaries: [joint]` and a selector in `geometry.source`. Simple, but
+  `omphys validate` cannot know the face is internal (it does not read the
+  source, ADR 0014), so a contact condition on an outer face, or convection
+  on an internal one, is found only when running; and there is no
+  orientation (which side is "from").
+- **Y2. A separate `interfaces` mapping in `geometry`, each `between` two
+  regions** (recommended). The domain knows at validation time that the face
+  is internal, which regions it separates and in which order; the order
+  gives the orientation. The facets default to every facet shared by cells
+  of the two regions, so most models need no selector at all; a selector in
+  `geometry.source` may restrict them.
+- **Y3. Interfaces with their own conditions section**
+  (`interface_conditions:` next to `boundary_conditions:`). Explicit, but
+  doubles the schema, the validation and the formulation loop for what is,
+  to the user and in COMSOL, a boundary condition on an interior boundary.
+
+### D. Domain model
+
+- **D1. `Boundary` gains optional `sides: tuple[Identifier, Identifier]`**
+  (recommended). An interface is a boundary with sides; conditions keep
+  referring to it in `boundaries:`; names stay one namespace (regions,
+  boundaries and interfaces never share a name). `Boundary.is_interface`.
+- **D2. A new `Interface` entity next to `Boundary`.** Cleaner types, but
+  every place that takes "a boundary name" (conditions, quantities, the
+  manifest, `ProblemPath`) would take a union.
+
+### P. Which conditions may go where
+
+- **P1. Every condition type declares where it may be applied**
+  (recommended): `BoundaryConditionType.placement`, one of `outer`
+  (default, so every existing type keeps its meaning), `interface` or
+  `any`. Heat: `temperature` → `any`; `heat_flux`, `convection`,
+  `radiation` → `outer`; new `surface_heat_source` and `thermal_contact` →
+  `interface`.
+- **P2. Let the formulation refuse at run time.** Late, and every module
+  would repeat the check.
+
+A new `BoundaryConditionKind.CONTACT` marks conditions that **break the
+field** along the interface (flux continuous, proportional to the jump).
+Surface sources are `NEUMANN` on an interface (they prescribe the jump of
+the flux), a fixed value is `DIRICHLET`.
+
+### F. Facet tags in FEniCSx
+
+- **F1. Interface tags in the same facet `MeshTags` as the boundaries**
+  (recommended). A facet is either exterior or interior, a tag is unique, so
+  one `MeshTags` serves `ds` and `dS`; `ds(tag)` of an interior tag would
+  integrate nothing, which validation rules out. The tag numbering continues
+  after the boundaries (`MeshedGeometry.boundary_tags` holds both, or gains
+  `interface_tags`: an implementation detail).
+- **F2. A second `MeshTags` for interior facets.** No gain: two objects to
+  keep consistent, two `subdomain_data`.
+
+### O. Orientation (which side is `+`)
+
+UFL's `'+'` and `'-'` restrictions are arbitrary per facet in dolfinx (they
+follow the local cell order). A formulation must be able to say "the side of
+the first region".
+
+- **O1. Ordered integration entities** (recommended). The context builds the
+  interior-facet integration data of each interface itself, as
+  `(cell, local facet)` pairs with the cell of the **first** region first, and
+  passes them as `subdomain_data` of the `dS` measure; then `'+'` is always
+  the first region and `n('+')` points from the first region into the second.
+  dolfinx supports explicit integration entities for interior facets; this
+  must be confirmed on dolfinx 0.11 in the first PR.
+- **O2. A DG0 side indicator.** `χ` = 1 on cells of the first region:
+  `f_first = χ('+') f('+') + χ('-') f('-')`. Always works, but every
+  formulation term gets longer and slower to compile. Kept as the fallback.
+
+### G. MPI ghosting
+
+An interior facet integral needs both cells of the facet on the process that
+integrates it. With the default partitioner a facet on a process boundary
+has one cell on each process, and its integral would be lost or wrong.
+
+- **G1. Always partition with `GhostMode.shared_facet`** (recommended):
+  `create_cell_partitioner(GhostMode.shared_facet)` passed to
+  `model_to_mesh` for every model. One code path; the cost is one layer of
+  ghost cells. Results do not change; manifest counts are global already.
+- **G2. Only when the model has interfaces.** Saves the ghost layer on
+  models without interfaces, at the price of two partitioning paths and of
+  tests that cover only one of them per model.
+
+### J. A field that jumps (contact resistance)
+
+The interface term itself is simple and symmetric:
+`∫_Γ h_c (T_a - T_b)(v_a - v_b) dS`. What differs is how to get a `T` with
+two values on `Γ`.
+
+- **J1. A thin meshed layer (no code).** Model the contact as a real region
+  of thickness `d` with `k = d/R_c`. Works today; but thin layers need many
+  elements or bad aspect ratios, the geometry changes with the resistance,
+  and a CAD file rarely has the layer. Kept as a documented workaround and
+  as the **cross-check** of the jump formulation (`d → 0`).
+- **J2. Sub-meshes per side and a block system** (recommended, after a
+  spike). The regions are grouped into *continuity groups* (regions
+  connected without crossing a `CONTACT` interface); each group gets a
+  sub-mesh (`dolfinx.mesh.create_submesh`) and its own Lagrange space; the
+  interface term is an interior-facet integral of the parent mesh whose `'+'`
+  and `'-'` coefficients live on different sub-meshes, assembled with
+  `entity_maps` into a block system. No wasted DOFs, exact jump, any number
+  of interfaces, the same degree per field, and the **same block machinery
+  the monolithic coupling of ADR 0018 (option A, block system) needs**.
+  Costs: dolfinx mixed-domain assembly (present in 0.10/0.11, but young:
+  needs a spike), and the backend must handle a physics with several spaces
+  (Dirichlet per block, θ scheme and Newton on blocks, outputs, reactions).
+- **J3. Two fields on the whole parent mesh.** A mixed element `(T_a, T_b)`
+  on every cell; `T_a` is used in region `a`, `T_b` in `b`, and the DOFs of
+  each field outside its side are fixed to zero. Plain dolfinx, no
+  sub-meshes, `dS` as in class 1. But it doubles the system (half of it
+  identity rows), needs one field per continuity group (N fields for N
+  groups), and the output must stitch the fields. A prototype or fallback,
+  not a design.
+- **J4. Discontinuous Galerkin everywhere** (symmetric interior penalty),
+  with the contact term on `Γ` and the penalty on every other interior
+  facet. The jump is natural and any interface works, but the system grows
+  several times (P1 in 3D: about 5 to 6 times the DOFs), a penalty parameter
+  appears, and Dirichlet conditions, reactions and outputs change for every
+  model. Out of proportion for one interface.
+- **J5. Nitsche or penalty on the existing continuous space.** Not an
+  option on its own: Nitsche couples the sides of a space that is *already*
+  broken; on a continuous space there is no jump to penalise. It matters
+  inside J2–J4 for the limit `R_c → 0`, where the `h_c` term makes the matrix
+  ill-conditioned; a Robin–Nitsche blend (Juntunen and Stenberg) is a later
+  refinement. Until then, perfect contact is "no condition".
+- **J6. Duplicated nodes and node-to-node coupling** (a crack in the mesh,
+  e.g. Gmsh's `Crack` plugin, with pairs of facing nodes coupled by a
+  lumped `h_c A_i`). One continuous space on a cut mesh, but the pairing is
+  outside UFL (custom assembly), breaks for P2 and is awkward under MPI
+  (pairs on different processes). No.
+
+## Decision
+
+Adopt **Y2 + D1 + P1 + F1 + O1 (fallback O2) + G1** now, and **J2** for
+fields that jump, after a spike that confirms dolfinx 0.11 assembles
+interior-facet integrals across sub-meshes (fallback J3).
+
+### 1. The model file
+
+```yaml
+geometry:
+  space: 3d
+  regions: [plate, block]
+  boundaries: [cold, top]
+  interfaces:                        # internal faces, each between two regions
+    joint:
+      between: [block, plate]        # order = orientation: normal from block into plate
+  source:
+    cad: plate.step
+    boundaries:
+      cold: {plane: {x: 100 mm}}
+      top: {plane: {z: 10 mm}}
+    interfaces:                      # optional: restrict to some of the shared faces
+      joint: {box: [[0 mm, 0 mm, 0 mm], [20 mm, 20 mm, 10 mm]]}
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: cold, temperature: 20 degC}
+      - {type: convection, boundaries: top, heat_transfer_coefficient: 25 W/(m^2*K),
+         external_temperature: 20 degC}
+      - {type: surface_heat_source, boundaries: joint, heat_flux: 500 W/m^2}       # class 1
+      # - {type: thermal_contact, boundaries: joint,
+      #    contact_resistance: 2e-4 m^2*K/W}                                         # class 2
+```
+
+- `interfaces` is a mapping, like `physics` and `studies`; each entry has
+  `between: [first, second]`, two different declared regions. An interface
+  with no condition is **perfect contact** (field and flux continuous) and is
+  still measured: `heat_flow` through `joint`, from `block` into `plate`.
+- Conditions refer to interfaces in `boundaries:`, as to outer boundaries;
+  names are one namespace.
+- **Selection of the facets.** By default, every facet shared by a cell of
+  `first` and a cell of `second` (computed on the mesh, so the same for every
+  geometry source). `geometry.source.interfaces` may restrict the set: CAD
+  `plane`/`box` (as for boundaries), `.msh` physical group names. A selected
+  facet must still lie between the two named regions.
+- `boundaries` keeps meaning **outer** faces; a boundary selector that takes
+  internal faces stays an error, whose message now says "declare it under
+  `geometry.interfaces`".
+
+### 2. Domain (pure Python)
+
+- `Boundary.sides: tuple[Identifier, Identifier] | None` (`None`: outer
+  boundary); `Boundary.is_interface`; `Geometry.interfaces` and
+  `interface_names` for convenience. The DTO builds interfaces from
+  `geometry.interfaces`.
+- `BoundaryConditionType.placement: Placement = Placement.OUTER`
+  (`OUTER`, `INTERFACE`, `ANY`), and `BoundaryConditionKind.CONTACT` with
+  `breaks_field = True`.
+- `PhysicsInterface` gains nothing else; the heat module declares
+  `surface_heat_source` (`NEUMANN`, `INTERFACE`, `heat_flux` in W/m², the
+  power deposited per unit area) and, in phase 2 below, `thermal_contact`
+  (`CONTACT`, `INTERFACE`, `contact_resistance` in m²·K/W, > 0).
+
+**Validation** (in `Geometry`, `PhysicsSetup` and `SimulationModel`, so
+`omphys validate` reports it with file, line and field):
+
+1. An interface's `between` names two different declared regions; two
+   interfaces may not have the same pair unless the source restricts both
+   (otherwise they would be the same facets).
+2. Region, boundary and interface names are unique together.
+3. A condition's placement matches its boundaries: `OUTER` types only on
+   outer boundaries, `INTERFACE` types only on interfaces.
+4. Per physics and interface: at most one `CONTACT` condition; a `CONTACT`
+   condition excludes `DIRICHLET` and (until the author decides, question 4)
+   `NEUMANN` on the same interface; the existing rules (one essential
+   condition per face, a type once per face) hold as they are.
+5. Both sides of an interface with a condition must be in the physics'
+   regions (today every physics covers the whole domain, so this only
+   matters once sub-domains exist: an interface with the physics on one side
+   only is an outer boundary for it).
+6. Expressions in interface parameters may use coordinates and `t`; a
+   dependence on the field (e.g. `h_c(T)`) is refused until question 5 is
+   answered (which `T`: one side, or the mean).
+7. At run time, after distribution and on every process (as `_check_outer`
+   does today): an interface has at least one facet; every facet lies
+   between a cell of each of its regions; no facet is in two interfaces or in
+   an interface and a boundary. Errors are raised on every rank.
+
+### 3. Infrastructure (FEniCSx)
+
+- **Meshers.** `common.to_dolfinx` partitions with `GhostMode.shared_facet`
+  (G1). After distribution, a shared step computes, for each interface, the
+  facets between its two regions from the cell tags (facet-to-cell
+  connectivity), intersects them with the source's selection if any (CAD
+  faces and `.msh` groups become facet tags first, as boundaries do) and
+  rebuilds the facet `MeshTags` with boundaries and interfaces (F1). The
+  mapping report gains `interfaces` (selector, regions, facet count, area).
+  `omphys cad` already lists faces; it marks those between two solids with
+  the names of both.
+- **Context.** `dS(interfaces)`: interior-facet measure on the ordered
+  integration entities of O1 (first region = `'+'`), weighted by `2πr` on
+  axisymmetric models. `r` is continuous, so `r('+') = r('-')`; the weight is
+  restricted explicitly to `'+'` to be safe with UFL's restriction rules.
+  Also `interface_normal(name)` (= `n('+')`, from first into second),
+  `interface_dofs(space, names)` (for a fixed value on an internal surface:
+  `locate_dofs_topological` on the interface facets works as for outer
+  ones), and `interface_sides(name)`.
+- **Heat, class 1.** `surface_heat_source`: `-q_s v('+') dS` (`v` is
+  continuous, so either side); `temperature` on an interface:
+  `context.dirichlet` with interface facets.
+- **Quantities.** Interfaces join `boundary_quantities`:
+  - A `BoundaryIntegrand` on an interface is integrated with `dS` and must
+    be restricted by the module (e.g. `-k('+') ∇T('+')·n('+')`, the
+    gradient flow out of the first region; order p, not conservative).
+  - A `BoundaryReaction` on an interface gives the **consistent flow from the
+    first region into the second**: the residual restricted to the cells of
+    the first region (its `dx` part plus its exterior-facet terms) tested
+    with the discrete function equal to 1 at the DOFs of the interface and 0
+    elsewhere, with the opposite sign (outflow). With a surface source,
+    flow into the second region = flow out of the first + `∫ q_s`. This
+    extends `reaction.py` (shared DOFs where an interface meets a fixed outer
+    boundary follow the same attribution rules), keeps the energy balance
+    exact and needs no orientation trick (cells are selected by region).
+  - The manifest records the orientation: `{"interface": "joint", "from":
+    "block", "to": "plate"}` next to the value.
+- **Class 2 (J2), after the spike.** A physics whose setup has a `CONTACT`
+  condition is solved on one sub-mesh per continuity group, one space per
+  group, assembled as a block system (`entity_maps` from parent to
+  sub-meshes); the contact term is
+  `h_c (T_a('+') - T_b('-')) (v_a('+') - v_b('-')) dS` with `'+'` on the
+  first region (O1). The formulation contract grows one method, roughly
+  `spaces(context, setup)` returning the spaces per group, and
+  `FenicsxContext` maps regions to groups; formulations that do not declare
+  `CONTACT` types never see it. Output: one field per group written on the
+  parent mesh as a DG-per-group (broken) Lagrange function, so XDMF/VTX show
+  the jump; `FieldSummary` over all groups. The consistent interface flow is
+  then simply `∫ h_c (T_a - T_b) dS`.
+
+### 4. Relation to other decisions
+
+- **ADR 0013:** `dS`, `interface_*` and the interface side of
+  `boundary_quantities` are additions to the context and contract (notes in
+  0013). The block spaces of J2 are a larger extension and get a note there
+  too when they land.
+- **ADR 0014:** the internal-face error stays for `boundaries` and gains a
+  pointer to `interfaces`; `geometry.source.interfaces` is new.
+- **ADR 0018:** an electrical contact resistance is `CONTACT` for the
+  potential; its Joule heat `(V_a - V_b)²/ρ_c` is a surface source of the
+  heat physics on the same interface (a coupling term with `dS`, which this
+  ADR makes possible). The block system of J2 and the monolithic block
+  system of ADR 0018 should be the same code (question 3).
+- **Physics on sub-domains** (pending ADR, ADR 0018 question 4) reuses the
+  sub-mesh machinery of J2 and the rule 5 above.
+
+## Verification plan
+
+Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut
+by the partition (checked by counting interface facets on both processes):
+
+- **1D two-layer wall with a surface source at the joint** (analytic,
+  piecewise linear): P1 exact to round-off; consistent interface flows on
+  both sides equal the analytic values; the energy balance closes
+  (outer flows = `q_s`).
+- **MMS 2D with an interface**: two regions, `k₁ ≠ k₂`, manufactured `T`
+  continuous with a kink, `q_s = k₂∂T/∂n − k₁∂T/∂n` from it; L2 rates p+1
+  for P1, P2 (and P3); interface flow of order 2p.
+- **Axisymmetric**: two coaxial cylinders with a surface source on the
+  interface (logarithmic solution); rate check of the weight on `dS`.
+- **Perfect contact measurement**: the COMSOL benchmark case
+  (`benchmarks/validation/heat_plate_comsol`) with `joint` between copper
+  and steel: interface flow equals the 20 W source minus storage, and
+  matches COMSOL's surface integral on that face.
+- **Fixed value on an internal surface**: 1D wall with T fixed at an
+  interior point (analytic).
+- **Validation tests** (unit, no FEM): every rule of section 2.
+
+Class 2 (contact resistance):
+
+- **1D two-layer wall with contact resistance**: jump `ΔT = q R_c`,
+  piecewise linear, P1 exact; interface flow equals `q` to round-off.
+- **MMS 2D/3D with a jump**: manufactured `T_a`, `T_b` with continuous flux
+  and `T_a − T_b = R_c q_n`; rates p+1.
+- **Thin-layer cross-check** (J1): the same geometry with a meshed layer of
+  thickness `d` and `k = d/R_c` converges to the jump solution as `d → 0`.
+- **Transient**: long-time limit equals the steady solution; energy balance
+  per step (storage + outer flows = sources).
+- **Optional COMSOL check** ("Thermal Contact" in Heat Transfer in Solids)
+  on the benchmark geometry, with the author's licence.
+
+1D cases need two regions, which Gmsh primitives do not offer: the tests
+write a `.msh` with the Gmsh API (as the `.msh` tests do), or the `interval`
+primitive gains `layers` (question 6).
+
+## Alternatives considered
+
+The options above (Y1, Y3, D2, P2, F2, O2, G2, J1, J3–J6) with the reasons
+given there. In short: the interface must be known to the domain (early,
+located errors and an orientation); the continuous class costs little and
+serves most needs, so it should not wait for the jumping class; and the
+jumping class should share the block machinery the coupling needs rather
+than invent a second one.
+
+## Consequences
+
+- Users can measure flows between regions, put heat sources on interfaces
+  and fix values on internal surfaces with a small, early-validated
+  addition to the model file; most models need no selector, because the
+  default facets come from the two region names.
+- Every mesh is ghosted by shared facets: slightly more memory per process.
+- The context and contract grow (`dS`, interface helpers, interface
+  quantities); module authors must restrict their integrands on interfaces.
+- `reaction.py` gains the interface case, with its own attribution rules at
+  DOFs shared with fixed outer boundaries.
+- Contact resistance waits for the spike and for block spaces in the
+  backend, a larger change (Dirichlet per block, θ scheme and Newton on
+  blocks, outputs with jumps) that should be shared with ADR 0018's
+  monolithic path.
+- Until then the documented workaround for a contact resistance is a thin
+  meshed layer (J1).
+
+### Out of scope
+
+- Surfaces embedded in a single region (a film inside one solid, or a crack
+  with the same material on both sides): no `between`; they would need an
+  orientation by normal (`normal: +z`) and a source that keeps the embedded
+  face. Later, if a case needs it.
+- Non-conforming interfaces (different meshes on each side, mortar),
+  mechanical contact, gaps with radiation across them.
+- A Robin–Nitsche treatment for `R_c → 0` (J5).
+
+## Implementation plan
+
+Small PRs, in this order:
+
+1. **Domain and schema:** `geometry.interfaces`, `Boundary.sides`,
+   `Placement`, `BoundaryConditionKind.CONTACT`, validation rules 1–6 with
+   located errors, `omphys validate`, JSON schema; `omphys run` refuses
+   models with interfaces until PR 2. Unit tests only.
+2. **Meshes:** `GhostMode.shared_facet`; interface facets from the cell tags,
+   source restrictions (CAD `plane`/`box`, `.msh` groups), merged facet tags,
+   rule 7 on every rank, mapping report, `omphys cad` marks shared faces.
+   Integration tests on CAD and `.msh`, serial and MPI.
+3. **Context and heat, class 1:** ordered `dS` (O1, or O2 if 0.11 refuses
+   explicit interior entities), axisymmetric weight, `interface_dofs`,
+   `surface_heat_source`, `temperature` on interfaces; 1D analytic, MMS,
+   axisymmetric, MPI.
+4. **Interface quantities:** `BoundaryIntegrand` with `dS`, consistent
+   `BoundaryReaction` on interfaces in `reaction.py`, manifest with
+   orientation; energy-balance tests; then the COMSOL benchmark reports the
+   copper-to-steel flow.
+5. **Spike (branch, not merged, or test-only):** a jump problem on two
+   sub-meshes with `entity_maps` in dolfinx 0.11, serial and MPI, P1 and P2;
+   record the outcome as a note here and choose J2 or J3.
+6. **Broken fields, stationary linear:** block spaces per continuity group,
+   output with jumps, reactions per block, `thermal_contact` in heat; 1D
+   analytic, MMS, thin-layer cross-check. Preferably on the block machinery
+   of ADR 0018 phase 3 (question 3).
+7. **Broken fields, transient and nonlinear:** θ scheme and Newton on
+   blocks, radiation and k(T) with contact.
+8. **Later:** thin conductive layer (in-plane `d k_t ∇_Γ T·∇_Γ v dS` on the
+   continuous field), electrical contact and contact Joule heat with the
+   electric module (ADR 0018).
+
+## Open questions for the author
+
+1. **Declaration (Y2).** Interfaces in their own `geometry.interfaces`
+   mapping with `between: [first, second]`, conditions still under
+   `boundary_conditions` with `boundaries:`? *Recommendation:* yes.
+2. **Default facets.** Should an interface take, by default, every facet
+   between its two regions (so most models need no selector)?
+   *Recommendation:* yes, with the source selector only to restrict.
+3. **Order with ADR 0018.** Contact resistance needs block spaces, as the
+   monolithic coupling does. Build the block machinery once, in whichever
+   comes first, or let contact resistance wait for coupling phase 3?
+   *Recommendation:* do class 1 (PRs 1–4) now, the spike (PR 5) soon, and
+   build the block machinery once, for whichever the author needs first
+   (the COMSOL benchmark needs only class 1).
+4. **Source and contact on the same interface** (a heater film with
+   resistance on each side): refuse for now, or split `q_s` half to each
+   side? *Recommendation:* refuse; a model that needs it can mesh the film.
+5. **Field-dependent interface data** (`h_c(T)`, `q_s(T)`): which
+   temperature — the first side, the mean of both, each side for its own
+   term? *Recommendation:* the mean `(T_a + T_b)/2`, named `temperature` in
+   the expression, from phase 7.
+6. **1D layered primitive.** Add `layers` to the `interval` primitive (a 1D
+   multi-region wall without a `.msh`)? *Recommendation:* yes, small, and
+   useful for tutorials and the analytic tests.
+7. **Contact parameter.** `contact_resistance` (m²·K/W, what thermal
+   interface material datasheets give) or `contact_conductance` `h_c`
+   (W/(m²·K), what COMSOL asks)? *Recommendation:* resistance, > 0; perfect
+   contact is no condition.
+8. **Ghosting for every model (G1)** or only for models with interfaces?
+   *Recommendation:* every model, one code path.

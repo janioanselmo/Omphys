@@ -235,6 +235,21 @@ All notable changes to this project are documented here. The format follows
   and 4.01 (P2), 4e-6 and 1e-11 at 0.5 mm (gradient: order 1 and 2, 4e-3 and 1e-5); k(T)
   Kirchhoff wall exact; stored heat plus flows equal the source at every time step to
   7e-14 (backward Euler and Crank-Nicolson, with and without radiation).
+- **Probes** (ADR 0019, proposed): a top-level `probes` section in the model file names
+  points (`{point: [10 mm, 10 mm, 5 mm]}`) and lines (`{line: {from: [...], to: [...],
+  points: 101}}`) where every solved field is sampled, at the instants written to XDMF.
+  Domain `PointProbe`, `LineProbe` (`domain/results`) and `SimulationModel.probes`;
+  `omphys validate` checks length units, the number of coordinates, `r >= 0`, `points >= 2`
+  and unique names, each at its line. The FEniCSx backend locates the points once, before
+  solving (`bb_tree`, `compute_colliding_cells`; a point outside the mesh stops the run with
+  the probe's name), evaluates each point on one process (lowest owning rank) with
+  `Function.eval` and writes `<stem>_probes.csv` (long format, time, probe, index,
+  coordinates in m, values in SI) on rank 0 (`infrastructure/fenicsx/probes.py`).
+  `SolveResult.probes` (`ProbeSummary`), a `probes` list in `manifest.json` (point value,
+  line min and max, at the last instant) and lines in `omphys run`. How-to "Sample fields
+  with probes"; the `steel_wall` example has a point and a line probe. Verified (serially and
+  with `mpirun -n 2`): source wall P2 and P3 exact at points, mesh nodes and faces in 1D, 2D
+  and 3D; axisymmetric cylinder along a radius; transient instants match `output_every`.
 
 ### Fixed
 

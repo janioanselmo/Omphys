@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ import pytest
 from omphys.application.ports.simulation import (
     FieldSummary,
     MeshedGeometry,
+    ProbeSummary,
     SimulationError,
     SolveResult,
 )
@@ -238,3 +240,61 @@ def test_manifest_records_the_element_degree(tmp_path: Path) -> None:
     report = _run(path, tmp_path / "out")
     assert report.ok, [str(p) for p in report.problems]
     assert report.manifest["physics"]["heat"]["discretization"] == {"degree": 2}
+
+
+class ProbingSolver(Solver):
+    """Reports a stationary point probe and a transient line probe."""
+
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        result = super().solve(model, mesh, output_dir)
+        csv = output_dir / "main_heat_probes.csv"
+        where = ("main", 1, "heat", "temperature")
+        probes = (
+            ProbeSummary(*where, "middle", "point", "K", 323.0, 323.0, 1),
+            ProbeSummary(*where, "along", "line", "K", 273.15, 373.15, 11, 60.0, csv),
+        )
+        return replace(result, probes=probes)
+
+
+def test_manifest_summarises_the_probes(tmp_path: Path) -> None:
+    path = tmp_path / "probes.yaml"
+    probes = (
+        "probes:\n"
+        "  middle: {point: [50 cm]}\n"
+        "  along: {line: {from: [0 m], to: [1 m], points: 11}}\n"
+    )
+    path.write_text(MODEL + probes, encoding="utf-8")
+    report = _run(path, tmp_path / "out", solver=ProbingSolver())
+    assert report.ok, [str(p) for p in report.problems]
+    middle, along = report.manifest["probes"]
+    assert middle == {
+        "study": "main",
+        "step": 1,
+        "physics": "heat",
+        "field": "temperature",
+        "probe": "middle",
+        "kind": "point",
+        "unit": "K",
+        "point": [0.5],
+        "value": 323.0,
+    }
+    assert along == {
+        "study": "main",
+        "step": 1,
+        "physics": "heat",
+        "field": "temperature",
+        "probe": "along",
+        "kind": "line",
+        "unit": "K",
+        "from": [0.0],
+        "to": [1.0],
+        "points": 11,
+        "min": 273.15,
+        "max": 373.15,
+        "time": 60.0,
+        "file": str(tmp_path / "out" / "main_heat_probes.csv"),
+    }
+
+
+def test_manifest_without_probes_has_no_probe_section(model_file: Path, tmp_path: Path) -> None:
+    assert "probes" not in _run(model_file, tmp_path).manifest

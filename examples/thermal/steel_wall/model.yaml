@@ -44,3 +44,9 @@ studies:
   steady:
     steps:
       - type: stationary
+
+# Sample the temperature (steady_heat_probes.csv and manifest.json): the centre of
+# the cooled face (154.774 degC) and a line across the wall (linear, 200 to 154.774 degC).
+probes:
+  cooled_centre: {point: [10 cm, 10 cm, 10 cm]}
+  across: {line: {from: [0 cm, 10 cm, 10 cm], to: [10 cm, 10 cm, 10 cm], points: 11}}
