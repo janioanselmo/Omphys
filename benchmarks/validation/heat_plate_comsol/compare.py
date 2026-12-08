@@ -10,29 +10,34 @@ finest mesh (Extra fine) in ``reference/comsol/results/``; the column ``comsol_s
 the change from COMSOL's Finer to its Extra fine mesh, a bound on COMSOL's own
 discretisation error.
 
-Compared now (what the manifest holds):
+Compared (from the manifest and the probe CSV files next to it):
 
 - stationary: largest and smallest temperature, heat flow through ``cold`` and ``top`` and
-  their sum (the source is 20 W);
+  their sum (the source is 20 W), temperature at the four points of ``model.yaml``;
 - transient: heat flow through ``cold`` and ``top`` at the instants the manifest reports.
   With Crank-Nicolson the flow is the mean over the last step, reported at the middle of
   the step (e.g. 299.5 s); COMSOL's table (every 30 s) is interpolated to that instant with
-  the quadratic through the three nearest output times.
+  the quadratic through the three nearest output times. Temperature at the four points at
+  every instant both codes output (30 s, 60 s, ..., 300 s), without interpolation;
+- the stationary cut line (y = 10 mm, z = 5 mm): largest and RMS difference along x, with
+  COMSOL's own Finer minus Extra fine spread along the same line as the yardstick.
 
 COMSOL's transient table has no temperature extremes, so the transient largest temperature
-of Omphys is not compared. Point and line temperatures need probes (see ``probe_rows``).
+of Omphys is not compared.
 
-The table is printed and written to ``comparison.csv`` and ``comparison.md`` next to this
-script.
+The tables are printed and written to ``comparison.csv`` (one row per quantity),
+``comparison_line.csv`` (one row per run) and ``comparison.md`` next to this script.
 """
 
 from __future__ import annotations
 
 import csv
 import json
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 CASE = Path(__file__).resolve().parent
 COMSOL = CASE / "reference" / "comsol" / "results"
@@ -188,27 +193,134 @@ def compare_run(run_dir: Path) -> list[Row]:
                 None,
             )
         )
-    rows.extend(probe_rows(manifest, run))
+    rows.extend(probe_rows(manifest, run_dir))
     return rows
 
 
-def probe_rows(manifest: dict[str, object], run: str) -> list[Row]:
-    """Compare point and line temperatures (TODO: needs probes in Omphys).
+POINTS = ("copper_centre", "plate_middle", "near_cold_face", "top_far")
+LINE = "cut_line"
+TIME_TOLERANCE = 1e-6  # s, to match an Omphys output instant with COMSOL's
 
-    TODO(probes): once ``omphys run`` writes the YAML ``probes:`` (being implemented on
-    another branch), add to ``model.yaml`` the four points of the README
-    (``copper_centre``, ``plate_middle``, ``near_cold_face``, ``top_far``) and the line
-    y = 10 mm, z = 5 mm, 0 <= x <= 100 mm (101 points), then compare here:
 
-    - stationary points with ``stationary.csv`` columns ``T_<name>_K`` (mesh ``FINEST``);
-    - transient points every 30 s with ``transient.csv`` (same column names, ``time_s``);
-    - the line with ``cutline.csv`` (columns ``mesh, x_m, T_K``): largest and RMS
-      difference along x.
+def read_probes(manifest: dict[str, Any], run_dir: Path) -> dict[str, list[dict[str, str]]]:
+    """Rows of each study's probe CSV file of the temperature, keyed by study name.
 
-    Until then there is nothing to compare and this returns no rows.
+    The manifest names the files (``file``); they are looked up by name in ``run_dir``,
+    so the comparison also works on results copied from another machine.
     """
-    del manifest, run
-    return []
+    files: dict[str, Path] = {}
+    for item in manifest.get("probes", []):
+        if item["field"] == "temperature" and "file" in item:
+            name = item["file"].replace("\\", "/").rsplit("/", 1)[-1]
+            files[item["study"]] = run_dir / name
+    tables: dict[str, list[dict[str, str]]] = {}
+    for study, path in files.items():
+        with path.open(encoding="utf-8", newline="") as handle:
+            tables[study] = list(csv.DictReader(handle))
+    return tables
+
+
+def probe_rows(manifest: dict[str, Any], run_dir: Path) -> list[Row]:
+    """Compare the temperature at the four points with COMSOL.
+
+    Stationary: ``stationary.csv`` columns ``T_<point>_K``. Transient: ``transient.csv``
+    at the instants both codes output (every 30 s; ``t = 0`` is skipped, both start from
+    20 degC). The spread is COMSOL Finer minus Extra fine at the same point and instant.
+    """
+    finest, spread, transient = comsol_reference()
+    by_time = {r["time_s"]: r for r in transient[FINEST]}
+    by_time_finer = {r["time_s"]: r for r in transient[FINEST - 1]}
+    run = run_dir.name
+    rows: list[Row] = []
+    for study, table in read_probes(manifest, run_dir).items():
+        for sample in table:
+            name = sample["probe"]
+            if name not in POINTS:
+                continue
+            key = f"T_{name}_K"
+            value = float(sample["temperature [K]"])
+            if study == "steady":
+                rows.append(
+                    Row(run, study, f"T {name}", "K", None, value, finest[key], spread[key])
+                )
+                continue
+            time = float(sample["time [s]"])
+            match = [t for t in by_time if t > 0 and abs(t - time) < TIME_TOLERANCE]
+            if not match:
+                continue
+            reference = by_time[match[0]][key]
+            rows.append(
+                Row(
+                    run,
+                    study,
+                    f"T {name}",
+                    "K",
+                    time,
+                    value,
+                    reference,
+                    by_time_finer[match[0]][key] - reference,
+                )
+            )
+    return rows
+
+
+@dataclass(frozen=True, slots=True)
+class LineComparison:
+    """Stationary temperature on the cut line, Omphys against COMSOL Extra fine (K)."""
+
+    run: str
+    points: int
+    max_abs: float
+    x_at_max_m: float
+    rms: float
+    comsol_spread_max_abs: float
+    comsol_spread_rms: float
+
+
+def linear_at(xs: list[float], values: list[float], x: float) -> float:
+    """Interpolate ``values(xs)`` (``xs`` increasing) linearly at ``x``."""
+    for i in range(len(xs) - 1):
+        if xs[i] <= x <= xs[i + 1]:
+            weight = (x - xs[i]) / (xs[i + 1] - xs[i])
+            return (1.0 - weight) * values[i] + weight * values[i + 1]
+    raise ValueError(f"x = {x} m outside [{xs[0]}, {xs[-1]}] m")
+
+
+def line_comparison(manifest: dict[str, Any], run_dir: Path) -> LineComparison | None:
+    """Compare the stationary cut line with COMSOL's ``cutline.csv``.
+
+    Omphys is taken at COMSOL's x positions: directly where the line points coincide
+    (``model.yaml`` puts them there), otherwise by linear interpolation of the Omphys
+    samples. ``None`` if the run has no stationary samples of the line.
+    """
+    samples = [s for s in read_probes(manifest, run_dir).get("steady", []) if s["probe"] == LINE]
+    if not samples:
+        return None
+    samples.sort(key=lambda s: int(s["index"]))
+    xs = [float(s["x [m]"]) for s in samples]
+    temperatures = [float(s["temperature [K]"]) for s in samples]
+    comsol: dict[int, Table] = {}
+    for r in read_table(COMSOL / "cutline.csv"):
+        comsol.setdefault(int(r["mesh"]), []).append(r)
+    finest, finer = comsol[FINEST], comsol[FINEST - 1]
+    differences: list[tuple[float, float]] = []
+    for r in finest:
+        x = r["x_m"]
+        same = [t for xi, t in zip(xs, temperatures, strict=True) if abs(xi - x) < 1e-12]
+        value = same[0] if same else linear_at(xs, temperatures, x)
+        differences.append((x, value - r["T_K"]))
+    spreads = [b["T_K"] - a["T_K"] for a, b in zip(finest, finer, strict=True)]
+    x_worst, worst = max(differences, key=lambda d: abs(d[1]))
+    count = len(differences)
+    return LineComparison(
+        run_dir.name,
+        count,
+        abs(worst),
+        x_worst,
+        math.sqrt(sum(d * d for _, d in differences) / count),
+        max(abs(d) for d in spreads),
+        math.sqrt(sum(d * d for d in spreads) / count),
+    )
 
 
 def run_summary(run_dir: Path) -> list[str]:
@@ -284,18 +396,59 @@ def main(argv: list[str]) -> int:
         "|" + " --- |" * len(run_header),
         *("| " + " | ".join(cells) + " |" for cells in runs),
     ]
+    line_header = [
+        "run",
+        "points",
+        "max_abs_difference_K",
+        "x_at_max_m",
+        "rms_difference_K",
+        "comsol_spread_max_abs_K",
+        "comsol_spread_rms_K",
+    ]
+    line_table = [
+        [
+            c.run,
+            str(c.points),
+            number(c.max_abs, 3),
+            number(c.x_at_max_m, 3),
+            number(c.rms, 3),
+            number(c.comsol_spread_max_abs, 3),
+            number(c.comsol_spread_rms, 3),
+        ]
+        for c in (line_comparison(_manifest(d), d) for d in run_dirs)
+        if c is not None
+    ]
+    with (CASE / "comparison_line.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(line_header)
+        writer.writerows(line_table)
+    line_lines = [
+        "| " + " | ".join(line_header) + " |",
+        "|" + " --- |" * len(line_header),
+        *("| " + " | ".join(cells) + " |" for cells in line_table),
+    ]
     markdown = "\n".join(lines)
     (CASE / "comparison.md").write_text(
         "<!-- Written by compare.py; do not edit by hand. -->\n\n"
         + "\n".join(run_lines)
+        + "\n\nStationary cut line (y = 10 mm, z = 5 mm), Omphys - COMSOL Extra fine at "
+        + "COMSOL's x positions:\n\n"
+        + "\n".join(line_lines)
         + "\n\n"
         + markdown
         + "\n",
         encoding="utf-8",
     )
     print("\n".join(run_lines) + "\n")
+    print("\n".join(line_lines) + "\n")
     print(markdown)
     return 0
+
+
+def _manifest(run_dir: Path) -> dict[str, Any]:
+    """Read the ``manifest.json`` of a run folder."""
+    data: dict[str, Any] = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    return data
 
 
 if __name__ == "__main__":

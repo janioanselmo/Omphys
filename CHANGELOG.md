@@ -250,6 +250,12 @@ All notable changes to this project are documented here. The format follows
   with probes"; the `steel_wall` example has a point and a line probe. Verified (serially and
   with `mpirun -n 2`): source wall P2 and P3 exact at points, mesh nodes and faces in 1D, 2D
   and 3D; axisymmetric cylinder along a radius; transient instants match `output_every`.
+- COMSOL benchmark (`benchmarks/validation/heat_plate_comsol`): probes at the four points
+  and on the cut line; `compare.py` compares the point temperatures (stationary and every
+  30 s of the transient) and the stationary line (largest and RMS difference,
+  `comparison_line.csv`). In P2 the points and the line agree with COMSOL within COMSOL's
+  own mesh spread (stationary, within 0.0033 K on the 2 mm mesh) and within about 1.5 times
+  it in the transient.
 
 ### Changed
 
