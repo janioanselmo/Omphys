@@ -1,5 +1,6 @@
-# Steady conduction through a copper slab, then cooling in air.
+# Copper slab warming up from 20 degC: one face held at 100 degC, the other cooled by air.
 # Check it with:  omphys validate examples/thermal/copper_slab/model.yaml
+# Run it with:    omphys run examples/thermal/copper_slab/model.yaml   (needs the FEM engine)
 schema_version: 1
 name: copper_slab
 description: Copper slab held at 100 degC on one side and cooled by air on the other.

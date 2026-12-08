@@ -43,7 +43,10 @@ mpirun -n 4 omphys run examples/thermal/steel_wall/model.yaml
 ## 3. Look at the results
 
 The results folder holds, for every study and physics, `<study>_<physics>.xdmf`
-with its data in `<study>_<physics>.h5`, and `manifest.json`. Open the
+with its data in `<study>_<physics>.h5`, and `manifest.json`. When a study has
+more than one step, the names carry the step number: `<study>_step<n>_<physics>`.
+A transient step writes a time series: the start, every `output_every` steps
+and the end; ParaView's time controls step through it. Open the
 `.xdmf` file in ParaView (choose the *Xdmf3 Reader S* if asked). From Windows,
 files written under `/mnt/<drive>/...` in WSL are in the same folder on the
 drive.
@@ -51,7 +54,8 @@ drive.
 `manifest.json` records how the run was made (RNF-02): Omphys, Python, dolfinx
 and PETSc versions, platform, number of processes, the SHA-256 of the model
 content (independent of comments and key order), mesh size, unknowns, timings,
-the range of each field and the files written.
+the range of each field (at the final time, given as `time` in s, for a
+transient step) and the files written.
 
 ## From Python
 
@@ -69,7 +73,16 @@ else:
 
 ## What runs today
 
-Stationary, linear studies of one physics at a time, on a single Gmsh
-primitive (see `geometry.source` in the [model file reference](../reference/model-file.md)),
-with constant material properties. Transient studies, radiation (nonlinear),
-CAD geometry and coupling come next.
+Stationary and transient linear studies of one physics at a time, on a single
+Gmsh primitive (see `geometry.source` in the [model file reference](../reference/model-file.md)),
+with constant material properties and boundary data constant in time. Each step
+of a study starts from the fields of the previous steps; a transient step whose
+physics was not solved before starts from `initial`. A transient heat study
+needs `density` and `heat_capacity` in every material.
+
+Time steps are fixed. Crank-Nicolson is second order but does not damp an
+initial value that disagrees with a fixed boundary value (for example a body at
+20 °C with a face held at 100 °C): its error then decreases only slowly with
+the time step. Backward Euler, the default, damps it.
+
+Radiation (nonlinear), CAD geometry and coupling come next.

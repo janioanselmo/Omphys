@@ -60,10 +60,21 @@ All notable changes to this project are documented here. The format follows
   P2 3.10) and against closed-form solutions in 1D, 2D and 3D.
 - Example `examples/thermal/steel_wall` (steady, with analytical solution);
   how-to "Run a model".
+- Transient studies in the FEniCSx backend: θ scheme (backward Euler,
+  Crank-Nicolson) built from the formulation's `a`, `L` and a new `mass` form
+  (`ThetaStepper`, `integrate`); the matrix is factorised once. Each step starts
+  from the previous step's fields or the initial condition. Results are an XDMF
+  time series (start, every `output_every` steps and the end); the manifest and
+  `omphys run` give the final time of each transient field; `TimeSpan.times`;
+  `FenicsxContext.time` for time-dependent data.
+- `omphys-heat`: transient heat conduction (`rho c_p dT/dt`), verified by MMS in
+  time (rates: backward Euler 1.01, Crank-Nicolson 2.00), against the Fourier
+  series of a cooling slab and by its steady limit.
 
 ### Changed
 
 - The pint import-linter contract forbids only direct imports, so every context can use `Quantity`.
 - ADRs 0001–0011 and 0013 accepted (0007: BSD-3-Clause).
 - Repository renamed to `janioanselmo/Omphys`.
-- `examples/thermal/copper_slab` uses the new `geometry.source` format.
+- `examples/thermal/copper_slab` uses the new `geometry.source` format, and now runs.
+- With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
