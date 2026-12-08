@@ -18,3 +18,9 @@ All notable changes to this project are documented here. The format follows
   absolute/difference temperatures and dimension checks (ADR 0005, ADR 0010).
 - `Identifier` value object for naming model entities.
 - `UnitError` domain error.
+- ADR 0011: the project is named Omphys (packages stay `omphys`).
+
+### Changed
+
+- ADRs 0005, 0007 (BSD-3-Clause) and 0010 accepted.
+- Repository renamed to `janioanselmo/Omphys`.

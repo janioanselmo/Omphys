@@ -1,6 +1,6 @@
 # ADR 0007: BSD-3-Clause license
 
-- **Status:** Proposed (confirm with the author's university before the first release)
+- **Status:** Accepted (author's decision, 2026-12-08, before consulting the university)
 - **Date:** 2026-12-06
 
 ## Context
@@ -12,7 +12,7 @@ FreeCAD (LGPL-2.0-or-later).
 
 ## Decision
 
-License omphys's own code under BSD-3-Clause.
+License Omphys's own code under BSD-3-Clause.
 
 ## Alternatives considered
 
@@ -27,4 +27,6 @@ License omphys's own code under BSD-3-Clause.
   covered by the GPL as a whole, and must be distributed with the corresponding source.
 - If GPL coupling ever becomes a problem, the Gmsh adapter can be swapped, since
   it sits behind the `GeometrySource` and `MeshGenerator` ports.
-- Not legal advice: confirm with the university's technology transfer office.
+- The author accepted the license without consulting the university. If the
+  university's technology transfer office later requires a change, record it
+  in a new ADR that supersedes this one. This is not legal advice.

@@ -1,6 +1,6 @@
 # ADR 0005: Explicit units with pint, SI inside the domain
 
-- **Status:** Proposed
+- **Status:** Accepted (author's decision, 2026-12-08)
 - **Date:** 2026-12-06
 
 ## Context

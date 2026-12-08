@@ -4,14 +4,14 @@ Guia para o Claude Code trabalhar neste repositório. Leia antes de qualquer mud
 
 ## O que é o projeto
 
-omphys é um simulador multifísico open source para qualquer área STEM: um
+Omphys é um simulador multifísico open source para qualquer área STEM: um
 **núcleo genérico** (`core/`, pacote `omphys`) sobre FEniCSx, ao qual se
 acrescentam **módulos** (`modules/<nome>/`, pacotes `omphys-<nome>`) de física,
 de acoplamento e de aplicação. O usuário descreve o problema em YAML; o projeto
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0010).
+Decisões: `docs/adr/` (0001–0011).
 
 ## Situação atual
 
@@ -22,27 +22,28 @@ Decisões: `docs/adr/` (0001–0010).
 
 ### Onde paramos (08/12/2026)
 
-- Repositório **público**: https://github.com/janioanselmo/Omphys. Renomeado de `omphys`
-  para `Omphys` em 08/12/2026 (decisão do Jânio); o GitHub redireciona o endereço antigo
-  do repositório, mas **não** o do Pages. O pacote Python continua `omphys` (minúsculo, PEP 8).
-- Documentação no ar e conferida (08/12/2026): https://janioanselmo.github.io/Omphys/
-  (com "O" maiúsculo; `/omphys/` dá 404).
-- Dependabot rodou em 06/12/2026 sem abrir PRs (nada a atualizar).
-- **Tarefa 1 da fase 1 feita** na branch `feat/domain-shared-quantity`: `Quantity`,
-  `Identifier` e `UnitError` em `domain/shared`; `pint` no núcleo; ADR 0010 (pint só no
-  núcleo compartilhado do domínio, garantido por contrato do import-linter).
+- Repositório **público**: https://github.com/janioanselmo/Omphys (renomeado de `omphys` em
+  08/12/2026, decisão do Jânio). Docs: https://janioanselmo.github.io/Omphys/ (o Pages diferencia
+  maiúsculas; `/omphys/` dá 404).
+- **Tarefa 1 da fase 1 concluída** (PR #1, merge em 08/12/2026): `Quantity`, `Identifier` e
+  `UnitError` em `domain/shared`; ADR 0010. O PR também corrigiu o `.gitignore`, que escondia
+  `domain/results`.
+- Decisões do Jânio em 08/12/2026: nome definitivo **Omphys** (ADR 0011; pacotes seguem
+  `omphys`); licença **BSD-3-Clause aceita** sem consultar a universidade (ADR 0007); ADRs 0005
+  e 0010 aceitas. ADRs 0001–0004, 0006, 0008 e 0009 continuam "Proposed".
+- Ambiente para FEniCSx (tarefa 9 em diante): o PC tem **WSL2 com Ubuntu 26.04** (8 núcleos,
+  32 GB de RAM, ~950 GB livres); **sem Docker** no Windows nem no WSL. Plano: instalar
+  micromamba no WSL e criar o ambiente a partir de `environment.yml` (conda-forge).
 - Nesta máquina Windows, o `uv` só baixa pacotes com `UV_NATIVE_TLS=1`
   (erro `invalid peer certificate: UnknownIssuer` sem ela).
 
 ### Para recomeçar
 
-- [ ] Revisar e fazer o merge do PR da tarefa 1 (`feat/domain-shared-quantity`).
-- [ ] **Tarefa 2 da fase 1:** `domain/geometry` (`Region`, `Boundary`, `Geometry`, `MeshSpec`),
-      usando `Identifier` e `Quantity`.
-- [ ] Responder: tem WSL2 ou Docker no PC? Necessário a partir da tarefa 9 (FEniCSx não roda
-      nativo no Windows).
-- [ ] Pendentes de decisão: licença (universidade) e nome definitivo, agora em repositório público.
-- [ ] Aceitar (ou não) as ADRs 0005 e 0010, ainda "Proposed".
+- [ ] **Tarefa 2 da fase 1:** branch `feat/domain-geometry`; `Region`, `Boundary`, `Geometry`,
+      `MeshSpec` em `domain/geometry`, usando `Identifier` e `Quantity`; testes; PR.
+- [ ] Antes da tarefa 9: micromamba + `environment.yml` no WSL2 e rodar `pytest -m integration` lá.
+- [ ] Revisar e aceitar as ADRs que ainda estão como "Proposed".
+- [ ] No primeiro release: reservar `omphys` no PyPI e no conda-forge (livres em 08/12/2026).
 
 ## Comandos
 
@@ -121,15 +122,11 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
 
 ## Decisões pendentes (confirmar com o autor antes de fixar)
 
-- Nome definitivo do projeto (ver abaixo).
-- Licença: BSD-3-Clause proposta (ADR 0007), a confirmar com a universidade.
 - Idioma da documentação: inglês para docs públicas; `architecture.md` e este arquivo estão em português.
 
-## Nome provisório
+## Decisões tomadas
 
-`omphys` é provisório. Para renomear (ex.: para `novonome`):
-
-1. Renomeie as pastas `core/src/omphys` e `modules/*/src/omphys_*`.
-2. Substitua `omphys` em todo o repositório (pyproject, imports, entry-point group
-   `omphys.modules`, docs, workflows, Dockerfile, environment.yml, CITATION.cff).
-3. `uv lock && uv sync`, depois rode todas as verificações.
+- Nome: **Omphys** (Jânio, 08/12/2026; ADR 0011). Nome de exibição "Omphys"; pacotes, imports,
+  CLI e grupo de entry points em minúsculas (`omphys`, `omphys-<módulo>`, `omphys_<módulo>`).
+- Licença: **BSD-3-Clause** (Jânio, 08/12/2026; ADR 0007), aceita sem consultar a universidade.
+  Se a universidade pedir mudança, registrar em uma nova ADR que substitui a 0007.

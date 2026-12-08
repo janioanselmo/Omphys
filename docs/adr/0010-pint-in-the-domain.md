@@ -1,6 +1,6 @@
 # ADR 0010: pint may be imported by the domain's shared kernel
 
-- **Status:** Proposed
+- **Status:** Accepted (author's decision, 2026-12-08)
 - **Date:** 2026-12-08
 
 ## Context

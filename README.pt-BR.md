@@ -1,12 +1,10 @@
-# omphys
+# Omphys
 
 **Simulação multifísica aberta e modular para STEM.**
 
 [Read in English](README.md)
 
-> `omphys` é um nome provisório. Veja [CLAUDE.md](CLAUDE.md#nome-provisório).
-
-O omphys permite que estudantes e pesquisadores de qualquer área STEM montem,
+O Omphys permite que estudantes e pesquisadores de qualquer área STEM montem,
 rodem e verifiquem simulações multifísicas **descrevendo o problema em um
 arquivo YAML**, sem escrever formas fracas, com resultados reprodutíveis e
 rastreáveis.

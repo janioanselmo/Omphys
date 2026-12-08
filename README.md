@@ -1,4 +1,4 @@
-# omphys
+# Omphys
 
 **Open, modular multiphysics simulation for STEM.**
 
@@ -9,9 +9,7 @@
 ![license](https://img.shields.io/badge/license-BSD--3--Clause-green)
 ![CI](https://github.com/janioanselmo/Omphys/actions/workflows/ci.yml/badge.svg)
 
-> `omphys` is a provisional name. See [CLAUDE.md](CLAUDE.md#nome-provisório).
-
-omphys lets students and researchers in any STEM field set up, run and verify
+Omphys lets students and researchers in any STEM field set up, run and verify
 multiphysics simulations by **describing the problem in a YAML file**, without
 writing weak forms, with reproducible and traceable results.
 
