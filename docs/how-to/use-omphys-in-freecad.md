@@ -15,12 +15,12 @@ program, natively, in WSL2 or in Docker.
 
 - **Linux, macOS:** a conda environment with Omphys (`omphys --version` works
   in a terminal).
-- **Windows (default): WSL2.** Follow [Use Omphys on Windows](use-on-windows.md)
-  up to `bash scripts/setup-wsl.sh`. The add-on calls
+- **Windows (default): WSL2.** Run `Install-Omphys.ps1` from the release
+  ([Use Omphys on Windows](use-on-windows.md), "Install (one step)"): it installs
+  the `Omphys` WSL distribution (ADR 0030) and writes the engine file (section 3),
+  so the add-on finds it without settings. Developers who set up WSL with
+  `bash scripts/setup-wsl.sh` instead use the micromamba mode: the add-on calls
   `wsl.exe --cd <folder> -- bash -lc '~/.local/bin/micromamba run -r ~/micromamba -n omphys omphys ...'`.
-  The one-step installer (an `Omphys` WSL distribution, ADR 0030) is in
-  preparation; it writes the engine file (section 3), so the add-on finds it
-  without settings.
 - **Docker (alternative):** the image `ghcr.io/janioanselmo/omphys:<version>`
   (from 0.1.0 on; set it as the add-on's `Docker image`), or build it
   (`docker build -f docker/Dockerfile -t omphys .`); the add-on mounts the

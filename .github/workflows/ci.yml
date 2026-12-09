@@ -41,6 +41,22 @@ jobs:
           uv run python scripts/release.py build "$RUNNER_TEMP/dist"
           uvx twine@7.0.0 check --strict "$RUNNER_TEMP"/dist/*
 
+  # The Windows installer's decision logic (ADR 0030), with wsl.exe and downloads replaced:
+  # nothing is installed. Windows PowerShell 5.1, the one every Windows 10 and 11 has.
+  installer:
+    name: Windows installer (PowerShell 5.1)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install-Omphys.ps1 tests
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer\windows\tests\Test-InstallOmphys.ps1
+          exit $LASTEXITCODE
+
   tests:
     name: Unit tests (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
