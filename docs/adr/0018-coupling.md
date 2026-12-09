@@ -601,6 +601,48 @@ PETSc matrix (`kind="mpi"`), the step's linear solver. No new file: the
   per member, a small least-squares problem per sweep, global norms), also
   self-contained.
 
+### Note (2026-12-09): thermal expansion (heat → solid)
+
+`thermal_expansion` in `omphys-multiphysics`, one-way: roles `heat`
+(`temperature`) and `solid` (`displacement`, residual N/m³, property
+`thermal_expansion_coefficient` in 1/K), required parameter
+`reference_temperature` (K). The solid receives the thermal strain
+**ε**_th = α(T − T_ref)**I**. Choices (pre-approved until the first release,
+recorded here):
+
+- **Eigenstrain extension point in the solid.** The coupling does not import
+  `omphys-solid`; the solid formulation publishes in its context's `store`
+  (key `solid.eigenstrain`) a function `add(eps, v)` that records a 3×3
+  eigenstrain and returns σ\*(ε\*):ε(v), with σ\* computed for its own
+  hypothesis (3D/axisymmetric, plane strain with σ_zz, plane stress with λ\*).
+  The coupling subtracts it from the residual. The same point will serve
+  other eigenstrains (moisture swelling, piezoelectric strain, initial strain).
+  A store entry rather than a protocol method, so no core type changes; if a
+  second physics takes eigenstrains, promote it to a documented optional
+  method of the formulation.
+- **Derived fields see the eigenstrain.** Derived fields are built in a fresh
+  context; the backend now copies a coupled member's `store` into it
+  (`MemberResult.store`, `write_derived_fields(store=...)`), so the von Mises
+  stress subtracts the thermal strain. Reactions need nothing: they come from
+  the member's residual, coupling terms included.
+- **Solid is quasi-static.** `solid_mechanics` and
+  `solid_mechanics_plane_stress` now set `quasi_static=True`: in a transient
+  step the solid is solved at every instant with that instant's temperature
+  (no initial value needed). When elastodynamics lands (ADR 0028), the dynamic
+  response replaces this for transient steps; quasi-static thermal stress will
+  then need a physics setting (e.g. `dynamics: quasi_static`) or the
+  generalized-α path with negligible inertia. To decide then.
+- **α per coupling region**, zero elsewhere; a constant or a table in
+  temperature (a secant coefficient about T_ref), not a table in another field.
+- **Not done:** the thermal stress back into the heat equation
+  (thermoelastic damping, two-way), temperature-dependent E and ν are already
+  read by the solid, a stress-free temperature per region (one T_ref per
+  coupling; use two couplings with `regions:` for two), heat on a sub-mesh
+  (ADR 0025) with the solid on the whole mesh.
+
+Measured (serial and `mpirun -n 2`): see `docs/theory/multiphysics.md`,
+"Thermal expansion (thermal stress)".
+
 ## Answers to the questions left open
 
 Jânio (2026-12-08) accepted every recommendation below, as written. The default

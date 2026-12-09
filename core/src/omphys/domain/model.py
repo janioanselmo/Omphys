@@ -621,6 +621,8 @@ class SimulationModel:
             for index, source in enumerate(setup.sources):
                 for region in source.regions:
                     regions.setdefault(region, (*base, "sources", index, "regions"))
+            for region, path in setup.equation_regions:
+                regions.setdefault(region, (*base, *path))
             boundaries: dict[Identifier, ProblemPath] = {}
             for index, condition in enumerate(setup.boundary_conditions):
                 for boundary in condition.boundaries:
@@ -1486,7 +1488,10 @@ def _eigen_physics(where: str, step: EigenStep, in_step: list[PhysicsSetup]) -> 
     )
     problems = []
     for setup in in_step:
-        if setup.quasi_static:
+        # A quasi-static physics has no mass form, unless its field is second order: its
+        # inertia exists for eigenfrequency steps even when transients ignore it (ADR 0028).
+        second_order = any(v.time_order == 2 for v in setup.interface.variables)
+        if setup.quasi_static and not second_order:
             problems.append(
                 f"{where}: physics {setup.label} has no time derivative (quasi-static), so it "
                 f"has no {kind}s"

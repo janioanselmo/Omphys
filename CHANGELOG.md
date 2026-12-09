@@ -11,6 +11,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Dynamic steps (ADR 0028 PR 5): Rayleigh damping as a physics setting
+  (`damping: {rayleigh: {mass, stiffness}}` or two `{frequency, ratio}` pairs,
+  `RayleighDamping` in the domain); the velocity is written with the displacement;
+  `manifest.json` lists per dynamic physics the scheme, ρ∞, the damping and the kinetic
+  and strain energies at the output instants; a later dynamic step continues from the
+  displacement and velocity. Verified: with ρ∞ = 1 and a constant load, kinetic plus
+  strain energy equals the work of the load to 6e-5 (`omphys run`, bar).
+
 - Elastodynamics: transient steps integrate fields with a second time derivative
   (`FieldVariable.time_order == 2`, the displacement of `omphys-solid`) by
   generalized-alpha (Chung–Hulbert), with `spectral_radius` (ρ∞, default 0.8) on the
@@ -21,6 +29,37 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   ρ∞ = 1; never above the start at ρ∞ = 0.8; Rayleigh decay against the closed form; a
   suddenly loaded bar against the 1D wave solution.
 
+- Thermal expansion coupling `thermal_expansion` (heat → solid, thermal stress; ADR 0018
+  note of 2026-12-09, module `omphys-multiphysics`). The temperature of a physics that
+  solves `temperature` gives the strain α(T − T_ref)**I** in a physics that solves
+  `displacement`: material property `thermal_expansion_coefficient` (1/K, constant or
+  a table in temperature), coupling parameter `reference_temperature` (K). 3D, plane
+  strain, plane stress and 2D axisymmetric; stationary and transient; segregated and
+  monolithic. Solid: an eigenstrain extension point in its context's `store` (the von
+  Mises stress and the reactions include the thermal strain), and both solid
+  interfaces are now quasi-static (solved at each instant of a transient step). Core:
+  a coupled member's `store` reaches its derived fields. Verified by free expansion,
+  the clamped bar, the thick cylinder with a radial temperature (Timoshenko and
+  Goodier; u_r within 1.3e-6) and a coupled MMS (P1 1.96, P2 3.09), serial and
+  `mpirun -n 2`. Example
+  `examples/multiphysics/thermal_stress_pipe`; how-to "Compute thermal stress".
+- A PDE written in the model file (ADR 0026, first PR): new physics
+  module `omphys-pde`, physics type `pde`, coefficient form
+  `d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f` with descriptive keys (`damping`,
+  `diffusion`, `conservative_convection`, `conservative_source`, `convection`,
+  `absorption`, `source`; COMSOL's symbols in messages), `unit` and `source_unit`
+  required (`1` allowed) and the unit of every coefficient checked against them, scalar,
+  diagonal or full `diffusion`, coefficients per region (`by_region`), constants,
+  expressions or tables (in space, time, the field itself through Newton, or other
+  fields), `dirichlet` and `flux` (`−n·Γ = g − q u`) conditions, stationary, first-order
+  transient and quasi-static steps, P1–P3, consistent boundary `flow`. The core gains a
+  physics configured by the model (`ConfigurablePhysics`, `ConfiguredPhysics`,
+  `EquationBlock`, `PhysicsDoc.equation`, `PhysicsSetup.specification`); `omphys modules`
+  shows it as "configured by the model". Verified by strong-form MMS (2D P1–P3 with a full
+  matrix and every coefficient, nonlinear 2D, 3D, axisymmetric; Euler and Crank–Nicolson
+  in time), equivalence with `heat_transfer` and `species_transport` to round-off, and
+  closed forms; serial and `mpirun -n 2`. Pages: reference `docs/reference/pde.md`,
+  theory `docs/theory/pde.md`, how-to `docs/how-to/write-your-own-equation.md`.
 - Ready for the first release: `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid`,
   `omphys-species` and `omphys-multiphysics` at 0.1.0, one version for all; modules pin
   `omphys>=0.1,<0.2` and their manifests declare the same `core_compatibility`. Full PyPI
@@ -432,6 +471,11 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   it in the transient.
 
 ### Fixed
+
+- `coupling_strategy: monolithic` with `linear_solver: iterative` used conjugate gradients
+  on the block Jacobian, which is not symmetric: the Joule bar failed (linear solve
+  diverged) in 1D and did not finish in 3D. The block system now uses GMRES with the same
+  preconditioner and tolerances (5 Newton iterations, as with the direct solver).
 
 - A Dirichlet value given as an expression in time on a contact model (sub-mesh spaces,
   ADR 0020) was frozen at the time it was compiled; it now follows the time scheme.

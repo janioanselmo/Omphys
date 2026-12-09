@@ -51,6 +51,7 @@ physics:
   solid:
     type: solid_mechanics_plane_stress
     discretization: {{degree: 2}}
+    dynamics: dynamic
     @DAMPING@
     boundary_conditions:
       - {{type: prescribed_displacement, boundaries: left, displacement_x: 0 m}}

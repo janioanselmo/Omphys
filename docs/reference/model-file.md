@@ -455,7 +455,28 @@ step comes with ADR 0028 PR 6); linear physics only, uncoupled.
 A physics with such a field may say how transient steps treat its inertia with
 `dynamics: quasi_static` (no inertia: solved as a stationary problem at each
 instant, e.g. thermal stress) or `dynamics: dynamic` (generalized-alpha with the
-mass of the density). Without the key, the physics' own default applies.
+mass of the density). Without the key, the physics' own default applies: the solid
+mechanics interfaces are quasi-static by default (thermal stress follows the
+temperature), so elastodynamics needs `dynamics: dynamic`.
+
+Rayleigh damping of such a physics, `C = a_M M + b_K K` (modal ratio
+`ζ(ω) = a_M/(2ω) + b_K ω/2`), is a physics setting, by coefficients or by two
+(frequency, ratio) pairs:
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    dynamics: dynamic
+    damping: {rayleigh: {mass: 1.2 1/s, stiffness: 2e-5 s}}   # either a coefficient may be left out
+    # damping: {rayleigh: {ratios: [{frequency: 10 Hz, ratio: 0.02}, {frequency: 100 Hz, ratio: 0.02}]}}
+```
+
+A dynamic step writes the velocity next to the field (`<study>_<step>_<physics>_velocity.*`)
+and lists in `manifest.json` (`engine.dynamics`) per physics the scheme, ρ∞, the Rayleigh
+coefficients and, at each output instant, the kinetic and strain energies (J; J/m in plane
+2D). A later dynamic step of the same physics starts from both the displacement and the
+velocity; any other step in between starts it at rest.
 
 **Fixed step** (no `adaptive` key): every step is `span.step`, the last one
 shorter if needed to end at `span.end`. Results are written at the start, every
@@ -1067,7 +1088,7 @@ model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: canno
 ## Couplings between physics
 
 Physics are coupled in two ways (ADR 0018; theory in
-[Coupled physics and Joule heating](../theory/multiphysics.md)):
+[Coupled physics: Joule heating and thermal stress](../theory/multiphysics.md)):
 
 - **By the data.** A material table or an expression of one physics may be
   written in a field another physics solves (`electrical_conductivity`
@@ -1087,6 +1108,24 @@ couplings:
 | Coupling | Roles (field) | Reads | Writes | Reports |
 | --- | --- | --- | --- | --- |
 | `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total |
+| `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
+
+`thermal_expansion` takes the parameter `reference_temperature` (K or °C, required):
+the temperature at which the body is free of thermal strain.
+
+```yaml
+couplings:
+  expansion:
+    type: thermal_expansion
+    physics: {heat: heat, solid: solid}
+    reference_temperature: 20 degC
+```
+
+α is the material's `thermal_expansion_coefficient` (secant, about
+`reference_temperature`), a constant or a table in `temperature`. The solid
+physics (`solid_mechanics`, `solid_mechanics_plane_stress`) is quasi-static: in a
+transient step of the heat physics it is solved at every instant with that
+instant's temperature.
 
 Each step solves its physics by **coupled groups** (physics that read each
 other, directly or through a chain); `omphys validate` prints the order and

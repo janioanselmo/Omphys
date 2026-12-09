@@ -652,7 +652,11 @@ to be checked against COMSOL 6.4 in the verification PRs.
   (`PhysicsSetup.dynamics`, coordinator's request for the thermal-expansion
   coupling, PR #111, which makes the solid quasi-static by default in transient
   steps): `PhysicsSetup.quasi_static` is the setting when given, else the
-  interface's; only physics with a second-order field accept it. Measured (bar
+  interface's; only physics with a second-order field accept it. After PR #111 the
+  solid interfaces are quasi-static by default, so elastodynamics needs `dynamics:
+  dynamic`. Not yet: thermal strain in dynamic mode, because the thermal-expansion
+  coupling runs through the coupled-group path (`coupled.py`), which refuses a
+  second-order member for now (its own time loop has no generalized-alpha member). Measured (bar
   fixed at both ends, P2, 40 cells, first mode, t = 2.25 T, Δt = T/10…T/80):
   errors 6.8e-1, 1.1e-1, 2.9e-2, 7.3e-3 at ρ∞ = 1 (rates 2.57, 1.98, 2.00), 2.52,
   1.98, 2.00 at 0.8 and 2.19, 1.95, 1.99 at 0.5; energy of a plucked bar over 10
@@ -663,3 +667,23 @@ to be checked against COMSOL 6.4 in the verification PRs.
   (`omphys run`, plane stress, P2): mean tip displacement over a period within 1 %
   of `S L / E` (+0.12 %), peak within 5 % of twice it (−2.1 %), back to 6 % of it after
   one period (Δt = T/100, the wave front); the same under `mpirun -n 2`.
+- 2026-12-09 (PR 5, damping and output; choices taken under the author's
+  pre-approval): `RayleighDamping` (domain, `omphys.domain.physics.damping`) with
+  `mass` (1/s) and `stiffness` (s), both not negative, or `from_ratios` for two
+  (frequency, ratio) pairs (a pair set that needs a negative coefficient is refused);
+  YAML `damping: {rayleigh: {...}}`, a coefficient left out is 0; only physics with a
+  second-order field accept it. The velocity goes to its own files,
+  `<stem>_velocity.*` (one field per file, as every output); the acceleration on
+  request is not done yet (it needs an output-selection key the schema does not have;
+  the stepper holds it). `engine.dynamics` in the manifest: per physics and step the
+  scheme, ρ∞, `rayleigh` and `energies` (`time_s`, `kinetic_J`, `strain_J`) at the
+  output instants; the work of the loads is not computed (a user with a constant load
+  compares with `F·u`; the test does). A later dynamic step continues from the
+  displacement and velocity of an earlier dynamic step of the same physics; a
+  stationary or quasi-static step in between resets the velocity to zero. Initial
+  velocities by component (`velocity_x: ...` under `initial`) are not done yet: the
+  initial values are checked against the field variables, and an initial-only
+  quantity needs a domain notion the core does not have. Measured (suddenly loaded
+  bar, `omphys run`, ρ∞ = 1, Δt = T/100): kinetic + strain energy at the peak equals
+  the work `S H u_tip` to 6.1e-5; with 5 % damping at f1 and 3 f1 (ratios), 10.5 %
+  of that energy is gone at the peak; serial and `mpirun -n 2`.

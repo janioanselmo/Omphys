@@ -1,0 +1,67 @@
+# A thick steel pipe, hot inside and cool outside: thermal stress (thermal expansion).
+# Run it with:  omphys run examples/multiphysics/thermal_stress_pipe/model.yaml
+# Heat transfer gives the steady logarithmic temperature across the wall; the coupling
+# thermal_expansion turns it into the strain alpha (T - T_ref) of the solid (one-way).
+# A long pipe in plane strain: the ends are held axially (u_z = 0). See README.md for
+# the closed form (Timoshenko and Goodier) the results match.
+schema_version: 1
+name: thermal_stress_pipe
+description: Steel pipe, bore 100 mm, outside 200 mm radius, 100 K across the wall.
+
+geometry:
+  space: 2d_axisymmetric
+  regions: [wall]
+  boundaries: [bore, outside, bottom, top]
+  # r from the bore (xmin) to the outside (xmax); a 20 mm slice of the pipe along z.
+  source:
+    primitive: rectangle
+    origin: [100 mm, 0 mm]
+    size: [100 mm, 20 mm]
+    sides: {bore: xmin, outside: xmax, bottom: ymin, top: ymax}
+
+mesh:
+  max_size: 2.5 mm
+
+materials:
+  steel:
+    regions: wall
+    properties:
+      youngs_modulus: {value: 200 GPa, reference: generic}
+      poissons_ratio: {value: 0.3, reference: generic}
+      thermal_expansion_coefficient: {value: 12e-6 1/K, reference: generic}
+      thermal_conductivity: {value: 50 W/(m*K), reference: generic}
+    references:
+      generic:
+        citation: >-
+          Round values for a carbon steel at room temperature (E about 200 GPa,
+          nu about 0.3, alpha about 12e-6 1/K, k about 50 W/(m K)).
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    # The ends are insulated (a long pipe): the heat flows radially.
+    boundary_conditions:
+      - {type: temperature, boundaries: bore, temperature: 120 degC}
+      - {type: temperature, boundaries: outside, temperature: 20 degC}
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: [bottom, top], displacement_z: 0 m}
+
+couplings:
+  expansion:
+    type: thermal_expansion
+    physics: {heat: heat, solid: solid}
+    reference_temperature: 20 degC     # stress-free when the whole pipe is at 20 degC
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  bore: {point: [100 mm, 10 mm]}
+  middle: {point: [150 mm, 10 mm]}
+  outside: {point: [200 mm, 10 mm]}

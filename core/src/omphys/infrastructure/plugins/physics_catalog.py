@@ -4,18 +4,23 @@ from __future__ import annotations
 
 from importlib.metadata import entry_points
 
-from omphys.domain.physics import PhysicsInterface
+from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface
 from omphys.domain.shared import UnknownEntityError
 
 PHYSICS_ENTRY_POINT_GROUP = "omphys.physics"
-"""Entry-point group where modules publish their :class:`PhysicsInterface` objects."""
+"""Entry-point group where modules publish their :class:`PhysicsInterface` objects.
+
+A physics configured by the model publishes a :class:`ConfigurablePhysics` there
+instead (ADR 0026).
+"""
 
 
 class EntryPointPhysicsCatalog:
     """Find physics interfaces in the ``omphys.physics`` entry-point group.
 
     Interfaces are loaded on first use. An entry point that fails to load,
-    does not point to a ``PhysicsInterface`` or whose name differs from the
+    does not point to a ``PhysicsInterface`` (or a ``ConfigurablePhysics``) or
+    whose name differs from the
     interface's name is reported when that physics is requested.
 
     Parameters
@@ -32,8 +37,8 @@ class EntryPointPhysicsCatalog:
         """Return the names of the published physics, sorted."""
         return tuple(sorted({ep.name for ep in entry_points(group=self._group)}))
 
-    def get(self, name: str) -> PhysicsInterface:
-        """Load a physics interface by name.
+    def get(self, name: str) -> PhysicsInterface | ConfigurablePhysics:
+        """Load a physics interface, or a physics configured by the model, by name.
 
         Raises
         ------
@@ -51,7 +56,7 @@ class EntryPointPhysicsCatalog:
         except Exception as error:
             msg = f"physics {name!r} failed to load from {entry_point.value}: {error}"
             raise UnknownEntityError(msg) from error
-        if not isinstance(loaded, PhysicsInterface):
+        if not isinstance(loaded, PhysicsInterface | ConfigurablePhysics):
             msg = f"entry point {name!r} does not point to a PhysicsInterface"
             raise UnknownEntityError(msg)
         if str(loaded.name) != name:

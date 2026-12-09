@@ -6,18 +6,23 @@ from typing import Protocol
 
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.materials import Material, MaterialId
-from omphys.domain.physics import PhysicsInterface
+from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface
 
 
 class PhysicsCatalog(Protocol):
-    """The physics interfaces available to this installation (ADR 0012)."""
+    """The physics interfaces available to this installation (ADR 0012).
+
+    A physics configured by the model (a user-written PDE, ADR 0026) is a
+    :class:`ConfigurablePhysics`; the conversion builds its interface from the
+    model's ``equation`` block.
+    """
 
     def names(self) -> tuple[str, ...]:
         """Return the names of every available physics, sorted."""
         ...
 
-    def get(self, name: str) -> PhysicsInterface:
-        """Return a physics interface by name.
+    def get(self, name: str) -> PhysicsInterface | ConfigurablePhysics:
+        """Return a physics interface, or a physics configured by the model, by name.
 
         Raises
         ------

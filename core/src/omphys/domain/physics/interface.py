@@ -262,7 +262,10 @@ class PhysicsInterface:
                 msg = f"physics {self.name} repeats {what}: {', '.join(repeated)}"
                 raise InvariantViolationError(msg)
         stored = [str(p.name) for p in self.material_properties if p.needed_by_transient]
-        if self.quasi_static and stored:
+        # A second-order field keeps its inertia properties for eigenvalue steps (ADR 0028)
+        # even when transient steps solve it quasi-statically.
+        first_order = all(v.time_order == 1 for v in self.variables)
+        if self.quasi_static and stored and first_order:
             msg = (
                 f"physics {self.name} is quasi-static, so no property is needed by "
                 f"transient steps: {', '.join(stored)}"
@@ -409,6 +412,15 @@ class PhysicsSetup:
         expressions of this setup may also read (ADR 0018, section 5); unique
         names, none of them a field of this physics. The model checks that
         another physics solves each one.
+    specification : object, optional
+        What a configurable physics made of the model's ``equation`` block
+        besides the interface (ADR 0026): read by the module's formulation,
+        opaque to the core. ``None`` for the other physics.
+    equation_regions : tuple of (Identifier, ValuePath), optional
+        Regions named inside the ``equation`` block (e.g. coefficients per
+        region), each with its path under the setup; like the regions of a
+        source, they must lie within ``regions`` when these are given, and
+        the model checks that they exist.
     dynamics : Dynamics or None, optional
         For a physics with a second-order field (``FieldVariable.time_order``
         2): whether transient steps solve it with inertia; ``None`` (the
@@ -438,6 +450,8 @@ class PhysicsSetup:
     initial_conditions: tuple[InitialCondition, ...] = ()
     discretization: Discretization = field(default_factory=Discretization)
     other_fields: tuple[FieldVariable, ...] = ()
+    specification: object = None
+    equation_regions: tuple[tuple[Identifier, ValuePath], ...] = ()
     dynamics: Dynamics | None = None
     damping: RayleighDamping | None = None
 
@@ -457,6 +471,7 @@ class PhysicsSetup:
             "sources",
             "initial_conditions",
             "other_fields",
+            "equation_regions",
         ):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         if repeated := _repeated(self.regions):
@@ -476,6 +491,15 @@ class PhysicsSetup:
         self._check_boundary_conditions()
         self._check_sources()
         self._check_initial_conditions()
+        outside = [
+            str(r) for r, _ in self.equation_regions if self.regions and r not in self.regions
+        ]
+        if outside:
+            msg = (
+                f"physics {self.label}, equation: regions {_listing(sorted(set(outside)))} are "
+                f"outside the physics regions ({_listing(self.regions)})"
+            )
+            raise InvariantViolationError(msg)
 
     @property
     def quasi_static(self) -> bool:
@@ -616,6 +640,7 @@ class PhysicsSetup:
 
     @property
     def referenced_regions(self) -> tuple[Identifier, ...]:
-        """Regions named by the setup and its sources, sorted, without repeats."""
+        """Regions named by the setup, its sources and its equation, sorted, without repeats."""
         named = set(self.regions) | {r for s in self.sources for r in s.regions}
+        named |= {r for r, _ in self.equation_regions}
         return tuple(sorted(named))
