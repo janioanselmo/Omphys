@@ -81,3 +81,9 @@ Answers to the questions of PR #82 (`SOLID_PR82_QUESTIONS`):
 - Lamé cylinder under internal pressure, plane strain: axisymmetric u_r error
   8.5e-5 (P1), 1.5e-6 (P2), von Mises 1.1e-2 (P1), 2.1e-4 (P2); 3D quarter
   (P2) 1.1e-3 and 7.9e-3; pressure resultants exact.
+- Hyperelasticity (`test_solid_hyperelastic.py`): MMS with large displacements,
+  neo-Hookean plane strain P1 2.00 / P2 2.97, 3D 1.96 / 2.94, axisymmetric
+  2.03 / 3.07, Saint Venant-Kirchhoff plane strain 1.98 / 2.97; uniaxial stretch
+  (1.5; 0.7 neo-Hookean, 0.85 Saint Venant-Kirchhoff, in increments) against the
+  closed form to 1e-9 in 3D, plane strain and axisymmetric, by displacement, dead
+  traction and follower pressure; small strains equal to linear elasticity.

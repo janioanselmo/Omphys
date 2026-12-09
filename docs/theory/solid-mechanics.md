@@ -315,6 +315,22 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     3.38e-4 against 3.29e-4 at T/100);
   - suddenly heated bar (`thermal_expansion`, `omphys-multiphysics`): mean tip +0.12 %
     from $\alpha \Delta T L$, peak 1.96 times it.
+- **Hyperelasticity** (`test_solid_hyperelastic.py`):
+  - manufactured large displacements (gradients up to about 0.5), body force
+    $-\nabla_X \cdot \mathbf{P}$ and traction $\mathbf{P} \mathbf{N}$ of the test's own
+    stress, applied in 4 load increments; L2 rates: neo-Hookean plane strain P1 2.00,
+    P2 2.97; 3D P1 1.96, P2 2.94; axisymmetric P1 2.03, P2 3.07; Saint Venant-Kirchhoff
+    plane strain P1 1.98, P2 2.97;
+  - uniaxial stretch of a block (3D, plane strain) and a cylinder (axisymmetric) on
+    rollers, P1 (homogeneous, so exact): displacement, reaction $P_{11} A_0$, Cauchy and
+    von Mises stress against the closed form (the lateral stretch from $P_{22} = 0$) to
+    1e-9 or better; neo-Hookean at stretch 1.5 (one step) and 0.7 (10 increments), Saint
+    Venant-Kirchhoff at 1.5 and 0.85 (at 0.7 it follows a non-uniform state with 5 % less
+    force: its softening in compression); neo-Hookean at 1.5 by a dead traction $P_{11}$
+    (5 Newton iterations), a follower pressure $-\sigma_{11}$ (5) and 4 increments (22);
+  - small strains (steel cantilever, P2, strains ~1e-6): both models give the linear
+    displacements within 2e-6 relative, the von Mises peak within 1.4e-5 and the
+    reactions within 2e-3 N of 1.7 kN (the follower pressure turns with the tip).
 
 ## Tutorial: a steel cantilever
 
