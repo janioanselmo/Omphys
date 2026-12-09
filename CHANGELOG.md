@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- COMSOL benchmark of the heat flow through an interface
+  (`benchmarks/validation/heat_interface_comsol`, ADR 0020): the copper block on the steel
+  plate with `joint` between them; COMSOL 6.4 script (`HeatInterface.java`, five meshes,
+  direct solver), tables, `compare.py`, `run_variants.sh` and the integration test
+  `test_heat_interface_comsol.py`. The flow from copper into steel (19.333 W) agrees with
+  COMSOL's energy balance within COMSOL's mesh spread on the P2 2 mm mesh (3.4e-5 W
+  stationary, 3.9e-5 W at the end of the transient).
 - Adaptive time stepping (ADR 0023, proposed): an optional `adaptive` mapping on a transient
   step (`tolerance`, `initial_step`, `min_step`, `max_step`) chooses the steps by step
   doubling with an error-per-step controller; `span.step` becomes the output interval and its

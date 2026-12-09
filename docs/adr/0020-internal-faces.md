@@ -429,7 +429,17 @@ physics:
   sum in the 2D MMS), unless the whole interface is fixed. Measured: wall
   exact to 1e-9, MMS orders P1 1.95 and P2 4.2, MPI equal. Gradient-type
   `BoundaryIntegrand`s on interfaces are not evaluated (no module asks for
-  one). Still open: the COMSOL copper → steel benchmark.
+  one).
+- **COMSOL benchmark, copper → steel (2026-12-08).**
+  `benchmarks/validation/heat_interface_comsol` (the `heat_plate_comsol` problem with
+  `joint` between copper and steel). COMSOL's reference is the copper's energy balance
+  (source − convective flow through its top face − storage): 19.333140 W stationary,
+  18.584829 W at 299.5 s (Extremely fine; mesh spread 6.7e-5 and 1.0e-4 W). Omphys P2
+  2 mm: +3.4e-5 and −3.9e-5 W, within that spread; P2 4 mm +1.3e-4 W; P1 converges
+  (1.6e-3 → 2.4e-4 W); `mpirun -n 2` equal to 1e-11 W. COMSOL's own surface integral of
+  the gradient flux on the two faces is 2.5 % high (copper side) and 1.1 % low (steel side)
+  even on its finest mesh, as the gradient flow of Omphys here: the consistent flow is the
+  one to publish.
 
 - **Feasibility on dolfinx 0.11 (2026-12-08, standalone prototypes, WSL, P1/P2, 2D/3D,
   serial and 2–4 processes, one partition with every interface facet on a process

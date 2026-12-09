@@ -2,6 +2,11 @@
 
 How to set up a comparison: `docs/how-to/compare-with-another-code.md`.
 
+| Case | Reference | Question |
+| --- | --- | --- |
+| [`heat_plate_comsol`](heat_plate_comsol/README.md) | COMSOL 6.4 | Temperatures and boundary heat flows of a steel plate with a heated copper block, stationary and transient |
+| [`heat_interface_comsol`](heat_interface_comsol/README.md) | COMSOL 6.4 | The same problem: heat flow through the copper/steel interface (ADR 0020), on both sides |
+
 Each case is a folder `<name>/` with `model.yaml`, `reference/` (original files and
 exported tables, untouched), a comparison script and a `README.md` that follows this
 template:
