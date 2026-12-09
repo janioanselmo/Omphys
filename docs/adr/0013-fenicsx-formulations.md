@@ -168,6 +168,11 @@ duplicate tag lookups, unit handling and material checks.
   Manifest: `nonlinear_storage` lists the physics. Optional, so the contract
   is extended without breaking it.
 
+- 2026-12-08 (interfaces, ADR 0020): the context gains `dS(interfaces)`
+  (interior-facet measure whose `'+'` side is the first region of each
+  interface), `interface_normal`, `interface_sides`, `interface_tag` and
+  `facet_tag`; `boundary_dofs` accepts interfaces. Additions only.
+
 ## Alternatives considered
 
 - **Put the formulation in the `PhysicsInterface`:** the interface is in the

@@ -407,6 +407,19 @@ physics:
   interfaces. No mapping report for primitives: the interfaces entry from
   `tag_interfaces` is the only one.
 
+- **PR 3, context and heat (2026-12-08).** `FenicsxContext.dS(interfaces)`
+  builds one `subdomain_data` for every interface (UFL takes one per integral
+  type in a form) from `compute_integration_domains`, with the pairs of each
+  facet swapped so that the first region is `'+'` (O1); the axisymmetric weight
+  is `2 pi r('+')`. `interface_normal`, `interface_sides`, `interface_tag` and
+  `facet_tag` (outer boundary or interface) are new; `boundary_dofs` takes
+  either, so `temperature` works on interfaces. `boundary_tag`/`ds` stay outer
+  only, so a `ds` on an interface cannot integrate nothing in silence. Heat:
+  `surface_heat_source` is `q_s v('+') dS` on the right-hand side.
+  `omphys run` refuses only `CONTACT` conditions now. Measured: the axisymmetric
+  weight on `dS` and a fixed value on an interface (both were "not measured"
+  below). Still open for PR 4: interface quantities.
+
 - **Feasibility on dolfinx 0.11 (2026-12-08, standalone prototypes, WSL, P1/P2, 2D/3D,
   serial and 2–4 processes, one partition with every interface facet on a process
   boundary).** Interface facets from the cell tags: counts exact (612/612 in 3D),

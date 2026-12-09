@@ -21,11 +21,14 @@ from omphys.application.ports.simulation import (
     ManifestWriter,
     MeshedGeometry,
     ProbeSummary,
+    RangeWarning,
     SimulationError,
     SolverBackend,
     SolveResult,
 )
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.domain.model import SimulationModel
+from omphys.domain.physics import BoundaryConditionKind
 from omphys.domain.results import LineProbe, PointProbe, Probe
 
 MANIFEST_NAME = "manifest.json"
@@ -136,6 +139,32 @@ def _probe_entry(summary: ProbeSummary, probes: dict[str, Probe]) -> dict[str, A
     return entry
 
 
+RANGE_KEYS = {"extrapolated": "range_of_table", "outside_valid_for": "valid_for"}
+"""Manifest key of the property's range, by kind of :class:`RangeWarning`."""
+
+
+def _warning_entry(warning: RangeWarning) -> dict[str, Any]:
+    """Manifest entry of a material table or validity range left by a solved field.
+
+    The property's range is ``range_of_table`` (first and last points) or
+    ``valid_for``, after ``kind``; ``range_of_field`` is the field's range over
+    the material's regions, in the same SI ``unit``.
+    """
+    return {
+        "study": warning.study,
+        "step": warning.step,
+        "physics": warning.physics,
+        "material": warning.material,
+        "property": warning.property,
+        "regions": list(warning.regions),
+        "field": warning.field,
+        "unit": warning.unit,
+        "kind": warning.kind,
+        RANGE_KEYS.get(warning.kind, "range"): list(warning.limits),
+        "range_of_field": [warning.minimum, warning.maximum],
+    }
+
+
 def run_model(
     path: Path,
     output_dir: Path | None,
@@ -180,14 +209,8 @@ def run_model(
     if not validation.ok or validation.model is None or validation.document is None:
         return RunReport(validation, output_dir, problems=validation.problems)
     model = validation.model
-    if model.geometry.interfaces:
-        names = ", ".join(str(name) for name in model.geometry.interface_names)
-        problem = Problem(
-            f"interfaces between regions ({names}) are validated but not solved yet "
-            "(ADR 0020); remove geometry.interfaces and the conditions on them to run",
-            ("geometry", "interfaces"),
-        )
-        return RunReport(validation, output_dir, problems=(problem,))
+    if refused := _contact_conditions(model):
+        return RunReport(validation, output_dir, problems=refused)
     if output_dir is None:
         output_dir = path.parent / RESULTS_FOLDER / str(model.name)
     started = clock()
@@ -231,7 +254,31 @@ def run_model(
             else {}
         ),
         **({"probes": [_probe_entry(s, probes) for s in result.probes]} if result.probes else {}),
+        **({"warnings": [_warning_entry(w) for w in result.warnings]} if result.warnings else {}),
         "files": [str(p) for p in result.files],
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
     return RunReport(validation, output_dir, mesh, result, (), manifest)
+
+
+def _contact_conditions(model: SimulationModel) -> tuple[Problem, ...]:
+    """Refuse conditions that break the field on an interface (ADR 0020, class 2).
+
+    A contact resistance needs one field per side (sub-meshes, ADR 0020 PRs
+    6-7); interfaces with continuous fields (perfect contact, surface sources,
+    fixed values) are solved.
+    """
+    problems = []
+    for setup in model.physics:
+        for index, condition in enumerate(setup.boundary_conditions):
+            kind = setup.interface.boundary_condition_type(condition.type).kind
+            if kind is BoundaryConditionKind.CONTACT:
+                problems.append(
+                    Problem(
+                        f"physics {setup.label}: boundary condition {condition.type} breaks the "
+                        "field on an interface, which is validated but not solved yet "
+                        "(ADR 0020)",
+                        ("physics", str(setup.label), "boundary_conditions", index),
+                    )
+                )
+    return tuple(problems)

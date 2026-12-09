@@ -14,6 +14,7 @@ from omphys.application.ports.simulation import (
     FieldSummary,
     MeshedGeometry,
     ProbeSummary,
+    RangeWarning,
     SimulationError,
     SolveResult,
 )
@@ -322,14 +323,111 @@ def test_manifest_without_probes_has_no_probe_section(model_file: Path, tmp_path
     assert "probes" not in _run(model_file, tmp_path).manifest
 
 
-def test_models_with_interfaces_are_refused_before_meshing(tmp_path: Path) -> None:
+def test_models_with_interfaces_are_meshed_and_solved(tmp_path: Path) -> None:
     path = tmp_path / "layered.yaml"
     path.write_text(LAYERED, encoding="utf-8")
     mesher, solver = Mesher(), Solver()
     report = _run(path, tmp_path / "out", mesher, solver)
-    assert not report.ok
-    [problem] = report.problems
-    assert "interfaces between regions (joint) are validated but not solved yet" in problem.message
-    assert problem.location == ("geometry", "interfaces")
-    assert mesher.calls == []
-    assert solver.calls == []
+    assert report.ok, report.problems
+    assert len(mesher.calls) == len(solver.calls) == 1
+
+
+def test_conditions_that_break_the_field_are_refused() -> None:
+    from omphys.application.use_cases.run_model import _contact_conditions
+    from omphys.domain.geometry import Boundary, Geometry, Region, Space
+    from omphys.domain.materials import ConstantModel, Material, MaterialId, Property, Reference
+    from omphys.domain.model import MaterialAssignment
+    from omphys.domain.physics import (
+        BoundaryCondition,
+        BoundaryConditionKind,
+        BoundaryConditionType,
+        FieldVariable,
+        Parameters,
+        ParameterSpec,
+        PhysicsInterface,
+        PhysicsSetup,
+        Placement,
+    )
+    from omphys.domain.shared import Identifier, Quantity
+    from omphys.domain.study import Stationary, Study
+
+    i = Identifier
+    toy = PhysicsInterface(
+        name=i("toy"),
+        variables=(FieldVariable(i("temperature"), "K"),),
+        boundary_condition_types=(
+            BoundaryConditionType(
+                i("contact"),
+                BoundaryConditionKind.CONTACT,
+                (ParameterSpec(i("resistance"), "m**2*K/W"),),
+                placement=Placement.INTERFACE,
+            ),
+        ),
+        material_properties=(ParameterSpec(i("thermal_conductivity"), "W/(m*K)"),),
+    )
+    geometry = Geometry(
+        Space.LINE,
+        (Region(i("rod")), Region(i("wire"))),
+        (Boundary(i("joint"), sides=(i("rod"), i("wire"))),),
+    )
+    steel = Material(
+        MaterialId("metals/steel"),
+        "steel",
+        (
+            Property(
+                i("thermal_conductivity"), ConstantModel(Quantity.parse("16 W/(m*K)")), i("b")
+            ),
+        ),
+        (Reference(i("b"), "Author, Title, 2020."),),
+    )
+    contact = BoundaryCondition(
+        i("contact"), (i("joint"),), Parameters.of({"resistance": Quantity.parse("1e-4 m**2*K/W")})
+    )
+    model = SimulationModel(
+        i("case"),
+        geometry,
+        (MaterialAssignment(i("steel"), steel, geometry.region_names),),
+        (PhysicsSetup(i("heat"), toy, (), (contact,)),),
+        (Study(i("main"), (Stationary(),)),),
+    )
+    [problem] = _contact_conditions(model)
+    assert "boundary condition contact breaks the field on an interface" in problem.message
+    assert problem.location == ("physics", "heat", "boundary_conditions", 0)
+
+
+class WarningSolver(Solver):
+    """Reports a table left (extrapolated) and a validity range left."""
+
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        result = super().solve(model, mesh, output_dir)
+        where = ("main", 1, "heat", "steel", "thermal_conductivity", ("rod",), "temperature", "K")
+        warnings = (
+            RangeWarning(*where, "extrapolated", (300.0, 350.0), 273.15, 373.15),
+            RangeWarning(*where, "outside_valid_for", (280.0, 600.0), 273.15, 373.15),
+        )
+        return replace(result, warnings=warnings)
+
+
+def test_manifest_records_the_tables_left(model_file: Path, tmp_path: Path) -> None:
+    report = _run(model_file, tmp_path / "out", solver=WarningSolver())
+    assert report.ok, [str(p) for p in report.problems]
+    table, valid = report.manifest["warnings"]
+    common = {
+        "study": "main",
+        "step": 1,
+        "physics": "heat",
+        "material": "steel",
+        "property": "thermal_conductivity",
+        "regions": ["rod"],
+        "field": "temperature",
+        "unit": "K",
+        "range_of_field": [273.15, 373.15],
+    }
+    assert table == {**common, "kind": "extrapolated", "range_of_table": [300.0, 350.0]}
+    assert valid == {**common, "kind": "outside_valid_for", "valid_for": [280.0, 600.0]}
+
+
+def test_manifest_without_warnings_has_no_warning_section(
+    model_file: Path, tmp_path: Path
+) -> None:
+    assert "warnings" not in _run(model_file, tmp_path).manifest

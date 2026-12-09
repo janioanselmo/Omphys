@@ -14,6 +14,7 @@ from omphys.application.dto.convert import Problem
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
     ProbeSummary,
+    RangeWarning,
     SimulationError,
 )
 from omphys.application.use_cases.list_modules import ModuleStatus
@@ -163,6 +164,8 @@ def run_command(
         typer.echo(f"    {line}")
     for note in report.result.info.get("notes", ()):
         typer.echo(f"    note: {note}")
+    for line in _range_lines(report.result.warnings):
+        typer.echo(f"    warning: {line}")
     typer.echo(f"    results in {report.output_dir}")
 
 
@@ -177,6 +180,24 @@ def _boundary_lines(quantities: Iterable[BoundaryQuantity]) -> list[str]:
         lines.append(
             f"{q.physics}.{q.name} through {q.boundary}: {q.value:.6g} {q.unit}{at}{where}"
         )
+    return lines
+
+
+def _range_lines(warnings: Iterable[RangeWarning]) -> list[str]:
+    """Lines with each material table or validity range a field left; the step when it matters."""
+    warnings = tuple(warnings)
+    steps = {(w.study, w.step) for w in warnings}
+    lines = []
+    for w in warnings:
+        where = f" ({w.study}, step {w.step})" if len(steps) > 1 else ""
+        field = f"{w.physics}.{w.field} {w.minimum:.6g} to {w.maximum:.6g} {w.unit}"
+        limits = f"{w.limits[0]:.6g} to {w.limits[1]:.6g} {w.unit}"
+        regions = ", ".join(w.regions)
+        if w.kind == "extrapolated":
+            what = f"left the table of {w.property} ({limits}); end values held"
+        else:
+            what = f"left the valid_for range of {w.property} ({limits})"
+        lines.append(f"{field} in material {w.material} (regions {regions}) {what}{where}")
     return lines
 
 
