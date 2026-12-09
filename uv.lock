@@ -14,6 +14,7 @@ members = [
     "omphys-freecad",
     "omphys-heat",
     "omphys-multiphysics",
+    "omphys-pde",
     "omphys-solid",
     "omphys-species",
     "omphys-workspace",
@@ -1126,6 +1127,7 @@ dependencies = [
     { name = "omphys" },
     { name = "omphys-electric" },
     { name = "omphys-heat" },
+    { name = "omphys-solid" },
 ]
 
 [package.metadata]
@@ -1133,7 +1135,19 @@ requires-dist = [
     { name = "omphys", editable = "core" },
     { name = "omphys-electric", editable = "modules/electric" },
     { name = "omphys-heat", editable = "modules/heat" },
+    { name = "omphys-solid", editable = "modules/solid" },
 ]
+
+[[package]]
+name = "omphys-pde"
+version = "0.1.0"
+source = { editable = "modules/pde" }
+dependencies = [
+    { name = "omphys" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-solid"
@@ -1167,6 +1181,7 @@ dependencies = [
     { name = "omphys-freecad" },
     { name = "omphys-heat" },
     { name = "omphys-multiphysics" },
+    { name = "omphys-pde" },
     { name = "omphys-solid" },
     { name = "omphys-species" },
 ]
@@ -1197,6 +1212,7 @@ requires-dist = [
     { name = "omphys-freecad", editable = "integrations/freecad_workbench" },
     { name = "omphys-heat", editable = "modules/heat" },
     { name = "omphys-multiphysics", editable = "modules/multiphysics" },
+    { name = "omphys-pde", editable = "modules/pde" },
     { name = "omphys-solid", editable = "modules/solid" },
     { name = "omphys-species", editable = "modules/species" },
 ]

@@ -329,6 +329,7 @@ class FenicsxSolverBackend:
                                     member.summary,
                                     now,
                                     known_fields(model, states, [str(member.setup.label)]),
+                                    member.store,
                                 )
                                 solved.append(
                                     (

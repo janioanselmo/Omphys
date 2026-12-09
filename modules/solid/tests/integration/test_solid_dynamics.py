@@ -47,6 +47,7 @@ physics:
   solid:
     type: solid_mechanics_plane_stress
     discretization: {{degree: 2}}
+    dynamics: dynamic
     boundary_conditions:
       - {{type: prescribed_displacement, boundaries: left, displacement_x: 0 m}}
       - {{type: prescribed_displacement, boundaries: [bottom, top], displacement_y: 0 m}}

@@ -257,6 +257,36 @@ def test_the_manifest_summary_lists_fields_flows_probes_and_warnings() -> None:
     assert text.endswith("Results folder: /x\n")
 
 
+def test_vector_probes_are_listed_by_component() -> None:
+    # Since PR #97, a vector field's value, min and max are lists, named by components.
+    probes = [
+        {
+            "physics": "solid",
+            "field": "displacement",
+            "probe": "tip",
+            "kind": "point",
+            "unit": "m",
+            "components": ["x", "y"],
+            "value": [1.234567891e-4, -2.5e-5],
+        },
+        {
+            "physics": "solid",
+            "field": "displacement",
+            "probe": "edge",
+            "kind": "line",
+            "unit": "m",
+            "components": ["x", "y"],
+            "points": 5,
+            "min": [0.0, -1e-5],
+            "max": [1e-4, 0.0],
+        },
+    ]
+    text = manifest_summary({"probes": probes})
+    assert "solid.displacement at tip: x 0.000123457, y -2.5e-05 m" in text
+    assert "solid.displacement at edge: x 0 to 0.0001, y -1e-05 to 0 m (5 points)" in text
+    assert "[" not in text
+
+
 def test_an_empty_manifest_still_gives_a_summary() -> None:
     text = manifest_summary({})
     assert text.startswith("Omphys ?: model ?")

@@ -652,7 +652,11 @@ to be checked against COMSOL 6.4 in the verification PRs.
   (`PhysicsSetup.dynamics`, coordinator's request for the thermal-expansion
   coupling, PR #111, which makes the solid quasi-static by default in transient
   steps): `PhysicsSetup.quasi_static` is the setting when given, else the
-  interface's; only physics with a second-order field accept it. Measured (bar
+  interface's; only physics with a second-order field accept it. After PR #111 the
+  solid interfaces are quasi-static by default, so elastodynamics needs `dynamics:
+  dynamic`. Not yet: thermal strain in dynamic mode, because the thermal-expansion
+  coupling runs through the coupled-group path (`coupled.py`), which refuses a
+  second-order member for now (its own time loop has no generalized-alpha member). Measured (bar
   fixed at both ends, P2, 40 cells, first mode, t = 2.25 T, Δt = T/10…T/80):
   errors 6.8e-1, 1.1e-1, 2.9e-2, 7.3e-3 at ρ∞ = 1 (rates 2.57, 1.98, 2.00), 2.52,
   1.98, 2.00 at 0.8 and 2.19, 1.95, 1.99 at 0.5; energy of a plucked bar over 10
