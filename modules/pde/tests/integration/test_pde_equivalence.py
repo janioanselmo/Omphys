@@ -172,7 +172,7 @@ physics:
       - {type: outflow, boundaries: outlet}
       - {type: molar_flux, boundaries: fed, molar_flux: 0.002 mol/(m^2*s)}
     sources:
-      - {type: advection, velocity_x: 0.05 m/s, velocity_y: 0.01 m/s}
+      - {type: advection, velocity_x: 0.05 m/s, velocity_y: 0.01 m/s, streamline_stabilization: 0}
       - {type: reaction, rate_constant: 0.02 1/s}
       - {type: species_source, production_rate: 0.001 mol/(m^3*s)}
 """
