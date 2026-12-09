@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0025 aceitas; 0025 em 09/12/2026).
+Decisões: `docs/adr/` (0001–0025 aceitas; 0026 proposta).
 
 ## Situação atual
 
@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0025 aceitas; 0025 em 09/12/2026).
 
 ### Onde paramos
 
-**COMECE AQUI (09/12/2026), ORDEM:** (1) `SUBDOMAIN_PHYSICS` (ADR 0025): PRs 1 e 2 (onda 4 da noite); (2) `SURFACE_TO_SURFACE_RADIATION` (modelo concentrado na `main`, PR #91): PRs 5 a 7; (3) `COUPLING_SEGREGATED_JOULE` (segregado e Joule na `main`, PR #89): item 3, monolítico; (4) `FREECAD_FEM_SOLVER`: teste do Jânio com interface; (5) `INTERNAL_FACES_DS` (classe 2 completa, PRs #68 e #81): opcionais e PR 8.
+**COMECE AQUI (09/12/2026), ORDEM:** (1) respostas do Jânio às perguntas da noite: `ADR_0026_PDE_QUESTIONS`, `ADR_0022_PR3_QUESTIONS`, `S2S_PR91_QUESTIONS`, `COUPLING_PR89_QUESTIONS`, `CONTACT_PR81_QUESTIONS`, `SOLID_PR82_QUESTIONS`, `SPECIES_PR83_QUESTIONS`, `SUBDOMAIN_PR94_QUESTIONS`, e `WSL_ENV_MODULES`; (2) `SURFACE_TO_SURFACE_RADIATION` (modelo concentrado na `main`, PR #91): PR 6, Jacobiana exata, depois PRs 5 e 7; (3) `COUPLING_SEGREGATED_JOULE` (segregado e Joule na `main`, PR #89): item 3, monolítico; (4) `SUBDOMAIN_PHYSICS` (PRs 1 e 2 na `main`, #93 e #94): PR 3, acoplamento entre malhas; (5) `FREECAD_FEM_SOLVER`: teste do Jânio com interface.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
