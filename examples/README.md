@@ -13,7 +13,7 @@ and a short README explaining what it shows.
 | [`electric/busbar`](electric/busbar/README.md) | Stationary electric currents in a copper busbar with 10 mV between its ends: the boundary `current` against Ohm's law (R = L/(σA)). |
 | [`solid/cantilever`](solid/cantilever/README.md) | Linear elastic steel cantilever in plane stress (P2): tip deflection against Euler-Bernoulli, reaction force at the clamp, von Mises stress. |
 | [`solid/cantilever_modes`](solid/cantilever_modes/README.md) | Natural frequencies of a 3D steel cantilever (P2, `eigenfrequency` step): the first bending pairs against Euler-Bernoulli, mode shapes as an XDMF series indexed by mode number. |
-| [`species/reactive_channel`](species/reactive_channel/README.md) | Steady transport along a channel with plug flow, dispersion and first-order decay, SUPG on: outlet concentration and molar flows against the closed form. |
+| [`species/reactive_channel`](species/reactive_channel/README.md) | Steady transport along a channel with plug flow, dispersion and first-order decay, SUPG on (the default): outlet concentration and molar flows against the closed form. |
 | [`multiphysics/joule_wire`](multiphysics/joule_wire/README.md) | Copper wire heated by its own current: electric currents and heat transfer coupled by `joule_heating`, with the conductivity tabulated in the temperature (one coupled group, segregated fixed point); Joule power against U I. |
 
 ```bash
