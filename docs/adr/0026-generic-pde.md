@@ -961,3 +961,36 @@ for the coefficient form. Choices made under the author's pre-approval:
   Péclet warning, the manifest's record of the split (section 7), electric
   equivalence and the sub-domain test of the verification plan.
 
+## Note (2026-12-09): items 2 and 5 and the Péclet note
+
+Done under the author's pre-approval, in one PR:
+
+- **`diff` (item 2).** `diff(<field>, <coordinate>)` is parsed (no `eval`) into
+  a `Derivative` node with two bare names; the parser refuses other arguments,
+  `t` and anything not a coordinate. `Scope.derivatives` lists the fields whose
+  derivatives a scope allows; empty by default, so every other parameter of
+  every physics refuses `diff` with a message naming where it is available. The
+  `pde` coefficient rule allows the physics' own field only (not boundary
+  conditions, not other physics' fields: PR 7). The dimension is [u]/m and the
+  dependence is `FIELD` (not `SPACE`), so the term goes to Newton's method. The
+  UFL translator gives `ufl.grad(u)[i]`, `i` the coordinate's position in the
+  space (`r`, `z` are mesh x, y). MMS with `c = 1 + 0.5 u_x² + 0.1 u_y²`: P1 1.93,
+  P2 3.07.
+- **`omphys verify` (item 5).** A `verification:` block (`solution`, optional
+  `physics`, `field`, `levels` 3–6) is checked by `omphys validate`
+  (`ValidationReport.verification`) and ignored by `omphys run`. The core use
+  case `verify_model` meshes the model `levels` times with `mesh.max_size`
+  halved and calls the port `ManufacturedSolver`; its FEniCSx adapter asks the
+  physics' formulation for `manufactured(context, setup, exact, v)`, the
+  residual at the manufactured solution written from the strong operator, and
+  solves `F(u; v) = M(v)` with Newton's method, the Dirichlet boundaries taking
+  the solution. Rates are least-squares slopes in `N^(-1/d)`; the command passes
+  when both reach `p + 1 − 0.25` and `p − 0.25`. Any physics may offer
+  `manufactured`; today only `pde` does (others answer that they cannot be
+  verified this way). `by_region` is refused. Measured: 2.15/1.08 (P1),
+  3.26/2.13 (P2) and 3.12/2.09 (axisymmetric P2); an altered weak form gives
+  −0.19. Not done: `--per-term`.
+- **Péclet.** `FenicsxContext.notes` lets a formulation add run notes; the
+  `pde` formulation notes the largest cell Péclet number `|α + β| h / (2 c_v)`
+  (c_v the diffusion along the flow) above 1, for coefficients that do not
+  depend on the field. Coupled (segregated) solves do not collect the notes yet.

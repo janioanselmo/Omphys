@@ -15,6 +15,9 @@ can come out of it. Grammar, from the loosest binding to the tightest::
     power      := atom ["^" unary]            (right-associative)
     atom       := NUMBER ["[" UNIT "]"] | NAME | NAME "(" arguments ")" | "(" expression ")"
 
+``diff(<field>, <coordinate>)`` is read as a call but must take two bare names,
+a field and a coordinate; it becomes a :class:`Derivative` node (ADR 0026).
+
 So ``-2^2`` is ``-(2^2)``, ``2^3^2`` is ``2^(3^2)`` and ``t/30[s]`` is ``t/(30 s)``.
 """
 
@@ -28,9 +31,14 @@ from dataclasses import dataclass
 from omphys.domain.expressions.errors import ExpressionError
 from omphys.domain.expressions.nodes import (
     CONSTANTS,
+    COORDINATES,
+    DIFF,
+    TABLE_TIME,
+    TIME,
     Binary,
     Call,
     Conditional,
+    Derivative,
     Literal,
     Node,
     Unary,
@@ -61,6 +69,7 @@ FUNCTIONS: dict[str, tuple[int, int | None]] = {
     "tan": (1, 1),
     "tanh": (1, 1),
     "atan2": (2, 2),
+    DIFF: (2, 2),
 }
 """Built-in functions and their numbers of arguments (least, most; ``None``: no limit)."""
 
@@ -359,6 +368,23 @@ class _Parser:
             raise self.fail(str(error), token) from error
         return Literal(value.si_value, dimension, token.start, token.end, token.unit, absolute)
 
+    def derivative(self, arguments: list[Node], start: int, end: int) -> Derivative:
+        """Read ``diff(field, coordinate)``: two bare names, a field and a spatial coordinate."""
+        field, coordinate = arguments
+        if not isinstance(field, Variable) or field.name in (*COORDINATES, TIME, TABLE_TIME):
+            msg = "the first argument of diff must be the name of a solved field, as in diff(u, x)"
+            raise ExpressionError(msg, self.text, field.start, max(field.end, field.start + 1))
+        if not isinstance(coordinate, Variable) or coordinate.name not in COORDINATES:
+            listed = ", ".join(COORDINATES)
+            msg = (
+                f"the second argument of diff must be a coordinate ({listed}); "
+                "time derivatives are not available in expressions"
+            )
+            raise ExpressionError(
+                msg, self.text, coordinate.start, max(coordinate.end, coordinate.start + 1)
+            )
+        return Derivative(field.name, coordinate.name, start, end)
+
     def call(self, name: Token) -> Node:
         if name.text not in FUNCTIONS:
             known = ", ".join(FUNCTIONS)
@@ -379,6 +405,8 @@ class _Parser:
             wanted = f"{least}" if least == most else f"at least {least}"
             msg = f"{name.text} takes {wanted} argument(s), got {count}"
             raise ExpressionError(msg, self.text, name.start, close.end)
+        if name.text == DIFF:
+            return self.node(self.derivative(arguments, name.start, close.end))
         if name.text == "if":
             condition, if_true, if_false = arguments
             return self.node(Conditional(condition, if_true, if_false, name.start, close.end))

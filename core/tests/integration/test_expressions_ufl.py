@@ -69,6 +69,9 @@ CASES: list[tuple[str, Reference]] = [
     ("(x/1[m])^2.5 - x^2/1[m^2] + 2^(y/1[m])", lambda x, y, temp: x**2.5 - x**2 + 2**y),
     ("5[K/min]*t + 20[degC]", lambda x, y, temp: 5 / 60 * T_NOW + 293.15),
     ("temperature - 300[K]", lambda x, y, temp: temp - 300.0),
+    # temperature = 300 K + 100 K/m * x (exact in P1): its gradient is (100, 0) K/m (ADR 0026)
+    ("diff(temperature, x)*1[m] + 3*diff(temperature, y)*1[m]", lambda x, y, temp: 100.0),
+    ("sqrt(diff(temperature, x)^2 + diff(temperature, y)^2) * 2[m]", lambda x, y, temp: 200.0),
 ]
 
 
@@ -125,6 +128,10 @@ def test_table_in_time_is_evaluated_at_the_current_time() -> None:
 def test_unavailable_fields_and_unchecked_extrapolation_are_refused() -> None:
     with pytest.raises(SimulationError, match="depends on temperature, which is not available"):
         _evaluate(Expression.parse("temperature"), fields=False)
+    with pytest.raises(SimulationError, match="temperature is not available here"):
+        _evaluate(Expression.parse("diff(temperature, x)"), fields=False)
+    with pytest.raises(SimulationError, match="coordinates here are x, y"):
+        _evaluate(Expression.parse("diff(temperature, z)"))
     table = _table("x", "m", Interpolation.LINEAR, extrapolation=Extrapolation.ERROR)
     with pytest.raises(SimulationError, match="table in x with extrapolation: error"):
         _evaluate(table)

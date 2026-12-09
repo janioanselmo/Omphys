@@ -18,7 +18,9 @@ from omphys.application.use_cases.list_modules import (
 )
 from omphys.application.use_cases.run_model import RunReport, run_model
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.application.use_cases.verify_model import VerificationReport, verify_model
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
+from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
 from omphys.infrastructure.gmsh.mesher import GmshMesher
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
@@ -124,6 +126,39 @@ def run(
         solver=FenicsxSolverBackend(),
         manifest_writer=JsonManifestWriter(),
         core_version=__version__,
+        couplings=EntryPointCouplingCatalog(),
+    )
+
+
+def verify(path: str | Path, material_folders: Iterable[str | Path] = ()) -> VerificationReport:
+    """Run the convergence study of a model's ``verification:`` block (ADR 0026).
+
+    The physics the block names is solved, stationary, with the source and
+    boundary data that make the manufactured solution exact, on meshes with
+    ``mesh.max_size`` halved at each level; the L2 and H1 errors must fall at
+    rates ``p + 1`` and ``p``. Needs the FEM engine.
+
+    Parameters
+    ----------
+    path : str or Path
+        The model file (YAML).
+    material_folders : iterable of str or Path, optional
+        As in :func:`validate`.
+
+    Returns
+    -------
+    VerificationReport
+        ``report.levels`` (errors per mesh), ``report.l2_rate``,
+        ``report.h1_rate``, ``report.expected``, ``report.ok`` and ``report.problems``.
+    """
+    model_file = Path(path)
+    return verify_model(
+        model_file,
+        reader=YamlDocumentReader(),
+        catalog=EntryPointPhysicsCatalog(),
+        materials=_material_library(model_file, material_folders),
+        mesher=GmshMesher(),
+        solver=FenicsxManufacturedSolver(),
         couplings=EntryPointCouplingCatalog(),
     )
 

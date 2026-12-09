@@ -464,3 +464,9 @@ left open were settled with these defaults, which later ADRs may revisit:
   - Initial values are interpolated at the start of the step (they may vary
     in space only, so the time does not matter). The boundary heat flow is
     unchanged.
+- 2026-12-09 (ADR 0026, item 2): `diff(<field>, <coordinate>)`, the partial
+  derivative of a solved field, joins the grammar as a `Derivative` node, with
+  dimension [field]/m and a `FIELD` dependence. It is allowed only where the
+  scope lists the field in `Scope.derivatives` (today the coefficients of a
+  `pde` physics, of its own field); everywhere else it is refused with the
+  column. Translated to `ufl.grad(u)[i]`.

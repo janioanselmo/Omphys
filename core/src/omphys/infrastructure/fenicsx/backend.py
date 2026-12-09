@@ -394,6 +394,7 @@ class FenicsxSolverBackend:
                             frozen,
                             reports,
                             dynamics,
+                            notes,
                         )
                         subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
@@ -603,6 +604,7 @@ class FenicsxSolverBackend:
         fields: Mapping[str, Any] | None = None,
         nonlocal_reports: list[dict[str, Any]] | None = None,
         dynamics_reports: list[dict[str, Any]] | None = None,
+        notes: list[str] | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -627,7 +629,8 @@ class FenicsxSolverBackend:
         ``nonlocal_reports`` receives the report of each non-local term (ADR 0022).
         ``dynamics_reports`` receives, for a physics solved with inertia (ADR 0028), its
         scheme, spectral radius, Rayleigh coefficients, energies at the output instants
-        and (key ``files``) the velocity and acceleration files written.
+        and (key ``files``) the velocity and acceleration files written. ``notes``
+        receives the notes the formulation leaves in :attr:`FenicsxContext.notes`.
         """
         import ufl
         from dolfinx import fem
@@ -664,6 +667,8 @@ class FenicsxSolverBackend:
         context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
         label = str(setup.label)
         forms = formulation.stationary(context, setup)
+        if notes is not None:
+            notes.extend(note for note in context.notes if note not in notes)
         unknown = fem.Function(forms.space, name=forms.field_name)
         terms = formulation.nonlinear(context, setup, unknown)
         try:

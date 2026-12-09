@@ -10,11 +10,15 @@ The model gives the field's name and unit (`unit`) and the unit of the
 equation (`source_unit`); the unit of every coefficient follows and is checked.
 Conditions: `dirichlet` and `flux` (`−n·Γ = g − q u`). Stationary, first-order
 transient and quasi-static steps; coefficients may be constants, expressions or
-tables, per region (`by_region`), and may depend on the field (Newton).
+tables, per region (`by_region`), and may depend on the field and its
+derivatives `diff(u, x)` (Newton). `omphys verify` checks a model's own
+equation with a manufactured solution; `omphys run` notes a cell Péclet number
+above 1.
 
 - Reference: <https://janioanselmo.github.io/Omphys/reference/pde.html>
 - Theory and verification: <https://janioanselmo.github.io/Omphys/theory/pde.html>
 - How-to: <https://janioanselmo.github.io/Omphys/how-to/write-your-own-equation.html>
+  and <https://janioanselmo.github.io/Omphys/how-to/verify-your-own-equation.html>
 
-Later (ADR 0026): general form, `omphys verify`, systems through coupling,
+Later (ADR 0026): general form, systems through coupling,
 restricted weak form; second-order time (`mass`, e_a) has its own ADR.
