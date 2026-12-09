@@ -247,6 +247,15 @@ def test_interface_rejects_repeated_names() -> None:
         )
 
 
+def test_quasi_static_interface_has_no_transient_property() -> None:
+    variables = (FieldVariable(i("v"), "V"),)
+    assert not PhysicsInterface(i("p"), variables).quasi_static
+    assert PhysicsInterface(i("p"), variables, quasi_static=True).quasi_static
+    stored = spec("density", "kg/m**3", required=False, needed_by_transient=True)
+    with pytest.raises(InvariantViolationError, match=r"quasi-static, so no property.*density"):
+        PhysicsInterface(i("p"), variables, material_properties=(stored,), quasi_static=True)
+
+
 # ----------------------------------------------------------------- PhysicsSetup
 
 

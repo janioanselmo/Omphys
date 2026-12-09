@@ -4,7 +4,7 @@
 #   bash scripts/setup-wsl.sh          # from the repository root, inside WSL/Linux
 #
 # Installs micromamba in ~/.local/bin, creates the conda-forge environment "omphys"
-# in ~/micromamba and installs the core and the heat module in editable mode.
+# in ~/micromamba and installs the core and the physics modules in editable mode.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,7 +26,7 @@ echo "== Creating environment omphys from conda-lock.yml (large download the fir
 "$MM" create -y -n omphys -f "$ROOT/conda-lock.yml"
 
 echo "== Installing omphys (editable)"
-"$MM" run -n omphys pip install -q -e "$ROOT/core" -e "$ROOT/modules/heat"
+"$MM" run -n omphys pip install -q -e "$ROOT/core" -e "$ROOT/modules/heat" -e "$ROOT/modules/electric"
 
 echo "== Checking"
 "$MM" run -n omphys omphys modules

@@ -388,11 +388,17 @@ class FenicsxSolverBackend:
                     statistics = newton.statistics
                 elif isinstance(step, Transient):
                     uh = fem.Function(forms.space, name=forms.field_name)
-                    _set_start(uh, context, previous, None)
+                    quasi_static = setup.interface.quasi_static  # no time derivative
+                    start = (terms.guess if terms is not None else 0.0) if quasi_static else None
+                    _set_start(uh, context, previous, start)
                     storage_of = getattr(formulation, "storage", None)
-                    storage = None if storage_of is None else storage_of(context, setup, unknown)
+                    storage = None
+                    if storage_of is not None and not quasi_static:
+                        storage = storage_of(context, setup, unknown)
                     mass = None
-                    if storage is None:
+                    if quasi_static:
+                        pass  # integrate solves it at each instant of the span
+                    elif storage is None:
                         mass = formulation.mass(context, setup, forms.space)
                     elif nonlinear_storage is not None and label not in nonlinear_storage:
                         nonlinear_storage.append(label)

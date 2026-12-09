@@ -68,6 +68,10 @@ STARTUP_STEPS = 2
 
 _SAME_STEP = 1e-12
 
+QUASI_STATIC_STEP = 1.0
+"""Step, in s, given to the stepper of a quasi-static physics: with a zero mass it changes
+nothing, and keeping it fixed keeps the one factorised matrix (see :func:`integrate`)."""
+
 
 class ThetaStepper:
     """Advance one physics in time; use it as a context manager to free PETSc objects.
@@ -427,7 +431,8 @@ def integrate(
         Context of the physics; its ``time`` follows the integration.
     forms, mass
         As in :class:`ThetaStepper`; ``mass`` is not used (and may be ``None``)
-        when ``storage`` is given.
+        when ``storage`` is given. ``None`` without ``storage``: a quasi-static
+        physics (see the notes).
     state : Any
         dolfinx function holding the initial value; it ends with the final one.
     step : Transient
@@ -479,15 +484,26 @@ def integrate(
     With ``step.adaptive`` the instants of the span are output instants, each
     reached exactly, and the steps between them are chosen by step doubling
     (see :func:`_march_adaptive` and ADR 0023).
+
+    Without ``mass`` and ``storage`` the physics is quasi-static (no time
+    derivative, ``PhysicsInterface.quasi_static``; ADR 0018): it is solved as a
+    stationary problem, ``a(u, v) = L(v; t)``, at every instant of the span,
+    the first included, with the data of that instant. Internally that is a
+    backward Euler step with a zero mass (so the matrix is factorised once);
+    the scheme and ``adaptive`` of the step do not apply to it, and ``state``
+    is only the starting value of Newton's method.
     """
     times = step.span.times
     last = len(times) - 1
     context.time.value = times[0]
-    if write is not None:
+    quasi_static = mass is None and storage is None
+    if quasi_static:  # no time derivative: a zero mass and backward Euler give a(u) = L(t)
+        mass = _zero_mass(forms.space)
+    elif write is not None:
         write(times[0], state)
-    if observe is not None:
+    if observe is not None and not quasi_static:
         observe(times[0], state)
-    theta = THETA[step.scheme]
+    theta = 1.0 if quasi_static else THETA[step.scheme]
     update = context.update if context.time_dependent_conditions else None
     stepper: ThetaStepper | NewtonThetaStepper
     if nonlinear is None and storage is None:
@@ -515,13 +531,21 @@ def integrate(
         )
     startup = STARTUP_STEPS if theta != 1 else 0
     with stepper:
-        if step.adaptive is not None:
+        if quasi_static:  # the first state solves the problem at the start of the span too
+            stepper.advance(times[0], QUASI_STATIC_STEP)
+            if observe is not None:
+                observe(times[0], state)
+            if write is not None:
+                write(times[0], state)
+        if step.adaptive is not None and not quasi_static:
             counts = _march_adaptive(stepper, step, state, theta, write, observe)
             if steps is not None:
                 steps.add(counts)
         else:
             for number, (old, new) in enumerate(pairwise(times), start=1):
-                if number <= startup:  # Rannacher: two backward Euler half-steps
+                if quasi_static:
+                    stepper.advance(new, QUASI_STATIC_STEP)
+                elif number <= startup:  # Rannacher: two backward Euler half-steps
                     half = (new - old) / 2
                     stepper.advance(old + half, half, theta=1.0)
                     stepper.advance(new, half, theta=1.0)
@@ -536,6 +560,16 @@ def integrate(
     if statistics is not None and isinstance(stepper, NewtonThetaStepper):
         statistics.add(stepper.newton.statistics)
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
+
+
+def _zero_mass(space: Any) -> Any:
+    """Return the zero bilinear form ``0 u v dx`` on ``space``: a quasi-static physics' mass."""
+    import ufl
+    from dolfinx import default_scalar_type, fem
+
+    zero = fem.Constant(space.mesh, default_scalar_type(0.0))
+    u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    return zero * ufl.inner(u, v) * ufl.dx(domain=space.mesh)
 
 
 def _march_adaptive(

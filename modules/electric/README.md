@@ -1,8 +1,40 @@
-# omphys-electric (planned, phase 2)
+# omphys-electric
 
-Physics module: electric currents (quasi-static) and electrostatics.
-Imposed potential and current, ground, insulation, floating potential.
+Physics module: **electric currents** in conductors (ADR 0018, implementation
+plan item 1). Type `PHYSICS`; depends on no module.
 
-Planned verification: MMS; potential between coaxial cylinders; uniform field in a parallel-plate capacitor.
+Status: `electric_currents`, field `electric_potential` (V), material property
+`electrical_conductivity` (S/m, constant or tabulated in the potential),
+conditions `electric_potential` and `ground` (also on interfaces),
+`normal_current_density` and natural insulation, source `current_source` (A/m³),
+boundary quantity `current` (A, the consistent current, positive leaving).
+Stationary, and quasi-static in transient steps: no time derivative, solved at
+each instant, no initial value. Plane 1D/2D/3D and `2d_axisymmetric`; Lagrange
+P1 (default), P2 or P3 (`discretization: {degree: 2}`, ADR 0017). Values of the
+conditions and sources may be expressions or tables in space and time (ADR 0015).
 
-Create it from `modules/heat/` following `docs/how-to/create-a-module.md`.
+Not yet: σ(T) and Joule heating (ADR 0018, item 2, module `omphys-multiphysics`),
+floating potential / current-driven terminal, electrostatics.
+
+## Layout (ADR 0008)
+
+| Item | Where |
+| --- | --- |
+| Manifest | `src/omphys_electric/manifest.py` |
+| Declarative physics description (domain) | `src/omphys_electric/domain/electric_currents.py` |
+| Weak form (FEniCSx) | `src/omphys_electric/infrastructure/fenicsx/formulation.py` |
+| Theory page and tutorial | `docs/theory/electric-currents.md` (main docs) |
+| Example | `examples/electric/busbar/` |
+| Tests | `tests/` (unit), `tests/integration/` (FEM) |
+| Entry points | `pyproject.toml`: `omphys.modules`, `omphys.physics`, `omphys.fenicsx` |
+
+## Verification (`tests/integration/`, serial and `mpirun -n 2`)
+
+- MMS, L2 rates against h: plane 2D P1 2.00, P2 3.02, P3 3.99; 3D P1 2.00, P2 2.94;
+  axisymmetric P1 2.00, P2 2.98.
+- Bar R = L/(σA) in 1D, 2D and 3D through the boundary `current` (relative error below 1e-14); bar fed
+  with a current density; two layers in series; uniform source between grounded
+  ends (Q L / 2 per end, exact); coaxial cylinders, axisymmetric (current error
+  1.8e-4 P1, 4e-8 P2, 0.1 mm mesh); σ(V) Kirchhoff bar (1e-9).
+- Quasi-static: a ramped terminal followed exactly at every instant, backward
+  Euler and Crank-Nicolson alike.
