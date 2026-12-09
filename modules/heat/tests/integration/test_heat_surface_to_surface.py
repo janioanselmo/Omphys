@@ -721,8 +721,8 @@ def test_the_exact_jacobian_converges_quadratically_to_the_same_answer(
 # ------------------------------------------------------------------ PR 5: facet patches
 
 
-FACETS_2D_LUMPED = 1e-3
-"""Facets against the lumped answer on concentric circles (measured: see the test)."""
+FACETS_2D_LUMPED = 1e-6
+"""Facets against the lumped answer on concentric circles (measured 1.2e-7, 189 patches)."""
 FACETS_3D_LUMPED = 0.05
 """Facets against the lumped answer for a cube in a box (measured: see the test)."""
 FACET_NEWTON_ITERATIONS = 8
@@ -762,6 +762,8 @@ def test_facet_patches_conserve_energy_and_match_the_symmetric_answer(
     # facets give the lumped answer; 3D: the cube's corners see the box differently from
     # its face centres, so the facets depart from the lumped answer.
     tolerance = FACETS_2D_LUMPED if space == "2d" else FACETS_3D_LUMPED
+    print(f"facets {space}: {entry['patch_count']} patches, net/lumped - 1 = "
+          f"{net['s1'] / lumped - 1:.3g}, Newton {report.result.info['newton_iterations']}")
     assert net["s1"] == pytest.approx(lumped, rel=tolerance)
     second = run(path, shared_dir / name)
     assert second.ok
