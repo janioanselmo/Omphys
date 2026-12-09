@@ -12,9 +12,9 @@ Conditions: `dirichlet` and `flux` (`−n·Γ = g − q u`). Stationary, first-o
 transient and quasi-static steps; coefficients may be constants, expressions or
 tables, per region (`by_region`), and may depend on the field (Newton).
 
-- Reference: `docs/reference/pde.md`
-- Theory and verification: `docs/theory/pde.md`
-- How-to: `docs/how-to/write-your-own-equation.md`
+- Reference: <https://janioanselmo.github.io/Omphys/reference/pde.html>
+- Theory and verification: <https://janioanselmo.github.io/Omphys/theory/pde.html>
+- How-to: <https://janioanselmo.github.io/Omphys/how-to/write-your-own-equation.html>
 
 Later (ADR 0026): general form, `omphys verify`, systems through coupling,
 restricted weak form; second-order time (`mass`, e_a) has its own ADR.
