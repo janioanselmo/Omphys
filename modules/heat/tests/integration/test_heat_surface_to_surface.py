@@ -23,8 +23,13 @@ Gmsh API (rank 0). Every case also runs under ``mpirun -n 2``.
 - **9. Energy balance:** in the closed enclosures the net radiation sums to zero, and the
   consistent ``heat_flow`` closes the balance with the source.
 
-Also: patches ``facets`` (the default) and transient steps are refused with a clear
-message, and the view factors are cached next to the results.
+PR 5, patches ``facets`` (the default) and ``{size: ...}``: energy conserved in closed
+enclosures, the symmetric answer on concentric circles, one large patch per boundary
+equal to ``patches: boundaries``, convergence with the mesh, quadratic Newton with a
+rank that grows with the mesh, and the cache of facet factors.
+
+Also: the patch limit and transient steps are refused with a clear message, and the
+view factors are cached next to the results.
 """
 
 from __future__ import annotations
@@ -531,23 +536,24 @@ def test_three_surface_duct_with_a_reradiating_wall(
 # ------------------------------------------------------------------ refusals
 
 
-def test_facet_patches_are_refused_until_pr_5(
+def test_the_patch_limit_stops_the_run_with_the_memory_estimate(
     msh_file: Callable[[str, Builder], Path],
     write_model: Callable[[str, str], Path],
     shared_dir: Path,
 ) -> None:
-    msh_file("facets", _strips(1.0, 0.2, 0.05, 0.1))
-    text = _strips_model("facets").replace("surface_to_surface: {patches: boundaries}", "")
-    report = run(write_model("facets", text), shared_dir / "facets")
+    msh_file("limited", _strips(1.0, 0.2, 0.05, 0.1))
+    text = _strips_model("limited").replace(
+        "surface_to_surface: {patches: boundaries}",
+        "surface_to_surface: {patches: facets, max_patches: 10}",
+    )
+    report = run(write_model("limited", text), shared_dir / "limited")
     assert not report.ok
     [problem] = report.problems
-    assert "patches: facets (the default) is validated but not solved yet (ADR 0022 PR 5)" in (
-        problem.message
-    )
-    assert "patches: boundaries" in problem.message
+    assert "patches, more than the limit of 10" in problem.message
+    assert "patches: {size: ...}" in problem.message
 
 
-def test_transient_steps_are_refused_for_now(
+def test_the_lagged_irradiation_is_refused_in_transient_steps(
     msh_file: Callable[[str, Builder], Path],
     write_model: Callable[[str, str], Path],
     shared_dir: Path,
@@ -562,6 +568,7 @@ def test_transient_steps_are_refused_for_now(
         ["low", "high"],
         ["face1", "face2"],
         conditions,
+        settings="{irradiation: lagged}",
         extra="    initial: {temperature: 500 K}\n",
         step="{type: transient, span: {end: 10 s, step: 5 s}}",
     )
@@ -569,7 +576,114 @@ def test_transient_steps_are_refused_for_now(
     assert not report.ok
     message = report.problems[0].message
     assert "surface-to-surface radiation in enclosure default" in message
-    assert "cannot be solved in a transient step yet" in message
+    assert "lagged irradiation is not available in transient steps" in message
+
+
+# ------------------------------------------------------------------ PR 7: transient
+
+
+RHO_C = 8000.0 * 500.0
+"""Volumetric heat capacity of the model's material, J/(m^3*K)."""
+
+
+def _rod_cooling(t0: float, t2: float, a1: float, a2: float, end: float) -> float:
+    """Temperature of an isothermal rod (the inscribed polygon of perimeter ``a1``) at ``end``.
+
+    ``rho c V dT/dt = -sigma a1 (T^4 - t2^4) / (1/eps1 + a1/a2 (1/eps2 - 1))``, solved
+    with RK4 to round-off; V is the area of the regular polygon inscribed in R_1 with
+    perimeter ``a1`` (the mesh's rod).
+    """
+    lo, hi = 3.0, 1e4  # sides n from 2 n R sin(pi/n) = a1, by bisection
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if 2 * mid * R_1 * math.sin(math.pi / mid) < a1:
+            lo = mid
+        else:
+            hi = mid
+    n = 0.5 * (lo + hi)
+    volume = 0.5 * n * R_1**2 * math.sin(2 * math.pi / n)
+    k = SIGMA * a1 / (1 / EPS_1 + a1 / a2 * (1 / EPS_2 - 1)) / (RHO_C * volume)
+
+    def rate(t: float) -> float:
+        return -k * (t**4 - t2**4)
+
+    steps = 20000
+    h = end / steps
+    t = t0
+    for _ in range(steps):
+        k1 = rate(t)
+        k2 = rate(t + h / 2 * k1)
+        k3 = rate(t + h / 2 * k2)
+        k4 = rate(t + h * k3)
+        t += h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+    return t
+
+
+@pytest.mark.parametrize("patches", ["boundaries", "facets"])
+def test_a_rod_cools_by_radiation_as_the_lumped_ode_at_second_order(
+    patches: str,
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """Crank-Nicolson with the exact non-local Jacobian: order 2 in time, the ODE's answer."""
+    t0, t2, end = 1000.0, 300.0, 2000.0
+    conditions = _shell_conditions(None, t2)
+    errors = []
+    for steps in (4, 8, 16):
+        name = f"cooling_{patches}_{steps}"
+        msh_file(name, _shells(0.05, solid=True))
+        text = _model(
+            name, ["inner", "outer"], ["s1", "s2", "cold"], conditions, k=1e7,
+            settings=f"{{patches: {patches}}}",
+            extra=f"    initial: {{temperature: {t0} K}}\n",
+            step=f"{{type: transient, scheme: crank_nicolson, span: {{end: {end} s, "
+            f"step: {end / steps} s}}}}",
+        )  # fmt: skip
+        report = _solve(write_model, shared_dir, name, text)
+        entry = _enclosure(report)
+        a1, a2 = (s["area"] for s in entry["surfaces"])
+        reference = _rod_cooling(t0, t2, a1, a2, end)
+        [field] = report.result.fields
+        rod = field.maximum  # the rod is the hottest part, nearly isothermal (k = 1e7)
+        errors.append(abs(rod - reference) / (t0 - reference))
+        assert entry["strategy"] == "exact_jacobian"
+        newton = report.result.info["newton_iterations"]
+        print(f"cooling {patches} {steps} steps: T {rod:.6f} K, ODE {reference:.6f} K, "
+              f"error {errors[-1]:.3g}, Newton {newton}")  # fmt: skip
+    orders = [math.log2(errors[i] / errors[i + 1]) for i in range(2)]
+    print(f"cooling {patches}: orders {orders}")
+    # measured: 0.0055, 0.0014, 0.00036 of the drop, orders 1.98 and 1.97, both patches
+    assert orders[-1] > 1.8, errors
+    assert errors[-1] < 1e-3, errors
+
+
+def test_a_rod_cools_by_radiation_with_an_adaptive_step(
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """Adaptive θ steps (step doubling, ADR 0023) with radiation: the ODE's answer."""
+    t0, t2, end = 1000.0, 300.0, 2000.0
+    name = "cooling_adaptive"
+    msh_file(name, _shells(0.05, solid=True))
+    text = _model(
+        name, ["inner", "outer"], ["s1", "s2", "cold"], _shell_conditions(None, t2), k=1e7,
+        extra=f"    initial: {{temperature: {t0} K}}\n",
+        step=f"{{type: transient, scheme: crank_nicolson, span: {{end: {end} s, "
+        f"step: {end} s}}, adaptive: {{tolerance: 1e-4, initial_step: 100 s}}}}",
+    )  # fmt: skip
+    report = _solve(write_model, shared_dir, name, text)
+    entry = _enclosure(report)
+    a1, a2 = (s["area"] for s in entry["surfaces"])
+    reference = _rod_cooling(t0, t2, a1, a2, end)
+    [field] = report.result.fields
+    error = abs(field.maximum - reference) / (t0 - reference)
+    print(f"cooling adaptive: error {error:.3g}, info {report.result.info}")
+    assert error < 1e-3
+    # energy: the rod's net radiation at the end is what the ODE's rate gives
+    q = SIGMA * a1 * (reference**4 - t2**4) / (1 / EPS_1 + a1 / a2 * (1 / EPS_2 - 1))
+    assert _quantities(report, "net_radiation")["s1"] == pytest.approx(q, rel=1e-2)
 
 
 # ------------------------------------------------------------------ 11. exact Jacobian
@@ -710,3 +824,146 @@ def test_the_exact_jacobian_converges_quadratically_to_the_same_answer(
         assert net_c["wall1"] == pytest.approx(q[0] * SIDE, rel=1e-10)
         assert net_c["wall2"] == pytest.approx(q[1] * SIDE, rel=1e-10)
         assert abs(net_c["wall3"]) < 1e-10 * abs(net_c["wall1"])
+
+
+# ------------------------------------------------------------------ PR 5: facet patches
+
+
+FACETS_2D_LUMPED = 1e-6
+"""Facets against the lumped answer on concentric circles (measured 1.2e-7, 189 patches)."""
+FACETS_3D_LUMPED = 0.03
+"""Facets against the lumped answer for a cube in a box (measured -1.1 %, 480 patches)."""
+FACET_NEWTON_ITERATIONS = 8
+"""Most Newton iterations with facet patches on the duct."""
+FACET_GMRES_PER_STEP = 30
+"""Most GMRES iterations per Newton step with facet patches (PETSc's restart; measured 6
+at 30, 60 and 120 patches)."""
+
+
+@pytest.mark.parametrize("space", ["2d", "3d"])
+def test_facet_patches_conserve_energy_and_match_the_symmetric_answer(
+    space: str,
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """Test 7 with one patch per facet (the default), and the cache of facet factors."""
+    name = f"facets_{space}"
+    t1, t2 = 900.0, 450.0
+    msh_file(name, _boxes(0.25) if space == "3d" else _shells(0.05))
+    text = _model(
+        name, ["inner", "outer"], ["s1", "s2"], _shell_conditions(t1, t2), space=space,
+        settings="{}",
+    )  # fmt: skip
+    path = write_model(name, text)
+    report = run(path, shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    entry = _enclosure(report)
+    assert entry["patches"] == "facets"
+    assert entry["patch_count"] == sum(s["patches"] for s in entry["surfaces"])
+    a1, a2 = (s["area"] for s in entry["surfaces"])
+    lumped = SIGMA * a1 * (t1**4 - t2**4) / (1 / EPS_1 + (a1 / a2) * (1 / EPS_2 - 1))
+    net = _quantities(report, "net_radiation")
+    assert abs(entry["net_radiation_sum"]) < 1e-9 * lumped  # closed: conserved
+    assert net["s1"] == pytest.approx(-net["s2"], rel=1e-9)
+    assert entry["surfaces"][0]["view_factors"]["s2"] == pytest.approx(1.0, abs=1e-12)
+    # 2D: rotational symmetry, the radiosity is nearly uniform on each circle and the
+    # facets give the lumped answer; 3D: the cube's corners see the box differently from
+    # its face centres, so the facets depart from the lumped answer.
+    tolerance = FACETS_2D_LUMPED if space == "2d" else FACETS_3D_LUMPED
+    print(
+        f"facets {space}: {entry['patch_count']} patches, net/lumped - 1 = "
+        f"{net['s1'] / lumped - 1:.3g}, Newton {report.result.info['newton_iterations']}"
+    )
+    assert net["s1"] == pytest.approx(lumped, rel=tolerance)
+    second = run(path, shared_dir / name)
+    assert second.ok
+    assert _enclosure(second)["view_factors"]["cache"]["hit"]
+    assert _quantities(second, "net_radiation") == pytest.approx(net, rel=1e-12)
+
+
+def _duct_text(name: str, settings: str, *, degree: int = 2) -> str:
+    conditions = []
+    for wall, t, eps in DUCT:
+        conditions.append(f"{{type: surface_to_surface, boundaries: {wall}, emissivity: {eps}}}")
+        if t is not None:
+            conditions.append(f"{{type: temperature, boundaries: {wall}, temperature: {t} K}}")
+    return _model(
+        name,
+        ["plate1", "plate2", "plate3"],
+        ["wall1", "wall2", "wall3"],
+        conditions,
+        k=20.0,
+        degree=degree,
+        settings=settings,
+    )
+
+
+def test_one_large_patch_per_boundary_reproduces_the_lumped_enclosure(
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    results = {}
+    for name, settings in (
+        ("duct_lumped", "{patches: boundaries}"),
+        ("duct_big", "{patches: {size: 10 m}}"),
+        ("duct_quarters", "{patches: {size: 0.26 m}}"),
+    ):
+        msh_file(name, _duct(0.05))
+        report = _solve(write_model, shared_dir, name, _duct_text(name, settings))
+        results[name] = (_quantities(report, "net_radiation"), _enclosure(report))
+    lumped, big = results["duct_lumped"], results["duct_big"]
+    assert big[1]["patch_count"] == 3
+    scale = abs(lumped[0]["wall1"])
+    for wall, value in lumped[0].items():
+        assert big[0][wall] == pytest.approx(value, rel=1e-10, abs=1e-10 * scale)
+    quarters = results["duct_quarters"][1]
+    assert [s["patches"] for s in quarters["surfaces"]] == [4, 4, 4]
+    assert abs(quarters["net_radiation_sum"]) < 1e-9 * scale
+
+
+def test_facet_patches_converge_with_the_mesh_and_newton_stays_quadratic(
+    monkeypatch: pytest.MonkeyPatch,
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """Test 8 with facets: the radiosity varies along the walls; the flows converge.
+
+    The GMRES iterations of each Newton step (preconditioned by the LU factorisation
+    of the local Jacobian) stay well below PETSc's restart of 30 although the rank of
+    the correction (the number of patches) grows with the mesh.
+    """
+    from omphys.infrastructure.fenicsx import nonlinear
+
+    linear: list[tuple[int, int]] = []
+    original = nonlinear._run
+
+    def run_counted(problem: Any, u: Any, done: Any, rtol: float | None = None) -> bool:
+        converged = original(problem, u, done, rtol)
+        snes = problem.solver
+        linear.append((snes.getIterationNumber(), snes.getLinearSolveIterations()))
+        return bool(converged)
+
+    monkeypatch.setattr(nonlinear, "_run", run_counted)
+    flows = []
+    per_step = []
+    for size in (0.1, 0.05, 0.025):
+        name = f"duct_facets_{int(1000 * size)}"
+        msh_file(name, _duct(size))
+        linear.clear()
+        report = _solve(write_model, shared_dir, name, _duct_text(name, "{}", degree=1))
+        newton, krylov = linear[-1]
+        per_step.append(krylov / max(newton, 1))
+        net = _quantities(report, "net_radiation")
+        entry = _enclosure(report)
+        assert entry["strategy"] == "exact_jacobian"
+        assert abs(entry["net_radiation_sum"]) < 1e-9 * abs(net["wall1"])
+        assert abs(net["wall3"]) < 1e-6 * abs(net["wall1"])  # re-radiating
+        assert report.result.info["newton_iterations"] <= FACET_NEWTON_ITERATIONS
+        flows.append(net["wall1"])
+    first, second = abs(flows[1] - flows[0]), abs(flows[2] - flows[1])
+    print(f"facet duct: flows {flows}, GMRES iterations per Newton step {per_step}")
+    assert second < first / 1.8, flows
+    assert max(per_step) < FACET_GMRES_PER_STEP, per_step

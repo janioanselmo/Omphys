@@ -467,8 +467,12 @@ closed enclosure exactly, given reciprocity and summation of the view factors.
 **Patches.** With `patches: boundaries` each named boundary is one patch, the
 lumped enclosure of textbooks: exact when each surface is isothermal (or at a
 fixed temperature), an approximation where the irradiation varies strongly along
-a surface. One patch per facet and agglomerated patches are the next step
-(ADR 0022 PR 5).
+a surface. With `patches: facets` (the default) each boundary facet is a patch, so
+the irradiation varies along a surface as the mesh resolves it (piecewise
+constant, one value per facet); `patches: {size: ...}` groups the facets of each
+boundary into nearly flat patches of about that size (ADR 0022 PR 5). The
+irradiation is then a piecewise constant (DG0) function on a sub-mesh of the
+radiating facets, used in the boundary integrals of the temperature's mesh.
 
 **View factors.** The facets of the radiating boundaries are oriented away from
 the solid and gathered on every process; the view factors between them
@@ -511,10 +515,25 @@ so GMRES ends in at most $p + 1$ iterations. Newton's method converges
 quadratically: on the heated rod in a cooled shell (P2), 9 and 11 iterations
 ($h = 0.1$, $0.05$) instead of 23 and 34 with the local Jacobian alone (option
 B, the default until ADR 0022 PR 6), observed order 2.0 against 1.0; on the
-three-surface duct, 3 instead of 8.
+three-surface duct, 3 instead of 8. With many patches (one per facet) the
+correction is stored as two sparse matrices, $L$ of $\int \varepsilon v w\,ds$ and
+$R$ of $\int 4 \varepsilon \sigma T^3 v w\,ds$ ($w$ the facet functions), and a map
+$C = P K P^\mathsf{T}$ ($P$ the sum of facets into patches) applied without forming
+it: $J = J_\mathrm{local} + L C R^\mathsf{T}$. $K$ is applied with
+$H = M^{-1} F$, computed once, up to 4 000 patches, and by GMRES on $M$ above
+(no second dense matrix).
 With `irradiation: lagged` (option A) the constants are held during each
 Newton solve and updated between solves until they change by less than the
 study's relative tolerance.
+
+**Transient steps.** The radiation term is part of the nonlinear terms $N$ of the
+θ scheme, $\theta N(u^{n+1}) + (1 - \theta) N(u^n)$: $N(u^{n+1})$ uses the irradiation
+updated from the iterate (as above) and $N(u^n)$ a copy of the irradiation computed
+from $u^n$ at the start of the step, so both time levels are exact; the
+non-local Jacobian is weighted by θ (ADR 0022 PR 7). A rod cooling by radiation
+in a shell (Crank–Nicolson) follows the lumped ODE at order 1.98, with about
+two Newton iterations per step. A lag of the irradiation over a time step would
+lose stability and order, so `irradiation: lagged` is refused there.
 
 **Heat flow.** `net_radiation` is $\int_{\Gamma_i} \varepsilon_i (\sigma T^4 - G_i)\, ds$;
 `heat_flow` is, on every boundary, the consistent flow *conducted* out of the
@@ -678,10 +697,10 @@ Confirmed by the code, as of this version:
   it is imposed at the nodes); the initial temperature may vary in space.
 - **Radiation.** `radiation`: each surface exchanges heat with a black
   enclosure at $T_{amb}$. `surface_to_surface`: grey, diffuse, opaque surfaces
-  with a constant emissivity exchange heat through view factors, with one patch
-  (uniform irradiation) per named boundary, in stationary steps of a physics
-  solved on its own (facet patches, transient steps and the exact non-local
-  Jacobian are ADR 0022 PRs 5 to 7). No participating medium, no spectral or
+  with a constant emissivity exchange heat through view factors, with uniform
+  irradiation on each patch (a facet, a group of facets or a named boundary), in
+  stationary and transient steps of a physics solved on its own. No
+  participating medium, no spectral or
   specular surfaces.
 - **Pure conduction in a solid.** No advection by a moving medium, no phase
   change, no contact resistance between regions.
