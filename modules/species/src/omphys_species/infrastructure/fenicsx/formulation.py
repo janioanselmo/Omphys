@@ -1,0 +1,423 @@
+r"""Transport of a diluted species for FEniCSx, stationary and transient.
+
+Weak form, for :math:`c` in mol/m³ and every test function :math:`v` vanishing
+where the concentration is fixed (the advective term is integrated by parts,
+so the natural condition is a zero *total* flux and the residual is that of a
+conservation law in divergence form):
+
+.. math::
+
+    \int_\Omega \left( D \nabla c \cdot \nabla v - c \, \mathbf{u} \cdot \nabla v
+    + k c v \right) dx
+    + \sum_{\text{transfer}} \int_\Gamma k_m c v \, ds
+    + \sum_{\text{outflow}} \int_\Gamma (\mathbf{u} \cdot \mathbf{n}) c v \, ds
+    = \int_\Omega R v \, dx
+    + \sum_{\text{flux}} \int_\Gamma N_0 v \, ds
+    + \sum_{\text{transfer}} \int_\Gamma k_m c_\infty v \, ds
+
+A transient step adds :math:`\int_\Omega \partial_t c \, v \, dx`; the backend
+builds the θ scheme (and its adaptive step, ADR 0023). On ``2d_axisymmetric``
+models the context's measures carry the weight :math:`2 \pi r`, which makes the
+same integrals the weak form in cylindrical coordinates :math:`(r, z)`.
+
+**SUPG.** With ``streamline_stabilization: s > 0`` on the advection source, the
+test function of every cell term becomes :math:`v + \tau \, \mathbf{u} \cdot
+\nabla v` against the strong residual
+
+.. math::
+
+    r(c) = \partial_t c + \mathbf{u} \cdot \nabla c + (\nabla \cdot \mathbf{u}) c
+    - \nabla \cdot (D \nabla c) + k c - R,
+
+which vanishes for the exact solution (the method stays consistent), with the
+parameter of the 1D optimal scheme, on the element size :math:`h_e = h / p`
+(cell diameter over the degree):
+
+.. math::
+
+    \tau = s \, \frac{h_e}{2 |\mathbf{u}|}
+    \left( \coth \mathrm{Pe} - \frac{1}{\mathrm{Pe}} \right),
+    \qquad \mathrm{Pe} = \frac{|\mathbf{u}| h_e}{2 D}.
+
+:math:`\tau \to s h_e^2 / (12 D)` as the cell Péclet number goes to zero, so the
+added term fades where diffusion dominates. With P1 elements in 1D and
+:math:`s = 1` the stationary solution is exact at the nodes for any Péclet
+number. Axisymmetric models take the divergences in cylindrical coordinates.
+:math:`\tau` does not depend on the time step.
+
+Values that depend on time (velocity, rate constant, mass transfer coefficient)
+multiply the unknown, so their terms go to :meth:`SpeciesFenicsxFormulation.nonlinear`
+(the backend assembles the bilinear form once): the problem stays linear and
+Newton's method converges in one iteration. A transient step refuses SUPG with
+a velocity that depends on time (the stabilised mass would change in time).
+
+After solving, the molar flow out of the domain through each named boundary,
+:math:`\int_\Gamma \mathbf{N} \cdot \mathbf{n} \, ds` with
+:math:`\mathbf{N} = -D \nabla c + \mathbf{u} c` (outward normal, so positive when
+the species leaves), is reported as ``molar_flow``: in mol/s, or mol/(m·s) per
+metre of depth on plane 2D models. It is the consistent (residual-based) flow of
+the weak form (``BoundaryReaction``): the flows add up to the production minus
+the consumption and the storage exactly. dolfinx and ufl are imported inside the
+methods.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from omphys.application.ports.simulation import SimulationError
+from omphys.domain.expressions import Dependence, Expression, constant_value
+from omphys.domain.physics import PhysicsSetup, Source
+from omphys.domain.physics.parameters import ParameterValue
+from omphys.domain.shared import Identifier, Quantity
+from omphys.infrastructure.fenicsx import (
+    BoundaryIntegrand,
+    BoundaryReaction,
+    FenicsxContext,
+    LinearForms,
+    NonlinearTerms,
+)
+
+FIELD = "concentration"
+DIFFUSIVITY = "diffusivity"
+MOLAR_FLOW_UNITS = {"m^2": "mol/s", "m": "mol/(m*s)", "1": "mol/(m^2*s)"}
+"""Unit of the boundary molar flow, by the unit of the boundary measure."""
+SMALL_PECLET = 1e-2
+"""Cell Péclet number below which tau takes its series expansion (avoids 1/Pe - coth Pe)."""
+
+
+def _timed(*values: ParameterValue) -> bool:
+    """Whether any of the values depends on time."""
+    return any(Dependence.TIME in FenicsxContext.depends_on(v) for v in values)
+
+
+@dataclass(slots=True)
+class _Advection:
+    """The advection source of a setup, in UFL: velocity, divergence, regions and SUPG factor."""
+
+    velocity: Any
+    divergence: Any
+    regions: tuple[Identifier, ...]
+    factor: float
+    timed: bool
+
+
+class SpeciesFenicsxFormulation:
+    """Lagrange finite elements for the transport of a diluted species.
+
+    The concentration's degree is the model's (``discretization.degree``, read
+    through ``context.degree``; ADR 0017), unless the formulation is built
+    with a fixed one.
+
+    Parameters
+    ----------
+    degree : int or None, optional
+        Fixed polynomial degree of the concentration, which then ignores the
+        model's (for scripts and tests that build forms by hand). ``None``
+        (the default, and the published formulation) follows the model.
+    """
+
+    supports_axisymmetric = True
+    """The forms hold on 2d_axisymmetric models (weighted measures, cylindrical divergences)."""
+
+    def __init__(self, degree: int | None = None) -> None:
+        """Store the fixed element degree, if any."""
+        if degree is not None and degree < 1:
+            msg = f"degree must be at least 1, got {degree}"
+            raise ValueError(msg)
+        self.degree = degree
+
+    def element_degree(self, context: FenicsxContext) -> int:
+        """Degree of the concentration: the fixed one, or else the model's."""
+        return self.degree if self.degree is not None else context.degree
+
+    # ------------------------------------------------------------------ forms
+
+    def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
+        """Build ``a(c, v) = L(v)`` and the fixed-concentration conditions.
+
+        Terms whose coefficients depend on time are left to :meth:`nonlinear`.
+
+        Raises
+        ------
+        SimulationError
+            For a physics on part of the domain, an unknown condition, more than
+            one advection source or a velocity component the space lacks.
+        """
+        import ufl
+        from dolfinx import default_scalar_type, fem
+
+        context.check_whole_domain()
+        space = context.function_space(("Lagrange", self.element_degree(context)))
+        c, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        dx = context.dx()
+        diffusivity = context.material_field(DIFFUSIVITY)
+        a: Any = diffusivity * ufl.inner(ufl.grad(c), ufl.grad(v)) * dx
+        for term in self._operator(context, setup, c, v, timed=False):
+            a = a + term
+        zero = fem.Constant(context.mesh, default_scalar_type(0.0))
+        rhs: Any = zero * v * dx
+        bcs = []
+        for condition in setup.boundary_conditions:
+            kind = str(condition.type)
+            p = condition.parameters
+            if kind == "concentration":
+                bcs.append(context.dirichlet(space, condition.boundaries, p.value(FIELD)))
+            elif kind == "molar_flux":
+                flux = context.value(p.value("molar_flux"))
+                rhs += flux * v * context.ds(condition.boundaries)
+            elif kind == "mass_transfer":
+                k_m = context.value(p.value("mass_transfer_coefficient"))
+                c_ext = context.value(p.value("external_concentration"))
+                rhs += k_m * c_ext * v * context.ds(condition.boundaries)
+            elif kind != "outflow":  # outflow and the k_m c v term are in _operator
+                msg = (
+                    f"physics {setup.label}: boundary condition {kind} is not supported by "
+                    "the FEniCSx species transport formulation"
+                )
+                raise SimulationError(msg)
+        advection = self._advection(context, setup)
+        for source in setup.sources:
+            if str(source.type) != "species_source":
+                continue
+            production = context.value(source.parameters.value("production_rate"))
+            rhs += production * v * context.dx(source.regions)
+            test = self._streamline_test(context, setup, advection, v)
+            shared = self._shared(context, advection, source)
+            if test is not None and shared is not None:
+                rhs += production * test * context.dx(shared)
+        return LinearForms(FIELD, space, a, rhs, bcs)
+
+    def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
+        """Build ``m(c, v) = c v dx`` (plus ``c tau u . grad v`` with SUPG), in mol/m^3.
+
+        Raises
+        ------
+        SimulationError
+            With SUPG and a velocity that depends on time.
+        """
+        import ufl
+
+        c, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        form: Any = c * v * context.dx()
+        advection = self._advection(context, setup)
+        test = self._streamline_test(context, setup, advection, v)
+        if advection is not None and test is not None:
+            if advection.timed:
+                msg = (
+                    f"physics {setup.label}: SUPG (streamline_stabilization) in a transient "
+                    "step needs a velocity that does not depend on time"
+                )
+                raise SimulationError(msg)
+            form = form + c * test * context.dx(advection.regions)
+        return form
+
+    def nonlinear(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> NonlinearTerms | None:
+        """Build the terms whose coefficients depend on time; ``None`` if there are none.
+
+        They are linear in the concentration (advection with ``u(t)``, reaction
+        with ``k(t)``, mass transfer with ``k_m(t)``), so Newton's method takes
+        one iteration. It starts from the mean of the constant concentrations
+        given in the conditions, or else from 0.
+        """
+        import ufl
+
+        v = ufl.TestFunction(u.function_space)
+        terms = self._operator(context, setup, u, v, timed=True)
+        if not terms:
+            return None
+        form = terms[0]
+        for term in terms[1:]:
+            form = form + term
+        return NonlinearTerms(form, _guess(setup))
+
+    def boundary_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[BoundaryIntegrand | BoundaryReaction]:
+        """Return the outward molar flow through each boundary, ``molar_flow``.
+
+        The consistent flow of the concentration, positive when the species
+        leaves: the backend derives it from the residual of the weak form, whose
+        boundary terms are outflows (``k_m (c - c_ext)``, ``-N_0``, ``(u . n) c``),
+        so its sign and unit are those of ``(-D grad(c) + u c) . n`` integrated
+        over the boundary.
+        """
+        return [BoundaryReaction("molar_flow", MOLAR_FLOW_UNITS[context.boundary_measure_unit])]
+
+    # ------------------------------------------------------------------ SUPG
+
+    def streamline_test(self, context: FenicsxContext, setup: PhysicsSetup, v: Any) -> Any | None:
+        """Return the SUPG perturbation ``tau u . grad v`` of the test function, or ``None``.
+
+        ``None`` without an advection source or with ``streamline_stabilization``
+        zero. It holds on the regions of the advection source. For scripts and
+        tests that add terms to the forms by hand (a manufactured source must be
+        tested with ``v`` plus this perturbation to keep the method consistent).
+        """
+        return self._streamline_test(context, setup, self._advection(context, setup), v)
+
+    def advection_regions(
+        self, context: FenicsxContext, setup: PhysicsSetup
+    ) -> tuple[Identifier, ...]:
+        """Regions of the advection source (all the physics' regions when it names none)."""
+        advection = self._advection(context, setup)
+        return () if advection is None else advection.regions
+
+    @staticmethod
+    def _streamline_test(
+        context: FenicsxContext, setup: PhysicsSetup, advection: _Advection | None, v: Any
+    ) -> Any | None:
+        import ufl
+
+        if advection is None or advection.factor == 0:
+            return None
+        u = advection.velocity
+        h = ufl.CellDiameter(context.mesh) / _degree_of(v)
+        diffusivity = context.material_field(DIFFUSIVITY)
+        speed = ufl.sqrt(ufl.dot(u, u))
+        peclet = speed * h / (2 * diffusivity)
+        small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
+        large = h / (2 * speed) * (1 / ufl.tanh(peclet) - 1 / peclet)
+        tau = advection.factor * ufl.conditional(ufl.lt(peclet, SMALL_PECLET), small, large)
+        return tau * ufl.dot(u, ufl.grad(v))
+
+    # ------------------------------------------------------------------ helpers
+
+    def _operator(
+        self, context: FenicsxContext, setup: PhysicsSetup, c: Any, v: Any, *, timed: bool
+    ) -> list[Any]:
+        """Terms bilinear in ``c`` and ``v`` other than diffusion, by time dependence.
+
+        Advection (conservative form), first-order reaction, mass transfer and
+        outflow, and the SUPG terms of the residual; ``timed`` selects those whose
+        coefficients depend on time (or not).
+        """
+        import ufl
+
+        terms: list[Any] = []
+        advection = self._advection(context, setup)
+        reactions = [s for s in setup.sources if str(s.type) == "reaction"]
+        if advection is not None and advection.timed == timed:
+            u = advection.velocity
+            terms.append(-c * ufl.dot(u, ufl.grad(v)) * context.dx(advection.regions))
+        for source in reactions:
+            rate = source.parameters.value("rate_constant")
+            if _timed(rate) == timed:
+                terms.append(context.value(rate) * c * v * context.dx(source.regions))
+        for condition in setup.boundary_conditions:
+            kind = str(condition.type)
+            ds = context.ds(condition.boundaries)
+            if kind == "mass_transfer":
+                k_m = condition.parameters.value("mass_transfer_coefficient")
+                if _timed(k_m) == timed:
+                    terms.append(context.value(k_m) * c * v * ds)
+            elif kind == "outflow" and advection is not None and advection.timed == timed:
+                n = ufl.FacetNormal(context.mesh)
+                terms.append(ufl.dot(advection.velocity, n) * c * v * ds)
+        test = self._streamline_test(context, setup, advection, v)
+        if advection is None or test is None:
+            return terms
+        if advection.timed == timed:  # the transport part of the strong residual
+            u = advection.velocity
+            diffusivity = context.material_field(DIFFUSIVITY)
+            grad = ufl.grad(c)
+            residual = ufl.dot(u, grad) + advection.divergence * c
+            residual = residual - ufl.div(diffusivity * grad)
+            if context.axisymmetric:  # (1/r) d/dr (r D dc/dr) = ... + D (dc/dr) / r
+                residual = residual - diffusivity * grad[0] / context.radius
+            terms.append(residual * test * context.dx(advection.regions))
+        for source in reactions:
+            rate = source.parameters.value("rate_constant")
+            shared = self._shared(context, advection, source)
+            if shared is not None and (advection.timed or _timed(rate)) == timed:
+                terms.append(context.value(rate) * c * test * context.dx(shared))
+        return terms
+
+    @staticmethod
+    def _shared(
+        context: FenicsxContext, advection: _Advection | None, source: Source
+    ) -> tuple[Identifier, ...] | None:
+        """Regions of a source that the advection also covers (``None`` if none)."""
+        if advection is None:
+            return None
+        mine = source.regions or context.regions()
+        shared = tuple(r for r in advection.regions if r in mine)
+        return shared or None
+
+    @staticmethod
+    def _advection(context: FenicsxContext, setup: PhysicsSetup) -> _Advection | None:
+        """Read the advection source; ``None`` without one.
+
+        Raises
+        ------
+        SimulationError
+            With more than one advection source, or a velocity component along
+            a coordinate the model's space lacks.
+        """
+        import ufl
+
+        sources = [s for s in setup.sources if str(s.type) == "advection"]
+        if not sources:
+            return None
+        if len(sources) > 1:
+            msg = f"physics {setup.label}: at most one advection source, got {len(sources)}"
+            raise SimulationError(msg)
+        [source] = sources
+        p = source.parameters
+        names = list(context.coordinates)
+        given = [str(name) for name in p.names if str(name).startswith("velocity_")]
+        allowed = [f"velocity_{name}" for name in names]
+        if wrong := [name for name in given if name not in allowed]:
+            msg = (
+                f"physics {setup.label}: advection: {', '.join(wrong)} not in the model's "
+                f"space; velocity components: {', '.join(allowed)}"
+            )
+            raise SimulationError(msg)
+        values = [p.value(name) if name in given else None for name in allowed]
+        components = [
+            context.constant(Quantity.of(0, "m/s")) if value is None else context.value(value)
+            for value in values
+        ]
+        velocity = ufl.as_vector(components)
+        divergence = ufl.div(velocity)
+        if context.axisymmetric:  # div u = (1/r) d(r u_r)/dr + du_z/dz
+            divergence = divergence + components[0] / context.radius
+        factor = 0.0
+        if "streamline_stabilization" in p:
+            stabilization = p.value("streamline_stabilization")
+            assert isinstance(stabilization, Quantity)  # constants only (no varies_in)
+            factor = stabilization.si_value
+        return _Advection(
+            velocity,
+            divergence,
+            tuple(source.regions) or context.regions(),
+            factor,
+            _timed(*(value for value in values if value is not None)),
+        )
+
+
+def _degree_of(v: Any) -> int:
+    """Polynomial degree of the space of the test function ``v``."""
+    return int(v.ufl_function_space().ufl_element().embedded_superdegree)
+
+
+def _guess(setup: PhysicsSetup) -> float:
+    """Newton's uniform start, in mol/m^3 (see :meth:`SpeciesFenicsxFormulation.nonlinear`)."""
+    found: list[float] = []
+    for condition in setup.boundary_conditions:
+        for name in (FIELD, "external_concentration"):
+            if name not in condition.parameters:
+                continue
+            value = condition.parameters.value(name)
+            if isinstance(value, Quantity):
+                found.append(value.si_value)
+            elif isinstance(value, Expression) and (folded := constant_value(value)) is not None:
+                found.append(folded)
+    return sum(found) / len(found) if found else 0.0
+
+
+SPECIES_FENICSX = SpeciesFenicsxFormulation()
+"""Formulation published in the ``omphys.fenicsx`` entry-point group; the model sets the degree."""
