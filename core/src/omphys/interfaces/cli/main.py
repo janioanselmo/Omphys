@@ -247,15 +247,23 @@ def verify_command(
         list[Path] | None,
         typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
     ] = None,
+    per_term: Annotated[
+        bool,
+        typer.Option(
+            "--per-term", help="Also verify each term of the equation alone (with diffusion)."
+        ),
+    ] = False,
 ) -> None:
     """Check the convergence rates of a physics with a manufactured solution (ADR 0026).
 
     Solves the physics named by the model's verification block on meshes with
     mesh.max_size halved at each level, with the source and boundary data that
     make the manufactured solution exact, and compares the L2 and H1 rates with
-    p + 1 and p. Exits with 1 when a rate falls short.
+    p + 1 and p. With --per-term, the study is repeated for each term of the
+    equation with only the diffusion beside it, so a failure names the term.
+    Exits with 1 when a rate falls short.
     """
-    report = verify(model, materials or ())
+    report = verify(model, materials or (), per_term=per_term)
     quiet = _mpi_rank() != 0
     origin = report.validation.origin
     if not report.solved:
@@ -280,6 +288,13 @@ def verify_command(
         typer.echo(f"    {row} {level.h1:>12.4e}")
     typer.echo(f"    L2 rate {report.l2_rate:.2f} (expected {l2})")
     typer.echo(f"    H1 rate {report.h1_rate:.2f} (expected {h1})")
+    for name, term in report.terms:
+        flag = "ok " if term.ok else "ERR"
+        if term.solved:
+            rates = f"L2 rate {term.l2_rate:.2f}, H1 rate {term.h1_rate:.2f}"
+            typer.echo(f"{flag} term {name}: {rates}")
+        else:
+            typer.echo(f"{flag} term {name}: {'; '.join(str(p) for p in term.problems)}")
     if not report.ok:
         raise typer.Exit(code=1)
 

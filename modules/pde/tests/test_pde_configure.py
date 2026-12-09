@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -51,6 +52,9 @@ GOOD = """\
       - {type: dirichlet, boundaries: outer, concentration: 0 mol/m^3}
     initial: {concentration: 0 mol/m^3}
 """
+
+
+FLUX_T = '{expression: "1e-7[mol/(m^2*s)]*exp(-t/1[h])"}'
 
 
 def check(tmp_path: Path, body: str, step: str = "transient, span: {end: 1 h, step: 10 min}"):  # type: ignore[no-untyped-def]
@@ -156,7 +160,8 @@ def test_an_equation_is_needed_and_only_for_pde(tmp_path: Path) -> None:
 
 
 def test_mass_gets_a_note_and_no_time_term_makes_it_quasi_static(tmp_path: Path) -> None:
-    report = check(tmp_path, GOOD.replace("damping: 1", "mass: 1 s"))
+    body = GOOD.replace("damping: 1", "mass: 1 s").replace(FLUX_T, "1e-7 mol/(m^2*s)")
+    report = check(tmp_path, body, "stationary")
     assert report.ok, messages(report)
     assert any("mass (e_a) is ignored" in str(n) for n in report.notes)
     body = GOOD.replace("        damping: 1\n", "").replace(
@@ -238,3 +243,99 @@ def test_diff_is_not_offered_in_boundary_conditions(tmp_path: Path) -> None:
     report = check(tmp_path, body)
     [problem] = report.problems
     assert "derivatives (diff) are not allowed here" in problem.message
+
+
+def test_a_transient_step_refuses_mass_where_it_is_written(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD.replace("damping: 1", "mass: 1 s"))
+    [problem] = report.problems
+    assert problem.message.startswith("physics drug: study s, step 1: a transient step needs")
+    assert problem.location == ("physics", "drug", "equation", "coefficients", "mass")
+    assert problem.line is not None
+
+
+def test_the_record_gives_each_term_as_written_with_its_unit_and_form(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD)
+    assert report.ok, messages(report)
+    [setup] = report.model.physics
+    record = setup.specification.record(setup)
+    assert record["form"] == "coefficient"
+    assert record["field"] == "concentration"
+    assert record["source_unit"] == "mol/(m^3*s)"
+    coefficients = record["coefficients"]
+    assert coefficients["diffusion"] == {
+        "symbol": "c",
+        "value": "2e-10 m^2/s",
+        "unit": "m**2/s",
+        "term": "a",
+    }
+    assert coefficients["damping"]["term"] == "m"
+    assert coefficients["absorption"]["unit"] == "1/s"
+    [entry] = record["by_region"]
+    assert entry["regions"] == ["tissue"]
+    assert entry["coefficients"]["absorption"]["term"] == "N"  # reads concentration
+    [flux] = record["flux_conditions"]
+    assert flux["boundaries"] == ["coating"]
+    assert flux["flux"]["term"] == "L"  # varies in time, but does not multiply the field
+    assert record["linear"] is False
+    json.dumps(record)  # plain data
+
+
+def test_the_separated_terms_keep_the_diffusion(tmp_path: Path) -> None:
+    body = GOOD[: GOOD.index("      by_region:")] + GOOD[GOOD.index("    boundary_conditions:") :]
+    body = body.replace("damping: 1\n", "damping: 1\n        source: 1 mol/(m^3*s)\n")
+    report = check(tmp_path, body)
+    assert report.ok, messages(report)
+    variants = report.model.physics[0].specification.separated()
+    assert [name for name, _ in variants] == ["diffusion", "source", "absorption"]
+    kept = [[name for name, _ in form.coefficients.entries] for _, form in variants]
+    assert kept == [["diffusion"], ["diffusion", "source"], ["diffusion", "absorption"]]
+    report = check(tmp_path, GOOD)
+    assert report.model.physics[0].specification.separated() == ()  # by_region
+
+
+SYSTEM = """\
+schema_version: 1
+name: system
+geometry:
+  space: 1d
+  regions: [bar]
+  boundaries: [left, right]
+  source: {primitive: interval, size: [1 m], sides: {left: xmin, right: xmax}}
+physics:
+  u:
+    type: pde
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/s
+      coefficients: {diffusion: 1 m^2/s, source: {expression: "0.1[1/s]*w"}}
+    boundary_conditions: [{type: dirichlet, boundaries: [left, right], u: 0}]
+  w:
+    type: pde
+    equation:
+      form: coefficient
+      field: w
+      unit: 1
+      source_unit: 1/s
+      coefficients: {diffusion: 1 m^2/s, source: {expression: "0.1[1/s]*u"}}
+    boundary_conditions: [{type: dirichlet, boundaries: [left, right], w: 0}]
+studies:
+  main: {steps: [{type: stationary}]}
+"""
+
+
+def test_coefficients_reading_another_field_order_the_solves(tmp_path: Path) -> None:
+    path = tmp_path / "system.yaml"
+    path.write_text(SYSTEM, encoding="utf-8")
+    report = validate(path)
+    assert report.ok, messages(report)
+    study = report.model.studies[0]
+    plan = report.model.solve_plan(study, study.steps[0])
+    assert [[str(label) for label in group] for group in plan.groups] == [["u", "w"]]
+    reads = [n for n in report.notes if "reads" in n.message]
+    assert [n.message.strip() for n in reads] == [
+        "u reads w from w (equation: source)",
+        "w reads u from u (equation: source)",
+    ]
+    assert reads[0].location == ("physics", "u", "equation", "coefficients", "source")

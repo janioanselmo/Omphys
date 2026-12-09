@@ -21,12 +21,13 @@ block, so the model file's line is found.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 
 from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
-from omphys.domain.physics.interface import PhysicsInterface, ValuePath
+from omphys.domain.physics.interface import PhysicsInterface, PhysicsSetup, ValuePath
 from omphys.domain.shared import Identifier, InvariantViolationError
 
 type EquationValue = str | int | float | Expression | tuple[EquationValue, ...] | EquationBlock
@@ -165,10 +166,55 @@ class ConfigurablePhysics:
         return result
 
 
+@runtime_checkable
+class RecordedSpecification(Protocol):
+    """A specification that describes itself for the run manifest (ADR 0026, section 7)."""
+
+    def record(self, setup: PhysicsSetup) -> dict[str, object]:
+        """Return the equation as solved: plain JSON data (texts, numbers, lists, mappings).
+
+        Parameters
+        ----------
+        setup : PhysicsSetup
+            The setup the specification belongs to (its conditions may hold terms too).
+        """
+        ...
+
+
+@runtime_checkable
+class ValuedSpecification(Protocol):
+    """A specification holding values that may read other physics' fields (ADR 0026).
+
+    The model looks at them to order the solves (ADR 0018): a coefficient
+    that reads the field of another physics makes the physics need it.
+    """
+
+    def equation_values(self) -> Iterable[tuple[ValuePath, str, object]]:
+        """Return every value: its path under the setup, its name and the value."""
+        ...
+
+
+@runtime_checkable
+class SeparableSpecification(Protocol):
+    """A specification whose terms can be verified one at a time (``omphys verify --per-term``)."""
+
+    def separated(self) -> tuple[tuple[str, object], ...]:
+        """Return ``(name, specification)`` pairs, each with one term of the equation.
+
+        Each specification keeps what the equation needs to stay well posed
+        (e.g. the diffusion); the name says which term it checks. Empty when
+        the equation has a single term.
+        """
+        ...
+
+
 __all__ = [
     "ConfigurablePhysics",
     "Configure",
     "ConfiguredPhysics",
     "EquationBlock",
     "EquationValue",
+    "RecordedSpecification",
+    "SeparableSpecification",
+    "ValuedSpecification",
 ]
