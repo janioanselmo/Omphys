@@ -95,7 +95,8 @@ physics have different units (ampere and watt for Joule heating), so after
 Newton's method has stopped by the norm of the whole residual, each row is also
 checked against its own data: :math:`\|R_i(u)\| \le \mathrm{rtol}\,
 \|R_i(0)\|` (its residual at the start when :math:`\|R_i(0)\|` is zero,
-as in the segregated loop; or below ``absolute_tolerance``), measured with
+as in the segregated loop; or below ``absolute_tolerance``, 1e-10 when not
+given), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
 converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
 from the accepted state and without the continuation; a run that cannot
@@ -950,10 +951,10 @@ def solve_cluster(
                     blocks[key] = _Block(active, options)
                     blocks[key].newton.continuation = continued[0]
                 blocks[key].solve(
-                    step.solver.relative_tolerance, step.solver.absolute_tolerance, statistics
+                    step.solver.relative_tolerance, step.solver.absolute_floor, statistics
                 )
                 continue
-            _iterate(active, settings, step.solver.absolute_tolerance, statistics)
+            _iterate(active, settings, step.solver.absolute_floor, statistics)
 
     def set_time(new: float) -> None:
         clock.value = new

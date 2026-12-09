@@ -121,7 +121,7 @@ def petsc_options(settings: SolverSettings) -> dict[str, Any]:
         "ksp_type": "cg",
         "pc_type": "gamg",
         "ksp_rtol": settings.relative_tolerance,
-        "ksp_atol": settings.absolute_tolerance,
+        "ksp_atol": settings.absolute_floor,
     }
 
 
