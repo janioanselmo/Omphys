@@ -204,7 +204,8 @@ versions will differ.
 ## 5. Open it in ParaView
 
 1. *File → Open*, choose `steady_heat.xdmf`. If ParaView asks for a reader,
-   choose *Xdmf3 Reader S*. Click *Apply*.
+   choose *Xdmf3 Reader S*, not the plain *XDMF Reader* (the old Xdmf2 reader
+   crashes on these files). Click *Apply*.
 2. Colour by `temperature`. The colour changes only along x: the four lateral
    sides are insulated, so the problem is one-dimensional.
 3. *Filters → Plot Over Line* from (0, 0.1, 0.1) to (0.1, 0.1, 0.1) m, then

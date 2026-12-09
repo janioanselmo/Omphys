@@ -64,7 +64,8 @@ A physics solved with higher-order elements is interpolated to the mesh nodes
 before it is written, so ParaView shows a piecewise-linear field; the minimum
 and maximum in `manifest.json` come from the full solution and can be slightly
 more extreme than what ParaView shows. Open the
-`.xdmf` file in ParaView (choose the *Xdmf3 Reader S* if asked). From Windows,
+`.xdmf` file in ParaView (choose the *Xdmf3 Reader S* if asked; never the plain *XDMF
+Reader*, the old Xdmf2 reader, which crashes on the XDMF files dolfinx writes). From Windows,
 files written under `/mnt/<drive>/...` in WSL are in the same folder on the
 drive.
 
