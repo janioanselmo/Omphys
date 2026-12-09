@@ -142,7 +142,26 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    integration tests inside the image; the `pypi` approval is asked after that), publishes the
    distributions to PyPI, creates the GitHub release with the files attached, pushes the
    image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256 and the licence inventory.
-6. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
+6. Attach the Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030,
+   Decision 2) and publish its SHA-256 in the release notes: the script is not signed
+   until SignPath Foundation grants signing (ADR 0030, answer 6), so the notes are how a
+   user checks it (`Get-FileHash .\Install-Omphys.ps1`). From the tagged checkout:
+
+   ```bash
+   gh release upload vX.Y.Z installer/windows/Install-Omphys.ps1
+   hash=$(sha256sum installer/windows/Install-Omphys.ps1 | cut -d' ' -f1)
+   gh release view vX.Y.Z --json body -q .body > "$TMPDIR/notes.md"
+   printf '\n### Windows installer\n\n`Install-Omphys.ps1` (unsigned) SHA-256: `%s`\n' "$hash" \
+     >> "$TMPDIR/notes.md"
+   gh release edit vX.Y.Z --notes-file "$TMPDIR/notes.md"
+   ```
+
+   The script installs the newest release that has `Omphys-X.Y.Z.wsl` and its
+   `SHA256SUMS` attached, so attach it after the WSL distribution. Before tagging, try it
+   on Windows with the `engine-assets` artifact of the *Engine image* workflow:
+   `.\Install-Omphys.ps1 -WslFile .\Omphys-dev-<sha>.wsl -WhatIf`, then without `-WhatIf`
+   on a machine where replacing the `Omphys` distribution is fine.
+7. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
    the latest version), and check `pip install omphys-heat` in a clean environment and
    `docker run --rm ghcr.io/janioanselmo/omphys:X.Y.Z omphys modules`.
