@@ -11,6 +11,18 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- conda-forge recipes (ADR 0030, Decision 4 and answer 4: required before v1.0):
+  `packaging/conda-forge/<name>/recipe.yaml` for `omphys` and the six modules, in the
+  rattler-build v1 format, `noarch: python`, built from the PyPI sdists; run requirements
+  from each `pyproject.toml`, the core adding the FEM stack of `environment.yml`
+  (`fenics-dolfinx` 0.11, `petsc4py`, `slepc4py`, `mpi4py`, `python-gmsh`, `numpy`,
+  `threadpoolctl`; MPI left to conda-forge's variants); tests: imports with `pip check`,
+  `omphys --version` and `omphys modules`. `packaging/conda-forge/update_sha.py` writes the
+  versions and internal pins and fills the `sha256` from PyPI (placeholders until 0.1.0 is
+  there); `scripts/tests/test_conda_forge.py` keeps the recipes in step with the packages;
+  `packaging/conda-forge/README.md` says how to submit them to staged-recipes. *Make a
+  release* lists conda-forge as required before v1.0 (and `omphys-pde` in its table).
+
 - Release workflow: the `release-assets` job checks out the tag, attaches
   `installer/windows/Install-Omphys.ps1` to the GitHub release (after the WSL distribution)
   and appends its SHA-256, the `Get-FileHash` check and a link to the code signing policy to

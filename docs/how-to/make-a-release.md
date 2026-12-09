@@ -22,6 +22,7 @@ and its manifest declares the same range as `core_compatibility`.
 | `modules/electric` | `omphys-electric` |
 | `modules/solid` | `omphys-solid` |
 | `modules/species` | `omphys-species` |
+| `modules/pde` | `omphys-pde` |
 | `modules/multiphysics` | `omphys-multiphysics` |
 
 Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`, called by
@@ -92,9 +93,13 @@ These steps need the author's accounts; nothing in the repository can do them.
    account start **private**: after the first release open *Your profile → Packages →
    omphys → Package settings*, set *Change visibility* to **Public** and check that the
    repository `Omphys` has *Write* access under *Manage Actions access*.
-5. **conda-forge (later, optional).** Once `omphys` is on PyPI, a recipe can be submitted to
-   `conda-forge/staged-recipes` (generated with `grayskull pypi omphys`), so that a user gets
-   the core, the modules and dolfinx from one channel. Not needed for the first release.
+5. **conda-forge (required before v1.0; ADR 0030, answer 4).** Once 0.1.0 is on PyPI,
+   submit the recipes in `packaging/conda-forge/` (one per package, rattler-build v1
+   format) to `conda-forge/staged-recipes`, all in one pull request, after filling their
+   `sha256` with `packaging/conda-forge/update_sha.py`. Step by step:
+   `packaging/conda-forge/README.md`. A user then gets the core, the modules and dolfinx
+   from one channel (`conda install -c conda-forge omphys-heat`), and the Linux and macOS
+   installers (ADR 0030, Decision 4) can be built.
 
 ## Before a release: try the engine image
 
@@ -118,13 +123,14 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
 
    ```bash
    uv run python scripts/release.py bump X.Y.Z     # packages, pins, manifests, CITATION.cff
+   uv run --no-project python packaging/conda-forge/update_sha.py --no-fetch  # recipes
    uv lock
    uv run python scripts/release.py check
    uv run python scripts/release.py build "$TMPDIR/dist"   # any folder outside the repository
    uvx twine check --strict "$TMPDIR"/dist/*
    ```
 
-   For 0.1.0 the versions are already set: skip `bump` and `uv lock`.
+   For 0.1.0 the versions are already set: skip `bump`, `update_sha.py` and `uv lock`.
 2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the date of
    the tag), add a new empty `## [Unreleased]` above it and update the links at the bottom.
    In `CITATION.cff`, add `date-released: "YYYY-MM-DD"`.
@@ -157,7 +163,10 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
 7. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
    the latest version), and check `pip install omphys-heat` in a clean environment and
-   `docker run --rm ghcr.io/janioanselmo/omphys:X.Y.Z omphys modules`.
+   `docker run --rm ghcr.io/janioanselmo/omphys:X.Y.Z omphys modules`. Fill the conda-forge
+   recipes' checksums (`uv run --no-project python packaging/conda-forge/update_sha.py`)
+   and open a PR with them; for 0.1.0, then submit them to staged-recipes (one-time
+   setup, step 5); later, the conda-forge bot opens the version bumps on the feedstocks.
 
 If the workflow fails before publishing, fix the problem on `main`, delete the tag
 (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`) and tag again. Once a file is
