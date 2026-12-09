@@ -1,0 +1,42 @@
+# Natural frequencies of a steel cantilever, 1 m x 50 mm x 50 mm, clamped at one end.
+# Run it with:  omphys run examples/solid/cantilever_modes/model.yaml
+# Euler-Bernoulli gives 40.77 Hz for the first two (equal) bending modes and
+# 255.5 Hz for the second pair (see README.md); P2 elements avoid shear locking.
+schema_version: 1
+name: cantilever_modes
+description: Steel cantilever, 1 m x 50 mm x 50 mm, clamped; its first six natural modes.
+
+geometry:
+  space: 3d
+  regions: [beam]
+  boundaries: [clamped]
+  source:
+    primitive: box
+    size: [1 m, 50 mm, 50 mm]
+    sides: {clamped: xmin}
+  # Every other face is free (no condition).
+
+mesh:
+  max_size: 25 mm
+
+materials:
+  steel:
+    regions: beam
+    properties:
+      youngs_modulus: 200 GPa       # structural steel, typical values
+      poissons_ratio: 0.3
+      density: 7850 kg/m^3          # needed by eigenfrequency steps (the inertia)
+
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: fixed, boundaries: clamped}
+
+studies:
+  modes:
+    steps:
+      - type: eigenfrequency
+        modes: 6                    # the six lowest natural frequencies
+        normalization: max          # largest displacement of each mode = 1 (default: mass)

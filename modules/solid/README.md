@@ -8,11 +8,12 @@ the [Omphys README](https://github.com/janioanselmo/Omphys#readme).
 
 Physics module: **solid mechanics**. Type `PHYSICS`; depends on no module.
 
-Status (first piece): linear elasticity, stationary. Physics `solid_mechanics`
+Status (first piece): linear elasticity, stationary, and natural frequencies
+(`eigenfrequency` steps, ADR 0028; the inertia needs `density`). Physics `solid_mechanics`
 (3D, `2d_axisymmetric`, and plane 2D in plane strain) and
 `solid_mechanics_plane_stress` (plane 2D in plane stress). Field `displacement`
 (m, a vector); isotropic material with `youngs_modulus` (Pa), `poissons_ratio`
-(below 0.5) and, for gravity, `density`. Conditions `fixed`,
+(below 0.5) and, for gravity and natural modes, `density`. Conditions `fixed`,
 `prescribed_displacement` (by component; the others free), `traction` (Pa, by
 component) and `pressure` (Pa, normal, positive pushes); sources `body_force`
 (N/m³) and `gravity` (m/s², with the density). Vector components are named after
@@ -22,7 +23,8 @@ displacement, the derived field `von_mises_stress` (Pa, L2-projected) and, per
 boundary and component, the consistent `reaction_force_<axis>` (N, or N/m in
 plane 2D).
 
-Not yet: transient (elastodynamics), natural modes, hyperelasticity, thermal
+Not yet: transient (elastodynamics, ADR 0028 PR 4), prestressed modes and
+buckling, hyperelasticity, thermal
 stress (with the coupling module), incompressible materials (mixed form),
 anisotropic materials.
 

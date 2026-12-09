@@ -618,3 +618,14 @@ to be checked against COMSOL 6.4 in the verification PRs.
   (`application/ports/eigen.py`, opaque engine matrices); the residual is computed
   explicitly. Measured (heat slab, fixed ends, 10/20/40 cells): rates 2.00 (P1)
   and 3.99–4.00 (P2); the same under `mpirun -n 2`.
+- 2026-12-09 (PR 3, solid natural modes): `DISPLACEMENT` has `time_order=2`;
+  `mass` is `ρ u·v dx` (it refuses transient steps until PR 4); `density` is
+  flagged as needed by transient (and so eigenvalue) steps, still optional for
+  stationary ones. The fixed–free and free–free bars are plane-stress strips
+  with rollers on the long sides and ν = 0 (the module has no 1D model), whose
+  low modes are exactly the 1D ones. Measured: cantilever (3D, P2 tetrahedra of
+  25 mm) 40.814/40.815 Hz (+0.11 % from Euler–Bernoulli) and 252.94/252.95 Hz
+  (−1.0 %); first bar mode against `sin(πx/2L)`, relative L2 error 2.7e-6 (P2).
+  Bar rates 2.01, 2.05 (P1) and 4.05, 4.09 (P2); the cantilever frequencies are
+  the same under `mpirun -n 2` to 1e-10 Hz. The bar tests all pass under `mpirun
+  -n 2`.
