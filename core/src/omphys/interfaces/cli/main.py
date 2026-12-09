@@ -20,7 +20,13 @@ from omphys.application.ports.simulation import (
 )
 from omphys.application.use_cases.list_modules import InterfaceReport, ModuleStatus
 from omphys.domain.coupling import CouplingInterface
-from omphys.domain.physics import Discretization, FieldRank, FieldVariable, PhysicsInterface
+from omphys.domain.physics import (
+    ConfigurablePhysics,
+    Discretization,
+    FieldRank,
+    FieldVariable,
+    PhysicsInterface,
+)
 from omphys.interfaces.api import (
     cad_entities,
     installed_interfaces,
@@ -75,8 +81,10 @@ def _format_field(field: FieldVariable) -> str:
     return f"{field.name} [{field.unit}{rank}]"
 
 
-def _format_physics(physics: PhysicsInterface) -> str:
+def _format_physics(physics: PhysicsInterface | ConfigurablePhysics) -> str:
     """One line per physics interface: its type and the fields it solves."""
+    if isinstance(physics, ConfigurablePhysics):
+        return f"    {physics.name!s:<30} configured by the model (equation block)"
     fields = ", ".join(_format_field(v) for v in physics.variables)
     return f"    {physics.name!s:<30} solves {fields}"
 

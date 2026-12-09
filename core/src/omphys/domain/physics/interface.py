@@ -395,6 +395,15 @@ class PhysicsSetup:
         expressions of this setup may also read (ADR 0018, section 5); unique
         names, none of them a field of this physics. The model checks that
         another physics solves each one.
+    specification : object, optional
+        What a configurable physics made of the model's ``equation`` block
+        besides the interface (ADR 0026): read by the module's formulation,
+        opaque to the core. ``None`` for the other physics.
+    equation_regions : tuple of (Identifier, ValuePath), optional
+        Regions named inside the ``equation`` block (e.g. coefficients per
+        region), each with its path under the setup; like the regions of a
+        source, they must lie within ``regions`` when these are given, and
+        the model checks that they exist.
 
     Raises
     ------
@@ -415,6 +424,8 @@ class PhysicsSetup:
     initial_conditions: tuple[InitialCondition, ...] = ()
     discretization: Discretization = field(default_factory=Discretization)
     other_fields: tuple[FieldVariable, ...] = ()
+    specification: object = None
+    equation_regions: tuple[tuple[Identifier, ValuePath], ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
@@ -424,6 +435,7 @@ class PhysicsSetup:
             "sources",
             "initial_conditions",
             "other_fields",
+            "equation_regions",
         ):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         if repeated := _repeated(self.regions):
@@ -443,6 +455,15 @@ class PhysicsSetup:
         self._check_boundary_conditions()
         self._check_sources()
         self._check_initial_conditions()
+        outside = [
+            str(r) for r, _ in self.equation_regions if self.regions and r not in self.regions
+        ]
+        if outside:
+            msg = (
+                f"physics {self.label}, equation: regions {_listing(sorted(set(outside)))} are "
+                f"outside the physics regions ({_listing(self.regions)})"
+            )
+            raise InvariantViolationError(msg)
 
     def scope(self, coordinates: Iterable[str] = COORDINATES) -> Scope:
         """Variables an expression of this setup may use (ADR 0015, ADR 0018 section 5).
@@ -573,6 +594,7 @@ class PhysicsSetup:
 
     @property
     def referenced_regions(self) -> tuple[Identifier, ...]:
-        """Regions named by the setup and its sources, sorted, without repeats."""
+        """Regions named by the setup, its sources and its equation, sorted, without repeats."""
         named = set(self.regions) | {r for s in self.sources for r in s.regions}
+        named |= {r for r, _ in self.equation_regions}
         return tuple(sorted(named))

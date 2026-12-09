@@ -25,6 +25,23 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   Goodier; u_r within 1.3e-6) and a coupled MMS (P1 1.96, P2 3.09), serial and
   `mpirun -n 2`. Example
   `examples/multiphysics/thermal_stress_pipe`; how-to "Compute thermal stress".
+- A PDE written in the model file (ADR 0026, first PR): new physics
+  module `omphys-pde`, physics type `pde`, coefficient form
+  `d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f` with descriptive keys (`damping`,
+  `diffusion`, `conservative_convection`, `conservative_source`, `convection`,
+  `absorption`, `source`; COMSOL's symbols in messages), `unit` and `source_unit`
+  required (`1` allowed) and the unit of every coefficient checked against them, scalar,
+  diagonal or full `diffusion`, coefficients per region (`by_region`), constants,
+  expressions or tables (in space, time, the field itself through Newton, or other
+  fields), `dirichlet` and `flux` (`−n·Γ = g − q u`) conditions, stationary, first-order
+  transient and quasi-static steps, P1–P3, consistent boundary `flow`. The core gains a
+  physics configured by the model (`ConfigurablePhysics`, `ConfiguredPhysics`,
+  `EquationBlock`, `PhysicsDoc.equation`, `PhysicsSetup.specification`); `omphys modules`
+  shows it as "configured by the model". Verified by strong-form MMS (2D P1–P3 with a full
+  matrix and every coefficient, nonlinear 2D, 3D, axisymmetric; Euler and Crank–Nicolson
+  in time), equivalence with `heat_transfer` and `species_transport` to round-off, and
+  closed forms; serial and `mpirun -n 2`. Pages: reference `docs/reference/pde.md`,
+  theory `docs/theory/pde.md`, how-to `docs/how-to/write-your-own-equation.md`.
 - Ready for the first release: `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid`,
   `omphys-species` and `omphys-multiphysics` at 0.1.0, one version for all; modules pin
   `omphys>=0.1,<0.2` and their manifests declare the same `core_compatibility`. Full PyPI
