@@ -36,6 +36,7 @@ from omphys.domain.shared import (
     UnitError,
     UnknownEntityError,
 )
+from omphys.domain.study import Step
 
 ValuePath = tuple[str | int, ...]
 """Where a value sits in a physics setup, e.g. ``("boundary_conditions", 0, "temperature")``."""
@@ -103,6 +104,15 @@ The model calls each rule of each setup with the space of its geometry, once
 every part of the model is valid; errors make the model invalid. Rules are
 pure domain code of the module (no geometry, no mesh): checks that need the
 mesh run when the model is solved.
+"""
+
+StepRule = Callable[["PhysicsSetup", Step], Iterable[Finding]]
+"""A rule of a physics that looks at a study step that solves it (ADR 0026, rule 8).
+
+The model calls each one with every step that solves the setup (all steps
+when a step names no physics); the model locates the findings at the setup's
+fields and names the study and step in the message. Example: a time term a
+transient step cannot integrate yet.
 """
 
 
@@ -214,6 +224,9 @@ class PhysicsInterface:
     options : tuple of PhysicsOption, optional
         Choices a model makes once per setup under the physics' ``options``
         block (e.g. a solid's ``material_model``, ADR 0031); unique names.
+    step_rules : tuple of StepRule, optional
+        Rules that look at each study step solving the physics (e.g. a term
+        that transient steps cannot integrate yet); checked by the model.
 
     Raises
     ------
@@ -234,6 +247,7 @@ class PhysicsInterface:
     discretization_sections: tuple[DiscretizationSection, ...] = ()
     rules: tuple[SetupRule, ...] = ()
     options: tuple[PhysicsOption, ...] = ()
+    step_rules: tuple[StepRule, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -241,6 +255,7 @@ class PhysicsInterface:
         object.__setattr__(self, "options", tuple(self.options))
         object.__setattr__(self, "discretization_sections", tuple(self.discretization_sections))
         object.__setattr__(self, "rules", tuple(self.rules))
+        object.__setattr__(self, "step_rules", tuple(self.step_rules))
         if not self.degrees:
             msg = f"physics {self.name} must offer at least one element degree"
             raise InvariantViolationError(msg)

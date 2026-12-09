@@ -641,6 +641,12 @@ class FenicsxContext:
         that only passes ``{"electric_potential": u}``; the formulation never
         knows whether such a field is held fixed or iterated.
         """
+        self.notes: list[str] = []
+        """Lines a formulation adds to the run's notes while building its forms.
+
+        For example the largest cell Péclet number of a convection term (ADR 0026);
+        the backend copies them to the run's notes (printed and in the manifest).
+        """
 
     @cached_property
     def time(self) -> Any:

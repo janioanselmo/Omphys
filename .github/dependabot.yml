@@ -28,6 +28,19 @@ updates:
     commit-message:
       prefix: "build"
 
+  # Base images of the engine image (docker/Dockerfile), pinned by digest (ADR 0030).
+  - package-ecosystem: "docker"
+    directory: "/docker"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7 # let a new release settle; security updates are not delayed
+    groups:
+      base-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: "build"
+
   - package-ecosystem: "pre-commit"
     directory: "/"
     schedule:

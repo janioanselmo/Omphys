@@ -48,6 +48,7 @@ studies:
 
 JOULE = "  joule: {type: joule_heating, physics: {electric: electric, heat: heat}}"
 SIGMA_T = "{table: {temperature: [300 K, 400 K], value: [1e6 S/m, 6e5 S/m]}}"
+CAPACITY = "\n      density: 8900 kg/m^3\n      heat_capacity: 385 J/(kg*K)"
 
 
 def _validate(tmp_path: Path, **values: str) -> tuple[bool, list[str], list[str]]:
@@ -108,15 +109,63 @@ def test_monolithic_is_accepted_and_reported(tmp_path: Path) -> None:
     assert "coupled: electric + heat, monolithic (one Newton's method" in text, text
 
 
-def test_adaptive_steps_are_refused_for_coupled_physics(tmp_path: Path) -> None:
+@pytest.mark.parametrize("sigma", ["1e6 S/m", SIGMA_T])
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+def test_adaptive_steps_are_accepted_for_coupled_physics(
+    tmp_path: Path, sigma: str, strategy: str
+) -> None:
     steps = (
+        "      - {type: stationary}\n"
         "      - type: transient\n"
+        f"        coupling_strategy: {strategy}\n"
         "        span: {end: 1 s, step: 0.1 s}\n"
         "        adaptive: {tolerance: 1e-3}"
     )
-    ok, problems, _ = _validate(tmp_path, steps=steps)
+    ok, problems, _ = _validate(tmp_path, sigma=sigma + CAPACITY, steps=steps)
+    assert ok, problems
+
+
+def test_an_absolute_tolerance_must_fit_every_coupled_field(tmp_path: Path) -> None:
+    steps = (
+        "      - {type: stationary}\n"
+        "      - type: transient\n"
+        "        span: {end: 1 s, step: 0.1 s}\n"
+        "        adaptive: {tolerance: 1e-3, absolute_tolerance: 1 mK}"
+    )
+    ok, problems, _ = _validate(tmp_path, sigma=SIGMA_T + CAPACITY, steps=steps)
     assert not ok
-    assert any("adaptive time steps are not offered for coupled physics" in p for p in problems)
+    assert len(problems) == 1, problems
+    assert "electric.electric_potential" in problems[0], problems
+
+
+@pytest.mark.parametrize("acceleration", ["aitken", "anderson"])
+def test_an_acceleration_is_noted(tmp_path: Path, acceleration: str) -> None:
+    steps = (
+        "      - type: stationary\n"
+        f"        coupling: {{acceleration: {acceleration}, history: 3, relaxation: 0.5}}"
+    )
+    ok, problems, notes = _validate(tmp_path, sigma=SIGMA_T, steps=steps)
+    assert ok, problems
+    text = "\n".join(notes)
+    expected = {
+        "anderson": "anderson acceleration over 3 sweeps",
+        "aitken": "aitken acceleration",
+    }[acceleration]
+    assert expected in text, text
+
+
+@pytest.mark.parametrize(
+    ("coupling", "message"),
+    [
+        ("{acceleration: broyden}", "acceleration"),
+        ("{history: 0}", "history"),
+    ],
+)
+def test_a_wrong_acceleration_is_refused(tmp_path: Path, coupling: str, message: str) -> None:
+    steps = f"      - type: stationary\n        coupling: {coupling}"
+    ok, problems, _ = _validate(tmp_path, sigma=SIGMA_T, steps=steps)
+    assert not ok
+    assert any(message in p for p in problems), problems
 
 
 @pytest.mark.parametrize(

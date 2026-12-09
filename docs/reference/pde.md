@@ -49,7 +49,16 @@ A vector has one value per coordinate of the model's space (`x, y, z`; `r, z`
 on axisymmetric models). Each value is a quantity (`2e-10 m^2/s`), a bare
 number when dimensionless, `{expression: ...}` or `{table: ...}` (ADR 0015).
 Expressions may read the field itself (the term then goes to Newton's
-method), the fields of other physics, the coordinates and `t`.
+method), its partial derivatives `diff(<field>, <coordinate>)` (in [u]/m, also
+nonlinear), the fields of other physics, the coordinates and `t`. For example a
+diffusion that grows with the gradient:
+
+```yaml
+        diffusion: {expression: "1e-3[m^2/s]*(1 + 1[m^8/mol^2]*(diff(c, x)^2 + diff(c, y)^2))"}
+```
+
+`diff` is not offered in boundary conditions, nor of the fields of other
+physics (ADR 0026, PR 7).
 
 Units are checked by `omphys validate`: a wrong one is reported at its key
 with the rule, e.g. `diffusion (c) must have the dimension of m**2/s
@@ -74,7 +83,46 @@ metre of depth on plane 2D models, [f]·m in 1D).
   transient step solves the stationary equation at each instant, and no
   initial value is needed.
 - `mass` (second-order time) is refused by transient steps until Omphys has a
-  second-order scheme (ADR 0026); `omphys validate` notes it.
+  second-order scheme (ADR 0026): `omphys validate` reports it at the `mass`
+  key, naming the study and step; stationary steps get a note that it is
+  ignored.
+- With `convection` or `conservative_convection` and a `diffusion` that do not
+  depend on the field, `omphys run` measures the largest cell Péclet number
+  |α + β| h / (2 c_v) (c_v the diffusion along the flow, h the cell diameter)
+  and leaves a note when it exceeds 1: the solution may oscillate, as no
+  stabilisation is offered yet. The note is printed and kept in `manifest.json`
+  (`engine.notes`), also when the physics is solved in a coupled group.
+- A coefficient that reads the field of another physics makes the physics
+  need it (ADR 0018): the solve order and coupled groups take it into account,
+  and `omphys validate` lists the read (`u reads w from w (equation: source)`).
+
+## In the run manifest
+
+`manifest.json` keeps, under `physics.<label>.equation`, the equation as
+solved: `form`, `field`, `unit`, `source_unit`, every coefficient as written
+(`value`, a text or lists of texts) with its `symbol`, its SI `unit` and the
+form its `term` went to, the same for each `by_region` entry (with its
+`regions`) and for the terms of each `flux` condition (`flux_conditions`),
+and `linear`:
+
+| `term` | Meaning |
+| --- | --- |
+| `a` | multiplies the field; assembled once |
+| `L` | right-hand side |
+| `m` | the mass form of `damping` (transient steps) |
+| `N` | Newton's residual: the coefficient reads the field (or, multiplying it, time) |
+| `none` | `mass`, not solved |
+
+```json
+"convection": {"symbol": "beta", "value": ["1 m/s"], "unit": "m/s", "term": "a"}
+```
+
+## Verification of your own equation
+
+`omphys verify model.yaml` solves the equation with a manufactured solution on
+meshes refined by halves and prints the L2 and H1 rates (expected p + 1 and p);
+`--per-term` repeats it for each term with the diffusion, so a failure names the
+term. See [Verify your own equation](../how-to/verify-your-own-equation.md).
 
 ## Validation rules
 

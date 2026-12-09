@@ -643,6 +643,44 @@ recorded here):
 Measured (serial and `mpirun -n 2`): see `docs/theory/multiphysics.md`,
 "Thermal expansion (thermal stress)".
 
+### Note (2026-12-09): adaptive coupled time steps and accelerated fixed point
+
+Pre-approved until the first release (Jânio, 2026-12-09); ticket
+`COUPLING_SEGREGATED_JOULE`.
+
+- **Adaptive steps in coupled groups.** The ADR 0023 controller (step
+  doubling, error per step, output instants hit exactly, backward Euler start
+  of Crank-Nicolson, failed solves retried at a quarter, Newton's continuation
+  only as the last attempt at `min_step`) runs on the whole cluster, either
+  strategy. The error is `max_i e_i`, `e_i` ADR 0023's relative estimate on
+  member i's own field (its own maximum norm and size): a weighted maximum
+  norm with one weight per field. A single norm over the concatenated values
+  would mix units (V with K) and let the larger number hide the smaller
+  field's error. Quasi-static members are measured too. The domain now refuses
+  adaptive steps only for coupled physics with inertia (second-order fields),
+  whose estimate (Zienkiewicz-Xie, ADR 0028) is per field and not yet on the
+  coupled step. The manifest's `coupling` entry gets `adaptive` (counts, the
+  smallest and largest step, and `steps_s`, the accepted steps).
+- **Acceleration of the segregated loop** (`coupling.acceleration: none |
+  aitken | anderson`, `coupling.history` for Anderson, default 5): the sweep,
+  without relaxation, is the fixed-point map of all the group's fields; after
+  a sweep that has not converged the next start is Aitken's
+  `x + ω_k f_k` (dynamic ω, the first being `relaxation`, |ω| ≤ 2) or
+  Anderson's (Walker and Ni's form, mixing factor `relaxation`). Each member's
+  values are divided by the norm of its field after the first sweep, so the
+  inner products add relative changes (the measure of the convergence test).
+  The monolithic strategy ignores it.
+
+Measured (serial and `mpirun -n 2`): coupled MMS (1D, P2) error at the end
+∝ tol^0.51 (backward Euler) and tol^0.64 (Crank-Nicolson), steps ∝ tol^-0.50
+and tol^-0.27, both strategies; copper wire heated from 293 K, tolerance 1e-6:
+within 1.6e-3 K of a 1.5 s fixed step over a 14.1 K rise, 42 steps instead of
+400, none rejected or failed. Kohlrausch bar (1D, P2, tolerance 1e-11),
+sweeps plain / `relaxation: 0.5` / Aitken / Anderson: moderate coupling
+11 / 49 / 8 / 7; strong coupling (319 K rise) not converged in 200 / 39 / 21 /
+25. Tests: `modules/multiphysics/tests/integration/test_joule_adaptive.py`,
+`test_joule_acceleration.py`.
+
 ## Answers to the questions left open
 
 Jânio (2026-12-08) accepted every recommendation below, as written. The default

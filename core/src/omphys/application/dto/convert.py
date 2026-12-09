@@ -41,6 +41,7 @@ from omphys.application.dto.schema import (
     StudyDoc,
     TableDoc,
     TransientDoc,
+    VerificationDoc,
 )
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
@@ -112,6 +113,7 @@ from omphys.domain.shared import (
 )
 from omphys.domain.study import (
     AdaptiveStepping,
+    CouplingAcceleration,
     CouplingSettings,
     CouplingStrategy,
     Eigenfrequency,
@@ -126,6 +128,7 @@ from omphys.domain.study import (
     TimeSpan,
     Transient,
 )
+from omphys.domain.verification import ManufacturedSolution
 
 T = TypeVar("T")
 
@@ -1068,10 +1071,22 @@ def _adaptive(doc: AdaptiveDoc | None) -> AdaptiveStepping | None:
     return AdaptiveStepping(**given)
 
 
+def _accelerated(settings: CouplingSettings) -> str:
+    """Describe the acceleration of a segregated loop for the solve-order note, if any."""
+    if settings.acceleration is CouplingAcceleration.NONE:
+        return ""
+    if settings.acceleration is CouplingAcceleration.ANDERSON:
+        return f", anderson acceleration over {settings.history} sweeps"
+    return f", {settings.acceleration.value} acceleration"
+
+
 def _coupling_settings(doc: CouplingSettingsDoc | None) -> CouplingSettings:
     if doc is None:
         return CouplingSettings()
-    return CouplingSettings(**doc.model_dump(exclude_none=True))
+    given = doc.model_dump(exclude_none=True)
+    if "acceleration" in given:
+        given["acceleration"] = CouplingAcceleration(given["acceleration"])
+    return CouplingSettings(**given)
 
 
 def _step(doc: StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc) -> Step:
@@ -1169,7 +1184,7 @@ def solve_order_notes(model: SimulationModel) -> list[Problem]:
                     text += (
                         f"; coupled: {groups}, {plan.strategy.value} (tolerance "
                         f"{settings.tolerance:g}, at most {settings.max_iterations} "
-                        f"iterations, relaxation {settings.relaxation:g})"
+                        f"iterations, relaxation {settings.relaxation:g}{_accelerated(settings)})"
                     )
             notes.append(Problem(text, path))
             seen: set[tuple[Identifier, Identifier, str]] = set()
@@ -1231,3 +1246,62 @@ def to_model(
     if notes is not None:
         notes.extend(converter.notes)
     return model, tuple(converter.problems)
+
+
+def to_verification(
+    doc: VerificationDoc, model: SimulationModel
+) -> tuple[ManufacturedSolution | None, tuple[Problem, ...]]:
+    """Convert a ``verification:`` block (ADR 0026, item 5) against a valid model.
+
+    Parameters
+    ----------
+    doc : VerificationDoc
+        The shape-checked block.
+    model : SimulationModel
+        The model it belongs to: the physics and field are looked up there, and
+        the solution checked against the field's dimension and the space.
+
+    Returns
+    -------
+    tuple
+        The manufactured solution (``None`` if anything is wrong) and every
+        problem found, located under ``verification``.
+    """
+    where: Location = ("verification",)
+    if doc.physics is None:
+        if len(model.physics) != 1:
+            labels = ", ".join(str(p.label) for p in model.physics)
+            msg = f"the model has several physics ({labels}): name the one to verify"
+            return None, (Problem(msg, (*where, "physics")),)
+        setup = model.physics[0]
+    else:
+        try:
+            setup = model.physics_setup(doc.physics)
+        except DomainError as error:
+            return None, (Problem.of(error, (*where, "physics")),)
+    names = [str(v.name) for v in setup.interface.variables]
+    if doc.field is None and len(names) != 1:
+        msg = f"physics {setup.label} solves several fields ({', '.join(names)}): name one"
+        return None, (Problem(msg, (*where, "field")),)
+    field = doc.field if doc.field is not None else names[0]
+    if field not in names:
+        msg = f"physics {setup.label} does not solve {field!r}; fields: {', '.join(names)}"
+        return None, (Problem(msg, (*where, "field")),)
+    variable = next(v for v in setup.interface.variables if str(v.name) == field)
+    text = doc.solution if isinstance(doc.solution, str) else doc.solution.expression
+    location: Location = (*where, "solution")
+    try:
+        solution = Expression.parse(text)
+        checked = check(solution, Scope(model.geometry.space.coordinates))
+        if checked.dimension != variable.dimension:
+            msg = (
+                f"the manufactured solution must have the dimension of {field} "
+                f"({variable.unit}), the expression gives {checked.dimension}"
+            )
+            raise ExpressionError(msg, text, 0, len(text))
+        manufactured = ManufacturedSolution(setup.label, variable.name, solution, doc.levels)
+    except ExpressionError as error:
+        return None, (Problem.of(error, location),)
+    except DomainError as error:
+        return None, (Problem.of(error, where),)
+    return manufactured, ()

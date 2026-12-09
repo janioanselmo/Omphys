@@ -33,6 +33,7 @@ from omphys.application.ports.simulation import (
 )
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.domain.model import SimulationModel
+from omphys.domain.physics import PhysicsSetup, RecordedSpecification
 from omphys.domain.results import LineProbe, PointProbe, Probe
 
 MANIFEST_NAME = "manifest.json"
@@ -293,22 +294,7 @@ def run_model(
         "python": platform.python_version(),
         "platform": platform.platform(),
         "mesh": {"cells": mesh.cells, "vertices": mesh.vertices},
-        "physics": {
-            str(setup.label): {
-                "type": str(setup.interface.name),
-                "discretization": {"degree": setup.discretization.degree},
-                **(
-                    {  # every option, with the default where the model gives none (ADR 0031)
-                        "options": {
-                            str(o.name): setup.option(o.name) for o in setup.interface.options
-                        }
-                    }
-                    if setup.interface.options
-                    else {}
-                ),
-            }
-            for setup in model.physics
-        },
+        "physics": {str(setup.label): _physics_entry(setup) for setup in model.physics},
         **({"geometry": dict(mesh.report)} if mesh.report else {}),
         "engine": dict(result.info),
         "fields": [_field_entry(f) for f in result.fields],
@@ -324,6 +310,19 @@ def run_model(
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
     return RunReport(validation, output_dir, mesh, result, (), manifest)
+
+
+def _physics_entry(setup: PhysicsSetup) -> dict[str, Any]:
+    """Type, degree, options (ADR 0031) and the equation of a configurable physics (ADR 0026)."""
+    entry: dict[str, Any] = {
+        "type": str(setup.interface.name),
+        "discretization": {"degree": setup.discretization.degree},
+    }
+    if setup.interface.options:  # every option, the default where the model gives none
+        entry["options"] = {str(o.name): setup.option(o.name) for o in setup.interface.options}
+    if isinstance(setup.specification, RecordedSpecification):
+        entry["equation"] = setup.specification.record(setup)
+    return entry
 
 
 def _unsolved_conditions(model: SimulationModel) -> tuple[Problem, ...]:

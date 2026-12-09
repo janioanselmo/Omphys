@@ -29,6 +29,74 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `FenicsxContext.interpolate(..., follow_time=True)` re-interpolates a time-dependent value
   at each change of time, like `dirichlet` (for essential conditions a formulation builds on
   one component of a vector field).
+- Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030, Decision 2, item 3 of
+  §7, the script part; Windows PowerShell 5.1 and 7). It checks Windows (x86-64, build
+  19041+) and WSL (`wsl --version` ≥ 2.4.4; if missing, `wsl --install --no-distribution`
+  as administrator once, exit code 4 when Windows must restart; if older, `wsl --update`),
+  resolves the release (`-Version`, default the latest; or a local `-WslFile` with the
+  `SHA256SUMS` next to it or `-Sha256`), downloads `Omphys-<version>.wsl` and checks its
+  SHA-256 against `Omphys-<version>-SHA256SUMS.txt`, asks before replacing an existing
+  `Omphys` distribution (`-Force` skips; files inside it are lost), runs
+  `wsl --install --from-file … --name Omphys --no-launch`, smoke-tests
+  `omphys --version` inside it and writes `%APPDATA%\Omphys\engine.json` through
+  `omphys engine-file write --mode wsl` (path translated to `/mnt/<drive>/…`, `wslpath`
+  for paths without a drive letter). `-WhatIf` dry run, `-Uninstall` (unregisters after
+  asking; removes the engine file only if it points to `Omphys`), exit codes 0–11. Tests:
+  `installer/windows/tests/Test-InstallOmphys.ps1` (27 cases with `wsl.exe`, downloads and
+  prompts replaced: version parsing, WSL threshold and localized output, SHA mismatch,
+  existing distribution, path translation, dry run, uninstall), new CI job on
+  `windows-2025`. Docs: "Install (one step)" on top of *Use Omphys on Windows* (developer
+  setup kept), release step to attach the script and publish its SHA-256 (unsigned until
+  SignPath, ADR 0030 answer 6). Not yet run on a clean Windows 11 machine.
+- Adaptive time steps in coupled groups and Aitken/Anderson acceleration of the segregated
+  loop (ADR 0018 note of 2026-12-09, ticket `COUPLING_SEGREGATED_JOULE`). `adaptive:` on a
+  transient step now works when physics are coupled, segregated or monolithic: ADR 0023's
+  step doubling on the whole group, the error the largest of the fields' relative errors,
+  each on its own scale; the manifest's `coupling` entry lists the accepted steps
+  (`adaptive.steps_s`). Still refused for coupled physics with inertia. New
+  `coupling.acceleration: none | aitken | anderson` and `coupling.history` (Anderson's
+  depth, default 5). Verified: coupled MMS error ∝ tol^0.51 (Euler) and tol^0.64
+  (Crank-Nicolson), both strategies; Joule-heated copper wire within 1.6e-3 K of a fine
+  fixed step over a 14.1 K rise in 42 steps instead of 400; strongly coupled Kohlrausch
+  bar that plain sweeps do not converge in 200 iterations: Aitken 21, Anderson 25,
+  `relaxation: 0.5` 39 (moderate coupling: plain 11, Aitken 8, Anderson 7); serial and
+  `mpirun -n 2`.
+- User-written PDE, remaining items (ADR 0026, ticket `PDE_MODULE`): the equation as solved
+  in `manifest.json` (`physics.<label>.equation`: every coefficient as written with its
+  symbol, SI unit and the form its term went to, `a`, `L`, `m`, `N` or `none`; the
+  `by_region` entries and the `flux` condition terms; `linear`), through the domain
+  protocol `RecordedSpecification`; `omphys verify --per-term` (`api.verify(per_term=True)`,
+  `VerificationReport.terms`, protocol `SeparableSpecification`): after the whole
+  equation, `diffusion` alone and `diffusion` with each other coefficient, one line per
+  term, so a failure names it; study-aware physics rules (`PhysicsInterface.step_rules`,
+  called with each step that solves the physics): a `pde` with `mass` in a transient step is
+  now refused by `omphys validate` at the `mass` key; Péclet notes also from coupled
+  groups (`ClusterResult.notes`). Fixed: a `pde` coefficient that reads another physics'
+  field now orders the solves and forms coupled groups (protocol `ValuedSpecification`;
+  before, the read was missed and the run failed with "not available here"). Verified:
+  electric currents written as a `pde` equal `electric_currents` (electrode, ground, fed
+  face, current source) to 8e-16 (plane P1), 3.6e-15 (P2), 4.1e-15 (axisymmetric P2) of
+  the 5 V on the probes, and the boundary `flow` equals `current` to 1e-14; a `pde` on the
+  middle of three layers (ADR 0025) equals the cropped model, flows to round-off and
+  probes to 3e-16; `omphys verify --per-term` on `examples/pde/manufactured`: every term
+  L2/H1 3.26/2.13 (P2), and a convection term of the wrong sign fails in the `convection`
+  run only (L2 rate 0.00).
+- `omphys verify` and `diff` for the user-written PDE (ADR 0026 items 2 and 5, ticket
+  `PDE_MODULE`). Expressions gain `diff(<field>, <coordinate>)`, the partial derivative of
+  a solved field (parsed, no `eval`; dimension [u]/m; allowed only where the scope lists
+  the field, today the coefficients of a `pde` physics, of its own field; `ufl.grad(u)[i]`
+  in UFL). A model's `verification:` block (`solution`, optional `physics`, `field`,
+  `levels`) feeds `omphys verify` / `api.verify`: the physics is solved with the source
+  and boundary data that make the manufactured solution exact, built by the formulation
+  from its strong operator (`manufactured(context, setup, exact, v)`, offered by `pde`),
+  on meshes with `mesh.max_size` halved; the L2 and H1 rates must reach p + 1 and p.
+  `omphys validate` checks the block; `omphys run` ignores it. Run notes from
+  formulations (`FenicsxContext.notes`): the `pde` physics notes a largest cell Péclet
+  number above 1. Verified: MMS with c = 1 + 0.5 u_x² + 0.1 u_y² written with `diff`,
+  P1 1.93, P2 3.07; `omphys verify` L2/H1 2.15/1.08 (P1), 3.26/2.13 (P2), 3.12/2.09
+  (axisymmetric P2), an altered weak form −0.19 (fails); Péclet 2.5 measured where
+  β h / (2c) = 2.5. Example `examples/pde/manufactured`; how-to "Verify your own
+  equation".
 - The FreeCAD add-on finds the engine through an **engine file** (ADR 0030, §3, item 1 of
   its order of work): `%APPDATA%\Omphys\engine.json`, `~/.config/omphys/engine.json` or
   `~/Library/Application Support/Omphys/engine.json`, schema version 1 (`mode`, `version`,
@@ -589,6 +657,21 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   when `max_size` is given (finer meshes unchanged).
 
 ### Changed
+
+- **Engine image built from the lock** (ADR 0030, Decision 1). `docker/Dockerfile` now
+  builds, on Debian 13 slim, the exact environment of `conda-lock.yml` (micromamba) plus the
+  Omphys wheels (not editable) and their PyPI dependencies pinned with hashes from `uv.lock`;
+  `omphys` and `gmsh` on the `PATH`, non-root user `omphys`, licence inventory in
+  `/usr/share/omphys/licences.md`. It replaces the image based on
+  `ghcr.io/fenics/dolfinx/dolfinx:stable`. The new workflow `image.yml` builds it, runs the
+  integration tests inside it (1 and 2 MPI processes) and exports the same tree as the WSL
+  distribution `Omphys-<version>.wsl` (`/etc/wsl.conf`, `/etc/wsl-distribution.conf`,
+  first-run script); it runs on pull requests that touch the image and by hand. On a release
+  tag, `release.yml` calls it **before** the PyPI upload with the release's wheels, so a
+  failing image test blocks the release (Jânio, 09/12/2026); after PyPI succeeds it pushes
+  that tested image to `ghcr.io/janioanselmo/omphys:<version>` and `:latest` and attaches
+  the `.wsl`, its SHA-256 and the licence inventory to the GitHub release. Dependabot updates the base
+  images (pinned by digest).
 
 - **SUPG on by default in species transport** (Jânio, 09/12/2026; ticket
   `SPECIES_PR83_QUESTIONS`). An `advection` source without `streamline_stabilization`

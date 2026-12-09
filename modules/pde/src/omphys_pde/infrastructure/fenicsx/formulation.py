@@ -24,6 +24,14 @@ once). Coefficients that read only fields of other physics stay in ``a`` and
 ``L`` (ADR 0018). ``mass`` (:math:`e_a`) is ignored by stationary steps and
 refused by transient ones until Omphys has a second-order time scheme.
 
+**Cell Péclet number.** With ``convection`` or ``conservative_convection``
+that does not depend on the field, :meth:`PdeFenicsxFormulation.stationary`
+measures :math:`Pe_h = |\mathbf{v}| h / (2 c_v)` on every cell, with
+:math:`\mathbf{v} = \alpha + \beta`, :math:`h` the cell diameter and
+:math:`c_v = \mathbf{v} \cdot c \mathbf{v} / |\mathbf{v}|^2` the diffusion
+along the flow, and leaves a note above 1: the plain Galerkin method
+oscillates there and no stabilisation is offered yet (ADR 0026).
+
 After solving, the consistent outward flow :math:`\int_\Gamma \Gamma \cdot
 \mathbf{n} \, ds` through each boundary is reported as ``flow``, in
 ``source_unit`` * m³ (* m² per metre of depth on plane 2D models).
@@ -36,7 +44,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.expressions import Dependence, Expression, constant_value
+from omphys.domain.expressions import Expression, constant_value
 from omphys.domain.physics import ParameterValue, PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import (
@@ -46,7 +54,7 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
-from omphys_pde.domain import CoefficientForm, Coefficients, CoefficientValue
+from omphys_pde.domain import CoefficientForm, Coefficients, CoefficientValue, destination
 
 BILINEAR = ("diffusion", "conservative_convection", "convection", "absorption")
 """Coefficients of terms that multiply the field (those of ``a``)."""
@@ -114,6 +122,13 @@ class PdeFenicsxFormulation:
             for bc in setup.boundary_conditions
             if str(bc.type) == "dirichlet"
         ]
+        peclet = cell_peclet(context, setup)
+        if peclet is not None and peclet > 1:
+            context.notes.append(
+                f"physics {setup.label}: largest cell Péclet number {peclet:.3g} > 1: convection "
+                "dominates diffusion on the cells and the solution may oscillate (no "
+                "stabilisation yet, ADR 0026); refine the mesh where the flow is fastest"
+            )
         return LinearForms(str(form.field), space, a, rhs, bcs)
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
@@ -167,6 +182,94 @@ class PdeFenicsxFormulation:
         del u
         return [BoundaryReaction("flow", _form(setup).flow_unit(context.boundary_measure_unit))]
 
+    def manufactured(
+        self, context: FenicsxContext, setup: PhysicsSetup, exact: Any, v: Any
+    ) -> Any:
+        r"""Return :math:`M(v)`, the residual at a manufactured solution, from the strong form.
+
+        .. math::
+
+            M(v) = \int_\Omega (\nabla \cdot \Gamma_m + \beta \cdot \nabla u_m
+                   + a u_m - f) v \, dx
+                   - \int_{\partial\Omega} \Gamma_m \cdot \mathbf{n} \, v \, ds
+                   + \sum_{\text{flux}} \int_\Gamma (q u_m - g) v \, ds
+
+        with :math:`\Gamma_m = -c \nabla u_m - \alpha u_m + \gamma` and every
+        coefficient evaluated at :math:`u_m` (cylindrical divergence on
+        axisymmetric models). ``omphys verify`` solves :math:`F(u; v) = M(v)`
+        (ADR 0026, item 5).
+
+        Raises
+        ------
+        SimulationError
+            With ``by_region`` entries: the coefficients jump between regions,
+            and the strong form holds only inside each one.
+        """
+        import math
+
+        import ufl
+
+        form = _form(setup)
+        if form.by_region:
+            msg = (
+                f"physics {setup.label}: omphys verify needs smooth coefficients; by_region "
+                "makes them jump between regions (ADR 0026)"
+            )
+            raise SimulationError(msg)
+        fields = {str(form.field): exact}
+        coefficients = form.coefficients
+        dim = context.mesh.geometry.dim
+
+        def value(item: ParameterValue) -> Any:
+            return context.value(item, fields)
+
+        def vector(name: str) -> Any:
+            items = coefficients.get(name)
+            if items is None:
+                return ufl.as_vector([0.0] * dim)
+            assert isinstance(items, tuple)
+            return ufl.as_vector([value(item) for item in items])  # type: ignore[arg-type]
+
+        def scalar(name: str) -> Any:
+            item = coefficients.get(name)
+            if item is None:
+                return 0.0
+            assert not isinstance(item, tuple)
+            return value(item)
+
+        def tensor() -> Any:
+            items = coefficients.get("diffusion")
+            if items is None:
+                return 0.0
+            if not isinstance(items, tuple):
+                return value(items)
+            if all(not isinstance(item, tuple) for item in items):
+                return ufl.diag(vector("diffusion"))
+            return ufl.as_matrix([[value(x) for x in row] for row in items])  # type: ignore[union-attr]
+
+        grad = ufl.grad(exact)
+        flux = -tensor() * grad - vector("conservative_convection") * exact
+        flux = flux + vector("conservative_source")
+        divergence = ufl.div(flux)
+        if context.axisymmetric:
+            divergence = divergence + flux[0] / context.radius
+        strong = divergence + ufl.dot(vector("convection"), grad)
+        strong = strong + scalar("absorption") * exact - scalar("source")
+        weight = 2 * math.pi * context.radius if context.axisymmetric else 1.0
+        boundary = ufl.Measure("ds", domain=context.mesh)
+        n = ufl.FacetNormal(context.mesh)
+        result = strong * v * context.dx() - ufl.dot(flux, n) * v * weight * boundary
+        for bc in setup.boundary_conditions:
+            if str(bc.type) != "flux":
+                continue
+            ds = context.ds(bc.boundaries)
+            p = bc.parameters
+            if "absorption" in p:
+                result = result + value(p.value("absorption")) * exact * v * ds
+            if "flux" in p:
+                result = result - value(p.value("flux")) * v * ds
+        return result
+
     # ------------------------------------------------------------------ helpers
 
     def _terms(
@@ -200,10 +303,7 @@ class PdeFenicsxFormulation:
             return ufl.as_matrix([[value(x) for x in row] for row in items])  # type: ignore[union-attr]
 
         def add(coefficient: CoefficientValue, bilinear: bool, build: Any) -> None:
-            deps = [_depends(s, own) for s in _scalars(coefficient)]
-            on_field = any("own" in d for d in deps)
-            timed = any(Dependence.TIME in d for d in deps)
-            goes_to_n = on_field or (bilinear and timed)
+            goes_to_n = destination(coefficient, own, bilinear=bilinear) == "N"
             if goes_to_n != nonlinear:
                 return
             term = build()
@@ -243,6 +343,69 @@ class PdeFenicsxFormulation:
                 q = p.value("absorption")
                 add(q, True, lambda q=q, ds=ds: value(q) * u * v * ds)
         return terms
+
+
+def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
+    """Largest cell Péclet number of the convection terms, or ``None`` if there is none.
+
+    ``None`` too when a convection or diffusion coefficient depends on the
+    physics' own field (the number would change with the solution).
+    """
+    import numpy as np
+    import ufl
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    form = _form(setup)
+    own = str(form.field)
+    space = fem.functionspace(context.mesh, ("DG", 0))
+    owned = context.mesh.topology.index_map(context.mesh.topology.dim).size_local
+    h = ufl.CellDiameter(context.mesh)
+    dim = context.mesh.geometry.dim
+    largest = -1.0
+    for regions, coefficients in _pieces(context, form):
+        flows = [
+            f
+            for n in ("convection", "conservative_convection")
+            if (f := coefficients.get(n)) is not None
+        ]
+        diffusion = coefficients.get("diffusion")
+        if not flows or diffusion is None:
+            continue
+        scalars = [s for item in (*flows, diffusion) for s in _scalars(item)]
+        if any("own" in _depends(s, own) for s in scalars):
+            return None
+        velocity: Any = ufl.as_vector([0.0] * dim)
+        for flow in flows:
+            assert isinstance(flow, tuple)
+            velocity = velocity + ufl.as_vector([context.value(s) for s in flow])  # type: ignore[arg-type]
+        if isinstance(diffusion, tuple):
+            if all(not isinstance(item, tuple) for item in diffusion):
+                matrix = ufl.diag(ufl.as_vector([context.value(s) for s in diffusion]))  # type: ignore[arg-type]
+            else:
+                matrix = ufl.as_matrix(
+                    [[context.value(s) for s in row] for row in diffusion]  # type: ignore[union-attr]
+                )
+            speed2 = ufl.dot(velocity, velocity)
+            along = ufl.dot(velocity, matrix * velocity) / ufl.conditional(
+                ufl.gt(speed2, 0), speed2, 1.0
+            )
+        else:
+            along = context.value(diffusion)
+        speed = ufl.sqrt(ufl.dot(velocity, velocity))
+        number = fem.Function(space)
+        number.interpolate(
+            fem.Expression(speed * h / (2 * along), space.element.interpolation_points)
+        )
+        values = number.x.array[:owned]
+        if regions:
+            tags = [context.region_tag(r) for r in regions]
+            cells = np.concatenate([context.cell_tags.find(t) for t in tags])
+            values = values[cells[cells < owned]]
+        if values.size:
+            largest = max(largest, float(np.max(values)))
+    largest = context.mesh.comm.allreduce(largest, op=MPI.MAX)
+    return None if largest < 0 else largest
 
 
 def _form(setup: PhysicsSetup) -> CoefficientForm:

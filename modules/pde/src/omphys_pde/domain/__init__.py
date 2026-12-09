@@ -14,6 +14,7 @@ from omphys_pde.domain.coefficient_form import (
     CoefficientValue,
     RegionCoefficients,
     configure,
+    destination,
     spec_of,
 )
 
@@ -27,5 +28,6 @@ __all__ = [
     "Coefficients",
     "RegionCoefficients",
     "configure",
+    "destination",
     "spec_of",
 ]

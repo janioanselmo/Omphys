@@ -10,6 +10,7 @@ sample-fields-with-probes
 model-radiation-between-surfaces
 solve-a-physics-on-part-of-the-regions
 write-your-own-equation
+verify-your-own-equation
 choose-a-coupling-strategy
 compute-thermal-stress
 mesh-an-stl-file

@@ -28,8 +28,17 @@ coupling (steady, step 1): electric + heat; segregated (tolerance 1e-08, at most
 ## Switch to `monolithic` when the fixed point struggles
 
 Signs: many iterations per solve, the run stops with *the segregated loop did
-not converge*, or it only converges with `relaxation` below 1. Then solve the
-group with one Newton's method on all its fields:
+not converge*, or it only converges with `relaxation` below 1. First try an
+acceleration of the fixed point, which keeps each physics' own solver:
+
+```yaml
+      - type: stationary
+        coupling: {tolerance: 1e-8, acceleration: anderson}   # or aitken
+```
+
+On a strongly coupled Joule bar that plain sweeps do not converge in 200
+iterations, Aitken takes 21 and Anderson 25 (`relaxation: 0.5` takes 39). If it
+still struggles, solve the group with one Newton's method on all its fields:
 
 ```yaml
 studies:

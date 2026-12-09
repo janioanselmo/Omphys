@@ -542,7 +542,12 @@ step below the tolerance.
 | `max_step` | none | Largest step; steps never cross an output instant anyway |
 
 `initial_step` and `min_step` may not exceed `span.step`, and `min_step <=
-initial_step <= max_step`. `adaptive: {}` uses every default.
+initial_step <= max_step`. `adaptive: {}` uses every default. In a step that
+couples physics (ADR 0018), either strategy, each attempt solves the whole
+coupled group; every field's error is measured on its own scale and the
+largest decides (see [Coupled physics](../theory/multiphysics.md)); the
+manifest's `coupling` entry lists the accepted steps (`adaptive.steps_s`).
+Not yet for coupled physics with inertia.
 
 How it works. Each attempt takes one step of size `h` and, from the same
 start, two of `h/2` (step doubling); their difference estimates the error of
@@ -1086,6 +1091,7 @@ error) and no attribute access.
 | `sqrt(a)` | halves the exponents of the dimension: `sqrt(1[m^2])` is in m |
 | `exp`, `log`, `sin`, `cos`, `tan`, `tanh` | dimensionless argument and result (`log` is the natural logarithm) |
 | `atan2(y, x)` | two values of the same dimension; dimensionless result (radians) |
+| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field (ADR 0026) |
 
 **Unit rules.** Every expression is checked before anything is solved:
 
@@ -1252,7 +1258,9 @@ The settings of the segregated loop, `coupling:`:
 | --- | --- |
 | `tolerance` | relative change (L2) and relative residual of every member, in (0, 1) |
 | `max_iterations` | fixed-point iterations per solve (per instant in a transient step), at least 1 |
-| `relaxation` | under-relaxation ω in (0, 1] of each update |
+| `relaxation` | under-relaxation ω in (0, 1] of each update; with an `acceleration`, Aitken's first factor or Anderson's mixing factor |
+| `acceleration` | `none` (default), `aitken` (Δ² dynamic relaxation) or `anderson` (Anderson mixing over the last sweeps) |
+| `history` | sweeps Anderson's mixing combines, at least 1 (default 5) |
 
 `coupling:` given in a step solved by `monolithic` (set by the step or by its
 study) is not an error, but `omphys validate` and `omphys run` print a warning
@@ -1275,7 +1283,8 @@ physics; the materials there have the properties a role reads; the same
 coupling is not given twice between the same physics; a field read from
 another physics is solved by exactly one physics, in the step or in an
 earlier one (then held at that result); adaptive time steps are refused for
-coupled physics. A warning, not an error: `coupling:` settings in a step solved
+coupled physics with inertia (second-order fields); an adaptive
+`absolute_tolerance` must have the unit of every field of the step. A warning, not an error: `coupling:` settings in a step solved
 by `monolithic`, which ignores them.
 
 ## What `omphys validate` checks
@@ -1316,6 +1325,23 @@ by `monolithic`, which ignores them.
 
 Problems inside one part (a condition, a material) are reported with file,
 line and field. Cross-reference problems are reported once every part is valid.
+
+## Verification block (`omphys verify`)
+
+A model may carry a manufactured solution for `omphys verify` (ADR 0026);
+`omphys run` ignores the block, `omphys validate` checks it.
+
+```yaml
+verification:
+  solution: "1[mol/m^3] + 0.5[mol/m^3]*sin(pi*y/1[m])*(x/1[m] + sin(2*x/1[m]))"
+  physics: drug        # optional when the model has one physics
+  field: concentration # optional when the physics solves one field
+  levels: 3            # meshes, mesh.max_size halved at each one; 3 to 6
+```
+
+`solution` is an expression (or `{expression: ...}`) in the field's unit that
+varies only in space. `mesh.max_size` is required. See
+[Verify your own equation](../how-to/verify-your-own-equation.md).
 
 ## Material library files
 

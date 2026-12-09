@@ -36,6 +36,7 @@ from omphys.interfaces.api import (
     model_schema,
     run,
     validate,
+    verify,
 )
 
 app = typer.Typer(
@@ -239,6 +240,65 @@ def run_command(
     typer.echo(f"    results in {report.output_dir}")
 
 
+@app.command(name="verify")
+def verify_command(
+    model: Annotated[Path, typer.Argument(help="Model file (YAML) with a verification block.")],
+    materials: Annotated[
+        list[Path] | None,
+        typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
+    ] = None,
+    per_term: Annotated[
+        bool,
+        typer.Option(
+            "--per-term", help="Also verify each term of the equation alone (with diffusion)."
+        ),
+    ] = False,
+) -> None:
+    """Check the convergence rates of a physics with a manufactured solution (ADR 0026).
+
+    Solves the physics named by the model's verification block on meshes with
+    mesh.max_size halved at each level, with the source and boundary data that
+    make the manufactured solution exact, and compares the L2 and H1 rates with
+    p + 1 and p. With --per-term, the study is repeated for each term of the
+    equation with only the diffusion beside it, so a failure names the term.
+    Exits with 1 when a rate falls short.
+    """
+    report = verify(model, materials or (), per_term=per_term)
+    quiet = _mpi_rank() != 0
+    origin = report.validation.origin
+    if not report.solved:
+        if not quiet:
+            typer.echo(f"ERR {origin}: {len(report.problems)} problem(s)", err=True)
+            for problem in report.problems:
+                typer.echo(_indented(problem), err=True)
+        raise typer.Exit(code=1)
+    if quiet:
+        raise typer.Exit(code=0 if report.ok else 1)
+    verification = report.validation.verification
+    assert verification is not None
+    l2, h1 = report.expected
+    flag = "ok " if report.ok else "ERR"
+    typer.echo(
+        f"{flag} {origin}: {verification.physics}.{verification.field}, "
+        f"P{report.degree}, {len(report.levels)} meshes"
+    )
+    typer.echo(f"    {'max_size [m]':>12} {'unknowns':>10} {'L2 error':>12} {'H1 error':>12}")
+    for level in report.levels:
+        row = f"{level.max_size:>12.4g} {level.unknowns:>10d} {level.l2:>12.4e}"
+        typer.echo(f"    {row} {level.h1:>12.4e}")
+    typer.echo(f"    L2 rate {report.l2_rate:.2f} (expected {l2})")
+    typer.echo(f"    H1 rate {report.h1_rate:.2f} (expected {h1})")
+    for name, term in report.terms:
+        flag = "ok " if term.ok else "ERR"
+        if term.solved:
+            rates = f"L2 rate {term.l2_rate:.2f}, H1 rate {term.h1_rate:.2f}"
+            typer.echo(f"{flag} term {name}: {rates}")
+        else:
+            typer.echo(f"{flag} term {name}: {'; '.join(str(p) for p in term.problems)}")
+    if not report.ok:
+        raise typer.Exit(code=1)
+
+
 def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
     """One line per eigenvalue step and physics, with its frequencies or decay rates (ADR 0028)."""
     groups: dict[tuple[str, int, str, str], list[ModeSummary]] = {}
@@ -288,6 +348,8 @@ def _coupling_lines(entries: Iterable[Mapping[str, Any]]) -> list[str]:
         settings = f"tolerance {e['tolerance']:g}, at most {e['max_iterations']} iterations"
         if "relaxation" in e:  # segregated; monolithic is one Newton's method per group
             settings += f", relaxation {e['relaxation']:g}"
+        if "acceleration" in e:
+            settings += f", {e['acceleration']} acceleration"
         line = f"coupling ({e['study']}, step {e['step']}): {groups}; {e['strategy']} ({settings})"
         if e.get("iterations"):
             residuals = ", ".join(f"{k} {v:.3g}" for k, v in e.get("residuals", {}).items())

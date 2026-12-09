@@ -52,7 +52,7 @@ residual of the weak form.
 - One scalar field per physics; systems are several `pde` physics coupled
   through their expressions (ADR 0018), not yet tested here.
 - No stabilisation: a cell Péclet number $|\beta| h / (2c)$ above 1 gives
-  oscillations.
+  oscillations; `omphys run` notes the largest one when it exceeds 1.
 - `damping` may vary in space only; `mass` is refused in transient steps.
 
 ## Verification
@@ -70,12 +70,30 @@ Tests in `modules/pde/tests/integration/`, serial and `mpirun -n 2`:
 - **Equivalence** (`test_pde_equivalence.py`): the heat equation written as a
   `pde` against `heat_transfer` (stationary P1 and P2, transient
   Crank–Nicolson P2), and advection–diffusion–reaction against
-  `species_transport` (outflow as $q = \mathbf{u}\cdot\mathbf{n}$): the same
-  probe values to round-off and the same boundary flows.
+  `species_transport` (outflow as $q = \mathbf{u}\cdot\mathbf{n}$), and the
+  $\sigma$ problem (electrode, ground, fed face, current source) against
+  `electric_currents` (plane P1 and P2, axisymmetric P2): the same probe values
+  to round-off and the same boundary flows (`flow` = `current`).
+- **Sub-domain** (`test_pde_subdomain.py`, ADR 0025): the equation on the
+  middle of three layers equals the same equation on a model of that layer
+  alone (same nodes): flows to round-off, probes to $3 \times 10^{-16}$, no
+  value in the other layers.
 - **Closed forms**: $-c u'' + a u = 0$ against $\cosh(x/\ell)/\cosh(L/\ell)$
   (and its boundary flow $-c\tanh(L/\ell)/\ell$); the boundary layer
   $(e^{\mathrm{Pe}\,x} - 1)/(e^{\mathrm{Pe}} - 1)$.
 - **Validation** (`test_pde_configure.py`): every rule, at its line and key.
+- **Derivatives in coefficients** (`test_pde_mms.py`, `gradient_2d`): $c = 1 +
+  0.5\,u_x^2 + 0.1\,u_y^2$ written with `diff`, the source built from the
+  same $c$ in UFL: P1 1.93, P2 3.07 (unequal weights, so swapped derivatives
+  would show).
+- **`omphys verify`** (`test_pde_verify.py`): the command on linear (all
+  coefficients), gradient-dependent and axisymmetric models gives L2/H1 rates
+  2.15/1.08 (P1), 3.26/2.13 (P2), 3.25/2.13 (P2, `diff`), 3.12/2.09
+  (axisymmetric P2) on three meshes; a weak form with a convection term
+  altered gives an L2 rate of −0.19 and fails. With `--per-term` each term is
+  verified with the diffusion beside it: every term 3.26/2.13 (P2) on the
+  example, and a convection term of the wrong sign fails in the `convection`
+  run only (L2 rate 0.00).
 
 ## References
 

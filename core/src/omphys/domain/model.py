@@ -36,6 +36,7 @@ from omphys.domain.physics import (
     PhysicsSetup,
     Placement,
     Severity,
+    ValuedSpecification,
 )
 from omphys.domain.results import OutputSettings, Probe
 from omphys.domain.shared import (
@@ -284,8 +285,8 @@ class SimulationModel:
         same physics; a field read by a coupling, a material table or an
         expression that no other physics solves, or that two solve; a study
         step whose physics read a field that neither the step nor an earlier
-        step of the study solves; adaptive time steps for coupled physics (not
-        yet).
+        step of the study solves; adaptive time steps for coupled physics with
+        inertia (not yet).
     """
 
     name: Identifier
@@ -329,19 +330,42 @@ class SimulationModel:
     def findings(self) -> tuple[Finding, ...]:
         """Return what the rules of each physics find, located in the model file.
 
-        Each :class:`Finding` of :meth:`PhysicsSetup.findings` gets the physics
-        label in front of its message and ``("physics", <label>)`` in front of
-        its path. Errors make the model invalid (they are raised on
-        construction); warnings and notes are for the validation report.
+        Each :class:`Finding` of :meth:`PhysicsSetup.findings`, and of the
+        physics' step rules (:attr:`PhysicsInterface.step_rules`, called with
+        every study step that solves it, the study and step named in the
+        message), gets the physics label in front of its message and
+        ``("physics", <label>)`` in front of its path. Errors make the model
+        invalid (they are raised on construction); warnings and notes are for
+        the validation report.
         """
+        found = [
+            (setup, finding)
+            for setup in self.physics
+            for finding in setup.findings(self.geometry.space)
+        ]
+        for study in self.studies:
+            for number, step in enumerate(study.steps, start=1):
+                for setup in self.physics:
+                    if step.physics and setup.label not in step.physics:
+                        continue
+                    found.extend(
+                        (
+                            setup,
+                            replace(
+                                finding,
+                                message=f"study {study.name}, step {number}: {finding.message}",
+                            ),
+                        )
+                        for rule in setup.interface.step_rules
+                        for finding in rule(setup, step)
+                    )
         return tuple(
             replace(
                 finding,
                 message=f"physics {setup.label}: {finding.message}",
                 path=("physics", str(setup.label), *finding.path),
             )
-            for setup in self.physics
-            for finding in setup.findings(self.geometry.space)
+            for setup, finding in found
         )
 
     def material_of(self, region: Identifier | str) -> Material | None:
@@ -447,7 +471,8 @@ class SimulationModel:
         From the coupling terms written into it (the fields their roles read
         and the tables of the material properties the coupling reads), the
         tables of the material properties it reads, and its expressions and
-        tables (ADR 0015). A field of the physics itself is not a need.
+        tables (ADR 0015), and the values of a configurable physics' equation
+        (ADR 0026). A field of the physics itself is not a need.
         """
         needs: list[FieldNeed] = []
         for setup in self.physics:
@@ -460,6 +485,14 @@ class SimulationModel:
                     FieldNeed(setup.label, Identifier(name), via, (*base, *item.path))
                     for name in item.value.fields
                     if Identifier(name) not in own
+                )
+            if isinstance(setup.specification, ValuedSpecification):  # ADR 0026
+                needs.extend(
+                    FieldNeed(setup.label, Identifier(field), f"equation: {name}", (*base, *path))
+                    for path, name, value in setup.specification.equation_values()
+                    if isinstance(value, Expression)
+                    for field in value.fields
+                    if Identifier(field) not in own
                 )
             specs = [s.name for s in setup.interface.material_properties]
             needs.extend(
@@ -931,7 +964,8 @@ class SimulationModel:
         ADR 0018, rules 5 and 8: a field a physics of the step reads must be
         solved in the step or by an earlier step of the study (it is then held
         at that result); adaptive time steps are not offered for coupled physics
-        yet. Both strategies, ``segregated`` and ``monolithic``, are allowed.
+        with inertia (second-order fields) yet. Both strategies, ``segregated``
+        and ``monolithic``, are allowed.
         """
         where = f"study {study.name}, step {number}"
         path: ProblemPath = ("studies", str(study.name), "steps", number - 1)
@@ -977,12 +1011,19 @@ class SimulationModel:
                         (*path, "physics"),
                     )
                 )
-        if isinstance(step, Transient) and step.adaptive is not None and (coupled or receivers):
+        joined_labels = {*receivers, *(p for g in coupled for p in g)}
+        inertial = sorted(
+            str(setup.label)
+            for setup in self.physics
+            if setup.label in joined_labels
+            and not setup.quasi_static
+            and any(v.time_order == 2 for v in setup.interface.variables)
+        )
+        if isinstance(step, Transient) and step.adaptive is not None and inertial:
             problems.append(
                 (
-                    f"{where}: adaptive time steps are not offered for coupled physics yet "
-                    f"({_listing(sorted({*receivers, *(p for g in coupled for p in g)}))}); "
-                    "use a fixed step",
+                    f"{where}: adaptive time steps are not offered for coupled physics with "
+                    f"inertia yet ({_listing(inertial)}); use a fixed step",
                     (*path, "adaptive"),
                 )
             )

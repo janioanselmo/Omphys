@@ -1,8 +1,8 @@
 """Ports: abstract interfaces implemented by infrastructure adapters.
 
 Available: ``ModuleSource``, ``DocumentReader``, ``PhysicsCatalog``,
-``MaterialRepository``, ``GeometryMesher``, ``SolverBackend``, ``EigenSolver`` and
-``ManifestWriter``.
+``MaterialRepository``, ``GeometryMesher``, ``SolverBackend``, ``EigenSolver``,
+``ManufacturedSolver`` and ``ManifestWriter``.
 """
 
 from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
@@ -19,6 +19,8 @@ from omphys.application.ports.simulation import (
     FieldSummary,
     GeometryMesher,
     ManifestWriter,
+    ManufacturedErrors,
+    ManufacturedSolver,
     MeshedGeometry,
     ModeSummary,
     ProbeSummary,
@@ -39,6 +41,8 @@ __all__ = [
     "GeometryMesher",
     "Location",
     "ManifestWriter",
+    "ManufacturedErrors",
+    "ManufacturedSolver",
     "MaterialRepository",
     "MeshedGeometry",
     "ModeSummary",

@@ -354,6 +354,8 @@ class CouplingSettingsDoc(_Strict):
     tolerance: float | None = None
     max_iterations: int | None = Field(default=None, strict=True)
     relaxation: float | None = None
+    acceleration: Literal["none", "aitken", "anderson"] | None = None
+    history: int | None = Field(default=None, strict=True)
 
 
 CouplingStrategyName = Literal["monolithic", "segregated"]
@@ -488,6 +490,24 @@ class OutputDoc(_Strict):
     acceleration: bool = False
 
 
+# --------------------------------------------------------------------------- verification
+
+
+class VerificationDoc(_Strict):
+    """A manufactured solution for ``omphys verify`` (ADR 0026); ``omphys run`` ignores it.
+
+    ``solution`` is an expression in space, in the unit of the field, e.g.
+    ``"sin(pi*x/1[m]) * exp(y/1[m]) * 1[mol/m^3]"``; ``physics`` and ``field``
+    may be left out when the model has one physics and it solves one field;
+    ``levels`` meshes are solved, ``mesh.max_size`` halved at each.
+    """
+
+    solution: str | ExpressionDoc
+    physics: str | None = None
+    field: str | None = None
+    levels: int = 3
+
+
 # --------------------------------------------------------------------------- model
 
 
@@ -505,3 +525,4 @@ class ModelDoc(_Strict):
     studies: dict[str, StudyDoc] = Field(min_length=1)
     probes: dict[str, ProbeDoc] = Field(default_factory=dict)
     output: OutputDoc = Field(default_factory=OutputDoc)
+    verification: VerificationDoc | None = None
