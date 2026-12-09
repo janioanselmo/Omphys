@@ -65,6 +65,39 @@ tolerance), with ε the step's `coupling.tolerance`. Norms are global (MPI).
 u ← u_old + ω (u_new − u_old). If `coupling.max_iterations` is reached, the
 run stops and names the member with the largest change and residual.
 
+**Acceleration.** `coupling.acceleration: aitken` or `anderson` (default
+`none`) treats one sweep over the group, taken without relaxation, as a
+fixed-point map x ↦ G(x) of all the group's fields together, with change
+f = G(x) − x, and sets the start of the next sweep from the last sweeps:
+
+- Aitken's Δ² dynamic relaxation (Irons and Tuck 1969; Küttler and Wall
+  2008): x ← x + ω_k f_k with
+  ω_k = −ω_{k−1} f_{k−1}·(f_k − f_{k−1}) / |f_k − f_{k−1}|², the first ω being
+  `relaxation` (bounded by 2 in magnitude);
+- Anderson mixing (Anderson 1965; Walker and Ni 2011) over the last
+  `history` sweeps (default 5): γ minimises |f_k − F_k γ| over the columns
+  F_k of differences of changes, and x ← x + β f_k − (X_k + β F_k) γ, with
+  X_k the differences of starts and β the `relaxation`.
+
+The fields have different units (V and K), so each member's values are
+divided by the norm of its field after the first sweep: the inner products add
+relative changes, which is what the convergence test measures. Both updates
+combine iterates with coefficients that add to one, so Dirichlet values are
+kept. The convergence test is the same, taken after the sweep, before mixing.
+Measured on the Kohlrausch bar (1D, P2, tolerance 1e-11; sweeps):
+
+| Case | plain | `relaxation: 0.5` | Aitken | Anderson |
+| --- | --- | --- | --- | --- |
+| moderate (β = −0.004 1/K, U = 0.15 V) | 11 | 49 | 8 | 7 |
+| strong (β = 0.02 1/K, U = 0.2 V, 319 K rise) | not in 200 | 39 | 21 | 25 |
+
+The monolithic strategy converges in 11 Newton iterations on the strong case;
+the acceleration is for groups whose physics should keep their own solvers.
+
+```yaml
+        coupling: {tolerance: 1e-8, acceleration: anderson, history: 5}
+```
+
 ```yaml
 studies:
   steady:
@@ -84,11 +117,40 @@ time step each group iterates to its fixed point at the new instant with the
 θ scheme (backward Euler, Crank-Nicolson with the Rannacher start-up), the old
 level of every field kept. A quasi-static physics (electric currents, no
 stored quantity) is solved at each instant inside the heat step, including at
-the initial instant before the first step. Adaptive time steps are refused for
-coupled physics.
+the initial instant before the first step.
+
+**Adaptive time steps.** With `adaptive:` on the transient step (ADR 0023)
+the cluster marches with the step-doubling controller: each attempt solves the
+whole cluster (segregated loop or monolithic Newton's method) with a step h
+and with two of h/2 from the same start, and the error of member i is ADR
+0023's estimate on its own field,
+e_i = ‖u_{i,h/2} − u_{i,h}‖_∞ / (2^p − 1) / (max(‖u_{i,h/2}‖_∞, ‖u_i(t)‖_∞) + atol/tol).
+The step's error is max_i e_i: a weighted maximum norm with one weight per
+field (SUNDIALS weights per component in the same way). One norm over the
+values of all fields end to end would mix units and let the larger number (a
+temperature of 300 K) hide the error of the smaller (a potential of a few
+millivolts); the maximum asks every field to meet the tolerance on its own
+scale. The quasi-static members are measured too: their error at the new
+instant is what the error of the time-dependent fields makes of them.
+`absolute_tolerance` must have the unit of every solved field, so it is
+usually left out for coupled groups (`omphys validate` says so). A step whose
+coupled solve fails (Newton's method, the linear solver or the segregated loop
+not converging) is retried with a quarter of the step. Physics with inertia
+(second-order fields) in a coupled group keep a fixed step for now.
+
+Measured (serial and `mpirun -n 2`): on the coupled manufactured solution
+(1D, P2), the error at the end scales as tol^0.51 (backward Euler, theory 1/2)
+and tol^0.64 (Crank-Nicolson, theory 2/3), both strategies, the steps as
+tol^-0.50 and tol^-0.27; the copper wire of `examples/multiphysics/joule_wire`
+heated from 293 K (Crank-Nicolson, tolerance 1e-6, 600 s, output every 60 s)
+follows a fixed step of 1.5 s to 1.6e-3 K of its 14.1 K rise at every output
+instant, in 42 steps instead of 400 (0.6 s at first, then 30 s; none
+rejected), with either strategy. The manifest's `coupling` entry gets
+`adaptive`: accepted, rejected and failed steps, the smallest and largest, and
+the accepted steps one by one (`steps_s`).
 
 The manifest gets a `coupling` entry per step and cluster: groups, strategy,
-tolerance, iteration limit, relaxation, number of solves (instants), total
+tolerance, iteration limit, relaxation (and acceleration), number of solves (instants), total
 fixed-point iterations, the largest per solve, the last residuals and changes
 of each member, and the couplings' region quantities. `omphys run` prints it.
 

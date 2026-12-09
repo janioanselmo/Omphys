@@ -61,7 +61,17 @@ units, so the test is scale-free and does not loosen with a poor start, as in
 :mod:`~omphys.infrastructure.fenicsx.nonlinear`. Every norm is reduced over
 the processes, so every rank takes the same decision. Not converging within
 ``max_iterations`` sweeps is an error that names the physics with the largest
-relative residual.
+relative residual. With ``coupling.acceleration: aitken`` or ``anderson`` the
+sweep is taken without relaxation, as a fixed-point map of all the group's
+fields, and the start of the next sweep is mixed from the last sweeps
+(:class:`_Accelerator`).
+
+Adaptive time steps
+-------------------
+With ``Transient.adaptive`` a cluster marches with the step-doubling
+controller of ADR 0023, each attempt solving the whole cluster (either
+strategy); the error is the largest of the members' relative errors, each
+field measured on its own scale (:func:`_march_adaptive`).
 
 The monolithic strategy
 -----------------------
@@ -109,7 +119,15 @@ from typing import Any
 from omphys.application.ports.simulation import FieldSummary, MeshedGeometry, SimulationError
 from omphys.domain.model import SimulationModel, SolvePlan
 from omphys.domain.physics import FieldRank, PhysicsSetup
-from omphys.domain.study import CouplingSettings, CouplingStrategy, Step, Transient
+from omphys.domain.study import (
+    CouplingAcceleration,
+    CouplingSettings,
+    CouplingStrategy,
+    Step,
+    StepController,
+    StepStatistics,
+    Transient,
+)
 from omphys.infrastructure.fenicsx.blocks import block_norms, contact_interfaces
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
@@ -136,6 +154,14 @@ _TINY = 1e-300
 
 ROW_RETRIES = 3
 """Extra Newton runs of a monolithic group whose rows are not all converged on their own."""
+
+AITKEN_LIMIT = 2.0
+"""Bound on the magnitude of Aitken's relaxation factor: a near-zero denominator (two
+sweeps with almost equal changes) would otherwise throw the fields far away."""
+
+ANDERSON_RCOND = 1e-10
+"""Relative cut-off of the singular values in Anderson's least-squares problem (on its
+Gram matrix): columns that are nearly dependent do not blow the coefficients up."""
 
 
 def clusters(plan: SolvePlan) -> list[list[tuple[str, ...]]]:
@@ -221,6 +247,8 @@ class ClusterResult:
     dynamics: list[dict[str, Any]] = field(default_factory=list)
     """Per member solved with inertia (ADR 0028): scheme, spectral radius, Rayleigh
     coefficients, energies and (key ``files``) its velocity and acceleration files."""
+    stepping: StepStatistics | None = None
+    """Counts of adaptive time stepping (ADR 0023), for an adaptive transient step."""
     notes: list[str] = field(default_factory=list)
     """What the members' formulations left in :attr:`FenicsxContext.notes` (e.g. Péclet)."""
 
@@ -900,6 +928,15 @@ def solve_cluster(
     member_groups = [[members[label] for label in group] for group in groups]
     monolithic = strategy == CouplingStrategy.MONOLITHIC.value
     blocks: dict[tuple[str, ...], _Block] = {}  # by the labels of the members solved together
+    continued = [True]  # Newton's continuation allowed (off inside adaptive steps, ADR 0023)
+
+    def set_continuation(on: bool) -> None:
+        continued[0] = on
+        for member in members.values():
+            assert member.newton is not None
+            member.newton.continuation = on
+        for block in blocks.values():
+            block.newton.continuation = on
 
     def solve_instant(only: Callable[[_Member], bool] = lambda _: True) -> None:
         statistics.solves += 1
@@ -914,6 +951,7 @@ def solve_cluster(
                 key = tuple(m.label for m in active)
                 if key not in blocks:
                     blocks[key] = _Block(active, options)
+                    blocks[key].newton.continuation = continued[0]
                 blocks[key].solve(
                     step.solver.relative_tolerance, step.solver.absolute_floor, statistics
                 )
@@ -936,6 +974,8 @@ def solve_cluster(
         for label, m in members.items()
     }
     instants: dict[str, float | None] = dict.fromkeys(labels)
+    stepping: StepStatistics | None = None  # adaptive time steps (ADR 0023)
+    history: list[float] = []  # accepted adaptive steps, in s
     flows_at: dict[str, float | None] = dict.fromkeys(labels)
     with ExitStack() as stack:
         for label, member in members.items():
@@ -1048,16 +1088,28 @@ def solve_cluster(
                     for label, member in members.items():
                         flows_at[label] = new if member.quasi_static else new - (1 - weight) * dt
 
-                for number, (before, after) in enumerate(pairwise(times), start=1):
-                    if number <= startup:  # Rannacher: two backward Euler half-steps
-                        half = (after - before) / 2
-                        advance(before + half, half, 1.0)
-                        advance(after, half, 1.0)
-                    else:
-                        advance(after, after - before, scheme)
-                    observe()
-                    if number % step.output_every == 0 or number == last:
-                        write(after)
+                if step.adaptive is not None:
+                    stepping = _march_adaptive(
+                        step,
+                        list(members.values()),
+                        advance,
+                        observe,
+                        write,
+                        scheme,
+                        set_continuation,
+                        history,
+                    )
+                else:
+                    for number, (before, after) in enumerate(pairwise(times), start=1):
+                        if number <= startup:  # Rannacher: two backward Euler half-steps
+                            half = (after - before) / 2
+                            advance(before + half, half, 1.0)
+                            advance(after, half, 1.0)
+                        else:
+                            advance(after, after - before, scheme)
+                        observe()
+                        if number % step.output_every == 0 or number == last:
+                            write(after)
                 for label in labels:
                     instants[label] = step.span.end.si_value
         except SimulationError as error:
@@ -1157,13 +1209,26 @@ def solve_cluster(
         report_entry["residuals"] = dict(statistics.residuals)
     if statistics.changes:
         report_entry["changes"] = dict(statistics.changes)
+    if not monolithic and settings.acceleration is not CouplingAcceleration.NONE:
+        report_entry["acceleration"] = settings.acceleration.value
+        if settings.acceleration is CouplingAcceleration.ANDERSON:
+            report_entry["history"] = settings.history
+    if stepping is not None:
+        report_entry["adaptive"] = {
+            "accepted": stepping.accepted,
+            "rejected": stepping.rejected,
+            "failed": stepping.failed,
+            "step_min_s": stepping.smallest,
+            "step_max_s": stepping.largest,
+            "steps_s": list(history),
+        }
     if couplings:
         report_entry["couplings"] = [str(c.label) for c, _ in couplings]
         quantities_of = _region_quantities(model, couplings)
         if quantities_of:
             report_entry["quantities"] = quantities_of
     notes = [n for member in members.values() for n in member.context.notes]
-    return ClusterResult(results, report_entry, dynamics, list(dict.fromkeys(notes)))
+    return ClusterResult(results, report_entry, dynamics, stepping, list(dict.fromkeys(notes)))
 
 
 def _with_block(own: NewtonStatistics, block: NewtonStatistics | None) -> NewtonStatistics:
@@ -1221,9 +1286,16 @@ def _iterate(
     scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
     residuals: dict[str, float] = {}
     changes: dict[str, float] = {}
+    accelerator = (
+        None
+        if settings.acceleration is CouplingAcceleration.NONE
+        else _Accelerator(group, settings)
+    )
+    # An accelerated loop takes the plain sweep as its map and mixes after it.
+    relaxation = settings.relaxation if accelerator is None else 1.0
     for sweep in range(1, settings.max_iterations + 1):
         for member in group:
-            _solve_member(member, settings.relaxation)
+            _solve_member(member, relaxation)
         changes = {m.label: m.change() for m in group}
         norms = {m.label: m.residual_norm() for m in group}
         residuals = {label: norms[label] / scales[label] for label in norms}
@@ -1238,6 +1310,8 @@ def _iterate(
         if converged:
             statistics.largest = max(statistics.largest, sweep)
             return
+        if accelerator is not None:
+            accelerator.mix()
     worst = max(group, key=lambda m: residuals.get(m.label, 0.0))
     listing = ", ".join(
         f"{m.label}: residual {residuals[m.label]:.3g}, change {changes[m.label]:.3g}"
@@ -1250,6 +1324,283 @@ def _iterate(
         "in a transient step, a smaller time step"
     )
     raise SimulationError(msg)
+
+
+def _owned(u: Any) -> int:
+    """Return the number of owned entries of a function's array (block size included)."""
+    index_map = u.function_space.dofmap.index_map
+    return int(index_map.size_local * u.function_space.dofmap.index_map_bs)
+
+
+class _Accelerator:
+    r"""Aitken or Anderson acceleration of the segregated fixed point of a group.
+
+    A plain sweep (no relaxation) over the group is the fixed-point map
+    :math:`x \mapsto G(x)` of all the group's fields together, :math:`x` the
+    fields at the start of the sweep and :math:`f = G(x) - x` the change. After
+    a sweep that has not converged, :meth:`mix` replaces the fields by
+
+    - Aitken (Irons and Tuck, 1969; Küttler and Wall, 2008):
+      :math:`x_{k+1} = x_k + \omega_k f_k`, with
+      :math:`\omega_k = -\omega_{k-1} f_{k-1} \cdot (f_k - f_{k-1}) / |f_k - f_{k-1}|^2`
+      and :math:`\omega_0` the ``relaxation``;
+    - Anderson (Anderson, 1965; Walker and Ni, 2011), with the differences
+      :math:`\Delta x_j, \Delta f_j` of the last ``history`` sweeps as
+      columns of :math:`X_k, F_k`:
+      :math:`\gamma = \arg\min |f_k - F_k \gamma|` and
+      :math:`x_{k+1} = x_k + \beta f_k - (X_k + \beta F_k)\gamma`, with
+      :math:`\beta` the ``relaxation``.
+
+    The fields have different units (volt and kelvin for Joule heating), so
+    each member's values are divided by the Euclidean norm of its field after
+    the first sweep: the inner products then add relative changes, the measure
+    the loop's convergence test uses. Both updates are affine combinations of
+    iterates whose coefficients add to one, so the Dirichlet values are kept.
+    Inner products run over the owned degrees of freedom and are summed over
+    the processes, so every process computes the same factors.
+    """
+
+    def __init__(
+        self,
+        group: Sequence[_Member],
+        settings: CouplingSettings,
+    ) -> None:
+        """Start with no history; the scales come from the first sweep."""
+        self.group = list(group)
+        self.anderson = settings.acceleration is CouplingAcceleration.ANDERSON
+        self.relaxation = float(settings.relaxation)
+        self.depth = settings.history
+        self.owned = [_owned(m.u) for m in self.group]
+        self.comm = self.group[0].u.function_space.mesh.comm
+        self.scales: list[float] | None = None
+        self.omega = self.relaxation
+        self.last_start: Any = None
+        self.last_change: Any = None
+        self.steps: list[Any] = []  # Delta x
+        self.changes: list[Any] = []  # Delta f
+
+    def _sum(self, local: Any) -> Any:
+        """Sum an array of partial inner products over the processes."""
+        import numpy as np
+        from mpi4py import MPI
+
+        local = np.ascontiguousarray(local, dtype=float)
+        total = np.empty_like(local)
+        self.comm.Allreduce(local, total, op=MPI.SUM)
+        return total
+
+    def _gather(self, arrays: Sequence[Any]) -> Any:
+        """Concatenate the members' owned values, each divided by its scale."""
+        import numpy as np
+
+        assert self.scales is not None
+        return np.concatenate(
+            [a[:n] / scale for a, n, scale in zip(arrays, self.owned, self.scales, strict=True)]
+        )
+
+    def mix(self) -> None:
+        """Set the start of the next sweep from the last sweeps (see the class docstring)."""
+        import numpy as np
+
+        if self.scales is None:
+            squares = self._sum(
+                [
+                    float(np.dot(m.u.x.array[:n], m.u.x.array[:n]))
+                    for m, n in zip(self.group, self.owned, strict=True)
+                ]
+            )
+            self.scales = [math.sqrt(v) if v > 0 else 1.0 for v in squares]
+        start = self._gather([m.iterate.x.array for m in self.group])
+        change = self._gather([m.u.x.array for m in self.group]) - start
+        new = self._anderson(start, change) if self.anderson else self._aitken(change, start)
+        self.last_start, self.last_change = start, change
+        offset = 0
+        for member, n, scale in zip(self.group, self.owned, self.scales, strict=True):
+            member.u.x.array[:n] = new[offset : offset + n] * scale
+            member.u.x.scatter_forward()
+            offset += n
+
+    def _aitken(self, change: Any, start: Any) -> Any:
+        import numpy as np
+
+        if self.last_change is not None:
+            difference = change - self.last_change
+            products = self._sum(
+                [
+                    float(np.dot(self.last_change, difference)),
+                    float(np.dot(difference, difference)),
+                ]
+            )
+            if products[1] > 0:
+                omega = -self.omega * float(products[0]) / float(products[1])
+                if math.isfinite(omega) and omega != 0.0:
+                    self.omega = min(max(omega, -AITKEN_LIMIT), AITKEN_LIMIT)
+        return start + self.omega * change
+
+    def _anderson(self, start: Any, change: Any) -> Any:
+        import numpy as np
+
+        beta = self.relaxation
+        if self.last_change is not None:
+            self.steps.append(start - self.last_start)
+            self.changes.append(change - self.last_change)
+            del self.steps[: -self.depth]
+            del self.changes[: -self.depth]
+        if not self.changes:
+            return start + beta * change
+        columns = np.array(self.changes).T  # (owned values, history)
+        size = columns.shape[1]
+        gram = self._sum((columns.T @ columns).ravel()).reshape(size, size)
+        right = self._sum(columns.T @ change)
+        gamma = np.linalg.lstsq(gram, right, rcond=ANDERSON_RCOND)[0]
+        steps = np.array(self.steps).T
+        return start + beta * change - (steps + beta * columns) @ gamma
+
+
+def _march_adaptive(
+    step: Transient,
+    members: Sequence[_Member],
+    advance: Callable[[float, float, float], None],
+    accepted: Callable[[], None],
+    write: Callable[[float], None],
+    theta: float,
+    continuation: Callable[[bool], None],
+    history: list[float],
+) -> StepStatistics:
+    r"""March a coupled transient step with adaptive steps (ADR 0023 on the whole group).
+
+    Each attempt from :math:`t` with step :math:`h` solves the cluster (the
+    segregated loop or the monolithic Newton's method, as for a fixed step)
+    once with :math:`h` and twice with :math:`h/2`, from the same start. The
+    error of member :math:`i` is ADR 0023's estimate on its own field,
+
+    .. math::
+
+        e_i = \frac{\|u_{i,h/2} - u_{i,h}\|_\infty / (2^p - 1)}
+                   {\max(\|u_{i,h/2}\|_\infty, \|u_i(t)\|_\infty)
+                    + \text{atol} / \text{tol}}
+
+    and the step's error is :math:`\max_i e_i`. Each field is measured on its
+    own scale, in its own unit: one norm over the concatenated values would let
+    the larger number (a temperature of 300 K) hide the error of the smaller
+    (a potential of a few millivolts). The maximum (a weighted maximum norm
+    with one weight per field, as SUNDIALS weights per component) asks every
+    field to meet the tolerance; the quasi-static members (no time derivative)
+    are measured too, since their error at :math:`t + h` is what the
+    time-dependent fields' error makes of them. ``absolute_tolerance`` is in
+    the unit of every field (the model checks it), so it is the same for all.
+
+    The rest is :func:`~omphys.infrastructure.fenicsx.transient._march_adaptive`:
+    the controller, the output instants hit exactly, the backward Euler start
+    of Crank-Nicolson, a failed solve (Newton, the linear solver or the
+    segregated loop not converging) retried with a quarter of the step, and
+    Newton's continuation off except for one last attempt at ``min_step``.
+    ``history`` receives the accepted steps, in s.
+
+    Raises
+    ------
+    SimulationError
+        If a member has inertia (not offered yet), or the step falls below ``min_step``.
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    assert step.adaptive is not None
+    inertial = [m.label for m in members if m.inertia is not None]
+    if inertial:  # pragma: no cover - the model refuses it
+        msg = f"adaptive time steps are not offered for physics with inertia: {inertial}"
+        raise SimulationError(msg)
+    span = step.span
+    controller = StepController(step.adaptive, span.step.si_value, span.duration)
+    owned = [_owned(m.u) for m in members]
+    comm = members[0].u.function_space.mesh.comm
+
+    def values() -> list[Any]:
+        return [m.u.x.array[:n].copy() for m, n in zip(members, owned, strict=True)]
+
+    def snapshot() -> list[Any]:
+        return [m.u.x.array.copy() for m in members]
+
+    def restore(saved: Sequence[Any]) -> None:
+        for member, array in zip(members, saved, strict=True):
+            member.u.x.array[:] = array
+
+    startup = STARTUP_STEPS if theta != 1 else 0
+    times = span.times
+    last = len(times) - 1
+    now = times[0]
+    rescue = False  # the continuation's one attempt at min_step
+    continuation(False)
+    try:
+        for number, target in enumerate(times[1:], start=1):
+            while now < target:
+                new = controller.propose(now, target)
+                dt = new - now
+                weight = 1.0 if controller.statistics.accepted < startup else theta
+                order = 1 if weight == 1 else 2
+                start = snapshot()
+                begin = values()
+                try:
+                    advance(new, dt, weight)
+                    coarse = values()
+                    restore(start)
+                    advance(now + dt / 2, dt / 2, weight)
+                    advance(new, dt / 2, weight)
+                except SimulationError as error:
+                    restore(start)
+                    controller.fail(dt)
+                    if controller.exhausted and not rescue:
+                        rescue = True
+                        continuation(True)
+                        controller.step = controller.min_step
+                        continue
+                    if controller.exhausted:
+                        msg = (
+                            f"adaptive time step fell below min_step ({controller.min_step:g} s) "
+                            f"at t = {now:g} s after a failed solve: {error}"
+                        )
+                        raise SimulationError(msg) from error
+                    continue
+                if rescue:
+                    rescue = False
+                    continuation(False)
+                fine = values()
+                local = np.array(
+                    [
+                        value
+                        for f, c, b in zip(fine, coarse, begin, strict=True)
+                        for value in (
+                            np.max(np.abs(f - c), initial=0.0),
+                            max(np.max(np.abs(f), initial=0.0), np.max(np.abs(b), initial=0.0)),
+                        )
+                    ]
+                )
+                norms = np.empty_like(local)
+                comm.Allreduce(local, norms, op=MPI.MAX)
+                error_estimate = max(
+                    controller.relative_error(
+                        float(norms[2 * i]) / (2**order - 1), float(norms[2 * i + 1])
+                    )
+                    for i in range(len(members))
+                )
+                if controller.judge(dt, error_estimate, order):
+                    now = new
+                    history.append(dt)
+                    accepted()
+                    continue
+                restore(start)
+                if controller.exhausted:
+                    msg = (
+                        f"adaptive time step fell below min_step ({controller.min_step:g} s) "
+                        f"at t = {now:g} s: the error estimate {error_estimate:.3g} stays above "
+                        f"the tolerance {controller.tolerance:g}"
+                    )
+                    raise SimulationError(msg)
+            if number % step.output_every == 0 or number == last:
+                write(target)
+    finally:
+        continuation(True)
+    return controller.statistics
 
 
 def _add_coupling_terms(
