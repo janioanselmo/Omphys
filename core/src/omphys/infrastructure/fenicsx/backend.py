@@ -74,8 +74,10 @@ from omphys.infrastructure.fenicsx.transient import integrate
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 
-#: Newton iterations allowed with exact non-local terms, per ``solver.max_iterations``:
-#: their Jacobian is approximate, so the convergence is linear (ADR 0022 option B).
+#: Newton iterations allowed with exact non-local terms without their own ``jacobian``,
+#: per ``solver.max_iterations``: the Jacobian is then only the local one, so the
+#: convergence is linear (ADR 0022 option B). With every term's ``jacobian`` (option C)
+#: the convergence is quadratic and ``solver.max_iterations`` applies as it is.
 NONLOCAL_ITERATION_FACTOR = 4
 """Entry-point group where modules publish their FEniCSx formulations, by physics name."""
 
@@ -183,13 +185,16 @@ class FenicsxSolverBackend:
     radiation enclosure) has their coefficients updated from the field once at
     the start of a stationary nonlinear solve (where their set-up, such as view
     factors, fails with a clear message), before every residual evaluation of
-    Newton's method (the exact residual with the local Jacobian; see
+    Newton's method (the exact residual; see
     :mod:`~omphys.infrastructure.fenicsx.nonlocal_terms`), or, for ``lagged``
     terms, between Newton solves until they settle, and once more at the
-    solution, before the consistent boundary flows. The Jacobian leaves out the
-    non-local part, so Newton's method converges linearly: it is allowed
-    ``NONLOCAL_ITERATION_FACTOR`` times ``solver.max_iterations``. Each term's report goes to
-    the manifest under ``nonlocal`` (with the study, step, physics and strategy).
+    solution, before the consistent boundary flows. When every such term gives
+    its ``jacobian``, Newton's method uses the exact Jacobian and converges
+    quadratically (ADR 0022 option C); otherwise the Jacobian leaves out the
+    non-local part, Newton's method converges linearly and is allowed
+    ``NONLOCAL_ITERATION_FACTOR`` times ``solver.max_iterations`` (option B). Each term's
+    report goes to the manifest under ``nonlocal`` (with the study, step, physics and
+    strategy: ``exact_jacobian``, ``exact_residual`` or ``lagged``).
     Such terms are solved in stationary steps of a physics on its own (not in a
     coupled group, nor with a field broken on interfaces, nor in transient
     steps yet).
@@ -586,7 +591,9 @@ class FenicsxSolverBackend:
                     update(uh)  # the set-up of the non-local terms fails here, if it does
                     lagged = any(term.lagged for term in extra)
                     settings = newton_options(step.solver, options)
-                    if extra and not lagged:  # quasi-Newton: linear convergence
+                    jacobians = [t.jacobian for t in extra if t.jacobian is not None]
+                    exact = bool(extra) and not lagged and len(jacobians) == len(extra)
+                    if extra and not lagged and not exact:  # quasi-Newton: linear
                         settings["snes_max_it"] *= NONLOCAL_ITERATION_FACTOR
                     newton = NewtonSolver(
                         residual,
@@ -595,6 +602,7 @@ class FenicsxSolverBackend:
                         settings,
                         prefix,
                         update=update if extra and not lagged else None,
+                        jacobians=jacobians if exact else (),
                     )
                     outer = None
                     if lagged:
@@ -612,7 +620,7 @@ class FenicsxSolverBackend:
                     statistics = newton.statistics
                     if nonlocal_reports is not None:
                         nonlocal_reports.extend(
-                            _nonlocal_report(label, term, outer) for term in extra
+                            _nonlocal_report(label, term, outer, exact) for term in extra
                         )
                 elif isinstance(step, Transient):
                     if extra:
@@ -1161,13 +1169,13 @@ def _nonlocal_terms(
 
 
 def _nonlocal_report(
-    label: str, term: NonlocalTerm, lagged: tuple[int, float] | None
+    label: str, term: NonlocalTerm, lagged: tuple[int, float] | None, exact: bool
 ) -> dict[str, Any]:
     """Manifest entry of a non-local term: physics, name, strategy and the term's own report."""
     entry: dict[str, Any] = {
         "physics": label,
         "name": term.name,
-        "strategy": "lagged" if term.lagged else "exact_residual",
+        "strategy": "lagged" if term.lagged else ("exact_jacobian" if exact else "exact_residual"),
     }
     if lagged is not None:
         entry["lagged_iterations"], entry["lagged_change"] = lagged

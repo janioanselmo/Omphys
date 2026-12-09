@@ -6,12 +6,13 @@ all from the model file); the test adds the manufactured production, tested
 with ``v`` plus the SUPG perturbation when SUPG is on (so the method stays
 consistent), the inward molar flux on one boundary and the Dirichlet data, in
 UFL. Expected L2 rates p + 1: P1 -> 2, P2 -> 3, in plane 2D, 3D and
-2d_axisymmetric, with and without SUPG (the cell PÃ©clet numbers are moderate).
+2d_axisymmetric, with SUPG (on by default: no ``streamline_stabilization``) and
+without it (``streamline_stabilization: 0``); the cell Péclet numbers are moderate.
 
 Time: the backend's time integration (``integrate``) with the formulation's
 forms and mass (with the SUPG term when on) and a manufactured production that
-depends on ``FenicsxContext.time``. Expected rates: backward Euler -> 1,
-Crank-Nicolson -> 2.
+depends on ``FenicsxContext.time``, again with SUPG by default and without it.
+Expected rates: backward Euler -> 1, Crank-Nicolson -> 2.
 """
 
 from __future__ import annotations
@@ -55,11 +56,17 @@ physics:
       - {{type: concentration, boundaries: fixed, concentration: 0 mol/m^3}}
       - {{type: molar_flux, boundaries: fed, molar_flux: 0 mol/(m^2*s)}}
     sources:
-      - {{type: advection, {velocity}, streamline_stabilization: {supg}}}
+      - {{type: advection, {velocity}{supg}}}
       - {{type: reaction, rate_constant: 2 1/s}}
 studies:
   main: {{steps: [{{type: stationary}}]}}
 """
+
+
+def _stabilization(supg: str) -> str:
+    """The ``streamline_stabilization`` entry of the advection source: SUPG off, or by default."""
+    return ", streamline_stabilization: 0" if supg == "off" else ""
+
 
 CASES = {  # primitive, size, sides held fixed, velocity, mesh divisions
     "2d": (
@@ -171,7 +178,7 @@ def _l2_error(path: Path, space: str, degree: int) -> tuple[float, int]:
     return error, forms.space.dofmap.index_map.size_global
 
 
-@pytest.mark.parametrize("supg", [0, 1])
+@pytest.mark.parametrize("supg", ["off", "default"])
 @pytest.mark.parametrize(
     ("space", "degree"),
     [
@@ -184,7 +191,7 @@ def _l2_error(path: Path, space: str, degree: int) -> tuple[float, int]:
     ],
 )
 def test_l2_convergence_rate(
-    space: str, degree: int, supg: int, write_model: Callable[[str, str], Path]
+    space: str, degree: int, supg: str, write_model: Callable[[str, str], Path]
 ) -> None:
     import numpy as np
 
@@ -198,7 +205,7 @@ def test_l2_convergence_rate(
             fixed=fixed,
             max_size=1 / n,
             velocity=velocity,
-            supg=supg,
+            supg=_stabilization(supg),
         )
         path = write_model(f"mms_{space}_{degree}_{supg}_{n}", text)
         error, dofs = _l2_error(path, space, degree)
@@ -230,7 +237,7 @@ physics:
     boundary_conditions:
       - {{type: concentration, boundaries: [left, right], concentration: 1 mol/m^3}}
     sources:
-      - {{type: advection, velocity_x: 1 m/s, streamline_stabilization: {supg}}}
+      - {{type: advection, velocity_x: 1 m/s{supg}}}
       - {{type: reaction, rate_constant: 0.5 1/s}}
     initial: {{concentration: 1 mol/m^3}}
 studies:
@@ -238,7 +245,7 @@ studies:
     steps:
       - {{type: transient, span: {{end: 1 s, step: {dt} s}}, scheme: {scheme}}}
 """
-TIME_D = 0.002  # m^2/s: cell PÃ©clet number 1.25 on the P2 mesh, so SUPG acts
+TIME_D = 0.002  # m^2/s: cell Péclet number 1.25 on the P2 mesh, so SUPG acts
 
 
 def _time_error(path: Path) -> float:
@@ -275,7 +282,7 @@ def _time_error(path: Path) -> float:
     return float(np.sqrt(context.mesh.comm.allreduce(local, op=MPI.SUM)))
 
 
-@pytest.mark.parametrize("supg", [0, 1])
+@pytest.mark.parametrize("supg", ["off", "default"])
 @pytest.mark.parametrize(
     ("scheme", "steps", "expected"),
     [("backward_euler", (0.1, 0.05, 0.025), 1.0), ("crank_nicolson", (0.05, 0.025, 0.0125), 2.0)],
@@ -284,7 +291,7 @@ def test_time_convergence_rate(
     scheme: str,
     steps: tuple[float, ...],
     expected: float,
-    supg: int,
+    supg: str,
     write_model: Callable[[str, str], Path],
 ) -> None:
     import numpy as np
@@ -293,7 +300,9 @@ def test_time_convergence_rate(
         _time_error(
             write_model(
                 f"mms_{scheme}_{supg}_{i}",
-                TIME_MODEL.format(dt=dt, scheme=scheme, supg=supg, diffusivity=TIME_D),
+                TIME_MODEL.format(
+                    dt=dt, scheme=scheme, supg=_stabilization(supg), diffusivity=TIME_D
+                ),
             )
         )
         for i, dt in enumerate(steps)

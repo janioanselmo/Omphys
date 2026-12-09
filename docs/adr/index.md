@@ -34,5 +34,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0025-physics-on-subdomains
 0026-generic-pde
 0027-physics-extension-points
+0028-second-order-time-and-eigenvalue-studies
 template
 ```

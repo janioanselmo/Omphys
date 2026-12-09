@@ -13,7 +13,8 @@ Status (first piece): `species_transport`, one diluted species, field
 `concentration` (mol/m³), material property `diffusivity` (m²/s, constant per
 region). Sources: `advection` by a given velocity (`velocity_x`, `velocity_y`,
 `velocity_z`, or `velocity_r` and `velocity_z` axisymmetric; m/s, constants or
-expressions), with optional SUPG (`streamline_stabilization: 1`); `reaction`, first
+expressions), stabilised by SUPG by default (`streamline_stabilization`, 1; 0
+switches it off); `reaction`, first
 order (`rate_constant`, 1/s); `species_source` (`production_rate`, mol/(m³·s)).
 Conditions: `concentration` (also on interfaces), `molar_flux` (inward,
 mol/(m²·s)), `mass_transfer` (`mass_transfer_coefficient` m/s and
@@ -35,12 +36,11 @@ Answers to the questions of PR #83 (`SPECIES_PR83_QUESTIONS`):
   total flux (impermeable), an outlet of the flow needs `outflow`, and
   `molar_flow` is exact
   ([theory page](https://github.com/janioanselmo/Omphys/blob/main/docs/theory/species-transport.md), "Weak form").
-- **SUPG on by default.** Decided: the advection source will stabilise with
+- **SUPG on by default.** The advection source stabilises with
   `streamline_stabilization: 1` unless the model says otherwise, since the
-  added term fades where diffusion dominates. *Not yet in the code:* the
-  default is still 0 (off) on 2026-12-09; the switch is a code change of its
-  own (it must also keep SUPG off by default in a transient step with a
-  velocity that depends on time, which SUPG refuses).
+  added term fades where diffusion dominates. Rule: in a transient step whose
+  velocity depends on time the default is off (0), because the stabilised mass
+  would change in time; an explicit factor above 0 is refused there.
 - **Velocity and reaction rate** stay sources per region for now;
   physics-level parameters in the core are proposed in ADR 0027.
 
@@ -58,12 +58,13 @@ Answers to the questions of PR #83 (`SPECIES_PR83_QUESTIONS`):
 
 ## Verification (`tests/integration/`, serial and `mpirun -n 2`)
 
-- MMS, L2 rates against h (without / with SUPG): plane 2D P1 2.01 / 2.00, P2 3.02 /
+- MMS, L2 rates against h (`streamline_stabilization: 0` / SUPG by default): plane 2D P1 2.01 / 2.00, P2 3.02 /
   3.02; 3D P1 2.04 / 1.94, P2 2.95 / 2.94; axisymmetric P1 2.01 / 2.01, P2 2.98 / 2.98.
   In time: backward Euler 0.98, Crank-Nicolson 2.05 (with and without SUPG).
 - erfc into a semi-infinite medium (probes to 1e-3 backward Euler, 5e-5 adaptive
   Crank-Nicolson); diffusion-reaction slab, cosh (4e-5 P1, 1e-9 P2); 1D
-  advection-diffusion, exponential in Pe (Galerkin at Pe 20; SUPG at Pe 200, exact at
-  the nodes, where Galerkin overshoots by 67 %); Danckwerts outflow with reaction;
+  advection-diffusion, exponential in Pe (Galerkin at Pe 20; SUPG, explicit and by
+  default, at Pe 20 and Pe 200, exact at the nodes, where Galerkin overshoots by 67 % at
+  Pe 200); Danckwerts outflow with reaction;
   mass transfer slab 1D/2D/3D (exact); molar flux slab; uniform production; radial
   shell, axisymmetric (1.8e-4 P1, 4e-8 P2); the example against its plug-flow solution.
