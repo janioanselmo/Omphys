@@ -99,6 +99,119 @@ def test_wire_heated_by_its_current(
     assert power[None] == pytest.approx(U * current, rel=1e-9)
 
 
+WIRE_3D = """\
+schema_version: 1
+name: wire_3d
+geometry:
+  space: 3d
+  regions: [wire]
+  boundaries: [terminal, ground_end, surface]
+  source: {{mesh: {mesh}}}
+materials:
+  m:
+    regions: wire
+    properties: {{electrical_conductivity: 1e6 S/m, thermal_conductivity: 50 W/(m*K)}}
+physics:
+  electric:
+    type: electric_currents
+    discretization: {{degree: 2}}
+    boundary_conditions:
+      - {{type: electric_potential, boundaries: terminal, electric_potential: {u} V}}
+      - {{type: ground, boundaries: ground_end}}
+  heat:
+    type: heat_transfer
+    discretization: {{degree: 2}}
+    boundary_conditions:
+      - {{type: temperature, boundaries: surface, temperature: 300 K}}
+couplings:
+  joule: {{type: joule_heating, physics: {{electric: electric, heat: heat}}}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+probes:
+  axis: {{point: [0 mm, 0 mm, {middle} mm]}}
+  half: {{point: [0.5 mm, 0 mm, {middle} mm]}}
+"""
+
+LENGTH_3D = 4e-3  # m; the field U / L is that of the axisymmetric wire
+SEGMENTS = 64  # edges around the circle
+
+
+def _write_cylinder(path: Path, size: float) -> None:
+    """Mesh a cylinder of radius R along z (Gmsh), with named physical groups."""
+    import gmsh
+
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add("wire")
+        volume = gmsh.model.occ.addCylinder(0, 0, 0, 0, 0, LENGTH_3D, R)
+        gmsh.model.occ.synchronize()
+        faces = {}
+        for _, tag in gmsh.model.getBoundary([(3, volume)], oriented=False):
+            z = gmsh.model.occ.getCenterOfMass(2, tag)[2]
+            name = "terminal" if z < 1e-9 else "ground_end" if z > LENGTH_3D - 1e-9 else "surface"
+            faces[name] = tag
+        for name, tag in faces.items():
+            gmsh.model.addPhysicalGroup(2, [tag], name=name)
+        gmsh.model.addPhysicalGroup(3, [volume], name="wire")
+        gmsh.option.setNumber("Mesh.MeshSizeMax", size)
+        gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", SEGMENTS)
+        gmsh.model.mesh.generate(3)
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+
+
+def test_wire_3d_heated_by_its_current(
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """The same wire in 3D, on a Gmsh mesh of a cylinder: T(r) and U I.
+
+    The first-order mesh makes the section a polygon of SEGMENTS sides, whose
+    area is short of pi R^2 by about 0.1 % (0.12 % measured); the current tells the
+    meshed area exactly (the potential is linear in z, which P2 holds), and the
+    temperature is checked to 0.5 % of q R^2 / (4 k).
+    """
+    from mpi4py import MPI
+
+    mesh = shared_dir / "wire.msh"
+    if MPI.COMM_WORLD.rank == 0:
+        _write_cylinder(mesh, 0.25e-3)
+    MPI.COMM_WORLD.barrier()
+    u = U * LENGTH_3D / L  # same field as the axisymmetric wire
+    text = WIRE_3D.format(mesh=mesh.name, u=u, middle=LENGTH_3D / 2 * 1e3)
+    out = shared_dir / "wire_3d"
+    report = run(write_model("wire_3d", text), out)
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None
+    rows = {r["probe"]: r for r in probe_rows(out / "main_heat_probes.csv")}
+    axis = float(rows["axis"]["temperature [K]"])
+    half = float(rows["half"]["temperature [K]"])
+    rise = _wire_temperature(0.0) - TS
+    print(
+        f"wire 3d: T(0) - Ts {axis - TS:.6e} K (exact {rise:.6e}), "
+        f"T(R/2) - Ts {half - TS:.6e} K (exact {_wire_temperature(R / 2) - TS:.6e})"
+    )
+    assert axis - TS == pytest.approx(rise, rel=5e-3)
+    assert half - TS == pytest.approx(_wire_temperature(R / 2) - TS, rel=5e-3)
+    currents = [
+        q.value
+        for q in report.result.boundary_quantities
+        if q.physics == "electric" and q.name == "current" and q.boundary == "terminal"
+    ]
+    assert len(currents) == 1
+    current = abs(currents[0])
+    area = current * LENGTH_3D / (SIGMA * u)
+    print(f"wire 3d: I {current:.9e} A; meshed area / pi R^2 = {area / (math.pi * R**2):.6f}")
+    assert area == pytest.approx(math.pi * R**2, rel=3e-3)
+    entry = report.result.info["coupling"][0]
+    power = {q["region"]: q["value"] for q in entry["quantities"] if q["name"] == "joule_power"}
+    print(f"wire 3d: Joule power {power[None]:.9e} W, U I {u * current:.9e} W")
+    assert power[None] == pytest.approx(u * current, rel=1e-8)
+
+
 SIGMA0, BETA, K_BAR, U_BAR, T0 = 1.0e6, -0.004, 50.0, 0.15, 300.0  # S/m, 1/K, W/(m K), V, K
 
 BAR = """\

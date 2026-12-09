@@ -1027,12 +1027,19 @@ settings:
 ```yaml
 studies:
   main:
-    coupling_strategy: segregated          # default; monolithic is not available yet
+    coupling_strategy: segregated          # segregated (default) | monolithic
     steps:
       - type: stationary
         coupling_strategy: segregated      # optional; overrides the study's
         coupling: {tolerance: 1e-6, max_iterations: 30, relaxation: 1.0}   # the defaults
 ```
+
+| `coupling_strategy` | How a coupled group is solved |
+| --- | --- |
+| `segregated` (default) | fixed point: each physics in turn with Newton's method, the others held, until they agree; settings in `coupling:` |
+| `monolithic` | one Newton's method on the block system of all the group's fields, with the full Jacobian (cross terms derived by UFL); settings in the step's `solver:` (`relative_tolerance`, `absolute_tolerance`, `max_iterations`), `coupling:` does not apply; each physics' rows must also converge on their own scale |
+
+The settings of the segregated loop, `coupling:`:
 
 | Key | Meaning |
 | --- | --- |
@@ -1040,14 +1047,20 @@ studies:
 | `max_iterations` | fixed-point iterations per solve (per instant in a transient step), at least 1 |
 | `relaxation` | under-relaxation ω in (0, 1] of each update |
 
+Monolithic converges quadratically and survives strong coupling (a property that
+changes fast with another field) where the fixed point needs relaxation or
+fails; it solves a larger linear system. Both give the same answer to the
+tolerances. See [Coupled physics](../theory/multiphysics.md) and
+[Choose a coupling strategy](../how-to/choose-a-coupling-strategy.md).
+
 Checked by `omphys validate`: the coupling type exists; every role is bound
 to exactly one physics, which solves the role's fields with the right units;
 a physics takes at most one role; the regions exist and lie in every bound
 physics; the materials there have the properties a role reads; the same
 coupling is not given twice between the same physics; a field read from
 another physics is solved by exactly one physics, in the step or in an
-earlier one (then held at that result); `monolithic` is refused for a step
-with a coupled group, and adaptive time steps for coupled physics.
+earlier one (then held at that result); adaptive time steps are refused for
+coupled physics.
 
 ## What `omphys validate` checks
 

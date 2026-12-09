@@ -977,11 +977,17 @@ def solve_order_notes(model: SimulationModel) -> list[Problem]:
             if plan.coupled:
                 settings = plan.settings
                 groups = "; ".join(" + ".join(str(x) for x in group) for group in plan.coupled)
-                text += (
-                    f"; coupled: {groups}, {plan.strategy.value} (tolerance "
-                    f"{settings.tolerance:g}, at most {settings.max_iterations} iterations, "
-                    f"relaxation {settings.relaxation:g})"
-                )
+                if plan.strategy is CouplingStrategy.MONOLITHIC:
+                    text += (
+                        f"; coupled: {groups}, monolithic (one Newton's method over the "
+                        "group, with the step's solver settings)"
+                    )
+                else:
+                    text += (
+                        f"; coupled: {groups}, {plan.strategy.value} (tolerance "
+                        f"{settings.tolerance:g}, at most {settings.max_iterations} "
+                        f"iterations, relaxation {settings.relaxation:g})"
+                    )
             notes.append(Problem(text, path))
             seen: set[tuple[Identifier, Identifier, str]] = set()
             for need in linked:
