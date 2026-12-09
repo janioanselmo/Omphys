@@ -166,3 +166,64 @@ def test_rules_check_the_space(
         assert report.ok, messages
     else:
         assert any(problem in m for m in messages), messages
+
+
+DYNAMIC_MODEL = """\
+schema_version: 1
+name: dynamic
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [a, b]
+  source: {{primitive: rectangle, size: [1 m, 1 m], sides: {{a: xmin, b: xmax}}}}
+materials:
+  m:
+    regions: body
+    properties: {{youngs_modulus: 1 GPa, poissons_ratio: 0.3, density: 1000 kg/m^3}}
+physics:
+  solid:
+    type: solid_mechanics
+    {settings}
+    boundary_conditions:
+      - {{type: fixed, boundaries: a}}
+studies:
+  main:
+    steps:
+      - {{type: transient, span: {{end: 1 ms, step: 0.1 ms}}, spectral_radius: 0.9}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("settings", "problem"),
+    [
+        ("dynamics: dynamic", None),
+        ("dynamics: quasi_static", None),
+        ("damping: {rayleigh: {mass: 1.2 1/s, stiffness: 2e-5 s}}", None),
+        ("damping: {rayleigh: {stiffness: 2e-5 s}}", None),
+        (
+            "damping: {rayleigh: {ratios: [{frequency: 10 Hz, ratio: 0.02}, "
+            "{frequency: 100 Hz, ratio: 0.02}]}}",
+            None,
+        ),
+        (
+            "damping: {rayleigh: {mass: 1 1/s, ratios: [{frequency: 10 Hz, ratio: 0.02}, "
+            "{frequency: 100 Hz, ratio: 0.02}]}}",
+            "mass and stiffness coefficients, or two ratios",
+        ),
+        (
+            "damping: {rayleigh: {ratios: [{frequency: 10 Hz, ratio: 0.02}]}}",
+            "takes two ratios, got 1",
+        ),
+        ("damping: {rayleigh: {mass: 1 s}}", "dimension of 1/s"),
+        ("dynamics: sometimes", "dynamics"),
+    ],
+)
+def test_dynamics_and_damping_settings(settings: str, problem: str | None, tmp_path: Path) -> None:
+    path = tmp_path / "model.yaml"
+    path.write_text(DYNAMIC_MODEL.format(settings=settings), encoding="utf-8")
+    report = validate(path)
+    messages = [str(p) for p in report.problems]
+    if problem is None:
+        assert report.ok, messages
+    else:
+        assert any(problem in m for m in messages), messages

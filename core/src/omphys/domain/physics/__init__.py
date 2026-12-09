@@ -24,6 +24,7 @@ from omphys.domain.physics.conditions import (
     Source,
     SourceType,
 )
+from omphys.domain.physics.damping import RayleighDamping
 from omphys.domain.physics.discretization import (
     DEFAULT_DEGREE,
     Discretization,
@@ -71,6 +72,7 @@ __all__ = [
     "PhysicsInterface",
     "PhysicsSetup",
     "Placement",
+    "RayleighDamping",
     "SettingsError",
     "SetupRule",
     "SetupValue",

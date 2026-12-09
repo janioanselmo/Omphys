@@ -81,6 +81,10 @@ from omphys.infrastructure.fenicsx.transient import (
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 
+VELOCITY_KEY = ".velocity"
+"""Suffix of the key, in the solved states, of the velocity of a physics solved with inertia
+(ADR 0028): a later dynamic step starts from both its displacement and velocity."""
+
 #: Newton iterations allowed with exact non-local terms without their own ``jacobian``,
 #: per ``solver.max_iterations``: the Jacobian is then only the local one, so the
 #: convergence is linear (ADR 0022 option B). With every term's ``jacobian`` (option C)
@@ -267,6 +271,7 @@ class FenicsxSolverBackend:
         started = time.perf_counter()
         couplings: list[dict[str, Any]] = []
         nonlocal_entries: list[dict[str, Any]] = []
+        dynamics_entries: list[dict[str, Any]] = []
         modes: list[ModeSummary] = []
         for study in model.studies:
             states: dict[str, Any] = {}
@@ -351,6 +356,7 @@ class FenicsxSolverBackend:
                     stem = f"{where}_{setup.label}"
                     departures: list[TableDeparture] = []
                     reports: list[dict[str, Any]] = []
+                    dynamics: list[dict[str, Any]] = []
                     with single_threaded():
                         written, summary, dofs, statistics, quantities, sampled = self._solve_one(
                             model,
@@ -367,6 +373,7 @@ class FenicsxSolverBackend:
                             departures,
                             frozen,
                             reports,
+                            dynamics,
                         )
                         subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
@@ -384,6 +391,11 @@ class FenicsxSolverBackend:
                     nonlocal_entries.extend(
                         {"study": str(study.name), "step": number, **entry} for entry in reports
                     )
+                    for entry in dynamics:
+                        files.extend(entry.pop("files"))
+                        dynamics_entries.append(
+                            {"study": str(study.name), "step": number, **entry}
+                        )
                     solved.append(
                         (
                             setup,
@@ -482,6 +494,8 @@ class FenicsxSolverBackend:
             info["coupling"] = couplings
         if nonlocal_entries:
             info["nonlocal"] = nonlocal_entries
+        if dynamics_entries:
+            info["dynamics"] = dynamics_entries
         if subdomains.entries:
             info["subdomains"] = subdomains.entries
         if newton.continued:
@@ -562,6 +576,7 @@ class FenicsxSolverBackend:
         departures: list[TableDeparture] | None = None,
         fields: Mapping[str, Any] | None = None,
         nonlocal_reports: list[dict[str, Any]] | None = None,
+        dynamics_reports: list[dict[str, Any]] | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -584,6 +599,9 @@ class FenicsxSolverBackend:
         ``fields`` are the fields of physics solved before, by name, which the
         forms may read (``FenicsxContext.fields``, ADR 0018); they are held fixed.
         ``nonlocal_reports`` receives the report of each non-local term (ADR 0022).
+        ``dynamics_reports`` receives, for a physics solved with inertia (ADR 0028), its
+        scheme, spectral radius, Rayleigh coefficients, energies at the output instants
+        and (key ``files``) the velocity files written.
         """
         import ufl
         from dolfinx import fem
@@ -710,24 +728,52 @@ class FenicsxSolverBackend:
                     uh = fem.Function(forms.space, name=forms.field_name)
                     _set_start(uh, context, previous, 0.0)  # at rest unless given (ADR 0028)
                     velocity = fem.Function(forms.space, name="velocity")
+                    previous_velocity = states.get(label + VELOCITY_KEY)
+                    if previous is not None and previous_velocity is not None:
+                        velocity.interpolate(previous_velocity)  # else at rest
+                    energies: list[dict[str, float]] = []
+                    rayleigh = (0.0, 0.0) if setup.damping is None else setup.damping.coefficients
 
-                    def write_dynamic(at: float, stepper: GeneralizedAlphaStepper) -> None:
-                        output.write(stepper.state, at)
-                        if sampler is not None:
-                            sampler.write(stepper.state, at)
+                    with FieldOutput(
+                        output_dir, f"{stem}_velocity", forms.space, "velocity",
+                        model.output.formats,
+                    ) as speed:  # fmt: skip
 
-                    integrate_second_order(
-                        context,
-                        forms,
-                        formulation.mass(context, setup, forms.space),
-                        uh,
-                        velocity,
-                        step,
-                        options,
-                        prefix,
-                        write_dynamic,
-                        observe=lambda _, state: monitor.observe(state),
-                    )
+                        def write_dynamic(at: float, stepper: GeneralizedAlphaStepper) -> None:
+                            output.write(stepper.state, at)
+                            speed.write(stepper.velocity, at)
+                            if sampler is not None:
+                                sampler.write(stepper.state, at)
+                            kinetic, strain = stepper.energies()
+                            energies.append(
+                                {"time_s": at, "kinetic_J": kinetic, "strain_J": strain}
+                            )
+
+                        integrate_second_order(
+                            context,
+                            forms,
+                            formulation.mass(context, setup, forms.space),
+                            uh,
+                            velocity,
+                            step,
+                            options,
+                            prefix,
+                            write_dynamic,
+                            rayleigh,
+                            observe=lambda _, state: monitor.observe(state),
+                        )
+                    states[label + VELOCITY_KEY] = velocity
+                    if dynamics_reports is not None:
+                        dynamics_reports.append(
+                            {
+                                "physics": label,
+                                "scheme": "generalized_alpha",
+                                "spectral_radius": step.spectral_radius,
+                                "rayleigh": {"mass_1/s": rayleigh[0], "stiffness_s": rayleigh[1]},
+                                "energies": energies,
+                                "files": list(speed.files),
+                            }
+                        )
                     residual = ufl.action(forms.a, uh) - forms.L  # reactions without inertia
                     flow_instant = instant = step.span.end.si_value
                 elif isinstance(step, Transient):
@@ -786,6 +832,8 @@ class FenicsxSolverBackend:
                 if sampler is not None:
                     sampler.write(uh, now)
         states[label] = uh
+        if not (isinstance(step, Transient) and _dynamic(setup)):
+            states.pop(label + VELOCITY_KEY, None)  # a static result: the next start is at rest
         if departures is not None:
             departures.extend(monitor.departures())
         owned = uh.function_space.dofmap.index_map.size_local  # nodes; values are unrolled
@@ -1304,7 +1352,7 @@ def known_fields(
     found: dict[str, Any] = {}
     repeated: set[str] = set()
     for label, function in states.items():
-        if label in exclude:
+        if label in exclude or label.endswith(VELOCITY_KEY):
             continue
         name = str(model.physics_setup(label).interface.variables[0].name)
         if name in found:

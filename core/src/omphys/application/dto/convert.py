@@ -33,6 +33,7 @@ from omphys.application.dto.schema import (
     ProbeDoc,
     PropertyDoc,
     QuantityText,
+    RayleighDoc,
     ReferenceDoc,
     SolverDoc,
     SourceDoc,
@@ -83,6 +84,7 @@ from omphys.domain.physics import (
     ParameterValue,
     PhysicsInterface,
     PhysicsSetup,
+    RayleighDamping,
     SettingsError,
     Severity,
     Source,
@@ -189,6 +191,29 @@ class Problem:
         if self.excerpt:
             text += "".join(f"\n    {line}" for line in self.excerpt.splitlines())
         return text
+
+
+def _rayleigh(doc: RayleighDoc) -> RayleighDamping:
+    """Convert Rayleigh damping: the two coefficients, or two (frequency, ratio) pairs.
+
+    Raises
+    ------
+    InvariantViolationError
+        If both forms or neither are given, or the pairs are not two.
+    """
+    coefficients = doc.mass is not None or doc.stiffness is not None
+    if coefficients == (doc.ratios is not None):
+        msg = "rayleigh damping takes mass and stiffness coefficients, or two ratios"
+        raise InvariantViolationError(msg)
+    if doc.ratios is not None:
+        if len(doc.ratios) != 2:
+            msg = f"rayleigh damping takes two ratios, got {len(doc.ratios)}"
+            raise InvariantViolationError(msg)
+        first, second = ((quantity(r.frequency), r.ratio) for r in doc.ratios)
+        return RayleighDamping.from_ratios(first, second)
+    mass = quantity(doc.mass) if doc.mass is not None else Quantity.of(0.0, "1/s")
+    stiffness = quantity(doc.stiffness) if doc.stiffness is not None else Quantity.of(0.0, "s")
+    return RayleighDamping(mass, stiffness)
 
 
 def quantity(value: QuantityText) -> Quantity:
@@ -685,6 +710,7 @@ class _Converter:
                 discretization,
                 self.other_fields(label),
                 None if doc.dynamics is None else Dynamics(doc.dynamics),
+                None if doc.damping is None else _rayleigh(doc.damping.rayleigh),
             ),
         )
 

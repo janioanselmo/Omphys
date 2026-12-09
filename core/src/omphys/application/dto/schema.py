@@ -245,6 +245,27 @@ class DiscretizationDoc(BaseModel):
     degree: int = Field(default=1, strict=True)
 
 
+class DampingRatioDoc(_Strict):
+    """A damping ratio wanted at a frequency (Rayleigh damping by two pairs, ADR 0028)."""
+
+    frequency: QuantityText
+    ratio: float
+
+
+class RayleighDoc(_Strict):
+    """Rayleigh damping: ``mass`` (1/s) and ``stiffness`` (s), or two ``ratios``."""
+
+    mass: QuantityText | None = None
+    stiffness: QuantityText | None = None
+    ratios: list[DampingRatioDoc] | None = None
+
+
+class DampingDoc(_Strict):
+    """Damping of a physics with a second-order field (ADR 0028)."""
+
+    rayleigh: RayleighDoc
+
+
 class PhysicsDoc(_Strict):
     """A physics setup.
 
@@ -263,6 +284,7 @@ class PhysicsDoc(_Strict):
     initial: dict[str, ParameterValueDoc] = Field(default_factory=dict)
     discretization: DiscretizationDoc | None = None
     dynamics: Literal["quasi_static", "dynamic"] | None = None
+    damping: DampingDoc | None = None
 
 
 # --------------------------------------------------------------------------- couplings
