@@ -110,7 +110,7 @@ def test_expression_with_the_wrong_dimension_marks_the_whole_text() -> None:
     with pytest.raises(ExpressionError) as caught:
         spec.check(e("5[K/min]*t*t"))
     assert caught.value.message == (
-        "temperature must have the dimension of 'K' (K), the expression gives s*K"
+        "temperature must have the dimension of 'K', the expression gives s*K"
     )
     assert caught.value.column == 1
     assert caught.value.excerpt.splitlines()[1] == "^" * len("5[K/min]*t*t")

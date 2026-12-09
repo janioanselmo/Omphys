@@ -236,8 +236,7 @@ class ParameterSpec:
         if checked.dimension != expected:
             got = "its values have" if value.table else "the expression gives"
             msg = (
-                f"{self.name} must have the dimension of {self.unit!r} ({expected}), "
-                f"{got} {checked.dimension}"
+                f"{self.name} must have the dimension of {self.unit!r}, {got} {checked.dimension}"
             )
             raise ExpressionError(msg, value.text, 0, len(value.text))
         extra = checked.depends_on - self.varies_in
