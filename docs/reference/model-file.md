@@ -270,11 +270,10 @@ physics:
 ## Surface-to-surface radiation
 
 ```{note}
-`omphys run` solves `patches: boundaries` (one patch per named boundary) in
-stationary steps (ADR 0022 PR 4). `patches: facets` (the default) and
-`{size: ...}` are validated but refused at the start of the solve (PR 5), as are
-transient steps (PR 7), a physics in a coupled group and a field broken by a
-contact resistance. Radiation to the surroundings only (`type: radiation`) is
+`omphys run` solves every kind of patch (`facets`, the default; `{size: ...}`;
+`boundaries`) in stationary steps (ADR 0022 PRs 4 to 6). Transient steps (PR 7),
+a physics in a coupled group and a field broken by a contact resistance are
+refused at the start of the solve. Radiation to the surroundings only (`type: radiation`) is
 solved as before.
 ```
 
@@ -352,10 +351,18 @@ physics:
   but the view factors cost `N²` (8 bytes each: 20 000 patches take 3.2 GB).
   Above `max_patches` per enclosure the run stops with the memory estimate and
   points to `patches: {size: ...}`, which groups the facets into patches of
-  about that size (a positive length). `boundaries`: one patch per named
+  about that size (a positive length): within each named boundary, facets are
+  split in two along their longest extent until a group spans at most `size`
+  in every direction and its normals stay within 30° of their mean (a patch on
+  a curved surface stays nearly flat); the grouping depends on the geometry
+  only, not on the numbering or the processes. The view factors are still
+  computed facet to facet and summed, so `{size}` saves the radiosity and
+  Jacobian work, not the view factor time. `boundaries`: one patch per named
   boundary, the lumped enclosure of textbooks (exact when each surface is
   isothermal). Emission stays local in every case; only the irradiation is
-  averaged on a patch.
+  averaged on a patch. The manifest gives the patches of each surface
+  (`patches`), their number (`patch_count`) and the view factors between the
+  named boundaries (area-weighted sums of the patch factors).
 - **`view_factors`.** `auto` (default): closed form and quadrature, times a
   visibility fraction from `rays` deterministic rays where something can block
   the view (no rays on a convex enclosure); `unobstructed`: no occlusion test
@@ -374,7 +381,10 @@ physics:
   correction, one rank per patch, applied without assembling it). Newton's
   method converges quadratically within `solver.max_iterations`; each linear
   solve is GMRES preconditioned by the local Jacobian (with the direct solver,
-  its LU factorisation: at most one GMRES iteration per patch, plus one).
+  its LU factorisation: at most one GMRES iteration per patch, plus one, and
+  far fewer in practice). The radiosity balance is inverted once (dense) for up
+  to 4 000 patches per enclosure and solved by GMRES above (manifest:
+  `radiosity`).
   `lagged`: the irradiation is held during each Newton solve, then updated,
   until it changes by less than the study's relative tolerance (a fixed point;
   a fallback when `exact` struggles).

@@ -23,7 +23,12 @@ from omphys_heat.infrastructure.radiation.correction import (
     OpenEnclosureError,
     correct_view_factors,
 )
-from omphys_heat.infrastructure.radiation.radiosity import irradiation, radiosity
+from omphys_heat.infrastructure.radiation.patches import agglomerate
+from omphys_heat.infrastructure.radiation.radiosity import (
+    RadiositySolver,
+    irradiation,
+    radiosity,
+)
 from omphys_heat.infrastructure.radiation.surfaces import RevolvedSurface, SurfaceMesh, revolve
 from omphys_heat.infrastructure.radiation.view_factors import (
     AXISYMMETRIC_SECTORS,
@@ -42,10 +47,12 @@ __all__ = [
     "Communicator",
     "CorrectedViewFactors",
     "OpenEnclosureError",
+    "RadiositySolver",
     "RevolvedSurface",
     "SurfaceMesh",
     "ViewFactorSettings",
     "ViewFactors",
+    "agglomerate",
     "cache_file_name",
     "compute_axisymmetric_view_factors",
     "compute_view_factors",
