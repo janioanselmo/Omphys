@@ -1,5 +1,11 @@
 # omphys-solid
 
+[![PyPI](https://img.shields.io/pypi/v/omphys-solid)](https://pypi.org/project/omphys-solid/)
+
+Install: `pip install omphys-solid` (it brings the core, `omphys`); the FEM
+stack that `omphys run` needs (dolfinx, PETSc, MPI, Gmsh) comes from conda-forge, see
+the [Omphys README](https://github.com/janioanselmo/Omphys#readme).
+
 Physics module: **solid mechanics**. Type `PHYSICS`; depends on no module.
 
 Status (first piece): linear elasticity, stationary. Physics `solid_mechanics`
@@ -29,7 +35,7 @@ Answers to the questions of PR #82 (`SOLID_PR82_QUESTIONS`):
 - **Reaction = the force the surroundings exert on the body** through the
   boundary, as in COMSOL: on a support it is the support's reaction, on a
   loaded boundary the resultant of the load
-  ([theory page](../../docs/theory/solid-mechanics.md), "Reaction forces").
+  ([theory page](https://github.com/janioanselmo/Omphys/blob/main/docs/theory/solid-mechanics.md), "Reaction forces").
 
 ## Layout (ADR 0008)
 

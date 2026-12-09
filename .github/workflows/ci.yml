@@ -35,6 +35,11 @@ jobs:
         run: uv run lint-imports
       - name: Work queue gate (governance/FILA.md)
         run: uv run python scripts/session.py check
+      - name: Release readiness (packages build and pass twine, as the release workflow does)
+        run: |
+          uv run python scripts/release.py check
+          uv run python scripts/release.py build "$RUNNER_TEMP/dist"
+          uvx twine@7.0.0 check --strict "$RUNNER_TEMP"/dist/*
 
   tests:
     name: Unit tests (Python ${{ matrix.python }})

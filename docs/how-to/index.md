@@ -16,6 +16,7 @@ use-on-windows
 use-omphys-in-freecad
 compare-with-another-code
 maintain-and-update
+make-a-release
 ```
 
 Planned: import a STEP geometry, add a material, read a FreeCAD
