@@ -21,6 +21,7 @@ from omphys.domain.physics import (
     SourceType,
     check_parameters,
 )
+from omphys.domain.physics.variables import initial_target
 from omphys.domain.shared import (
     Identifier,
     InvariantViolationError,
@@ -450,3 +451,27 @@ def test_setup_checks_the_degree_against_the_interface() -> None:
         setup(interface=wide, discretization=Discretization(4))
     with pytest.raises(InvariantViolationError, match="does not offer element degree 2"):
         setup(discretization=Discretization(2))
+
+
+def test_initial_targets_of_fields_components_and_rates() -> None:
+    u = FieldVariable(i("u"), "m", FieldRank.VECTOR, time_order=2)
+    theta = FieldVariable(i("theta"), "K")
+    variables = (u, theta)
+    whole = initial_target(variables, "u")
+    assert (whole.variable, whole.rate, whole.component, whole.unit) == (u, False, None, "m")
+    component = initial_target(variables, "u_y")
+    assert (component.rate, component.component) == (False, "y")
+    assert u.rate == i("u_rate")
+    rate = initial_target(variables, "u_rate_z")
+    assert (rate.rate, rate.component, rate.unit) == (True, "z", "(m)/s")
+    assert theta.rate is None
+    named = FieldVariable(i("d"), "m", FieldRank.VECTOR, time_order=2, rate_name=i("speed"))
+    assert initial_target((named,), "speed_x").rate
+    with pytest.raises(UnknownEntityError, match="no field 'theta_x'"):
+        initial_target(variables, "theta_x")  # a scalar has no components
+    with pytest.raises(UnknownEntityError, match="no field 'theta_rate'"):
+        initial_target(variables, "theta_rate")  # nor a first-order field a rate
+    with pytest.raises(UnknownEntityError, match="no field 'u_w'"):
+        initial_target(variables, "u_w")
+    with pytest.raises(InvariantViolationError, match="only a second-order field"):
+        FieldVariable(i("t"), "K", rate_name=i("t_dot"))

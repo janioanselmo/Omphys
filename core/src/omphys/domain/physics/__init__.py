@@ -62,7 +62,12 @@ from omphys.domain.physics.parameters import (
     check_parameters,
     dependence_listing,
 )
-from omphys.domain.physics.variables import FieldRank, FieldVariable, InitialCondition
+from omphys.domain.physics.variables import (
+    FieldRank,
+    FieldVariable,
+    InitialCondition,
+    InitialTarget,
+)
 
 __all__ = [
     "DEFAULT_DEGREE",
@@ -81,6 +86,7 @@ __all__ = [
     "FieldVariable",
     "Finding",
     "InitialCondition",
+    "InitialTarget",
     "ParameterInput",
     "ParameterKind",
     "ParameterSpec",

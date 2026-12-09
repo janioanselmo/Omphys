@@ -27,9 +27,15 @@ Thermal stress comes from the coupling `thermal_expansion` of the module
 `omphys-multiphysics` (PR #111): the temperature of heat transfer enters this
 physics as a thermal strain (`thermal_expansion_coefficient`, `reference_temperature`).
 
-Not yet: transient (elastodynamics, ADR 0028 PR 4), prestressed modes and
-buckling, hyperelasticity, incompressible materials (mixed form),
-anisotropic materials.
+Elastodynamics (ADR 0028): with `dynamics: dynamic`, transient steps use
+generalized-alpha (`spectral_radius`), Rayleigh `damping`, initial `displacement` and
+`velocity` whole or by component (`velocity_x`, expressions in space), the velocity (and on
+request the acceleration) written, and the energies and the work of the loads in the
+manifest; also with the thermal strain of `thermal_expansion` (a dynamic member of the
+coupled loop).
+
+Not yet: prestressed modes and buckling, hyperelasticity (and nonlinear dynamics),
+incompressible materials (mixed form), anisotropic materials.
 
 ## Decisions (Jânio, 2026-12-09)
 
