@@ -341,6 +341,20 @@ def _boundary(item: Mapping[str, Any]) -> str:
 def _probe(item: Mapping[str, Any]) -> str:
     name = f"{item.get('physics')}.{item.get('field')} at {item.get('probe')}"
     unit = item.get("unit", "")
+    components = item.get("components")
+    if isinstance(components, list):  # a vector field: value, min and max per component
+        if "value" in item:
+            values = ", ".join(
+                f"{c} {_number(v)}" for c, v in zip(components, item["value"], strict=False)
+            )
+            return f"{name}: {values} {unit}{_where(item)}"
+        ranges = ", ".join(
+            f"{c} {_number(low)} to {_number(high)}"
+            for c, low, high in zip(
+                components, item.get("min", ()), item.get("max", ()), strict=False
+            )
+        )
+        return f"{name}: {ranges} {unit} ({item.get('points', '?')} points){_where(item)}"
     if "value" in item:
         return f"{name}: {_number(item['value'])} {unit}{_where(item)}"
     return (
