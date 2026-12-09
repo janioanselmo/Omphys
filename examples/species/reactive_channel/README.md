@@ -11,8 +11,8 @@ omphys run examples/species/reactive_channel/model.yaml
 ```
 
 The cell Péclet number `u h / (2 D)` is 2.5 on the 1 cm mesh, so the plain
-Galerkin method would oscillate; the advection source switches SUPG on
-(`streamline_stabilization: 1`).
+Galerkin method would oscillate; the advection source stabilises it with SUPG,
+on by default (`streamline_stabilization: 0` would switch it off).
 
 ## What to expect
 

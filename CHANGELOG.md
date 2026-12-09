@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Everything below goes into **0.1.0**, the first release (all packages at 0.1.0; on release
+this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.md`).
+
 ### Added
 
 - Variable diffusivity in `species_transport` (ticket `SPECIES_VARIABLE_DIFFUSIVITY`). The
@@ -16,6 +19,22 @@ All notable changes to this project are documented here. The format follows
   keeps the full residual, τ from D at Newton's start). Verified: Kirchhoff 1D (P1 nodal
   error 2e-11), D(T) from a heat physics (4e-9), MMS 2D P1 2.00 and P2 3.02, with and
   without SUPG, serial and `mpirun -n 2`.
+- Ready for the first release: `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid`,
+  `omphys-species` and `omphys-multiphysics` at 0.1.0, one version for all; modules pin
+  `omphys>=0.1,<0.2` and their manifests declare the same `core_compatibility`. Full PyPI
+  metadata (license file, classifiers, URLs, READMEs with absolute links and install lines).
+- `scripts/release.py`: the single list of released packages (`PACKAGES`), `check` (versions,
+  pins, manifests, metadata, `LICENSE` copies, README links, workspace members), `bump` and
+  `build`. The release workflow builds from that list and runs `twine check`; CI runs the same
+  check, build and `twine check` on every PR.
+- `.zenodo.json` and a fuller `CITATION.cff`; how-to "Make a release" (PyPI trusted
+  publishers, the `pypi` environment, Zenodo, conda-forge, the tag).
+- Warning for `coupling:` settings with the monolithic strategy (Jânio, 09/12/2026).
+  `omphys validate` and `omphys run` print a warning, with file, line and field, when a
+  step solved by `coupling_strategy: monolithic` (set by the step or its study) gives
+  `coupling:` settings (`tolerance`, `max_iterations`, `relaxation`), which only the
+  segregated loop uses; the model still runs. Documented in the how-to
+  `choose-a-coupling-strategy.md` and the model-file reference.
 - Exact Jacobian for surface-to-surface radiation (ADR 0022 PR 6, option C; ticket
   `SURFACE_TO_SURFACE_RADIATION`). `irradiation: exact` (the default) now gives Newton's
   method the derivative of the irradiation too, a low-rank correction (one rank per
@@ -412,6 +431,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `coupling_strategy: monolithic` with `linear_solver: iterative` used conjugate gradients
+  on the block Jacobian, which is not symmetric: the Joule bar failed (linear solve
+  diverged) in 1D and did not finish in 3D. The block system now uses GMRES with the same
+  preconditioner and tolerances (5 Newton iterations, as with the direct solver).
+
 - A Dirichlet value given as an expression in time on a contact model (sub-mesh spaces,
   ADR 0020) was frozen at the time it was compiled; it now follows the time scheme.
 
@@ -426,6 +450,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **SUPG on by default in species transport** (Jânio, 09/12/2026; ticket
+  `SPECIES_PR83_QUESTIONS`). An `advection` source without `streamline_stabilization`
+  now stabilises with SUPG (factor 1); `streamline_stabilization: 0` switches it off.
+  Rule: in a transient step whose velocity depends on time the default is off (the
+  stabilised mass would change in time), and an explicit factor above 0 is still
+  refused there. The term fades where diffusion dominates (τ → h²/12D). The
+  `reactive_channel` example drops the explicit factor. Verified: MMS with SUPG by
+  default and with it off (P1 ~2, P2 ~3; Euler ~1, CN ~2), 1D advection-diffusion exact
+  at the nodes by default at Pe 20 and Pe 200, Danckwerts with u(t) in a transient.
 - **Heat flow is now the consistent flow.** `heat_flow` in `manifest.json` and in `omphys
   run` comes from the residual, not from -k ∇T·n of the discrete field: same sign and unit,
   but exactly conservative and more accurate through fixed-temperature faces (order 2p
@@ -460,3 +493,5 @@ All notable changes to this project are documented here. The format follows
   at the parameter's own line and field (`...boundary_conditions[1].heat_transfer_coefficient`),
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
+
+[Unreleased]: https://github.com/janioanselmo/Omphys/commits/main

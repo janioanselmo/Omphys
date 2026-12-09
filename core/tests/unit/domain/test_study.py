@@ -5,7 +5,11 @@ import pytest
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
 from omphys.domain.study import (
     CouplingStrategy,
+    Eigenfrequency,
+    EigenStep,
+    Eigenvalue,
     LinearSolver,
+    Normalization,
     SolverSettings,
     Stationary,
     Study,
@@ -122,3 +126,46 @@ def test_enums_from_model_file_values() -> None:
     assert TimeScheme("crank_nicolson") is TimeScheme.CRANK_NICOLSON
     assert CouplingStrategy("segregated") is CouplingStrategy.SEGREGATED
     assert LinearSolver("iterative") is LinearSolver.ITERATIVE
+
+
+def test_eigen_steps_defaults() -> None:
+    modes = Eigenfrequency()
+    assert (modes.modes, modes.normalization, modes.physics) == (6, Normalization.MASS, ())
+    assert modes.around == q("0 Hz") and modes.target == 0.0 and modes.time_order == 2
+    assert modes.coupling_strategy is None
+    decay = Eigenvalue(modes=2, physics=[Identifier("heat")])
+    assert decay.physics == (Identifier("heat"),) and decay.time_order == 1
+    assert decay.around == q("0 1/s")
+    assert isinstance(modes, EigenStep) and isinstance(decay, EigenStep)
+    assert not isinstance(Stationary(), EigenStep)
+
+
+def test_eigen_steps_targets() -> None:
+    assert Eigenfrequency(around=q("1 kHz")).target == pytest.approx((2 * math.pi * 1e3) ** 2)
+    assert Eigenvalue(around=q("2 1/min")).target == pytest.approx(2 / 60)
+    assert Normalization("max") is Normalization.MAX
+
+
+@pytest.mark.parametrize("kind", [Eigenfrequency, Eigenvalue])
+@pytest.mark.parametrize("modes", [0, -1, 1.5, True])
+def test_eigen_steps_need_a_positive_number_of_modes(
+    kind: type[Eigenfrequency | Eigenvalue], modes: object
+) -> None:
+    with pytest.raises(InvariantViolationError, match="modes must be a positive integer"):
+        kind(modes=modes)  # type: ignore[arg-type]
+
+
+def test_eigen_steps_invariants() -> None:
+    heat = Identifier("heat")
+    with pytest.raises(InvariantViolationError, match="eigenvalue step lists physics more"):
+        Eigenvalue(physics=(heat, heat))
+    with pytest.raises(UnitError):
+        Eigenfrequency(around=q("1 m"))
+    with pytest.raises(UnitError):
+        Eigenvalue(around=q("1 K"))
+    with pytest.raises(InvariantViolationError, match="must not be negative"):
+        Eigenfrequency(around=q("-1 Hz"))
+    assert Eigenvalue(around=q("-1 1/s")).target == -1.0
+    iterative = SolverSettings(linear_solver=LinearSolver.ITERATIVE)
+    with pytest.raises(InvariantViolationError, match="direct solver"):
+        Eigenfrequency(solver=iterative)

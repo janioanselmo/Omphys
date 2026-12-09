@@ -40,7 +40,14 @@ from omphys.domain.shared import (
     UnitError,
     UnknownEntityError,
 )
-from omphys.domain.study import LinearSolver, Stationary, TimeScheme, Transient
+from omphys.domain.study import (
+    Eigenvalue,
+    LinearSolver,
+    Normalization,
+    Stationary,
+    TimeScheme,
+    Transient,
+)
 
 
 def i(name: str) -> Identifier:
@@ -302,6 +309,106 @@ def test_schema_error_inside_a_transient_step_has_a_clean_location() -> None:
     data = base()
     data["studies"]["main"]["steps"] = [{"type": "transient", "span": {"end": "1 s"}}]
     assert "studies.main.steps[0].span.step: Field required" in messages(run(data))
+
+
+def _eigen(step: dict[str, Any]) -> dict[str, Any]:
+    data = base()
+    data["materials"]["copper"]["properties"] = {"density": "8960 kg/m^3"}
+    data["studies"]["main"]["steps"] = [step]
+    return data
+
+
+def test_eigenvalue_step() -> None:
+    step = {"type": "eigenvalue", "modes": 3, "around": "2 1/min", "normalization": "max"}
+    report = run(_eigen(step))
+    assert report.ok, messages(report)
+    assert report.model is not None
+    [built] = report.model.studies[0].steps
+    assert isinstance(built, Eigenvalue)
+    assert (built.modes, built.normalization) == (3, Normalization.MAX)
+    assert built.target == pytest.approx(2 / 60)
+    defaults = run(_eigen({"type": "eigenvalue"}))
+    assert defaults.model is not None
+    assert defaults.model.studies[0].steps[0] == Eigenvalue()
+
+
+@pytest.mark.parametrize(
+    ("step", "message"),
+    [
+        ({"type": "eigenvalue", "modes": 0}, "modes must be a positive integer"),
+        ({"type": "eigenvalue", "modes": "3"}, "studies.main.steps[0].eigenvalue.modes"),
+        ({"type": "eigenvalue", "around": "1 m"}, "eigenvalue around"),
+        ({"type": "eigenvalue", "normalization": "l2"}, "normalization"),
+        ({"type": "eigenfrequency"}, "use an eigenvalue step for it"),
+        ({"type": "eigenfrequency", "around": "-1 Hz"}, "must not be negative"),
+        (
+            {"type": "eigenvalue", "solver": {"linear_solver": "iterative"}},
+            "direct solver",
+        ),
+    ],
+)
+def test_eigen_step_problems(step: dict[str, Any], message: str) -> None:
+    report = run(_eigen(step))
+    assert not report.ok
+    assert message in messages(report), messages(report)
+
+
+def test_eigenvalue_step_needs_the_mass_properties() -> None:
+    data = _eigen({"type": "eigenvalue"})
+    del data["materials"]["copper"]["properties"]
+    assert "lacks density (needed by eigenvalue steps)" in messages(run(data))
+
+
+def test_coupling_settings_with_the_monolithic_strategy_are_a_located_warning() -> None:
+    data = base()
+    data["studies"]["main"] = {
+        "coupling_strategy": "monolithic",
+        "steps": [
+            {"type": "stationary", "coupling": {"relaxation": 0.5, "tolerance": 1e-8}},
+            {
+                "type": "stationary",
+                "coupling_strategy": "segregated",
+                "coupling": {"tolerance": 1e-8},
+            },
+            {"type": "stationary", "coupling": {}},
+        ],
+    }
+    lines = {("studies", "main", "steps", 0, "coupling"): 31}
+    report = run(data, lines)
+    assert report.ok, messages(report)
+    (warning,) = report.warnings
+    assert warning.location == ("studies", "main", "steps", 0, "coupling")
+    assert str(warning) == (
+        "model.yaml:31: studies.main.steps[0].coupling: coupling settings (tolerance, "
+        "relaxation) are those of the segregated loop; the monolithic strategy (set by the "
+        "study) ignores them: its Newton's method follows the step's solver settings"
+    )
+
+
+def test_coupling_settings_of_a_monolithic_step_warn_in_a_segregated_study() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [
+        {"type": "stationary"},
+        {
+            "type": "stationary",
+            "coupling_strategy": "monolithic",
+            "coupling": {"max_iterations": 5},
+        },
+    ]
+    report = run(data)
+    assert report.ok, messages(report)
+    (warning,) = report.warnings
+    assert warning.location == ("studies", "main", "steps", 1, "coupling")
+    assert "coupling settings (max_iterations)" in warning.message
+    assert "(set by the step)" in warning.message
+
+
+def test_coupling_settings_with_the_segregated_strategy_do_not_warn() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [{"type": "stationary", "coupling": {"tolerance": 1e-8}}]
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.warnings == ()
 
 
 def _adaptive(adaptive: Any) -> dict[str, Any]:

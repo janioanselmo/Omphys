@@ -53,17 +53,8 @@ To check the workflows locally: `uvx zizmor .github`.
 
 ## Releasing
 
-1. Update `CHANGELOG.md` (move "Unreleased" to the version) and `version` in
-   `core/pyproject.toml`, the modules' `pyproject.toml` and `CITATION.cff`.
-2. Merge that PR, then tag `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. The release workflow builds and publishes to PyPI and creates the GitHub release;
-   Zenodo mints the DOI.
-
-One-time setup before the first release: on PyPI, add a *pending trusted publisher*
-for each package (`omphys`, `omphys-heat`): owner `janioanselmo`, repository `Omphys`,
-workflow `release.yml`, environment `pypi`; on zenodo.org, switch the repository on under
-GitHub integration. Recommended: in the repository settings, give the `pypi`
-environment a required reviewer (you), so a tag only publishes after your approval.
+The steps, the one-time setup on PyPI, GitHub and Zenodo, and how to add a module to the
+release are in [Make a release](make-a-release.md).
 
 ## Yearly
 

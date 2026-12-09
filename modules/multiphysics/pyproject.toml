@@ -4,13 +4,28 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-multiphysics"
-version = "0.0.1"
-description = "omphys coupling module: terms that link physics (Joule heating, ...)."
+version = "0.1.0"
+description = "Omphys coupling module: terms that link physics (Joule heating, ...)."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
+license-files = ["LICENSE"]
 authors = [{ name = "Jânio Anselmo" }]
-dependencies = ["omphys>=0.0.1,<0.1", "omphys-heat>=0.0.1,<0.1", "omphys-electric>=0.0.1,<0.1"]
+keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "coupling", "Joule heating"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+dependencies = ["omphys>=0.1,<0.2", "omphys-heat>=0.1,<0.2", "omphys-electric>=0.1,<0.2"]
 
 # This line is what makes the module visible to the core (ADR 0008).
 [project.entry-points."omphys.modules"]
@@ -23,6 +38,13 @@ joule_heating = "omphys_multiphysics.domain.joule_heating:JOULE_HEATING"
 # FEniCSx terms of each coupling, by coupling name (ADR 0018, section 4).
 [project.entry-points."omphys.fenicsx.couplings"]
 joule_heating = "omphys_multiphysics.infrastructure.fenicsx:JOULE_HEATING_FENICSX"
+
+[project.urls]
+Homepage = "https://github.com/janioanselmo/Omphys"
+Documentation = "https://janioanselmo.github.io/Omphys/"
+Source = "https://github.com/janioanselmo/Omphys"
+Issues = "https://github.com/janioanselmo/Omphys/issues"
+Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omphys_multiphysics"]

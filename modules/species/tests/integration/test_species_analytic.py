@@ -7,13 +7,16 @@
   with the flow D c0 m tanh(m L) consumed inside.
 - Steady advection-diffusion in 1D between two fixed concentrations:
   c = (e^Pe - e^(Pe x / L)) / (e^Pe - 1); Galerkin at a low cell Péclet number,
-  and at a high one SUPG (exact at the nodes) against plain Galerkin (oscillates).
+  and at a high one SUPG (exact at the nodes) against plain Galerkin (oscillates);
+  SUPG on by default (no ``streamline_stabilization``) gives the explicit factor 1,
+  also at the low Péclet number.
 - Slab with mass transfer at one face (1D, 2D, 3D, so the flow units); slab fed
   with a molar flux; uniform production between two faces at zero concentration
   (R L / 2 per face, P2 exact); radial diffusion through a cylindrical shell
   (2d_axisymmetric); advection with an outflow and a reaction (Danckwerts).
 - Coefficients that depend on time go through Newton's method and give the
-  same solution; SUPG with a time-dependent velocity in a transient is refused.
+  same solution; SUPG with a time-dependent velocity in a transient is refused when
+  asked for and off by default (the Danckwerts case with ``u(t)``).
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -214,6 +217,11 @@ def test_diffusion_reaction_in_a_slab(
 # ---------------------------------------------------------------- advection-diffusion
 
 
+def _stabilization(supg: str) -> str:
+    """The ``streamline_stabilization`` entry of an advection source ("default": none)."""
+    return "" if supg == "default" else f", streamline_stabilization: {supg}"
+
+
 def _advection_diffusion(pe: float, x: float) -> float:
     """c(0) = 1, c(1) = 0 for u / D = Pe on a unit length; written to avoid overflow."""
     return (1 - math.exp(pe * (x - 1))) / (1 - math.exp(-pe))
@@ -221,12 +229,17 @@ def _advection_diffusion(pe: float, x: float) -> float:
 
 @pytest.mark.parametrize(
     ("pe", "max_size", "supg", "atol"),
-    [(20.0, "0.01 m", 0, 2e-3), (200.0, "0.05 m", 1, 1e-10)],
+    [
+        (20.0, "0.01 m", "0", 2e-3),
+        (20.0, "0.01 m", "default", 1e-10),
+        (200.0, "0.05 m", "1", 1e-10),
+        (200.0, "0.05 m", "default", 1e-10),
+    ],
 )
 def test_advection_diffusion_1d(
     pe: float,
     max_size: str,
-    supg: int,
+    supg: str,
     atol: float,
     write_model: Callable[[str, str], Path],
     shared_dir: Path,
@@ -244,7 +257,7 @@ def test_advection_diffusion_1d(
         ],
         max_size=max_size,
         diffusivity=u / pe,
-        sources=[f"{{type: advection, velocity_x: {u} m/s, streamline_stabilization: {supg}}}"],
+        sources=[f"{{type: advection, velocity_x: {u} m/s{_stabilization(supg)}}}"],
         probes=_points(xs),
     )
     out = shared_dir / name
@@ -259,7 +272,7 @@ def test_advection_diffusion_1d(
     )
     assert error < atol
     assert flows["left"].value + flows["right"].value == pytest.approx(0.0, abs=1e-10)
-    assert flows["left"].value == pytest.approx(-flux, rel=1e-2 if supg else 2e-3)
+    assert flows["left"].value == pytest.approx(-flux, rel=2e-3 if supg == "0" else 1e-2)
     assert low >= -1e-10 and high <= 1 + 1e-10
 
 
@@ -273,7 +286,7 @@ def test_galerkin_oscillates_at_a_high_cell_peclet_number(
             "{type: concentration, boundaries: right, concentration: 0 mol/m^3}",
         ],
         diffusivity=1 / 200,
-        sources=["{type: advection, velocity_x: 1 m/s}"],
+        sources=["{type: advection, velocity_x: 1 m/s, streamline_stabilization: 0}"],
     )
     _, low, high = _flows(write_model("wiggles", text), shared_dir / "wiggles")
     print(f"Galerkin at cell Peclet 5: range [{low!r}, {high!r}]")

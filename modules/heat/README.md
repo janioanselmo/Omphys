@@ -1,5 +1,11 @@
 # omphys-heat
 
+[![PyPI](https://img.shields.io/pypi/v/omphys-heat)](https://pypi.org/project/omphys-heat/)
+
+Install: `pip install omphys-heat` (it brings the core, `omphys`); the FEM
+stack that `omphys run` needs (dolfinx, PETSc, MPI, Gmsh) comes from conda-forge, see
+the [Omphys README](https://github.com/janioanselmo/Omphys#readme).
+
 Physics module: **heat transfer** (conduction, convection and surface radiation,
 volumetric sources). Phase 1 of the roadmap; this is the reference module the
 other modules copy.

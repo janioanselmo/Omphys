@@ -172,7 +172,7 @@ need to reproduce and trust the run (abridged):
 
 ```json
 {
-  "omphys_version": "0.0.1",
+  "omphys_version": "0.1.0",
   "model": {
     "name": "steel_wall",
     "file": "examples/thermal/steel_wall/model.yaml",

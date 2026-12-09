@@ -8,7 +8,10 @@ from omphys.domain.shared import InvariantViolationError, Quantity, UnitError
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 from omphys_species import MANIFEST
 from omphys_species.domain import SPECIES_TRANSPORT
-from omphys_species.domain.species_transport import VELOCITY_COMPONENTS
+from omphys_species.domain.species_transport import (
+    DEFAULT_STREAMLINE_STABILIZATION,
+    VELOCITY_COMPONENTS,
+)
 
 EXAMPLE = Path(__file__).parents[3] / "examples" / "species" / "reactive_channel" / "model.yaml"
 
@@ -55,6 +58,13 @@ def test_bounds() -> None:
     supg = SPECIES_TRANSPORT.source_type("advection").parameters[-1]
     with pytest.raises(InvariantViolationError, match="streamline_stabilization"):
         supg.check(Quantity.dimensionless(3))
+
+
+def test_supg_is_on_by_default() -> None:
+    supg = SPECIES_TRANSPORT.source_type("advection").parameters[-1]
+    assert DEFAULT_STREAMLINE_STABILIZATION == 1.0
+    supg.check(Quantity.dimensionless(DEFAULT_STREAMLINE_STABILIZATION))
+    assert "default" in supg.description
 
 
 def test_wrong_dimension_is_reported_in_named_units() -> None:

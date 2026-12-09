@@ -27,8 +27,12 @@ the flow needs ``outflow``.
 The velocity components are named after the coordinates of the model's space
 (``velocity_x``, ``velocity_y``, ``velocity_z``; ``velocity_r`` and
 ``velocity_z`` on ``2d_axisymmetric`` models); components not given are zero.
-The advection source also switches on the streamline-upwind Petrov-Galerkin
-stabilisation (``streamline_stabilization: 1``) for high cell Péclet numbers.
+The advection source also stabilises the transport by the streamline-upwind
+Petrov-Galerkin method (SUPG), on by default (``streamline_stabilization``
+:data:`DEFAULT_STREAMLINE_STABILIZATION`, i.e. 1) for high cell Péclet numbers;
+it fades where diffusion dominates. In a transient step with a velocity that
+depends on time the default is off (0), and an explicit factor above 0 is
+refused there (the stabilised mass would change in time).
 The weak form lives in ``omphys_species.infrastructure.fenicsx``. This module
 is pure Python.
 
@@ -61,6 +65,12 @@ from omphys.domain.shared import Identifier, Quantity
 def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec:
     return ParameterSpec(Identifier(name), unit, description=description, **kw)  # type: ignore[arg-type]
 
+
+DEFAULT_STREAMLINE_STABILIZATION = 1.0
+"""SUPG factor when the advection source gives none (Jânio, 2026-12-09), dimensionless.
+
+Off (0) instead in a transient step whose velocity depends on time.
+"""
 
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
 SPACE_FIELD = frozenset({Dependence.SPACE, Dependence.FIELD})
@@ -162,15 +172,19 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 _spec(
                     "streamline_stabilization",
                     "",
-                    "Factor on the SUPG parameter: 0 switches it off (default), 1 is optimal.",
+                    (
+                        "Factor on the SUPG parameter: 0 switches it off, 1 is optimal and "
+                        "the default (0 by default in a transient step with a velocity "
+                        "that depends on time)."
+                    ),
                     required=False,
                     minimum=Quantity.dimensionless(0),
                     maximum=Quantity.dimensionless(2),
                 ),
             ),
             description=(
-                "Transport by a given velocity u (at most one per physics); optionally "
-                "stabilised by SUPG."
+                "Transport by a given velocity u (at most one per physics), stabilised by "
+                "SUPG by default."
             ),
         ),
         SourceType(

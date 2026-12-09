@@ -24,3 +24,9 @@ the use cases. A JSON Schema is generated for editor autocompletion.
 
 Errors point to file, line and field (RNF-11). Schema changes need a migration
 from the previous `schema_version` (RNF-10). Pydantic stays out of the domain.
+
+## Notes
+
+- 2026-12-09 (ADR 0028 PR 2): steps of type `eigenfrequency` and `eigenvalue`
+  (`modes`, `around`, `normalization`, `physics`, `solver`) are added to
+  `schema_version: 1`; additions only, no migration.

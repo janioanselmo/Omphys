@@ -73,6 +73,12 @@ studies:
         span: {end: 1 h, step: 1 min}
         scheme: crank_nicolson
         adaptive: {tolerance: 1e-4, initial_step: 0.1 s, min_step: 1 us, max_step: 30 s}
+  decay:
+    steps:
+      - type: eigenvalue          # decay rates (1/s) of first-order physics; see "Eigenvalue steps"
+        modes: 4                  # default 6
+        around: 0 1/s             # shift; default 0 (the slowest modes)
+        normalization: mass       # mass (default) | max
 
 probes:                           # optional; every solved field is sampled on each (ADR 0019)
   copper_centre: {point: [10 mm, 10 mm, 5 mm]}
@@ -474,6 +480,43 @@ level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 `manifest.json` reports, under `engine`, `time_steps` (accepted steps),
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest
 accepted steps, `time_step_min_s` and `time_step_max_s`.
+
+## Eigenvalue steps
+
+Two step types solve `K φ = λ M φ` with the stiffness of the stationary problem
+and the formulation's mass (ADR 0028), instead of marching:
+
+- `eigenfrequency`, for physics whose field has a second time derivative (the
+  displacement of `solid_mechanics`): `λ = ω²`, reported as natural frequencies
+  `f = ω / (2π)` in Hz; `around` is a frequency (default 0 Hz).
+- `eigenvalue`, for physics with a first time derivative (`heat_transfer`): the
+  field decays as `φ e^(−λt)`; `λ` is a decay rate in 1/s, reported with the time
+  constant `1/λ`; `around` is a rate (default 0 1/s).
+
+A step of the wrong type for a physics is refused by `omphys validate`, naming
+the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
+shift-and-invert, MUMPS LU; only the direct solver). The problem is homogeneous:
+loads, sources and the values of fixed conditions are ignored; Robin terms
+(convection) stay. A zero eigenvalue (a rigid-body motion of an unsupported
+body, the uniform temperature of an insulated one) is reported as 0 and
+flagged (`rigid` for frequencies, `time_constant: null` for rates).
+
+The modes are written to `<study>_<physics>` (or `<study>_step<n>_<physics>`),
+one instant per mode whose *time value is the mode number* (1, 2, …), and listed
+in `manifest.json` under `modes` (eigenvalue in SI, frequency or decay rate,
+relative residual). `normalization: mass` (the default) scales each mode so that
+`φᵀ M φ = 1` (a displacement mode is then in 1/√kg); `max` makes its largest
+nodal value 1. The sign makes the largest value positive. Modes of repeated
+eigenvalues (symmetric parts) are any basis of their eigenspace.
+
+Rules for now: each physics of the step is solved on its own (no coupled groups
+and no physics reading the field of another physics of the same step; fields of
+earlier steps are read at their result), linear (nonlinear terms, radiation and
+tabulated heat capacities are refused), without contact interfaces. Material
+properties are those transient steps need (`density`, `heat_capacity`). A mode
+is not a state: the next step starts from the step before the eigenvalue step.
+Probes are not sampled in eigenvalue steps. On `2d_axisymmetric` models the modes
+are axisymmetric; vector fields on plane 2D models have in-plane modes only.
 
 ## Probes
 
@@ -1063,6 +1106,14 @@ The settings of the segregated loop, `coupling:`:
 | `max_iterations` | fixed-point iterations per solve (per instant in a transient step), at least 1 |
 | `relaxation` | under-relaxation ω in (0, 1] of each update |
 
+`coupling:` given in a step solved by `monolithic` (set by the step or by its
+study) is not an error, but `omphys validate` and `omphys run` print a warning
+at its line, since the settings are ignored:
+
+```text
+  warning: model.yaml:31: studies.steady.steps[0].coupling: coupling settings (tolerance, relaxation) are those of the segregated loop; the monolithic strategy (set by the study) ignores them: its Newton's method follows the step's solver settings
+```
+
 Monolithic converges quadratically and survives strong coupling (a property that
 changes fast with another field) where the fixed point needs relaxation or
 fails; it solves a larger linear system. Both give the same answer to the
@@ -1076,7 +1127,8 @@ physics; the materials there have the properties a role reads; the same
 coupling is not given twice between the same physics; a field read from
 another physics is solved by exactly one physics, in the step or in an
 earlier one (then held at that result); adaptive time steps are refused for
-coupled physics.
+coupled physics. A warning, not an error: `coupling:` settings in a step solved
+by `monolithic`, which ignores them.
 
 ## What `omphys validate` checks
 
@@ -1104,7 +1156,10 @@ coupled physics.
 - Fields read across physics: a material table, an expression or a coupling that
   reads the field of another physics lies inside the regions of that physics.
 - Studies: steps name existing physics; a transient step has initial values
-  unless an earlier step solves that physics.
+  unless an earlier step solves that physics; an eigenvalue step matches the time
+  order of its physics (`eigenfrequency` or `eigenvalue`) and solves each on its own;
+  a warning for `coupling:` settings in a step solved by the monolithic strategy,
+  which ignores them.
 - Couplings and fields read from other physics: see
   [Couplings between physics](#couplings-between-physics).
 - Probes: either `point` or `line`; coordinates are lengths, as many as the

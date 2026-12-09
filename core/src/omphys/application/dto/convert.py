@@ -19,6 +19,8 @@ from omphys.application.dto.schema import (
     CouplingDoc,
     CouplingSettingsDoc,
     DiscretizationDoc,
+    EigenfrequencyDoc,
+    EigenvalueDoc,
     ExpressionDoc,
     GeometryDoc,
     InterfaceDoc,
@@ -105,7 +107,10 @@ from omphys.domain.study import (
     AdaptiveStepping,
     CouplingSettings,
     CouplingStrategy,
+    Eigenfrequency,
+    Eigenvalue,
     LinearSolver,
+    Normalization,
     SolverSettings,
     Stationary,
     Step,
@@ -741,6 +746,7 @@ class _Converter:
         ]
         if any(step is None for step in steps):
             return None
+        self._unused_coupling_settings(where, doc)
         return self.attempt(
             where,
             lambda: Study(
@@ -749,6 +755,29 @@ class _Converter:
                 CouplingStrategy(doc.coupling_strategy),
             ),
         )
+
+    def _unused_coupling_settings(self, where: Location, doc: StudyDoc) -> None:
+        """Warn about ``coupling:`` settings of a step solved by the monolithic strategy.
+
+        Those settings drive the segregated loop (ADR 0018); the monolithic
+        strategy's Newton's method follows the step's ``solver:`` settings and
+        ignores them. A warning, not an error: the model still runs.
+        """
+        for index, step in enumerate(doc.steps):
+            if isinstance(step, EigenfrequencyDoc | EigenvalueDoc):
+                continue  # no coupling settings: physics are solved on their own
+            given = [] if step.coupling is None else list(step.coupling.model_fields_set)
+            strategy = step.coupling_strategy or doc.coupling_strategy
+            if not given or strategy != "monolithic":
+                continue
+            names = ", ".join(name for name in CouplingSettingsDoc.model_fields if name in given)
+            source = "step" if step.coupling_strategy else "study"
+            message = (
+                f"coupling settings ({names}) are those of the segregated loop; the "
+                f"monolithic strategy (set by the {source}) ignores them: its Newton's "
+                "method follows the step's solver settings"
+            )
+            self.warnings.append(Problem(message, (*where, "steps", index, "coupling")))
 
     def probe(self, label: str, doc: ProbeDoc) -> Probe | None:
         """Convert a probe, reporting a coordinate that is not a length at its own index."""
@@ -903,8 +932,19 @@ def _coupling_settings(doc: CouplingSettingsDoc | None) -> CouplingSettings:
     return CouplingSettings(**doc.model_dump(exclude_none=True))
 
 
-def _step(doc: StationaryDoc | TransientDoc) -> Step:
+def _step(doc: StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc) -> Step:
     physics = tuple(Identifier(p) for p in doc.physics)
+    if isinstance(doc, EigenfrequencyDoc | EigenvalueDoc):
+        kind = Eigenfrequency if isinstance(doc, EigenfrequencyDoc) else Eigenvalue
+        unit = "Hz" if kind is Eigenfrequency else "1/s"
+        around = Quantity.of(0, unit) if doc.around is None else quantity(doc.around)
+        return kind(
+            doc.modes,
+            around,
+            Normalization(doc.normalization),
+            physics,
+            _solver(doc.solver),
+        )
     strategy = None if doc.coupling_strategy is None else CouplingStrategy(doc.coupling_strategy)
     coupling = _coupling_settings(doc.coupling)
     if isinstance(doc, StationaryDoc):
