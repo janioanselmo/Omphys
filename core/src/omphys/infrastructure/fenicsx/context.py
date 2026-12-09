@@ -366,6 +366,7 @@ class FenicsxContext:
         self.cell_tags = data.cell_tags
         self.facet_tags = data.facet_tags
         self._updates: list[tuple[Any, Any]] = []  # (function, compiled expression) in time
+        self._clocks: list[Any] = []  # time constants of sub-meshes, set by :meth:`update`
         self._used_properties: list[str] = []  # material properties the forms asked for
         self.entity_maps: list[Any] = []
         """dolfinx entity maps of the sub-meshes the forms' spaces live on (ADR 0020, J2).
@@ -646,10 +647,11 @@ class FenicsxContext:
             raise SimulationError(msg)
         if space.mesh is self.mesh:
             expression = self.value(value)
-        else:  # a sub-mesh space (ADR 0020, J2): its own coordinates, the current time
+        else:  # a sub-mesh space (ADR 0020, J2): its own coordinates and time constant
             x = ufl.SpatialCoordinate(space.mesh)
             names = self.model.geometry.space.coordinates
             now = fem.Constant(space.mesh, default_scalar_type(float(self.time.value)))
+            self._clocks.append(now)  # follows :attr:`time` in :meth:`update`
             expression = to_ufl(value, UflScope({n: x[i] for i, n in enumerate(names)}, now, {}))
         return fem.Expression(expression, space.element.interpolation_points)
 
@@ -724,6 +726,8 @@ class FenicsxContext:
 
     def update(self) -> None:
         """Interpolate the time-dependent essential conditions again at the current time."""
+        for clock in self._clocks:
+            clock.value = self.time.value
         for prescribed, compiled in self._updates:
             prescribed.interpolate(compiled)
             prescribed.x.scatter_forward()

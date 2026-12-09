@@ -71,8 +71,10 @@ couples them with
     \int_\Gamma h_c (T_a - T_b)(v_a - v_b) \, dS, \qquad h_c = 1/R_c,
 
 which makes the flux continuous and equal to :math:`h_c (T_a - T_b)` from
-:math:`a` into :math:`b`. Stationary linear problems only for now (ADR 0020,
-PR 7 for the rest). dolfinx and ufl are imported inside the methods.
+:math:`a` into :math:`b`. The other methods (``mass``, ``storage``, ``nonlinear``)
+are then called once per group as well, so transient and nonlinear problems
+with contact need nothing more here (ADR 0020, PR 7). dolfinx and ufl are
+imported inside the methods.
 """
 
 from __future__ import annotations
@@ -220,7 +222,9 @@ class HeatFenicsxFormulation:
         ``T_a``, ``v_a`` live in the space of the interface's first region (its
         ``'+'`` side in :meth:`FenicsxContext.dS`), ``T_b``, ``v_b`` in that of the
         second; ``h_c = 1/R_c`` in W/(m^2*K), from ``contact_resistance`` in
-        m^2*K/W (it may vary in space). ``None`` without thermal contact.
+        m^2*K/W (it may vary in space and time; the backend moves a term that
+        depends on time into Newton's residual in transient steps). ``None``
+        without thermal contact.
         """
         import ufl
 

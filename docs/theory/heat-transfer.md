@@ -138,6 +138,24 @@ to round-off, P1 and P2); a 2D MMS with a jump converges at $p + 1$ in L2 (P1
 thickness $d$ and $k = d/R_c$ converges to the contact solution at order 2 in
 $d$.
 
+Transient and nonlinear problems with contact use the same block system: the θ
+scheme adds each group's mass (or the change of its enthalpy, for a tabulated
+heat capacity) on the diagonal, and Newton's method takes the residual of every
+group, the coupling included, with the block Jacobian. A contact resistance
+that depends on time puts $h_c(t)$ in the residual instead of the matrix.
+Verification (`test_heat_contact_transient.py`, serial and `mpirun -n 2`): a
+manufactured solution linear in $x$ with a jump $R_c q(t)$ isolates the time
+error (backward Euler order 1.00, Crank-Nicolson 2.00, the same through
+Newton's method); the copper/steel wall heated from 300 K ends at the stationary
+jump (backward Euler, and Crank-Nicolson with adaptive steps); a wall with
+$k(T)$, the contact and radiation matches Kirchhoff's transform to round-off
+(P1 and P2), and reaches it as a transient with a tabulated $c_p$; two coaxial
+shells give the logarithmic profiles and the radial jump
+$q' R_c / (2 \pi r_2)$ (P2: $10^{-5}$ relative). The matrix gets
+ill-conditioned as $R_c \to 0$ (condition number $\sim 1/R_c$ once
+$h_c h / k > 1$); with the direct solver the error stays below $10^{-7}$ K down
+to $R_c = 10^{-10}$ m²·K/W on the test wall (see the model-file reference).
+
 ### Volumetric source
 
 A `heat_source` adds $Q$ (W/m³), constant, on the regions it names (all the

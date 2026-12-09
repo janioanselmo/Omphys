@@ -35,6 +35,7 @@ imported inside the functions.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -44,14 +45,87 @@ from omphys.domain.shared import Identifier, InvariantViolationError
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 
 __all__ = [
+    "BlockForms",
     "BrokenField",
     "GroupContext",
     "add_forms",
+    "bcs_by_block",
+    "block_action",
     "contact_flows",
     "contact_interfaces",
     "split_blocks",
     "split_vector",
 ]
+
+
+@dataclass(slots=True)
+class BlockForms:
+    """A linear problem split into blocks, ``sum_j a[i][j](u_j, v_i) = L[i](v_i)``.
+
+    What the time scheme and Newton's method need of a broken field (one block
+    per continuity group); the single-field counterpart is
+    :class:`~omphys.infrastructure.fenicsx.context.LinearForms`.
+
+    Parameters
+    ----------
+    field_name : str
+        Name of the solved field.
+    spaces : list
+        The space of each block (on its group's sub-mesh).
+    a : list of list
+        UFL bilinear forms, ``None`` for an empty block; the coupling across the
+        contact interfaces is in the off-diagonal blocks (and added to the diagonal).
+    L : list
+        UFL linear form of each block.
+    bcs : list
+        Dirichlet conditions of every block.
+    entity_maps : list
+        Entity maps of the sub-meshes, for compiling the forms.
+    mesh : Any
+        The parent mesh, where every form is integrated.
+    measures : list
+        Volume measure of each block's group (``GroupContext.dx()``).
+    """
+
+    field_name: str
+    spaces: list[Any]
+    a: list[list[Any | None]]
+    L: list[Any]
+    bcs: list[Any]
+    entity_maps: list[Any]
+    mesh: Any
+    measures: list[Any] = field(default_factory=list)
+
+
+def block_action(a: Sequence[Sequence[Any | None]], u: Sequence[Any]) -> list[Any]:
+    """Row ``i`` of ``sum_j a[i][j](u_j, v_i)``: the action of a block matrix on functions.
+
+    Every row needs at least one block (a group's own form is on the diagonal).
+    """
+    import ufl
+
+    rows = []
+    for row in a:
+        acted = add_forms(
+            *(None if block is None else ufl.action(block, u[j]) for j, block in enumerate(row))
+        )
+        if acted is None:  # pragma: no cover - the diagonal is never empty
+            msg = "a block row without any form"
+            raise ValueError(msg)
+        rows.append(acted)
+    return rows
+
+
+def bcs_by_block(spaces: Sequence[Any], bcs: Sequence[Any]) -> list[list[Any]]:
+    """Return the Dirichlet conditions of each block (those whose space is in its space).
+
+    ``dolfinx.fem.bcs_by_block`` with the C++ spaces, which is what a condition
+    reports as its space (the Python spaces fail on it in dolfinx 0.11).
+    """
+    from dolfinx.fem import bcs_by_block as by_block
+
+    grouped: list[list[Any]] = by_block([getattr(V, "_cpp_object", V) for V in spaces], bcs)
+    return grouped
 
 
 def contact_interfaces(setup: PhysicsSetup) -> tuple[Identifier, ...]:
@@ -239,6 +313,7 @@ class GroupContext(FenicsxContext):
         """Share the parent's state; the measures and spaces become the group's."""
         super().__init__(parent.model, parent.meshed, parent.setup, parent.step)
         self._updates = parent._updates
+        self._clocks = parent._clocks
         self._used_properties = parent._used_properties
         self.entity_maps = parent.entity_maps
         for shared in ("time", "radius", "coordinates", "_interface_data"):
@@ -348,31 +423,28 @@ def split_vector(form: Any, tests: Sequence[Any]) -> list[Any | None]:
 
 
 def contact_flows(
-    broken: BrokenField,
-    coupling: Any,
-    trials: Sequence[Any],
-    tests: Sequence[Any],
-    solutions: Sequence[Any],
+    broken: BrokenField, residuals: Sequence[Any | None], tests: Sequence[Any]
 ) -> list[tuple[str, str, str, float]]:
     """Consistent flow leaving each side of each contact interface, summed over the processes.
 
-    The coupling form evaluated at the solution and tested with 1 on the
-    group of one side and 0 elsewhere: for a contact term
-    ``h (u_a - u_b)(v_a - v_b) dS`` that is ``∫ h (u_a - u_b) dS`` leaving the
-    first region ``a``, and its opposite leaving ``b``. It is what the
-    residual of each group exchanges through the interface, so with the outer
-    flows it closes each group's balance exactly.
+    The interior-facet terms of each group's residual on the contact
+    interface, tested with 1: for a contact term ``h (u_a - u_b)(v_a - v_b) dS``
+    at the solution that is ``∫ h (u_a - u_b) dS`` leaving the first region
+    ``a``, and its opposite leaving ``b``. In a time step the residual weighs the
+    two time levels (``θ C(u^{n+1}) + (1 - θ) C(u^n)``), so the flow refers to
+    the same instant as the outer flows. It is what each group's residual
+    exchanges through the interface, so with the outer flows it closes each
+    group's balance exactly.
 
     Parameters
     ----------
     broken : BrokenField
         The groups.
-    coupling : Any
-        The bilinear coupling form over ``dS`` (as given by the formulation).
-    trials, tests : sequence
-        The trial and test functions of each group.
-    solutions : sequence
-        The solved function of each group.
+    residuals : sequence
+        The residual of each group at the solution: a linear form in that
+        group's test function (``None`` for none).
+    tests : sequence
+        The test function of each group.
 
     Returns
     -------
@@ -390,25 +462,21 @@ def contact_flows(
     values = []
     for name in broken.contacts:
         tag = context.interface_tag(name)
-        integrals = []
-        for integral in coupling.integrals():
-            where = integral.subdomain_id()
-            ids = where if isinstance(where, tuple) else (where,)
-            if integral.integral_type() == "interior_facet" and tag in ids:
-                integrals.append(integral.reconstruct(subdomain_id=tag))
-        if not integrals:  # pragma: no cover - the formulation couples every contact interface
-            continue
-        acted = ufl.replace(ufl.Form(integrals), dict(zip(trials, solutions, strict=True)))
-        rows = split_vector(acted, tests)
         first, second = context.interface_sides(name)
         for side, other in ((first, second), (second, first)):
             group = broken.group_of(side)
-            row = rows[group]
+            row = residuals[group]
+            integrals = []
+            for integral in [] if row is None else row.integrals():
+                where = integral.subdomain_id()
+                ids = where if isinstance(where, tuple) else (where,)
+                if integral.integral_type() == "interior_facet" and tag in ids:
+                    integrals.append(integral.reconstruct(subdomain_id=tag))
             local = 0.0
-            if row is not None:
+            if integrals:
                 one = fem.Function(tests[group].ufl_function_space())
                 one.x.array[:] = 1.0
-                tested = ufl.replace(row, {tests[group]: one})
+                tested = ufl.replace(ufl.Form(integrals), {tests[group]: one})
                 local = float(fem.assemble_scalar(context.form(tested)))
             flow = float(comm.allreduce(local, MPI.SUM))
             values.append((str(name), str(side), str(other), flow))

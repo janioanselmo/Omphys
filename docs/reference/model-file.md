@@ -167,19 +167,32 @@ physics:
 - **How it is solved** (ADR 0020, J2). The regions are grouped into continuity
   groups (joined through faces without contact); each group gets its own
   temperature on its part of the mesh, and the groups are coupled through the
-  contact interfaces in one linear system. Stationary steps only, without
-  radiation or data that depend on the temperature (`omphys run` refuses a
-  physics with contact in a transient step; Newton and transients with contact
-  come later).
+  contact interfaces in one system. Stationary and transient steps (backward
+  Euler, Crank-Nicolson and `adaptive`), with radiation, data that depend on
+  the temperature (k(T), q(T), ...) and a tabulated heat capacity: Newton's
+  method and the time scheme work on the coupled system with the same
+  `solver` settings and the same continuation as without contact. A
+  `contact_resistance` that varies in time is also solved by Newton's method
+  in a transient step (the linear scheme reuses one matrix).
+- **Small `R_c`.** The contact adds `1/R_c` to the matrix next to `k/h` (`h`
+  the element size), so the matrix gets ill-conditioned when `R_c` is much
+  smaller than `h/k`. Measured on a 1D copper/steel wall (`k/h = 6400
+  W/(m²·K)` in the steel): with the direct solver the temperatures stay within
+  3e-8 K of the exact solution at `R_c = 1e-10 m²·K/W` (1e-6 K at 1e-12, 1e-4 K
+  at 1e-14); with `iterative` (CG and GAMG) within the solver's tolerance (a few
+  1e-6 K) down to 1e-12. Below about `1e-6 h/k`, the contact is perfect for any
+  practical purpose: leave the condition out.
 - **Output.** With `xdmf`, one file per continuity group,
   `<study>_<physics>_<group>.xdmf`, named after the group's first region (and
   a `.bp` per group for P2/P3); open them together to see the jump. With
   `vtk`, one `<study>_<physics>.pvd` on the whole mesh, discontinuous at the
-  contact interfaces. Probes and the field's minimum and maximum see the jump
+  contact interfaces. In a transient step every output instant is written, as
+  without contact. Probes and the field's minimum and maximum see the jump
   too (a probe exactly on a contact interface takes either side).
 - **Flows.** `heat_flow` through a contact interface is `∫ (T_first -
   T_second)/R_c`, for each side (`from`/`to`, opposite values); the outer flows
-  are as without contact.
+  are as without contact. In a transient step, like the outer flows, it refers
+  to the last time step (`t_n + θ Δt`).
 - **Thin layer.** A resistive layer of thickness `d` and conductivity `k` is
   `R_c = d/k`; modelling it as a meshed region instead converges to the
   contact solution as `d` goes to 0 (at order 2).

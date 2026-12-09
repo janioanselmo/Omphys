@@ -27,6 +27,15 @@ The step is fixed (the instants of the span) or, with ``Transient.adaptive``,
 chosen by step doubling between the instants of the span, which are then
 output instants (:func:`_march_adaptive`, ADR 0023).
 
+A field broken along contact interfaces (ADR 0020, J2) is integrated the same
+way, block by block: ``forms`` is then a
+:class:`~omphys.infrastructure.fenicsx.blocks.BlockForms` (``a[i][j]``, ``L[i]``,
+the coupling across the contacts in the off-diagonal blocks), the mass, the
+storage and the nonlinear terms are lists with one entry per group (``m[i]`` on
+the diagonal), and the state is the list of the groups' functions. The matrix
+and vectors are single PETSc objects (``kind="mpi"``), so the factorisation is
+reused, and the adaptive step measures the error over every group.
+
 Crank-Nicolson start-up (Rannacher). Crank-Nicolson does not damp the
 high-frequency part of the error: its amplification factor tends to -1 for stiff
 modes. Non-smooth initial data (a body at 400 K whose faces are held at 300 K,
@@ -57,8 +66,22 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import StepController, StepStatistics, TimeScheme, Transient
+from omphys.infrastructure.fenicsx.blocks import (
+    BlockForms,
+    add_forms,
+    bcs_by_block,
+    block_action,
+)
 from omphys.infrastructure.fenicsx.context import FenicsxContext, LinearForms, NonlinearTerms
-from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
+from omphys.infrastructure.fenicsx.nonlinear import (
+    NewtonSolver,
+    NewtonStatistics,
+    copy_field,
+    newton_options,
+    parts,
+    restore,
+    snapshot,
+)
 
 THETA = {TimeScheme.BACKWARD_EULER: 1.0, TimeScheme.CRANK_NICOLSON: 0.5}
 """Weight of the new time level in each scheme."""
@@ -106,7 +129,7 @@ class ThetaStepper:
 
     def __init__(
         self,
-        forms: LinearForms,
+        forms: LinearForms | BlockForms,
         mass: Any,
         time: Any,
         state: Any,
@@ -119,12 +142,13 @@ class ThetaStepper:
         """Compile the forms and set up the solver."""
         import ufl
         from dolfinx import default_scalar_type, fem
-        from dolfinx.fem.petsc import create_vector
 
-        mesh = forms.space.mesh
+        system = _System(forms)
+        self.system = system
+        mesh = system.mesh
         self.time = time
         self.state = state
-        self.bcs = forms.bcs
+        self.bcs = system.bcs
         self.prefix = prefix
         self.update = update
         self.options = dict(petsc_options)
@@ -132,43 +156,68 @@ class ThetaStepper:
         self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
         self.theta = _Theta(mesh, theta)
         rate = self.rate  # UFL multiplies forms by constants but does not divide them
-        lhs = rate * mass + forms.a
-        rhs = rate * ufl.action(mass, state) + forms.L
-        if self.theta.variable:  # backward Euler leaves out the old time level
+        states = parts(state)
+        masses = system.blocks(mass)
+        self.previous = system.unwrap([fem.Function(V) for V in system.spaces])
+        """u^n, copied from the state before each step (a list for a broken field)."""
+        previous = parts(self.previous)
+        size = len(states)
+        stored = [ufl.action(m, u) for m, u in zip(masses, states, strict=True)]
+        old_stored = [ufl.action(m, u) for m, u in zip(masses, previous, strict=True)]
+        acted = block_action(system.a, states)
+        acted_old = block_action(system.a, previous)
+        if not self.theta.variable:  # backward Euler leaves out the old time level
+            lhs = [
+                [
+                    add_forms(rate * masses[i] if i == j else None, system.a[i][j])
+                    for j in range(size)
+                ]
+                for i in range(size)
+            ]
+            rhs = [rate * stored[i] + system.L[i] for i in range(size)]
+            residual = [
+                rate * (stored[i] - old_stored[i]) + acted[i] - system.L[i] for i in range(size)
+            ]
+        else:
             weight = self.theta.constant
-            old_load = ufl.replace(forms.L, {time: self.old_time})
-            lhs = rate * mass + weight * forms.a
-            rhs = (
-                rate * ufl.action(mass, state)
-                - (1 - weight) * ufl.action(forms.a, state)
-                + weight * forms.L
-                + (1 - weight) * old_load
-            )
-        self.lhs = fem.form(lhs)
-        self.rhs = fem.form(rhs)
-        self.previous = fem.Function(forms.space)  # u^n, copied from state before each step
-        previous = self.previous
-        change = rate * (ufl.action(mass, state) - ufl.action(mass, previous))
-        residual = change + ufl.action(forms.a, state) - forms.L
-        if self.theta.variable:
-            weight = self.theta.constant
-            old_load = ufl.replace(forms.L, {time: self.old_time})
-            residual = (
-                change
-                + weight * (ufl.action(forms.a, state) - forms.L)
-                + (1 - weight) * (ufl.action(forms.a, previous) - old_load)
-            )
-        self.residual = residual
+            old_load = [ufl.replace(L, {time: self.old_time}) for L in system.L]
+            lhs = [
+                [
+                    add_forms(
+                        rate * masses[i] if i == j else None,
+                        None if system.a[i][j] is None else weight * system.a[i][j],
+                    )
+                    for j in range(size)
+                ]
+                for i in range(size)
+            ]
+            rhs = [
+                rate * stored[i]
+                - (1 - weight) * acted[i]
+                + weight * system.L[i]
+                + (1 - weight) * old_load[i]
+                for i in range(size)
+            ]
+            residual = [
+                rate * (stored[i] - old_stored[i])
+                + weight * (acted[i] - system.L[i])
+                + (1 - weight) * (acted_old[i] - old_load[i])
+                for i in range(size)
+            ]
+        self.lhs = system.compile(lhs)
+        self.rhs = system.compile(rhs)
+        self.residual = system.unwrap(residual)
         """UFL residual of the last step at its solution, for the consistent boundary flows.
 
         ``m(u1 - u0, v) / dt + θ R(u1; v) + (1 - θ) R(u0; v)`` with ``R = a - L``,
         the constants (dt, θ, times) of the last step, ``u0`` in :attr:`previous`
-        and ``u1`` in ``state`` after :meth:`advance`.
+        and ``u1`` in ``state`` after :meth:`advance`. A list (one row per group)
+        for a broken field.
         """
         self.instant = 0.0
         """Time, in s, the last step's flows refer to: ``t_n + θ dt``."""
-        self.solution = fem.Function(forms.space)
-        self.vector = create_vector(forms.space)
+        self.vector = system.create_vector()
+        self.solution = system.create_vector()
         self.keep = keep
         self.operators: list[_Operator] = []  # most recently used last
         self.comm = mesh.comm
@@ -192,6 +241,7 @@ class ThetaStepper:
             operator.destroy()
         self.operators.clear()
         self.vector.destroy()
+        self.solution.destroy()
 
     def _solver_for(self, dt: float, theta: float) -> Any:
         """KSP with the matrix of step ``dt`` and ``theta``, assembled if not kept.
@@ -200,7 +250,6 @@ class ThetaStepper:
         for, which may differ from ``dt`` by rounding (``_SAME_STEP``), so that
         the right-hand side matches the matrix.
         """
-        from dolfinx.fem.petsc import assemble_matrix
         from petsc4py import PETSc
 
         for index, operator in enumerate(self.operators):
@@ -211,8 +260,7 @@ class ThetaStepper:
         self.rate.value = 1 / dt
         if len(self.operators) >= self.keep:
             self.operators.pop(0).destroy()
-        matrix = assemble_matrix(self.lhs, bcs=self.bcs)
-        matrix.assemble()
+        matrix = self.system.assemble_matrix(self.lhs)
         solver = PETSc.KSP().create(self.comm)
         solver.setOptionsPrefix(self.prefix)
         options = PETSc.Options()
@@ -249,30 +297,21 @@ class ThetaStepper:
         ValueError
             If the stepper was built for backward Euler and ``theta`` is not 1.
         """
-        from dolfinx.fem.petsc import apply_lifting, assemble_vector, set_bc
-        from petsc4py import PETSc
-
         weight = self.theta.set(theta)
-        self.previous.x.array[:] = self.state.x.array
+        copy_field(self.previous, self.state)
         self.instant = new_time - (1 - weight) * dt
         solver = self._solver_for(dt, weight)
         self.old_time.value = new_time - dt
         self.time.value = new_time
         if self.update is not None:  # Dirichlet data at the new time level
             self.update()
-        with self.vector.localForm() as local:
-            local.set(0.0)
-        assemble_vector(self.vector, self.rhs)
-        apply_lifting(self.vector, [self.lhs], [self.bcs])
-        self.vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
-        set_bc(self.vector, self.bcs)
-        solver.solve(self.vector, self.solution.x.petsc_vec)
+        self.system.assemble_vector(self.vector, self.rhs, self.lhs)
+        solver.solve(self.vector, self.solution)
         reason = solver.getConvergedReason()
         if reason < 0:
             msg = f"linear solver did not converge at t = {new_time:g} s (PETSc reason {reason})"
             raise SimulationError(msg)
-        self.solution.x.scatter_forward()
-        self.state.x.array[:] = self.solution.x.array
+        self.system.assign(self.solution, self.state)
         return self.state
 
 
@@ -299,9 +338,12 @@ class NewtonThetaStepper:
         when ``storage`` is given.
     unknown : Any
         dolfinx function on which ``nonlinear`` and ``storage`` are built;
-        holds :math:`u^{n+1}`.
+        holds :math:`u^{n+1}`. A list (one per group) for a broken field.
     nonlinear : Any
         UFL form ``N(u; v)`` built on ``unknown``, or ``None`` (no nonlinear terms).
+        For a broken field, a list with one form (or ``None``) per group; there
+        the old level replaces every group's unknown and the time in the whole
+        of :math:`a`, :math:`L` and :math:`N` (the coupling may depend on time).
     options : Mapping
         PETSc SNES options (see ``newton_options``).
     prefix : str
@@ -310,12 +352,13 @@ class NewtonThetaStepper:
         As in :class:`ThetaStepper`; Newton then starts from the new Dirichlet values.
     storage : Any, optional
         UFL form ``S(u; v)`` of the stored quantity, built on ``unknown``; its old
-        level is ``ufl.replace(S, {unknown: previous})``.
+        level is ``ufl.replace(S, {unknown: previous})``. For a broken field, a
+        list with one form per group, ``None`` where ``mass`` applies.
     """
 
     def __init__(
         self,
-        forms: LinearForms,
+        forms: LinearForms | BlockForms,
         mass: Any,
         time: Any,
         state: Any,
@@ -331,37 +374,66 @@ class NewtonThetaStepper:
         import ufl
         from dolfinx import default_scalar_type, fem
 
-        mesh = forms.space.mesh
+        system = _System(forms)
+        mesh = system.mesh
         self.time = time
         self.state = state
         self.unknown = unknown
         self.update = update
-        self.bcs = forms.bcs
+        self.bcs = system.bcs
         self.iterations = 0
         self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
         self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
         self.theta = _Theta(mesh, theta)
-        self.previous = fem.Function(forms.space)  # u^n, copied from state before each step
+        self.previous = system.unwrap([fem.Function(V) for V in system.spaces])
+        """u^n, copied from the state before each step (a list for a broken field)."""
         self.instant = 0.0
-        u, a, load, previous = unknown, forms.a, forms.L, self.previous
-        if storage is None:
-            change = self.rate * (ufl.action(mass, u) - ufl.action(mass, previous))
-        else:
-            change = self.rate * (storage - ufl.replace(storage, {u: previous}))
-        new_part = ufl.action(a, u) - load
-        if nonlinear is not None:
-            new_part = new_part + nonlinear
-        residual = change + new_part
-        if self.theta.variable:  # backward Euler leaves out the old time level
-            weight = self.theta.constant
-            old = {time: self.old_time}
-            old_part = ufl.action(a, previous) - ufl.replace(load, old)
-            if nonlinear is not None:
-                old_part = old_part + ufl.replace(nonlinear, {**old, u: previous})
-            residual = change + weight * new_part + (1 - weight) * old_part
-        self.residual = residual
+        unknowns = parts(unknown)
+        previous = parts(self.previous)
+        size = len(unknowns)
+        masses = system.blocks(mass) if mass is not None else [None] * size
+        stores = system.blocks(storage) if storage is not None else [None] * size
+        terms = system.blocks(nonlinear) if nonlinear is not None else [None] * size
+        to_old = dict(zip(unknowns, previous, strict=True))
+        acted = block_action(system.a, unknowns)
+        acted_old = block_action(system.a, previous)
+        residual = []
+        for i in range(size):
+            u, old_u = unknowns[i], previous[i]
+            if stores[i] is None:
+                change = self.rate * (ufl.action(masses[i], u) - ufl.action(masses[i], old_u))
+            else:
+                change = self.rate * (stores[i] - ufl.replace(stores[i], {u: old_u}))
+            new_part = acted[i] - system.L[i]
+            if terms[i] is not None:
+                new_part = new_part + terms[i]
+            row = change + new_part
+            if self.theta.variable:  # backward Euler leaves out the old time level
+                weight = self.theta.constant
+                old = {time: self.old_time}
+                if system.blocked:  # the coupling may depend on time and on every group
+                    old_part = ufl.replace(acted_old[i] - system.L[i], old)
+                    if terms[i] is not None:
+                        old_part = old_part + ufl.replace(terms[i], {**old, **to_old})
+                else:
+                    old_part = acted_old[i] - ufl.replace(system.L[i], old)
+                    if terms[i] is not None:
+                        old_part = old_part + ufl.replace(terms[i], {**old, u: old_u})
+                row = change + weight * new_part + (1 - weight) * old_part
+            residual.append(row)
+        self.residual = system.unwrap(residual)
         """UFL residual of the last step at its solution (see :class:`ThetaStepper`)."""
-        self.newton = NewtonSolver(residual, u, forms.bcs, options, prefix)
+        self.newton = NewtonSolver(
+            self.residual,
+            unknown,
+            system.bcs,
+            options,
+            prefix,
+            system.entity_maps,
+            system.measures,
+            mesh,
+        )
+        self._bcs = system.bcs_by_block()
 
     def __enter__(self) -> NewtonThetaStepper:
         """Return the stepper."""
@@ -389,26 +461,27 @@ class NewtonThetaStepper:
         """
         weight = self.theta.set(theta)
         self.instant = new_time - (1 - weight) * dt
-        self.previous.x.array[:] = self.state.x.array
+        copy_field(self.previous, self.state)
         self.rate.value = 1 / dt
         self.old_time.value = new_time - dt
         self.time.value = new_time
         if self.update is not None:  # Dirichlet data at the new time level
             self.update()
-        self.unknown.x.array[:] = self.state.x.array
-        for bc in self.bcs:  # start Newton from the new Dirichlet values
-            bc.set(self.unknown.x.array)
+        copy_field(self.unknown, self.state)
+        for function, bcs in zip(parts(self.unknown), self._bcs, strict=True):
+            for bc in bcs:  # start Newton from the new Dirichlet values
+                bc.set(function.x.array)
         try:
             self.iterations += self.newton.solve()
         except SimulationError as error:
             raise SimulationError(f"at t = {new_time:g} s: {error}") from error
-        self.state.x.array[:] = self.unknown.x.array
+        copy_field(self.state, self.unknown)
         return self.state
 
 
 def integrate(
     context: FenicsxContext,
-    forms: LinearForms,
+    forms: LinearForms | BlockForms,
     mass: Any,
     state: Any,
     step: Transient,
@@ -432,9 +505,12 @@ def integrate(
     forms, mass
         As in :class:`ThetaStepper`; ``mass`` is not used (and may be ``None``)
         when ``storage`` is given. ``None`` without ``storage``: a quasi-static
-        physics (see the notes).
+        physics (see the notes). For a broken field, ``forms`` is a
+        :class:`~omphys.infrastructure.fenicsx.blocks.BlockForms` and ``mass`` a
+        list (one form per group, ``None`` where ``storage`` applies).
     state : Any
         dolfinx function holding the initial value; it ends with the final one.
+        The list of the groups' functions for a broken field.
     step : Transient
         Time span, scheme, output frequency and solver settings.
     petsc_options : Mapping
@@ -448,6 +524,7 @@ def integrate(
         do not change the output instants.
     nonlinear : NonlinearTerms, optional
         Nonlinear terms of the formulation; Newton's method is used when given.
+        For a broken field its ``form`` is a list (one form or ``None`` per group).
     unknown : Any, optional
         The function ``nonlinear`` and ``storage`` are built on; required with either.
     last_step : callable, optional
@@ -463,7 +540,8 @@ def integrate(
     storage : Any, optional
         UFL form ``S(u; v)`` of a stored quantity nonlinear in the field, built on
         ``unknown`` (the formulation's ``storage``, ADR 0024); it replaces ``mass``
-        and Newton's method is used.
+        and Newton's method is used. For a broken field, a list (``None`` where
+        ``mass`` applies).
     observe : callable, optional
         Called with ``(time, state)`` at the start and after every accepted step
         (every step of the span with a fixed step; Crank-Nicolson's start-up
@@ -497,7 +575,14 @@ def integrate(
     last = len(times) - 1
     context.time.value = times[0]
     quasi_static = mass is None and storage is None
+    if quasi_static and isinstance(forms, BlockForms):
+        msg = (
+            "a quasi-static physics with a condition that breaks the field on an interface "
+            "is not solved yet (ADR 0020)"
+        )
+        raise SimulationError(msg)
     if quasi_static:  # no time derivative: a zero mass and backward Euler give a(u) = L(t)
+        assert isinstance(forms, LinearForms)
         mass = _zero_mass(forms.space)
     elif write is not None:
         write(times[0], state)
@@ -612,17 +697,22 @@ def _march_adaptive(
         If the step falls below the smallest allowed (``min_step``).
     """
     import numpy as np
-    from dolfinx import fem
     from mpi4py import MPI
 
     assert step.adaptive is not None
     span = step.span
     controller = StepController(step.adaptive, span.step.si_value, span.duration)
-    space = state.function_space
-    owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
-    comm = space.mesh.comm
-    start = fem.Function(space)
-    coarse = fem.Function(space)
+    functions = parts(state)
+    owned = [
+        f.function_space.dofmap.index_map.size_local * f.function_space.dofmap.index_map_bs
+        for f in functions
+    ]
+    comm = functions[0].function_space.mesh.comm
+
+    def values() -> Any:
+        """Return the owned values of every group, end to end."""
+        return np.concatenate([f.x.array[:n] for f, n in zip(functions, owned, strict=True)])
+
     startup = STARTUP_STEPS if theta != 1 else 0
     times = span.times
     last = len(times) - 1
@@ -636,15 +726,16 @@ def _march_adaptive(
             dt = new - now
             weight = 1.0 if controller.statistics.accepted < startup else theta
             order = 1 if weight == 1 else 2
-            start.x.array[:] = state.x.array
+            start = snapshot(state)
+            begin = values()
             try:
                 stepper.advance(new, dt, weight)
-                coarse.x.array[:] = state.x.array
-                state.x.array[:] = start.x.array
+                coarse = values()
+                restore(state, start)
                 stepper.advance(now + dt / 2, dt / 2, weight)
                 stepper.advance(new, dt / 2, weight)
             except SimulationError as error:
-                state.x.array[:] = start.x.array
+                restore(state, start)
                 controller.fail(dt)
                 if controller.exhausted and newton is not None and not newton.continuation:
                     newton.continuation = True  # last resort, one attempt at min_step
@@ -657,14 +748,11 @@ def _march_adaptive(
                     )
                     raise SimulationError(msg) from error
                 continue
-            fine = state.x.array[:owned]
+            fine = values()
             local = np.array(
                 [
-                    np.max(np.abs(fine - coarse.x.array[:owned]), initial=0.0),
-                    max(
-                        np.max(np.abs(fine), initial=0.0),
-                        np.max(np.abs(start.x.array[:owned]), initial=0.0),
-                    ),
+                    np.max(np.abs(fine - coarse), initial=0.0),
+                    max(np.max(np.abs(fine), initial=0.0), np.max(np.abs(begin), initial=0.0)),
                 ]
             )
             norms = np.empty_like(local)
@@ -678,7 +766,7 @@ def _march_adaptive(
                 if observe is not None:
                     observe(now, state)
                 continue
-            state.x.array[:] = start.x.array
+            restore(state, start)
             if controller.exhausted:
                 msg = (
                     f"adaptive time step fell below min_step ({controller.min_step:g} s) "
@@ -689,6 +777,99 @@ def _march_adaptive(
         if write is not None and (number % step.output_every == 0 or number == last):
             write(target, state)
     return controller.statistics
+
+
+class _System:
+    """The forms of a stepper as blocks: one for a continuous field, one per group if broken.
+
+    The steppers build their forms row by row on lists; :meth:`unwrap` and
+    :meth:`compile` give dolfinx a single form for a continuous field (as
+    before blocks existed) and the nested lists, with the sub-meshes' entity
+    maps, for a broken one. Matrices and vectors of a broken field are single
+    PETSc objects (``kind="mpi"``).
+    """
+
+    def __init__(self, forms: LinearForms | BlockForms) -> None:
+        """Read the blocks of ``forms``."""
+        self.blocked = isinstance(forms, BlockForms)
+        if isinstance(forms, BlockForms):
+            self.a: list[list[Any]] = [list(row) for row in forms.a]
+            self.L: list[Any] = list(forms.L)
+            self.spaces: list[Any] = list(forms.spaces)
+            self.entity_maps: list[Any] = list(forms.entity_maps)
+            self.measures: list[Any] = list(forms.measures)
+            self.mesh: Any = forms.mesh
+        else:
+            self.a, self.L, self.spaces = [[forms.a]], [forms.L], [forms.space]
+            self.entity_maps, self.measures = [], []
+            self.mesh = forms.space.mesh
+        self.bcs: list[Any] = list(forms.bcs)
+
+    def blocks(self, value: Any) -> list[Any]:
+        """Return a per-block value as a list (``[value]`` for a continuous field)."""
+        return list(value) if self.blocked else [value]
+
+    def unwrap(self, rows: list[Any]) -> Any:
+        """Return rows as dolfinx takes them: the list if broken, the only row otherwise."""
+        return rows if self.blocked else rows[0]
+
+    def compile(self, rows: list[Any]) -> Any:
+        """Compile rows (a vector) or rows of blocks (a matrix) with dolfinx."""
+        from dolfinx import fem
+
+        if self.blocked:
+            return fem.form(rows, entity_maps=self.entity_maps or None)
+        first = rows[0]
+        return fem.form(first[0] if isinstance(first, list) else first)
+
+    def bcs_by_block(self) -> list[list[Any]]:
+        """Return the Dirichlet conditions of each block."""
+        return bcs_by_block(self.spaces, self.bcs) if self.blocked else [self.bcs]
+
+    def create_vector(self) -> Any:
+        """Create a PETSc vector for the right-hand side or the solution."""
+        from dolfinx.fem.petsc import create_vector
+
+        if self.blocked:
+            return create_vector(self.spaces, kind="mpi")
+        return create_vector(self.spaces[0])
+
+    def assemble_matrix(self, lhs: Any) -> Any:
+        """Assemble the compiled left-hand side with the Dirichlet conditions."""
+        from dolfinx.fem.petsc import assemble_matrix
+
+        if self.blocked:
+            matrix = assemble_matrix(lhs, bcs=self.bcs, kind="mpi")
+        else:
+            matrix = assemble_matrix(lhs, bcs=self.bcs)
+        matrix.assemble()
+        return matrix
+
+    def assemble_vector(self, vector: Any, rhs: Any, lhs: Any) -> None:
+        """Assemble the right-hand side into ``vector``, lifted by the Dirichlet conditions."""
+        from dolfinx.fem import bcs_by_block, extract_function_spaces
+        from dolfinx.fem.petsc import apply_lifting, assemble_vector, set_bc
+        from petsc4py import PETSc
+
+        with vector.localForm() as local:
+            local.set(0.0)
+        assemble_vector(vector, rhs)
+        if self.blocked:
+            apply_lifting(vector, lhs, bcs=bcs_by_block(extract_function_spaces(lhs, 1), self.bcs))
+            vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+            set_bc(vector, bcs_by_block(extract_function_spaces(rhs), self.bcs))
+            return
+        apply_lifting(vector, [lhs], [self.bcs])
+        vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+        set_bc(vector, self.bcs)
+
+    def assign(self, vector: Any, state: Any) -> None:
+        """Copy a solved PETSc vector into the state (ghosts updated)."""
+        from dolfinx.fem.petsc import assign
+        from petsc4py import PETSc
+
+        vector.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
+        assign(vector, list(parts(state)) if self.blocked else state)
 
 
 class _Operator:
