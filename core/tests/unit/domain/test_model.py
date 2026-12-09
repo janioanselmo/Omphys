@@ -288,6 +288,19 @@ def test_transient_without_initial_value() -> None:
     )
 
 
+def test_transient_refuses_a_second_order_field() -> None:
+    span = TimeSpan(end=q("60 s"), step=q("1 s"))
+    inertial = replace(TOY, variables=(FieldVariable(i("temperature"), "K", time_order=2),))
+    problems = problems_of(
+        physics=(heat(interface=inertial),),
+        studies=(Study(i("main"), (Stationary(), Transient(span))),),
+    )
+    assert problems == (
+        "study main, step 2: physics heat has a second time derivative (temperature); "
+        "transient steps for it come with the generalized-alpha scheme (ADR 0028, PR 4)",
+    )
+
+
 def test_quasi_static_physics_needs_no_initial_value() -> None:
     span = TimeSpan(end=q("60 s"), step=q("1 s"))
     static = heat(interface=replace(TOY, quasi_static=True))

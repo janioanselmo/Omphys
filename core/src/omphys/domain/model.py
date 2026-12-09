@@ -698,6 +698,7 @@ class SimulationModel:
                         (message, path)
                         for message in _check_initial_values(where, in_step, solved)
                     )
+                    problems.extend((message, path) for message in _second_order(where, in_step))
                     problems.extend(self._check_transient_properties(where, in_step, reported))
                     problems.extend(_check_absolute_tolerance(where, step, in_step, path))
                 if not unknown:
@@ -1394,3 +1395,19 @@ def _check_initial_values(
                 f"{_listing(missing)} (or a previous step that solves it)"
             )
     return problems
+
+
+def _second_order(where: str, in_step: list[PhysicsSetup]) -> list[str]:
+    """Refuse a transient step on a field with a second time derivative (not solved yet).
+
+    The θ scheme of transient steps is for first-order fields; second-order ones
+    (a displacement with inertia) wait for the generalized-alpha stepper (ADR 0028, PR 4).
+    """
+    return [
+        f"{where}: physics {setup.label} has a second time derivative "
+        f"({_listing(v.name for v in setup.interface.variables if v.time_order == 2)}); "
+        "transient steps for it come with the generalized-alpha scheme (ADR 0028, PR 4)"
+        for setup in in_step
+        if not setup.interface.quasi_static
+        and any(v.time_order == 2 for v in setup.interface.variables)
+    ]

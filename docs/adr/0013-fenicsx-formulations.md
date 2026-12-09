@@ -227,6 +227,15 @@ duplicate tag lookups, unit handling and material checks.
   interfaces; `context.outer_faces()` lists the outer boundaries and one-sided
   interfaces of the physics, the names boundary quantities and reactions are
   reported on. The removal is breaking only for a module that called the check.
+- 2026-12-09 (time order, ADR 0028 PR 1): `mass(context, setup, space)` is the
+  form multiplying the *highest* time derivative of the field. The domain says
+  which one: `FieldVariable.time_order` is 1 (the default, `du/dt`, every physics
+  so far) or 2 (`d2u/dt2`, an inertial field such as a displacement). The same
+  `mass` and the stationary `a` give the eigenvalue problem `K phi = lambda M phi`
+  (ADR 0028): natural frequencies for second-order fields, decay rates for
+  first-order ones. A transient step on a second-order field is refused by the
+  model validation until the generalized-alpha stepper exists (ADR 0028, PR 4).
+  Additions only.
 
 ## Alternatives considered
 
