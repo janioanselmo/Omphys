@@ -217,3 +217,32 @@ def test_a_hanging_docker_command_does_not_block_the_stop() -> None:
 
     stop_container("omphys-abc", run)
     assert [command[1] for command in seen] == ["stop", "inspect", "rm"]
+
+
+def test_wsl_without_micromamba_runs_the_program_directly() -> None:
+    """The Omphys WSL distribution (ADR 0030): ``omphys`` on its PATH, no shell."""
+    config = RunnerConfig(mode="wsl", wsl_distribution="Omphys", micromamba="")
+    command, cwd = omphys_command(config, ["run", "my model.yaml"], r"F:\My plate\run")
+    assert command == [
+        "wsl.exe",
+        "-d",
+        "Omphys",
+        "--cd",
+        "/mnt/f/My plate/run",
+        "--",
+        "env",
+        "PYTHONUNBUFFERED=1",
+        "omphys",
+        "run",
+        "my model.yaml",
+    ]
+    assert cwd is None
+    gmsh, _ = gmsh_command(config, mesh_arguments(), r"C:\run")
+    assert gmsh[-4:] == ["PYTHONUNBUFFERED=1", "gmsh", "mesh.geo", "-parse_and_exit"]
+
+
+def test_micromamba_none_in_the_preferences_runs_without_micromamba() -> None:
+    config = config_from_parameters(_Parameters({"Mode": "wsl", "Micromamba": "None"}))
+    assert config.micromamba == ""
+    command, _ = omphys_command(config, ["--version"], r"C:\run")
+    assert command[-3:] == ["PYTHONUNBUFFERED=1", "omphys", "--version"]

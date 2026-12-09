@@ -27,6 +27,7 @@ from omphys.domain.physics import (
     FieldVariable,
     PhysicsInterface,
 )
+from omphys.infrastructure.io import engine_file
 from omphys.interfaces.api import (
     cad_entities,
     installed_interfaces,
@@ -468,3 +469,81 @@ def schema(
         typer.echo(text)
     else:
         output.write_text(text + "\n", encoding="utf-8")
+
+
+engine_file_app = typer.Typer(
+    name="engine-file",
+    help="The engine file through which the FreeCAD add-on finds Omphys (ADR 0030).",
+    no_args_is_help=True,
+)
+app.add_typer(engine_file_app)
+
+
+@engine_file_app.command(name="path")
+def engine_file_path() -> None:
+    """Print where the engine file lives on this system."""
+    typer.echo(str(engine_file.default_path()))
+
+
+@engine_file_app.command(name="write")
+def engine_file_write(
+    mode: Annotated[
+        str, typer.Option("--mode", help="How FreeCAD reaches this engine: native, wsl, docker.")
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Where to write; by default this system's place (`omphys engine-file path`). "
+            "Required in wsl mode: the Windows %APPDATA%\\Omphys\\engine.json seen from WSL.",
+        ),
+    ] = None,
+    omphys: Annotated[
+        str | None,
+        typer.Option(help="The omphys command; by default this one's absolute path."),
+    ] = None,
+    gmsh: Annotated[
+        str | None,
+        typer.Option(help="The engine's Gmsh; by default the one next to this omphys."),
+    ] = None,
+    wsl_distribution: Annotated[str, typer.Option(help="The WSL distribution (wsl mode).")] = "",
+    docker_image: Annotated[str, typer.Option(help="The Docker image (docker mode).")] = "",
+    version: Annotated[
+        str | None, typer.Option(help="The Omphys version; by default this one's.")
+    ] = None,
+) -> None:
+    """Write the engine file for the FreeCAD add-on; installers call this (ADR 0030, §3).
+
+    In ``native`` and ``wsl`` mode this ``omphys`` is the engine, so its own
+    absolute path, and the Gmsh next to it, are the defaults; in ``docker``
+    mode the defaults are the names inside the image.
+    """
+    local = mode in ("native", "wsl")
+
+    def program(given: str | None, name: str) -> str:
+        if given is not None:
+            return given
+        return engine_file.find_program(name) if local else name
+
+    try:
+        if mode == "wsl" and output is None:
+            msg = (
+                "wsl mode needs --output: the add-on runs on Windows and reads "
+                "%APPDATA%\\Omphys\\engine.json "
+                "(e.g. /mnt/c/Users/<you>/AppData/Roaming/Omphys/engine.json)"
+            )
+            raise engine_file.EngineFileError(msg)
+        record = engine_file.EngineFile(
+            mode=mode,
+            version=__version__ if version is None else version,
+            omphys=program(omphys, "omphys"),
+            gmsh=program(gmsh, "gmsh"),
+            wsl_distribution=wsl_distribution,
+            docker_image=docker_image,
+        )
+        written = engine_file.write(record, output)
+    except (engine_file.EngineFileError, OSError) as error:
+        typer.echo(f"ERR {error}", err=True)
+        raise typer.Exit(code=1) from error
+    typer.echo(f"ok  {written}")
