@@ -98,7 +98,7 @@ The ratio of advection to diffusion over a cell is the cell Péclet number
 $\mathrm{Pe} = |\mathbf{u}| h_e / (2 D)$, with $h_e = h / p$ the cell diameter
 over the element degree. Above about 1 the Galerkin solution oscillates near
 layers (the test above shows values 67 % above the data at $\mathrm{Pe} = 5$).
-`streamline_stabilization: s` on the advection source turns on the
+The advection source therefore applies, by default, the
 streamline-upwind Petrov-Galerkin method (Brooks and Hughes, 1982): the test
 function of every cell term becomes $v + \tau \, \mathbf{u} \cdot \nabla v$
 against the strong residual
@@ -120,14 +120,15 @@ $$
 which tends to $s h_e^2 / (12 D)$ as $\mathrm{Pe} \to 0$: the added term fades where
 diffusion dominates, so SUPG may stay on everywhere. With P1 elements in 1D and
 $s = 1$ the stationary solution is exact at the nodes for any Péclet number.
-$s = 0$ (the default) switches it off; values up to 2 are accepted for tuning.
-Decision (Jânio, 2026-12-09): SUPG will be on by default ($s = 1$); until that
-code change, write `streamline_stabilization: 1` to turn it on.
+The factor $s$ is `streamline_stabilization` on the advection source: 1 by
+default (decision, Jânio, 2026-12-09), $s = 0$ switches SUPG off, and values up
+to 2 are accepted for tuning.
 On axisymmetric models the divergences of $\mathbf{u}$ and $D \nabla c$ in $r(c)$
 are the cylindrical ones. $\tau$ does not depend on the time step, and the
 stabilised mass term $\int_\Omega c \, \tau \, \mathbf{u} \cdot \nabla v \, dx$
-needs a velocity constant in time: a transient step refuses SUPG with a
-velocity that depends on time.
+needs a velocity constant in time. Hence the rule in a transient step whose
+velocity depends on time: SUPG is off by default there ($s = 0$), and an
+explicit $s > 0$ is refused with an error.
 
 ### Boundary molar flow
 
@@ -165,7 +166,7 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
   reaction, with a fixed concentration and an inward molar flux. L2 rate against
   the mesh size:
 
-  | Model | P1 | P1 + SUPG | P2 | P2 + SUPG |
+  | Model | P1 ($s = 0$) | P1 + SUPG (default) | P2 ($s = 0$) | P2 + SUPG (default) |
   | --- | --- | --- | --- | --- |
   | plane 2D | 2.01 | 2.00 | 3.02 | 3.02 |
   | 3D | 2.04 | 1.94 | 2.95 | 2.94 |
@@ -187,11 +188,12 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
   - steady advection-diffusion between two fixed concentrations,
     $c = (e^{\mathrm{Pe}} - e^{\mathrm{Pe}\,x/L}) / (e^{\mathrm{Pe}} - 1)$: Galerkin
     at $\mathrm{Pe} = 20$ (cell Péclet number 0.1), nodal error $1.2 \times 10^{-3}$;
-    SUPG at $\mathrm{Pe} = 200$ (cell Péclet number 5), nodal error $10^{-15}$
-    where Galerkin overshoots by 67 %;
+    SUPG ($s = 1$ given or by default) at $\mathrm{Pe} = 20$ and $\mathrm{Pe} = 200$
+    (cell Péclet number 5), nodal error $10^{-15}$, where Galerkin
+    (`streamline_stabilization: 0`) overshoots by 67 % at $\mathrm{Pe} = 200$;
   - advection with an outflow and a reaction (Danckwerts), steady and with
-    coefficients that depend on time (Newton's method): $c(L)$ and both flows to
-    $10^{-9}$ (P2);
+    coefficients that depend on time (Newton's method, transient to steady state,
+    where SUPG is off by default): $c(L)$ and both flows to $10^{-9}$ (P2);
   - mass transfer through a slab in 1D, 2D and 3D,
     $N = (c_0 - c_\infty) / (L / D + 1 / k_m)$, exact, in mol/(m²·s), mol/(m·s)
     and mol/s; slab fed with a molar flux; uniform production between two faces
@@ -216,12 +218,13 @@ physics:
       - {type: concentration, boundaries: inlet, concentration: 1 mol/m^3}
       - {type: outflow, boundaries: outlet}
     sources:
-      - {type: advection, velocity_x: 1 mm/s, streamline_stabilization: 1}
+      - {type: advection, velocity_x: 1 mm/s}
       - {type: reaction, rate_constant: 1e-3 1/s}
 ```
 
 The walls have no condition, so they are impermeable. On the 1 cm mesh the cell
-Péclet number is $10^{-3} \times 0.01 / (2 \times 10^{-6}) = 2.5$, hence SUPG.
+Péclet number is $10^{-3} \times 0.01 / (2 \times 10^{-6}) = 2.5$: SUPG, on by
+default, keeps the solution free of oscillations.
 Check and run it:
 
 ```bash
