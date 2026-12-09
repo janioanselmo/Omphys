@@ -42,7 +42,7 @@ with C₁, C₂ from σ_r(a) = σ_r(b) = 0. With the data above:
 
 The bore, hotter than the rest, is held back by the cooler outside and is in
 compression; the outside is pulled into hoop tension. The probes
-(`results/thermal_stress_pipe/steady_solid_probes.csv`) give u_r within 1e-5
+(`results/thermal_stress_pipe/steady_solid_probes.csv`) give u_r within 1.3e-6
 of these values (the same model is a test,
 `modules/multiphysics/tests/integration/test_thermal_expansion.py`); the von
 Mises stress is the derived field `steady_solid_von_mises_stress`.

@@ -230,13 +230,16 @@ quasi-static, at every instant of the heat physics. With
 `coupling_strategy: monolithic` both are one block system (the cross block
 ∂R_u/∂T is the thermal load's derivative), with the same answer.
 
+Measured serial and with `mpirun -n 2` (same numbers),
+`modules/multiphysics/tests/integration/test_thermal_expansion.py`:
+
 | Case | Result |
 | --- | --- |
-| Free expansion, uniform T, on rollers: 3D, plane stress, axisymmetric (u = αΔT **x**, no stress); plane strain (u = (1 + ν)αΔT **x**, σ_zz = −EαΔT) | displacement exact to 1e-14 relative (P1), von Mises 0 (≤ 2e-6 Pa against 2.4e8) or EαΔT to 1e-15, both strategies |
-| Bar clamped at both ends (3D): σ_xx = −EαΔT, lateral strain (1 + ν)αΔT | von Mises and reactions EαΔT A to 1e-9 |
-| Thick cylinder, logarithmic T(r) (axisymmetric, plane strain, P2): Timoshenko and Goodier §150 | u_r within 1e-5 relative |
-| Transient heat (T uniform, rising linearly), quasi-static plane-stress solid | u = αΔT(t) **x** at every instant |
-| Coupled MMS (plane strain, T and **u** manufactured, sources as expressions) | P1 rate 2, P2 rate 3 (pointwise) |
+| Free expansion, uniform T, on rollers: 3D, plane stress, axisymmetric (u = αΔT **x**, no stress); plane strain (u = (1 + ν)αΔT **x**, σ_zz = −EαΔT) | corner displacement exact to 3e-15 relative (P1); von Mises ≤ 2.2e-6 Pa (against EαΔT = 2.4e8 Pa), or EαΔT to 1e-15 in plane strain; same numbers with both strategies |
+| Bar clamped at both ends (3D): σ_xx = −EαΔT, lateral strain (1 + ν)αΔT | von Mises EαΔT to 5e-15, reaction on each end ∓EαΔT A to 3e-16, lateral displacement (1 + ν)αΔT to 1e-9 |
+| Thick cylinder, logarithmic T(r) (axisymmetric, plane strain, P2): Timoshenko and Goodier §150 | u_r within 1.3e-6 relative at five radii, bore to outside (mesh 2.5 mm); u_z ≤ 3.6e-11 m |
+| Transient heat (T uniform, rising linearly), quasi-static plane-stress solid | u = αΔT(t) **x** to 1e-9 at every instant (t = 0 to 2 s, Δt = 0.5 s) |
+| Coupled MMS (plane strain, T and **u** manufactured, sources as expressions) | P1 rate 1.96, P2 rate 3.09 (pointwise, 16 points off the nodes); both strategies identical |
 
 Example: [`examples/multiphysics/thermal_stress_pipe`](https://github.com/janioanselmo/Omphys/tree/main/examples/multiphysics/thermal_stress_pipe).
 

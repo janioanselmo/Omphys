@@ -19,7 +19,8 @@ All notable changes to this project are documented here. The format follows
   interfaces are now quasi-static (solved at each instant of a transient step). Core:
   a coupled member's `store` reaches its derived fields. Verified by free expansion,
   the clamped bar, the thick cylinder with a radial temperature (Timoshenko and
-  Goodier) and a coupled MMS (P1 2, P2 3). Example
+  Goodier; u_r within 1.3e-6) and a coupled MMS (P1 1.96, P2 3.09), serial and
+  `mpirun -n 2`. Example
   `examples/multiphysics/thermal_stress_pipe`; how-to "Compute thermal stress".
 - Warning for `coupling:` settings with the monolithic strategy (Jânio, 09/12/2026).
   `omphys validate` and `omphys run` print a warning, with file, line and field, when a
