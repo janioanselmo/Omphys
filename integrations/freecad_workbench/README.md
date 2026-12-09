@@ -30,6 +30,7 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 and 26.3.0 headless; display in the GUI: to test (author) |
 | One analytic case per constraint (temperature, heat flux and its sign, convection, radiation, body heat source in both modes) | done, `tests/test_analytic_cases.py` (integration) |
 | Preferences page (runner mode, WSL distribution, Docker image) | later; read from FreeCAD parameters today |
+| Engine file (`engine.json`, written by the installers and `omphys engine-file write`; ADR 0030) and *Check Omphys engine* (`omphys --version`, `omphys modules`, version match) | done, unit tests; the GUI dialog: to test (author) |
 | CI job with a headless FreeCAD (`FreeCADCmd`) | done: workflow `FreeCAD` (`.github/workflows/freecad.yml`), conda-forge `freecad=26.3` cached, runs `tests/freecad_smoke.py`; weekly, by hand and on PRs touching the add-on; not a required check |
 
 ## Mapping (heat transfer)

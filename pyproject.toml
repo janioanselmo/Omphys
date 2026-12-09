@@ -104,7 +104,7 @@ ignore_missing_imports = true
 
 # FreeCAD is not installed with uv either; the add-on imports it lazily (ADR 0021).
 [[tool.mypy.overrides]]
-module = ["FreeCAD", "FreeCADGui", "FemGui", "femsolver.*", "femtools.*", "ObjectsFem"]
+module = ["FreeCAD", "FreeCADGui", "FemGui", "femsolver.*", "femtools.*", "ObjectsFem", "PySide", "PySide.*"]
 ignore_missing_imports = true
 
 # --------------------------------------------------------------------- pytest

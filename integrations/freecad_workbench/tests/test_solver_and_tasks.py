@@ -150,6 +150,52 @@ def test_check_fails_on_errors(fc: Any, tmp_path: Path) -> None:
     assert any(line.startswith("Error:") for line in task.status)
 
 
+def _preferences(monkeypatch: pytest.MonkeyPatch, values: dict[str, str]) -> None:
+    parameters = SimpleNamespace(GetString=lambda key, default: values.get(key, default))
+    module = SimpleNamespace(
+        GuiUp=False, ParamGet=lambda group: parameters, Version=lambda: ["26", "3", "0"]
+    )
+    monkeypatch.setitem(sys.modules, "FreeCAD", module)
+
+
+def test_check_reads_the_engine_file_when_the_mode_is_empty(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "engine.json"
+    path.write_text(
+        '{"schema_version": 1, "mode": "wsl", "version": "0.1.0", "omphys": "omphys", '
+        '"gmsh": "gmsh", "wsl_distribution": "Omphys"}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(tasks.engine_file, "default_path", lambda: path)
+    _preferences(monkeypatch, {})
+    config, engine = tasks.runner_settings()
+    assert engine is not None
+    assert (config.mode, config.wsl_distribution, config.micromamba) == ("wsl", "Omphys", "")
+    _, solver = _analysis(fc)
+    task = _task(tasks.Check, solver, tmp_path)
+    task.run()
+    assert not task.failed
+    assert f"Omphys runs in wsl mode (engine file {path}).\n" in task.status
+    _preferences(monkeypatch, {"Mode": "native"})  # a preference set: the file is not read
+    path.write_text("broken", encoding="utf-8")
+    assert tasks.runner_settings() == (RunnerConfig(mode="native"), None)
+
+
+def test_check_fails_on_a_broken_engine_file(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "engine.json"
+    path.write_text('{"schema_version": 9}', encoding="utf-8")
+    monkeypatch.setattr(tasks.engine_file, "default_path", lambda: path)
+    _preferences(monkeypatch, {})
+    _, solver = _analysis(fc)
+    task = _task(tasks.Check, solver, tmp_path)
+    task.run()
+    assert task.failed
+    assert any("schema_version 9 is not 1" in line for line in task.status)
+
+
 def test_prepare_writes_the_model_meshes_and_validates(
     fc: Any, tmp_path: Path, popen: list[dict[str, Any]]
 ) -> None:
