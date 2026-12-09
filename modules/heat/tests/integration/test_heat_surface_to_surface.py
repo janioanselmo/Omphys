@@ -575,8 +575,14 @@ def test_transient_steps_are_refused_for_now(
 # ------------------------------------------------------------------ 11. exact Jacobian
 
 
-def _residual_histories(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[float], int]]:
-    """Record the residual norms and the SNES reason of every Newton run."""
+def _residual_histories(
+    monkeypatch: pytest.MonkeyPatch, *, step_test: bool = True
+) -> list[tuple[list[float], int]]:
+    """Record the residual norms and the SNES reason of every Newton run.
+
+    Without ``step_test``, SNES's step-size test is turned off on each solver
+    (``stol = 0``), so that Newton stops on the residual only.
+    """
     from omphys.infrastructure.fenicsx import nonlinear
 
     histories: list[tuple[list[float], int]] = []
@@ -584,6 +590,8 @@ def _residual_histories(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[floa
 
     def run_recorded(problem: Any, u: Any, done: Any, rtol: float | None = None) -> bool:
         problem.solver.setConvergenceHistory(length=1000, reset=True)
+        if not step_test:
+            problem.solver.setTolerances(stol=0.0)
         converged = original(problem, u, done, rtol)
         norms, _ = problem.solver.getConvergenceHistory()
         histories.append(([float(r) for r in norms], int(problem.solver.getConvergedReason())))
@@ -605,18 +613,6 @@ def _local_jacobian_only(monkeypatch: pytest.MonkeyPatch) -> None:
         return [dataclasses.replace(t, jacobian=None) for t in original(*args)]
 
     monkeypatch.setattr(backend, "_nonlocal_terms", local_only)
-
-
-def _without_step_test(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Turn off SNES's step-size test, so that Newton stops on the residual only."""
-    from omphys.infrastructure.fenicsx import backend
-
-    original = backend.newton_options
-
-    def options(*args: Any) -> dict[str, Any]:
-        return {**original(*args), "snes_stol": 0.0}
-
-    monkeypatch.setattr(backend, "newton_options", options)
 
 
 def _orders(norms: list[float]) -> list[float]:
@@ -669,8 +665,7 @@ def test_the_exact_jacobian_converges_quadratically_to_the_same_answer(
         with monkeypatch.context() as patch:
             if option == "B":
                 _local_jacobian_only(patch)
-                _without_step_test(patch)
-            histories = _residual_histories(patch)
+            histories = _residual_histories(patch, step_test=option == "C")
             name = f"{case}_{option}"
             msh_file(name, build)
             text = _model(
