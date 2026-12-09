@@ -371,7 +371,7 @@ class HeatFenicsxFormulation:
     def nonlocal_terms(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> list[NonlocalTerm]:
-        """Return one term per radiation enclosure: its irradiation constants and update.
+        """Return one term per radiation enclosure: its irradiation constants, update and Jacobian.
 
         Cheap: the geometry and the view factors wait for the first update (see
         :mod:`~omphys_heat.infrastructure.fenicsx.enclosure`). ``irradiation: lagged``
@@ -383,6 +383,7 @@ class HeatFenicsxFormulation:
                 e.name,
                 tuple(e.irradiation),
                 e.update,
+                jacobian=e.jacobian,
                 lagged=e.settings.irradiation == "lagged",
                 report=e.report,
             )

@@ -14,7 +14,21 @@ emission local (a hot spot radiates more) and irradiation uniform over the patch
 powers :math:`E_i = (1/A_i) \int_{\Gamma_i} \varepsilon_i \sigma T^4 ds` and solves the
 radiosity balance (:func:`~omphys_heat.infrastructure.radiation.radiosity.irradiation`)
 for :math:`G`; the backend calls it before every residual evaluation of Newton's method
-(a :class:`~omphys.infrastructure.fenicsx.NonlocalTerm`). The net radiation leaving
+(a :class:`~omphys.infrastructure.fenicsx.NonlocalTerm`). :meth:`RadiationEnclosure.jacobian`
+gives the derivative of the irradiation term, of rank at most the number of patches
+(ADR 0022 option C, see :class:`~omphys.infrastructure.fenicsx.LowRankJacobian`):
+with :math:`M = I - F\,\mathrm{diag}(1 - \varepsilon)`,
+
+.. math::
+
+    \frac{\partial G_i}{\partial T}[\delta T]
+        = \sum_j (M^{-1} F)_{ij} \frac{1}{A_j}
+          \int_{\Gamma_j} 4 \varepsilon_j \sigma T^3 \delta T \, ds,
+
+so the residual's derivative adds :math:`\sum_{ij} \ell_i K_{ij} r_j^\mathsf{T}` with
+:math:`\ell_i(v) = \int_{\Gamma_i} \varepsilon_i v\,ds`,
+:math:`r_j(v) = \int_{\Gamma_j} 4 \varepsilon_j \sigma T^3 v\,ds` and
+:math:`K = -M^{-1} F\,\mathrm{diag}(1/A)`. The net radiation leaving
 boundary :math:`i`, :math:`\int_{\Gamma_i} \varepsilon_i (\sigma T^4 - G_i) ds`, is
 reported as ``net_radiation`` (W; W/m on plane 2D models).
 
@@ -46,7 +60,7 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier, InvariantViolationError
-from omphys.infrastructure.fenicsx import FenicsxContext
+from omphys.infrastructure.fenicsx import FenicsxContext, LowRankJacobian
 from omphys_heat.domain.surface_to_surface import (
     CONDITION,
     SOLVED_PATCHES,
@@ -162,6 +176,9 @@ class RadiationEnclosure:
         self._areas: Any = None
         self._emitted: Any = None
         self._emission: list[Any] = []
+        self._coupling: Any = None
+        self._left: tuple[Any, ...] = ()
+        self._right: tuple[Any, ...] = ()
 
     @property
     def name(self) -> str:
@@ -219,6 +236,14 @@ class RadiationEnclosure:
             constant.value = value
         self._emitted = emitted
         self.solves += 1
+
+    def jacobian(self) -> LowRankJacobian:
+        """Return the derivative of :meth:`residual` through the irradiation, at ``self.u``.
+
+        See the module docstring; called by the backend after :meth:`update` (which
+        prepares the enclosure), so the coupling matrix is known.
+        """
+        return LowRankJacobian(self._left, self._coupling, self._right)
 
     def report(self) -> dict[str, Any]:
         """Manifest entry: surfaces, view factors, corrections, cache and radiosity solves."""
@@ -331,6 +356,7 @@ class RadiationEnclosure:
             raise SimulationError(str(error)) from error
         self._factors = corrected.factors
         self._ambient = corrected.ambient_factors
+        self._compile_jacobian()
         facet_areas = float(np.abs(view_factors.areas / self._areas - 1).max())
         self._details = {
             "method": self.settings.view_factors,
@@ -350,6 +376,27 @@ class RadiationEnclosure:
             "negative_ambient": [self.names[a] for a in corrected.negative_ambient],
         }
         self._ready = True
+
+    def _compile_jacobian(self) -> None:
+        """Forms and coupling matrix of :meth:`jacobian` (see the module docstring)."""
+        import numpy as np
+        import ufl
+
+        n = self.emissivity.size
+        system = np.eye(n) - self._factors * (1.0 - self.emissivity)[None, :]
+        try:
+            self._coupling = -np.linalg.solve(system, self._factors) / self._areas[None, :]
+        except np.linalg.LinAlgError:  # update raises the clear message
+            self._coupling = np.zeros((n, n))
+        v = ufl.TestFunction(self.u.function_space)
+        left, right = [], []
+        for i, surface in enumerate(self.enclosure.surfaces):
+            ds = self.context.ds([surface.boundary])
+            eps = float(self.emissivity[i])
+            left.append(self.context.form(eps * v * ds))
+            right.append(self.context.form(4 * eps * STEFAN_BOLTZMANN * self.u**3 * v * ds))
+        self._left = tuple(left)
+        self._right = tuple(right)
 
     def _view_factors(
         self, surface: Any, sectors: int | None
