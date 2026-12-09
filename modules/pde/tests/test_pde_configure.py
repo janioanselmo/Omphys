@@ -198,3 +198,43 @@ def test_configure_directly() -> None:
             EquationBlock(tuple((k, "general" if k == "form" else v) for k, v in block.entries)),
             Space.PLANE,
         )
+
+
+DIFF_DIFFUSION = (
+    'diffusion: {expression: "2e-10[m^2/s] * (1 + 1[m^8/mol^2] * '
+    '(diff(concentration, x)^2 + diff(concentration, y)^2))"}'
+)
+
+
+def test_diffusion_may_depend_on_the_gradient_of_the_field(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD.replace("diffusion: 2e-10 m^2/s", DIFF_DIFFUSION))
+    assert report.ok, messages(report)
+    [setup] = report.model.physics
+    [diffusion] = [v for n, v in setup.specification.coefficients.entries if n == "diffusion"]
+    assert diffusion.derivatives == (("concentration", "x"), ("concentration", "y"))
+
+
+def test_diff_with_the_wrong_dimension_is_located(tmp_path: Path) -> None:
+    wrong = DIFF_DIFFUSION.replace("m^8/mol^2", "m^6/mol^2")
+    report = check(tmp_path, GOOD.replace("diffusion: 2e-10 m^2/s", wrong))
+    [problem] = report.problems
+    assert problem.field == "physics.drug.equation.coefficients.diffusion"
+    assert "cannot add" in problem.message
+
+
+def test_diff_along_a_coordinate_outside_the_space_is_located(tmp_path: Path) -> None:
+    absorption = 'absorption: {expression: "1[m^4/(mol*s)] * diff(concentration, z)"}'
+    report = check(tmp_path, GOOD.replace("absorption: 1e-4 1/s", absorption))
+    [problem] = report.problems
+    assert problem.field == "physics.drug.equation.coefficients.absorption"
+    assert "coordinate z does not exist" in problem.message
+
+
+def test_diff_is_not_offered_in_boundary_conditions(tmp_path: Path) -> None:
+    body = GOOD.replace(
+        'flux: {expression: "1e-7[mol/(m^2*s)]*exp(-t/1[h])"}',
+        'flux: {expression: "1e-9[m^2/s] * diff(concentration, x)"}',
+    )
+    report = check(tmp_path, body)
+    [problem] = report.problems
+    assert "derivatives (diff) are not allowed here" in problem.message

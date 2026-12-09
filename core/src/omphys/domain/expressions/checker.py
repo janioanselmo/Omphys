@@ -9,7 +9,10 @@ Rules:
 - ``a^b``: ``b`` is dimensionless; if ``a`` has a dimension, ``b`` must be a
   constant number and multiplies the exponents of ``a``; ``sqrt`` halves them;
 - conditions (comparisons, ``and``, ``or``, ``not``) only appear as the first
-  argument of ``if`` or inside other conditions.
+  argument of ``if`` or inside other conditions;
+- ``diff(u, x)``, the partial derivative of a field (ADR 0026), has the
+  dimension of ``u`` per metre and is allowed only for the fields the scope
+  lists in ``derivatives``.
 
 The checker also warns when an absolute temperature literal (a lone
 ``[degC]`` or ``[degF]``) is added to another absolute temperature, or
@@ -33,6 +36,7 @@ from omphys.domain.expressions.nodes import (
     Call,
     Conditional,
     Dependence,
+    Derivative,
     Expression,
     Literal,
     Node,
@@ -73,19 +77,28 @@ class Scope:
         by default, when the space is not known yet.
     fields : tuple of (str, Dimension), optional
         Fields solved by the physics, with their dimensions.
+    derivatives : tuple of str, optional
+        Fields whose spatial derivatives ``diff(field, coordinate)`` may be
+        used (ADR 0026); none by default.
     """
 
     coordinates: tuple[str, ...] = COORDINATES
     fields: tuple[tuple[str, Dimension], ...] = ()
+    derivatives: tuple[str, ...] = ()
 
     @classmethod
     def of(
         cls,
         fields: Mapping[str, Dimension] | Mapping[Identifier, Dimension],
         coordinates: Iterable[str] = COORDINATES,
+        derivatives: Iterable[str] = (),
     ) -> Scope:
         """Build a scope from a mapping of field names to dimensions."""
-        return cls(tuple(coordinates), tuple((str(k), v) for k, v in fields.items()))
+        return cls(
+            tuple(coordinates),
+            tuple((str(k), v) for k, v in fields.items()),
+            tuple(str(d) for d in derivatives),
+        )
 
     def dimension_of(self, name: str) -> Dimension | None:
         """Dimension of a variable, or ``None`` if the scope has no such name."""
@@ -172,6 +185,8 @@ class _Checker:
             return self.binary(node)
         if isinstance(node, Call):
             return self.call(node)
+        if isinstance(node, Derivative):
+            return self.derivative(node)
         if isinstance(node, Conditional):
             self.condition(node.condition)
             first = self.number(node.if_true)
@@ -198,6 +213,31 @@ class _Checker:
         else:
             msg = f"unknown variable {node.name!r}; variables: {', '.join(self.scope.names)}"
         raise self.fail(msg, node)
+
+    def derivative(self, node: Derivative) -> _Info:
+        """``diff(field, coordinate)``: dimension of the field per metre."""
+        field_dimension = dict(self.scope.fields).get(node.field)
+        if field_dimension is None:
+            known = ", ".join(name for name, _ in self.scope.fields) or "none"
+            msg = f"diff of {node.field!r}: no such field here; fields: {known}"
+            raise self.fail(msg, node)
+        if node.field not in self.scope.derivatives:
+            if self.scope.derivatives:
+                allowed = ", ".join(self.scope.derivatives)
+                msg = f"diff of {node.field!r} is not allowed here; only of: {allowed}"
+            else:
+                msg = (
+                    "derivatives (diff) are not allowed here; they are available in the "
+                    "coefficients of a pde physics, of its own field"
+                )
+            raise self.fail(msg, node)
+        if node.coordinate not in self.scope.coordinates:
+            listed = ", ".join(self.scope.coordinates)
+            msg = (
+                f"coordinate {node.coordinate} does not exist in this model; coordinates: {listed}"
+            )
+            raise self.fail(msg, node)
+        return _Info(False, field_dimension / LENGTH)
 
     def binary(self, node: Binary) -> _Info:
         op = node.operator

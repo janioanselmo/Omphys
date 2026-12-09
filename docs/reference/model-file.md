@@ -1071,6 +1071,7 @@ error) and no attribute access.
 | `sqrt(a)` | halves the exponents of the dimension: `sqrt(1[m^2])` is in m |
 | `exp`, `log`, `sin`, `cos`, `tan`, `tanh` | dimensionless argument and result (`log` is the natural logarithm) |
 | `atan2(y, x)` | two values of the same dimension; dimensionless result (radians) |
+| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field (ADR 0026) |
 
 **Unit rules.** Every expression is checked before anything is solved:
 
@@ -1304,6 +1305,23 @@ by `monolithic`, which ignores them.
 
 Problems inside one part (a condition, a material) are reported with file,
 line and field. Cross-reference problems are reported once every part is valid.
+
+## Verification block (`omphys verify`)
+
+A model may carry a manufactured solution for `omphys verify` (ADR 0026);
+`omphys run` ignores the block, `omphys validate` checks it.
+
+```yaml
+verification:
+  solution: "1[mol/m^3] + 0.5[mol/m^3]*sin(pi*y/1[m])*(x/1[m] + sin(2*x/1[m]))"
+  physics: drug        # optional when the model has one physics
+  field: concentration # optional when the physics solves one field
+  levels: 3            # meshes, mesh.max_size halved at each one; 3 to 6
+```
+
+`solution` is an expression (or `{expression: ...}`) in the field's unit that
+varies only in space. `mesh.max_size` is required. See
+[Verify your own equation](../how-to/verify-your-own-equation.md).
 
 ## Material library files
 

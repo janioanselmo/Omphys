@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from omphys.application.dto.convert import Problem, to_model
+from omphys.application.dto.convert import Problem, to_model, to_verification
 from omphys.application.dto.schema import ModelDoc
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
@@ -17,6 +17,7 @@ from omphys.application.ports.catalogs import (
 )
 from omphys.application.ports.documents import DocumentError, DocumentReader, SourceDocument
 from omphys.domain.model import SimulationModel
+from omphys.domain.verification import ManufacturedSolution
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +42,8 @@ class ValidationReport:
     notes : tuple of Problem, optional
         Summary lines from the physics' rules (e.g. each radiation enclosure
         with its surfaces, closed or open, ADR 0022), located like problems.
+    verification : ManufacturedSolution or None, optional
+        The model's ``verification:`` block, for ``omphys verify`` (ADR 0026).
     """
 
     origin: str
@@ -50,6 +53,7 @@ class ValidationReport:
     data: Any = None
     warnings: tuple[Problem, ...] = ()
     notes: tuple[Problem, ...] = ()
+    verification: ManufacturedSolution | None = None
 
     @property
     def ok(self) -> bool:
@@ -109,6 +113,10 @@ def validate_model(
     warnings: list[Problem] = []
     notes: list[Problem] = []
     model, problems = to_model(doc, catalog, materials, warnings, notes, couplings)
+    verification = None
+    if model is not None and doc.verification is not None:
+        verification, wrong = to_verification(doc.verification, model)
+        problems = (*problems, *wrong)
 
     def locate(problem: Problem) -> Problem:
         line = document.line_of(problem.location) if problem.location else None
@@ -123,4 +131,5 @@ def validate_model(
         document.data,
         tuple(locate(w) for w in warnings),
         tuple(locate(n) for n in notes),
+        verification,
     )

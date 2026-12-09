@@ -68,6 +68,9 @@ uv run omphys validate model.yaml      # units, shapes and rules, with the line 
 uv run omphys run model.yaml
 ```
 
+To check the equation itself (the units, the signs of the terms, the
+discretization), see [Verify your own equation](verify-your-own-equation.md).
+
 `manifest.json` holds the `flow` through each boundary (outward, in
 `source_unit` × m³). Written this way, the heat equation above gives the same
 temperatures as the `heat_transfer` physics to round-off (the module's tests

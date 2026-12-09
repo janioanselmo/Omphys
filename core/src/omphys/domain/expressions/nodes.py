@@ -25,6 +25,9 @@ TABLE_TIME = "time"
 CONSTANTS = {"pi": 3.141592653589793}
 """Named dimensionless constants."""
 
+DIFF = "diff"
+"""Name of the partial derivative, ``diff(<field>, <coordinate>)`` (ADR 0026, item 2)."""
+
 
 class Dependence(Enum):
     """What a value may depend on (``ParameterSpec.varies_in``).
@@ -140,6 +143,26 @@ class Call:
 
 
 @dataclass(frozen=True, slots=True)
+class Derivative:
+    """``diff(field, coordinate)``: the partial derivative of a solved field (ADR 0026).
+
+    Parameters
+    ----------
+    field : str
+        The solved field, by name.
+    coordinate : str
+        The coordinate it is differentiated along (``x``, ``y``, ``z`` or ``r``).
+    start, end : int
+        Position in the text (the whole call).
+    """
+
+    field: str
+    coordinate: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
 class Conditional:
     """``if(condition, if_true, if_false)``."""
 
@@ -214,7 +237,7 @@ class Table:
         return 0
 
 
-Node = Literal | Variable | Unary | Binary | Call | Conditional | Table
+Node = Literal | Variable | Unary | Binary | Call | Derivative | Conditional | Table
 """Any node of an expression tree."""
 
 
@@ -289,9 +312,16 @@ class Expression:
     def variables(self) -> tuple[str, ...]:
         """Names of the variables used, sorted, without repeats (``pi`` is a constant)."""
         names = {n.name for n in walk(self.root) if isinstance(n, Variable)}
+        names.update(n.field for n in walk(self.root) if isinstance(n, Derivative))
         if isinstance(self.root, Table):
             names.add(self.root.variable)
         return tuple(sorted(names))
+
+    @property
+    def derivatives(self) -> tuple[tuple[str, str], ...]:
+        """Every ``diff(field, coordinate)`` used, as sorted (field, coordinate) pairs."""
+        found = {(n.field, n.coordinate) for n in walk(self.root) if isinstance(n, Derivative)}
+        return tuple(sorted(found))
 
     @property
     def fields(self) -> tuple[str, ...]:

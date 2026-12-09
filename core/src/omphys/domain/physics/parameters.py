@@ -16,6 +16,7 @@ from enum import Enum
 
 from omphys.domain.expressions import (
     Dependence,
+    Derivative,
     Expression,
     ExpressionError,
     Scope,
@@ -248,7 +249,8 @@ class ParameterSpec:
                 (
                     n
                     for n in walk(value.root)
-                    if isinstance(n, Variable) and dependence_of(n.name) is first
+                    if (isinstance(n, Variable) and dependence_of(n.name) is first)
+                    or (isinstance(n, Derivative) and first is Dependence.FIELD)
                 ),
                 None,
             )

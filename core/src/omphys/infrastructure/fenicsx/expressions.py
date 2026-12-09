@@ -5,10 +5,11 @@ The domain parses and checks an :class:`~omphys.domain.expressions.Expression`
 units: literals are numbers (already in SI), coordinates are components of
 ``ufl.SpatialCoordinate`` (in m, as the mesh is), ``t`` is the time constant of
 the context and fields are the UFL objects the formulation gives (usually the
-unknown function). Because time enters only through that constant, the θ scheme
-evaluates the result at the instants it needs (``ufl.replace``), and UFL
-differentiates field-dependent values for Newton's Jacobian. ufl is imported
-inside the functions.
+unknown function); ``diff(u, x)`` is the component of ``ufl.grad(u)`` along that
+coordinate (on axisymmetric models ``r`` and ``z`` are mesh x and y). Because
+time enters only through that constant, the θ scheme evaluates the result at
+the instants it needs (``ufl.replace``), and UFL differentiates field-dependent
+values for Newton's Jacobian. ufl is imported inside the functions.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from omphys.domain.expressions import (
     Binary,
     Call,
     Conditional,
+    Derivative,
     Expression,
     Interpolation,
     Literal,
@@ -315,6 +317,26 @@ class UflScope:
         msg = f"the value depends on {name}, which is not available here (available: {known})"
         raise SimulationError(msg)
 
+    def derivative(self, name: str, coordinate: str) -> Any:
+        """UFL partial derivative of a field along a coordinate of the space.
+
+        Raises
+        ------
+        SimulationError
+            If the field is not available, or the coordinate is not one of the space.
+        """
+        import ufl
+
+        if name not in self.fields:
+            known = ", ".join(self.fields) or "none"
+            msg = f"diff({name}, {coordinate}): {name} is not available here (fields: {known})"
+            raise SimulationError(msg)
+        names = list(self.coordinates)
+        if coordinate not in names:
+            msg = f"diff({name}, {coordinate}): coordinates here are {', '.join(names)}"
+            raise SimulationError(msg)
+        return ufl.grad(self.fields[name])[names.index(coordinate)]
+
 
 _COMPARISONS = ("<", "<=", ">", ">=")
 
@@ -352,6 +374,8 @@ def to_ufl(expression: Expression, scope: UflScope) -> Any:
         if isinstance(node, Call):
             arguments: Sequence[Any] = [visit(a) for a in node.arguments]
             return functions[node.function](*arguments)
+        if isinstance(node, Derivative):
+            return scope.derivative(node.field, node.coordinate)
         if isinstance(node, Conditional):
             return ufl.conditional(
                 visit(node.condition), visit(node.if_true), visit(node.if_false)

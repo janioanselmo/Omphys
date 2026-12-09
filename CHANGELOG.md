@@ -24,6 +24,22 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   bar that plain sweeps do not converge in 200 iterations: Aitken 21, Anderson 25,
   `relaxation: 0.5` 39 (moderate coupling: plain 11, Aitken 8, Anderson 7); serial and
   `mpirun -n 2`.
+- `omphys verify` and `diff` for the user-written PDE (ADR 0026 items 2 and 5, ticket
+  `PDE_MODULE`). Expressions gain `diff(<field>, <coordinate>)`, the partial derivative of
+  a solved field (parsed, no `eval`; dimension [u]/m; allowed only where the scope lists
+  the field, today the coefficients of a `pde` physics, of its own field; `ufl.grad(u)[i]`
+  in UFL). A model's `verification:` block (`solution`, optional `physics`, `field`,
+  `levels`) feeds `omphys verify` / `api.verify`: the physics is solved with the source
+  and boundary data that make the manufactured solution exact, built by the formulation
+  from its strong operator (`manufactured(context, setup, exact, v)`, offered by `pde`),
+  on meshes with `mesh.max_size` halved; the L2 and H1 rates must reach p + 1 and p.
+  `omphys validate` checks the block; `omphys run` ignores it. Run notes from
+  formulations (`FenicsxContext.notes`): the `pde` physics notes a largest cell Péclet
+  number above 1. Verified: MMS with c = 1 + 0.5 u_x² + 0.1 u_y² written with `diff`,
+  P1 1.93, P2 3.07; `omphys verify` L2/H1 2.15/1.08 (P1), 3.26/2.13 (P2), 3.12/2.09
+  (axisymmetric P2), an altered weak form −0.19 (fails); Péclet 2.5 measured where
+  β h / (2c) = 2.5. Example `examples/pde/manufactured`; how-to "Verify your own
+  equation".
 - The FreeCAD add-on finds the engine through an **engine file** (ADR 0030, §3, item 1 of
   its order of work): `%APPDATA%\Omphys\engine.json`, `~/.config/omphys/engine.json` or
   `~/Library/Application Support/Omphys/engine.json`, schema version 1 (`mode`, `version`,
