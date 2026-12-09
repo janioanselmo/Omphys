@@ -35,6 +35,7 @@ from omphys.domain.physics.configurable import (
     EquationBlock,
     EquationValue,
 )
+from omphys.domain.physics.damping import RayleighDamping
 from omphys.domain.physics.discretization import (
     DEFAULT_DEGREE,
     Discretization,
@@ -42,6 +43,7 @@ from omphys.domain.physics.discretization import (
     SettingsError,
 )
 from omphys.domain.physics.interface import (
+    Dynamics,
     Finding,
     PhysicsInterface,
     PhysicsSetup,
@@ -72,6 +74,7 @@ __all__ = [
     "ConfiguredPhysics",
     "Discretization",
     "DiscretizationSection",
+    "Dynamics",
     "EquationBlock",
     "EquationValue",
     "FieldRank",
@@ -86,6 +89,7 @@ __all__ = [
     "PhysicsInterface",
     "PhysicsSetup",
     "Placement",
+    "RayleighDamping",
     "SettingsError",
     "SetupRule",
     "SetupValue",

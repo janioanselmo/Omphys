@@ -16,6 +16,7 @@ from omphys.domain.physics.conditions import (
     Source,
     SourceType,
 )
+from omphys.domain.physics.damping import RayleighDamping
 from omphys.domain.physics.discretization import (
     Discretization,
     DiscretizationSection,
@@ -32,6 +33,22 @@ from omphys.domain.shared import (
 
 ValuePath = tuple[str | int, ...]
 """Where a value sits in a physics setup, e.g. ``("boundary_conditions", 0, "temperature")``."""
+
+
+class Dynamics(Enum):
+    """How a transient step treats the inertia of a second-order field (ADR 0028).
+
+    Attributes
+    ----------
+    QUASI_STATIC
+        No inertia: the field is solved as a stationary problem at each instant
+        of the step, with that instant's data (thermal stress, slow loads).
+    DYNAMIC
+        With inertia: generalized-alpha on the formulation's mass (elastodynamics).
+    """
+
+    QUASI_STATIC = "quasi_static"
+    DYNAMIC = "dynamic"
 
 
 class Severity(Enum):
@@ -404,6 +421,13 @@ class PhysicsSetup:
         region), each with its path under the setup; like the regions of a
         source, they must lie within ``regions`` when these are given, and
         the model checks that they exist.
+    dynamics : Dynamics or None, optional
+        For a physics with a second-order field (``FieldVariable.time_order``
+        2): whether transient steps solve it with inertia; ``None`` (the
+        default) keeps the physics' own choice (:attr:`PhysicsInterface.quasi_static`).
+    damping : RayleighDamping or None, optional
+        Rayleigh damping of a physics with a second-order field, used when a
+        transient step solves it with inertia; none by default.
 
     Raises
     ------
@@ -411,7 +435,9 @@ class PhysicsSetup:
         If a condition, source or variable is not offered by the physics.
     InvariantViolationError
         If parameters are missing, unknown or out of bounds, conditions
-        conflict, or the physics does not offer the element degree.
+        conflict, the physics does not offer the element degree, or
+        ``dynamics`` or ``damping`` is given for a physics without a
+        second-order field.
     UnitError
         If a value has the wrong dimension.
     """
@@ -426,9 +452,19 @@ class PhysicsSetup:
     other_fields: tuple[FieldVariable, ...] = ()
     specification: object = None
     equation_regions: tuple[tuple[Identifier, ValuePath], ...] = ()
+    dynamics: Dynamics | None = None
+    damping: RayleighDamping | None = None
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
+        second = any(v.time_order == 2 for v in self.interface.variables)
+        for name in ("dynamics", "damping"):
+            if getattr(self, name) is not None and not second:
+                msg = (
+                    f"physics {self.label}: {name} applies to fields with a second time "
+                    f"derivative; {self.interface.name} has none"
+                )
+                raise InvariantViolationError(msg)
         for attr in (
             "regions",
             "boundary_conditions",
@@ -464,6 +500,16 @@ class PhysicsSetup:
                 f"outside the physics regions ({_listing(self.regions)})"
             )
             raise InvariantViolationError(msg)
+
+    @property
+    def quasi_static(self) -> bool:
+        """Whether transient steps solve the physics without a time derivative.
+
+        :attr:`dynamics` when given, otherwise :attr:`PhysicsInterface.quasi_static`.
+        """
+        if self.dynamics is None:
+            return self.interface.quasi_static
+        return self.dynamics is Dynamics.QUASI_STATIC
 
     def scope(self, coordinates: Iterable[str] = COORDINATES) -> Scope:
         """Variables an expression of this setup may use (ADR 0015, ADR 0018 section 5).
