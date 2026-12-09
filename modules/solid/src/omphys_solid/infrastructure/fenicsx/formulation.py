@@ -287,23 +287,15 @@ class SolidFenicsxFormulation:
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
         """Build the inertia ``m(u, v) = rho u . v dx`` (ADR 0028), in kg/m^3 times the field.
 
-        Used by eigenfrequency steps; on axisymmetric models the measure carries
-        ``2 pi r``. Transient (elastodynamic) steps are refused until the
-        generalized-alpha stepper exists (the model validation refuses them first).
+        Used by eigenfrequency steps and by the generalized-alpha scheme of
+        transient (elastodynamic) steps; on axisymmetric models the measure
+        carries ``2 pi r``.
 
         Raises
         ------
         SimulationError
-            In a transient step, or if a material lacks ``density``.
+            If a material lacks ``density``.
         """
-        from omphys.domain.study import Transient
-
-        if isinstance(context.step, Transient):
-            msg = (
-                f"physics {setup.label}: transient (elastodynamic) steps come with the "
-                "generalized-alpha scheme (ADR 0028, PR 4)"
-            )
-            raise SimulationError(msg)
         import ufl
 
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)

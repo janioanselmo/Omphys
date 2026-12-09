@@ -52,6 +52,7 @@ from omphys.domain.study import (
     EigenStep,
     Step,
     Study,
+    TimeScheme,
     Transient,
 )
 
@@ -700,7 +701,9 @@ class SimulationModel:
                         (message, path)
                         for message in _check_initial_values(where, in_step, solved)
                     )
-                    problems.extend((message, path) for message in _second_order(where, in_step))
+                    problems.extend(
+                        (message, path) for message in _second_order(where, step, in_step)
+                    )
                     problems.extend(self._check_transient_properties(where, in_step, reported))
                     problems.extend(_check_absolute_tolerance(where, step, in_step, path))
                 if isinstance(step, EigenStep):
@@ -1319,6 +1322,8 @@ class SimulationModel:
         """
         problems: list[Located] = []
         for setup in in_step:
+            if needed_by == "transient steps" and setup.quasi_static:
+                continue  # no time derivative in a transient step
             specs = [s for s in setup.interface.material_properties if s.needed_by_transient]
             for region in self.regions_of(setup):
                 material = self.material_of(region)
@@ -1417,10 +1422,13 @@ def _check_initial_values(
 ) -> list[str]:
     problems = []
     for setup in in_step:
-        if setup.label in solved or setup.interface.quasi_static:
+        if setup.label in solved or setup.quasi_static:
             continue  # starts from the previous step's result, or has no time derivative
         given = {ic.variable for ic in setup.initial_conditions}
-        missing = [v.name for v in setup.interface.variables if v.name not in given]
+        # A second-order field starts at rest (zero) unless given (ADR 0028).
+        missing = [
+            v.name for v in setup.interface.variables if v.name not in given and v.time_order == 1
+        ]
         if missing:
             problems.append(
                 f"{where}: physics {setup.label} needs an initial value for "
@@ -1429,20 +1437,39 @@ def _check_initial_values(
     return problems
 
 
-def _second_order(where: str, in_step: list[PhysicsSetup]) -> list[str]:
-    """Refuse a transient step on a field with a second time derivative (not solved yet).
+def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> list[str]:
+    """Check a transient step against the time order of its fields (ADR 0028).
 
-    The θ scheme of transient steps is for first-order fields; second-order ones
-    (a displacement with inertia) wait for the generalized-alpha stepper (ADR 0028, PR 4).
+    Fields with a second time derivative (a displacement with inertia) use the
+    generalized-alpha scheme whatever the step's ``scheme``; the step's scheme is
+    for the first-order fields, so ``generalized_alpha`` is refused on a step that
+    solves one. The adaptive step of second-order fields comes later (ADR 0028,
+    PR 6).
     """
-    return [
-        f"{where}: physics {setup.label} has a second time derivative "
-        f"({_listing(v.name for v in setup.interface.variables if v.time_order == 2)}); "
-        "transient steps for it come with the generalized-alpha scheme (ADR 0028, PR 4)"
+    problems = []
+    dynamic = [
+        setup
         for setup in in_step
-        if not setup.interface.quasi_static
-        and any(v.time_order == 2 for v in setup.interface.variables)
+        if not setup.quasi_static and any(v.time_order == 2 for v in setup.interface.variables)
     ]
+    first = [
+        setup
+        for setup in in_step
+        if not setup.quasi_static and any(v.time_order == 1 for v in setup.interface.variables)
+    ]
+    if step.scheme is TimeScheme.GENERALIZED_ALPHA and first:
+        problems.append(
+            f"{where}: scheme generalized_alpha is for second-order fields; physics "
+            f"{_listing(s.label for s in first)} has first-order fields: choose "
+            "backward_euler or crank_nicolson (second-order fields always use "
+            "generalized-alpha)"
+        )
+    if step.adaptive is not None and dynamic:
+        problems.append(
+            f"{where}: physics {_listing(s.label for s in dynamic)} has a second time "
+            "derivative; the adaptive step for it comes with ADR 0028 PR 6 (use a fixed step)"
+        )
+    return problems
 
 
 def _eigen_physics(where: str, step: EigenStep, in_step: list[PhysicsSetup]) -> list[str]:
@@ -1459,7 +1486,7 @@ def _eigen_physics(where: str, step: EigenStep, in_step: list[PhysicsSetup]) -> 
     )
     problems = []
     for setup in in_step:
-        if setup.interface.quasi_static:
+        if setup.quasi_static:
             problems.append(
                 f"{where}: physics {setup.label} has no time derivative (quasi-static), so it "
                 f"has no {kind}s"

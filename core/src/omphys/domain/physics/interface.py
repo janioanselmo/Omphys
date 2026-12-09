@@ -34,6 +34,22 @@ ValuePath = tuple[str | int, ...]
 """Where a value sits in a physics setup, e.g. ``("boundary_conditions", 0, "temperature")``."""
 
 
+class Dynamics(Enum):
+    """How a transient step treats the inertia of a second-order field (ADR 0028).
+
+    Attributes
+    ----------
+    QUASI_STATIC
+        No inertia: the field is solved as a stationary problem at each instant
+        of the step, with that instant's data (thermal stress, slow loads).
+    DYNAMIC
+        With inertia: generalized-alpha on the formulation's mass (elastodynamics).
+    """
+
+    QUASI_STATIC = "quasi_static"
+    DYNAMIC = "dynamic"
+
+
 class Severity(Enum):
     """How much a :class:`Finding` of a physics rule matters.
 
@@ -392,6 +408,10 @@ class PhysicsSetup:
         expressions of this setup may also read (ADR 0018, section 5); unique
         names, none of them a field of this physics. The model checks that
         another physics solves each one.
+    dynamics : Dynamics or None, optional
+        For a physics with a second-order field (``FieldVariable.time_order``
+        2): whether transient steps solve it with inertia; ``None`` (the
+        default) keeps the physics' own choice (:attr:`PhysicsInterface.quasi_static`).
 
     Raises
     ------
@@ -399,7 +419,8 @@ class PhysicsSetup:
         If a condition, source or variable is not offered by the physics.
     InvariantViolationError
         If parameters are missing, unknown or out of bounds, conditions
-        conflict, or the physics does not offer the element degree.
+        conflict, the physics does not offer the element degree, or
+        ``dynamics`` is given for a physics without a second-order field.
     UnitError
         If a value has the wrong dimension.
     """
@@ -412,9 +433,18 @@ class PhysicsSetup:
     initial_conditions: tuple[InitialCondition, ...] = ()
     discretization: Discretization = field(default_factory=Discretization)
     other_fields: tuple[FieldVariable, ...] = ()
+    dynamics: Dynamics | None = None
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
+        if self.dynamics is not None and not any(
+            v.time_order == 2 for v in self.interface.variables
+        ):
+            msg = (
+                f"physics {self.label}: dynamics applies to fields with a second time "
+                f"derivative; {self.interface.name} has none"
+            )
+            raise InvariantViolationError(msg)
         for attr in (
             "regions",
             "boundary_conditions",
@@ -440,6 +470,16 @@ class PhysicsSetup:
         self._check_boundary_conditions()
         self._check_sources()
         self._check_initial_conditions()
+
+    @property
+    def quasi_static(self) -> bool:
+        """Whether transient steps solve the physics without a time derivative.
+
+        :attr:`dynamics` when given, otherwise :attr:`PhysicsInterface.quasi_static`.
+        """
+        if self.dynamics is None:
+            return self.interface.quasi_static
+        return self.dynamics is Dynamics.QUASI_STATIC
 
     def scope(self, coordinates: Iterable[str] = COORDINATES) -> Scope:
         """Variables an expression of this setup may use (ADR 0015, ADR 0018 section 5).

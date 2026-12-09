@@ -231,7 +231,13 @@ class _Member:
         self.context = FenicsxContext(model, mesh, setup, step)
         self.context.time = clock  # one time constant for the whole cluster
         self.variable = setup.interface.variables[0]
-        self.quasi_static = not isinstance(step, Transient) or setup.interface.quasi_static
+        self.quasi_static = not isinstance(step, Transient) or setup.quasi_static
+        if not self.quasi_static and any(v.time_order == 2 for v in setup.interface.variables):
+            msg = (
+                f"physics {setup.label}: a second-order (inertial) physics in a coupled group "
+                "is not solved in time yet (ADR 0028: uncoupled steps first)"
+            )
+            raise SimulationError(msg)
         self.placeholder = _placeholder(self.context, self.variable.rank)
         self.forms: LinearForms | None = None
         self.terms: NonlinearTerms | None = None

@@ -82,12 +82,18 @@ class Transient:
     coupling : CouplingSettings, optional
         Settings of the segregated loop, which iterates inside each time step
         (ADR 0018).
+    spectral_radius : float, optional
+        Spectral radius at infinite frequency, ``rho_inf`` in [0, 1], of the
+        generalized-alpha scheme of second-order fields (ADR 0028); 0.8 by
+        default. 1 conserves the energy (average acceleration); smaller values
+        damp the high, mesh-dependent frequencies. Not used by first-order fields.
 
     Raises
     ------
     InvariantViolationError
-        If ``output_every`` is not a positive integer, a physics repeats, or
-        the adaptive ``min_step`` or ``initial_step`` exceeds the output interval.
+        If ``output_every`` is not a positive integer, a physics repeats,
+        ``spectral_radius`` is outside [0, 1], or the adaptive ``min_step`` or
+        ``initial_step`` exceeds the output interval.
     """
 
     span: TimeSpan
@@ -98,11 +104,16 @@ class Transient:
     adaptive: AdaptiveStepping | None = None
     coupling_strategy: CouplingStrategy | None = None
     coupling: CouplingSettings = field(default_factory=CouplingSettings)
+    spectral_radius: float = 0.8
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "physics", tuple(self.physics))
         _check_unique_physics(self.physics, "transient")
+        radius = self.spectral_radius
+        if type(radius) not in (int, float) or not 0.0 <= radius <= 1.0:
+            msg = f"spectral_radius must be a number in [0, 1], got {radius!r}"
+            raise InvariantViolationError(msg)
         if type(self.output_every) is not int or self.output_every < 1:
             msg = f"output_every must be a positive integer, got {self.output_every!r}"
             raise InvariantViolationError(msg)

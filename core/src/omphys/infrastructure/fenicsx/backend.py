@@ -73,7 +73,11 @@ from omphys.infrastructure.fenicsx.submesh import (
     check_condition_boundaries,
 )
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
-from omphys.infrastructure.fenicsx.transient import integrate
+from omphys.infrastructure.fenicsx.transient import (
+    GeneralizedAlphaStepper,
+    integrate,
+    integrate_second_order,
+)
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 
@@ -696,13 +700,43 @@ class FenicsxSolverBackend:
                         nonlocal_reports.extend(
                             _nonlocal_report(label, term, outer, exact) for term in extra
                         )
+                elif isinstance(step, Transient) and _dynamic(setup):
+                    if terms is not None or extra:
+                        msg = (
+                            "a nonlinear second-order physics is not solved in time yet "
+                            "(ADR 0028: Newton on the generalized-alpha update comes later)"
+                        )
+                        raise SimulationError(msg)
+                    uh = fem.Function(forms.space, name=forms.field_name)
+                    _set_start(uh, context, previous, 0.0)  # at rest unless given (ADR 0028)
+                    velocity = fem.Function(forms.space, name="velocity")
+
+                    def write_dynamic(at: float, stepper: GeneralizedAlphaStepper) -> None:
+                        output.write(stepper.state, at)
+                        if sampler is not None:
+                            sampler.write(stepper.state, at)
+
+                    integrate_second_order(
+                        context,
+                        forms,
+                        formulation.mass(context, setup, forms.space),
+                        uh,
+                        velocity,
+                        step,
+                        options,
+                        prefix,
+                        write_dynamic,
+                        observe=lambda _, state: monitor.observe(state),
+                    )
+                    residual = ufl.action(forms.a, uh) - forms.L  # reactions without inertia
+                    flow_instant = instant = step.span.end.si_value
                 elif isinstance(step, Transient):
                     if extra:
                         names = ", ".join(term.name for term in extra)
                         msg = f"{names} cannot be solved in a transient step yet"
                         raise SimulationError(msg)
                     uh = fem.Function(forms.space, name=forms.field_name)
-                    quasi_static = setup.interface.quasi_static  # no time derivative
+                    quasi_static = setup.quasi_static  # no time derivative
                     start = (terms.guess if terms is not None else 0.0) if quasi_static else None
                     _set_start(uh, context, previous, start)
                     storage_of = getattr(formulation, "storage", None)
@@ -838,7 +872,7 @@ class FenicsxSolverBackend:
                 "break the field on an interface"
             )
             raise SimulationError(msg)
-        if setup.interface.quasi_static:
+        if setup.quasi_static:
             msg = (
                 f"physics {label}: a quasi-static physics with a condition that breaks the "
                 "field on an interface is not solved yet (ADR 0020)"
@@ -1494,6 +1528,11 @@ def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> A
         raise SimulationError(msg)
     uh.name = forms.field_name
     return uh
+
+
+def _dynamic(setup: PhysicsSetup) -> bool:
+    """Whether a transient step solves the physics with inertia (generalized-alpha, ADR 0028)."""
+    return not setup.quasi_static and any(v.time_order == 2 for v in setup.interface.variables)
 
 
 def _set_start(state: Any, context: FenicsxContext, previous: Any, guess: float | None) -> None:

@@ -83,10 +83,16 @@ class TimeScheme(Enum):
         Second order. The first two steps are each taken as two backward Euler
         half-steps (Rannacher start-up), which damps the oscillations that sharp
         initial data would otherwise cause and keeps the second order.
+    GENERALIZED_ALPHA
+        Generalized-alpha (Chung and Hulbert, 1993), second order, with numerical
+        dissipation of the high frequencies set by ``Transient.spectral_radius``;
+        for fields with a second time derivative (ADR 0028), which always use
+        it whatever the step's scheme.
     """
 
     BACKWARD_EULER = "backward_euler"
     CRANK_NICOLSON = "crank_nicolson"
+    GENERALIZED_ALPHA = "generalized_alpha"
 
 
 class LinearSolver(Enum):

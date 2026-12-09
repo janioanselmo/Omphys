@@ -11,6 +11,16 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Elastodynamics: transient steps integrate fields with a second time derivative
+  (`FieldVariable.time_order == 2`, the displacement of `omphys-solid`) by
+  generalized-alpha (Chung–Hulbert), with `spectral_radius` (ρ∞, default 0.8) on the
+  transient step and `scheme: generalized_alpha`; displacement and velocity start at rest
+  unless given; physics setting `dynamics: quasi_static | dynamic` (ADR 0028 PR 4).
+  Fixed step, linear, uncoupled physics; the stepper already takes Rayleigh coefficients.
+  Verified: order 2.0 in time for ρ∞ = 1, 0.8, 0.5; energy kept to 6e-14 over 10 periods at
+  ρ∞ = 1; never above the start at ρ∞ = 0.8; Rayleigh decay against the closed form; a
+  suddenly loaded bar against the 1D wave solution.
+
 - Ready for the first release: `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid`,
   `omphys-species` and `omphys-multiphysics` at 0.1.0, one version for all; modules pin
   `omphys>=0.1,<0.2` and their manifests declare the same `core_compatibility`. Full PyPI

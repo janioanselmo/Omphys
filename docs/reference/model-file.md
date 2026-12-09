@@ -67,6 +67,7 @@ studies:
       - type: transient
         span: {start: 0 s, end: 10 min, step: 5 s}
         scheme: backward_euler    # backward_euler | crank_nicolson (starts with 4 BE half-steps)
+        spectral_radius: 0.8      # rho_inf of generalized-alpha, for second-order fields only
         output_every: 12
         solver: {linear_solver: direct, relative_tolerance: 1e-8, max_iterations: 25}
       - type: transient           # adaptive: span.step is the output interval (ADR 0023)
@@ -439,6 +440,22 @@ A *quasi-static* physics has no time derivative (`electric_currents`, ADR
 0018): a transient step solves it as a stationary problem at each of its
 instants, the first included, with the data of that instant. It needs no
 `initial` value, and the scheme and `adaptive` do not apply to it.
+
+A field with a second time derivative (the displacement of `solid_mechanics`,
+ADR 0028) is integrated by **generalized-alpha** (Chung–Hulbert), second order,
+whatever `scheme` says (`scheme` is for the first-order fields;
+`scheme: generalized_alpha` is accepted only on steps without them).
+`spectral_radius` (ρ∞ in [0, 1], default 0.8) sets its numerical dissipation:
+1 conserves the energy (Newmark's average acceleration), smaller values damp the
+high, mesh-dependent frequencies and hardly the low ones. Displacement and
+velocity start at zero (rest) unless a previous step solves the field or an
+`initial` value gives the displacement. Fixed step only for now (the adaptive
+step comes with ADR 0028 PR 6); linear physics only, uncoupled.
+
+A physics with such a field may say how transient steps treat its inertia with
+`dynamics: quasi_static` (no inertia: solved as a stationary problem at each
+instant, e.g. thermal stress) or `dynamics: dynamic` (generalized-alpha with the
+mass of the density). Without the key, the physics' own default applies.
 
 **Fixed step** (no `adaptive` key): every step is `span.step`, the last one
 shorter if needed to end at `span.end`. Results are written at the start, every

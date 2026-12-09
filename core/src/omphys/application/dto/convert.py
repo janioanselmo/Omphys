@@ -74,6 +74,7 @@ from omphys.domain.model import MaterialAssignment, ModelValidationError, Simula
 from omphys.domain.physics import (
     BoundaryCondition,
     Discretization,
+    Dynamics,
     FieldVariable,
     InitialCondition,
     ParameterInput,
@@ -683,6 +684,7 @@ class _Converter:
                 tuple(i for i in initial if i is not None),
                 discretization,
                 self.other_fields(label),
+                None if doc.dynamics is None else Dynamics(doc.dynamics),
             ),
         )
 
@@ -960,6 +962,7 @@ def _step(doc: StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc)
         _adaptive(doc.adaptive),
         strategy,
         coupling,
+        doc.spectral_radius,
     )
 
 

@@ -37,8 +37,10 @@ module is pure Python.
 
 Natural frequencies and mode shapes come from ``eigenfrequency`` steps (ADR 0028):
 :math:`\mathbf{K} \boldsymbol{\phi} = \omega^2 \mathbf{M} \boldsymbol{\phi}` with the
-mass of the density, which the material then needs. Transient (elastodynamic) steps
-come later.
+mass of the density, which the material then needs. Transient steps integrate
+elastodynamics, :math:`\rho \ddot{\mathbf{u}} - \nabla \cdot \boldsymbol{\sigma} =
+\mathbf{f}`, with the generalized-alpha scheme (ADR 0028), from rest unless a
+previous step or an initial value says otherwise.
 
 A model chooses Lagrange elements of degree 1 or 2 for the displacement
 (``discretization: {degree: 2}``, ADR 0017); each is verified by MMS. P1

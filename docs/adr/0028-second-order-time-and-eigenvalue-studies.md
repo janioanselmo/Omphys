@@ -629,3 +629,36 @@ to be checked against COMSOL 6.4 in the verification PRs.
   Bar rates 2.01, 2.05 (P1) and 4.05, 4.09 (P2); the cantilever frequencies are
   the same under `mpirun -n 2` to 1e-10 Hz. The bar tests all pass under `mpirun
   -n 2`.
+- 2026-12-09 (PR 4, generalized-alpha, fixed step; choices taken under the author's
+  pre-approval): `GeneralizedAlphaStepper` and `integrate_second_order` in
+  `transient.py` solve for the displacement `u_{n+1}` (not the acceleration), so
+  Dirichlet conditions at `t_{n+1}` apply to it directly and the velocity and
+  acceleration of constrained degrees of freedom follow from Newmark's updates
+  (time-dependent Dirichlet data are then second order only if smooth; the finite
+  difference of the plan is not needed for the tests here). The effective matrix is
+  `w_M M + w_K K` with constants, factorised once per step size; the right-hand side
+  is `L(t_{n+1-αf}) + M p + K q` with two known functions, so damping `C = a_M M +
+  b_K K` costs nothing more (the stepper takes `rayleigh=(a_M, b_K)` already; the
+  physics setting is PR 5). Initial acceleration from `M a0 = F - C v0 - K u0` with
+  zero rows on constrained dofs. Energies `½ vᵀMv`, `½ uᵀKu` are available on the
+  stepper (`energies()`); writing them to the manifest, and `velocity` (and
+  `acceleration` on request) to the XDMF, go with PR 5. The step's `scheme` stays
+  the scheme of first-order fields: second-order ones always use generalized-alpha,
+  and `scheme: generalized_alpha` is refused on a step that solves a first-order
+  physics. Refused for now, each with a message: the adaptive step (PR 6), a
+  nonlinear second-order physics, a second-order physics in a coupled group.
+  Boundary reactions of a dynamic step are the static ones, `a(u) - L` at the end
+  (without inertia). Physics setting `dynamics: quasi_static | dynamic`
+  (`PhysicsSetup.dynamics`, coordinator's request for the thermal-expansion
+  coupling, PR #111, which makes the solid quasi-static by default in transient
+  steps): `PhysicsSetup.quasi_static` is the setting when given, else the
+  interface's; only physics with a second-order field accept it. Measured (bar
+  fixed at both ends, P2, 40 cells, first mode, t = 2.25 T, Δt = T/10…T/80):
+  errors 6.8e-1, 1.1e-1, 2.9e-2, 7.3e-3 at ρ∞ = 1 (rates 2.57, 1.98, 2.00), 2.52,
+  1.98, 2.00 at 0.8 and 2.19, 1.95, 1.99 at 0.5; energy of a plucked bar over 10
+  periods at Δt = T/40: drift 6.0e-14 at ρ∞ = 1, −6.2e-2 at 0.8 (never above the
+  start), first mode alone −3.3e-4 at 0.8 (the feasibility numbers above);
+  Rayleigh (`a_M = 0.2/s` or `b_K = 0.02 s`) within 1.2e-3 of the closed form at
+  Δt = T/160 (the period error of the undamped scheme); suddenly loaded bar
+  (`omphys run`, plane stress, P2): mean tip displacement over a period within 1 %
+  of `S L / E`, peak within 5 % of twice it.

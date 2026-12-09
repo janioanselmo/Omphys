@@ -262,6 +262,7 @@ class PhysicsDoc(_Strict):
     sources: list[SourceDoc] = Field(default_factory=list)
     initial: dict[str, ParameterValueDoc] = Field(default_factory=dict)
     discretization: DiscretizationDoc | None = None
+    dynamics: Literal["quasi_static", "dynamic"] | None = None
 
 
 # --------------------------------------------------------------------------- couplings
@@ -343,12 +344,13 @@ class TransientDoc(_Strict):
     type: Literal["transient"]
     span: SpanDoc
     physics: NameList = Field(default_factory=list)
-    scheme: Literal["backward_euler", "crank_nicolson"] = "backward_euler"
+    scheme: Literal["backward_euler", "crank_nicolson", "generalized_alpha"] = "backward_euler"
     solver: SolverDoc | None = None
     output_every: int = 1
     adaptive: AdaptiveDoc | None = None
     coupling_strategy: CouplingStrategyName | None = None
     coupling: CouplingSettingsDoc | None = None
+    spectral_radius: float = 0.8
 
 
 class EigenfrequencyDoc(_Strict):

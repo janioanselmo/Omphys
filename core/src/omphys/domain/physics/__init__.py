@@ -31,6 +31,7 @@ from omphys.domain.physics.discretization import (
     SettingsError,
 )
 from omphys.domain.physics.interface import (
+    Dynamics,
     Finding,
     PhysicsInterface,
     PhysicsSetup,
@@ -57,6 +58,7 @@ __all__ = [
     "BoundaryConditionType",
     "Discretization",
     "DiscretizationSection",
+    "Dynamics",
     "FieldRank",
     "FieldVariable",
     "Finding",
