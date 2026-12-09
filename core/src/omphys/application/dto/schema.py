@@ -66,7 +66,13 @@ class TableDoc(_Strict):
 
 VALUE_JSON_SCHEMA: dict[str, Any] = {
     "anyOf": [
-        {"type": "string", "description": "A value with its unit, e.g. '5 mm'."},
+        {
+            "type": "string",
+            "description": (
+                "A value with its unit, e.g. '5 mm'; or a name, for parameters that take one "
+                "(e.g. enclosure: oven)."
+            ),
+        },
         {"type": "number", "description": "A dimensionless value."},
         ExpressionDoc.model_json_schema(),
         TableDoc.model_json_schema(),
@@ -213,11 +219,28 @@ class SourceDoc(BaseModel):
     regions: NameList = Field(default_factory=list)
 
 
-class DiscretizationDoc(_Strict):
+SECTION_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "Numerical settings of a method of the physics, e.g. surface_to_surface for "
+        "heat_transfer (ADR 0022); the keys depend on the physics."
+    ),
+}
+"""JSON Schema of a block of physics-specific settings under ``discretization``."""
+
+
+class DiscretizationDoc(BaseModel):
     """Finite elements of a physics (ADR 0017): Lagrange elements of ``degree`` (1 is P1).
 
     Which degrees are allowed depends on the physics; the conversion checks it.
+    Every other key is a block of settings of one of the physics' methods (e.g.
+    ``surface_to_surface: {patches: facets}`` in heat transfer, ADR 0022), read
+    by the physics during the conversion.
     """
+
+    model_config = ConfigDict(
+        extra="allow", frozen=True, json_schema_extra={"additionalProperties": SECTION_JSON_SCHEMA}
+    )
 
     degree: int = Field(default=1, strict=True)
 

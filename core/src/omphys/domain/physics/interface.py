@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from enum import Enum
 
 from omphys.domain.expressions import COORDINATES, Expression, Scope
+from omphys.domain.geometry import Space
 from omphys.domain.physics.conditions import (
     BoundaryCondition,
     BoundaryConditionKind,
@@ -14,7 +16,11 @@ from omphys.domain.physics.conditions import (
     Source,
     SourceType,
 )
-from omphys.domain.physics.discretization import Discretization, check_degree
+from omphys.domain.physics.discretization import (
+    Discretization,
+    DiscretizationSection,
+    check_degree,
+)
 from omphys.domain.physics.parameters import ParameterSpec, ParameterValue, check_parameters
 from omphys.domain.physics.variables import FieldVariable, InitialCondition
 from omphys.domain.shared import (
@@ -26,6 +32,55 @@ from omphys.domain.shared import (
 
 ValuePath = tuple[str | int, ...]
 """Where a value sits in a physics setup, e.g. ``("boundary_conditions", 0, "temperature")``."""
+
+
+class Severity(Enum):
+    """How much a :class:`Finding` of a physics rule matters.
+
+    Attributes
+    ----------
+    ERROR
+        The model is invalid.
+    WARNING
+        Legal but suspicious; reported without stopping the model.
+    NOTE
+        Information for the validation summary (e.g. the radiation
+        enclosures and their surfaces).
+    """
+
+    ERROR = "error"
+    WARNING = "warning"
+    NOTE = "note"
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    """Something a physics rule found in a setup.
+
+    Parameters
+    ----------
+    message : str
+        What was found, without the physics label (the model adds it).
+    path : ValuePath, optional
+        Where, under the setup (e.g. ``("boundary_conditions", 2, "enclosure")``),
+        so it is reported at its own field; empty for the setup as a whole.
+    severity : Severity, optional
+        Error (default), warning or note.
+    """
+
+    message: str
+    path: ValuePath = ()
+    severity: Severity = Severity.ERROR
+
+
+SetupRule = Callable[["PhysicsSetup", Space], Iterable[Finding]]
+"""A rule of a physics that needs more than one condition or the model's space.
+
+The model calls each rule of each setup with the space of its geometry, once
+every part of the model is valid; errors make the model invalid. Rules are
+pure domain code of the module (no geometry, no mesh): checks that need the
+mesh run when the model is solved.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,13 +181,20 @@ class PhysicsInterface:
         transient step solves it as a stationary problem at each instant of
         its span, with the data of that instant, so it needs no initial value
         and no property ``needed_by_transient``. ``False`` by default.
+    discretization_sections : tuple of DiscretizationSection, optional
+        Blocks of numerical settings a model may give under ``discretization``
+        besides the degree (e.g. ``surface_to_surface``, ADR 0022); unique names.
+    rules : tuple of SetupRule, optional
+        Rules that look at several conditions together or at the model's
+        space (e.g. which conditions may share a boundary, what is refused in
+        1D); checked by the model, located at their own fields.
 
     Raises
     ------
     InvariantViolationError
         If there is no variable, a name repeats, the degrees are empty,
-        repeated or below 1, or a quasi-static physics has a property
-        ``needed_by_transient``.
+        repeated or below 1, a quasi-static physics has a property
+        ``needed_by_transient``, or a material property is an identifier.
     """
 
     name: Identifier
@@ -143,10 +205,14 @@ class PhysicsInterface:
     description: str = ""
     degrees: tuple[int, ...] = (1,)
     quasi_static: bool = False
+    discretization_sections: tuple[DiscretizationSection, ...] = ()
+    rules: tuple[SetupRule, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "degrees", tuple(self.degrees))
+        object.__setattr__(self, "discretization_sections", tuple(self.discretization_sections))
+        object.__setattr__(self, "rules", tuple(self.rules))
         if not self.degrees:
             msg = f"physics {self.name} must offer at least one element degree"
             raise InvariantViolationError(msg)
@@ -166,7 +232,14 @@ class PhysicsInterface:
             ("boundary condition types", [b.name for b in self.boundary_condition_types]),
             ("source types", [s.name for s in self.source_types]),
             ("material properties", [p.name for p in self.material_properties]),
+            ("discretization sections", [s.name for s in self.discretization_sections]),
         ]
+        named = [str(p.name) for p in self.material_properties if p.is_identifier]
+        if named:
+            msg = (
+                f"physics {self.name}: a material property must be a quantity: {', '.join(named)}"
+            )
+            raise InvariantViolationError(msg)
         for what, names in groups:
             if repeated := _repeated(names):
                 msg = f"physics {self.name} repeats {what}: {', '.join(repeated)}"
@@ -196,20 +269,45 @@ class PhysicsInterface:
         raise UnknownEntityError(msg)
 
     def check_discretization(self, discretization: Discretization, *, context: str = "") -> None:
-        """Check that the physics offers the element degree a model chose.
+        """Check that the physics offers the element degree and the sections a model chose.
 
         Raises
         ------
         InvariantViolationError
-            If the degree is not in :attr:`degrees`; the message lists them.
+            If the degree is not in :attr:`degrees`, or a section is not one of
+            :attr:`discretization_sections`; the message lists what is offered.
         """
+        where = f"{context}: " if context else ""
+        for name, _ in discretization.sections:
+            self.discretization_section(name, context=context)
         if discretization.degree in self.degrees:
             return
-        where = f"{context}: " if context else ""
         offered = _listing(sorted(self.degrees))
         msg = (
             f"{where}physics {self.name} does not offer element degree "
             f"{discretization.degree}; degrees: {offered}"
+        )
+        raise InvariantViolationError(msg)
+
+    def discretization_section(
+        self, name: Identifier | str, *, context: str = ""
+    ) -> DiscretizationSection:
+        """Return a section of numerical settings the physics accepts under ``discretization``.
+
+        Raises
+        ------
+        InvariantViolationError
+            If the physics has no such section; the message lists the ones it has.
+        """
+        wanted = Identifier(str(name))
+        for section in self.discretization_sections:
+            if section.name == wanted:
+                return section
+        where = f"{context}: " if context else ""
+        offered = _listing(["degree", *(s.name for s in self.discretization_sections)])
+        msg = (
+            f"{where}physics {self.name} has no discretization setting {str(wanted)!r}; "
+            f"available: {offered}"
         )
         raise InvariantViolationError(msg)
 
@@ -275,7 +373,8 @@ class PhysicsSetup:
         Regions where the physics applies, no repeats; empty means all regions.
     boundary_conditions : tuple of BoundaryCondition, optional
         Applied boundary conditions. A boundary with an essential (Dirichlet)
-        condition takes no other condition, and a condition type is applied at
+        condition takes no other condition, except types marked
+        ``with_essential`` (ADR 0022), and a condition type is applied at
         most once per boundary. An interface takes at most one contact
         condition, and none together with a Dirichlet or Neumann condition
         (ADR 0020). Boundaries without a condition get the physics' natural
@@ -338,8 +437,9 @@ class PhysicsSetup:
                 )
                 raise InvariantViolationError(msg)
             essential = [t.name for t in types if t.kind.is_essential]
-            if essential and len(types) > 1:
-                others = _listing(t.name for t in types if t.name != essential[0])
+            clashing = [t.name for t in types if not t.kind.is_essential and not t.with_essential]
+            if essential and (len(essential) > 1 or clashing):
+                others = _listing([*essential[1:], *clashing])
                 msg = (
                     f"physics {self.label}: boundary {boundary} has the essential condition "
                     f"{essential[0]} and also {others}"
@@ -410,6 +510,16 @@ class PhysicsSetup:
         for ic in self.initial_conditions:
             path: ValuePath = ("initial", str(ic.variable))
             yield SetupValue(path, "initial value", ic.variable, ic.value)
+
+    def findings(self, space: Space) -> tuple[Finding, ...]:
+        """Return what the physics' rules (:attr:`PhysicsInterface.rules`) find here.
+
+        Parameters
+        ----------
+        space : Space
+            The space of the model's geometry.
+        """
+        return tuple(finding for rule in self.interface.rules for finding in rule(self, space))
 
     @property
     def varying_values(self) -> tuple[SetupValue, ...]:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from omphys.domain.expressions import (
     TABLE_TIME,
@@ -27,7 +27,7 @@ from omphys.domain.materials import (
     Property,
     TabulatedModel,
 )
-from omphys.domain.physics import ParameterSpec, PhysicsSetup, Placement
+from omphys.domain.physics import Finding, ParameterSpec, PhysicsSetup, Placement, Severity
 from omphys.domain.results import OutputSettings, Probe
 from omphys.domain.shared import (
     DomainError,
@@ -158,7 +158,9 @@ class SimulationModel:
         negative radius, and conditions in the wrong place (ADR 0020): a type
         meant for outer boundaries on an interface or the other way round, a
         condition on an interface with a side outside the physics' regions,
-        or an interface value that depends on a solved field.
+        or an interface value that depends on a solved field; and the errors
+        of each physics' own rules (:attr:`PhysicsInterface.rules`, see
+        :meth:`findings`).
     """
 
     name: Identifier
@@ -184,11 +186,34 @@ class SimulationModel:
             *self._check_varying_values(),
             *self._check_probes(),
             *self._check_placements(),
+            *(
+                (finding.message, finding.path)
+                for finding in self.findings()
+                if finding.severity is Severity.ERROR
+            ),
         ]
         if problems:
             raise ModelValidationError(problems)
 
     # ------------------------------------------------------------ queries
+
+    def findings(self) -> tuple[Finding, ...]:
+        """Return what the rules of each physics find, located in the model file.
+
+        Each :class:`Finding` of :meth:`PhysicsSetup.findings` gets the physics
+        label in front of its message and ``("physics", <label>)`` in front of
+        its path. Errors make the model invalid (they are raised on
+        construction); warnings and notes are for the validation report.
+        """
+        return tuple(
+            replace(
+                finding,
+                message=f"physics {setup.label}: {finding.message}",
+                path=("physics", str(setup.label), *finding.path),
+            )
+            for setup in self.physics
+            for finding in setup.findings(self.geometry.space)
+        )
 
     def material_of(self, region: Identifier | str) -> Material | None:
         """Return the material of a region, or ``None`` if it has none."""
