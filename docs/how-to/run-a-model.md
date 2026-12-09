@@ -253,7 +253,9 @@ keys are in the [model file reference](../reference/model-file.md#time-stepping)
 Nonlinear problems, such as heat with surface radiation, are solved with
 Newton's method (PETSc SNES with line search), in stationary and transient
 steps. `solver.relative_tolerance`, `solver.absolute_tolerance` and
-`solver.max_iterations` of a step control it; `manifest.json` records the
+`solver.max_iterations` of a step control it (no absolute tolerance by
+default: the tests are relative, see the
+[solver settings](../reference/model-file.md#solver-settings)); `manifest.json` records the
 total number of Newton iterations. Newton starts from the previous step's
 result, else from `initial`, else from a value the physics chooses (for heat,
 the highest temperature in the boundary conditions, taking an expression in

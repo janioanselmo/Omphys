@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from importlib.metadata import EntryPoint
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,63 @@ def test_newton_options_use_the_study_tolerances_and_linear_solver() -> None:
     assert options["snes_max_it"] == 12
     assert options["pc_factor_mat_solver_type"] == "mumps"
     assert options["snes_linesearch_type"] == "bt"  # kept: the fallback is the continuation
+
+
+def test_newton_options_without_absolute_tolerance_use_the_scale_free_tests() -> None:
+    from omphys.infrastructure.fenicsx.nonlinear import (
+        NO_ABSOLUTE_TOLERANCE,
+        STEP_TOLERANCE,
+        newton_options,
+    )
+
+    settings = SolverSettings()
+    assert settings.absolute_tolerance is None
+    options = newton_options(settings, petsc_options(settings))
+    assert options["snes_atol"] == NO_ABSOLUTE_TOLERANCE < 1e-299
+    assert options["snes_stol"] == STEP_TOLERANCE == 1e-8
+    assert options["snes_rtol"] == 1e-8
+
+
+def test_iterative_solver_keeps_an_absolute_floor_without_absolute_tolerance() -> None:
+    options = petsc_options(SolverSettings(linear_solver=LinearSolver.ITERATIVE))
+    assert options["ksp_atol"] == 1e-10
+
+
+@pytest.mark.parametrize(
+    ("start", "reference", "expected"),
+    [
+        (1.0, 1e-3, 1e-11),  # a start worse than zero: relative to F(0)
+        (1e-3, 1.0, 1e-8),  # a start better than zero keeps rtol
+        (1.0, 0.0, 1e-8),  # homogeneous problem: F(0) is no reference
+        (1.0, math.inf, 1e-8),
+        (1.0, math.nan, 1e-8),
+    ],
+)
+def test_scaled_rtol_is_relative_to_the_smaller_of_start_and_zero(
+    start: float, reference: float, expected: float
+) -> None:
+    from omphys.infrastructure.fenicsx.nonlinear import scaled_rtol
+
+    assert scaled_rtol(1e-8, start, reference) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("reason", "iterations", "final", "atol", "poor"),
+    [
+        (2, 1, 3.65e-11, 1e-10, True),  # the species slab: 1.77e-9 -> 3.65e-11 by atol
+        (2, 0, 1.77e-9, 1e-8, False),  # a start below atol: accepted, as asked
+        (2, 3, 1e-14, 1e-10, False),  # residual down by 1e-5: atol is not loose
+        (3, 1, 3.65e-11, 1e-10, False),  # stopped by rtol
+        (4, 1, 3.65e-11, 1e-10, False),  # stopped by the step
+        (2, 1, 3.65e-11, 1e-300, False),  # no absolute tolerance given
+    ],
+)
+def test_poor_absolute_stop_flags_a_loose_explicit_absolute_tolerance(
+    reason: int, iterations: int, final: float, atol: float, poor: bool
+) -> None:
+    from omphys.infrastructure.fenicsx.nonlinear import poor_absolute_stop
+
+    assert poor_absolute_stop(reason, iterations, 1.77e-9, final, atol) is poor
 
 
 def test_newton_statistics_add_up_and_name_the_strategy() -> None:

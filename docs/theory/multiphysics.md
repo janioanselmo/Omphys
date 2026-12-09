@@ -132,7 +132,7 @@ the whole residual has dropped by `relative_tolerance` (relative to the smaller
 of its start and its value at zero, as every Newton solve in Omphys); the rows
 of different physics have different units (A and W for Joule heating), so each
 member's rows must then also satisfy ‖R_i‖ ≤ `relative_tolerance` ‖R_i(0)‖
-(or be below `absolute_tolerance`), or Newton's method runs again (at most
+(or be below `absolute_tolerance`, 1e-10 when not given), or Newton's method runs again (at most
 three more times). As in a single-physics Newton solve, the accuracy is
 relative to the data: with the default 1e-8 a temperature near 300 K is
 converged to about 3e-6 K; lower `relative_tolerance` for tighter answers.
