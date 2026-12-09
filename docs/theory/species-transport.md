@@ -1,0 +1,258 @@
+# Transport of a diluted species
+
+Module `omphys-species`, physics type `species_transport`. This page states the
+equations the module solves, how they are discretised (including the SUPG
+stabilisation), what has been done to verify them, and walks through a first
+model. Everything here follows the code:
+
+- declarative interface (unknown, conditions, sources, property, units):
+  `modules/species/src/omphys_species/domain/species_transport.py`;
+- weak form (FEniCSx): `modules/species/src/omphys_species/infrastructure/fenicsx/formulation.py`;
+- time integration (θ scheme, adaptive step, ADR 0023): `core/src/omphys/infrastructure/fenicsx/transient.py`.
+
+This first piece covers **one** species, diluted in a medium whose velocity is
+given. Several species, reactions between species and the coupling with a
+computed flow or with heat transfer come later.
+
+## Strong form
+
+Conservation of the moles of a species of molar concentration $c$ in a domain
+$\Omega \subset \mathbb{R}^d$, $d = 1, 2, 3$, with outward unit normal
+$\mathbf{n}$. The total molar flux is the diffusive flux (Fick's law) plus the
+advective flux, $\mathbf{N} = -D \nabla c + \mathbf{u} c$, and
+
+$$
+\frac{\partial c}{\partial t} + \nabla \cdot (-D \nabla c + \mathbf{u} c) + k c = R
+\quad \text{in } \Omega .
+$$
+
+| Symbol | Meaning | SI unit | Model file name |
+| --- | --- | --- | --- |
+| $c$ | molar concentration (the unknown) | mol/m³ | `concentration` (field variable) |
+| $D$ | diffusivity (or an effective dispersion coefficient) | m²/s | `diffusivity` (material, $D > 0$) |
+| $\mathbf{u}$ | velocity of the medium, given | m/s | `velocity_x`, `velocity_y`, `velocity_z` (`velocity_r`, `velocity_z` axisymmetric) of the source `advection` |
+| $k$ | first-order rate constant | 1/s | `rate_constant` (source `reaction`, $k \ge 0$) |
+| $R$ | production per unit volume | mol/(m³·s) | `production_rate` (source `species_source`) |
+| $N_0$ | inward normal molar flux | mol/(m²·s) | `molar_flux` (condition `molar_flux`) |
+| $k_m$, $c_\infty$ | mass transfer coefficient, outer concentration | m/s, mol/m³ | condition `mass_transfer` |
+
+All values are converted to SI at the boundary of the domain layer (ADR 0005).
+The velocity, the rate constant, the production and every boundary value may be
+expressions or tables in space and time (ADR 0015); none may depend on the
+concentration, so the problem is linear. For a divergence-free velocity the
+advective term is the familiar $\mathbf{u} \cdot \nabla c$; the conservative form
+is kept because it is the balance of moles for any given velocity and it makes
+the boundary flows exact (below). The diffusivity is constant per region.
+
+The velocity, the reaction and the production are *sources* of the model file:
+each may name the regions where it acts (all of them by default). A physics takes
+at most one `advection` source, and a velocity component along a coordinate the
+model's space does not have (`velocity_z` in 2D) is refused when the model runs.
+
+### Boundary conditions
+
+| Type | Kind | Meaning |
+| --- | --- | --- |
+| `concentration` | Dirichlet | $c = c_0$; may vary in space and time; also on interfaces |
+| `molar_flux` | Neumann | $-\mathbf{N} \cdot \mathbf{n} = N_0$, positive into the body |
+| `mass_transfer` | Robin | $-\mathbf{N} \cdot \mathbf{n} = k_m (c_\infty - c)$ |
+| `outflow` | Robin | $-D \nabla c \cdot \mathbf{n} = 0$: the species leaves with the flow, $\mathbf{N} \cdot \mathbf{n} = (\mathbf{u} \cdot \mathbf{n}) c$ |
+| (none) | natural | impermeable, $\mathbf{N} \cdot \mathbf{n} = 0$ |
+
+Where the velocity is tangent to the boundary (a wall), "impermeable" is the
+usual zero diffusive flux. An *outlet* of the flow must have `outflow`: left
+without a condition it would hold the species back (zero total flux). An inlet
+takes either a fixed concentration or the inflow $N_0 = (-\mathbf{u} \cdot
+\mathbf{n}) c_{in}$ as a `molar_flux` (the Danckwerts condition).
+
+## Weak form
+
+Find $c$, equal to the prescribed values on the Dirichlet boundaries, such that
+for every test function $v$ vanishing there
+
+$$
+\int_\Omega \left( \frac{\partial c}{\partial t} v + D \nabla c \cdot \nabla v
+- c \, \mathbf{u} \cdot \nabla v + k c v \right) dx
++ \sum_{\text{transfer}} \int_\Gamma k_m c v \, ds
++ \sum_{\text{outflow}} \int_\Gamma (\mathbf{u} \cdot \mathbf{n}) c v \, ds
+= \int_\Omega R v \, dx + \sum_{\text{flux}} \int_\Gamma N_0 v \, ds
++ \sum_{\text{transfer}} \int_\Gamma k_m c_\infty v \, ds .
+$$
+
+The advective term is integrated by parts, so the natural condition is a zero
+total flux. $c$ is approximated by continuous Lagrange elements of degree 1 or 2
+(`discretization: {degree: 2}`, ADR 0017). On `2d_axisymmetric` models the
+coordinates are $(r, z)$ and every integral carries the weight $2 \pi r$; with
+that weight the same integrals are the weak form in cylindrical coordinates.
+
+Terms whose coefficient depends on time (a velocity $\mathbf{u}(t)$, $k(t)$ or
+$k_m(t)$) multiply the unknown, and the backend assembles the bilinear form once:
+those terms are written as a residual and solved with Newton's method, which
+converges in one iteration because they are linear.
+
+### Stabilisation (SUPG)
+
+The ratio of advection to diffusion over a cell is the cell Péclet number
+$\mathrm{Pe} = |\mathbf{u}| h_e / (2 D)$, with $h_e = h / p$ the cell diameter
+over the element degree. Above about 1 the Galerkin solution oscillates near
+layers (the test above shows values 67 % above the data at $\mathrm{Pe} = 5$).
+`streamline_stabilization: s` on the advection source turns on the
+streamline-upwind Petrov-Galerkin method (Brooks and Hughes, 1982): the test
+function of every cell term becomes $v + \tau \, \mathbf{u} \cdot \nabla v$
+against the strong residual
+
+$$
+r(c) = \frac{\partial c}{\partial t} + \mathbf{u} \cdot \nabla c
++ (\nabla \cdot \mathbf{u}) c - \nabla \cdot (D \nabla c) + k c - R ,
+$$
+
+so the method stays consistent (the exact solution satisfies it) and only adds
+diffusion along the streamlines. The parameter is the optimal one of the 1D
+problem,
+
+$$
+\tau = s \, \frac{h_e}{2 |\mathbf{u}|}
+\left( \coth \mathrm{Pe} - \frac{1}{\mathrm{Pe}} \right) ,
+$$
+
+which tends to $s h_e^2 / (12 D)$ as $\mathrm{Pe} \to 0$: the added term fades where
+diffusion dominates, so SUPG may stay on everywhere. With P1 elements in 1D and
+$s = 1$ the stationary solution is exact at the nodes for any Péclet number.
+$s = 0$ (the default) switches it off; values up to 2 are accepted for tuning.
+On axisymmetric models the divergences of $\mathbf{u}$ and $D \nabla c$ in $r(c)$
+are the cylindrical ones. $\tau$ does not depend on the time step, and the
+stabilised mass term $\int_\Omega c \, \tau \, \mathbf{u} \cdot \nabla v \, dx$
+needs a velocity constant in time: a transient step refuses SUPG with a
+velocity that depends on time.
+
+### Boundary molar flow
+
+After solving, the molar flow through each named boundary,
+
+$$
+\dot n = \int_\Gamma \mathbf{N} \cdot \mathbf{n} \, ds
+= \int_\Gamma (-D \nabla c + \mathbf{u} c) \cdot \mathbf{n} \, ds ,
+$$
+
+positive when the species leaves, is written to `manifest.json` and printed by
+`omphys run` as `molar_flow`: in mol/s in 3D and axisymmetric models, mol/(m·s)
+(per metre of depth) in plane 2D and mol/(m²·s) in 1D. It is the *consistent*
+flow, obtained from the residual of the weak form, not from the gradient of the
+discrete field: it includes the advective part, and the flows of all boundaries
+add up to the production minus the consumption and the storage exactly, also
+with SUPG (its terms vanish when tested with 1).
+
+## Time
+
+A transient step adds $\int_\Omega \partial_t c \, v \, dx$ and needs an initial
+concentration (`initial: {concentration: ...}`, which may vary in space). The
+backend uses the θ scheme, backward Euler or Crank-Nicolson (with backward
+Euler start-up steps), with a fixed or adaptive step (ADR 0023), exactly as for
+heat transfer. No material property is needed besides the diffusivity (the
+storage coefficient is 1: a porous medium with porosity comes later).
+
+## Verification
+
+The tests are in `modules/species/tests/integration/`; all of them also run with
+`mpirun -n 2`.
+
+- **Manufactured solutions** (`test_species_mms.py`): diffusion, advection by a
+  velocity with nonzero divergence (an expression in 2D and axisymmetric) and a
+  reaction, with a fixed concentration and an inward molar flux. L2 rate against
+  the mesh size:
+
+  | Model | P1 | P1 + SUPG | P2 | P2 + SUPG |
+  | --- | --- | --- | --- | --- |
+  | plane 2D | 2.01 | 2.00 | 3.02 | 3.02 |
+  | 3D | 2.04 | 1.94 | 2.95 | 2.94 |
+  | 2d_axisymmetric | 2.01 | 2.01 | 2.98 | 2.98 |
+
+  In time (1D, P2, $c = 1 + \sin(\pi x) \cos t$, cell Péclet number 1.25):
+  backward Euler 0.98 and Crank-Nicolson 2.05, with and without SUPG (so the
+  stabilised mass is consistent).
+- **Closed-form solutions** (`test_species_analytic.py`), through `omphys run`:
+  - diffusion into a semi-infinite medium from a fixed concentration,
+    $c = c_0 \operatorname{erfc}(x / 2\sqrt{D t})$: relative error at the probes
+    below $10^{-3}$ with backward Euler (0.01 s steps) and below
+    $5 \times 10^{-5}$ with adaptive Crank-Nicolson; inflow
+    $c_0 \sqrt{D / \pi t}$ to $4 \times 10^{-4}$ (backward Euler, at the final
+    instant) and $3 \times 10^{-6}$ (Crank-Nicolson, at the middle of the last step);
+  - steady diffusion-reaction in a slab, $c = c_0 \cosh(m (L - x)) / \cosh(m L)$
+    with $m = \sqrt{k / D}$: concentrations and inflow $D c_0 m \tanh(m L)$ to
+    $4 \times 10^{-5}$ (P1) and $10^{-9}$ (P2);
+  - steady advection-diffusion between two fixed concentrations,
+    $c = (e^{\mathrm{Pe}} - e^{\mathrm{Pe}\,x/L}) / (e^{\mathrm{Pe}} - 1)$: Galerkin
+    at $\mathrm{Pe} = 20$ (cell Péclet number 0.1), nodal error $1.2 \times 10^{-3}$;
+    SUPG at $\mathrm{Pe} = 200$ (cell Péclet number 5), nodal error $10^{-15}$
+    where Galerkin overshoots by 67 %;
+  - advection with an outflow and a reaction (Danckwerts), steady and with
+    coefficients that depend on time (Newton's method): $c(L)$ and both flows to
+    $10^{-9}$ (P2);
+  - mass transfer through a slab in 1D, 2D and 3D,
+    $N = (c_0 - c_\infty) / (L / D + 1 / k_m)$, exact, in mol/(m²·s), mol/(m·s)
+    and mol/s; slab fed with a molar flux; uniform production between two faces
+    at zero concentration ($R L / 2$ per face and $R L^2 / 8 D$, exact with P2);
+  - radial diffusion through a cylindrical shell (axisymmetric),
+    $\dot n = 2 \pi D H c_1 / \ln(r_2 / r_1)$: relative error $1.8 \times 10^{-4}$
+    (P1) and $4 \times 10^{-8}$ (P2).
+- **Example** (`test_species_example.py`): the reactive channel below against its
+  plug-flow solution.
+
+## Tutorial: a reactive channel
+
+The example `examples/species/reactive_channel/model.yaml` is a channel 1 m
+long and 10 cm high. A species enters at 1 mol/m³, is carried by a uniform flow
+at 1 mm/s, disperses ($D = 10^{-6}$ m²/s) and decays ($k = 10^{-3}$ 1/s):
+
+```yaml
+physics:
+  species:
+    type: species_transport
+    boundary_conditions:
+      - {type: concentration, boundaries: inlet, concentration: 1 mol/m^3}
+      - {type: outflow, boundaries: outlet}
+    sources:
+      - {type: advection, velocity_x: 1 mm/s, streamline_stabilization: 1}
+      - {type: reaction, rate_constant: 1e-3 1/s}
+```
+
+The walls have no condition, so they are impermeable. On the 1 cm mesh the cell
+Péclet number is $10^{-3} \times 0.01 / (2 \times 10^{-6}) = 2.5$, hence SUPG.
+Check and run it:
+
+```bash
+uv run omphys validate examples/species/reactive_channel/model.yaml
+omphys run examples/species/reactive_channel/model.yaml   # needs the FEM engine (WSL2, conda or Docker)
+```
+
+`omphys run` prints
+
+```text
+species.concentration: 0.368605 to 1 mol/m**3
+species.molar_flow through inlet: -0.0001001 mol/(m*s)
+species.molar_flow through outlet: 3.68612e-05 mol/(m*s)
+```
+
+With a uniform flow the concentration only varies along the channel and solves
+$D c'' - u c' - k c = 0$ with $c(0) = 1$ and $c'(L) = 0$; its decaying root is
+$\lambda = (u - \sqrt{u^2 + 4 k D}) / (2 D) = -0.99900$ 1/m (the plug-flow value
+$-k/u = -1$, nudged by dispersion), so $c(L) = 0.36861$ mol/m³ and the outlet
+carries $u \, c(L) \, H = 3.6861 \times 10^{-5}$ mol/(m·s), as computed. The
+difference between inlet and outlet, $6.32 \times 10^{-5}$ mol/(m·s), is what
+the reaction consumes. To see the transient filling of the channel, make the
+step `{type: transient, span: {end: 2000 s, step: 20 s}}` and add
+`initial: {concentration: 0 mol/m^3}` to the physics.
+
+## References
+
+- R. B. Bird, W. E. Stewart and E. N. Lightfoot, *Transport Phenomena*, 2nd ed.,
+  Wiley, 2002, chapters 17-19 (Fick's law, diffusion with reaction, the slab and
+  the semi-infinite medium).
+- J. Crank, *The Mathematics of Diffusion*, 2nd ed., Oxford University Press,
+  1975, §2.3 (error-function solution).
+- A. N. Brooks and T. J. R. Hughes, "Streamline upwind/Petrov-Galerkin
+  formulations for convection dominated flows with particular emphasis on the
+  incompressible Navier-Stokes equations", *Computer Methods in Applied
+  Mechanics and Engineering* 32 (1982) 199-259.
+- P. V. Danckwerts, "Continuous flow systems: distribution of residence times",
+  *Chemical Engineering Science* 2 (1953) 1-13 (outlet condition).

@@ -77,7 +77,7 @@ jobs:
           environment-file: conda-lock.yml
           environment-name: omphys
           cache-environment: true
-      - run: pip install -e ./core -e ./modules/heat -e ./modules/electric
+      - run: pip install -e ./core -e ./modules/heat -e ./modules/electric -e ./modules/species
       - run: python -m pytest -m integration -q
       - name: Integration tests with MPI (2 processes)
         run: mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider

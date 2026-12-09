@@ -1,0 +1,48 @@
+# A species carried along a channel by a uniform flow, dispersing and decaying.
+# Run it with:  omphys run examples/species/reactive_channel/model.yaml
+# The flow is uniform and the walls are impermeable, so the concentration only
+# varies along the channel (see README.md): c(L) = 0.3686 mol/m^3, and the
+# species leaves through the outlet at 3.686e-5 mol/s per metre of depth.
+schema_version: 1
+name: reactive_channel
+description: Channel 1 m x 10 cm, plug flow at 1 mm/s, dispersion 1e-6 m^2/s, decay 1e-3 1/s.
+
+geometry:
+  space: 2d
+  regions: [channel]
+  boundaries: [inlet, outlet]
+  # The flow goes along x; the walls (ymin, ymax) have no condition: impermeable.
+  source:
+    primitive: rectangle
+    size: [1 m, 10 cm]
+    sides: {inlet: xmin, outlet: xmax}
+
+mesh:
+  max_size: 1 cm
+
+materials:
+  water:
+    regions: channel
+    properties:
+      # An effective (dispersion) coefficient; molecular diffusion in water is ~1e-9 m^2/s.
+      diffusivity: 1e-6 m^2/s
+
+physics:
+  species:
+    type: species_transport
+    boundary_conditions:
+      - {type: concentration, boundaries: inlet, concentration: 1 mol/m^3}
+      - {type: outflow, boundaries: outlet}
+    sources:
+      # Cell Peclet number u h / (2 D) = 2.5 > 1: Galerkin alone would wiggle, so SUPG is on.
+      - {type: advection, velocity_x: 1 mm/s, streamline_stabilization: 1}
+      - {type: reaction, rate_constant: 1e-3 1/s}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+# The concentration along the centre line (reactive_channel_probes.csv and manifest.json).
+probes:
+  centre: {line: {from: [0 m, 5 cm], to: [1 m, 5 cm], points: 11}}
