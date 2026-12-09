@@ -20,6 +20,23 @@ All notable changes to this project are documented here. The format follows
   exact Jacobian the linear solve is GMRES (`preonly` and `cg` are switched). Docs:
   `heat_flow` on a radiating boundary at a fixed temperature is the conducted flow,
   `net_radiation` the radiation (model-file reference and theory page).
+- Monolithic coupling (ADR 0018, implementation plan item 3; ticket
+  `COUPLING_SEGREGATED_JOULE`). `coupling_strategy: monolithic` now runs: each coupled
+  group is one block system (the members' residuals as rows, each field in its own
+  space) solved by one Newton's method with every Jacobian block derived by UFL, cross
+  terms included, stationary and transient (θ scheme, quasi-static rows without mass).
+  Newton follows the step's `solver:` settings and each physics' rows must also converge
+  on their own scale (`blocks.block_norms`). `omphys validate`, `omphys run` and
+  `manifest.json` report the strategy, Newton's iterations and each member's residual.
+  `segregated` stays the default. Verified: same answers as segregated (Kohlrausch 1D and
+  3D to 7e-10 K, coupled MMS P1 1.99, P2 3.11, Euler 0.98, CN 2.08), quadratic Newton (5
+  iterations against 11 sweeps), a strongly coupled bar (T − T₀ = 319 K) where the fixed
+  point fails and Newton takes 11 iterations; serial and `mpirun -n 2`. How-to
+  `docs/how-to/choose-a-coupling-strategy.md`.
+- Joule heating checks asked for item 3 (Jânio, 09/12/2026): a 3D wire on a Gmsh mesh of
+  a cylinder (T(r) within 1.7e-3, the facetted section; Joule power = U I) and the energy
+  balance of every time step (stored energy = Joule input − convection losses, to 3e-13 of
+  the Joule power, backward Euler and Crank-Nicolson, both strategies).
 - Physics on part of the regions, solved on a sub-mesh (ADR 0025, PR 2; ticket
   `SUBDOMAIN_PHYSICS`). `physics.<label>.regions` with part of the regions now runs:
   heat, electric currents, solid mechanics and species transport are solved on a

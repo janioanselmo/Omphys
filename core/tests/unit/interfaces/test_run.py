@@ -248,3 +248,33 @@ def test_probe_lines_give_points_lines_and_steps() -> None:
         "heat.temperature at probe l: 290 to 310 K (5 points) at t = 60 s (main, step 2)",
     ]
     assert _probe_lines([]) == []
+
+
+def test_probe_lines_show_every_component_of_a_vector_field() -> None:
+    from omphys.interfaces.cli.main import _probe_lines
+
+    where = ("main", 1, "solid", "displacement")
+    point = ProbeSummary(
+        *where,
+        "tip",
+        "point",
+        "m",
+        -2e-3,
+        1e-4,
+        1,
+        components=(("x", 1e-4, 1e-4), ("y", -2e-3, -2e-3)),
+    )
+    line = ProbeSummary(
+        *where,
+        "top",
+        "line",
+        "m",
+        -2e-3,
+        1e-4,
+        11,
+        components=(("x", -1e-4, 1e-4), ("y", -2e-3, 0.0)),
+    )
+    assert _probe_lines([point, line]) == [
+        "solid.displacement at probe tip: x 0.0001, y -0.002 m",
+        "solid.displacement at probe top: x -0.0001 to 0.0001, y -0.002 to 0 m (11 points)",
+    ]

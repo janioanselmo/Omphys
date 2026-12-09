@@ -319,6 +319,23 @@ def test_manifest_summarises_the_probes(tmp_path: Path) -> None:
     }
 
 
+def test_manifest_lists_each_component_of_a_vector_field_on_a_probe() -> None:
+    from omphys.application.use_cases.run_model import _probe_entry
+
+    where = ("main", 1, "solid", "displacement")
+    xy = (("x", 1e-4, 2e-4), ("y", -2e-3, 0.0))
+    at_tip = (("x", 1e-4, 1e-4), ("y", -2e-3, -2e-3))
+    point = ProbeSummary(*where, "tip", "point", "m", -2e-3, 1e-4, 1, components=at_tip)
+    line = ProbeSummary(*where, "top", "line", "m", -2e-3, 2e-4, 11, components=xy)
+    tip = _probe_entry(point, {})
+    assert tip["components"] == ["x", "y"]
+    assert tip["value"] == [1e-4, -2e-3]
+    top = _probe_entry(line, {})
+    assert top["components"] == ["x", "y"]
+    assert top["min"] == [1e-4, -2e-3]
+    assert top["max"] == [2e-4, 0.0]
+
+
 def test_manifest_without_probes_has_no_probe_section(model_file: Path, tmp_path: Path) -> None:
     assert "probes" not in _run(model_file, tmp_path).manifest
 

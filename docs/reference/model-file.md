@@ -136,8 +136,8 @@ regions of every physics and its one-sided interfaces with the side in it.
 
 `omphys run` solves such a physics on a sub-mesh of its regions (also under
 MPI) and prints one line for it, with its cells and the cut area (m², m per
-metre of depth in 2D, 1 in 1D). Its output files hold only the sub-mesh; a
-probe point outside it gets an empty cell in the CSV file, with one note per
+metre of depth in 2D, a face count with unit `faces` in 1D). Its output files
+hold only the sub-mesh; a probe point outside it gets an empty cell in the CSV file, with one note per
 probe and physics. `manifest.json` records each such physics under
 `engine.subdomains`: regions, cells, unknowns, `cut_area` and `area_unit`, and
 the one-sided interfaces with their side and area. Boundary quantities (heat
@@ -247,8 +247,11 @@ physics:
   W/(m²·K)` in the steel): with the direct solver the temperatures stay within
   3e-8 K of the exact solution at `R_c = 1e-10 m²·K/W` (1e-6 K at 1e-12, 1e-4 K
   at 1e-14); with `iterative` (CG and GAMG) within the solver's tolerance (a few
-  1e-6 K) down to 1e-12. Below about `1e-6 h/k`, the contact is perfect for any
-  practical purpose: leave the condition out.
+  1e-6 K) down to 1e-12. **Practical limit:** keep `R_c` above about
+  `1e-6 h/k`, with `h` the element size at the interface and `k` the larger
+  conductivity of the two sides (4e-10 m²·K/W on that wall, for 1e-7 K with
+  MUMPS, the default direct solver). Below it the contact is perfect for any
+  practical purpose: leave the condition out (ADR 0020, section 5).
 - **Output.** With `xdmf`, one file per continuity group,
   `<study>_<physics>_<group>.xdmf`, named after the group's first region (and
   a `.bp` per group for P2/P3); open them together to see the jump. With
@@ -1010,7 +1013,8 @@ Physics are coupled in two ways (ADR 0018; theory in
   written in a field another physics solves (`electrical_conductivity`
   tabulated in `temperature`). Nothing else is needed.
 - **By a coupling entry**, from a `COUPLING` module (`omphys modules` lists
-  them), which adds terms to some physics:
+  them, with each role and the fields its physics must solve), which adds
+  terms to some physics:
 
 ```yaml
 couplings:
@@ -1032,12 +1036,19 @@ settings:
 ```yaml
 studies:
   main:
-    coupling_strategy: segregated          # default; monolithic is not available yet
+    coupling_strategy: segregated          # segregated (default) | monolithic
     steps:
       - type: stationary
         coupling_strategy: segregated      # optional; overrides the study's
         coupling: {tolerance: 1e-6, max_iterations: 30, relaxation: 1.0}   # the defaults
 ```
+
+| `coupling_strategy` | How a coupled group is solved |
+| --- | --- |
+| `segregated` (default) | fixed point: each physics in turn with Newton's method, the others held, until they agree; settings in `coupling:` |
+| `monolithic` | one Newton's method on the block system of all the group's fields, with the full Jacobian (cross terms derived by UFL); settings in the step's `solver:` (`relative_tolerance`, `absolute_tolerance`, `max_iterations`), `coupling:` does not apply; each physics' rows must also converge on their own scale |
+
+The settings of the segregated loop, `coupling:`:
 
 | Key | Meaning |
 | --- | --- |
@@ -1045,14 +1056,20 @@ studies:
 | `max_iterations` | fixed-point iterations per solve (per instant in a transient step), at least 1 |
 | `relaxation` | under-relaxation ω in (0, 1] of each update |
 
+Monolithic converges quadratically and survives strong coupling (a property that
+changes fast with another field) where the fixed point needs relaxation or
+fails; it solves a larger linear system. Both give the same answer to the
+tolerances. See [Coupled physics](../theory/multiphysics.md) and
+[Choose a coupling strategy](../how-to/choose-a-coupling-strategy.md).
+
 Checked by `omphys validate`: the coupling type exists; every role is bound
 to exactly one physics, which solves the role's fields with the right units;
 a physics takes at most one role; the regions exist and lie in every bound
 physics; the materials there have the properties a role reads; the same
 coupling is not given twice between the same physics; a field read from
 another physics is solved by exactly one physics, in the step or in an
-earlier one (then held at that result); `monolithic` is refused for a step
-with a coupled group, and adaptive time steps for coupled physics.
+earlier one (then held at that result); adaptive time steps are refused for
+coupled physics.
 
 ## What `omphys validate` checks
 

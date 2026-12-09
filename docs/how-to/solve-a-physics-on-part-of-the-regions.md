@@ -61,12 +61,12 @@ The physics sees three kinds of faces on its edge:
 `omphys run` prints a line per restricted physics:
 
 ```text
-    physics electric on regions conductor only (10 cells); cut faces 0 1, insulated
+    physics electric on regions conductor only (10 cells); cut faces 0 faces, insulated
 ```
 
 The cut area is in m² in 3D and on axisymmetric models, in m per metre of
-depth in 2D, and is a count (1 per face) in 1D. The output files hold only the
-sub-mesh. A probe point outside it is left empty in the CSV file, with a note:
+depth in 2D, and is a count of faces in 1D (unit `faces`). The output files
+hold only the sub-mesh. A probe point outside it is left empty in the CSV file, with a note:
 
 ```text
     probe across: 8 of 13 point(s) outside the regions of physics electric

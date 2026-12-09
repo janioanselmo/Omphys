@@ -552,6 +552,55 @@ keeps the former path, unchanged; members are solved with Newton (a linear
 member converges in one iteration); a physics whose field is broken on an
 interface (contact, ADR 0020) cannot be coupled yet.
 
+### Item 3 done (2026-12-09)
+
+Monolithic strategy, as decided in section 4: `coupling_strategy: monolithic`
+is accepted by `omphys validate` and solved by `omphys run`. Each coupled group
+is one block system whose rows are the members' residuals exactly as the
+segregated strategy builds them (θ scheme, coupling terms, quasi-static rows
+without mass) and whose unknowns are the members' functions, each in its own
+space; the core's `NewtonSolver` takes the list of rows (the block path built
+for contact resistance, ADR 0020) and UFL derives every Jacobian block. One
+PETSc matrix (`kind="mpi"`), the step's linear solver. No new file: the
+`_Block` of `coupled.py` and `blocks.block_norms`.
+
+- **Settings.** The step's `solver:` (Newton's tolerances and iteration
+  limit); `coupling:` stays the segregated loop's. Rows of different physics
+  have different units (A and W), so the whole-residual test of SNES is
+  followed by a per-physics one, ‖R_i‖ ≤ rtol ‖R_i(0)‖ (or ≤ atol), with up to
+  three more Newton runs; the report gives each member's relative residual.
+  Newton's iterations are reported as the group's `iterations`.
+- **Measured** (serial and `mpirun -n 2`, same numbers and iterations):
+  Kohlrausch 1D and 3D, monolithic = segregated to 4e-11 K (1D) and 7e-10 K
+  (3D), 5 Newton iterations against 11 sweeps; Newton's residual norms 4.1e8,
+  2.7e7, 5.8e4, 8.9e2, 0.50, 5.8e-7 (quadratic, local order 1.8). Strong
+  coupling (σ = σ₀(1 + β(T − T₀)), β = +0.02 1/K, T − T₀ = 319 K): the fixed
+  point does not converge in 100 iterations, Newton's method takes 11 and
+  meets the Kohlrausch relation to 4e-5. Coupled MMS with both strategies:
+  P1 1.99, P2 3.11; backward Euler 0.98, Crank-Nicolson 2.08; 4 Newton
+  iterations per stationary solve against 5 sweeps, 2 per time step against
+  4 to 5.
+- **3D wire and transient energy balance** (Jânio, 2026-12-09, answer 1 to the
+  questions of PR #89: in this item). Wire on a Gmsh mesh of a cylinder (P2,
+  first-order geometry): T(0) and T(R/2) − T_s within 1.7e-3 relative, the
+  facetted section being 0.12 % short of πR² (measured through the current);
+  Joule power = U I to 1e-8. Energy balance at every time step (1D, P1, σ(T),
+  convection only): ρc_p ∫(Tⁿ⁺¹ − Tⁿ)/Δt = θ(P − Q)ⁿ⁺¹ + (1 − θ)(P − Q)ⁿ,
+  every term integrated from the nodal fields of the probes, closes to 3e-13
+  of the Joule power, backward Euler and Crank-Nicolson, both strategies.
+- **σ linear in T in the Kohlrausch case** (answer 2): kept; why in
+  `docs/theory/multiphysics.md` (the two-point table is exact for it).
+- **Not done here** (separate items): field-split preconditioners for
+  iterative solves of the block system; adaptive coupled time steps; Anderson
+  acceleration of the segregated loop; coupling with contact resistance.
+  Notes for them: the adaptive step would be simple on top of this, since the
+  monolithic group is one Newton solve per step, so the single-field
+  controller (ADR 0023: two half-steps, error estimate, retry) only needs the
+  group's fields in its error norm and the block solve as its step; Anderson
+  acceleration would sit in `_iterate` (a short history of sweep differences
+  per member, a small least-squares problem per sweep, global norms), also
+  self-contained.
+
 ## Answers to the questions left open
 
 Jânio (2026-12-08) accepted every recommendation below, as written. The default

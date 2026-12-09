@@ -110,8 +110,10 @@ class CouplingStrategy(Enum):
     Attributes
     ----------
     MONOLITHIC
-        All fields in one system. Robust for strong coupling. Not available
-        yet (ADR 0018, phase 3): a model that needs it is refused.
+        All fields of a coupled group in one block system, solved by one
+        Newton's method with the full Jacobian (cross terms included), with
+        the step's solver settings. Robust for strong coupling; larger
+        systems (ADR 0018, item 3).
     SEGREGATED
         One physics at a time, iterating until they agree. Cheaper per
         iteration. The default (ADR 0018).
@@ -127,7 +129,9 @@ class CouplingSettings:
 
     In each stationary solve, or each time step, the physics of a coupled group
     are solved one after the other, the others frozen at their latest values,
-    and the sweep is repeated until the fields agree.
+    and the sweep is repeated until the fields agree. The monolithic strategy
+    does not use these settings: its one Newton's method follows the step's
+    :class:`SolverSettings`.
 
     Parameters
     ----------
