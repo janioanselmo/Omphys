@@ -33,20 +33,20 @@ FROM mambaorg/micromamba:2.10.0-debian13-slim@sha256:e1476182cd40eb1f7c0cfae4ade
 USER root
 COPY conda-lock.yml /tmp/conda-lock.yml
 # The licence texts live in each package's info/ folder, which only the package cache keeps:
-# copy them into the environment before the cache is removed (ADR 0030, section 5).
-ENV CONDA_PKGS_DIRS=/tmp/pkgs
+# copy them into the environment before the cache is removed (ADR 0030, section 5). The cache
+# folder is found rather than assumed (micromamba's default has moved between releases).
 RUN micromamba create -y -p /opt/omphys -f /tmp/conda-lock.yml \
- && copied=0 \
- && for dir in /tmp/pkgs/*/info/licenses; do \
-      [ -d "$dir" ] || continue; \
+ && find / -xdev -type d -path '*/info/licenses' -not -path '/opt/omphys/*' \
+      -not -path '/proc/*' > /tmp/licence-dirs \
+ && echo "licence folders found: $(wc -l < /tmp/licence-dirs), e.g. $(head -n 1 /tmp/licence-dirs)" \
+ && while read -r dir; do \
       pkg=$(basename "$(dirname "$(dirname "$dir")")"); \
       mkdir -p "/opt/omphys/share/licenses/conda/$pkg"; \
       cp -r "$dir"/. "/opt/omphys/share/licenses/conda/$pkg/"; \
-      copied=$((copied + 1)); \
-    done \
- && echo "licence folders copied: $copied" \
- && test "$copied" -gt 100 \
- && rm -rf /tmp/pkgs /tmp/conda-lock.yml
+    done < /tmp/licence-dirs \
+ && test "$(wc -l < /tmp/licence-dirs)" -gt 100 \
+ && micromamba clean -a -y -f \
+ && rm -rf /tmp/licence-dirs /tmp/conda-lock.yml "$MAMBA_ROOT_PREFIX/pkgs" /root/.cache
 COPY --from=wheels /requirements.txt /tmp/requirements.txt
 COPY --from=wheels /*.whl /tmp/wheels/
 # numpy is not in requirements.txt: the conda one stays. --no-deps everywhere: every
