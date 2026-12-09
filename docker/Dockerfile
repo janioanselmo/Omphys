@@ -34,14 +34,19 @@ USER root
 COPY conda-lock.yml /tmp/conda-lock.yml
 # The licence texts live in each package's info/ folder, which only the package cache keeps:
 # copy them into the environment before the cache is removed (ADR 0030, section 5).
+ENV CONDA_PKGS_DIRS=/tmp/pkgs
 RUN micromamba create -y -p /opt/omphys -f /tmp/conda-lock.yml \
- && for dir in "$MAMBA_ROOT_PREFIX"/pkgs/*/info/licenses; do \
+ && copied=0 \
+ && for dir in /tmp/pkgs/*/info/licenses; do \
+      [ -d "$dir" ] || continue; \
       pkg=$(basename "$(dirname "$(dirname "$dir")")"); \
       mkdir -p "/opt/omphys/share/licenses/conda/$pkg"; \
       cp -r "$dir"/. "/opt/omphys/share/licenses/conda/$pkg/"; \
+      copied=$((copied + 1)); \
     done \
- && micromamba clean -a -y -f \
- && rm -rf "$MAMBA_ROOT_PREFIX/pkgs" /tmp/conda-lock.yml
+ && echo "licence folders copied: $copied" \
+ && test "$copied" -gt 100 \
+ && rm -rf /tmp/pkgs /tmp/conda-lock.yml
 COPY --from=wheels /requirements.txt /tmp/requirements.txt
 COPY --from=wheels /*.whl /tmp/wheels/
 # numpy is not in requirements.txt: the conda one stays. --no-deps everywhere: every
