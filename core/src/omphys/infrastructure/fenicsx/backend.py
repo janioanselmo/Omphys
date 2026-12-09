@@ -47,6 +47,7 @@ from omphys.infrastructure.fenicsx.context import (
     LinearForms,
     NonlinearTerms,
 )
+from omphys.infrastructure.fenicsx.derived import write_derived_fields
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
     NewtonStatistics,
@@ -126,6 +127,11 @@ class FenicsxSolverBackend:
     including ``vtk``, each field is also written, the same way and at the same
     instants, to ``<stem>.pvd`` (VTK; ADR 0021). The field summaries
     (minimum and maximum) come from the solution itself, not from the files.
+
+    A formulation with ``derived_fields`` (a stress computed from a displacement)
+    gets them written after the solve, each to ``<stem>_<name>`` in the model's
+    formats, with its range among the field summaries (see
+    :func:`~omphys.infrastructure.fenicsx.derived.write_derived_fields`).
 
     A formulation with ``boundary_quantities`` gets them evaluated on each
     named boundary of the model after the solve and summed over the MPI
@@ -231,6 +237,9 @@ class FenicsxSolverBackend:
                             nonlinear_storage,
                             departures,
                         )
+                        derived = write_derived_fields(
+                            model, mesh, setup, step, states, output_dir, stem, summary, now
+                        )
                     warnings.extend(
                         _range_warning(str(study.name), number, summary, d) for d in departures
                     )
@@ -272,6 +281,8 @@ class FenicsxSolverBackend:
                     if written.note is not None and written.note not in notes:
                         notes.append(written.note)
                     fields.append(summary)
+                    files.extend(derived.files)
+                    fields.extend(derived.summaries)
                     unknowns += dofs
                     if isinstance(step, Transient) and step.adaptive is None:
                         time_steps += step.span.number_of_steps
@@ -458,7 +469,8 @@ class FenicsxSolverBackend:
         states[label] = uh
         if departures is not None:
             departures.extend(monitor.departures())
-        local = uh.x.array[: uh.function_space.dofmap.index_map.size_local]
+        owned = uh.function_space.dofmap.index_map.size_local  # nodes; values are unrolled
+        local = uh.x.array[: owned * uh.function_space.dofmap.index_map_bs]
         # A process may own no degree of freedom (a mesh of a few cells under MPI): the
         # identities keep the reduction collective instead of raising on that process only.
         low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
@@ -473,16 +485,18 @@ class FenicsxSolverBackend:
         quantities: list[_Integral] = []
         for item in items:
             if isinstance(item, BoundaryReaction):
+                sign = -1.0 if item.inward else 1.0
                 try:
-                    flows = boundary_reactions(context, residual, forms.bcs)
+                    flows = boundary_reactions(context, residual, forms.bcs, item.component)
+                    inner = interface_reactions(context, residual, forms.bcs, item.component)
                 except SimulationError as error:
                     raise SimulationError(f"physics {label}: {error}") from error
                 quantities.extend(
-                    (item.name, b, item.unit, v, flow_instant, None) for b, v in flows
+                    (item.name, b, item.unit, sign * v + 0.0, flow_instant, None) for b, v in flows
                 )
                 quantities.extend(
-                    (item.name, b, item.unit, v, flow_instant, (leaves, enters))
-                    for b, leaves, enters, v in interface_reactions(context, residual, forms.bcs)
+                    (item.name, b, item.unit, sign * v + 0.0, flow_instant, (leaves, enters))
+                    for b, leaves, enters, v in inner
                 )
             else:
                 flows = integrate_over_boundaries(context, item.integrand)
@@ -555,6 +569,12 @@ class FenicsxSolverBackend:
         groups = broken.contexts
         forms = [formulation.stationary(group, setup) for group in groups]
         field_name = forms[0].field_name
+        if forms[0].space.dofmap.index_map_bs != 1:
+            msg = (
+                f"physics {label}: a vector field with a condition that breaks it on an "
+                "interface is not solved yet (ADR 0020)"
+            )
+            raise SimulationError(msg)
         for part in forms:
             _refuse_time_in_bilinear_form(context, part)
         unknowns = [fem.Function(part.space, name=field_name) for part in forms]
@@ -797,7 +817,11 @@ def _broken_summary(
     from mpi4py import MPI
 
     comm = solutions[0].function_space.mesh.comm
-    owned = [s.x.array[: s.function_space.dofmap.index_map.size_local] for s in solutions]
+    maps = [s.function_space.dofmap for s in solutions]
+    owned = [
+        s.x.array[: m.index_map.size_local * m.index_map_bs]
+        for s, m in zip(solutions, maps, strict=True)
+    ]
     low = comm.allreduce(min(float(o.min(initial=float("inf"))) for o in owned), op=MPI.MIN)
     high = comm.allreduce(max(float(o.max(initial=float("-inf"))) for o in owned), op=MPI.MAX)
     return FieldSummary(label, name, unit, low, high, instant)
@@ -820,17 +844,22 @@ def _broken_reactions(
     it; a contact interface gets the coupling terms of the residual, for each
     side (:func:`~omphys.infrastructure.fenicsx.blocks.contact_flows`).
     ``instant`` is the time the flows refer to (``None`` in a stationary step).
+    The item's ``component`` and ``inward`` apply as for a continuous field
+    (broken fields are scalar for now).
     """
+    sign = -1.0 if item.inward else 1.0
     outer: dict[str, float] = {}
     inner: dict[str, list[tuple[str, str, float]]] = {}
     for index, group in enumerate(broken.contexts):
         residual = residuals[index]
-        for b, v in boundary_reactions(group, residual, bcs[index]):
-            outer[b] = outer.get(b, 0.0) + v
-        for b, leaves, enters, v in interface_reactions(group, residual, bcs[index]):
-            inner.setdefault(b, []).append((leaves, enters, v))
+        for b, v in boundary_reactions(group, residual, bcs[index], item.component):
+            outer[b] = outer.get(b, 0.0) + sign * v
+        for b, leaves, enters, v in interface_reactions(
+            group, residual, bcs[index], item.component
+        ):
+            inner.setdefault(b, []).append((leaves, enters, sign * v))
     for b, leaves, enters, v in contact_flows(broken, residuals, tests):
-        inner.setdefault(b, []).append((leaves, enters, v))
+        inner.setdefault(b, []).append((leaves, enters, sign * v))
     quantities: list[_Integral] = [
         (item.name, b, item.unit, v, instant, None) for b, v in outer.items()
     ]
