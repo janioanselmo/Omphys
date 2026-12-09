@@ -108,7 +108,7 @@ The FEM stack (dolfinx, PETSc, MPI, Gmsh) is installed through conda-forge or Do
 ```bash
 conda-lock install -n omphys conda-lock.yml && conda activate omphys   # exact versions (or: conda env create -f environment.yml)
 # or
-docker build -f docker/Dockerfile -t omphys . && docker run --rm -it omphys omphys modules
+docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys omphys modules   # from 0.1.0 on (or build it: docker build -f docker/Dockerfile -t omphys .)
 ```
 
 On Windows, use WSL2 or Docker.
