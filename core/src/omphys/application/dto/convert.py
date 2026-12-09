@@ -24,6 +24,7 @@ from omphys.application.dto.schema import (
     MaterialFileDoc,
     MeshDoc,
     ModelDoc,
+    OutputDoc,
     PhysicsDoc,
     ProbeDoc,
     PropertyDoc,
@@ -74,7 +75,13 @@ from omphys.domain.physics import (
     check_initial_value,
     check_parameters,
 )
-from omphys.domain.results import LineProbe, PointProbe, Probe
+from omphys.domain.results import (
+    LineProbe,
+    OutputFormat,
+    OutputSettings,
+    PointProbe,
+    Probe,
+)
 from omphys.domain.shared import (
     DomainError,
     Identifier,
@@ -344,9 +351,11 @@ class _Converter:
         physics = [self.physics(label, p) for label, p in doc.physics.items()]
         studies = [self.study(label, s) for label, s in doc.studies.items()]
         probes = [self.probe(label, p) for label, p in doc.probes.items()]
+        output = self.attempt(("output", "formats"), _output, doc.output)
         if self.problems:
             return None
         assert name is not None and geometry is not None and mesh is not None
+        assert output is not None
         try:
             return SimulationModel(
                 name=name,
@@ -357,6 +366,7 @@ class _Converter:
                 mesh=mesh,
                 description=doc.description,
                 probes=tuple(p for p in probes if p is not None),
+                output=output,
             )
         except ModelValidationError as error:
             self.problems.extend(
@@ -622,6 +632,10 @@ def _interface(base: Geometry, name: str, doc: InterfaceDoc, restricted: bool) -
     )
     Geometry(base.space, base.regions, (interface,))  # the domain's checks, for this entry
     return interface
+
+
+def _output(doc: OutputDoc) -> OutputSettings:
+    return OutputSettings(tuple(OutputFormat(name) for name in doc.formats))
 
 
 def _length(value: QuantityText) -> Quantity:

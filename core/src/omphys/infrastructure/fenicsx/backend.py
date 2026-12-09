@@ -13,6 +13,7 @@ from omphys.application.ports.simulation import (
     FieldSummary,
     MeshedGeometry,
     ProbeSummary,
+    RangeWarning,
     SimulationError,
     SolveResult,
 )
@@ -43,6 +44,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions
+from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import integrate
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
@@ -99,12 +101,19 @@ class FenicsxSolverBackend:
     ``time_steps_failed`` (solver failures retried with a smaller step) and
     ``time_step_min_s`` / ``time_step_max_s`` (accepted steps, in s).
 
+    A formulation with ``storage`` (ADR 0024) whose stored quantity is
+    nonlinear in the field (a tabulated heat capacity) has its transient
+    steps solved with Newton's method on the difference of the stored
+    quantity; the manifest then lists those physics in ``nonlinear_storage``.
+
     XDMF holds only fields of the mesh's geometry degree (P1 on a linear
     mesh). A field of another degree, such as P2, is interpolated into that
     space before it is written: the file keeps its values at the mesh nodes
     and loses the higher-order part between them. A Lagrange field of a
     higher degree than the geometry is also written, without loss, to a VTX
-    file ``<stem>.bp`` (see :class:`FieldOutput`). The field summaries
+    file ``<stem>.bp`` (see :class:`FieldOutput`). With ``output.formats``
+    including ``vtk``, each field is also written, the same way and at the same
+    instants, to ``<stem>.pvd`` (VTK; ADR 0021). The field summaries
     (minimum and maximum) come from the solution itself, not from the files.
 
     A formulation with ``boundary_quantities`` gets them evaluated on each
@@ -119,6 +128,13 @@ class FenicsxSolverBackend:
     solved (:class:`~omphys.infrastructure.fenicsx.probes.ProbePoints`) and
     each field is sampled on them whenever it is written, into
     ``<stem>_probes.csv``.
+
+    For every material property the formulation used that is tabulated in the
+    solved field or has a ``valid_for`` range in it, the range of the field
+    over the cells of the material's regions (nodal values; in a transient,
+    the initial value and every accepted time step) is compared with the
+    table's first and last points and with ``valid_for``. A field that leaves
+    them gives a :class:`RangeWarning` (ADR 0024, section 5); the run goes on.
     """
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
@@ -161,6 +177,8 @@ class FenicsxSolverBackend:
         time_steps = 0
         newton = NewtonStatistics()
         stepping = StepStatistics()  # adaptive transient steps
+        nonlinear_storage: list[str] = []
+        warnings: list[RangeWarning] = []
         started = time.perf_counter()
         for study in model.studies:
             states: dict[str, Any] = {}
@@ -172,6 +190,7 @@ class FenicsxSolverBackend:
                         continue
                     where = f"{study.name}_step{number}" if numbered else str(study.name)
                     stem = f"{where}_{setup.label}"
+                    departures: list[TableDeparture] = []
                     with single_threaded():
                         written, summary, dofs, statistics, quantities, sampled = self._solve_one(
                             model,
@@ -184,7 +203,12 @@ class FenicsxSolverBackend:
                             now,
                             points,
                             stepping,
+                            nonlinear_storage,
+                            departures,
                         )
+                    warnings.extend(
+                        _range_warning(str(study.name), number, summary, d) for d in departures
+                    )
                     boundary.extend(
                         BoundaryQuantity(
                             str(study.name), number, summary.physics, name, b, unit, value, at
@@ -239,12 +263,16 @@ class FenicsxSolverBackend:
         if newton.solves:
             info["newton_iterations"] = newton.iterations
             info["newton_strategy"] = newton.strategy
+        if nonlinear_storage:
+            info["nonlinear_storage"] = nonlinear_storage
         if newton.continued:
             info["newton_continued"] = newton.continued
             info["newton_pseudo_steps"] = newton.pseudo_steps
         if notes:
             info["notes"] = notes
-        return SolveResult(tuple(files), tuple(fields), info, tuple(boundary), tuple(probes))
+        return SolveResult(
+            tuple(files), tuple(fields), info, tuple(boundary), tuple(probes), tuple(warnings)
+        )
 
     def _solve_one(
         self,
@@ -258,6 +286,8 @@ class FenicsxSolverBackend:
         now: float = 0.0,
         points: ProbePoints | None = None,
         stepping: StepStatistics | None = None,
+        nonlinear_storage: list[str] | None = None,
+        departures: list[TableDeparture] | None = None,
     ) -> tuple[
         FieldOutput, FieldSummary, int, NewtonStatistics, list[_Integral], ProbeOutput | None
     ]:
@@ -269,7 +299,9 @@ class FenicsxSolverBackend:
         quantities (name, boundary, unit, value, time) and the probe output (``None``
         without probes). The probes are sampled at the instants the field is written (the
         time of a stationary step is ``now``). ``stepping`` receives the counts of an
-        adaptive transient step.
+        adaptive transient step; ``nonlinear_storage`` receives the label of the
+        physics if its transient step used a nonlinear stored quantity (ADR 0024);
+        ``departures`` the material tables and validity ranges the field left.
         """
         import ufl
         from dolfinx import fem
@@ -297,8 +329,11 @@ class FenicsxSolverBackend:
             if points is None
             else ProbeOutput(output_dir, stem, points, forms.field_name, variable.si_unit)
         )
+        monitor = TableRangeMonitor(context, forms.field_name, variable.si_unit)
         with (
-            FieldOutput(output_dir, stem, forms.space, forms.field_name) as output,
+            FieldOutput(
+                output_dir, stem, forms.space, forms.field_name, model.output.formats
+            ) as output,
             sampler if sampler is not None else nullcontext(),
         ):
             try:
@@ -319,7 +354,13 @@ class FenicsxSolverBackend:
                 elif isinstance(step, Transient):
                     uh = fem.Function(forms.space, name=forms.field_name)
                     _set_start(uh, context, previous, None)
-                    mass = formulation.mass(context, setup, forms.space)
+                    storage_of = getattr(formulation, "storage", None)
+                    storage = None if storage_of is None else storage_of(context, setup, unknown)
+                    mass = None
+                    if storage is None:
+                        mass = formulation.mass(context, setup, forms.space)
+                    elif nonlinear_storage is not None and label not in nonlinear_storage:
+                        nonlinear_storage.append(label)
 
                     def write(at: float, state: Any) -> None:
                         output.write(state, at)
@@ -344,18 +385,25 @@ class FenicsxSolverBackend:
                         last_step,
                         statistics,
                         stepping,
+                        storage,
+                        lambda _, state: monitor.observe(state),
                     )
                     instant = step.span.end.si_value
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             if instant is None:
+                monitor.observe(uh)
                 output.write(uh)
                 if sampler is not None:
                     sampler.write(uh, now)
         states[label] = uh
+        if departures is not None:
+            departures.extend(monitor.departures())
         local = uh.x.array[: uh.function_space.dofmap.index_map.size_local]
-        low = comm.allreduce(float(local.min()), op=MPI.MIN)
-        high = comm.allreduce(float(local.max()), op=MPI.MAX)
+        # A process may own no degree of freedom (a mesh of a few cells under MPI): the
+        # identities keep the reduction collective instead of raising on that process only.
+        low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
+        high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
         index_map = uh.function_space.dofmap.index_map
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
         summary = FieldSummary(label, forms.field_name, variable.si_unit, low, high, instant)
@@ -379,6 +427,26 @@ class FenicsxSolverBackend:
 
 _Integral = tuple[str, str, str, float, float | None]
 """A boundary quantity before it is labelled: name, boundary, unit, value and time."""
+
+
+def _range_warning(
+    study: str, step: int, summary: FieldSummary, departure: TableDeparture
+) -> RangeWarning:
+    """Label a departure of a field from a material table with its study, step and field."""
+    return RangeWarning(
+        study,
+        step,
+        summary.physics,
+        departure.material,
+        departure.property,
+        departure.regions,
+        summary.name,
+        summary.unit,
+        departure.kind,
+        departure.limits,
+        departure.minimum,
+        departure.maximum,
+    )
 
 
 def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[tuple[str, float]]:

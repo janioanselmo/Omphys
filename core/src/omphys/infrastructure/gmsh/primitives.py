@@ -16,6 +16,24 @@ names its sides; the primitive is the model's single region::
 Sides are ``xmin``, ``xmax``, ``ymin``, ``ymax``, ``zmin`` and ``zmax``; a
 boundary may group several (``walls: [xmin, xmax]``). Sides without a name
 get the physics' natural condition (insulated, for heat). Coordinates are in m.
+
+An ``interval`` may instead be a wall of several regions (ADR 0020, answer 6):
+``layers`` replaces ``size`` and gives each declared region its thickness, in
+declaration order along x from the origin::
+
+    geometry:
+      space: 1d
+      regions: [copper, steel]
+      boundaries: [left, right]
+      interfaces:
+        joint: {between: [copper, steel]}
+      source:
+        primitive: interval
+        layers: {copper: 10 mm, steel: 20 mm}
+        sides: {left: xmin, right: xmax}
+
+Consecutive layers share their end point, so the mesh is conforming and the
+interfaces between them are found on it (``common.tag_interfaces``).
 Gmsh, dolfinx and mpi4py are imported inside the methods (infrastructure rule).
 """
 
@@ -25,7 +43,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from omphys.application.dto.convert import quantity
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
@@ -33,7 +58,14 @@ from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError
 from omphys.infrastructure.engine import engine_missing
-from omphys.infrastructure.gmsh.common import apply_mesh_settings, check_mesh_settings, to_dolfinx
+from omphys.infrastructure.gmsh.common import (
+    apply_mesh_settings,
+    check_mesh_settings,
+    model_tags,
+    outer_boundary_names,
+    tag_interfaces,
+    to_dolfinx,
+)
 
 Side = Literal["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"]
 _DIMENSION = {"interval": 1, "rectangle": 2, "box": 3}
@@ -54,11 +86,19 @@ class PrimitiveSource(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     primitive: Literal["interval", "rectangle", "box"]
-    size: list[str | float] = Field(min_length=1, max_length=3)
+    size: list[str | float] | None = Field(default=None, min_length=1, max_length=3)
+    layers: dict[str, str | float] | None = Field(default=None, min_length=1)
     origin: list[str | float] | None = None
     sides: dict[str, Annotated[list[Side], BeforeValidator(_as_list)]] = Field(
         default_factory=dict
     )
+
+    @model_validator(mode="after")
+    def _size_or_layers(self) -> PrimitiveSource:
+        if (self.size is None) == (self.layers is None):
+            msg = "give exactly one of size and layers (layers: interval only)"
+            raise ValueError(msg)
+        return self
 
 
 def _lengths(values: list[str | float], what: str, dimension: int) -> list[float]:
@@ -75,6 +115,46 @@ def _lengths(values: list[str | float], what: str, dimension: int) -> list[float
     return lengths
 
 
+def _thicknesses(spec: PrimitiveSource) -> list[float]:
+    """Thickness of each layer, in m, in order along x."""
+    lengths = []
+    for name, value in (spec.layers or {}).items():
+        where = f"geometry.source.layers.{name}"
+        try:
+            q = quantity(value).require_dimension("m", name=where)
+        except DomainError as error:
+            raise SimulationError(str(error)) from error
+        if q.si_value <= 0:
+            msg = f"{where} must be a positive length, got {value}"
+            raise SimulationError(msg)
+        lengths.append(q.si_value)
+    return lengths
+
+
+def _check_layers(model: SimulationModel, spec: PrimitiveSource) -> None:
+    """Raise unless ``layers`` names every declared region once, in declaration order."""
+    if spec.primitive != "interval":
+        msg = f"geometry.source.layers is only for the interval primitive, not {spec.primitive}"
+        raise SimulationError(msg)
+    declared = [str(name) for name in model.geometry.region_names]
+    named = list(spec.layers or {})
+    if set(declared) != set(named):
+        missing = ", ".join(sorted(set(declared) - set(named))) or "-"
+        extra = ", ".join(sorted(set(named) - set(declared))) or "-"
+        msg = (
+            "geometry.source.layers must name every declared region and nothing else "
+            f"(missing: {missing}; not declared: {extra})"
+        )
+        raise SimulationError(msg)
+    if declared != named:
+        msg = (
+            "geometry.source.layers must follow the order of geometry.regions "
+            f"({', '.join(declared)}), which is their order along x; got {', '.join(named)}"
+        )
+        raise SimulationError(msg)
+    _thicknesses(spec)
+
+
 def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> PrimitiveSource:
     """Check ``geometry.source`` against the model.
 
@@ -86,21 +166,32 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
     if source is None:
         msg = "geometry.source is required to build the geometry (e.g. primitive: box)"
         raise SimulationError(msg)
+    if "interfaces" in source:
+        msg = (
+            "geometry.source.interfaces is not supported for primitives: an interface "
+            "takes every facet its two regions share (consecutive layers share one point)"
+        )
+        raise SimulationError(msg)
     try:
         spec = PrimitiveSource.model_validate(source)
     except ValidationError as error:
         first = error.errors()[0]
-        where = ".".join(str(p) for p in first["loc"])
-        msg = f"geometry.source.{where}: {first['msg']}"
+        where = "".join(f".{p}" for p in first["loc"])
+        msg = f"geometry.source{where}: {first['msg']}"
         raise SimulationError(msg) from error
     geometry = model.geometry
     if geometry.space not in _SPACES[spec.primitive]:
         msg = f"primitive {spec.primitive} does not fit space {geometry.space.value}"
         raise SimulationError(msg)
-    if len(geometry.regions) != 1:
-        msg = f"a primitive is a single region, but the model declares {len(geometry.regions)}"
+    if spec.layers is not None:
+        _check_layers(model, spec)
+    elif len(geometry.regions) != 1:
+        msg = (
+            f"a primitive is a single region, but the model declares {len(geometry.regions)}"
+            " (an interval takes several as layers)"
+        )
         raise SimulationError(msg)
-    declared = {str(name) for name in geometry.boundary_names}
+    declared = set(outer_boundary_names(model))
     named = set(spec.sides)
     if declared != named:
         missing = ", ".join(sorted(declared - named)) or "-"
@@ -110,10 +201,11 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
             f"(missing: {missing}; not declared: {extra})"
         )
         raise SimulationError(msg)
-    sizes = _lengths(spec.size, "size", _DIMENSION[spec.primitive])
-    if any(length <= 0 for length in sizes):
-        msg = f"geometry.source.size must be positive, got {', '.join(map(str, spec.size))}"
-        raise SimulationError(msg)
+    if spec.size is not None:
+        sizes = _lengths(spec.size, "size", _DIMENSION[spec.primitive])
+        if any(length <= 0 for length in sizes):
+            msg = f"geometry.source.size must be positive, got {', '.join(map(str, spec.size))}"
+            raise SimulationError(msg)
     if geometry.space is Space.AXISYMMETRIC and spec.origin:
         radius = _lengths(spec.origin, "origin", 2)[0]
         if radius < 0:
@@ -152,22 +244,30 @@ class GmshPrimitiveMesher:
         """
         spec = parse_source(model, source)
         dimension = _DIMENSION[spec.primitive]
-        size = _lengths(spec.size, "size", dimension)
         origin = _lengths(spec.origin, "origin", dimension) if spec.origin else [0.0] * dimension
         check_mesh_settings(model)
-        region = str(model.geometry.region_names[0])
-        boundaries = [str(name) for name in model.geometry.boundary_names]
-        return _build(spec, size, origin, region, boundaries, model)
+        regions = [str(name) for name in model.geometry.region_names]
+        if spec.size is not None:
+            size = _lengths(spec.size, "size", dimension)
+            layers = [(regions[0], size[0])] if dimension == 1 else []
+        else:
+            layers = list(zip(regions, _thicknesses(spec), strict=True))
+            size = [sum(thickness for _, thickness in layers)]
+        return _build(spec, size, origin, layers, model)
 
 
 def _build(
     spec: PrimitiveSource,
     size: list[float],
     origin: list[float],
-    region: str,
-    boundaries: list[str],
+    layers: list[tuple[str, float]],
     model: SimulationModel,
 ) -> MeshedGeometry:
+    """Build, tag and mesh the primitive on rank 0, distribute it and tag its interfaces.
+
+    ``layers`` (region and thickness in m, along x) describes an interval; it
+    is empty for a rectangle or a box, which are the model's single region.
+    """
     try:
         import gmsh
         from mpi4py import MPI
@@ -176,33 +276,56 @@ def _build(
 
     comm = MPI.COMM_WORLD
     dimension = len(size)
-    region_tags = {region: 1}
-    boundary_tags = {name: index for index, name in enumerate(boundaries, start=1)}
+    region_tags, boundary_tags, interface_tags = model_tags(model)
     gmsh.initialize()
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         if comm.rank == 0:
             gmsh.model.add(str(model.name))
-            entity = _add_primitive(gmsh, spec.primitive, origin, size)
-            gmsh.model.occ.synchronize()
-            gmsh.model.addPhysicalGroup(dimension, [entity], region_tags[region], name=region)
-            sides = _sides(gmsh, dimension, entity, origin, size)
+            if layers:
+                entities, sides = _add_layers(gmsh, origin[0], layers)
+            else:
+                entity = _add_primitive(gmsh, spec.primitive, origin, size)
+                gmsh.model.occ.synchronize()
+                entities = {next(iter(region_tags)): [entity]}
+                sides = _sides(gmsh, dimension, entity, origin, size)
+            for region, tags in entities.items():
+                gmsh.model.addPhysicalGroup(dimension, tags, region_tags[region], name=region)
             for name, side_list in spec.sides.items():
                 tags = [sides[side] for side in side_list]
                 gmsh.model.addPhysicalGroup(dimension - 1, tags, boundary_tags[name], name=name)
             apply_mesh_settings(gmsh, model)
             gmsh.model.mesh.generate(dimension)
-        return to_dolfinx(gmsh, comm, dimension, region_tags, boundary_tags)
+        meshed = to_dolfinx(gmsh, comm, dimension, region_tags, boundary_tags)
     finally:
         gmsh.finalize()
+    return tag_interfaces(meshed, model, interface_tags)
+
+
+def _add_layers(
+    gmsh: Any, start: float, layers: list[tuple[str, float]]
+) -> tuple[dict[str, list[int]], dict[str, int]]:
+    """Add the segments of an interval along x; consecutive ones share their end point.
+
+    Returns
+    -------
+    tuple of dict
+        The line tags of each region and the point tags of ``xmin`` and ``xmax``.
+    """
+    occ = gmsh.model.occ
+    position = start
+    points = [int(occ.addPoint(position, 0, 0))]
+    entities: dict[str, list[int]] = {}
+    for region, thickness in layers:
+        position += thickness
+        points.append(int(occ.addPoint(position, 0, 0)))
+        entities[region] = [int(occ.addLine(points[-2], points[-1]))]
+    occ.synchronize()
+    return entities, {"xmin": points[0], "xmax": points[-1]}
 
 
 def _add_primitive(gmsh: Any, primitive: str, origin: list[float], size: list[float]) -> int:
     occ = gmsh.model.occ
-    if primitive == "interval":
-        start = occ.addPoint(origin[0], 0, 0)
-        end = occ.addPoint(origin[0] + size[0], 0, 0)
-        return int(occ.addLine(start, end))
     if primitive == "rectangle":
         return int(occ.addRectangle(origin[0], origin[1], 0, size[0], size[1]))
     return int(occ.addBox(*origin, *size))

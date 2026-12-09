@@ -21,7 +21,13 @@ from omphys.domain.physics import PhysicsSetup
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity, UnknownEntityError
 from omphys.domain.study import Stationary, Step
-from omphys.infrastructure.fenicsx.expressions import UflScope, interpolate_table, to_ufl
+from omphys.infrastructure.fenicsx.expressions import (
+    TableFactor,
+    UflScope,
+    integrate_table_product,
+    interpolate_table,
+    to_ufl,
+)
 
 __all__ = [
     "BoundaryIntegrand",
@@ -31,6 +37,7 @@ __all__ = [
     "FenicsxFormulation",
     "LinearForms",
     "NonlinearTerms",
+    "Storage",
     "WeightedMeasure",
     "interpolate_table",
 ]
@@ -155,6 +162,34 @@ class BoundaryQuantities(Protocol):
         ...
 
 
+class Storage(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: a stored quantity nonlinear in the field.
+
+    A transient step then solves ``d/dt S(u; v) + a(u, v) - L(v) + N(u; v) = 0``
+    in place of ``m(du/dt, v) + ...`` (ADR 0024): the θ scheme takes the
+    difference ``(S(u^{n+1}; v) - S(u^n; v)) / dt``, not θ-weighted, and the
+    step goes through Newton's method even without nonlinear terms.
+    """
+
+    def storage(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
+        """Return the form ``S(u; v) = integral of e(u) v dx``, or ``None`` to use ``mass``.
+
+        Called only in transient steps, so a stationary model need not have
+        the properties it uses.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`FenicsxFormulation.stationary`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        u : Any
+            dolfinx function, as for :meth:`FenicsxFormulation.nonlinear`; the
+            backend evaluates the old level with ``ufl.replace(S, {u: previous})``.
+        """
+        ...
+
+
 class FenicsxFormulation(Protocol):
     """Weak form of one physics for FEniCSx, published by a module (``omphys.fenicsx``).
 
@@ -179,6 +214,11 @@ class FenicsxFormulation(Protocol):
     :class:`BoundaryQuantities`): the backend then evaluates them on each
     named boundary after solving (an integral, or the consistent flow of the
     field) and records them in the run manifest.
+
+    A formulation may also define ``storage`` (see :class:`Storage`): a stored
+    quantity that is nonlinear in the field (a heat capacity tabulated in
+    temperature, ADR 0024). When it returns a form, a transient step uses it in
+    place of :meth:`mass`, which is then not called.
     """
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
@@ -283,6 +323,7 @@ class FenicsxContext:
         self.cell_tags = data.cell_tags
         self.facet_tags = data.facet_tags
         self._updates: list[tuple[Any, Any]] = []  # (function, compiled expression) in time
+        self._used_properties: list[str] = []  # material properties the forms asked for
 
     @cached_property
     def time(self) -> Any:
@@ -347,8 +388,73 @@ class FenicsxContext:
         return int(self.meshed.region_tags[str(name)])
 
     def boundary_tag(self, name: Identifier) -> int:
-        """Physical tag of a boundary."""
+        """Physical tag of an outer boundary."""
         return int(self.meshed.boundary_tags[str(name)])
+
+    def interface_tag(self, name: Identifier) -> int:
+        """Physical tag of an interface between two regions (ADR 0020)."""
+        return int(self.meshed.interface_tags[str(name)])
+
+    def facet_tag(self, name: Identifier) -> int:
+        """Physical tag of an outer boundary or an interface, in the facet tags."""
+        key = str(name)
+        if key in self.meshed.interface_tags:
+            return int(self.meshed.interface_tags[key])
+        return int(self.meshed.boundary_tags[key])
+
+    def interface_sides(self, name: Identifier) -> tuple[Identifier, Identifier]:
+        """Return the two regions of an interface: ``(first, second)``, its ``'+'`` and ``'-'``."""
+        sides = self.model.geometry.boundary(name).sides
+        if sides is None:  # pragma: no cover - callers pass interfaces
+            msg = f"{name} is an outer boundary, not an interface between two regions"
+            raise SimulationError(msg)
+        return sides
+
+    def interface_normal(self, name: Identifier) -> Any:
+        """Return the unit normal of an interface, from its first region into its second.
+
+        Valid inside integrals over :meth:`dS` of that interface, whose ``'+'``
+        side is the first region.
+        """
+        import ufl
+
+        del name  # every interface is oriented the same way: '+' is its first region
+        return ufl.FacetNormal(self.mesh)("+")
+
+    @cached_property
+    def _interface_data(self) -> list[tuple[int, Any]]:
+        """Ordered interior-facet integration entities of every interface (ADR 0020, O1).
+
+        For each interface, ``(cell, local facet)`` of its first region come
+        first, so that ``'+'`` is the first region in :meth:`dS` (UFL's own
+        choice of side is arbitrary). Owned facets only, as dolfinx assembles;
+        the mesh is ghosted across shared facets, so both cells are local.
+        """
+        import numpy as np
+        from dolfinx import fem
+
+        topology = self.mesh.topology
+        tdim = topology.dim
+        topology.create_connectivity(tdim - 1, tdim)
+        topology.create_connectivity(tdim, tdim - 1)
+        cell_map = topology.index_map(tdim)
+        region = np.full(cell_map.size_local + cell_map.num_ghosts, -1, dtype=np.int64)
+        region[self.cell_tags.indices] = self.cell_tags.values
+        data: list[tuple[int, Any]] = []
+        for name in self.model.geometry.interface_names:
+            if str(name) not in self.meshed.interface_tags:  # pragma: no cover - mesher tags all
+                continue
+            tag = self.interface_tag(name)
+            facets = self.facet_tags.find(tag)
+            entities = fem.compute_integration_domains(
+                fem.IntegralType.interior_facet, topology, facets
+            )
+            pairs = np.array(entities, dtype=np.int32).reshape(-1, 4)
+            first = self.region_tag(self.interface_sides(name)[0])
+            swap = region[pairs[:, 0]] != first
+            pairs[swap] = pairs[swap][:, [2, 3, 0, 1]]
+            data.append((tag, pairs.reshape(np.shape(entities))))
+        return data
 
     def regions(self) -> tuple[Identifier, ...]:
         """Regions where the physics applies."""
@@ -380,6 +486,24 @@ class FenicsxContext:
 
         measure = ufl.Measure("ds", domain=self.mesh, subdomain_data=self.facet_tags)
         return self._weighted(measure(tuple(self.boundary_tag(b) for b in boundaries)))
+
+    def dS(self, interfaces: Iterable[Identifier]) -> Any:  # noqa: N802 - UFL's name
+        """Measure over some interfaces between two regions (ADR 0020).
+
+        The ``'+'`` side of each interface is its first region (``between``),
+        so ``n('+')`` points from the first region into the second (see
+        :meth:`interface_normal`). Integrands must be restricted (``v('+')``);
+        on axisymmetric models the weight ``2 pi r('+')`` is added.
+        """
+        import math
+
+        import ufl
+
+        measure = ufl.Measure("dS", domain=self.mesh, subdomain_data=self._interface_data)
+        restricted = measure(tuple(self.interface_tag(i) for i in interfaces))
+        if not self.axisymmetric:
+            return restricted
+        return WeightedMeasure(restricted, 2 * math.pi * self.radius("+"))
 
     def constant(self, value: Quantity) -> Any:
         """Return a dolfinx constant holding the SI value of a quantity."""
@@ -531,8 +655,19 @@ class FenicsxContext:
         """Return what a value depends on: space, time and/or a field; empty if constant."""
         return value.depends_on() if isinstance(value, Expression) else frozenset()
 
+    @property
+    def used_properties(self) -> tuple[str, ...]:
+        """Material properties the formulation has asked for so far, in order of first use.
+
+        The backend checks the solved field against their tables and validity
+        ranges after the solve (see :mod:`~omphys.infrastructure.fenicsx.table_range`).
+        """
+        return tuple(self._used_properties)
+
     def _property_models(self, name: str) -> list[tuple[Identifier, Material, Any]]:
         """(region, material, property model) of a property over the physics' regions."""
+        if name not in self._used_properties:
+            self._used_properties.append(name)
         models = []
         for region in self.regions():
             material = self.model.material_of(region)
@@ -612,20 +747,8 @@ class FenicsxContext:
             if isinstance(model, ConstantModel):
                 constant.x.array[cells] = model.value.si_value
                 continue
+            self._check_table(material, name, model, fields)
             variable = str(model.variable)
-            if variable not in fields:
-                solved = ", ".join(fields) or "nothing"
-                msg = (
-                    f"material {material.id}: {name} is tabulated in {variable}, which the "
-                    f"physics {self.setup.label} does not solve (it solves {solved})"
-                )
-                raise SimulationError(msg)
-            if model.extrapolation is Extrapolation.ERROR:
-                msg = (
-                    f"material {material.id}: the table of {name} refuses extrapolation; "
-                    "the FEniCSx backend holds the end values (extrapolation: constant)"
-                )
-                raise SimulationError(msg)
             indicator = fem.Function(space)
             indicator.x.array[cells] = 1.0
             indicator.x.scatter_forward()
@@ -633,12 +756,108 @@ class FenicsxContext:
         constant.x.scatter_forward()
         return expression
 
+    def material_integral(
+        self, names: Iterable[str], fields: Mapping[str, Any], reference: float
+    ) -> Any:
+        r"""Antiderivative in a solved field of a product of material properties (ADR 0024).
+
+        For the properties :math:`f_1, \dots, f_m` it returns, region by region,
+        :math:`H(x) = \int_{x_{ref}}^{x} f_1(s) \cdots f_m(s) \, ds`, with ``x``
+        the field the tables depend on: exact (piecewise polynomial, see
+        :func:`~omphys.infrastructure.fenicsx.expressions.table_product_integral`)
+        where some property is tabulated, the DG0 product times
+        ``x - reference`` where all are constant. The heat formulation asks for
+        ``("density", "heat_capacity")`` in the temperature: the enthalpy per
+        unit volume, in J/m^3.
+
+        Parameters
+        ----------
+        names : iterable of str
+            The properties to multiply.
+        fields : Mapping[str, Any]
+            UFL expressions of the fields, by variable name, in SI units. Tabulated
+            regions use the field their tables depend on; constant regions use
+            the first one given.
+        reference : float
+            Where ``H`` vanishes, in SI units of the field (the same in every region).
+
+        Raises
+        ------
+        SimulationError
+            If a material lacks a property, a table depends on a variable not in
+            ``fields``, the tables of a material depend on different variables,
+            or a table refuses extrapolation.
+        """
+        from dolfinx import fem
+
+        names = tuple(names)
+        models = [self._property_models(name) for name in names]
+        space = fem.functionspace(self.mesh, ("DG", 0))
+        constant = fem.Function(space, name="_".join(names))
+        tabulated: dict[str, tuple[list[TableFactor], list[Any]]] = {}
+        for index, (region, material, _) in enumerate(models[0]):
+            cells = self.cell_tags.find(self.region_tag(region))
+            factors: list[TableFactor] = []
+            for name, by_region in zip(names, models, strict=True):
+                model = by_region[index][2]
+                if isinstance(model, ConstantModel):
+                    factors.append(model.value.si_value)
+                    continue
+                self._check_table(material, name, model, fields)
+                factors.append(model)
+            tables = [f for f in factors if isinstance(f, TabulatedModel)]
+            if not tables:
+                product = 1.0
+                for f in factors:
+                    product *= float(f)  # type: ignore[arg-type]
+                constant.x.array[cells] = product
+                continue
+            variables = {str(t.variable) for t in tables}
+            if len(variables) > 1:
+                msg = (
+                    f"material {material.id}: {', '.join(names)} are tabulated in different "
+                    f"variables ({', '.join(sorted(variables))}); their product cannot be "
+                    "integrated"
+                )
+                raise SimulationError(msg)
+            tabulated.setdefault(str(material.id), (factors, []))[1].append(cells)
+        constant.x.scatter_forward()
+        expression: Any = constant * (next(iter(fields.values())) - reference)
+        for factors, cells in tabulated.values():
+            [variable] = {str(f.variable) for f in factors if isinstance(f, TabulatedModel)}
+            indicator = fem.Function(space)
+            for some in cells:
+                indicator.x.array[some] = 1.0
+            indicator.x.scatter_forward()
+            h = integrate_table_product(factors, fields[variable], reference)
+            expression = expression + indicator * h
+        return expression
+
+    def _check_table(
+        self, material: Material, name: str, model: TabulatedModel, fields: Mapping[str, Any]
+    ) -> None:
+        """Raise unless a material table depends on a given field and allows extrapolation."""
+        variable = str(model.variable)
+        if variable not in fields:
+            solved = ", ".join(fields) or "nothing"
+            msg = (
+                f"material {material.id}: {name} is tabulated in {variable}, which the "
+                f"physics {self.setup.label} does not solve (it solves {solved})"
+            )
+            raise SimulationError(msg)
+        if model.extrapolation is Extrapolation.ERROR:
+            msg = (
+                f"material {material.id}: the table of {name} refuses extrapolation; "
+                "the FEniCSx backend holds the end values (extrapolation: constant)"
+            )
+            raise SimulationError(msg)
+
     def boundary_dofs(self, space: Any, boundaries: Iterable[Identifier]) -> Any:
-        """Degrees of freedom of ``space`` on some boundaries."""
+        """Degrees of freedom of ``space`` on some outer boundaries or interfaces."""
         import numpy as np
         from dolfinx import fem
 
         facets = np.concatenate(
-            [self.facet_tags.find(self.boundary_tag(b)) for b in boundaries]
+            [self.facet_tags.find(self.facet_tag(b)) for b in boundaries]
         ).astype(np.int32)
         return fem.locate_dofs_topological(space, self.dimension - 1, facets)

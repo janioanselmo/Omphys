@@ -18,8 +18,14 @@ from omphys.infrastructure.fenicsx.context import (
     FenicsxFormulation,
     LinearForms,
     NonlinearTerms,
+    Storage,
 )
-from omphys.infrastructure.fenicsx.transient import THETA, ThetaStepper, integrate
+from omphys.infrastructure.fenicsx.transient import (
+    THETA,
+    NewtonThetaStepper,
+    ThetaStepper,
+    integrate,
+)
 
 __all__ = [
     "FORMULATION_ENTRY_POINT_GROUP",
@@ -31,7 +37,9 @@ __all__ = [
     "FenicsxFormulation",
     "FenicsxSolverBackend",
     "LinearForms",
+    "NewtonThetaStepper",
     "NonlinearTerms",
+    "Storage",
     "ThetaStepper",
     "integrate",
     "load_formulation",

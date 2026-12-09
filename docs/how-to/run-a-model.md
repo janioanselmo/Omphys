@@ -68,6 +68,16 @@ more extreme than what ParaView shows. Open the
 files written under `/mnt/<drive>/...` in WSL are in the same folder on the
 drive.
 
+### VTK files (`.pvd`)
+
+Add `output: {formats: [xdmf, vtk]}` to the model (or `formats: vtk` for VTK
+alone) and each field is also written as `<study>_<physics>.pvd`: a ParaView
+collection that lists, per instant, a `.pvtu` file with one `.vtu` piece per
+MPI process, holding the same P1 field as the XDMF file at the same instants.
+Open the `.pvd` in ParaView or in FreeCAD's FEM workbench, which cannot read
+XDMF (ADR 0021). The files are ASCII: prefer XDMF alone for large transient
+runs. See [Output](../reference/model-file.md#output).
+
 ### Choose the element degree
 
 A physics is solved with linear (P1) elements unless its model asks for more.
@@ -113,7 +123,10 @@ Without it, the run writes only the XDMF file, `omphys run` prints a note and
 and PETSc versions, platform, number of processes, the SHA-256 of the model
 content (independent of comments and key order), mesh size, unknowns, timings,
 the range of each field (at the final time, given as `time` in s, for a
-transient step), the boundary quantities and the files written.
+transient step), the boundary quantities and the files written. When a
+solved field leaves a material table or the `valid_for` range of a material
+property, it also lists `warnings`, and `omphys run` prints them; the run
+still succeeds (see [material tables](../reference/model-file.md#values-that-vary-expressions-and-tables)).
 
 ### Boundary quantities
 

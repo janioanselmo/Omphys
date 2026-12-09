@@ -14,6 +14,10 @@ with θ = 1 (backward Euler) or θ = ½ (Crank-Nicolson). The matrix is assemble
 once and its factorisation reused; only a change of step or of θ (the
 Crank-Nicolson start-up, a shorter last step) assembles it again. With nonlinear
 terms each step is solved with Newton's method (:class:`NewtonThetaStepper`).
+A formulation whose stored quantity is nonlinear in the field (``storage``,
+ADR 0024) replaces :math:`m(u^{n+1} - u^n, v)` by the difference
+:math:`S(u^{n+1}; v) - S(u^n; v)`, not θ-weighted, and also goes through
+Newton.
 Time-dependent data enter ``L`` and the nonlinear terms through the context's
 time constant (ADR 0015); ``a`` must not depend on time, since its matrix is
 reused. Dirichlet data that vary in time are interpolated again at each new time
@@ -273,22 +277,36 @@ class NewtonThetaStepper:
 
     The residual of one step adds the nonlinear terms :math:`N` to the linear
     scheme of :class:`ThetaStepper`, weighted like :math:`a`:
-    :math:`\theta N(u^{n+1}) + (1 - \theta) N(u^n)`.
+    :math:`\theta N(u^{n+1}) + (1 - \theta) N(u^n)`. With a nonlinear stored
+    quantity :math:`S` (ADR 0024) the change term is
+    :math:`(S(u^{n+1}; v) - S(u^n; v)) / \Delta t` in place of
+    :math:`m(u^{n+1} - u^n, v) / \Delta t`:
+
+    .. math::
+
+        \frac{S(u^{n+1}; v) - S(u^n; v)}{\Delta t}
+        + \theta [a(u^{n+1}, v) - L(v; t_{n+1}) + N(u^{n+1}; v)]
+        + (1 - \theta) [a(u^n, v) - L(v; t_n) + N(u^n; v)] = 0
 
     Parameters
     ----------
     forms, mass, time, state, theta
-        As in :class:`ThetaStepper`.
+        As in :class:`ThetaStepper`; ``mass`` is not used (and may be ``None``)
+        when ``storage`` is given.
     unknown : Any
-        dolfinx function on which ``nonlinear`` is built; holds :math:`u^{n+1}`.
+        dolfinx function on which ``nonlinear`` and ``storage`` are built;
+        holds :math:`u^{n+1}`.
     nonlinear : Any
-        UFL form ``N(u; v)`` built on ``unknown``.
+        UFL form ``N(u; v)`` built on ``unknown``, or ``None`` (no nonlinear terms).
     options : Mapping
         PETSc SNES options (see ``newton_options``).
     prefix : str
         PETSc options prefix, unique per solve.
     update : callable, optional
         As in :class:`ThetaStepper`; Newton then starts from the new Dirichlet values.
+    storage : Any, optional
+        UFL form ``S(u; v)`` of the stored quantity, built on ``unknown``; its old
+        level is ``ufl.replace(S, {unknown: previous})``.
     """
 
     def __init__(
@@ -303,6 +321,7 @@ class NewtonThetaStepper:
         options: Mapping[str, Any],
         prefix: str,
         update: Callable[[], None] | None = None,
+        storage: Any = None,
     ) -> None:
         """Build the residual of one step and the Newton solver."""
         import ufl
@@ -321,18 +340,21 @@ class NewtonThetaStepper:
         self.previous = fem.Function(forms.space)  # u^n, copied from state before each step
         self.instant = 0.0
         u, a, load, previous = unknown, forms.a, forms.L, self.previous
-        change = self.rate * (ufl.action(mass, u) - ufl.action(mass, previous))
-        residual = change + ufl.action(a, u) - load + nonlinear
+        if storage is None:
+            change = self.rate * (ufl.action(mass, u) - ufl.action(mass, previous))
+        else:
+            change = self.rate * (storage - ufl.replace(storage, {u: previous}))
+        new_part = ufl.action(a, u) - load
+        if nonlinear is not None:
+            new_part = new_part + nonlinear
+        residual = change + new_part
         if self.theta.variable:  # backward Euler leaves out the old time level
             weight = self.theta.constant
             old = {time: self.old_time}
-            old_load = ufl.replace(load, old)
-            old_nonlinear = ufl.replace(nonlinear, {**old, u: previous})
-            residual = (
-                change
-                + weight * (ufl.action(a, u) - load + nonlinear)
-                + (1 - weight) * (ufl.action(a, previous) - old_load + old_nonlinear)
-            )
+            old_part = ufl.action(a, previous) - ufl.replace(load, old)
+            if nonlinear is not None:
+                old_part = old_part + ufl.replace(nonlinear, {**old, u: previous})
+            residual = change + weight * new_part + (1 - weight) * old_part
         self.residual = residual
         """UFL residual of the last step at its solution (see :class:`ThetaStepper`)."""
         self.newton = NewtonSolver(residual, u, forms.bcs, options, prefix)
@@ -394,6 +416,8 @@ def integrate(
     last_step: Callable[[Any, float], None] | None = None,
     statistics: NewtonStatistics | None = None,
     steps: StepStatistics | None = None,
+    storage: Any = None,
+    observe: Callable[[float, Any], None] | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -402,7 +426,8 @@ def integrate(
     context : FenicsxContext
         Context of the physics; its ``time`` follows the integration.
     forms, mass
-        As in :class:`ThetaStepper`.
+        As in :class:`ThetaStepper`; ``mass`` is not used (and may be ``None``)
+        when ``storage`` is given.
     state : Any
         dolfinx function holding the initial value; it ends with the final one.
     step : Transient
@@ -419,7 +444,7 @@ def integrate(
     nonlinear : NonlinearTerms, optional
         Nonlinear terms of the formulation; Newton's method is used when given.
     unknown : Any, optional
-        The function ``nonlinear`` is built on; required with ``nonlinear``.
+        The function ``nonlinear`` and ``storage`` are built on; required with either.
     last_step : callable, optional
         Called once at the end with the UFL residual of the last step at its
         solution and the time, in s, its flows refer to (``residual`` and
@@ -430,6 +455,15 @@ def integrate(
     steps : StepStatistics, optional
         Receives the counts of adaptive time stepping (accepted, rejected and
         failed steps, smallest and largest step); untouched with a fixed step.
+    storage : Any, optional
+        UFL form ``S(u; v)`` of a stored quantity nonlinear in the field, built on
+        ``unknown`` (the formulation's ``storage``, ADR 0024); it replaces ``mass``
+        and Newton's method is used.
+    observe : callable, optional
+        Called with ``(time, state)`` at the start and after every accepted step
+        (every step of the span with a fixed step; Crank-Nicolson's start-up
+        half-steps count as one), whether or not it is written. It must not
+        change ``state``.
 
     Returns
     -------
@@ -451,17 +485,19 @@ def integrate(
     context.time.value = times[0]
     if write is not None:
         write(times[0], state)
+    if observe is not None:
+        observe(times[0], state)
     theta = THETA[step.scheme]
     update = context.update if context.time_dependent_conditions else None
     stepper: ThetaStepper | NewtonThetaStepper
-    if nonlinear is None:
+    if nonlinear is None and storage is None:
         keep = 1 if step.adaptive is None else 2
         stepper = ThetaStepper(
             forms, mass, context.time, state, theta, petsc_options, prefix, update, keep
         )
     else:
         if unknown is None:
-            msg = "integrate needs the unknown function of the nonlinear terms"
+            msg = "integrate needs the unknown function of the nonlinear terms or storage"
             raise ValueError(msg)
         options = newton_options(step.solver, petsc_options)
         stepper = NewtonThetaStepper(
@@ -470,16 +506,17 @@ def integrate(
             context.time,
             state,
             unknown,
-            nonlinear.form,
+            None if nonlinear is None else nonlinear.form,
             theta,
             options,
             prefix,
             update,
+            storage,
         )
     startup = STARTUP_STEPS if theta != 1 else 0
     with stepper:
         if step.adaptive is not None:
-            counts = _march_adaptive(stepper, step, state, theta, write)
+            counts = _march_adaptive(stepper, step, state, theta, write, observe)
             if steps is not None:
                 steps.add(counts)
         else:
@@ -490,6 +527,8 @@ def integrate(
                     stepper.advance(new, half, theta=1.0)
                 else:
                     stepper.advance(new, new - old)
+                if observe is not None:
+                    observe(new, state)
                 if write is not None and (number % step.output_every == 0 or number == last):
                     write(new, state)
         if last_step is not None:
@@ -505,6 +544,7 @@ def _march_adaptive(
     state: Any,
     theta: float,
     write: Callable[[float, Any], None] | None,
+    observe: Callable[[float, Any], None] | None = None,
 ) -> StepStatistics:
     r"""Integrate over ``step.span`` with adaptive steps chosen by step doubling.
 
@@ -601,6 +641,8 @@ def _march_adaptive(
                 newton.continuation = False
             if controller.judge(dt, error_estimate, order):
                 now = new
+                if observe is not None:
+                    observe(now, state)
                 continue
             state.x.array[:] = start.x.array
             if controller.exhausted:

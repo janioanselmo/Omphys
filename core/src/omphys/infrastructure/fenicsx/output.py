@@ -1,11 +1,13 @@
-"""Write solved fields: XDMF for every viewer and, for high-order fields, VTX without loss.
+"""Write solved fields: XDMF and/or VTK for every viewer and, for high-order fields, VTX.
 
-XDMF holds only fields of the mesh's geometry degree (P1 on a linear mesh): a
-field of another degree is interpolated into that space before it is written,
-so the file keeps its values at the mesh nodes and loses the higher-order part
-between them. A Lagrange field of a higher degree than the geometry (P2 on a
-linear mesh) is also written to a VTX file (ADIOS2, ``<stem>.bp``, a folder)
-at its own degree, at the same instants. If this dolfinx has no ADIOS2, the
+The model's ``output.formats`` choose XDMF (``<stem>.xdmf`` + ``<stem>.h5``,
+the default) and VTK (``<stem>.pvd``, see :func:`vtk_files`). Both hold only
+fields of the mesh's geometry degree (P1 on a linear mesh): a field of another
+degree is interpolated into that space before it is written, so the files keep
+its values at the mesh nodes and lose the higher-order part between them. A
+Lagrange field of a higher degree than the geometry (P2 on a linear mesh) is
+also written to a VTX file (ADIOS2, ``<stem>.bp``, a folder) at its own degree,
+at the same instants, whatever the formats. If this dolfinx has no ADIOS2, the
 VTX file is skipped and :attr:`FieldOutput.note` says so.
 
 dolfinx is imported lazily.
@@ -16,6 +18,11 @@ from __future__ import annotations
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
+
+from omphys.domain.results import OutputFormat
+
+DEFAULT_FORMATS = (OutputFormat.XDMF,)
+"""Formats written when the model does not choose: XDMF alone."""
 
 LAGRANGE_FAMILIES = frozenset({"P", "Q", "DQ"})
 """basix family names of (continuous or discontinuous) Lagrange elements, which VTX writes."""
@@ -48,8 +55,45 @@ def writes_lossless(family: str, degree: int, geometry_degree: int) -> bool:
     return family in LAGRANGE_FAMILIES and degree > geometry_degree
 
 
-def output_files(directory: Path, stem: str, lossless: bool) -> tuple[Path, ...]:
-    """Files written for one field: the XDMF file, its HDF5 data and, if lossless, the VTX folder.
+def vtk_files(directory: Path, stem: str, instants: int, processes: int = 1) -> tuple[Path, ...]:
+    """Files of a VTK output, as dolfinx's ``VTKFile`` names them.
+
+    The collection ``<stem>.pvd`` lists, for each instant ``k`` (from 0), a
+    parallel grid ``<stem>{k:06d}.pvtu`` (also in serial) whose pieces are
+    ``<stem>_p{rank}_{k:06d}.vtu``, one per MPI process.
+
+    Parameters
+    ----------
+    directory : Path
+        Results folder.
+    stem : str
+        File name without suffix, such as ``main_heat``.
+    instants : int
+        Instants written so far.
+    processes : int, optional
+        MPI processes that wrote them.
+
+    Returns
+    -------
+    tuple of Path
+        The ``.pvd`` file, then each instant's ``.pvtu`` file and its pieces.
+    """
+    files = [directory / f"{stem}.pvd"]
+    for k in range(instants):
+        files.append(directory / f"{stem}{k:06d}.pvtu")
+        files.extend(directory / f"{stem}_p{rank}_{k:06d}.vtu" for rank in range(processes))
+    return tuple(files)
+
+
+def output_files(
+    directory: Path,
+    stem: str,
+    lossless: bool,
+    formats: tuple[OutputFormat, ...] = DEFAULT_FORMATS,
+    instants: int = 0,
+    processes: int = 1,
+) -> tuple[Path, ...]:
+    """Files written for one field, in the order XDMF, HDF5, VTX, then VTK (:func:`vtk_files`).
 
     Parameters
     ----------
@@ -59,18 +103,31 @@ def output_files(directory: Path, stem: str, lossless: bool) -> tuple[Path, ...]
         File name without suffix, such as ``main_heat``.
     lossless : bool
         Whether a VTX file (``<stem>.bp``) is written too.
+    formats : tuple of OutputFormat, optional
+        Formats chosen in the model; XDMF alone by default.
+    instants : int, optional
+        Instants written so far (only the VTK files depend on it).
+    processes : int, optional
+        MPI processes writing (only the VTK files depend on it).
     """
-    files = (directory / f"{stem}.xdmf", directory / f"{stem}.h5")
-    return (*files, directory / f"{stem}.bp") if lossless else files
+    files: list[Path] = []
+    if OutputFormat.XDMF in formats:
+        files += [directory / f"{stem}.xdmf", directory / f"{stem}.h5"]
+    if lossless:
+        files.append(directory / f"{stem}.bp")
+    if OutputFormat.VTK in formats:
+        files += vtk_files(directory, stem, instants, processes)
+    return tuple(files)
 
 
 class FieldOutput:
     """Write one field (one physics in one step) at one or more instants.
 
     Use it as a context manager on every MPI process (the writers are
-    collective): it opens the XDMF file and writes the mesh on entry, and
-    closes the files on exit. Each :meth:`write` adds an instant to every
-    file.
+    collective): it opens the files (and writes the mesh to XDMF) on entry,
+    and closes them on exit. Each :meth:`write` adds an instant to every
+    file; VTK writes a new ``.pvtu`` file and its pieces per instant, and the
+    mesh with each.
 
     Parameters
     ----------
@@ -82,9 +139,18 @@ class FieldOutput:
         Space of the fields that will be written.
     name : str
         Name of the field in the files.
+    formats : tuple of OutputFormat, optional
+        Formats chosen in the model; XDMF alone by default.
     """
 
-    def __init__(self, directory: Path, stem: str, space: Any, name: str) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        stem: str,
+        space: Any,
+        name: str,
+        formats: tuple[OutputFormat, ...] = DEFAULT_FORMATS,
+    ) -> None:
         import dolfinx
 
         mesh = space.mesh
@@ -98,8 +164,10 @@ class FieldOutput:
         if lossless and not dolfinx.has_adios2:
             lossless = False
             self.note = VTX_SKIPPED
-        self.files = output_files(directory, stem, lossless)
-        """The files written, in the order XDMF, HDF5 and, if any, VTX."""
+        self._directory = directory
+        self._stem = stem
+        self._formats = formats
+        self._instants = 0
         self._space = space
         self._name = name
         self._nodal = _nodal_function(space, name, geometry_degree)
@@ -107,20 +175,37 @@ class FieldOutput:
         self._xdmf: Any = None
         self._vtx: Any = None
         self._vtx_field: Any = None
+        self._vtk: Any = None
+
+    @property
+    def files(self) -> tuple[Path, ...]:
+        """The files written so far, in the order of :func:`output_files`."""
+        return output_files(
+            self._directory,
+            self._stem,
+            self._lossless,
+            self._formats,
+            self._instants,
+            self._space.mesh.comm.size,
+        )
 
     def __enter__(self) -> Self:
         """Open the files and write the mesh."""
         from dolfinx import fem
-        from dolfinx.io import XDMFFile
+        from dolfinx.io import VTKFile, XDMFFile
 
         mesh = self._space.mesh
-        self._xdmf = XDMFFile(mesh.comm, str(self.files[0]), "w")
-        self._xdmf.write_mesh(mesh)
+        base = str(self._directory / self._stem)
+        if OutputFormat.XDMF in self._formats:
+            self._xdmf = XDMFFile(mesh.comm, f"{base}.xdmf", "w")
+            self._xdmf.write_mesh(mesh)
         if self._lossless:
             from dolfinx.io import VTXWriter
 
             self._vtx_field = fem.Function(self._space, name=self._name)
-            self._vtx = VTXWriter(mesh.comm, str(self.files[2]), [self._vtx_field])
+            self._vtx = VTXWriter(mesh.comm, f"{base}.bp", [self._vtx_field])
+        if OutputFormat.VTK in self._formats:
+            self._vtk = VTKFile(mesh.comm, f"{base}.pvd", "w")
         return self
 
     def __exit__(
@@ -130,6 +215,8 @@ class FieldOutput:
         traceback: TracebackType | None,
     ) -> None:
         """Close the files."""
+        if self._vtk is not None:
+            self._vtk.close()
         if self._vtx is not None:
             self._vtx.close()
         if self._xdmf is not None:
@@ -143,13 +230,17 @@ class FieldOutput:
         if self._nodal is not None:
             self._nodal.interpolate(field)
             field = self._nodal
-        self._xdmf.write_function(field, at)
+        if self._xdmf is not None:
+            self._xdmf.write_function(field, at)
+        if self._vtk is not None:
+            self._vtk.write_function(field, at)
+        self._instants += 1
 
 
 def _nodal_function(space: Any, name: str, geometry_degree: int) -> Any | None:
-    """Return a function to write fields of ``space`` in XDMF, or ``None`` if not needed.
+    """Return a function to write fields of ``space`` in XDMF and VTK, or ``None`` if not needed.
 
-    XDMF needs a Lagrange field of the same degree as the mesh geometry. For
+    Both get a Lagrange field of the same degree as the mesh geometry. For
     any other space, return a function of that degree on the same mesh (and
     with the same value shape), into which the fields are interpolated.
     """

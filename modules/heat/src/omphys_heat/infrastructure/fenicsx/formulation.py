@@ -25,7 +25,18 @@ context's measures carry the weight :math:`2 \pi r`, which is all the scalar
 conduction operator needs in cylindrical coordinates :math:`(r, z)`. A
 transient step adds the mass term
 :math:`\int_\Omega \rho c_p \, \partial_t T \, v \, dx`; the backend builds the
-time scheme.
+time scheme. When the density or the heat capacity is tabulated in temperature
+the storage is written in enthalpy form (ADR 0024): with
+
+.. math::
+
+    H(T) = \int_{T_{ref}}^{T} \rho(s) c_p(s) \, ds, \qquad T_{ref} = 298.15 \text{ K}
+
+(J/m³, exact from the tables, cubic between their points), a step of the θ
+scheme takes :math:`\int_\Omega (H(T^{n+1}) - H(T^n)) v \, dx / \Delta t` in place
+of :math:`\int_\Omega \rho c_p (T^{n+1} - T^n) v \, dx / \Delta t` and is solved
+with Newton's method. It conserves the stored heat :math:`\int_\Omega H \, dx`
+exactly and accounts for a latent-heat peak whatever the step.
 
 Heat flux, convection (``h`` and :math:`T_\infty`), radiation (:math:`\varepsilon`
 and :math:`T_{amb}`) and sources may be expressions or tables in space, time
@@ -76,6 +87,10 @@ TEMPERATURE_PARAMETERS = ("temperature", "external_temperature", "ambient_temper
 """Condition parameters that are temperatures, for Newton's starting value."""
 HEAT_FLOW_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
 """Unit of the boundary heat flow, by the unit of the boundary measure."""
+REFERENCE_TEMPERATURE = 298.15
+"""Temperature where the enthalpy H(T) of a tabulated heat capacity is zero, in K (ADR 0024)."""
+CAPACITY = ("density", "heat_capacity")
+"""Material properties whose product is the heat capacity per unit volume, in J/(m^3*K)."""
 
 
 def _on_field(*values: ParameterValue) -> bool:
@@ -167,6 +182,10 @@ class HeatFenicsxFormulation:
                 rhs += h_ufl * context.value(t_ext) * v * ds
             elif kind == "radiation":
                 continue
+            elif kind == "surface_heat_source":
+                # Heat deposited on an interface (ADR 0020): T is continuous, so v('+') = v('-').
+                q_s = context.value(p.value("heat_flux"))
+                rhs += q_s * v("+") * context.dS(condition.boundaries)
             else:
                 msg = (
                     f"physics {setup.label}: boundary condition {kind} is not supported by "
@@ -182,6 +201,9 @@ class HeatFenicsxFormulation:
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
         """Build ``m(T, v) = rho c_p T v dx``, in J/(m^3*K) times the field.
 
+        Used when ``rho`` and ``c_p`` are constant; tabulated ones go through
+        :meth:`storage`, and the backend then does not call this method.
+
         Raises
         ------
         SimulationError
@@ -193,6 +215,30 @@ class HeatFenicsxFormulation:
         rho = context.material_field("density")
         c_p = context.material_field("heat_capacity")
         return rho * c_p * t * v * context.dx()
+
+    def storage(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
+        """Build ``S(T; v) = H(T) v dx`` when ``rho`` or ``c_p`` is tabulated; else ``None``.
+
+        ``H(T)`` is the enthalpy per unit volume relative to
+        :data:`REFERENCE_TEMPERATURE`, in J/m^3: the exact integral of the
+        product of the tables (``FenicsxContext.material_integral``), and
+        ``rho c_p (T - T_ref)`` in regions where both are constant. The backend
+        takes ``(S(T^{n+1}; v) - S(T^n; v)) / dt`` (ADR 0024).
+
+        Raises
+        ------
+        SimulationError
+            If a material lacks ``density`` or ``heat_capacity``, or tabulates
+            one in a variable other than the temperature, or refuses
+            extrapolation.
+        """
+        import ufl
+
+        if not any(context.material_tables(name) for name in CAPACITY):
+            return None
+        v = ufl.TestFunction(u.function_space)
+        h = context.material_integral(CAPACITY, {FIELD: u}, REFERENCE_TEMPERATURE)
+        return h * v * context.dx()
 
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -225,6 +271,8 @@ class HeatFenicsxFormulation:
         for condition in setup.boundary_conditions:
             kind = str(condition.type)
             p = condition.parameters
+            if kind not in ("radiation", "heat_flux", "convection"):
+                continue  # linear, or on an interface (temperature, surface_heat_source)
             ds = context.ds(condition.boundaries)
             if kind == "radiation":
                 eps = context.value(p.value("emissivity"), fields)

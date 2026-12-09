@@ -370,6 +370,56 @@ smooth data. It is the steep table that separates them.
   covers isolated failures, and the adaptive time step (when it lands) covers
   the rest. Neither changes this form.
 
+## Implementation note (2026-12-08, ticket `TABULATED_RHO_CP`)
+
+Implemented as planned above (`expressions.py`: `table_product_integral`, a
+pure-Python piecewise polynomial for any number of factors, and its UFL
+wrapper `integrate_table_product`; `context.py`: `material_integral` and the
+`Storage` protocol; `transient.py`, `backend.py`, the heat formulation).
+Choices where the plan left room:
+
+- `material_integral` groups the tabulated regions by material (one
+  indicator per material) and refuses a material whose tables of the product
+  depend on different variables. Constant regions use the first field given.
+- `NewtonThetaStepper` and `integrate` take `mass=None` with a storage form;
+  a storage form with `nonlinear=None` gives N = 0 in both time levels.
+- The optional note when the field leaves a table range (section 5) was left
+  for a separate ticket; it is done, see the next note.
+- Verification in `test_heat_tabulated_capacity.py`, all cases of section 6.
+  Measured (serial): T1 Euler 1.03, CN 2.01; T2 Euler 1.04, CN 2.01; S P1
+  2.08, P2 3.10; E balance to 5e-15 relative (P1, P2, Euler, CN); A Euler
+  1.00 (0.188 K at Δt = 0.5 s), CN 2.02 (2.6e-3 K at Δt = 2 s); P Euler
+  +1.17, +0.57, +0.28, +0.14 K, CN +0.021, +0.0056, +0.0016, +0.0005 K
+  (rate 1.82; the errors have the other sign from the prototype's −0.034 …,
+  probably the Rannacher start-up, which the prototype did not have: not
+  checked). Adaptive CN on case P, tol 1e-5: −0.007 K in 40 steps. As section
+  3 warns, the stored heat must be evaluated with the storage form's own
+  quadrature (the form tested with v = 1): ∫ H(T_h) dx assembled on its own
+  gets a lower quadrature degree from UFL, and the balance then closed only to
+  about 1e-4.
+
+## Implementation note (2026-12-08): leaving a table (section 5)
+
+The optional note of section 5 is implemented as a structured `warnings`
+list in the run manifest, not as an `engine.notes` string, and `omphys run`
+prints each one; the run still succeeds. An entry gives study, step, physics,
+material, property, regions, field, SI unit, `kind` (`extrapolated` with
+`range_of_table`, or `outside_valid_for` with `valid_for`) and
+`range_of_field`. The backend checks every property the formulation asked
+the context for (`FenicsxContext.used_properties`: k, ρ and c_p for heat; the
+core names none) that is tabulated in the solved field or has a `valid_for`
+range in it, constant properties included. The range is that of the nodal
+values over the cells of the material's regions (ghost cells included, so a
+node on a region border counts), after a stationary solve, or over a whole
+transient step: the initial value and every accepted time step, through a new
+`observe` callback of `integrate`, local and cheap, with one MPI reduction at
+the end (neutral elements on a process without cells of a region). Bounds
+have a relative slack of 1e-9 against round-off. Code:
+`infrastructure/fenicsx/table_range.py`; tests:
+`core/tests/unit/infrastructure/test_fenicsx_table_range.py` and
+`modules/heat/tests/integration/test_heat_table_range.py` (serial,
+`mpirun -n 2` and `-n 4`).
+
 ## Implementation plan (after `ADAPTIVE_TIME_STEP` lands)
 
 1. `expressions.py`: pure coefficient helper (exact cubic pieces of a product of

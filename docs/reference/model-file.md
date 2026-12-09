@@ -39,7 +39,7 @@ materials:
         extrapolation: constant   # constant | error (the FEniCSx backend needs constant)
         valid_for: {temperature: [250 K, 450 K]}
     # Heat: thermal_conductivity may be a table in temperature (solved with Newton);
-    # density and heat_capacity must be constant for now.
+    # density and heat_capacity may be tables in temperature too (ADR 0024).
     references:
       book: {citation: "Author, Title, Publisher, Year.", doi: 10.xxxx/yyyy}
 
@@ -77,6 +77,9 @@ studies:
 probes:                           # optional; every solved field is sampled on each (ADR 0019)
   copper_centre: {point: [10 mm, 10 mm, 5 mm]}
   centre_line: {line: {from: [0 mm, 25 mm, 5 mm], to: [100 mm, 25 mm, 5 mm], points: 101}}
+
+output:                           # optional; file formats of the fields, see "Output"
+  formats: [xdmf, vtk]            # xdmf (default) | vtk; one or both
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
@@ -129,9 +132,11 @@ physics:
 - **Report.** The mapping report (`manifest.json`, under `geometry`) has
   `interfaces`: for each, `between`, the `selector` if any, the number of
   `facets` and the `area_m2` (`length_m` in 2D).
-- **Not solved yet.** `omphys validate` checks all of the above and the
-  meshers tag the interfaces; `omphys run` refuses models with interfaces
-  until the solver supports them (ADR 0020, PR 3).
+- **Solved.** An interface without condition (perfect contact), a
+  `surface_heat_source` and a fixed `temperature` on an interface are solved
+  by `omphys run`. A condition that breaks the field (a contact resistance) is
+  validated but refused by `omphys run` until it is implemented; flows
+  through an interface are not in the manifest yet (ADR 0020, PR 4).
 
 ## Mesh size
 
@@ -214,6 +219,32 @@ when the run starts, before solving (the mesh is not known before). The
 values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
 [Sample fields with probes](../how-to/sample-fields-with-probes.md).
 
+## Output
+
+`output.formats` chooses the file formats every solved field is written in,
+at the same instants (each transient output and the end; the instant of a
+stationary step):
+
+```yaml
+output:
+  formats: [xdmf, vtk]            # or a single one: formats: vtk
+```
+
+| Format | Files, per study step and physics | Read by |
+|---|---|---|
+| `xdmf` (default) | `<stem>.xdmf` + `<stem>.h5` | ParaView, most viewers |
+| `vtk` | `<stem>.pvd`, listing per instant `k` a `<stem>{k:06d}.pvtu` with one piece `<stem>_p<rank>_{k:06d}.vtu` per MPI process | ParaView, FreeCAD FEM (ADR 0021) |
+
+`<stem>` is `<study>_<physics>` (`<study>_step<n>_<physics>` in a study with
+more than one step). Both formats hold the field at the degree of the mesh
+geometry (P1 on a linear mesh), named as the field (`temperature`), with times
+in s; a field of a higher degree also gets its lossless `.bp` folder whatever
+the formats (see [Discretization](#discretization-element-degree)). The VTK
+files are ASCII and grow with each instant: they suit FreeCAD and modest
+models; XDMF is more compact. Without `output`, a model writes XDMF alone;
+every file written is listed under `files` in `manifest.json`. A repeated
+format, an empty list or an unknown name is reported at `output.formats`.
+
 ## Discretization (element degree)
 
 Each physics chooses the polynomial degree of its finite elements (ADR 0017):
@@ -269,6 +300,30 @@ on the primitive). A side belongs to at most one boundary; sides not named get
 the physics' natural condition (insulated, for heat). The element size comes
 from `mesh.max_size` (see [Mesh size](#mesh-size)). Only simplex cells and
 `geometric_order: 1` are supported for now.
+
+An `interval` may be a wall of several regions: `layers` replaces `size` and
+gives each declared region its thickness, every region once, in the order of
+`geometry.regions`, which is their order along x from the origin (ADR 0020,
+answer 6):
+
+```yaml
+geometry:
+  space: 1d
+  regions: [copper, steel]
+  boundaries: [left, right]
+  interfaces:                     # optional; perfect contact needs none
+    joint: {between: [copper, steel]}
+  source:
+    primitive: interval
+    layers: {copper: 10 mm, steel: 20 mm}   # instead of size
+    sides: {left: xmin, right: xmax}
+```
+
+Consecutive layers share their end point, so the mesh is conforming and the
+temperature is continuous across them. An interface between consecutive
+layers is that point; one between layers that do not touch is refused.
+`geometry.source.interfaces` does not apply to primitives. Rectangles and
+boxes are single regions.
 
 On `2d_axisymmetric` models the rectangle is a half-section of the solid of
 revolution: `x` is the radius r (it must be at r ≥ 0) and `y` the axial
@@ -512,6 +567,25 @@ conditions, which take longer to compile; tables in time do too, for now.
 `extrapolation: error` works only for tables in time (checked by `omphys
 validate`); a table in a coordinate or a field must hold its end values
 (`constant`), or `omphys run` refuses it.
+
+**When the field leaves a material table.** Outside its first and last points
+a material table in the solved field holds its end values. After each step,
+`omphys run` compares the range of the field over the regions of each
+material (its nodal values; in a transient step the initial value and every
+accepted time step) with the tables the physics used, and with their
+`valid_for` range in that field, constant properties included. A field that
+goes outside gives a warning, printed by `omphys run` and listed in
+`manifest.json` under `warnings`; the run still succeeds:
+
+```json
+{"study": "main", "step": 1, "physics": "heat", "material": "model/m",
+ "property": "heat_capacity", "regions": ["wall"], "field": "temperature",
+ "unit": "K", "kind": "extrapolated", "range_of_table": [250.0, 400.0],
+ "range_of_field": [300.0, 500.0]}
+```
+
+`kind` is `extrapolated` (with `range_of_table`, the first and last points) or
+`outside_valid_for` (with `valid_for`, its bounds); values are in SI units.
 
 ### The expression language
 

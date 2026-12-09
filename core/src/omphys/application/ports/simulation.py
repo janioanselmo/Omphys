@@ -189,6 +189,57 @@ class ProbeSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class RangeWarning:
+    """A solved field left the table or the validity range of a material property.
+
+    The run goes on: outside a table the backend holds the end values
+    (``extrapolation: constant``), and a validity range is advice from the
+    data source, not a limit of the solver.
+
+    Parameters
+    ----------
+    study : str
+        Name of the study.
+    step : int
+        Number of the step in the study, from 1.
+    physics : str
+        Label of the physics setup.
+    material : str
+        Material whose property was left.
+    property : str
+        Property name (e.g. ``thermal_conductivity``).
+    regions : tuple of str
+        Regions of the physics made of that material.
+    field : str
+        Field the table or range is in (e.g. ``temperature``).
+    unit : str
+        SI unit of the field, of ``limits`` and of ``minimum`` and ``maximum``.
+    kind : str
+        ``"extrapolated"`` (outside the first and last table points) or
+        ``"outside_valid_for"`` (outside the property's ``valid_for`` range).
+    limits : tuple of float
+        First and last table points, or the bounds of ``valid_for``.
+    minimum, maximum : float
+        Range of the field over the cells of ``regions``: its nodal values over
+        the whole step (in a transient, the initial value and every accepted
+        time step).
+    """
+
+    study: str
+    step: int
+    physics: str
+    material: str
+    property: str
+    regions: tuple[str, ...]
+    field: str
+    unit: str
+    kind: str
+    limits: tuple[float, float]
+    minimum: float
+    maximum: float
+
+
+@dataclass(frozen=True, slots=True)
 class SolveResult:
     """What a solver produced.
 
@@ -205,6 +256,8 @@ class SolveResult:
         define them.
     probes : tuple of ProbeSummary, optional
         Each solved field on each probe of the model, at the last instant written.
+    warnings : tuple of RangeWarning, optional
+        Material tables and validity ranges that the solved fields left.
     """
 
     files: tuple[Path, ...]
@@ -212,6 +265,7 @@ class SolveResult:
     info: Mapping[str, Any] = field(default_factory=dict)
     boundary_quantities: tuple[BoundaryQuantity, ...] = ()
     probes: tuple[ProbeSummary, ...] = ()
+    warnings: tuple[RangeWarning, ...] = ()
 
 
 class SolverBackend(Protocol):
