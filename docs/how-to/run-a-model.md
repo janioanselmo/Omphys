@@ -106,7 +106,8 @@ offer (heat: 1, 2, 3).
 When a field has a higher degree than the mesh geometry (for example P2 on a
 linear mesh), the run also writes `<study>_<physics>.bp`: a **folder** in the
 VTX format (ADIOS2) with the field at its own degree, at the same instants as
-the XDMF file. It is listed under `files` in `manifest.json`. Fields of the
+the XDMF file, when XDMF is among the output formats (VTK alone writes no
+`.bp`). It is listed under `files` in `manifest.json`. Fields of the
 geometry degree (P1 models, the default) get no `.bp` folder: the XDMF file
 already holds them exactly.
 

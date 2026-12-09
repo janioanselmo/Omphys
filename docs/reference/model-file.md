@@ -239,8 +239,8 @@ output:
 `<stem>` is `<study>_<physics>` (`<study>_step<n>_<physics>` in a study with
 more than one step). Both formats hold the field at the degree of the mesh
 geometry (P1 on a linear mesh), named as the field (`temperature`), with times
-in s; a field of a higher degree also gets its lossless `.bp` folder whatever
-the formats (see [Discretization](#discretization-element-degree)). The VTK
+in s; a field of a higher degree also gets its lossless `.bp` folder when
+`xdmf` is among the formats (see [Discretization](#discretization-element-degree)). The VTK
 files are ASCII and grow with each instant: they suit FreeCAD and modest
 models; XDMF is more compact. Without `output`, a model writes XDMF alone;
 every file written is listed under `files` in `manifest.json`. A repeated

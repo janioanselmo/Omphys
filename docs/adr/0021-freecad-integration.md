@@ -384,6 +384,17 @@ The questions as they were proposed:
 
 ## Implementation notes
 
+**Author's answers (Jânio, 2026-12-08): "Aceito as sugestões das perguntas do
+#57 e do #58".** (1) The Addon Manager reads `package.xml` at the repository
+root, whose `<subdirectory>` is `integrations/freecad_workbench` (no mirror
+repository). (2) The maintainer address stays the GitHub noreply one. (3) A face
+in two boundary constraints is only warned about. (4) A heat source on part of a
+material stays an error (groups per solid if the case appears). (5) The add-on
+is a uv workspace member (below), which replaces "outside the uv workspace"
+above. From the VTK PR (#58): (6) the lossless `.bp` folder of high-order
+fields is written only with XDMF, so `formats: vtk` alone writes VTK alone;
+(7) loading the `.pvd` in a real FreeCAD is to be tested with the add-on.
+
 **First PR (2026-12-08): translator, solver skeleton, runner.** Choices made
 there, open to the author's review:
 

@@ -7,8 +7,9 @@ degree is interpolated into that space before it is written, so the files keep
 its values at the mesh nodes and lose the higher-order part between them. A
 Lagrange field of a higher degree than the geometry (P2 on a linear mesh) is
 also written to a VTX file (ADIOS2, ``<stem>.bp``, a folder) at its own degree,
-at the same instants, whatever the formats. If this dolfinx has no ADIOS2, the
-VTX file is skipped and :attr:`FieldOutput.note` says so.
+at the same instants, when XDMF is among the formats (the VTX file goes with
+XDMF; VTK alone is meant for FreeCAD, which reads neither). If this dolfinx has
+no ADIOS2, the VTX file is skipped and :attr:`FieldOutput.note` says so.
 
 dolfinx is imported lazily.
 """
@@ -102,7 +103,8 @@ def output_files(
     stem : str
         File name without suffix, such as ``main_heat``.
     lossless : bool
-        Whether a VTX file (``<stem>.bp``) is written too.
+        Whether the field needs a VTX file (``<stem>.bp``); it is written only
+        with XDMF.
     formats : tuple of OutputFormat, optional
         Formats chosen in the model; XDMF alone by default.
     instants : int, optional
@@ -113,7 +115,7 @@ def output_files(
     files: list[Path] = []
     if OutputFormat.XDMF in formats:
         files += [directory / f"{stem}.xdmf", directory / f"{stem}.h5"]
-    if lossless:
+    if lossless and OutputFormat.XDMF in formats:
         files.append(directory / f"{stem}.bp")
     if OutputFormat.VTK in formats:
         files += vtk_files(directory, stem, instants, processes)
@@ -156,7 +158,7 @@ class FieldOutput:
         mesh = space.mesh
         element = space.ufl_element()
         geometry_degree = mesh.geometry.cmaps[0].degree
-        lossless = writes_lossless(
+        lossless = OutputFormat.XDMF in formats and writes_lossless(
             element.family_name, element.embedded_superdegree, geometry_degree
         )
         self.note: str | None = None

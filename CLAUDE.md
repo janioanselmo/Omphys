@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0013, 0015–0017, 0020, 0021, 0023 e 0024 aceita
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) `INTERNAL_FACES_DS` (ADR 0020 aceita; PRs 1 a 3 na `main`, PR 4 do fluxo pela interface em `feat/interface-flow`): benchmark cobre → aço contra o COMSOL, depois classe 2 (resistência de contato); (2) `FREECAD_FEM_SOLVER` (ADR 0021 aceita; tradutor #57 e saída VTK #58 na `main`): respostas do Jânio às perguntas do #57 e do #58, depois execução e carga dos resultados no FreeCAD; (3) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
+**COMECE AQUI (08/12/2026), ORDEM:** (1) `INTERNAL_FACES_DS` (ADR 0020 aceita; PRs 1 a 3 na `main`, PR 4 do fluxo pela interface em `feat/interface-flow`): benchmark cobre → aço contra o COMSOL, depois classe 2 (resistência de contato); (2) `FREECAD_FEM_SOLVER` (ADR 0021 aceita; tradutor #57 e saída VTK #58 na `main`): execução pelo FreeCAD e carga dos resultados (`.pvd`) num FreeCAD real; (3) respostas do Jânio às ADRs: `ADR_0018_COUPLING_QUESTIONS`, `ADR_0019_PROBES_ACCEPT`, `SURFACE_TO_SURFACE_RADIATION` (0022), `ADR_0014_CAD_ACCEPT`.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O

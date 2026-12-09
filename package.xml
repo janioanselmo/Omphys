@@ -6,7 +6,7 @@
   <date>2026-12-08</date>
   <maintainer email="janioanselmo@users.noreply.github.com">Jânio Anselmo</maintainer>
   <author>Jânio Anselmo</author>
-  <license file="LICENSE">BSD-3-Clause</license>
+  <license file="integrations/freecad_workbench/LICENSE">BSD-3-Clause</license>
   <url type="repository" branch="main">https://github.com/janioanselmo/Omphys</url>
   <url type="bugtracker">https://github.com/janioanselmo/Omphys/issues</url>
   <url type="documentation">https://janioanselmo.github.io/Omphys/</url>
@@ -21,7 +21,7 @@
     <workbench>
       <name>Omphys FEM solver</name>
       <classname>OmphysFemSolver</classname>
-      <subdirectory>./</subdirectory>
+      <subdirectory>integrations/freecad_workbench</subdirectory>
       <freecadmin>26.3.0</freecadmin>
     </workbench>
   </content>

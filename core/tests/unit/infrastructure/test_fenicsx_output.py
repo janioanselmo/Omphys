@@ -76,5 +76,5 @@ def test_vtk_alone_writes_no_xdmf_file(tmp_path: Path) -> None:
         tmp_path / "s000000.pvtu",
         tmp_path / "s_p0_000000.vtu",
     )
-    # A high-order field still gets its lossless VTX folder.
-    assert output_files(tmp_path, "s", lossless=True, formats=vtk)[0] == tmp_path / "s.bp"
+    # The lossless VTX folder goes with XDMF (Jânio, 08/12/2026): none with VTK alone.
+    assert tmp_path / "s.bp" not in output_files(tmp_path, "s", lossless=True, formats=vtk)

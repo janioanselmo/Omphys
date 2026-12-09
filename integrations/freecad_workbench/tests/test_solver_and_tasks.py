@@ -214,10 +214,12 @@ def test_results_points_at_the_results_folder(fc: Any, tmp_path: Path) -> None:
 
 
 def test_versions_agree_and_freecad_26_3_is_the_minimum() -> None:
-    xml = (ADDON / "package.xml").read_text(encoding="utf-8")
+    # The Addon Manager reads package.xml at the repository root (Jânio, 08/12/2026).
+    xml = (ADDON.parents[1] / "package.xml").read_text(encoding="utf-8")
     project = tomllib.loads((ADDON / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert re.search(r"<version>(.*?)</version>", xml)[1] == omphys_freecad.__version__  # type: ignore[index]
     assert project["version"] == omphys_freecad.__version__
     assert "<freecadmin>26.3.0</freecadmin>" in xml
     assert "BSD-3-Clause" in xml
+    assert "<subdirectory>integrations/freecad_workbench</subdirectory>" in xml
     assert (ADDON / "LICENSE").read_text(encoding="utf-8").startswith("BSD 3-Clause License")

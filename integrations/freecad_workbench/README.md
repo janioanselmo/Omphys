@@ -70,7 +70,6 @@ case per constraint run through FreeCAD to confirm it.
 
 ```text
 integrations/freecad_workbench/
-├── package.xml           # Addon Manager metadata (FreeCAD >= 26.3)
 ├── LICENSE               # BSD-3-Clause
 ├── InitGui.py            # registers the "Solver Omphys" command (FEM Solve toolbar/menu)
 ├── pyproject.toml        # workspace member for the repository's tools only; never published
@@ -96,6 +95,10 @@ dependencies. From the repository root:
 uv run pytest integrations/freecad_workbench/tests
 uv run lint-imports      # includes "The FreeCAD add-on ... never imports Omphys"
 ```
+
+The Addon Manager metadata is `package.xml` at the **repository root**, whose
+`<subdirectory>` points to this folder (the Addon Manager reads only the root of
+a repository).
 
 To try it in FreeCAD before it is in the Addon Manager, link or copy this
 folder into FreeCAD's `Mod` folder (`Mod/OmphysFem`) and restart FreeCAD.
