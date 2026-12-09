@@ -11,6 +11,7 @@ from omphys.domain.shared import (
     Identifier,
     InvariantViolationError,
     Quantity,
+    UnknownEntityError,
     si_symbol,
 )
 
@@ -57,13 +58,17 @@ class FieldVariable:
         eigenvalue steps give decay rates in 1/s; 2 for an inertial field such
         as a displacement, whose ``mass`` form multiplies ``d2u/dt2`` and whose
         eigenfrequency steps give natural frequencies in Hz.
+    rate_name : Identifier, optional
+        Name of the field's first time derivative as an initial value of a
+        second-order field (ADR 0028), e.g. ``velocity`` for a displacement;
+        ``<name>_rate`` when not given. Only for ``time_order`` 2.
 
     Raises
     ------
     UnitError
         If ``unit`` is unknown.
     InvariantViolationError
-        If ``time_order`` is not 1 or 2.
+        If ``time_order`` is not 1 or 2, or a first-order field names a rate.
     """
 
     name: Identifier
@@ -72,6 +77,7 @@ class FieldVariable:
     description: str = ""
     initial_varies_in: frozenset[Dependence] = field(default_factory=frozenset)
     time_order: int = 1
+    rate_name: Identifier | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -80,6 +86,19 @@ class FieldVariable:
         if type(self.time_order) is not int or self.time_order not in TIME_ORDERS:
             msg = f"field {self.name}: time_order must be 1 or 2, got {self.time_order!r}"
             raise InvariantViolationError(msg)
+        if self.rate_name is not None and self.time_order != 2:
+            msg = f"field {self.name}: only a second-order field has an initial rate"
+            raise InvariantViolationError(msg)
+
+    @property
+    def rate(self) -> Identifier | None:
+        """Name of the initial first time derivative (``velocity``), for second-order fields.
+
+        ``None`` for a first-order field, whose rate follows from its equation.
+        """
+        if self.time_order != 2:
+            return None
+        return self.rate_name or Identifier(f"{self.name}_rate")
 
     @property
     def si_unit(self) -> str:
@@ -98,6 +117,86 @@ class FieldVariable:
     def dimension(self) -> Dimension:
         """Dimension of the field."""
         return Quantity.of(1, self.unit, difference=True).dimension
+
+
+COMPONENTS = ("x", "y", "z", "r")
+"""Names a component of a vector initial value may carry (``displacement_x``): the coordinate
+names of every space; which apply depends on the model's space."""
+
+
+@dataclass(frozen=True, slots=True)
+class InitialTarget:
+    """What an initial value sets: a field or its rate, whole or one component (ADR 0028).
+
+    Parameters
+    ----------
+    name : Identifier
+        The name the value is given under (``displacement``, ``velocity_z``).
+    variable : FieldVariable
+        The field it belongs to.
+    rate : bool, optional
+        Whether it is the field's first time derivative (a second-order field's
+        velocity), in the field's unit per second.
+    component : str, optional
+        The coordinate name of one component of a vector field; ``None`` for
+        the whole field (every component, for a vector).
+    """
+
+    name: Identifier
+    variable: FieldVariable
+    rate: bool = False
+    component: str | None = None
+
+    @property
+    def unit(self) -> str:
+        """Unit of the value: the field's, or the field's per second for a rate."""
+        return f"({self.variable.unit})/s" if self.rate else self.variable.unit
+
+    @property
+    def initial_varies_in(self) -> frozenset[Dependence]:
+        """What an expression may depend on: as for the field (ADR 0015)."""
+        return self.variable.initial_varies_in
+
+    @property
+    def quantity(self) -> tuple[Identifier, bool]:
+        """The field and whether it is the rate: what whole and component values share."""
+        return self.variable.name, self.rate
+
+
+def initial_target(variables: tuple[FieldVariable, ...], name: Identifier | str) -> InitialTarget:
+    """Resolve an initial value's name against the fields of a physics.
+
+    ``<field>`` sets a field (every component of a vector), ``<field>_<axis>`` one
+    component of a vector field (``axis`` one of :data:`COMPONENTS`), and for a
+    second-order field its :attr:`FieldVariable.rate` (``velocity``,
+    ``velocity_<axis>``) sets the initial first time derivative (ADR 0028).
+
+    Raises
+    ------
+    UnknownEntityError
+        If the name sets none of these.
+    """
+    wanted = str(name)
+    for variable in variables:
+        bases = [(str(variable.name), False)]
+        if variable.rate is not None:
+            bases.append((str(variable.rate), True))
+        for base, rate in bases:
+            if wanted == base:
+                return InitialTarget(Identifier(wanted), variable, rate)
+            axis = wanted.removeprefix(f"{base}_")
+            if variable.rank is FieldRank.VECTOR and axis != wanted and axis in COMPONENTS:
+                return InitialTarget(Identifier(wanted), variable, rate, axis)
+    accepted = []
+    for variable in variables:
+        for named in (variable.name, variable.rate):
+            if named is None:
+                continue
+            accepted.append(str(named))
+            if variable.rank is FieldRank.VECTOR:
+                accepted.append(f"{named}_<{'|'.join(COMPONENTS)}>")
+    msg = f"no field {wanted!r}: initial values are given for " + ", ".join(accepted)
+    raise UnknownEntityError(msg)
 
 
 @dataclass(frozen=True, slots=True)

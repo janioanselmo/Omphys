@@ -163,7 +163,9 @@ average acceleration, Δt = T/160, t = 2T: error 5.9e-5 against
 
 Zienkiewicz–Xie local error estimate `Δt² |β − 1/6| ‖a_{n+1} − a_n‖∞` for one
 average-acceleration step from the exact state: estimate / true local error =
-1.10 (Δt = T/20), 1.04 (T/40), 1.02 (T/80).
+1.10 (Δt = T/20), 1.04 (T/40), 1.02 (T/80). (That was one starting state; from a
+crest of the mode the implementation measures 0.51, see the PR 6 note: the estimate is
+0.5–1 times the true local error, not "within 10 %".)
 
 Conclusion: SLEPc is already in the locked environment and works in serial and
 with two processes; frequencies converge at `h^{2p}`; generalized-α on the
@@ -363,7 +365,8 @@ studies:
 - **Adaptive step (ADR 0023).** Same YAML, same controller (`p = 2`, exponent
   1/3), same output-instant rule; the error estimate is the Zienkiewicz–Xie
   estimate `Δt² |β − 1/6| ‖a_{n+1} − a_n‖` (one solve per attempt instead of
-  step doubling's three; measured within 10 % of the true local error), as a
+  step doubling's three; of the order of the true local error: 0.5–1 times it, see
+  the PR 6 note), as a
   relative error over the displacement with `absolute_tolerance` in metres.
   Changing the step needs a new factorisation, so the "keep the step within
   [1, 1.25)" rule matters more here.
@@ -558,7 +561,8 @@ Rule 6 for every new path; each test serial and with `mpirun -n 2`.
    read)? (With M in kg, mass-normalised modes are in 1/√kg.)
    *Recommendation:* mass by default, `normalization: max` available.
 8. **Adaptive estimate for second order.** Zienkiewicz–Xie (one solve per
-   attempt, measured within 10 %) or step doubling as in ADR 0023 (three
+   attempt; 0.5–1 times the true local error, see the PR 6 note) or step doubling as
+   in ADR 0023 (three
    solves, same code)? *Recommendation:* Zienkiewicz–Xie; step doubling as a
    check in the tests.
 9. **SLEPc as an explicit dependency.** List `slepc4py` in `environment.yml`
@@ -700,3 +704,39 @@ to be checked against COMSOL 6.4 in the verification PRs.
   tolerances 1e-3/1e-4/1e-5 give errors 5.2e-2, 1.2e-2, 2.9e-3 (slopes 0.62, 0.63)
   with 83, 175, 380 steps. The test asserts the ratio in (0.4, 2.5) and step doubling
   within 2 %. The same under `mpirun -n 2`.
+- 2026-12-09 (after PR 6: initial velocity, acceleration, work, modes, thermal shock;
+  choices taken under the author's pre-approval): **initial values by component.**
+  `FieldVariable.rate_name` names the initial-only first time derivative of a
+  second-order field (`velocity` for the solid's displacement; `<field>_rate` by
+  default) and `initial_target` (domain) resolves an initial value's name: `<field>`,
+  `<field>_<axis>`, `<rate>`, `<rate>_<axis>` (`axis` one of the coordinate names; the
+  model's space checks which apply). Components left out start at zero; a whole vector
+  and one of its components together are refused. The solid's displacement takes
+  initial expressions in space (`initial_varies_in`). **Acceleration** on request:
+  `output: {acceleration: true}` (a model-wide output setting rather than a per-physics
+  key, as the formats). **Work and dissipation:** `engine.dynamics[].energies[]` adds
+  `work_J` (the loads of `L` at `t_{n+1-α_f}` times the step's displacement, summed) and
+  `dissipated_J` (Rayleigh, `Δu·C v_{n+1-α_f}`); with ρ∞ = 1 each step's balance is
+  exact (the step's displacement is `Δt v_{n+1/2}`). Reactions of a moving prescribed
+  displacement are not in the work. **Thermal stress with inertia:** the coupled loop
+  (`coupled.py`) has a generalized-alpha member (`_Inertia`): residual `M a_{n+1-α_m} +
+  C v_{n+1-α_f} + (1 − α_f) R(u_{n+1}, t_{n+1}) + α_f R(u_n, t_n)`, with `R` its
+  stationary residual and coupling terms (the old level replaces every member's field,
+  as for a θ step), so the loads are averaged in time rather than taken at
+  `t_{n+1-α_f}` (both second order); initial acceleration from `M a_0 = −R(u_0) − C
+  v_0`; Rannacher half-steps of a Crank–Nicolson group are two generalized-alpha half
+  steps. Velocity (and acceleration) written, kinetic and `½ uᵀKu` energies listed;
+  no work there yet, no adaptive step. Measured: bar fixed–fixed started from `A
+  sin(πx/L)` and `V sin(πx/L)` (expressions): mid-point against `A cos ωt + (V/ω) sin
+  ωt` within 1.8e-3 of the amplitude over a period at Δt = T/100, initial kinetic and
+  strain energies at −7.9e-8 and −2.6e-8 of the closed forms, energy drift 1.8e-13;
+  suddenly loaded bar: balance closed to 6.8e-13 (undamped) and 4.8e-13 (Rayleigh) of
+  the largest work, the work equal to `S H u_tip` at the peak to 1e-3, ρ∞ = 0.8 keeps
+  `kinetic + strain + dissipated` below the work (by up to 4.2e-3 of it); cantilever 1 m
+  × 50 mm (plane stress, P2), `eigenfrequency` step (40.7153 Hz) then a dynamic step
+  from the Euler–Bernoulli first mode shape: period of the tip from its zero crossings
+  over 5 periods +1.320e-3 at Δt = T/50 and +3.382e-4 at T/100, against Newmark's period
+  elongation `(ωΔt)²/12` = 1.316e-3 and 3.290e-4 (ratio 3.90); suddenly heated bar
+  (`thermal_expansion`, ΔT = 100 K, both strategies): mean tip over a period +0.12 % from
+  `α ΔT L`, peak 1.9585 times it, 6 % of it after one period: the numbers of the
+  suddenly loaded bar. All also under `mpirun -n 2`.

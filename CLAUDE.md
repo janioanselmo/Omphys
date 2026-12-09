@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0028 aceitas; na 0027, os parâmetros de física ainda propostos).
+Decisões: `docs/adr/` (0001–0028 e 0030 aceitas; na 0027, os parâmetros de física ainda propostos).
 **Pré-aprovação (Jânio, 09/12/2026):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
 aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para perguntar.
 
@@ -24,7 +24,7 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 
 ### Onde paramos
 
-**COMECE AQUI (09/12/2026), ORDEM:** (1) conferir os PRs dos agentes da noite (`gh pr list`: `DYNAMICS_STUDIES` em `feat/dynamics-next`, `PDE_MODULE` em `feat/pde-diff-verify`, `NEWTON_ABSOLUTE_TOLERANCE` em `fix/newton-absolute-tolerance`) e fazer o merge com CI verde (merge `origin/main` na branch se o CHANGELOG conflitar; manter as duas entradas); depois, no WSL, `pip install --no-deps -e` dos pacotes; (2) `FIRST_RELEASE_SETUP`: o Jânio no PyPI (7 publishers) e no Zenodo, depois a tag `v0.1.0`; (3) `COUPLING_SEGREGATED_JOULE`: passo adaptativo acoplado e Anderson/Aitken; (4) `FREECAD_FEM_SOLVER`: teste do Jânio com interface. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (09/12/2026), ORDEM:** (1) conferir os PRs dos agentes da noite (`gh pr list`: `DYNAMICS_STUDIES` em `feat/dynamics-next`, `PDE_MODULE` em `feat/pde-diff-verify`, `NEWTON_ABSOLUTE_TOLERANCE` em `fix/newton-absolute-tolerance`) e fazer o merge com CI verde (merge `origin/main` na branch se o CHANGELOG conflitar; manter as duas entradas); depois, no WSL, `pip install --no-deps -e` dos pacotes; (2) `FIRST_RELEASE_SETUP`: o Jânio no PyPI (7 publishers) e no Zenodo, depois a tag `v0.1.0`; (3) `INSTALLER_DISTRIBUTION`: PRs dos itens 1 e 2 (agentes), depois o item 3; (4) `COUPLING_SEGREGATED_JOULE`: passo adaptativo acoplado e Anderson/Aitken; (5) `FREECAD_FEM_SOLVER`: teste do Jânio com interface. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O

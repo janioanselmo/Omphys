@@ -18,6 +18,9 @@ program, natively, in WSL2 or in Docker.
 - **Windows (default): WSL2.** Follow [Use Omphys on Windows](use-on-windows.md)
   up to `bash scripts/setup-wsl.sh`. The add-on calls
   `wsl.exe --cd <folder> -- bash -lc '~/.local/bin/micromamba run -r ~/micromamba -n omphys omphys ...'`.
+  The one-step installer (an `Omphys` WSL distribution, ADR 0030) is in
+  preparation; it writes the engine file (section 3), so the add-on finds it
+  without settings.
 - **Docker (alternative):** the image `ghcr.io/janioanselmo/omphys:<version>`
   (from 0.1.0 on; set it as the add-on's `Docker image`), or build it
   (`docker build -f docker/Dockerfile -t omphys .`); the add-on mounts the
@@ -34,21 +37,84 @@ Solve toolbar and menu.
 
 ## 3. Choose how Omphys runs
 
-The add-on reads FreeCAD parameters under
-`BaseApp/Preferences/Mod/Omphys` (Tools → Edit parameters); empty values keep
-the defaults:
+The add-on finds the engine in this order (ADR 0030, §3):
+
+1. **FreeCAD parameters** under `BaseApp/Preferences/Mod/Omphys` (Tools →
+   Edit parameters). When `Mode` is set, only the parameters count (empty ones
+   keep the defaults below).
+2. **The engine file**, when `Mode` is empty: written by the installers (and
+   by `omphys engine-file write`), see below. Any other parameter you set still
+   replaces the file's value (e.g. `Timeout`).
+3. **The defaults** below: the developer setup of `scripts/setup-wsl.sh` on
+   Windows, `omphys` and `gmsh` on the `PATH` elsewhere.
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `Mode` | `wsl` on Windows, `native` elsewhere | `native`, `wsl` or `docker` |
 | `Executable` | `omphys` | the Omphys command |
 | `WslDistribution` | empty (WSL's default) | e.g. `Ubuntu-26.04` |
-| `Micromamba` | `~/.local/bin/micromamba` | micromamba inside WSL |
+| `Micromamba` | `~/.local/bin/micromamba` | micromamba inside WSL; `none` runs `omphys` directly in the distribution |
 | `MicromambaRoot` | `~/micromamba` | its root prefix |
 | `Environment` | `omphys` | the conda environment |
 | `DockerImage` | `omphys` | the Docker image |
 | `Gmsh` | `gmsh` | Gmsh, in the same environment as Omphys (it meshes) |
 | `Timeout` | `0` | seconds after which a run is stopped; `0` waits for ever |
+
+In WSL the add-on runs, with micromamba (the developer setup),
+`wsl.exe -d <distribution> --cd <folder> -- bash -lc '<micromamba> run -r <root> -n omphys omphys …'`
+and, without it (the Omphys WSL distribution, or `Micromamba` = `none`),
+`wsl.exe -d <distribution> --cd <folder> -- env PYTHONUNBUFFERED=1 omphys …`.
+
+### The engine file
+
+| System | Place (`omphys engine-file path` prints it) |
+| --- | --- |
+| Windows | `%APPDATA%\Omphys\engine.json` |
+| Linux | `~/.config/omphys/engine.json` (`$XDG_CONFIG_HOME/omphys` if set) |
+| macOS | `~/Library/Application Support/Omphys/engine.json` |
+
+Schema version 1:
+
+```json
+{
+  "schema_version": 1,
+  "mode": "wsl",
+  "version": "0.1.0",
+  "omphys": "omphys",
+  "gmsh": "gmsh",
+  "wsl_distribution": "Omphys"
+}
+```
+
+- `mode`: `native`, `wsl` or `docker`; `version`: the Omphys version installed.
+- `omphys`, `gmsh`: in `native` mode **absolute paths** (FreeCAD started from
+  a shortcut or Finder does not see the shell's `PATH`); in `wsl` mode paths or
+  names inside the distribution; in `docker` mode commands inside the image.
+- `wsl_distribution` (only and always in `wsl` mode), `docker_image` (only and
+  always in `docker` mode).
+- Any other key, or another `schema_version`, is an error: *Check* and
+  *Check Omphys engine* say which file and what is wrong.
+
+Write it by hand with the engine's own `omphys` (installers do the same):
+
+```bash
+# Linux, macOS: the absolute paths of this omphys and of the gmsh next to it
+omphys engine-file write --mode native
+# in WSL, for FreeCAD on Windows (the Windows file seen from WSL)
+omphys engine-file write --mode wsl --wsl-distribution Ubuntu-26.04 \
+  -o /mnt/c/Users/<you>/AppData/Roaming/Omphys/engine.json
+# Docker
+omphys engine-file write --mode docker --docker-image ghcr.io/janioanselmo/omphys:0.1.0
+```
+
+### Check the engine
+
+**Solve → Check Omphys engine** (FEM workbench) runs `omphys --version` and
+`omphys modules` the way a solve would, writes the commands and their output
+to the Report view, and warns when the add-on's version and the engine's
+differ in major or minor version (the add-on writes the model file the engine
+reads, so the two must move together) or when the engine file names another
+version than the engine reports.
 
 ## 4. Build and run the analysis
 
