@@ -600,3 +600,21 @@ to be checked against COMSOL 6.4 in the verification PRs.
   `conda-lock.yml` changed (computed with conda-lock 4.1.0, which reproduces the
   previous hash from the previous `environment.yml`). Until PR 4, the model
   validation refuses a transient step on a second-order field.
+- 2026-12-09 (PR 2, eigenvalue steps; choices taken under the author's
+  pre-approval): `Eigenfrequency` and `Eigenvalue` carry `modes`, `around`,
+  `normalization`, `physics`, `solver` and, for the shape every step shares,
+  `coupling_strategy`/`coupling`; only the direct solver is accepted (an
+  iterative one is refused with a message naming LOBPCG). `around: 0` (the
+  default) uses the shift `-1e-6 max_i(K_ii/M_ii)`; any other value is used as
+  given (`(2π f)²` or the rate). A zero eigenvalue is one below
+  `max(1e-8 max|λ|, 1e-14 max_i(K_ii/M_ii))`. `max` normalisation divides by the
+  largest absolute nodal value over every component. Each physics of the step is
+  solved alone (the model refuses physics of the same step that read each other
+  or are coupled); fields of earlier steps are read at their result; a mode is not
+  a state (the next step starts before it, and the step does not count as solving
+  the physics for initial values). Probes are not sampled and no field summary is
+  given for modes (their scale is arbitrary); the manifest gets a `modes` list and
+  `omphys run` one line per physics and step. The port is `EigenSolver`
+  (`application/ports/eigen.py`, opaque engine matrices); the residual is computed
+  explicitly. Measured (heat slab, fixed ends, 10/20/40 cells): rates 2.00 (P1)
+  and 3.99–4.00 (P2); the same under `mpirun -n 2`.

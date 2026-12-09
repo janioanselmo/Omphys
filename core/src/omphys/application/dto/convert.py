@@ -19,6 +19,8 @@ from omphys.application.dto.schema import (
     CouplingDoc,
     CouplingSettingsDoc,
     DiscretizationDoc,
+    EigenfrequencyDoc,
+    EigenvalueDoc,
     ExpressionDoc,
     GeometryDoc,
     InterfaceDoc,
@@ -105,7 +107,10 @@ from omphys.domain.study import (
     AdaptiveStepping,
     CouplingSettings,
     CouplingStrategy,
+    Eigenfrequency,
+    Eigenvalue,
     LinearSolver,
+    Normalization,
     SolverSettings,
     Stationary,
     Step,
@@ -903,8 +908,19 @@ def _coupling_settings(doc: CouplingSettingsDoc | None) -> CouplingSettings:
     return CouplingSettings(**doc.model_dump(exclude_none=True))
 
 
-def _step(doc: StationaryDoc | TransientDoc) -> Step:
+def _step(doc: StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc) -> Step:
     physics = tuple(Identifier(p) for p in doc.physics)
+    if isinstance(doc, EigenfrequencyDoc | EigenvalueDoc):
+        kind = Eigenfrequency if isinstance(doc, EigenfrequencyDoc) else Eigenvalue
+        unit = "Hz" if kind is Eigenfrequency else "1/s"
+        around = Quantity.of(0, unit) if doc.around is None else quantity(doc.around)
+        return kind(
+            doc.modes,
+            around,
+            Normalization(doc.normalization),
+            physics,
+            _solver(doc.solver),
+        )
     strategy = None if doc.coupling_strategy is None else CouplingStrategy(doc.coupling_strategy)
     coupling = _coupling_settings(doc.coupling)
     if isinstance(doc, StationaryDoc):

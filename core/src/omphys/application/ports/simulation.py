@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -254,6 +255,63 @@ class RangeWarning:
 
 
 @dataclass(frozen=True, slots=True)
+class ModeSummary:
+    """One mode of an eigenvalue step, for the run report (ADR 0028).
+
+    Parameters
+    ----------
+    study : str
+        Name of the study.
+    step : int
+        Number of the step in the study, from 1.
+    physics : str
+        Label of the physics setup.
+    field : str
+        Field of the mode shape (e.g. ``displacement``).
+    kind : str
+        ``"eigenfrequency"`` (``eigenvalue`` is ``omega^2``, in 1/s^2) or
+        ``"eigenvalue"`` (a decay rate, in 1/s).
+    number : int
+        Mode number, from 1, in ascending order of the eigenvalue; also the
+        time value of the mode in the result file.
+    eigenvalue : float
+        The eigenvalue, in SI (1/s^2 or 1/s).
+    residual : float
+        Relative residual ``||K phi - lambda M phi|| / ||lambda M phi||``.
+    zero : bool, optional
+        A zero eigenvalue to the solver's precision (a rigid-body mode, or a
+        field that does not decay): reported as exactly zero.
+    file : Path or None, optional
+        Result file holding the mode shapes of the step.
+    """
+
+    study: str
+    step: int
+    physics: str
+    field: str
+    kind: str
+    number: int
+    eigenvalue: float
+    residual: float
+    zero: bool = False
+    file: Path | None = None
+
+    @property
+    def frequency(self) -> float | None:
+        """Natural frequency ``sqrt(lambda) / (2 pi)`` in Hz; ``None`` for a decay rate."""
+        if self.kind != "eigenfrequency":
+            return None
+        return 0.0 if self.zero else math.sqrt(max(self.eigenvalue, 0.0)) / (2 * math.pi)
+
+    @property
+    def time_constant(self) -> float | None:
+        """Time constant ``1 / lambda`` in s of a decay rate; ``None`` otherwise or if zero."""
+        if self.kind != "eigenvalue" or self.zero or self.eigenvalue == 0:
+            return None
+        return 1 / self.eigenvalue
+
+
+@dataclass(frozen=True, slots=True)
 class SolveResult:
     """What a solver produced.
 
@@ -272,6 +330,8 @@ class SolveResult:
         Each solved field on each probe of the model, at the last instant written.
     warnings : tuple of RangeWarning, optional
         Material tables and validity ranges that the solved fields left.
+    modes : tuple of ModeSummary, optional
+        The modes of the eigenvalue steps (ADR 0028).
     """
 
     files: tuple[Path, ...]
@@ -280,6 +340,7 @@ class SolveResult:
     boundary_quantities: tuple[BoundaryQuantity, ...] = ()
     probes: tuple[ProbeSummary, ...] = ()
     warnings: tuple[RangeWarning, ...] = ()
+    modes: tuple[ModeSummary, ...] = ()
 
 
 class SolverBackend(Protocol):

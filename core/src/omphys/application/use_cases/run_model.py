@@ -24,6 +24,7 @@ from omphys.application.ports.simulation import (
     GeometryMesher,
     ManifestWriter,
     MeshedGeometry,
+    ModeSummary,
     ProbeSummary,
     RangeWarning,
     SimulationError,
@@ -157,6 +158,39 @@ def _probe_entry(summary: ProbeSummary, probes: dict[str, Probe]) -> dict[str, A
     return entry
 
 
+def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
+    """Manifest entry of a mode of an eigenvalue step (ADR 0028).
+
+    ``eigenvalue`` in SI with its ``eigenvalue_unit``; an eigenfrequency mode adds
+    ``frequency`` (Hz) and ``rigid`` (a zero eigenvalue, a rigid-body motion); a
+    decay mode adds ``decay_rate`` (1/s) and ``time_constant`` (s; ``None`` when the
+    rate is zero); ``residual`` is the relative residual of the pair.
+    """
+    entry: dict[str, Any] = {
+        "study": mode.study,
+        "step": mode.step,
+        "physics": mode.physics,
+        "field": mode.field,
+        "kind": mode.kind,
+        "mode": mode.number,
+        "eigenvalue": 0.0 if mode.zero else mode.eigenvalue,
+    }
+    if mode.kind == "eigenfrequency":
+        entry["eigenvalue_unit"] = "1/s^2"
+        entry["frequency"] = mode.frequency
+        entry["frequency_unit"] = "Hz"
+        entry["rigid"] = mode.zero
+    else:
+        entry["eigenvalue_unit"] = "1/s"
+        entry["decay_rate"] = entry["eigenvalue"]
+        entry["time_constant"] = mode.time_constant
+        entry["time_constant_unit"] = "s"
+    entry["residual"] = mode.residual
+    if mode.file is not None:
+        entry["file"] = str(mode.file)
+    return entry
+
+
 RANGE_KEYS = {"extrapolated": "range_of_table", "outside_valid_for": "valid_for"}
 """Manifest key of the property's range, by kind of :class:`RangeWarning`."""
 
@@ -276,6 +310,7 @@ def run_model(
         ),
         **({"probes": [_probe_entry(s, probes) for s in result.probes]} if result.probes else {}),
         **({"warnings": [_warning_entry(w) for w in result.warnings]} if result.warnings else {}),
+        **({"modes": [_mode_entry(m) for m in result.modes]} if result.modes else {}),
         "files": [str(p) for p in result.files],
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
