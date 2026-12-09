@@ -87,3 +87,30 @@ def test_the_reference_temperature_needs_a_temperature_unit(tmp_path: Path) -> N
     ok, problems = _validate(tmp_path, reference="    reference_temperature: 20 m")
     assert not ok
     assert any("reference_temperature" in p for p in problems), problems
+
+
+def test_adaptive_steps_are_refused_for_coupled_physics_with_inertia(tmp_path: Path) -> None:
+    text = (
+        MODEL.format(
+            alpha=ALPHA + "\n      density: 7800 kg/m^3\n      heat_capacity: 500 J/(kg*K)",
+            reference=REFERENCE,
+        )
+        .replace(
+            "    type: solid_mechanics_plane_stress\n",
+            "    type: solid_mechanics_plane_stress\n    dynamics: dynamic\n",
+        )
+        .replace(
+            "  main: {steps: [{type: stationary}]}",
+            "  main: {steps: [{type: transient, span: {end: 1 s, step: 0.1 s}, "
+            "adaptive: {tolerance: 1e-3}}]}",
+        )
+    )
+    path = tmp_path / "model.yaml"
+    path.write_text(text, encoding="utf-8")
+    report = validate(path)
+    problems = [str(p) for p in report.problems]
+    assert not report.ok
+    assert any(
+        "adaptive time steps are not offered for coupled physics with inertia yet (solid)" in p
+        for p in problems
+    ), problems

@@ -237,7 +237,7 @@ omphys/
 ├── examples/
 ├── benchmarks/{verification,validation}
 ├── docs/{tutorials,how-to,reference,explanation,theory,adr}
-├── docker/Dockerfile
+├── docker/                # imagem do motor (conda-lock.yml + wheels) e distribuição WSL (ADR 0030)
 └── .github/{workflows,ISSUE_TEMPLATE}
 ```
 

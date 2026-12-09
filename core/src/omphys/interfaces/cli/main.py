@@ -458,6 +458,8 @@ def _coupling_lines(entries: Iterable[Mapping[str, Any]]) -> list[str]:
         settings = f"tolerance {e['tolerance']:g}, at most {e['max_iterations']} iterations"
         if "relaxation" in e:  # segregated; monolithic is one Newton's method per group
             settings += f", relaxation {e['relaxation']:g}"
+        if "acceleration" in e:
+            settings += f", {e['acceleration']} acceleration"
         line = f"coupling ({e['study']}, step {e['step']}): {groups}; {e['strategy']} ({settings})"
         if e.get("iterations"):
             residuals = ", ".join(f"{k} {v:.3g}" for k, v in e.get("residuals", {}).items())

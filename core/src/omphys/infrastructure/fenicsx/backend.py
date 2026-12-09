@@ -335,6 +335,8 @@ class FenicsxSolverBackend:
                                 subdomains.entity_maps if crossing else [],
                             )
                             for member in result.members:
+                                if result.stepping is not None:  # counted per physics
+                                    stepping.add(result.stepping)
                                 stem = f"{where}_{member.setup.label}"
                                 subdomains.solved(member.setup, member.dofs)
                                 derived = write_derived_fields(

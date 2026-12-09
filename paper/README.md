@@ -1,0 +1,52 @@
+# JOSS paper (draft)
+
+`paper.md` and `paper.bib` are the draft of the paper for the
+[Journal of Open Source Software](https://joss.theoj.org/) (roadmap, phase 4). The format
+follows the [JOSS paper guide](https://joss.readthedocs.io/en/latest/paper.html): YAML
+header, sections Summary, Statement of need, State of the field, Software design,
+Research impact statement and AI usage disclosure, 750 to 1750 words.
+
+Rules for editing:
+
+- Every number in the paper comes from the repository and the paragraph names the file
+  (`docs/theory/*.md`, `benchmarks/validation/heat_plate_comsol/README.md`). When a
+  number changes there, change it here.
+- A BibTeX entry goes in only with a DOI resolved at <https://doi.org> (or, for software
+  without one, the project's own URL). Anything not confirmed is marked `TODO(author)`.
+- `TODO(author)` marks what only the author can fill in (ORCID, affiliation, funding,
+  research impact, AI disclosure wording); search for it before submitting.
+
+## Build the PDF
+
+### With Docker (locally)
+
+From the repository root (Linux, macOS or WSL2):
+
+```bash
+docker run --rm \
+    --volume "$PWD/paper:/data" \
+    --user "$(id -u):$(id -g)" \
+    --env JOURNAL=joss \
+    openjournals/inara
+```
+
+This writes `paper/paper.pdf` (ignored by git: do not commit it).
+
+### With GitHub Actions
+
+The workflow `.github/workflows/paper.yml` runs the
+[Open Journals PDF Generator](https://github.com/openjournals/openjournals-draft-action)
+on every pull request or push to `main` that changes `paper/`, and on demand
+(Actions → Paper → Run workflow). Download `paper.pdf` from the run's artifacts.
+
+The action is pinned by commit SHA (ADR 0016), but it runs the Docker image
+`openjournals/inara:latest`, which the action itself does not pin; the draft PDF can
+therefore change slightly when Open Journals updates the image.
+
+## Count the words
+
+```bash
+python -c "import re;t=open('paper/paper.md',encoding='utf-8').read().split('---',2)[2];print(len(re.sub(r'<!--.*?-->','',t,flags=re.S).split()))"
+```
+
+(Body without the YAML header and the HTML comments; 1557 words on 2026-12-09.)

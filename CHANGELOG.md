@@ -29,6 +29,19 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   difference 4e-12); how-to *Run a parameter sweep*. Verified: a 1D wall swept over k
   and L (4 points) and a 2D plate swept over its width (re-meshed, heat flow
   proportional to the width), serial and `mpirun -n 2`.
+- Adaptive time steps in coupled groups and Aitken/Anderson acceleration of the segregated
+  loop (ADR 0018 note of 2026-12-09, ticket `COUPLING_SEGREGATED_JOULE`). `adaptive:` on a
+  transient step now works when physics are coupled, segregated or monolithic: ADR 0023's
+  step doubling on the whole group, the error the largest of the fields' relative errors,
+  each on its own scale; the manifest's `coupling` entry lists the accepted steps
+  (`adaptive.steps_s`). Still refused for coupled physics with inertia. New
+  `coupling.acceleration: none | aitken | anderson` and `coupling.history` (Anderson's
+  depth, default 5). Verified: coupled MMS error ∝ tol^0.51 (Euler) and tol^0.64
+  (Crank-Nicolson), both strategies; Joule-heated copper wire within 1.6e-3 K of a fine
+  fixed step over a 14.1 K rise in 42 steps instead of 400; strongly coupled Kohlrausch
+  bar that plain sweeps do not converge in 200 iterations: Aitken 21, Anderson 25,
+  `relaxation: 0.5` 39 (moderate coupling: plain 11, Aitken 8, Anderson 7); serial and
+  `mpirun -n 2`.
 - User-written PDE, remaining items (ADR 0026, ticket `PDE_MODULE`): the equation as solved
   in `manifest.json` (`physics.<label>.equation`: every coefficient as written with its
   symbol, SI unit and the form its term went to, `a`, `L`, `m`, `N` or `none`; the
@@ -625,6 +638,21 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   when `max_size` is given (finer meshes unchanged).
 
 ### Changed
+
+- **Engine image built from the lock** (ADR 0030, Decision 1). `docker/Dockerfile` now
+  builds, on Debian 13 slim, the exact environment of `conda-lock.yml` (micromamba) plus the
+  Omphys wheels (not editable) and their PyPI dependencies pinned with hashes from `uv.lock`;
+  `omphys` and `gmsh` on the `PATH`, non-root user `omphys`, licence inventory in
+  `/usr/share/omphys/licences.md`. It replaces the image based on
+  `ghcr.io/fenics/dolfinx/dolfinx:stable`. The new workflow `image.yml` builds it, runs the
+  integration tests inside it (1 and 2 MPI processes) and exports the same tree as the WSL
+  distribution `Omphys-<version>.wsl` (`/etc/wsl.conf`, `/etc/wsl-distribution.conf`,
+  first-run script); it runs on pull requests that touch the image and by hand. On a release
+  tag, `release.yml` calls it **before** the PyPI upload with the release's wheels, so a
+  failing image test blocks the release (Jânio, 09/12/2026); after PyPI succeeds it pushes
+  that tested image to `ghcr.io/janioanselmo/omphys:<version>` and `:latest` and attaches
+  the `.wsl`, its SHA-256 and the licence inventory to the GitHub release. Dependabot updates the base
+  images (pinned by digest).
 
 - **SUPG on by default in species transport** (Jânio, 09/12/2026; ticket
   `SPECIES_PR83_QUESTIONS`). An `advection` source without `streamline_stabilization`

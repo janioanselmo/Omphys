@@ -11,7 +11,13 @@ from omphys.domain.coupling import (
 )
 from omphys.domain.physics import FieldVariable, Parameters, ParameterSpec
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
-from omphys.domain.study import CouplingSettings, CouplingStrategy, Stationary, Study
+from omphys.domain.study import (
+    CouplingAcceleration,
+    CouplingSettings,
+    CouplingStrategy,
+    Stationary,
+    Study,
+)
 
 
 def i(name: str) -> Identifier:
@@ -143,6 +149,17 @@ def test_coupling_settings_defaults_and_limits() -> None:
         CouplingSettings(max_iterations=0)
     with pytest.raises(InvariantViolationError):
         CouplingSettings(relaxation=1.5)
+
+
+def test_coupling_acceleration_defaults_and_limits() -> None:
+    settings = CouplingSettings()
+    assert (settings.acceleration, settings.history) == (CouplingAcceleration.NONE, 5)
+    anderson = CouplingSettings(acceleration=CouplingAcceleration.ANDERSON, history=2)
+    assert anderson.history == 2
+    with pytest.raises(InvariantViolationError):
+        CouplingSettings(history=0)
+    with pytest.raises(InvariantViolationError):
+        CouplingSettings(history=2.0)  # type: ignore[arg-type]
 
 
 def test_step_strategy_overrides_the_study() -> None:
