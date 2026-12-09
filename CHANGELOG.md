@@ -11,6 +11,21 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Documentation review for the first release (ticket `DOCS_V1`). A tutorial path, one lesson
+  per physics family, ordered in the tutorials index: two new tutorials, *Vibrations of steel
+  parts* (the `eigenfrequency` step on `examples/solid/cantilever_modes`, and a suddenly pulled
+  bar in a dynamic step, with the frequencies, wave and energy balance recorded by the solid
+  module's tests) and *Your own equation: a boundary layer* (`examples/pde/boundary_layer`
+  against its closed form, then `omphys verify` on `examples/pde/manufactured`); no new FEM
+  numbers, every value copied from the examples' READMEs, the theory pages or this changelog.
+  The glossary grows from 11 terms to a page in six sections (model, physics and couplings,
+  studies and solvers, results, verification, modules and installation). *Getting started*
+  puts the Windows one-step installer first, adds `omphys-pde` and says where to get the
+  examples; *Modules overview* and *Run a model* ("What runs in 0.1.0") no longer say that
+  eigenvalue and dynamic studies, thermal stress, coupling and the user PDE are missing; the
+  static cantilever tutorial points to the new one. `sphinx-build -b linkcheck`: no broken
+  link of ours; the broken ones (SourceForge answers 403 to the checker) are in ADRs 0021
+  and 0030, and `releases/latest` redirects until the first release exists.
 - Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030, Decision 2, item 3 of
   §7, the script part; Windows PowerShell 5.1 and 7). It checks Windows (x86-64, build
   19041+) and WSL (`wsl --version` ≥ 2.4.4; if missing, `wsl --install --no-distribution`
