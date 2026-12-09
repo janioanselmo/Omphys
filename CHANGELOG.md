@@ -20,7 +20,8 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   approval of each signing request, the roles (authors, reviewers, approvers: Jânio Anselmo
   the only approver for now) with multi-factor authentication, how to check the published
   SHA-256 and the Authenticode signature, and the privacy statement (no data collected).
-  The installer stays unsigned until SignPath grants the certificate.
+  Also linked from the install section of *Use Omphys on Windows*. The installer stays
+  unsigned until SignPath grants the certificate.
 
 - Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030, Decision 2, item 3 of
   §7, the script part; Windows PowerShell 5.1 and 7). It checks Windows (x86-64, build
