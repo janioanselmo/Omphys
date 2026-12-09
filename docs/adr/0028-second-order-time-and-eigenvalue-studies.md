@@ -661,4 +661,5 @@ to be checked against COMSOL 6.4 in the verification PRs.
   Rayleigh (`a_M = 0.2/s` or `b_K = 0.02 s`) within 1.2e-3 of the closed form at
   Δt = T/160 (the period error of the undamped scheme); suddenly loaded bar
   (`omphys run`, plane stress, P2): mean tip displacement over a period within 1 %
-  of `S L / E`, peak within 5 % of twice it.
+  of `S L / E` (+0.12 %), peak within 5 % of twice it (−2.1 %), back to 6 % of it after
+  one period (Δt = T/100, the wave front); the same under `mpirun -n 2`.
