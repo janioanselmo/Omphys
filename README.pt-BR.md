@@ -58,7 +58,7 @@ O motor FEM (dolfinx, PETSc, MPI, Gmsh) vem do conda-forge ou do Docker:
 ```bash
 conda env create -f environment.yml && conda activate omphys
 # ou
-docker build -f docker/Dockerfile -t omphys . && docker run --rm -it omphys omphys modules
+docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys omphys modules   # a partir da 0.1.0 (ou construa: docker build -f docker/Dockerfile -t omphys .)
 ```
 
 No Windows, use WSL2 ou Docker.

@@ -538,6 +538,20 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Changed
 
+- **Engine image built from the lock** (ADR 0030, Decision 1). `docker/Dockerfile` now
+  builds, on Debian 13 slim, the exact environment of `conda-lock.yml` (micromamba) plus the
+  Omphys wheels (not editable) and their PyPI dependencies pinned with hashes from `uv.lock`;
+  `omphys` and `gmsh` on the `PATH`, non-root user `omphys`, licence inventory in
+  `/usr/share/omphys/licences.md`. It replaces the image based on
+  `ghcr.io/fenics/dolfinx/dolfinx:stable`. The new workflow `image.yml` builds it, runs the
+  integration tests inside it (1 and 2 MPI processes) and exports the same tree as the WSL
+  distribution `Omphys-<version>.wsl` (`/etc/wsl.conf`, `/etc/wsl-distribution.conf`,
+  first-run script); it runs on pull requests that touch the image and by hand. On a release
+  tag, `release.yml` calls it after the PyPI upload with the released wheels, pushes
+  `ghcr.io/janioanselmo/omphys:<version>` and `:latest`, and attaches the `.wsl`, its
+  SHA-256 and the licence inventory to the GitHub release. Dependabot updates the base
+  images (pinned by digest).
+
 - **SUPG on by default in species transport** (Jânio, 09/12/2026; ticket
   `SPECIES_PR83_QUESTIONS`). An `advection` source without `streamline_stabilization`
   now stabilises with SUPG (factor 1); `streamline_stabilization: 0` switches it off.

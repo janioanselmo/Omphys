@@ -18,9 +18,11 @@ program, natively, in WSL2 or in Docker.
 - **Windows (default): WSL2.** Follow [Use Omphys on Windows](use-on-windows.md)
   up to `bash scripts/setup-wsl.sh`. The add-on calls
   `wsl.exe --cd <folder> -- bash -lc '~/.local/bin/micromamba run -r ~/micromamba -n omphys omphys ...'`.
-- **Docker (alternative):** build the image
+- **Docker (alternative):** the image `ghcr.io/janioanselmo/omphys:<version>`
+  (from 0.1.0 on; set it as the add-on's `Docker image`), or build it
   (`docker build -f docker/Dockerfile -t omphys .`); the add-on mounts the
-  solver's working folder at `/work`.
+  solver's working folder at `/work`. The image runs as the user `omphys`
+  (uid 1000): on Linux, the working folder must be writable by that uid.
 
 ## 2. Install the add-on
 

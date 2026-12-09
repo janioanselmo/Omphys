@@ -1,0 +1,160 @@
+# Engine image (ADR 0030, Decision 1): builds docker/Dockerfile, the locked FEM stack
+# (conda-lock.yml) plus the Omphys wheels, runs the integration tests inside it, exports the
+# same tree as the WSL distribution Omphys-<version>.wsl and writes the licence inventory.
+#
+# - Pull requests that touch the image, and by hand (Actions -> Engine image -> Run
+#   workflow): build and test only; the .wsl and the inventory are kept as a run artifact
+#   for a week (to try the distribution before a release).
+# - release.yml calls it with publish: true, after the PyPI upload, with the wheels it
+#   uploaded; it then pushes ghcr.io/janioanselmo/omphys:<version> (and :latest for a final
+#   version). release.yml attaches the .wsl and the inventory to the GitHub release.
+name: Engine image
+
+on:
+  pull_request:
+    paths:
+      - "docker/**"
+      - ".dockerignore"
+      - "conda-lock.yml"
+      - "uv.lock"
+      - ".github/workflows/image.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release tag (vX.Y.Z) or version"
+        type: string
+        required: true
+      publish:
+        description: "Use the release's wheels (artifact dist) and push to GHCR"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build and test the engine image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io (used only when publish is true)
+    env:
+      PUBLISH: ${{ inputs.publish == true }}
+      INPUT_VERSION: ${{ inputs.version }}
+      IMAGE: ghcr.io/janioanselmo/omphys
+      UCX_TLS: self,sm,tcp # see ci.yml
+    steps:
+      - name: Free disk space (the build needs about 10 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # no cache in a publishing workflow (cache poisoning)
+      - name: Version
+        run: |
+          version=${INPUT_VERSION#v}
+          if [ -z "$version" ]; then version="dev-${GITHUB_SHA::7}"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Image version: $version"
+      - name: The release's distributions
+        if: env.PUBLISH == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Build the distributions (as release.yml does)
+        if: env.PUBLISH != 'true'
+        run: uv run --no-project python scripts/release.py build dist
+      - name: Pinned PyPI dependencies (uv.lock)
+        run: sh docker/export-requirements.sh dist/requirements.txt
+      - name: Build the image
+        run: |
+          start=$(date +%s)
+          docker build -f docker/Dockerfile --build-context wheels=dist \
+            --build-arg VERSION="$VERSION" -t omphys:test .
+          seconds=$(( $(date +%s) - start ))
+          bytes=$(docker image inspect -f '{{.Size}}' omphys:test)
+          {
+            echo "## Engine image $VERSION"
+            echo
+            echo "| Measure | Value |"
+            echo "| --- | --- |"
+            echo "| Image build (cold, no cache) | ${seconds} s |"
+            echo "| Image size (uncompressed) | $(( bytes / 1000000 )) MB |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: The default wheels stage also builds (local `docker build`, no build context)
+        run: docker build -f docker/Dockerfile --target wheels -o type=local,dest="$RUNNER_TEMP/wheels" .
+      - name: Smoke test (user, PATH, versions)
+        run: |
+          test "$(docker run --rm omphys:test id -un)" = omphys
+          docker run --rm omphys:test omphys --version
+          docker run --rm omphys:test gmsh --version
+          docker run --rm omphys:test omphys modules
+          docker run --rm --entrypoint /bin/bash omphys:test -lc 'command -v omphys gmsh mpirun'
+          # Another uid (docker run --user, as on Linux to own the results): HOME falls back.
+          mkdir -p "$RUNNER_TEMP/work"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/work":/work omphys:test \
+            bash -c 'touch /work/ok && test -w "$HOME" && python -c "import dolfinx, gmsh"'
+          test -f "$RUNNER_TEMP/work/ok"
+      - name: Integration tests inside the image (1 process)
+        run: |
+          docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
+            omphys:test python -m pytest -m integration -q -p no:cacheprovider
+      - name: Integration tests inside the image (2 MPI processes)
+        run: |
+          docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
+            omphys:test mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider
+      - name: WSL distribution and licence inventory
+        run: |
+          mkdir -p assets
+          docker run --rm --entrypoint cat omphys:test /usr/share/omphys/licences.md \
+            > "assets/Omphys-$VERSION-licences.md"
+          start=$(date +%s)
+          docker build -f docker/Dockerfile --build-context wheels=dist \
+            --build-arg VERSION="$VERSION" --target wsl -t omphys:wsl .
+          container=$(docker create omphys:wsl)
+          if command -v pigz >/dev/null; then zip=pigz; else zip=gzip; fi
+          docker export "$container" | "$zip" > "assets/Omphys-$VERSION.wsl"
+          docker rm "$container"
+          seconds=$(( $(date +%s) - start ))
+          (cd assets && sha256sum -- * > "Omphys-$VERSION-SHA256SUMS.txt")
+          bytes=$(stat -c %s "assets/Omphys-$VERSION.wsl")
+          {
+            echo "| WSL export (build stage, export, $zip) | ${seconds} s |"
+            echo "| Omphys-$VERSION.wsl (compressed) | $(( bytes / 1000000 )) MB |"
+            echo
+            echo '```text'
+            cat "assets/Omphys-$VERSION-SHA256SUMS.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -l assets
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-assets
+          path: assets/
+          if-no-files-found: error
+          compression-level: 0 # the .wsl is already gzip
+          retention-days: 7
+      - name: Push to GHCR
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          start=$(date +%s)
+          docker tag omphys:test "$IMAGE:$VERSION"
+          docker push "$IMAGE:$VERSION"
+          if [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            docker tag omphys:test "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+          docker logout ghcr.io
+          echo "| Push to GHCR | $(( $(date +%s) - start )) s |" >> "$GITHUB_STEP_SUMMARY"

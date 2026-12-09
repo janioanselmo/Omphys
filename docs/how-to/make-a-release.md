@@ -3,7 +3,9 @@
 The policy is ADR 0016, section 6: a tag `vX.Y.Z` on `main` builds `omphys` and the
 official modules, publishes them to PyPI with Trusted Publishing (no stored token;
 attestations on), creates the GitHub release with the distributions attached, and Zenodo
-mints a DOI from that release.
+mints a DOI from that release. After the PyPI upload, the same workflow builds the engine
+image from `conda-lock.yml` and the released wheels, tests it, pushes it to GHCR and attaches
+the WSL distribution to the release (ADR 0030, Decision 1).
 
 ## What is released
 
@@ -20,6 +22,22 @@ and its manifest declares the same range as `core_compatibility`.
 | `modules/solid` | `omphys-solid` |
 | `modules/species` | `omphys-species` |
 | `modules/multiphysics` | `omphys-multiphysics` |
+
+Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`, called by
+`release.yml`):
+
+| Artefact | Where | What |
+| --- | --- | --- |
+| `ghcr.io/janioanselmo/omphys:X.Y.Z` and `:latest` | GHCR | `docker/Dockerfile`: Debian 13 slim, the exact `conda-lock.yml` environment in `/opt/omphys`, the released wheels, user `omphys`; `:latest` only for a final `X.Y.Z` |
+| `Omphys-X.Y.Z.wsl` | release asset | the same tree plus `/etc/wsl.conf`, `/etc/wsl-distribution.conf` and a first-run script; `wsl --install --from-file Omphys-X.Y.Z.wsl` |
+| `Omphys-X.Y.Z-licences.md` | release asset | licence inventory: conda packages, pip packages, Debian packages (ADR 0030, section 5) |
+| `Omphys-X.Y.Z-SHA256SUMS.txt` | release asset | SHA-256 of the two files above |
+
+The integration tests (1 and 2 MPI processes) run inside the image before it is pushed.
+The image job runs **after** the PyPI upload: if it fails, the PyPI packages and the
+GitHub release exist already; fix on `main` and run *Actions → Engine image → Run
+workflow* to check, then publish the image with a patch release (or push it by hand from
+that run's image).
 
 The FreeCAD add-on (`integrations/freecad_workbench`) is never published to PyPI (ADR 0021);
 it is distributed through FreeCAD's Addon Manager and versioned in `package.xml`.
@@ -64,9 +82,31 @@ These steps need the author's accounts; nothing in the repository can do them.
 3. **Zenodo.** Sign in at <https://zenodo.org> with GitHub, open *GitHub* in the account
    menu, *Sync now*, and switch `janioanselmo/Omphys` on. Every GitHub release from then on
    is archived and gets a DOI; `.zenodo.json` gives the title, author, license and keywords.
-4. **conda-forge (later, optional).** Once `omphys` is on PyPI, a recipe can be submitted to
+4. **GHCR package visibility.** The first release creates the package
+   `ghcr.io/janioanselmo/omphys` (pushed with the workflow's `GITHUB_TOKEN`, linked to the
+   repository by the image's `org.opencontainers.image.source` label). Packages of a personal
+   account start **private**: after the first release open *Your profile → Packages →
+   omphys → Package settings*, set *Change visibility* to **Public** and check that the
+   repository `Omphys` has *Write* access under *Manage Actions access*.
+5. **conda-forge (later, optional).** Once `omphys` is on PyPI, a recipe can be submitted to
    `conda-forge/staged-recipes` (generated with `grayskull pypi omphys`), so that a user gets
    the core, the modules and dolfinx from one channel. Not needed for the first release.
+
+## Before a release: try the engine image
+
+Pull requests that touch `docker/`, `conda-lock.yml`, `uv.lock` or `image.yml` build and test
+the image without pushing it; *Actions → Engine image → Run workflow* does the same on any
+branch. The run's summary gives the build time, the image size and the size of the `.wsl`;
+the run artifact `engine-assets` (kept 7 days) holds `Omphys-dev-<sha>.wsl`, its SHA-256 and
+the licence inventory, to try the distribution on Windows before tagging
+(`wsl --install --from-file Omphys-dev-<sha>.wsl`; WSL 2.4.4 or later).
+
+Locally, from the repository root (about 10 GB of disk while building):
+
+```bash
+docker build -f docker/Dockerfile -t omphys .                 # wheels built from the checkout
+docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration -q -p no:cacheprovider
+```
 
 ## Releasing
 
@@ -95,10 +135,13 @@ These steps need the author's accounts; nothing in the repository can do them.
 
 5. In *Actions → Release*, approve the `pypi` deployment when it asks. The workflow checks
    that the tag matches the versions, builds and checks the distributions, publishes them to
-   PyPI and creates the GitHub release with the files attached.
+   PyPI and creates the GitHub release with the files attached; then it builds and tests the
+   engine image, pushes it to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256 and the
+   licence inventory to the release (about an hour more, *to measure on the first release*).
 6. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
-   the latest version), and check `pip install omphys-heat` in a clean environment.
+   the latest version), and check `pip install omphys-heat` in a clean environment and
+   `docker run --rm ghcr.io/janioanselmo/omphys:X.Y.Z omphys modules`.
 
 If the workflow fails before publishing, fix the problem on `main`, delete the tag
 (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`) and tag again. Once a file is
