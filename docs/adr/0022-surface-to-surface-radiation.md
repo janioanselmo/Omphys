@@ -1,6 +1,6 @@
 # ADR 0022: Surface-to-surface radiation by the net-radiation method on facet patches, coupled through a non-local term of the heat residual
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08), with the answers to the questions below
 - **Date:** 2026-12-08
 
 ## Context
@@ -630,7 +630,13 @@ The COMSOL, Elmer and CalculiX statements above were checked in those
 documents on 2026-12-08; bibliographic details of the papers (pages, issue)
 should be checked before they are copied into the public theory page.
 
-## Open questions for the author
+## Answers to the questions left open
+
+Jânio (2026-12-08) accepted every recommendation below, as written: `facets` by
+default with the 20 000-patch limit; closed by default with the 98 % check;
+`enclosure` as an identifier parameter; solver path B first, C later, A as a
+fallback; hybrid view factors only; revolve for axisymmetric models; a small
+COMSOL oven with constant ε as the first benchmark; cache next to the results.
 
 1. **Patches by default.** Per facet (accurate, `N²` grows with the mesh) or
    agglomerated to a size (cheaper, one more setting)? *Recommendation:*

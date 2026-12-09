@@ -1,6 +1,6 @@
 # ADR 0018: Physics are coupled through shared fields and coupling terms, solved segregated or monolithic by the core
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08), with the answers to the questions below
 - **Date:** 2026-12-08
 
 ## Context
@@ -528,7 +528,10 @@ transfer between meshes).
 4. **Validation against the COMSOL model** of the electrodes in a Petri dish
    (needs the case files and, if required, physics on sub-domains).
 
-## Open questions for the author
+## Answers to the questions left open
+
+Jânio (2026-12-08) accepted every recommendation below, as written. The default
+`coupling_strategy` became `segregated` in the same change (schema and domain).
 
 1. **Default strategy.** The schema already defaults `coupling_strategy` to
    `monolithic`, which phase 2 will not have. *Recommendation:* change the

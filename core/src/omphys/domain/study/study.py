@@ -112,7 +112,7 @@ class Study:
     steps : tuple of Step
         At least one step.
     coupling_strategy : CouplingStrategy, optional
-        Monolithic (default) or segregated.
+        Segregated (default, ADR 0018) or monolithic.
 
     Raises
     ------
@@ -122,7 +122,7 @@ class Study:
 
     name: Identifier
     steps: tuple[Step, ...]
-    coupling_strategy: CouplingStrategy = CouplingStrategy.MONOLITHIC
+    coupling_strategy: CouplingStrategy = CouplingStrategy.SEGREGATED
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

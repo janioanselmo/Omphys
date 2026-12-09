@@ -112,7 +112,7 @@ def test_steps_reject_repeated_physics() -> None:
 
 def test_study() -> None:
     study = Study(Identifier("main"), [Stationary()])
-    assert study.coupling_strategy is CouplingStrategy.MONOLITHIC
+    assert study.coupling_strategy is CouplingStrategy.SEGREGATED
     assert isinstance(study.steps, tuple)
     with pytest.raises(InvariantViolationError, match="at least one step"):
         Study(Identifier("empty"), ())

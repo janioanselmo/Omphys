@@ -290,7 +290,7 @@ class StudyDoc(_Strict):
     """A study: steps solved in order."""
 
     steps: list[StepDoc] = Field(min_length=1)
-    coupling_strategy: Literal["monolithic", "segregated"] = "monolithic"
+    coupling_strategy: Literal["monolithic", "segregated"] = "segregated"
 
 
 # --------------------------------------------------------------------------- probes

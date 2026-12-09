@@ -1,6 +1,6 @@
 # ADR 0019: Probes are declared at the top level of the model and sampled on every solved field
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08), as proposed
 - **Date:** 2026-12-08
 
 ## Context
