@@ -1,8 +1,20 @@
-# omphys-pde (planned, phase 3)
+# omphys-pde
 
-Physics module: user-defined PDE in coefficient form, written in the YAML model,
-for problems that have no dedicated module yet:
+Physics module: a scalar PDE written in the model file (ADR 0026), for problems
+that have no dedicated module yet. Physics type `pde`, coefficient form
+(COMSOL's names in brackets):
 
-    e_a ∂²u/∂t² + d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f
+    d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f
 
-Planned verification: MMS on each coefficient separately and combined.
+The model gives the field's name and unit (`unit`) and the unit of the
+equation (`source_unit`); the unit of every coefficient follows and is checked.
+Conditions: `dirichlet` and `flux` (`−n·Γ = g − q u`). Stationary, first-order
+transient and quasi-static steps; coefficients may be constants, expressions or
+tables, per region (`by_region`), and may depend on the field (Newton).
+
+- Reference: <https://janioanselmo.github.io/Omphys/reference/pde.html>
+- Theory and verification: <https://janioanselmo.github.io/Omphys/theory/pde.html>
+- How-to: <https://janioanselmo.github.io/Omphys/how-to/write-your-own-equation.html>
+
+Later (ADR 0026): general form, `omphys verify`, systems through coupling,
+restricted weak form; second-order time (`mass`, e_a) has its own ADR.

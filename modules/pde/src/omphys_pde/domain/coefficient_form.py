@@ -1,0 +1,652 @@
+r"""A scalar PDE in coefficient form, written in the model file (ADR 0026).
+
+For one scalar field :math:`u` (unit :math:`[u]`, the model's ``unit``) the
+physics solves, in its regions,
+
+.. math::
+
+    e_a \frac{\partial^2 u}{\partial t^2} + d_a \frac{\partial u}{\partial t}
+    + \nabla \cdot (-c \nabla u - \alpha u + \gamma) + \beta \cdot \nabla u + a u = f
+
+with every term in the equation's unit :math:`[f]` (``source_unit``), so the
+unit of each coefficient follows from the two (COMSOL's rule, ADR 0026 U2):
+
+==========================  ======  =====================  =========
+Key                         Symbol  Unit                   Shape
+==========================  ======  =====================  =========
+``mass``                    e_a     [f]·s²/[u]             scalar
+``damping``                 d_a     [f]·s/[u]              scalar
+``diffusion``               c       [f]·m²/[u]             scalar, diagonal or matrix
+``conservative_convection`` alpha      [f]·m/[u]              vector
+``conservative_source``     gamma      [f]·m                  vector
+``convection``              β       [f]·m/[u]              vector
+``absorption``              a       [f]/[u]                scalar
+``source``                  f       [f]                    scalar
+==========================  ======  =====================  =========
+
+Boundary conditions: ``dirichlet`` (:math:`u = r`, the parameter is named after
+the field) and ``flux``, :math:`-\mathbf{n} \cdot \Gamma = g - q u` with
+:math:`\Gamma = -c \nabla u - \alpha u + \gamma` (``flux`` :math:`g` in [f]·m,
+an *inward* flux, and ``absorption`` :math:`q` in [f]·m/[u]). A boundary
+without a condition has zero flux.
+
+``configure`` reads the ``equation`` block into a :class:`CoefficientForm` (the
+specification the FEniCSx formulation reads) and generates the physics
+interface; constants are checked here, expressions by a rule of the interface
+(they may read the fields of other physics, known only to the setup). Pure
+Python: never imports the FEM engine.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+from omphys.domain.expressions import COORDINATES, FUNCTIONS, TIME, Dependence, Expression
+from omphys.domain.geometry import Space
+from omphys.domain.physics import (
+    BoundaryConditionKind,
+    BoundaryConditionType,
+    ConfigurablePhysics,
+    ConfiguredPhysics,
+    EquationBlock,
+    EquationValue,
+    FieldVariable,
+    Finding,
+    ParameterSpec,
+    ParameterValue,
+    PhysicsInterface,
+    PhysicsSetup,
+    Placement,
+    SettingsError,
+    Severity,
+    ValuePath,
+)
+from omphys.domain.shared import DomainError, Identifier, InvariantViolationError, Quantity
+
+NAME = Identifier("pde")
+"""Physics type of the module."""
+
+FORMS = ("coefficient",)
+"""Forms a model may write today; ``general`` and ``weak`` come later (ADR 0026, PRs 6 and 8)."""
+
+KEYS = ("form", "field", "unit", "source_unit", "coefficients", "by_region")
+"""Keys of the ``equation`` block of the coefficient form."""
+
+RESERVED = frozenset({*COORDINATES, TIME, "pi", "test", "diff", *FUNCTIONS})
+"""Names a field may not take: coordinates, time, constants and function names."""
+
+SPACE = frozenset({Dependence.SPACE})
+SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
+ANY = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
+
+DEGREES = (1, 2, 3)
+"""Lagrange degrees offered; each is verified by MMS (ADR 0017)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Coefficient:
+    """What a coefficient of the coefficient form is.
+
+    Parameters
+    ----------
+    name : str
+        Key in the model file.
+    symbol : str
+        COMSOL's symbol, shown in messages and documentation.
+    shape : str
+        ``scalar``, ``vector`` (one entry per coordinate) or ``tensor``
+        (a scalar, a diagonal list or a full matrix).
+    length : str
+        Power of the metre and second multiplying ``[f]`` (e.g. ``m**2``), ``1`` if none.
+    per_field : bool
+        Whether the unit is divided by ``[u]`` (the term multiplies the field).
+    varies_in : frozenset of Dependence
+        What an expression may depend on.
+    description : str
+        One line.
+    """
+
+    name: str
+    symbol: str
+    shape: str
+    length: str
+    per_field: bool
+    varies_in: frozenset[Dependence]
+    description: str
+
+    @property
+    def formula(self) -> str:
+        """The unit as a rule, e.g. ``source_unit * m**2 / unit``."""
+        text = "source_unit"
+        if self.length != "1":
+            text += f" * {self.length}"
+        if self.per_field:
+            text += " / unit"
+        return text
+
+
+COEFFICIENTS = (
+    Coefficient("mass", "e_a", "scalar", "s**2", True, SPACE, "Mass: multiplies d²u/dt²."),
+    Coefficient("damping", "d_a", "scalar", "s", True, SPACE, "Damping: multiplies du/dt."),
+    Coefficient("diffusion", "c", "tensor", "m**2", True, ANY, "Diffusion: flux -c grad u."),
+    Coefficient("conservative_convection", "alpha", "vector", "m", True, ANY, "Flux -alpha u."),
+    Coefficient("conservative_source", "gamma", "vector", "m", False, ANY, "Flux +gamma."),
+    Coefficient("convection", "beta", "vector", "m", True, ANY, "Term beta . grad u."),
+    Coefficient("absorption", "a", "scalar", "1", True, ANY, "Term a u."),
+    Coefficient("source", "f", "scalar", "1", False, ANY, "Right-hand side f."),
+)
+BY_NAME = {c.name: c for c in COEFFICIENTS}
+SPATIAL = ("diffusion", "conservative_convection")
+"""Coefficients of which at least one must act on every region (well-posedness)."""
+
+type CoefficientValue = (
+    ParameterValue | tuple[ParameterValue, ...] | tuple[tuple[ParameterValue, ...], ...]
+)
+"""A scalar, a vector (one value per coordinate) or a matrix (rows)."""
+
+
+def _si(unit: str) -> str:
+    """SI base unit of ``unit`` as a difference (so ``degC`` is ``K``); ``1`` if dimensionless."""
+    return Quantity.of(1, unit, difference=True).si_unit or "1"
+
+
+@dataclass(frozen=True, slots=True)
+class Coefficients:
+    """Coefficients by name; omitted ones are zero.
+
+    Parameters
+    ----------
+    entries : tuple of (str, CoefficientValue)
+        Values by coefficient name, in the order of the file.
+    """
+
+    entries: tuple[tuple[str, CoefficientValue], ...] = ()
+
+    def get(self, name: str) -> CoefficientValue | None:
+        """Return a coefficient, or ``None`` if it was not given."""
+        return next((value for key, value in self.entries if key == name), None)
+
+    def __contains__(self, name: object) -> bool:
+        """Whether the coefficient was given."""
+        return any(key == name for key, _ in self.entries)
+
+    def merged(self, overrides: Coefficients) -> Coefficients:
+        """Return these coefficients with those of ``overrides`` replacing them."""
+        names = {key for key, _ in overrides.entries}
+        kept = tuple((k, v) for k, v in self.entries if k not in names)
+        return Coefficients(kept + overrides.entries)
+
+
+@dataclass(frozen=True, slots=True)
+class RegionCoefficients:
+    """Coefficients that replace those of the equation on some regions (``by_region``).
+
+    Parameters
+    ----------
+    regions : tuple of Identifier
+        Where they apply.
+    coefficients : Coefficients
+        The replacements; the other coefficients keep the equation's values.
+    """
+
+    regions: tuple[Identifier, ...]
+    coefficients: Coefficients
+
+
+@dataclass(frozen=True, slots=True)
+class CoefficientForm:
+    """The specification of a ``pde`` physics in coefficient form.
+
+    Parameters
+    ----------
+    field : Identifier
+        Name of the unknown.
+    unit : str
+        Unit of the field, ``[u]``.
+    source_unit : str
+        Unit of every term of the equation, ``[f]``.
+    coefficients : Coefficients
+        Coefficients of the equation.
+    by_region : tuple of RegionCoefficients, optional
+        Replacements on some regions; a region appears at most once.
+    """
+
+    field: Identifier
+    unit: str
+    source_unit: str
+    coefficients: Coefficients
+    by_region: tuple[RegionCoefficients, ...] = ()
+
+    def unit_of(self, name: str) -> str:
+        """Return the unit of a coefficient in SI base units (``m**2/s`` for a diffusivity)."""
+        info = BY_NAME[name]
+        unit = f"({_si(self.source_unit)})*{info.length}"
+        return f"{unit}/({_si(self.unit)})" if info.per_field else unit
+
+    @property
+    def condition_flux_unit(self) -> str:
+        """Unit of the boundary flux ``g``: ``[f]·m``."""
+        return f"({_si(self.source_unit)})*m"
+
+    @property
+    def condition_absorption_unit(self) -> str:
+        """Unit of the boundary absorption ``q``: ``[f]·m/[u]``."""
+        return f"({_si(self.source_unit)})*m/({_si(self.unit)})"
+
+    def flow_unit(self, measure_unit: str) -> str:
+        """SI unit of the boundary flow, ``[f]·m`` times the boundary measure (m², m or 1)."""
+        return Quantity.of(1, f"({_si(self.source_unit)})*m*{measure_unit}").si_unit or "1"
+
+    def given(self, name: str) -> bool:
+        """Whether a coefficient is given anywhere (equation or ``by_region``)."""
+        return name in self.coefficients or any(
+            name in entry.coefficients for entry in self.by_region
+        )
+
+    def values(self) -> Iterator[tuple[ValuePath, str, ParameterValue]]:
+        """Every scalar value: its path under the setup, its coefficient and the value."""
+        groups: list[tuple[ValuePath, Coefficients]] = [
+            (("equation", "coefficients"), self.coefficients)
+        ]
+        groups += [
+            (("equation", "by_region", index, "coefficients"), entry.coefficients)
+            for index, entry in enumerate(self.by_region)
+        ]
+        for base, coefficients in groups:
+            for name, value in coefficients.entries:
+                yield from _scalars((*base, name), name, value)
+
+
+def _scalars(
+    path: ValuePath, name: str, value: CoefficientValue
+) -> Iterator[tuple[ValuePath, str, ParameterValue]]:
+    if isinstance(value, tuple):
+        for index, item in enumerate(value):
+            yield from _scalars((*path, index), name, item)
+    else:
+        yield path, name, value
+
+
+def spec_of(form: CoefficientForm, name: str) -> ParameterSpec:
+    """Return the parameter specification of a coefficient (its unit and dependences)."""
+    info = BY_NAME[name]
+    return ParameterSpec(
+        Identifier(name),
+        form.unit_of(name),
+        description=info.description,
+        varies_in=info.varies_in,
+    )
+
+
+# --------------------------------------------------------------------------- reading
+
+
+def _text(node: EquationValue | None, path: ValuePath, what: str) -> str:
+    if node is None:
+        msg = f"{what} is required"
+        raise SettingsError(msg, path)
+    if not isinstance(node, str):
+        msg = f"{what} must be a text, got {node!r}"
+        raise SettingsError(msg, path)
+    return node
+
+
+def _unit(node: EquationValue | None, path: ValuePath, what: str) -> str:
+    if isinstance(node, int | float) and not isinstance(node, bool) and node == 1:
+        return "1"
+    text = _text(node, path, f"{what} (a unit, or 1 for a dimensionless one)")
+    try:
+        Quantity.of(1, text)
+    except DomainError as error:
+        msg = f"{what}: {error}"
+        raise SettingsError(msg, path) from error
+    return text
+
+
+def _scalar(node: EquationValue, path: ValuePath, info: Coefficient) -> ParameterValue:
+    if isinstance(node, Expression):
+        return node
+    if isinstance(node, str):
+        try:
+            return Quantity.parse(node)
+        except DomainError as error:
+            msg = f"{info.name} ({info.symbol}): {error}"
+            raise SettingsError(msg, path) from error
+    if isinstance(node, int | float) and not isinstance(node, bool):
+        return Quantity.dimensionless(node)
+    msg = (
+        f"{info.name} ({info.symbol}) must be a value, such as '1 {info.formula}', "
+        f"{{expression: ...}} or {{table: ...}}, got a {type(node).__name__}"
+    )
+    raise SettingsError(msg, path)
+
+
+def _coefficient(node: EquationValue, path: ValuePath, info: Coefficient, n: int) -> object:
+    if info.shape == "scalar":
+        return _scalar(node, path, info)
+    if info.shape == "vector":
+        if not isinstance(node, tuple) or len(node) != n:
+            msg = f"{info.name} ({info.symbol}) is a vector: give a list of {n} values"
+            raise SettingsError(msg, path)
+        return tuple(_scalar(item, (*path, i), info) for i, item in enumerate(node))
+    if not isinstance(node, tuple):  # tensor: a scalar
+        return _scalar(node, path, info)
+    if len(node) == n and all(not isinstance(item, tuple) for item in node):
+        return tuple(_scalar(item, (*path, i), info) for i, item in enumerate(node))
+    if len(node) == n and all(isinstance(row, tuple) and len(row) == n for row in node):
+        return tuple(
+            tuple(_scalar(item, (*path, i, j), info) for j, item in enumerate(row))
+            for i, row in enumerate(node)
+            if isinstance(row, tuple)
+        )
+    msg = (
+        f"{info.name} ({info.symbol}) must be a scalar, a list of {n} values (a diagonal "
+        f"matrix) or a list of {n} lists of {n} values (a full matrix)"
+    )
+    raise SettingsError(msg, path)
+
+
+def _check_constants(form: CoefficientForm, path: ValuePath, coefficients: Coefficients) -> None:
+    for name, value in coefficients.entries:
+        info = BY_NAME[name]
+        spec = spec_of(form, name)
+        for where, _, scalar in _scalars((*path, name), name, value):
+            if isinstance(scalar, Expression):
+                continue  # checked by a rule, with the fields of the other physics
+            if not scalar.has_dimension_of(spec.unit):
+                msg = (
+                    f"{name} ({info.symbol}) must have the dimension of {_si(spec.unit)} "
+                    f"({info.formula}), got {scalar}"
+                )
+                raise SettingsError(msg, where)
+        _check_positive(info, value, (*path, name))
+
+
+def _check_positive(info: Coefficient, value: object, path: ValuePath) -> None:
+    """Check that a constant diffusion is positive (definite, on a matrix's symmetric part)."""
+    if info.name != "diffusion":
+        return
+    if isinstance(value, Quantity):
+        matrix = [[value.si_value]]
+    elif isinstance(value, tuple) and all(isinstance(v, Quantity) for v in value):
+        matrix = [
+            [v.si_value if i == j else 0.0 for j in range(len(value))]
+            for i, v in enumerate(value)
+            if isinstance(v, Quantity)
+        ]
+    elif isinstance(value, tuple) and all(
+        isinstance(row, tuple) and all(isinstance(v, Quantity) for v in row) for row in value
+    ):
+        matrix = [[v.si_value for v in row if isinstance(v, Quantity)] for row in value]
+    else:
+        return  # an expression somewhere: checked when solving
+    n = len(matrix)
+    symmetric = [[(matrix[i][j] + matrix[j][i]) / 2 for j in range(n)] for i in range(n)]
+    if not _positive_definite(symmetric):
+        msg = (
+            "diffusion (c) must be positive (positive definite for a matrix, on its "
+            "symmetric part)"
+        )
+        raise SettingsError(msg, path)
+
+
+def _positive_definite(matrix: list[list[float]]) -> bool:
+    """Cholesky test of a small symmetric matrix."""
+    n = len(matrix)
+    low = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1):
+            total = matrix[i][j] - sum(low[i][k] * low[j][k] for k in range(j))
+            if i == j:
+                if total <= 0:
+                    return False
+                low[i][i] = total**0.5
+            else:
+                low[i][j] = total / low[j][j]
+    return True
+
+
+def _coefficients(node: EquationValue | None, path: ValuePath, space: Space) -> Coefficients:
+    if node is None:
+        return Coefficients()
+    if not isinstance(node, EquationBlock):
+        msg = "coefficients must be a block of name: value"
+        raise SettingsError(msg, path)
+    entries: list[tuple[str, CoefficientValue]] = []
+    n = len(space.coordinates)
+    for name in node.keys:
+        info = BY_NAME.get(name)
+        if info is None:
+            known = ", ".join(f"{c.name} ({c.symbol})" for c in COEFFICIENTS)
+            msg = f"unknown coefficient {name!r}; coefficients: {known}"
+            raise SettingsError(msg, (*path, name))
+        value = node.get(name)
+        assert value is not None
+        entries.append((name, _coefficient(value, (*path, name), info, n)))  # type: ignore[arg-type]
+    return Coefficients(tuple(entries))
+
+
+def _by_region(
+    node: EquationValue | None, space: Space
+) -> tuple[tuple[RegionCoefficients, ...], tuple[tuple[Identifier, ValuePath], ...]]:
+    if node is None:
+        return (), ()
+    path: ValuePath = ("by_region",)
+    if not isinstance(node, tuple):
+        msg = "by_region must be a list of {regions: [...], coefficients: {...}}"
+        raise SettingsError(msg, path)
+    entries: list[RegionCoefficients] = []
+    named: list[tuple[Identifier, ValuePath]] = []
+    seen: set[Identifier] = set()
+    for index, item in enumerate(node):
+        where = (*path, index)
+        if not isinstance(item, EquationBlock):
+            msg = "each by_region entry is a block {regions: [...], coefficients: {...}}"
+            raise SettingsError(msg, where)
+        for key in item.keys:
+            if key not in ("regions", "coefficients"):
+                msg = f"unknown key {key!r}; by_region entries take regions and coefficients"
+                raise SettingsError(msg, (*where, key))
+        raw = item.get("regions")
+        names = raw if isinstance(raw, tuple) else (raw,)
+        if raw is None or not names or not all(isinstance(r, str) for r in names):
+            msg = "regions must be a region name or a list of them"
+            raise SettingsError(msg, (*where, "regions"))
+        try:
+            regions = tuple(Identifier(str(r)) for r in names)
+        except InvariantViolationError as error:
+            raise SettingsError(str(error), (*where, "regions")) from error
+        if again := sorted(str(r) for r in regions if r in seen):
+            msg = f"region {', '.join(again)} is already in another by_region entry"
+            raise SettingsError(msg, (*where, "regions"))
+        seen.update(regions)
+        named += [(r, ("equation", *where, "regions")) for r in regions]
+        coefficients = _coefficients(item.get("coefficients"), (*where, "coefficients"), space)
+        entries.append(RegionCoefficients(regions, coefficients))
+    return tuple(entries), tuple(named)
+
+
+def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
+    """Read a coefficient-form ``equation`` block and build the physics.
+
+    Raises
+    ------
+    SettingsError
+        With the path inside the block of the first problem found.
+    """
+    for key in equation.keys:
+        if key not in KEYS:
+            msg = f"unknown key {key!r}; the coefficient form takes: {', '.join(KEYS)}"
+            raise SettingsError(msg, (key,))
+    form_name = _text(equation.get("form"), ("form",), "form")
+    if form_name not in FORMS:
+        msg = (
+            f"form {form_name!r} is not available; forms: {', '.join(FORMS)} "
+            "(general and weak forms come later, ADR 0026)"
+        )
+        raise SettingsError(msg, ("form",))
+    name = _text(equation.get("field"), ("field",), "field (the unknown's name)")
+    try:
+        field = Identifier(name)
+    except InvariantViolationError as error:
+        raise SettingsError(str(error), ("field",)) from error
+    if name in RESERVED or not name.isidentifier():
+        msg = (
+            f"field {name!r} is not a valid name for an expression variable (letters, digits "
+            "and _, not a coordinate, t, pi or a function name)"
+        )
+        raise SettingsError(msg, ("field",))
+    unit = _unit(equation.get("unit"), ("unit",), "unit")
+    source_unit = _unit(equation.get("source_unit"), ("source_unit",), "source_unit")
+    coefficients = _coefficients(equation.get("coefficients"), ("coefficients",), space)
+    by_region, named = _by_region(equation.get("by_region"), space)
+    form = CoefficientForm(field, unit, source_unit, coefficients, by_region)
+    _check_constants(form, ("coefficients",), coefficients)
+    for index, entry in enumerate(by_region):
+        _check_constants(form, ("by_region", index, "coefficients"), entry.coefficients)
+    return ConfiguredPhysics(interface(form), form, named)
+
+
+def interface(form: CoefficientForm) -> PhysicsInterface:
+    """Generate the physics interface of a coefficient form."""
+    field = str(form.field)
+    timed = form.given("damping") or form.given("mass")
+    return PhysicsInterface(
+        name=NAME,
+        description=f"PDE in coefficient form for {field} [{form.unit}].",
+        variables=(
+            FieldVariable(
+                form.field,
+                form.unit,
+                description="The unknown of the user's equation.",
+                initial_varies_in=SPACE,
+            ),
+        ),
+        boundary_condition_types=(
+            BoundaryConditionType(
+                Identifier("dirichlet"),
+                BoundaryConditionKind.DIRICHLET,
+                (
+                    ParameterSpec(
+                        form.field,
+                        form.unit,
+                        description="Prescribed value r.",
+                        varies_in=SPACE_TIME,
+                    ),
+                ),
+                description=f"Fixed {field}: u = r.",
+                placement=Placement.ANY,
+            ),
+            BoundaryConditionType(
+                Identifier("flux"),
+                BoundaryConditionKind.ROBIN,
+                (
+                    ParameterSpec(
+                        Identifier("flux"),
+                        form.condition_flux_unit,
+                        required=False,
+                        description="Inward flux g.",
+                        varies_in=ANY,
+                    ),
+                    ParameterSpec(
+                        Identifier("absorption"),
+                        form.condition_absorption_unit,
+                        required=False,
+                        description="Boundary absorption q.",
+                        varies_in=ANY,
+                    ),
+                ),
+                description="Flux through the boundary: -n . Gamma = g - q u.",
+                placement=Placement.OUTER,
+            ),
+        ),
+        degrees=DEGREES,
+        quasi_static=not timed,
+        rules=(_expressions_rule, _well_posed_rule, _flux_rule),
+    )
+
+
+# --------------------------------------------------------------------------- rules
+
+
+def _form(setup: PhysicsSetup) -> CoefficientForm:
+    assert isinstance(setup.specification, CoefficientForm)
+    return setup.specification
+
+
+def _expressions_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Check each coefficient given as an expression or table (dimension, dependences)."""
+    form = _form(setup)
+    scope = setup.scope(space.coordinates)
+    for path, name, value in form.values():
+        if not isinstance(value, Expression):
+            continue
+        info = BY_NAME[name]
+        try:
+            spec_of(form, name).check(value, scope=scope)
+        except DomainError as error:
+            hint = ""
+            if name in ("damping", "mass") and Dependence.FIELD in value.depends_on():
+                hint = (
+                    "; a time term that depends on the field is written as a storage S(u) in "
+                    "the general form (ADR 0026, later)"
+                )
+            yield Finding(f"{name} ({info.symbol}, {info.formula}): {error}{hint}", path)
+
+
+def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Require a spatial term on every region; give notes on ``mass`` and a floating solution."""
+    del space
+    form = _form(setup)
+    spatial = any(name in form.coefficients for name in SPATIAL)
+    if not spatial:
+        covered = {
+            r
+            for entry in form.by_region
+            if any(name in entry.coefficients for name in SPATIAL)
+            for r in entry.regions
+        }
+        if not setup.regions or not set(setup.regions) <= covered:
+            yield Finding(
+                "the equation needs diffusion (c) or conservative_convection (alpha) on every "
+                "region of the physics",
+                ("equation", "coefficients"),
+            )
+    if form.given("mass"):
+        yield Finding(
+            "mass (e_a) is ignored in stationary steps; a transient step refuses it until "
+            "Omphys has a second-order time scheme (ADR 0026); use damping (d_a) for a "
+            "first-order equation",
+            ("equation",),
+            Severity.NOTE,
+        )
+    fixed = any(str(bc.type) == "dirichlet" for bc in setup.boundary_conditions)
+    held = any("absorption" in bc.parameters for bc in setup.boundary_conditions)
+    if setup.interface.quasi_static and not (fixed or held or form.given("absorption")):
+        yield Finding(
+            "no dirichlet condition, no boundary absorption and no absorption (a): the "
+            "solution is determined only up to a constant",
+            ("equation",),
+            Severity.WARNING,
+        )
+
+
+def _flux_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Require a flux, an absorption or both in a flux condition."""
+    del space
+    for index, bc in enumerate(setup.boundary_conditions):
+        if str(bc.type) == "flux" and not len(bc.parameters):
+            yield Finding(
+                "a flux condition needs flux (g), absorption (q) or both; a boundary without "
+                "a condition already has zero flux",
+                ("boundary_conditions", index),
+            )
+
+
+PDE = ConfigurablePhysics(
+    NAME,
+    configure,
+    description="A scalar PDE written in the model file, in coefficient form (ADR 0026).",
+)
+"""Published in the ``omphys.physics`` entry-point group."""

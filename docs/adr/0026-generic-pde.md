@@ -927,3 +927,37 @@ Jânio (2026-12-09) accepted every recommendation above, as written:
 10. **Type name:** one physics type `pde` with a `form:` key.
 11. **Schedule:** phase 3, after the current ORDEM of `CLAUDE.md`; PRs 1–2 may
     go earlier if a terminal is free.
+
+## Note (2026-12-09): first PR done (implementation plan items 1, 3 and 4 in one)
+
+The configurable physics in the core (item 1), the module's domain (item 3) and
+its FEniCSx formulation (item 4) landed together in the first PR of the module,
+for the coefficient form. Choices made under the author's pre-approval:
+
+- `ConfigurablePhysics` is a frozen dataclass (`name`, `configure`,
+  `description`) rather than a `Protocol`, so the entry-point loader checks it
+  with `isinstance` like `PhysicsInterface`. `ConfiguredPhysics` also carries the
+  regions the block names (`by_region`), stored on the setup as
+  `PhysicsSetup.equation_regions`, so the model checks they exist and lie in the
+  physics' regions, located at their key.
+- `EquationBlock` holds texts and numbers as written; `{expression}` and
+  `{table}` are parsed by the core (with their columns), so the module reads
+  quantities with `Quantity.parse`. Constants are checked by `configure`;
+  expressions by a rule of the generated interface, because they may read the
+  fields of other physics, which only the setup knows.
+- The `flux` condition is one type of kind `ROBIN` whether or not `absorption` is
+  given (a kind is per type); it needs `flux`, `absorption` or both.
+- `mass` (e_a) is accepted by `omphys validate` with a note; the formulation
+  refuses it when a transient step asks for the mass form (the rule cannot see
+  the studies). Studies-aware validation is left for item 5 or later.
+- The "only up to a constant" warning is given when the equation is
+  quasi-static (no `damping`) and has no Dirichlet condition, no boundary
+  `absorption` and no `absorption` coefficient.
+- Terms whose coefficient reads the physics' own field (or, in `a`, time) go to
+  `nonlinear`; coefficients reading only other physics' fields stay in `a`/`L`
+  (as heat does with `k(V)`).
+- Degrees 1, 2 and 3 are offered (P3 verified in plane 2D).
+- Not in this PR: `diff` in expressions (item 2), `omphys verify` (item 5), the
+  Péclet warning, the manifest's record of the split (section 7), electric
+  equivalence and the sub-domain test of the verification plan.
+
