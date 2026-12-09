@@ -1088,6 +1088,24 @@ class GeneralizedAlphaStepper:
         self.mass_form = fem.form(mass)
         self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
         self.strain = fem.form(0.5 * ufl.action(ufl.action(forms.a, state), state))
+        self.increment = fem.Function(space)  # u_{n+1} - u_n
+        self.mid_velocity = fem.Function(space)  # v_{n+1-alpha_f}
+        self.load_work = fem.form(ufl.action(forms.L, self.increment))
+        dissipation = None
+        if self.damping_mass:
+            dissipation = self.damping_mass * ufl.action(
+                ufl.action(mass, self.mid_velocity), self.increment
+            )
+        if self.damping_stiffness:
+            stiffness = self.damping_stiffness * ufl.action(
+                ufl.action(forms.a, self.mid_velocity), self.increment
+            )
+            dissipation = stiffness if dissipation is None else dissipation + stiffness
+        self.dissipation = None if dissipation is None else fem.form(dissipation)
+        self.work = 0.0
+        """Work of the loads of ``L`` since the start, in J (J/m in plane 2D)."""
+        self.dissipated = 0.0
+        """Energy taken out by the Rayleigh damping since the start, in J (J/m in plane 2D)."""
         self.residual = ufl.action(forms.a, state) - forms.L
         """UFL residual ``a(u) - L`` at the state, for the boundary reactions (no inertia)."""
         self.vector = self.system.create_vector()
@@ -1215,25 +1233,40 @@ class GeneralizedAlphaStepper:
         self.system.assemble_vector(self.vector, self.rhs, self.lhs)
         self._solve(solver, new_time)
         self.system.assign(self.solution, self.state)
-        self.time.value = new_time
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
-        self.velocity.x.array[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+        v = self.velocity.x.array
+        v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+        self.increment.x.array[:] = u - u0
+        self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
+        self.work += self._total(self.load_work)  # with the loads still at t_{n+1-alpha_f}
+        if self.dissipation is not None:
+            self.dissipated += self._total(self.dissipation)
+        self.time.value = new_time
         return self.state
 
-    def energies(self) -> tuple[float, float]:
-        """Return the kinetic and strain energies, in J (J/m in plane 2D), over every process.
-
-        ``1/2 v.M v`` and ``1/2 u.K u`` from the forms (without the Dirichlet
-        rows), so constrained degrees of freedom count too.
-        """
+    def _total(self, form: Any) -> float:
+        """Assemble a scalar form over every process."""
         from dolfinx import fem
         from mpi4py import MPI
 
-        kinetic = self.comm.allreduce(fem.assemble_scalar(self.kinetic), op=MPI.SUM)
-        strain = self.comm.allreduce(fem.assemble_scalar(self.strain), op=MPI.SUM)
-        return float(kinetic), float(strain)
+        return float(self.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM))
+
+    def energies(self) -> tuple[float, float]:
+        r"""Return the kinetic and strain energies, in J (J/m in plane 2D), over every process.
+
+        ``1/2 v.M v`` and ``1/2 u.K u`` from the forms (without the Dirichlet
+        rows), so constrained degrees of freedom count too. With :attr:`work` and
+        :attr:`dissipated` they make the energy balance
+        ``kinetic + strain + dissipated = kinetic_0 + strain_0 + work``, exact
+        for ``rho_inf = 1`` (each step: the step's displacement times the
+        balance at :math:`t_{n+1/2}`); below 1, the difference is the energy the
+        scheme's numerical dissipation removed. :attr:`work` is the work of the
+        loads in ``L`` (sources, tractions) at :math:`t_{n+1-\alpha_f}`, not
+        that of the reactions of a moving prescribed displacement.
+        """
+        return self._total(self.kinetic), self._total(self.strain)
 
 
 def integrate_second_order(
@@ -1360,11 +1393,13 @@ def _march_second_order(
             new = controller.propose(now, target)
             dt = new - now
             start = [f.x.array.copy() for f in functions]
+            totals = stepper.work, stepper.dissipated
             try:
                 stepper.advance(new, dt)
             except SimulationError as error:
                 for f, values in zip(functions, start, strict=True):
                     f.x.array[:] = values
+                stepper.work, stepper.dissipated = totals
                 controller.fail(dt)
                 if controller.exhausted:
                     msg = (
@@ -1394,6 +1429,7 @@ def _march_second_order(
                 continue
             for f, values in zip(functions, start, strict=True):
                 f.x.array[:] = values
+            stepper.work, stepper.dissipated = totals
             if controller.exhausted:
                 msg = (
                     f"adaptive time step fell below min_step ({controller.min_step:g} s) "

@@ -933,7 +933,9 @@ def _interface(base: Geometry, name: str, doc: InterfaceDoc, restricted: bool) -
 
 
 def _output(doc: OutputDoc) -> OutputSettings:
-    return OutputSettings(tuple(OutputFormat(name) for name in doc.formats))
+    return OutputSettings(
+        tuple(OutputFormat(name) for name in doc.formats), acceleration=doc.acceleration
+    )
 
 
 def _length(value: QuantityText) -> Quantity:
@@ -998,7 +1000,7 @@ def _initial(
     """Read an initial value and check it against its field, if the physics is known."""
     v = parameter_value(variable, value)
     if interface is not None:
-        check_initial_value(interface.variable(variable), v, scope=scope)
+        check_initial_value(interface.initial_target(variable), v, scope=scope)
     return InitialCondition(Identifier(variable), v)
 
 

@@ -218,6 +218,9 @@ class ClusterResult:
 
     members: list[MemberResult]
     report: dict[str, Any]
+    dynamics: list[dict[str, Any]] = field(default_factory=list)
+    """Per member solved with inertia (ADR 0028): scheme, spectral radius, Rayleigh
+    coefficients, energies and (key ``files``) its velocity and acceleration files."""
 
 
 class _Member:
@@ -243,12 +246,11 @@ class _Member:
         self.context.time = clock  # one time constant for the whole cluster
         self.variable = setup.interface.variables[0]
         self.quasi_static = not isinstance(step, Transient) or setup.quasi_static
-        if not self.quasi_static and any(v.time_order == 2 for v in setup.interface.variables):
-            msg = (
-                f"physics {setup.label}: a second-order (inertial) physics in a coupled group "
-                "is not solved in time yet (ADR 0028: uncoupled steps first)"
-            )
-            raise SimulationError(msg)
+        self.dynamic = not self.quasi_static and any(
+            v.time_order == 2 for v in setup.interface.variables
+        )
+        """Solved with inertia by generalized-alpha (ADR 0028), see :class:`_Inertia`."""
+        self.inertia: _Inertia | None = None
         self.placeholder = _placeholder(self.context, self.variable.rank)
         self.forms: LinearForms | None = None
         self.terms: NonlinearTerms | None = None
@@ -279,7 +281,22 @@ class _Member:
         refuse_nonlocal(
             self.formulation, self.context, self.setup, self.u, "in a coupled group (ADR 0018)"
         )
-        if not self.quasi_static:
+        if self.dynamic:
+            if self.terms is not None:
+                msg = (
+                    "a nonlinear second-order physics is not solved in time yet (ADR 0028: "
+                    "Newton on the generalized-alpha update comes later)"
+                )
+                raise SimulationError(msg)
+            self.mass = self.formulation.mass(self.context, self.setup, forms.space)
+            assert isinstance(self.step, Transient)
+            damping = self.setup.damping
+            self.inertia = _Inertia(
+                forms.space,
+                self.step.spectral_radius,
+                (0.0, 0.0) if damping is None else damping.coefficients,
+            )
+        elif not self.quasi_static:
             storage_of = getattr(self.formulation, "storage", None)
             if storage_of is not None:
                 self.storage = storage_of(self.context, self.setup, self.u)
@@ -323,6 +340,10 @@ class _Member:
             spatial = spatial + term
         if self.quasi_static:
             residual = spatial
+        elif self.inertia is not None:
+            residual = self.inertia.residual(
+                self.mass, self.forms.a, self.u, spatial, {**old, self.context.time: old_time}
+            )
         else:
             to_old = {**old, self.context.time: old_time}
             if self.storage is not None:
@@ -347,16 +368,27 @@ class _Member:
         self._diff = None
         self._size = None
 
-    def start(self, previous: Any) -> None:
-        """Fill the unknown with the start of the step (see ``backend._set_start``)."""
-        from omphys.infrastructure.fenicsx.backend import _set_start
+    def start(self, previous: Any, previous_velocity: Any = None) -> None:
+        """Fill the unknown with the start of the step (see ``backend._set_start``).
+
+        A member solved with inertia starts at rest unless given (ADR 0028); its
+        velocity is the previous dynamic step's, else its initial rate, else zero.
+        """
+        from omphys.infrastructure.fenicsx.backend import _apply_initial, _set_start
 
         guess: float | None = None
-        if self.quasi_static:
+        if self.quasi_static or self.dynamic:
             guess = self.terms.guess if self.terms is not None else 0.0
         _set_start(self.u, self.context, previous, guess)
         self.u.x.scatter_forward()
         self.fix()
+        if self.inertia is not None:
+            velocity = self.inertia.velocity
+            if previous is not None and previous_velocity is not None:
+                velocity.interpolate(previous_velocity)
+            elif previous is None:
+                _apply_initial(velocity, self.context, self.field_name, rate=True)
+            velocity.x.scatter_forward()
 
     def fix(self) -> None:
         """Put the Dirichlet values (at the current time) into the unknown."""
@@ -416,6 +448,156 @@ class _Member:
             residual.destroy()
             self.u.x.array[:] = saved
         return norm
+
+
+class _Inertia:
+    r"""The generalized-alpha part of a member solved with inertia (ADR 0028).
+
+    The step balances, for the unknown :math:`u = u_{n+1}`,
+
+    .. math::
+
+        M a_{n+1-\alpha_m} + C v_{n+1-\alpha_f}
+        + (1 - \alpha_f) R(u^{n+1}, t_{n+1}) + \alpha_f R(u^n, t_n) = 0
+
+    with :math:`R` the member's stationary residual and coupling terms (the old
+    level replaces every member's field, as for a θ step), Rayleigh damping
+    :math:`C = a_M M + b_K K` and Newmark's updates, so that
+    :math:`a_{n+1} = c_0 (u - u_n) - c_1 v_n - c_2 a_n` and :math:`v_{n+1}` are
+    affine in :math:`u` (as in :class:`~.transient.GeneralizedAlphaStepper`,
+    whose loads are taken at :math:`t_{n+1-\alpha_f}` instead: both are second
+    order). The known parts live in two functions, refreshed by :meth:`prepare`.
+    """
+
+    def __init__(self, space: Any, spectral_radius: float, rayleigh: tuple[float, float]) -> None:
+        """Create the velocity, acceleration and the known parts of the step."""
+        from dolfinx import default_scalar_type, fem
+
+        from omphys.infrastructure.fenicsx.transient import alpha_parameters
+
+        self.spectral_radius = spectral_radius
+        self.alpha_m, self.alpha_f, self.beta, self.gamma = alpha_parameters(spectral_radius)
+        self.rayleigh = (float(rayleigh[0]), float(rayleigh[1]))
+        mesh = space.mesh
+        self.velocity = fem.Function(space, name="velocity")
+        self.acceleration = fem.Function(space, name="acceleration")
+        self.on_mass = fem.Function(space)  # known part of M a_{n+1-alpha_m}
+        self.on_damping = fem.Function(space)  # known part of v_{n+1-alpha_f}
+        self.mass_weight = fem.Constant(mesh, default_scalar_type(1.0))
+        self.velocity_weight = fem.Constant(mesh, default_scalar_type(1.0))
+        self.old_velocity: Any = None
+        self.old_acceleration: Any = None
+        self.mass: Any = None
+        self.forms: tuple[Any, Any] | None = None
+
+    def residual(self, mass: Any, stiffness: Any, u: Any, spatial: Any, to_old: Any) -> Any:
+        """Return the UFL residual of a step, for the unknown ``u`` (see the class docstring)."""
+        import ufl
+
+        self.mass = mass
+        a_f = self.alpha_f
+        residual = self.mass_weight * ufl.action(mass, u) + ufl.action(mass, self.on_mass)
+        a_m, b_k = self.rayleigh
+        damping = None
+        for coefficient, form in ((a_m, mass), (b_k, stiffness)):
+            if coefficient:
+                residual += coefficient * (
+                    self.velocity_weight * ufl.action(form, u) + ufl.action(form, self.on_damping)
+                )
+                term = coefficient * ufl.action(form, self.velocity)
+                damping = term if damping is None else damping + term
+        residual += (1 - a_f) * spatial
+        if a_f:
+            residual += a_f * ufl.replace(spatial, dict(to_old))
+        self.forms = (mass, -spatial if damping is None else -spatial - damping)
+        return residual
+
+    def start(
+        self, bcs: Sequence[Any], options: Mapping[str, Any], prefix: str, maps: Any
+    ) -> None:
+        """Solve ``M a0 = -R(u0, t0) - C v0`` (zero on constrained degrees of freedom)."""
+        from dolfinx import fem
+        from dolfinx.fem.petsc import assemble_matrix, assemble_vector, create_vector
+        from petsc4py import PETSc
+
+        assert self.forms is not None
+        mass, start = self.forms
+        matrix = assemble_matrix(fem.form(mass, entity_maps=maps), bcs=list(bcs))
+        matrix.assemble()
+        space = self.acceleration.function_space
+        vector = create_vector(space)
+        solution = vector.duplicate()
+        with vector.localForm() as local:
+            local.set(0.0)
+        assemble_vector(vector, fem.form(start, entity_maps=maps))
+        vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+        with vector.localForm() as local:
+            for bc in bcs:
+                local.array[bc.dof_indices()[0]] = 0.0
+        solver = PETSc.KSP().create(space.mesh.comm)
+        solver.setOptionsPrefix(prefix)
+        settings = PETSc.Options()
+        for key, value in options.items():
+            settings[f"{prefix}{key}"] = value
+        solver.setFromOptions()
+        for key in options:
+            del settings[f"{prefix}{key}"]
+        solver.setOperators(matrix)
+        try:
+            solver.solve(vector, solution)
+            if solver.getConvergedReason() < 0:
+                msg = "the initial acceleration did not converge"
+                raise SimulationError(msg)
+            solution.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
+            with solution.localForm() as local:
+                self.acceleration.x.array[:] = local.array_r
+        finally:
+            solver.destroy()
+            matrix.destroy()
+            vector.destroy()
+            solution.destroy()
+
+    def prepare(self, previous: Any, dt: float) -> None:
+        """Set the weights and known parts of a step ``dt`` (s) from the old level."""
+        a_m, a_f, beta, gamma = self.alpha_m, self.alpha_f, self.beta, self.gamma
+        u0 = previous.x.array
+        v0 = self.velocity.x.array.copy()
+        a0 = self.acceleration.x.array.copy()
+        self.old_velocity, self.old_acceleration = v0, a0
+        c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
+        g0, g1, g2 = gamma / (beta * dt), 1 - gamma / beta, dt * (1 - gamma / (2 * beta))
+        self.mass_weight.value = (1 - a_m) * c0
+        self.velocity_weight.value = (1 - a_f) * g0
+        self.on_mass.x.array[:] = (1 - a_m) * (-c0 * u0 - c1 * v0 - c2 * a0) + a_m * a0
+        self.on_damping.x.array[:] = (1 - a_f) * (-g0 * u0 + g1 * v0 + g2 * a0) + a_f * v0
+
+    def finish(self, previous: Any, u: Any, dt: float) -> None:
+        """Update the acceleration and velocity once the step ``dt`` (s) is solved."""
+        beta, gamma = self.beta, self.gamma
+        v0, a0 = self.old_velocity, self.old_acceleration
+        c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
+        a = self.acceleration.x.array
+        a[:] = c0 * (u.x.array - previous.x.array) - c1 * v0 - c2 * a0
+        self.velocity.x.array[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+
+    def energies(self, stiffness: Any, u: Any, maps: Any) -> tuple[float, float]:
+        """Kinetic ``1/2 v.M v`` and ``1/2 u.K u`` energies, in J (J/m in plane 2D).
+
+        ``K`` is the member's own bilinear form: with a coupling term (a thermal
+        strain) ``1/2 u.K u`` is not the stored elastic energy.
+        """
+        import ufl
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        comm = u.function_space.mesh.comm
+        kinetic = ufl.action(ufl.action(self.mass, self.velocity), self.velocity)
+        strain = ufl.action(ufl.action(stiffness, u), u)
+        values = [
+            comm.allreduce(fem.assemble_scalar(fem.form(0.5 * f, entity_maps=maps)), op=MPI.SUM)
+            for f in (kinetic, strain)
+        ]
+        return float(values[0]), float(values[1])
 
 
 def block_options(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -653,6 +835,7 @@ def solve_cluster(
     from mpi4py import MPI
 
     from omphys.infrastructure.fenicsx.backend import (
+        VELOCITY_KEY,
         integrate_over_boundaries,
         load_formulation,
         petsc_options,
@@ -743,6 +926,8 @@ def solve_cluster(
             member.fix()
 
     outputs: dict[str, FieldOutput] = {}
+    rates: dict[str, list[tuple[FieldOutput, str]]] = {}  # velocity, acceleration
+    energies: dict[str, list[dict[str, float]]] = {}
     samplers: dict[str, ProbeOutput] = {}
     monitors = {
         label: TableRangeMonitor(m.context, m.field_name, m.variable.si_unit)
@@ -762,6 +947,24 @@ def solve_cluster(
                     model.output.formats,
                 )
             )
+            if member.inertia is not None:
+                kinds = ["velocity", *(["acceleration"] if model.output.acceleration else [])]
+                rates[label] = [
+                    (
+                        stack.enter_context(
+                            FieldOutput(
+                                output_dir,
+                                f"{stems[label]}_{kind}",
+                                member.forms.space,
+                                kind,
+                                model.output.formats,
+                            )
+                        ),
+                        kind,
+                    )
+                    for kind in kinds
+                ]
+                energies[label] = []
             located = points.get(label)
             if located is not None:
                 samplers[label] = stack.enter_context(
@@ -779,6 +982,16 @@ def solve_cluster(
                 outputs[label].write(member.u, at)
                 if label in samplers:
                     samplers[label].write(member.u, at)
+                if member.inertia is not None:
+                    for output, kind in rates[label]:
+                        output.write(getattr(member.inertia, kind), at)
+                    assert member.forms is not None
+                    kinetic, strain = member.inertia.energies(
+                        member.forms.a, member.u, member.context.entity_maps or None
+                    )
+                    energies[label].append(
+                        {"time_s": at, "kinetic_J": kinetic, "strain_J": strain}
+                    )
 
         def observe() -> None:
             for label, member in members.items():
@@ -786,7 +999,7 @@ def solve_cluster(
 
         try:
             for member in members.values():
-                member.start(states.get(member.label))
+                member.start(states.get(member.label), states.get(member.label + VELOCITY_KEY))
             if not isinstance(step, Transient):
                 solve_instant()
                 observe()
@@ -799,6 +1012,15 @@ def solve_cluster(
                 last = len(times) - 1
                 set_time(times[0])
                 solve_instant(lambda m: m.quasi_static)  # the others hold their initial values
+                for member in members.values():
+                    if member.inertia is not None:
+                        assert member.forms is not None
+                        member.inertia.start(
+                            member.forms.bcs,
+                            petsc_options(step.solver),
+                            f"omphys_{member.stem}_initial_",
+                            member.context.entity_maps or None,
+                        )
                 observe()
                 write(times[0])
                 startup = STARTUP_STEPS if theta is not None else 0
@@ -810,11 +1032,17 @@ def solve_cluster(
                     old_time.value = new - dt
                     if theta is not None:
                         theta.value = weight
+                    for member in members.values():
+                        if member.inertia is not None:
+                            member.inertia.prepare(member.previous, dt)
                     set_time(new)
                     try:
                         solve_instant()
                     except SimulationError as error:
                         raise SimulationError(f"at t = {new:g} s: {error}") from error
+                    for member in members.values():
+                        if member.inertia is not None:
+                            member.inertia.finish(member.previous, member.u, dt)
                     for label, member in members.items():
                         flows_at[label] = new if member.quasi_static else new - (1 - weight) * dt
 
@@ -838,8 +1066,22 @@ def solve_cluster(
     for block in blocks.values():
         first = block.members[0].label
         block_statistics.setdefault(first, NewtonStatistics()).add(block.newton.statistics)
+    dynamics: list[dict[str, Any]] = []
     for label, member in members.items():
         states[label] = member.u
+        if member.inertia is not None:
+            states[label + VELOCITY_KEY] = member.inertia.velocity
+            a_m, b_k = member.inertia.rayleigh
+            dynamics.append(
+                {
+                    "physics": label,
+                    "scheme": "generalized_alpha",
+                    "spectral_radius": member.inertia.spectral_radius,
+                    "rayleigh": {"mass_1/s": a_m, "stiffness_s": b_k},
+                    "energies": energies[label],
+                    "files": [f for output, _ in rates[label] for f in output.files],
+                }
+            )
         u = member.u
         space = u.function_space
         comm = space.mesh.comm
@@ -918,7 +1160,7 @@ def solve_cluster(
         quantities_of = _region_quantities(model, couplings)
         if quantities_of:
             report_entry["quantities"] = quantities_of
-    return ClusterResult(results, report_entry)
+    return ClusterResult(results, report_entry, dynamics)
 
 
 def _with_block(own: NewtonStatistics, block: NewtonStatistics | None) -> NewtonStatistics:
