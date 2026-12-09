@@ -51,6 +51,11 @@ multiply the unknown, so their terms go to :meth:`SpeciesFenicsxFormulation.nonl
 Newton's method converges in one iteration. A transient step refuses SUPG with
 a velocity that depends on time (the stabilised mass would change in time).
 
+SUPG is on by default (:math:`s = 1`, ``DEFAULT_STREAMLINE_STABILIZATION``) when the
+advection source does not give ``streamline_stabilization``, except in a
+transient step whose velocity depends on time, where the default is off
+(:math:`s = 0`) and only an explicit :math:`s > 0` is refused.
+
 After solving, the molar flow out of the domain through each named boundary,
 :math:`\int_\Gamma \mathbf{N} \cdot \mathbf{n} \, ds` with
 :math:`\mathbf{N} = -D \nabla c + \mathbf{u} c` (outward normal, so positive when
@@ -71,6 +76,7 @@ from omphys.domain.expressions import Dependence, Expression, constant_value
 from omphys.domain.physics import PhysicsSetup, Source
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.study import Stationary
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -78,6 +84,7 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
+from omphys_species.domain.species_transport import DEFAULT_STREAMLINE_STABILIZATION
 
 FIELD = "concentration"
 DIFFUSIVITY = "diffusivity"
@@ -384,17 +391,20 @@ class SpeciesFenicsxFormulation:
         divergence = ufl.div(velocity)
         if context.axisymmetric:  # div u = (1/r) d(r u_r)/dr + du_z/dz
             divergence = divergence + components[0] / context.radius
-        factor = 0.0
+        timed = _timed(*(value for value in values if value is not None))
         if "streamline_stabilization" in p:
             stabilization = p.value("streamline_stabilization")
             assert isinstance(stabilization, Quantity)  # constants only (no varies_in)
             factor = stabilization.si_value
+        else:  # on by default, save where the stabilised mass would change in time
+            transient = not isinstance(context.step, Stationary)
+            factor = 0.0 if timed and transient else DEFAULT_STREAMLINE_STABILIZATION
         return _Advection(
             velocity,
             divergence,
             tuple(source.regions) or context.regions(),
             factor,
-            _timed(*(value for value in values if value is not None)),
+            timed,
         )
 
 

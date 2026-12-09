@@ -1074,6 +1074,14 @@ The settings of the segregated loop, `coupling:`:
 | `max_iterations` | fixed-point iterations per solve (per instant in a transient step), at least 1 |
 | `relaxation` | under-relaxation ω in (0, 1] of each update |
 
+`coupling:` given in a step solved by `monolithic` (set by the step or by its
+study) is not an error, but `omphys validate` and `omphys run` print a warning
+at its line, since the settings are ignored:
+
+```text
+  warning: model.yaml:31: studies.steady.steps[0].coupling: coupling settings (tolerance, relaxation) are those of the segregated loop; the monolithic strategy (set by the study) ignores them: its Newton's method follows the step's solver settings
+```
+
 Monolithic converges quadratically and survives strong coupling (a property that
 changes fast with another field) where the fixed point needs relaxation or
 fails; it solves a larger linear system. Both give the same answer to the
@@ -1087,7 +1095,8 @@ physics; the materials there have the properties a role reads; the same
 coupling is not given twice between the same physics; a field read from
 another physics is solved by exactly one physics, in the step or in an
 earlier one (then held at that result); adaptive time steps are refused for
-coupled physics.
+coupled physics. A warning, not an error: `coupling:` settings in a step solved
+by `monolithic`, which ignores them.
 
 ## What `omphys validate` checks
 
@@ -1115,7 +1124,8 @@ coupled physics.
 - Fields read across physics: a material table, an expression or a coupling that
   reads the field of another physics lies inside the regions of that physics.
 - Studies: steps name existing physics; a transient step has initial values
-  unless an earlier step solves that physics.
+  unless an earlier step solves that physics; a warning for `coupling:` settings
+  in a step solved by the monolithic strategy, which ignores them.
 - Couplings and fields read from other physics: see
   [Couplings between physics](#couplings-between-physics).
 - Probes: either `point` or `line`; coordinates are lengths, as many as the

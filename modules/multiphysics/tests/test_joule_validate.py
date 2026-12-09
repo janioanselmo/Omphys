@@ -164,3 +164,19 @@ def test_cli_validate_prints_the_groups(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["validate", str(path)])
     assert result.exit_code == 0, result.output
     assert "coupled: electric + heat" in result.output
+
+
+def test_cli_warns_about_coupling_settings_with_the_monolithic_strategy(tmp_path: Path) -> None:
+    entry = "        coupling: {tolerance: 1e-8, max_iterations: 12}"
+    steps = f"      - type: stationary\n        coupling_strategy: monolithic\n{entry}"
+    text = MODEL.format(sigma=SIGMA_T, couplings=JOULE, steps=steps)
+    line = text.splitlines().index(entry) + 1
+    path = tmp_path / "model.yaml"
+    path.write_text(text, encoding="utf-8")
+    result = CliRunner().invoke(app, ["validate", str(path)])
+    assert result.exit_code == 0, result.output  # a warning, not an error
+    assert (
+        f"model.yaml:{line}: studies.main.steps[0].coupling: coupling settings "
+        "(tolerance, max_iterations) are those of the segregated loop; the monolithic "
+        "strategy (set by the step) ignores them"
+    ) in result.output, result.output

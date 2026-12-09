@@ -65,7 +65,16 @@ coupling (steady, step 1): electric + heat; monolithic (tolerance 1e-10, at most
 - **Tolerance.** Monolithic follows the step's `solver:` settings, relative to
   the problem's data (temperatures near 300 K converge to about 3e-6 K with the
   default 1e-8); lower `relative_tolerance` for tighter answers. The settings in
-  `coupling:` apply only to `segregated`.
+  `coupling:` apply only to `segregated`: left in a step solved by `monolithic`
+  (after switching a study, say), they make `omphys validate` and `omphys run`
+  print a warning at their line, and the model still runs:
+
+  ```text
+    warning: model.yaml:31: studies.steady.steps[0].coupling: coupling settings (tolerance, relaxation) are those of the segregated loop; the monolithic strategy (set by the study) ignores them: its Newton's method follows the step's solver settings
+  ```
+
+  Move those values to the step's `solver:` (`relative_tolerance`,
+  `max_iterations`), or delete them.
 - **Same answer.** Both strategies converge to the same discrete solution;
   running both on a coarse mesh is a quick check of a new coupled model.
 - **Not yet.** Adaptive time steps are refused for coupled physics with either
