@@ -136,8 +136,8 @@ regions of every physics and its one-sided interfaces with the side in it.
 
 `omphys run` solves such a physics on a sub-mesh of its regions (also under
 MPI) and prints one line for it, with its cells and the cut area (m², m per
-metre of depth in 2D, 1 in 1D). Its output files hold only the sub-mesh; a
-probe point outside it gets an empty cell in the CSV file, with one note per
+metre of depth in 2D, a face count with unit `faces` in 1D). Its output files
+hold only the sub-mesh; a probe point outside it gets an empty cell in the CSV file, with one note per
 probe and physics. `manifest.json` records each such physics under
 `engine.subdomains`: regions, cells, unknowns, `cut_area` and `area_unit`, and
 the one-sided interfaces with their side and area. Boundary quantities (heat
@@ -247,8 +247,11 @@ physics:
   W/(m²·K)` in the steel): with the direct solver the temperatures stay within
   3e-8 K of the exact solution at `R_c = 1e-10 m²·K/W` (1e-6 K at 1e-12, 1e-4 K
   at 1e-14); with `iterative` (CG and GAMG) within the solver's tolerance (a few
-  1e-6 K) down to 1e-12. Below about `1e-6 h/k`, the contact is perfect for any
-  practical purpose: leave the condition out.
+  1e-6 K) down to 1e-12. **Practical limit:** keep `R_c` above about
+  `1e-6 h/k`, with `h` the element size at the interface and `k` the larger
+  conductivity of the two sides (4e-10 m²·K/W on that wall, for 1e-7 K with
+  MUMPS, the default direct solver). Below it the contact is perfect for any
+  practical purpose: leave the condition out (ADR 0020, section 5).
 - **Output.** With `xdmf`, one file per continuity group,
   `<study>_<physics>_<group>.xdmf`, named after the group's first region (and
   a `.bp` per group for P2/P3); open them together to see the jump. With
@@ -1001,7 +1004,8 @@ Physics are coupled in two ways (ADR 0018; theory in
   written in a field another physics solves (`electrical_conductivity`
   tabulated in `temperature`). Nothing else is needed.
 - **By a coupling entry**, from a `COUPLING` module (`omphys modules` lists
-  them), which adds terms to some physics:
+  them, with each role and the fields its physics must solve), which adds
+  terms to some physics:
 
 ```yaml
 couplings:

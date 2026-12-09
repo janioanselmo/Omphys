@@ -140,7 +140,12 @@ processes. On an interface between regions (ADR 0020) there are two entries,
 one per side, each with `from` (the region the heat leaves) and `to`; with a
 `surface_heat_source` on the interface the two add up to minus the heat
 deposited there; with a `thermal_contact` they are opposite, `∫ (T_from - T_to)/R_c`
-(in a transient step, at the same time as the other flows).
+(in a transient step, at the same time as the other flows). Keep
+`contact_resistance` above about `1e-6 h/k` (`h` the element size at the
+interface, `k` the larger conductivity): below it the matrix is too
+ill-conditioned for the direct solver (MUMPS) to keep the temperatures exact,
+and the contact is perfect anyway, so leave the condition out (see "Small
+`R_c`" in the [model file reference](../reference/model-file.md)).
 
 Heat reports `heat_flow`, the heat crossing the boundary,
 ∫ -k ∇T·n ds with the outward normal n:

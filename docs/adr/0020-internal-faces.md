@@ -565,6 +565,13 @@ physics:
   test (the consistent flows close each group's balance by construction) and the COMSOL
   "Thermal Contact" check.
 
+- **Practical limit of `R_c` (Jânio, 2026-12-09).** Answer to question 1 of the PR #81
+  review: the lower bound `R_c ≈ 1e-6 h/k` (`h` the element size at the interface, `k`
+  the larger conductivity of the two sides) with MUMPS is documented for users
+  (`docs/reference/model-file.md`, "Small `R_c`", and `docs/how-to/run-a-model.md`), with
+  the advice to leave the condition out below it. The Robin-Nitsche blend stays future
+  work, at low priority, until a case needs a smaller `R_c`.
+
 ## Verification plan
 
 Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut

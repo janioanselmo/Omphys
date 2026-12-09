@@ -10,7 +10,12 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from omphys import __version__
-from omphys.application.use_cases.list_modules import ModuleReport, list_modules
+from omphys.application.use_cases.list_modules import (
+    InterfaceReport,
+    ModuleReport,
+    list_interfaces,
+    list_modules,
+)
 from omphys.application.use_cases.run_model import RunReport, run_model
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
@@ -41,6 +46,19 @@ def installed_modules() -> ModuleReport:
     True
     """
     return list_modules(EntryPointModuleSource(core_version=__version__))
+
+
+def installed_interfaces() -> InterfaceReport:
+    """Return the physics and coupling interfaces the installed modules publish.
+
+    Examples
+    --------
+    >>> from omphys.interfaces.api import installed_interfaces
+    >>> report = installed_interfaces()
+    >>> isinstance(report.ok, bool)
+    True
+    """
+    return list_interfaces(EntryPointPhysicsCatalog(), EntryPointCouplingCatalog())
 
 
 def validate(path: str | Path, material_folders: Iterable[str | Path] = ()) -> ValidationReport:

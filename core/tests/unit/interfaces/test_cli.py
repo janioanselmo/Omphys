@@ -22,6 +22,18 @@ def test_modules_command_runs() -> None:
     assert result.exit_code in (0, 1)
 
 
+def test_modules_command_lists_physics_and_coupling_interfaces() -> None:
+    """The workspace installs every module: their interfaces and the coupling's roles show."""
+    out = runner.invoke(app, ["modules"]).stdout
+    assert "Physics interfaces:" in out
+    assert "solves temperature [K]" in out
+    assert "solves displacement [m, vector]" in out
+    assert "Coupling interfaces:" in out
+    assert "joule_heating" in out
+    assert "role electric: a physics that solves electric_potential [V]; read: " in out
+    assert "role heat: a physics that solves temperature [K]; written: terms in W/m^3" in out
+
+
 def _write(tmp_path, text):  # type: ignore[no-untyped-def]
     path = tmp_path / "model.yaml"
     path.write_text(text, encoding="utf-8")
