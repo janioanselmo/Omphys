@@ -4,9 +4,13 @@ A module describes its physics declaratively with a :class:`PhysicsInterface`
 (field variables, boundary condition types, source types and the material
 properties it reads, the element degrees it offers). A model configures it
 with a :class:`PhysicsSetup`, which is validated against the interface; its
-:class:`Discretization` holds the element degree the model chose (ADR 0017).
+:class:`Discretization` holds the element degree the model chose (ADR 0017)
+and the physics' own numerical settings (:class:`DiscretizationSection`).
 Parameter values are constants or, where a parameter allows it
-(``varies_in``), expressions and tables (ADR 0015).
+(``varies_in``), expressions and tables (ADR 0015); identifier parameters
+take a name (ADR 0022). Rules that need several conditions or the model's
+space are :data:`SetupRule` functions of the interface, returning
+:class:`Finding` items.
 Concrete physics (heat transfer, electric currents, solid mechanics, ...) live
 in modules, never here, and their weak forms live in each module's
 infrastructure (ADR 0008).
@@ -20,14 +24,24 @@ from omphys.domain.physics.conditions import (
     Source,
     SourceType,
 )
-from omphys.domain.physics.discretization import DEFAULT_DEGREE, Discretization
+from omphys.domain.physics.discretization import (
+    DEFAULT_DEGREE,
+    Discretization,
+    DiscretizationSection,
+    SettingsError,
+)
 from omphys.domain.physics.interface import (
+    Finding,
     PhysicsInterface,
     PhysicsSetup,
+    SetupRule,
     SetupValue,
+    Severity,
     check_initial_value,
 )
 from omphys.domain.physics.parameters import (
+    ParameterInput,
+    ParameterKind,
     Parameters,
     ParameterSpec,
     ParameterValue,
@@ -42,16 +56,23 @@ __all__ = [
     "BoundaryConditionKind",
     "BoundaryConditionType",
     "Discretization",
+    "DiscretizationSection",
     "FieldRank",
     "FieldVariable",
+    "Finding",
     "InitialCondition",
+    "ParameterInput",
+    "ParameterKind",
     "ParameterSpec",
     "ParameterValue",
     "Parameters",
     "PhysicsInterface",
     "PhysicsSetup",
     "Placement",
+    "SettingsError",
+    "SetupRule",
     "SetupValue",
+    "Severity",
     "Source",
     "SourceType",
     "check_initial_value",

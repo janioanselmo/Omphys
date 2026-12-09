@@ -32,5 +32,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0023-adaptive-time-step
 0024-tabulated-heat-capacity
 0025-physics-on-subdomains
+0026-generic-pde
 template
 ```
