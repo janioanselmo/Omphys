@@ -1090,11 +1090,16 @@ model's coordinates (`traction_x`, `displacement_r`, ...); see the
 [theory page](../theory/solid-mechanics.md).
 
 For species transport (`species_transport`), the boundary values, the velocity, the
-rate constant and the production may vary in space and time; the diffusivity of the
+rate constants and the production may vary in space and time; the diffusivity of the
 `diffusion` source may vary in space and in solved fields (the `concentration`, which
 makes the problem nonlinear, or a field of another physics such as `temperature`), not
-in time. The material `diffusivity` is a constant or a table in one of those fields. See
-the [theory page](../theory/species-transport.md).
+in time. The material `diffusivity` is a constant or a table in one of those fields.
+The `temperature` of Arrhenius' law (sources `power_law_reaction` and
+`michaelis_menten`) may vary in space, time and solved fields, such as the
+`temperature` of a heat transfer physics; the reaction `order`,
+`reference_concentration`, `michaelis_constant`, `activation_energy` and
+`reference_temperature` are constants. See the
+[theory page](../theory/species-transport.md).
 
 ### Errors
 

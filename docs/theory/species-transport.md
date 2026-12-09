@@ -33,6 +33,7 @@ $$
 | $\mathbf{u}$ | velocity of the medium, given | m/s | `velocity_x`, `velocity_y`, `velocity_z` (`velocity_r`, `velocity_z` axisymmetric) of the source `advection` |
 | $k$ | first-order rate constant | 1/s | `rate_constant` (source `reaction`, $k \ge 0$) |
 | $R$ | production per unit volume | mol/(m³·s) | `production_rate` (source `species_source`) |
+| $r(c)$ | nonlinear consumption | mol/(m³·s) | sources `power_law_reaction`, `michaelis_menten` (below) |
 | $N_0$ | inward normal molar flux | mol/(m²·s) | `molar_flux` (condition `molar_flux`) |
 | $k_m$, $c_\infty$ | mass transfer coefficient, outer concentration | m/s, mol/m³ | condition `mass_transfer` |
 
@@ -48,6 +49,39 @@ The velocity, the reaction and the production are *sources* of the model file:
 each may name the regions where it acts (all of them by default). A physics takes
 at most one `advection` source, and a velocity component along a coordinate the
 model's space does not have (`velocity_z` in 2D) is refused when the model runs.
+
+### Nonlinear kinetics
+
+Two sources add a consumption $r(c)$, in mol/(m³·s), to the left-hand side of
+the balance, $\partial_t c + \nabla \cdot \mathbf{N} + k c + r(c) = R$:
+
+| Source | $r(c)$ | Parameters |
+| --- | --- | --- |
+| `power_law_reaction` | $k \, c_{ref} \, (c / c_{ref})^n$ | `rate_constant` $k$ (1/s, space and time), `order` $n \ge 0$ (constant), `reference_concentration` $c_{ref}$ (mol/m³, default 1 mol/m³) |
+| `michaelis_menten` | $V_{max} \, c / (K_M + c)$ | `maximum_rate` $V_{max}$ (mol/(m³·s), space and time), `michaelis_constant` $K_M$ (mol/m³, $> 0$) |
+
+The power law is written with a reference concentration so that $k$ has one
+unit (1/s) whatever the order: with the default $c_{ref} = 1$ mol/m³, $k$ is
+numerically the usual $k_n$ in SI units, (m³/mol)$^{n-1}$/s. Order 1 is the
+linear `reaction`; order 0 is a constant consumption. Orders between 0 and 1
+have an infinite slope at $c = 0$, where Newton's method may stall.
+
+Both may follow **Arrhenius' law**: with `activation_energy` $E_a$ (J/mol),
+`reference_temperature` $T_{ref}$ (K) and `temperature` $T$ (K), the rate
+constant (or $V_{max}$) is multiplied by
+$\exp(-E_a / R \, (1/T - 1/T_{ref}))$, $R = 8.314462618$ J/(mol·K). The three
+come together (the model reports a partial set). $T$ may be a constant, an
+expression in space and time, or the temperature field of a heat transfer
+physics of the same model, `temperature: {expression: temperature}`, read like
+any other physics' field (ADR 0018): solved in an earlier step, or iterated in
+a coupled group. No coupling type is needed.
+
+$r$ is evaluated at $c^+ = \max(c, 0)$: a numerical undershoot below zero does
+not react (and a fractional power stays real). The term
+$\int_\Omega r(c) \, v \, dx$ is a residual solved by Newton's method, its
+Jacobian derived by UFL; with SUPG, $r(c)$ is part of the strong residual. These
+kinetics are of one species; reactions between species come with several
+species (`SPECIES_MULTIPLE`).
 
 ### Variable diffusivity
 
@@ -253,6 +287,20 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
   - manufactured solution in plane 2D with $D = D_0 (1 + b c^2)$, advection and a
     reaction (Newton's method): L2 rates P1 2.00 (2.00 with SUPG), P2
     3.02 (3.02 with SUPG).
+- **Nonlinear kinetics** (`test_species_kinetics.py`):
+  - batch reactor (a closed bar with a uniform start), Crank-Nicolson, 0.002 s
+    steps: second order $c = c_0 / (1 + k c_0 t)$, relative error $9 \times 10^{-7}$;
+    Michaelis-Menten $K_M \ln(c_0 / c) + c_0 - c = V_{max} t$, $2 \times 10^{-7}$; first
+    order with Arrhenius' law at a constant temperature, $3 \times 10^{-6}$, and at the
+    temperature of a heat transfer physics solved in a first step, the same;
+  - steady Michaelis-Menten slab (fixed concentration, impermeable end),
+    against a finite difference reference extrapolated to $O(h^4)$: P2,
+    $3 \times 10^{-9}$ (Thiele modulus 5); inflow against the first integral
+    $D c'(0) = \sqrt{2 D V_{max} [c_0 - c_L - K_M \ln((K_M + c_0)/(K_M + c_L))]}$,
+    $2 \times 10^{-11}$;
+  - manufactured solution in plane 2D with a second-order and a
+    Michaelis-Menten consumption and advection: L2 rates P1 2.02 (1.99 with
+    SUPG), P2 3.02 (3.02 with SUPG).
 - **Example** (`test_species_example.py`): the reactive channel below against its
   plug-flow solution.
 

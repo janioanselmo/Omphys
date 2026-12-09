@@ -56,6 +56,13 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   runs (one-sided interfaces are outer faces of its continuity groups); exact in 1D.
   Two physics on two different parts of the regions that read each other's field are
   refused with a message.
+- Nonlinear kinetics in `species_transport` (ticket `SPECIES_NONLINEAR_KINETICS`): sources
+  `power_law_reaction`, k c_ref (c/c_ref)^n, and `michaelis_menten`, V_max c / (K_M + c),
+  optionally with Arrhenius' law; the temperature may be a constant, an expression or the
+  field of a heat physics (`{expression: temperature}`, ADR 0018), with no coupling needed.
+  Solved by Newton's method (exact Jacobian, SUPG-consistent). Verified: batch reactors
+  (second order 9e-7, Michaelis-Menten 2e-7, Arrhenius 3e-6), steady Michaelis-Menten slab
+  against an O(h^4) reference (3e-9), MMS 2D P1 2.02 and P2 3.02, serial and `mpirun -n 2`.
 - Thermal expansion coupling `thermal_expansion` (heat → solid, thermal stress; ADR 0018
   note of 2026-12-09, module `omphys-multiphysics`). The temperature of a physics that
   solves `temperature` gives the strain α(T − T_ref)**I** in a physics that solves
