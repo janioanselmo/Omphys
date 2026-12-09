@@ -1,0 +1,300 @@
+"""Visibility between facets: a bounding-volume hierarchy and deterministic rays.
+
+The hybrid method of ADR 0022 (§2 option d) multiplies the unobstructed exchange area of
+a pair of facets by the fraction of the pair's view that no other facet blocks. The
+fraction is estimated with ``rays`` segments between fixed quasi-random points of the
+two facets, each weighted by the point-to-point kernel ``cos θ_i cos θ_j / r²``. The
+points come from fixed low-discrepancy sequences, so the same pair always gets the same
+rays: no random seed, the same answer on any number of processes.
+
+The blocking facets are found with a bounding-volume hierarchy (BVH) of axis-aligned
+boxes, traversed breadth first for all rays at once (pure numpy). Triangles are tested
+with the Möller-Trumbore algorithm (1997), segments by a 2D line intersection.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from omphys_heat.infrastructure.radiation.surfaces import BoolArray, FloatArray, IntArray
+
+_LEAF_SIZE = 4
+_RAY_EPS = 1e-7
+"""Fraction of a ray's length cut at each end, so a ray does not hit its own facets."""
+_RAYS_PER_CHUNK = 200_000
+
+
+def _van_der_corput(n: int, base: int) -> FloatArray:
+    """First ``n`` terms of the van der Corput sequence in ``base``, offset by one."""
+    out = np.zeros(n)
+    k = np.arange(1, n + 1)
+    denom = 1.0
+    while np.any(k > 0):
+        denom *= base
+        out += (k % base) / denom
+        k //= base
+    return out
+
+
+def sample_points(n: int, dim: int, side: int) -> FloatArray:
+    """Return fixed barycentric sample points on a triangle (dim 3) or a segment (dim 2).
+
+    Parameters
+    ----------
+    n : int
+        Number of points.
+    dim : int
+        3 for triangles, 2 for segments.
+    side : int
+        0 or 1: the two facets of a pair use different sequences, so the rays between
+        them are not aligned.
+
+    Returns
+    -------
+    ndarray, shape (n, dim)
+        Barycentric coordinates (rows sum to one), uniformly spread over the facet.
+    """
+    u = (np.arange(n) + 0.5) / n
+    u = (u + (0.0 if side == 0 else 0.5 * (np.sqrt(5.0) - 1.0))) % 1.0
+    if dim == 2:
+        return np.stack([1.0 - u, u], axis=-1)
+    v = _van_der_corput(n, 2 if side == 0 else 3)
+    s = np.sqrt(u)
+    return np.stack([1.0 - s, s * (1.0 - v), s * v], axis=-1)
+
+
+class BoundingVolumeHierarchy:
+    """Axis-aligned box hierarchy over facets, for "does this segment hit anything" queries.
+
+    Parameters
+    ----------
+    coords : ndarray, shape (n, dim, dim)
+        Triangles (dim 3) or segments (dim 2), m; at least one.
+    ids : ndarray of int, shape (n,), optional
+        Number of each facet in the caller's numbering (the one the ``skip`` arguments of
+        :meth:`blocked` use); by default ``0 .. n - 1``.
+    """
+
+    __slots__ = (
+        "_coords", "_count", "_hi", "_ids", "_left", "_lo", "_order", "_right", "_start",
+    )  # fmt: skip
+
+    def __init__(self, coords: FloatArray, ids: IntArray | None = None) -> None:
+        if coords.shape[0] == 0:
+            raise ValueError("a bounding-volume hierarchy needs at least one facet")
+        self._coords = coords
+        self._ids = np.arange(coords.shape[0], dtype=np.int64) if ids is None else ids
+        lo_f, hi_f = coords.min(axis=1), coords.max(axis=1)
+        centre = 0.5 * (lo_f + hi_f)
+        order = np.arange(coords.shape[0], dtype=np.int64)
+        lo: list[FloatArray] = []
+        hi: list[FloatArray] = []
+        left: list[int] = []
+        right: list[int] = []
+        start: list[int] = []
+        count: list[int] = []
+        stack = [(0, coords.shape[0], -1, False)]
+        while stack:
+            begin, end, parent, is_right = stack.pop()
+            node = len(lo)
+            if parent >= 0:
+                (right if is_right else left)[parent] = node
+            items = order[begin:end]
+            lo.append(lo_f[items].min(axis=0))
+            hi.append(hi_f[items].max(axis=0))
+            left.append(-1)
+            right.append(-1)
+            if end - begin <= _LEAF_SIZE:
+                start.append(begin)
+                count.append(end - begin)
+                continue
+            start.append(0)
+            count.append(0)
+            c = centre[items]
+            axis = int(np.argmax(c.max(axis=0) - c.min(axis=0)))
+            mid = (end - begin) // 2
+            order[begin:end] = items[np.argsort(c[:, axis], kind="stable")]
+            stack.append((begin + mid, end, node, True))
+            stack.append((begin, begin + mid, node, False))
+        self._order = order
+        self._lo = np.array(lo)
+        self._hi = np.array(hi)
+        self._left = np.array(left, dtype=np.int64)
+        self._right = np.array(right, dtype=np.int64)
+        self._start = np.array(start, dtype=np.int64)
+        self._count = np.array(count, dtype=np.int64)
+
+    def blocked(
+        self, origin: FloatArray, direction: FloatArray, skip_a: IntArray, skip_b: IntArray
+    ) -> BoolArray:
+        """Whether each segment ``origin + t direction``, ``0 < t < 1``, hits a facet.
+
+        Parameters
+        ----------
+        origin, direction : ndarray, shape (r, dim)
+            Start and end-minus-start of each segment, m.
+        skip_a, skip_b : ndarray of int, shape (r,)
+            Facets to ignore for each segment (its two ends).
+
+        Returns
+        -------
+        ndarray of bool, shape (r,)
+        """
+        out = np.zeros(origin.shape[0], dtype=bool)
+        for begin in range(0, origin.shape[0], _RAYS_PER_CHUNK):
+            sl = slice(begin, begin + _RAYS_PER_CHUNK)
+            out[sl] = self._blocked(origin[sl], direction[sl], skip_a[sl], skip_b[sl])
+        return out
+
+    def _blocked(
+        self, origin: FloatArray, direction: FloatArray, skip_a: IntArray, skip_b: IntArray
+    ) -> BoolArray:
+        hit = np.zeros(origin.shape[0], dtype=bool)
+        tiny = 1e-300
+        safe = np.where(np.abs(direction) < tiny, np.copysign(tiny, direction), direction)
+        inv = 1.0 / safe
+        ray = np.arange(origin.shape[0], dtype=np.int64)
+        node = np.zeros_like(ray)
+        while ray.size:
+            keep = ~hit[ray]
+            ray, node = ray[keep], node[keep]
+            t0 = (self._lo[node] - origin[ray]) * inv[ray]
+            t1 = (self._hi[node] - origin[ray]) * inv[ray]
+            t_near = np.minimum(t0, t1).max(axis=1)
+            t_far = np.maximum(t0, t1).min(axis=1)
+            ok = (t_far >= np.maximum(t_near, 0.0)) & (t_near <= 1.0)
+            ray, node = ray[ok], node[ok]
+            leaf = self._count[node] > 0
+            lr, ln = ray[leaf], node[leaf]
+            if lr.size:
+                reps = self._count[ln]
+                pr = np.repeat(lr, reps)
+                offset = np.arange(pr.size) - np.repeat(np.cumsum(reps) - reps, reps)
+                prim = self._order[np.repeat(self._start[ln], reps) + offset]
+                gid = self._ids[prim]
+                test = (gid != skip_a[pr]) & (gid != skip_b[pr])
+                pr, prim = pr[test], prim[test]
+                if pr.size:
+                    h = self._intersects(origin[pr], direction[pr], prim)
+                    hit[pr[h]] = True
+            inner = ~leaf
+            ir, inode = ray[inner], node[inner]
+            ray = np.concatenate([ir, ir])
+            node = np.concatenate([self._left[inode], self._right[inode]])
+        return hit
+
+    def _intersects(self, origin: FloatArray, direction: FloatArray, prim: IntArray) -> BoolArray:
+        f = self._coords[prim]
+        if f.shape[-1] == 2:
+            e = f[:, 1] - f[:, 0]
+            w = f[:, 0] - origin
+            denom = direction[:, 0] * e[:, 1] - direction[:, 1] * e[:, 0]
+            ok = np.abs(denom) > 1e-14 * np.linalg.norm(direction, axis=1) * np.linalg.norm(
+                e, axis=1
+            )
+            d = np.where(ok, denom, 1.0)
+            t = (w[:, 0] * e[:, 1] - w[:, 1] * e[:, 0]) / d
+            u = (w[:, 0] * direction[:, 1] - w[:, 1] * direction[:, 0]) / d
+            return np.asarray(
+                ok & (u >= 0.0) & (u <= 1.0) & (t > _RAY_EPS) & (t < 1.0 - _RAY_EPS), dtype=bool
+            )
+        e1 = f[:, 1] - f[:, 0]
+        e2 = f[:, 2] - f[:, 0]
+        p = np.cross(direction, e2)
+        det = np.einsum("nd,nd->n", e1, p)
+        ok = np.abs(det) > 1e-14 * np.linalg.norm(e1, axis=1) * np.linalg.norm(p, axis=1)
+        inv = 1.0 / np.where(ok, det, 1.0)
+        s = origin - f[:, 0]
+        u = np.einsum("nd,nd->n", s, p) * inv
+        q = np.cross(s, e1)
+        v = np.einsum("nd,nd->n", direction, q) * inv
+        t = np.einsum("nd,nd->n", e2, q) * inv
+        return np.asarray(
+            ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > _RAY_EPS) & (t < 1.0 - _RAY_EPS),
+            dtype=bool,
+        )
+
+
+def visibility(
+    coords: FloatArray,
+    normals: FloatArray,
+    bvh: BoundingVolumeHierarchy,
+    first: IntArray,
+    second: IntArray,
+    rays: int,
+) -> FloatArray:
+    """Kernel-weighted unblocked fraction of the view between pairs of facets.
+
+    Parameters
+    ----------
+    coords : ndarray, shape (n_facets, dim, dim)
+        All facets, m (the same ones the BVH was built on).
+    normals : ndarray, shape (n_facets, dim)
+        Their unit normals.
+    bvh : BoundingVolumeHierarchy
+        Hierarchy of the facets that can block.
+    first, second : ndarray of int, shape (n,)
+        The pairs; the rays always go from ``min`` to ``max`` index, so the fraction is
+        symmetric in the pair.
+    rays : int
+        Rays per pair.
+
+    Returns
+    -------
+    ndarray, shape (n,)
+        Fraction in [0, 1].
+    """
+    lo, hi = np.minimum(first, second), np.maximum(first, second)
+    dim = coords.shape[-1]
+    pa, pb = sample_points(rays, dim, 0), sample_points(rays, dim, 1)
+    origin = np.einsum("rk,nkd->nrd", pa, coords[lo])
+    target = np.einsum("rk,nkd->nrd", pb, coords[hi])
+    d = target - origin
+    r2 = np.einsum("nrd,nrd->nr", d, d)
+    cos_a = np.einsum("nrd,nd->nr", d, normals[lo])
+    cos_b = -np.einsum("nrd,nd->nr", d, normals[hi])
+    weight = np.maximum(cos_a, 0.0) * np.maximum(cos_b, 0.0) / np.maximum(r2, 1e-300) ** 2
+    blocked = bvh.blocked(
+        origin.reshape(-1, dim),
+        d.reshape(-1, dim),
+        np.repeat(lo, rays),
+        np.repeat(hi, rays),
+    ).reshape(-1, rays)
+    seen = ~blocked
+    total = weight.sum(axis=1)
+    weighted = np.where(seen, weight, 0.0).sum(axis=1)
+    plain = seen.mean(axis=1)
+    frac = np.where(total > 0.0, weighted / np.where(total > 0.0, total, 1.0), plain)
+    return np.asarray(frac, dtype=np.float64)
+
+
+def potential_blockers(coords: FloatArray, normals: FloatArray, tol: float) -> IntArray:
+    """Facets that can block the view between two others.
+
+    A facet with every vertex of the surface on or in front of its plane can block
+    nothing: the segment between two points in front of a plane does not cross it. Only
+    the other facets (with some vertex behind their plane by more than ``tol``) go into
+    the hierarchy; on a convex enclosure there are none and the rays are skipped.
+
+    Parameters
+    ----------
+    coords : ndarray, shape (n_facets, dim, dim)
+        Facets, m.
+    normals : ndarray, shape (n_facets, dim)
+        Unit normals.
+    tol : float
+        Distance behind a plane still taken as on it, m.
+
+    Returns
+    -------
+    ndarray of int
+        Indices of the facets that can block, increasing.
+    """
+    points = np.unique(coords.reshape(-1, coords.shape[-1]), axis=0)
+    offset = np.einsum("nd,nd->n", coords[:, 0], normals)
+    behind = np.zeros(normals.shape[0], dtype=bool)
+    step = max(1, 4_000_000 // max(points.shape[0], 1))
+    for begin in range(0, normals.shape[0], step):
+        sl = slice(begin, begin + step)
+        behind[sl] = (points @ normals[sl].T - offset[sl]).min(axis=0) < -tol
+    return np.nonzero(behind)[0].astype(np.int64)
