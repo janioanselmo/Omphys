@@ -332,7 +332,7 @@ def test_models_with_interfaces_are_meshed_and_solved(tmp_path: Path) -> None:
     assert len(mesher.calls) == len(solver.calls) == 1
 
 
-def test_conditions_that_break_the_field_are_refused() -> None:
+def test_conditions_that_break_the_field_are_refused_in_transient_steps() -> None:
     from omphys.application.use_cases.run_model import _contact_conditions
     from omphys.domain.geometry import Boundary, Geometry, Region, Space
     from omphys.domain.materials import ConstantModel, Material, MaterialId, Property, Reference
@@ -349,7 +349,7 @@ def test_conditions_that_break_the_field_are_refused() -> None:
         Placement,
     )
     from omphys.domain.shared import Identifier, Quantity
-    from omphys.domain.study import Stationary, Study
+    from omphys.domain.study import Stationary, Study, TimeSpan, Transient
 
     i = Identifier
     toy = PhysicsInterface(
@@ -383,15 +383,21 @@ def test_conditions_that_break_the_field_are_refused() -> None:
     contact = BoundaryCondition(
         i("contact"), (i("joint"),), Parameters.of({"resistance": Quantity.parse("1e-4 m**2*K/W")})
     )
-    model = SimulationModel(
-        i("case"),
-        geometry,
-        (MaterialAssignment(i("steel"), steel, geometry.region_names),),
-        (PhysicsSetup(i("heat"), toy, (), (contact,)),),
-        (Study(i("main"), (Stationary(),)),),
-    )
-    [problem] = _contact_conditions(model)
+
+    def model(*steps: Any) -> SimulationModel:
+        return SimulationModel(
+            i("case"),
+            geometry,
+            (MaterialAssignment(i("steel"), steel, geometry.region_names),),
+            (PhysicsSetup(i("heat"), toy, (), (contact,)),),
+            (Study(i("main"), steps),),
+        )
+
+    assert _contact_conditions(model(Stationary())) == ()
+    span = TimeSpan(Quantity.parse("1 s"), Quantity.parse("0.5 s"))
+    [problem] = _contact_conditions(model(Stationary(), Transient(span)))
     assert "boundary condition contact breaks the field on an interface" in problem.message
+    assert "stationary steps only" in problem.message
     assert problem.location == ("physics", "heat", "boundary_conditions", 0)
 
 

@@ -30,6 +30,7 @@ from omphys.application.use_cases.validate_model import ValidationReport, valida
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import BoundaryConditionKind
 from omphys.domain.results import LineProbe, PointProbe, Probe
+from omphys.domain.study import Transient
 
 MANIFEST_NAME = "manifest.json"
 RESULTS_FOLDER = "results"
@@ -267,22 +268,31 @@ def run_model(
 
 
 def _contact_conditions(model: SimulationModel) -> tuple[Problem, ...]:
-    """Refuse conditions that break the field on an interface (ADR 0020, class 2).
+    """Refuse conditions that break the field on an interface in transient steps (ADR 0020).
 
-    A contact resistance needs one field per side (sub-meshes, ADR 0020 PRs
-    6-7); interfaces with continuous fields (perfect contact, surface sources,
-    fixed values) are solved.
+    A contact resistance is solved with one field per continuity group
+    (sub-meshes and a block system, ADR 0020 PR 6) in stationary steps; the
+    time scheme and Newton's method on blocks come with PR 7, so a physics
+    with such a condition may not be solved by a transient step yet.
     """
     problems = []
     for setup in model.physics:
+        transient = [
+            str(study.name)
+            for study in model.studies
+            for step in study.steps
+            if isinstance(step, Transient) and (not step.physics or setup.label in step.physics)
+        ]
+        if not transient:
+            continue
         for index, condition in enumerate(setup.boundary_conditions):
             kind = setup.interface.boundary_condition_type(condition.type).kind
             if kind is BoundaryConditionKind.CONTACT:
                 problems.append(
                     Problem(
                         f"physics {setup.label}: boundary condition {condition.type} breaks the "
-                        "field on an interface, which is validated but not solved yet "
-                        "(ADR 0020)",
+                        f"field on an interface, which is solved in stationary steps only for "
+                        f"now; study {transient[0]} solves it in a transient step (ADR 0020)",
                         ("physics", str(setup.label), "boundary_conditions", index),
                     )
                 )

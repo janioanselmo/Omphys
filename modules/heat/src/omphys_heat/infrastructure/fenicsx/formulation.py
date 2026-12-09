@@ -58,12 +58,26 @@ backend derives from the weak form (``BoundaryReaction``), not the gradient of
 the discrete field: the flows add up to the sources minus the stored heat
 exactly, and through a fixed-temperature face they converge faster than the
 gradient. :meth:`HeatFenicsxFormulation.gradient_heat_flow` gives the flow from
-the gradient, for comparison. dolfinx and ufl are imported inside the methods.
+the gradient, for comparison.
+
+A thermal contact resistance :math:`R_c` on an interface :math:`\Gamma` between a
+first region :math:`a` and a second :math:`b` (ADR 0020, class 2) breaks the
+temperature there: the backend solves one temperature per continuity group
+(:math:`T_a`, :math:`T_b`, on sub-meshes) and :meth:`HeatFenicsxFormulation.contact`
+couples them with
+
+.. math::
+
+    \int_\Gamma h_c (T_a - T_b)(v_a - v_b) \, dS, \qquad h_c = 1/R_c,
+
+which makes the flux continuous and equal to :math:`h_c (T_a - T_b)` from
+:math:`a` into :math:`b`. Stationary linear problems only for now (ADR 0020,
+PR 7 for the rest). dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -151,7 +165,7 @@ class HeatFenicsxFormulation:
         from dolfinx import default_scalar_type, fem
 
         context.check_whole_domain()
-        space = fem.functionspace(context.mesh, ("Lagrange", self.element_degree(context)))
+        space = context.function_space(("Lagrange", self.element_degree(context)))
         t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
@@ -180,8 +194,8 @@ class HeatFenicsxFormulation:
                 ds = context.ds(condition.boundaries)
                 a += h_ufl * t * v * ds
                 rhs += h_ufl * context.value(t_ext) * v * ds
-            elif kind == "radiation":
-                continue
+            elif kind in ("radiation", "thermal_contact"):
+                continue  # in :meth:`nonlinear` and :meth:`contact`
             elif kind == "surface_heat_source":
                 # Heat deposited on an interface (ADR 0020): T is continuous, so v('+') = v('-').
                 q_s = context.value(p.value("heat_flux"))
@@ -197,6 +211,32 @@ class HeatFenicsxFormulation:
             if not _on_field(power):
                 rhs += context.value(power) * v * context.dx(source.regions)
         return LinearForms(FIELD, space, a, rhs, bcs)
+
+    def contact(
+        self, context: FenicsxContext, setup: PhysicsSetup, spaces: Mapping[Identifier, Any]
+    ) -> Any:
+        """Build ``h_c (T_a - T_b)(v_a - v_b) dS`` over every thermal contact interface.
+
+        ``T_a``, ``v_a`` live in the space of the interface's first region (its
+        ``'+'`` side in :meth:`FenicsxContext.dS`), ``T_b``, ``v_b`` in that of the
+        second; ``h_c = 1/R_c`` in W/(m^2*K), from ``contact_resistance`` in
+        m^2*K/W (it may vary in space). ``None`` without thermal contact.
+        """
+        import ufl
+
+        form: Any = None
+        for condition in setup.boundary_conditions:
+            if str(condition.type) != "thermal_contact":
+                continue
+            h_c = 1.0 / context.value(condition.parameters.value("contact_resistance"))
+            for name in condition.boundaries:
+                first, second = context.interface_sides(name)
+                t_a, v_a = ufl.TrialFunction(spaces[first]), ufl.TestFunction(spaces[first])
+                t_b, v_b = ufl.TrialFunction(spaces[second]), ufl.TestFunction(spaces[second])
+                jump = (t_a("+") - t_b("-")) * (v_a("+") - v_b("-"))
+                term = h_c * jump * context.dS([name])
+                form = term if form is None else form + term
+        return form
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
         """Build ``m(T, v) = rho c_p T v dx``, in J/(m^3*K) times the field.
@@ -272,7 +312,7 @@ class HeatFenicsxFormulation:
             kind = str(condition.type)
             p = condition.parameters
             if kind not in ("radiation", "heat_flux", "convection"):
-                continue  # linear, or on an interface (temperature, surface_heat_source)
+                continue  # linear, or on an interface (temperature, surface source, contact)
             ds = context.ds(condition.boundaries)
             if kind == "radiation":
                 eps = context.value(p.value("emissivity"), fields)

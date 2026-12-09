@@ -98,13 +98,14 @@ constant (exact in the 2019 SI).
 
 An interface $\Gamma_I$ between two regions (`geometry.interfaces`, with
 `between: [first, second]`) is internal: with no condition the temperature and
-the normal heat flux are continuous across it (perfect contact). Two conditions
+the normal heat flux are continuous across it (perfect contact). Three conditions
 may be placed on it:
 
 | Model file `type` | Condition on $\Gamma_I$ | Parameters (SI unit) |
 | --- | --- | --- |
 | `surface_heat_source` | $T$ continuous; $(k \nabla T)^+ \cdot \mathbf{n}^+ + (k \nabla T)^- \cdot \mathbf{n}^- = -q_s$ | `heat_flux` $q_s$ (W/m²), heat deposited per unit area |
 | `temperature` | $T = T_D$ on $\Gamma_I$ | `temperature` (K) |
+| `thermal_contact` | $-k_a \nabla T_a \cdot \mathbf{n}_a = -k_b \nabla T_b \cdot \mathbf{n}_a = (T_a - T_b)/R_c$ | `contact_resistance` $R_c$ (m²·K/W), > 0 |
 
 Here $\mathbf{n}^\pm$ is the outward normal of each side, so the heat leaving the
 interface through both sides is $q_s$ (a heater film, friction). The weak form
@@ -113,6 +114,29 @@ continuous, so the side does not matter. The `'+'` side of `dS` is the first
 region (ordered integration entities): $\mathbf{n}^+$ points from the first
 region into the second, whatever side UFL would pick. On axisymmetric models
 the weight is $2 \pi r^+$.
+
+With `thermal_contact`, $a$ is the first region and $b$ the second,
+$\mathbf{n}_a$ points from $a$ into $b$, and the temperature jumps across
+$\Gamma_I$. No continuous space holds a jump, so the regions are grouped into
+continuity groups (joined by faces without contact) and each group has its own
+temperature $T_g$ in a Lagrange space on its sub-mesh (ADR 0020, J2). Testing
+the heat equation of each group with $v_g$ and adding, the flux terms on
+$\Gamma_I$ become
+
+$$
+\int_{\Gamma_I} h_c \, (T_a - T_b)(v_a - v_b) \, dS, \qquad h_c = 1/R_c,
+$$
+
+on the left-hand side, a symmetric positive term: the system is a block system
+with the groups' forms on the diagonal and this term coupling them. The heat
+flow through $\Gamma_I$ is $\int_{\Gamma_I} h_c (T_a - T_b) \, dS$, from $a$
+into $b$; it is what each group's discrete balance exchanges through the
+interface, so it closes them exactly. Verification
+(`test_heat_contact.py`): a 1D two-layer wall is exact (jump $q R_c$ and flows
+to round-off, P1 and P2); a 2D MMS with a jump converges at $p + 1$ in L2 (P1
+2.00, P2 3.11) and its interface flow at order $\ge 2p$; a meshed layer of
+thickness $d$ and $k = d/R_c$ converges to the contact solution at order 2 in
+$d$.
 
 ### Volumetric source
 

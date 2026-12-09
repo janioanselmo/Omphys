@@ -257,3 +257,117 @@ def _nodal_function(space: Any, name: str, geometry_degree: int) -> Any | None:
         ("Lagrange", geometry_degree, shape) if shape else ("Lagrange", geometry_degree),
     )
     return fem.Function(target, name=name)
+
+
+class BrokenFieldOutput:
+    """Write a field that jumps across contact interfaces: one function per continuity group.
+
+    ADR 0020, J2. XDMF holds one continuous field per file, so with XDMF each
+    group is written to its own file, on its sub-mesh: ``<stem>_<group>.xdmf``
+    (and ``.bp`` for high-order fields, as :class:`FieldOutput` does), where
+    ``<group>`` is the name of the group's first region. Opened together in a
+    viewer they show the jump. With VTK the groups go together into one file
+    ``<stem>.pvd`` on the whole mesh, as a discontinuous Lagrange field of the
+    geometry's degree (each cell keeps its own nodal values, so the jump shows).
+
+    Parameters
+    ----------
+    directory : Path
+        Results folder; it must exist.
+    stem : str
+        File name without suffix.
+    spaces : sequence
+        dolfinx spaces of the groups, on their sub-meshes.
+    groups : tuple of str
+        Name of each group, used in the XDMF file names.
+    cells : sequence of (array, array)
+        For each group, its sub-mesh cells and their parent cells.
+    mesh : dolfinx.mesh.Mesh
+        The whole (parent) mesh.
+    name : str
+        Name of the field in the files.
+    formats : tuple of OutputFormat, optional
+        Formats chosen in the model; XDMF alone by default.
+    """
+
+    def __init__(
+        self,
+        directory: Path,
+        stem: str,
+        spaces: Any,
+        groups: tuple[str, ...],
+        cells: Any,
+        mesh: Any,
+        name: str,
+        formats: tuple[OutputFormat, ...] = DEFAULT_FORMATS,
+    ) -> None:
+        self._directory = directory
+        self._stem = stem
+        self._group_names = groups
+        self._formats = formats
+        self._cells = cells
+        self._mesh = mesh
+        self._name = name
+        self._instants = 0
+        self._outputs = (
+            [
+                FieldOutput(directory, f"{stem}_{group}", space, name, (OutputFormat.XDMF,))
+                for space, group in zip(spaces, groups, strict=True)
+            ]
+            if OutputFormat.XDMF in formats
+            else []
+        )
+        self._vtk: Any = None
+        self._broken: Any = None
+
+    @property
+    def note(self) -> str | None:
+        """Why a VTX file was skipped, or ``None``."""
+        return next((o.note for o in self._outputs if o.note is not None), None)
+
+    @property
+    def files(self) -> tuple[Path, ...]:
+        """The files written so far: each group's XDMF files, then the VTK files."""
+        files: list[Path] = []
+        for output in self._outputs:
+            files += output.files
+        if OutputFormat.VTK in self._formats:
+            files += vtk_files(self._directory, self._stem, self._instants, self._mesh.comm.size)
+        return tuple(files)
+
+    def __enter__(self) -> Self:
+        """Open the files."""
+        from dolfinx import fem
+        from dolfinx.io import VTKFile
+
+        for output in self._outputs:
+            output.__enter__()
+        if OutputFormat.VTK in self._formats:
+            degree = self._mesh.geometry.cmaps[0].degree
+            self._broken = fem.Function(
+                fem.functionspace(self._mesh, ("DG", degree)), name=self._name
+            )
+            self._vtk = VTKFile(self._mesh.comm, str(self._directory / f"{self._stem}.pvd"), "w")
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close the files."""
+        if self._vtk is not None:
+            self._vtk.close()
+        for output in self._outputs:
+            output.__exit__(kind, error, traceback)
+
+    def write(self, fields: Any, at: float = 0.0) -> None:
+        """Write the groups' functions (in the order of the spaces) at time ``at`` in s."""
+        for output, field in zip(self._outputs, fields, strict=True):
+            output.write(field, at)
+        if self._vtk is not None:
+            for field, (sub_cells, parent_cells) in zip(fields, self._cells, strict=True):
+                self._broken.interpolate(field, cells0=sub_cells, cells1=parent_cells)
+            self._vtk.write_function(self._broken, at)
+        self._instants += 1

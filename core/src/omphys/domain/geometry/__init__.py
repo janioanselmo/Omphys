@@ -4,6 +4,7 @@ The domain does not know where a geometry came from (Gmsh primitives, a CAD
 file or FreeCAD): that is the job of the ``GeometrySource`` port (ADR 0009).
 """
 
+from omphys.domain.geometry.continuity import check_contact_separates, continuity_groups
 from omphys.domain.geometry.entities import Boundary, BoundaryTag, Region, RegionTag
 from omphys.domain.geometry.geometry import Geometry
 from omphys.domain.geometry.mesh_spec import (
@@ -27,4 +28,6 @@ __all__ = [
     "RegionTag",
     "Space",
     "UnknownEntityError",
+    "check_contact_separates",
+    "continuity_groups",
 ]

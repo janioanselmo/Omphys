@@ -173,6 +173,18 @@ duplicate tag lookups, unit handling and material checks.
   interface), `interface_normal`, `interface_sides`, `interface_tag` and
   `facet_tag`; `boundary_dofs` accepts interfaces. Additions only.
 
+- 2026-12-09 (broken fields, ADR 0020 PR 6): formulations build their spaces with
+  `context.function_space(element)` (the mesh, or a continuity group's sub-mesh),
+  and compiled forms go through `context.form` (which passes the sub-meshes'
+  entity maps). A formulation that supports conditions of kind `CONTACT` defines
+  `contact(context, setup, spaces) -> form` (protocol `Contact`): the bilinear
+  coupling over `dS`, with `spaces` the space of each region's group. The backend
+  then calls `stationary` once per group with a `GroupContext`
+  (`infrastructure/fenicsx/blocks.py`: `regions`, `dx`, `ds`, `boundary_dofs` and
+  `function_space` of the group) and solves the block system. Heat changed
+  `fem.functionspace(context.mesh, ...)` to `context.function_space(...)`; a
+  module that keeps the former still works without contact conditions.
+
 ## Alternatives considered
 
 - **Put the formulation in the `PhysicsInterface`:** the interface is in the

@@ -29,6 +29,13 @@ from omphys.domain.study import (
     Transient,
 )
 from omphys.infrastructure.engine import engine_missing, single_threaded
+from omphys.infrastructure.fenicsx.blocks import (
+    BrokenField,
+    add_forms,
+    contact_flows,
+    contact_interfaces,
+    split_blocks,
+)
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -41,7 +48,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonStatistics,
     newton_options,
 )
-from omphys.infrastructure.fenicsx.output import FieldOutput
+from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
@@ -135,6 +142,17 @@ class FenicsxSolverBackend:
     the initial value and every accepted time step) is compared with the
     table's first and last points and with ``valid_for``. A field that leaves
     them gives a :class:`RangeWarning` (ADR 0024, section 5); the run goes on.
+
+    A physics with a condition that breaks its field on an interface (kind
+    ``CONTACT``, e.g. a thermal contact resistance; ADR 0020, J2) is solved with
+    one space per continuity group, on sub-meshes, as a block system (see
+    :mod:`~omphys.infrastructure.fenicsx.blocks`); the formulation must define
+    ``contact`` (see :class:`~omphys.infrastructure.fenicsx.context.Contact`).
+    Stationary linear steps only for now. Its output is written per group
+    (:class:`~omphys.infrastructure.fenicsx.output.BrokenFieldOutput`); its probes,
+    table checks and field summary use the field on the whole mesh as a
+    discontinuous Lagrange function of the same degree; the flow through a
+    contact interface is the coupling term at the solution, for each side.
     """
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
@@ -297,7 +315,12 @@ class FenicsxSolverBackend:
         nonlinear_storage: list[str] | None = None,
         departures: list[TableDeparture] | None = None,
     ) -> tuple[
-        FieldOutput, FieldSummary, int, NewtonStatistics, list[_Integral], ProbeOutput | None
+        FieldOutput | BrokenFieldOutput,
+        FieldSummary,
+        int,
+        NewtonStatistics,
+        list[_Integral],
+        ProbeOutput | None,
     ]:
         """Solve one physics in one step.
 
@@ -315,6 +338,10 @@ class FenicsxSolverBackend:
         from dolfinx import fem
         from mpi4py import MPI
 
+        if contact_interfaces(setup):
+            return self._solve_broken(
+                model, mesh, setup, step, output_dir, stem, states, now, points, departures
+            )
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
         context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
@@ -437,6 +464,251 @@ class FenicsxSolverBackend:
                 flows = integrate_over_boundaries(context, item.integrand)
                 quantities.extend((item.name, b, item.unit, v, instant, None) for b, v in flows)
         return output, summary, dofs, statistics, quantities, sampler
+
+    def _solve_broken(
+        self,
+        model: SimulationModel,
+        mesh: MeshedGeometry,
+        setup: PhysicsSetup,
+        step: Step,
+        output_dir: Path,
+        stem: str,
+        states: dict[str, Any],
+        now: float,
+        points: ProbePoints | None,
+        departures: list[TableDeparture] | None,
+    ) -> tuple[
+        BrokenFieldOutput,
+        FieldSummary,
+        int,
+        NewtonStatistics,
+        list[_Integral],
+        ProbeOutput | None,
+    ]:
+        """Solve one physics whose field jumps across contact interfaces (ADR 0020, J2).
+
+        Returns the same as :meth:`_solve_one`.
+
+        Raises
+        ------
+        SimulationError
+            For a transient step, a nonlinear problem, a formulation without
+            ``contact``, or a contact interface that separates nothing.
+        """
+        import numpy as np
+        import ufl
+        from dolfinx import fem
+
+        label = str(setup.label)
+        formulation = load_formulation(str(setup.interface.name))
+        if not isinstance(step, Stationary):  # pragma: no cover - run_model refuses it first
+            msg = (
+                f"physics {label}: a condition that breaks the field on an interface is "
+                "solved in stationary steps only for now (ADR 0020)"
+            )
+            raise SimulationError(msg)
+        coupling_of = getattr(formulation, "contact", None)
+        if coupling_of is None:
+            msg = (
+                f"physics {label}: its FEniCSx formulation does not support conditions that "
+                "break the field on an interface"
+            )
+            raise SimulationError(msg)
+        context = FenicsxContext(model, mesh, setup, step)
+        context.time.value = now
+        try:
+            broken = BrokenField(context, contact_interfaces(setup))
+        except SimulationError as error:
+            raise SimulationError(f"physics {label}: {error}") from error
+        groups = broken.contexts
+        forms = [formulation.stationary(group, setup) for group in groups]
+        for group, part in zip(groups, forms, strict=True):
+            if formulation.nonlinear(group, setup, fem.Function(part.space)) is not None:
+                msg = (
+                    f"physics {label}: nonlinear terms (radiation, data that depend on the "
+                    "field) with a condition that breaks the field on an interface are not "
+                    "solved yet (ADR 0020, PR 7)"
+                )
+                raise SimulationError(msg)
+        spaces = {
+            region: part.space
+            for group, part in zip(groups, forms, strict=True)
+            for region in group.regions()
+        }
+        coupling = coupling_of(context, setup, spaces)
+        trials = [ufl.TrialFunction(part.space) for part in forms]
+        tests = [ufl.TestFunction(part.space) for part in forms]
+        coupled = split_blocks(coupling, trials, tests)
+        size = len(forms)
+        a = [
+            [add_forms(forms[i].a if i == j else None, coupled[i][j]) for j in range(size)]
+            for i in range(size)
+        ]
+        bcs = [bc for part in forms for bc in part.bcs]
+        field_name = forms[0].field_name
+        try:
+            solutions = _solve_blocks(
+                a,
+                [part.L for part in forms],
+                bcs,
+                petsc_options(step.solver),
+                f"omphys_{stem}_",
+                context.entity_maps,
+            )
+        except SimulationError as error:
+            raise SimulationError(f"physics {label}: {error}") from error
+        for solution in solutions:
+            solution.name = field_name
+        degree = forms[0].space.ufl_element().embedded_superdegree
+        field = fem.Function(fem.functionspace(context.mesh, ("DG", degree)), name=field_name)
+        cells = []
+        for solution, parents in zip(solutions, broken.parent_cells, strict=True):
+            own = np.arange(len(parents), dtype=np.int32)
+            field.interpolate(solution, cells0=own, cells1=parents)
+            cells.append((own, parents))
+        variable = setup.interface.variable(field_name)
+        sampler = (
+            None
+            if points is None
+            else ProbeOutput(output_dir, stem, points, field_name, variable.si_unit)
+        )
+        monitor = TableRangeMonitor(context, field_name, variable.si_unit)
+        output = BrokenFieldOutput(
+            output_dir,
+            stem,
+            [part.space for part in forms],
+            tuple(str(group[0]) for group in broken.groups),
+            cells,
+            context.mesh,
+            field_name,
+            model.output.formats,
+        )
+        with output, sampler if sampler is not None else nullcontext():
+            monitor.observe(field)
+            output.write(solutions)
+            if sampler is not None:
+                sampler.write(field, now)
+        states[str(setup.label)] = field
+        if departures is not None:
+            departures.extend(monitor.departures())
+        summary = _broken_summary(label, field_name, variable.si_unit, solutions)
+        dofs = sum(
+            s.function_space.dofmap.index_map.size_global * s.function_space.dofmap.index_map_bs
+            for s in solutions
+        )
+        report = getattr(formulation, "boundary_quantities", None)
+        items: list[BoundaryIntegrand | BoundaryReaction] = (
+            [] if report is None else report(context, setup, field)
+        )
+        quantities: list[_Integral] = []
+        for item in items:
+            if not isinstance(item, BoundaryReaction):
+                flows = integrate_over_boundaries(context, item.integrand)
+                quantities.extend((item.name, b, item.unit, v, None, None) for b, v in flows)
+                continue
+            try:
+                quantities.extend(
+                    _broken_reactions(
+                        model, broken, a, forms, solutions, coupling, trials, tests, item
+                    )
+                )
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
+        return output, summary, dofs, NewtonStatistics(), quantities, sampler
+
+
+def _broken_summary(label: str, name: str, unit: str, solutions: list[Any]) -> FieldSummary:
+    """Minimum and maximum of a broken field over every group, on every process."""
+    from mpi4py import MPI
+
+    comm = solutions[0].function_space.mesh.comm
+    owned = [s.x.array[: s.function_space.dofmap.index_map.size_local] for s in solutions]
+    low = comm.allreduce(min(float(o.min(initial=float("inf"))) for o in owned), op=MPI.MIN)
+    high = comm.allreduce(max(float(o.max(initial=float("-inf"))) for o in owned), op=MPI.MAX)
+    return FieldSummary(label, name, unit, low, high, None)
+
+
+def _broken_reactions(
+    model: SimulationModel,
+    broken: BrokenField,
+    a: list[list[Any]],
+    forms: list[LinearForms],
+    solutions: list[Any],
+    coupling: Any,
+    trials: list[Any],
+    tests: list[Any],
+    item: BoundaryReaction,
+) -> list[_Integral]:
+    """Consistent flows of a broken field: outer boundaries, then interfaces in model order.
+
+    Each group's residual (its row of the block system at the solution) gives
+    the flows through its outer boundaries, added over the groups, and through
+    the interfaces inside it; a contact interface gets the coupling term at the
+    solution, for each side (:func:`~omphys.infrastructure.fenicsx.blocks.contact_flows`).
+    """
+    import ufl
+
+    outer: dict[str, float] = {}
+    inner: dict[str, list[tuple[str, str, float]]] = {}
+    for index, group in enumerate(broken.contexts):
+        acted = add_forms(
+            *(
+                None if block is None else ufl.action(block, solutions[j])
+                for j, block in enumerate(a[index])
+            )
+        )
+        residual = acted - forms[index].L
+        for b, v in boundary_reactions(group, residual, forms[index].bcs):
+            outer[b] = outer.get(b, 0.0) + v
+        for b, leaves, enters, v in interface_reactions(group, residual, forms[index].bcs):
+            inner.setdefault(b, []).append((leaves, enters, v))
+    for b, leaves, enters, v in contact_flows(broken, coupling, trials, tests, solutions):
+        inner.setdefault(b, []).append((leaves, enters, v))
+    quantities: list[_Integral] = [
+        (item.name, b, item.unit, v, None, None) for b, v in outer.items()
+    ]
+    for name in model.geometry.interface_names:
+        quantities.extend(
+            (item.name, str(name), item.unit, v, None, (leaves, enters))
+            for leaves, enters, v in inner.get(str(name), [])
+        )
+    return quantities
+
+
+def _solve_blocks(
+    a: list[list[Any]],
+    L: list[Any],  # noqa: N803 - the usual name of the right-hand side
+    bcs: list[Any],
+    options: dict[str, Any],
+    prefix: str,
+    entity_maps: list[Any],
+) -> list[Any]:
+    """Solve the block system ``sum_j a[i][j](u_j, v_i) = L[i](v_i)`` as one PETSc matrix.
+
+    ``None`` blocks are empty. Returns the solution of each block.
+
+    Raises
+    ------
+    SimulationError
+        If the linear solver does not converge.
+    """
+    from dolfinx.fem.petsc import LinearProblem
+
+    problem = LinearProblem(
+        a,
+        L,
+        bcs=bcs,
+        petsc_options=options,
+        petsc_options_prefix=prefix,
+        entity_maps=entity_maps,
+        kind="mpi",
+    )
+    solutions = problem.solve()
+    reason = problem.solver.getConvergedReason()
+    if reason < 0:
+        msg = f"linear solver did not converge (PETSc reason {reason})"
+        raise SimulationError(msg)
+    return list(solutions)
 
 
 _Integral = tuple[str, str, str, float, float | None, tuple[str, str] | None]

@@ -127,17 +127,62 @@ physics:
   refer to interfaces in `boundaries:`, as to outer boundaries.
 - **Conditions.** Each condition type says where it goes: most only on outer
   boundaries, some only on interfaces (`surface_heat_source` for heat, a power
-  per unit area deposited on the interface). An interface with no condition is
-  perfect contact: the field and its flux are continuous.
+  per unit area deposited on the interface; `thermal_contact`, a contact
+  resistance). An interface with no condition is perfect contact: the field and
+  its flux are continuous.
 - **Report.** The mapping report (`manifest.json`, under `geometry`) has
   `interfaces`: for each, `between`, the `selector` if any, the number of
   `facets` and the `area_m2` (`length_m` in 2D).
 - **Solved.** An interface without condition (perfect contact), a
   `surface_heat_source` and a fixed `temperature` on an interface are solved
-  by `omphys run`. A condition that breaks the field (a contact resistance) is
-  validated but refused by `omphys run` until it is implemented. The heat
-  flow leaving each side of an interface is in the manifest, with `from` and
-  `to` (ADR 0020, PR 4).
+  by `omphys run`. The heat flow leaving each side of an interface is in the
+  manifest, with `from` and `to` (ADR 0020, PR 4).
+
+### Contact resistance
+
+A `thermal_contact` condition breaks the temperature along an interface: the
+heat flux is continuous and equals `(T_first - T_second) / R_c`, from the first
+region of `between` into the second.
+
+```yaml
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: thermal_contact, boundaries: joint, contact_resistance: 2e-4 m^2*K/W}
+```
+
+- **`contact_resistance`** `R_c`, in m²·K/W (or any unit of that dimension,
+  such as `K*cm^2/W`), greater than 0; it may vary in space and time (an
+  expression or a table), not with the temperature. Perfect contact is no
+  condition. A thermal interface material datasheet gives `R_c`; COMSOL's
+  conductance is `h_c = 1/R_c`.
+- **Rules.** One contact condition per interface, without a fixed
+  `temperature` or a `surface_heat_source` on the same interface (mesh the
+  layer to put a source between two resistances). The two regions must not
+  touch anywhere else through faces without contact: a `joint` restricted by
+  a selector to part of their shared faces, or a path around it through a
+  third region with perfect contact, leaves the temperature continuous there
+  and is an error when running (the message names the regions joined).
+- **How it is solved** (ADR 0020, J2). The regions are grouped into continuity
+  groups (joined through faces without contact); each group gets its own
+  temperature on its part of the mesh, and the groups are coupled through the
+  contact interfaces in one linear system. Stationary steps only, without
+  radiation or data that depend on the temperature (`omphys run` refuses a
+  physics with contact in a transient step; Newton and transients with contact
+  come later).
+- **Output.** With `xdmf`, one file per continuity group,
+  `<study>_<physics>_<group>.xdmf`, named after the group's first region (and
+  a `.bp` per group for P2/P3); open them together to see the jump. With
+  `vtk`, one `<study>_<physics>.pvd` on the whole mesh, discontinuous at the
+  contact interfaces. Probes and the field's minimum and maximum see the jump
+  too (a probe exactly on a contact interface takes either side).
+- **Flows.** `heat_flow` through a contact interface is `∫ (T_first -
+  T_second)/R_c`, for each side (`from`/`to`, opposite values); the outer flows
+  are as without contact.
+- **Thin layer.** A resistive layer of thickness `d` and conductivity `k` is
+  `R_c = d/k`; modelling it as a meshed region instead converges to the
+  contact solution as `d` goes to 0 (at order 2).
 
 ## Mesh size
 

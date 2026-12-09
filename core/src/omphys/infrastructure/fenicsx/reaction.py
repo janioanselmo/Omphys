@@ -71,6 +71,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 
 
@@ -124,7 +125,7 @@ def boundary_reactions(
         flags.x.scatter_reverse(la.InsertMode.add)
         return flags.x.array[:owned] > 0
 
-    vector = fem.assemble_vector(fem.form(residual))
+    vector = fem.assemble_vector(context.form(residual))
     vector.scatter_reverse(la.InsertMode.add)
     reaction = -vector.array[:owned]
     fixed = owned_indicator(
@@ -150,19 +151,21 @@ def boundary_reactions(
     values = []
     for index, name in enumerate(names):
         flow = float(shares[index])
-        part = _boundary_part(context, residual, context.boundary_tag(name))
+        part = _boundary_part(context, residual, name)
         if part is not None:
-            local = fem.assemble_scalar(fem.form(ufl.action(part, one)))
+            local = fem.assemble_scalar(context.form(ufl.action(part, one)))
             flow += float(comm.allreduce(float(local), op=MPI.SUM))
         values.append((str(name), flow))
     return values
 
 
-def _boundary_part(context: FenicsxContext, residual: Any, tag: int) -> Any:
-    """Return the exterior-facet integrals of ``residual`` over the facets tagged ``tag``.
+def _boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> Any:
+    """Return the exterior-facet integrals of ``residual`` over the facets of a boundary.
 
     Integrals over the whole boundary (``ds`` without tags) are restricted to
-    the tag too. ``None`` when there is none.
+    the boundary too. ``None`` when there is none. The subdomain id and data
+    are the context's (:meth:`FenicsxContext.exterior_subdomain`), so a
+    continuity group of a broken field (ADR 0020, J2) gets only its facets.
 
     Raises
     ------
@@ -172,6 +175,7 @@ def _boundary_part(context: FenicsxContext, residual: Any, tag: int) -> Any:
     """
     import ufl
 
+    tag, data = context.exterior_subdomain(name)
     integrals = []
     for integral in residual.integrals():
         if integral.integral_type() != "exterior_facet":
@@ -182,9 +186,7 @@ def _boundary_part(context: FenicsxContext, residual: Any, tag: int) -> Any:
             msg = "a boundary integral over untagged facets cannot be attributed to a boundary"
             raise SimulationError(msg)
         if tag in ids or "everywhere" in ids:
-            integrals.append(
-                integral.reconstruct(subdomain_id=tag, subdomain_data=context.facet_tags)
-            )
+            integrals.append(integral.reconstruct(subdomain_id=tag, subdomain_data=data))
     return ufl.Form(integrals) if integrals else None
 
 
@@ -207,7 +209,8 @@ def interface_reactions(
     list of (str, str, str, float)
         Interface name, the region the flow leaves, the region it enters and
         the flow (unit of the residual), first region first, in the order of
-        the model's interfaces.
+        the model's interfaces. Only interfaces with both regions among the
+        context's (for a continuity group of a broken field, those inside it).
     """
     import ufl
     from dolfinx import fem, la
@@ -230,8 +233,11 @@ def interface_reactions(
     is_fixed = fixed.x.array > 0
     owned = space.dofmap.index_map.size_local
     values = []
+    inside = set(context.regions())
     for boundary in context.model.geometry.boundaries:
         if boundary.sides is None or str(boundary.name) not in context.meshed.interface_tags:
+            continue
+        if not set(boundary.sides) <= inside:  # another continuity group's, or a contact one
             continue
         phi = fem.Function(space)
         phi.x.array[context.boundary_dofs(space, [boundary.name])] = 1.0
@@ -245,7 +251,7 @@ def interface_reactions(
             chi = fem.Function(regions)
             chi.x.array[context.cell_tags.find(context.region_tag(side))] = 1.0
             chi.x.scatter_forward()
-            local = fem.assemble_scalar(fem.form(ufl.replace(cells, {test: chi * phi})))
+            local = fem.assemble_scalar(context.form(ufl.replace(cells, {test: chi * phi})))
             flow = -float(comm.allreduce(float(local), op=MPI.SUM))
             values.append((str(boundary.name), str(side), str(other), flow))
     return values
