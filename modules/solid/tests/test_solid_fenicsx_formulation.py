@@ -11,7 +11,6 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.physics import Parameters
 from omphys.domain.shared import Quantity
-from omphys.domain.study import TimeSpan, Transient
 from omphys.infrastructure.fenicsx import BoundaryReaction
 from omphys_solid.infrastructure.fenicsx import (
     SOLID_FENICSX,
@@ -95,9 +94,5 @@ def test_components_outside_the_space_are_refused() -> None:
     _check_axes(setup, "boundary condition traction", p, "traction", ("x", "y", "z"))  # type: ignore[arg-type]
 
 
-def test_transient_steps_are_refused() -> None:
-    span = TimeSpan(end=Quantity.of(1, "s"), step=Quantity.of(0.1, "s"))
-    context = SimpleNamespace(step=Transient(span))
-    with pytest.raises(SimulationError, match="generalized-alpha"):
-        SOLID_FENICSX.mass(context, SimpleNamespace(label="solid"), None)  # type: ignore[arg-type]
+def test_linear_elasticity_has_no_nonlinear_terms() -> None:
     assert SOLID_FENICSX.nonlinear(None, None, None) is None  # type: ignore[arg-type]

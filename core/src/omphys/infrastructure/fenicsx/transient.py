@@ -982,3 +982,425 @@ class _Theta:
             raise ValueError(msg)
         self.constant.value = value
         return value
+
+
+def alpha_parameters(spectral_radius: float) -> tuple[float, float, float, float]:
+    r"""Return :math:`(\alpha_m, \alpha_f, \beta, \gamma)` of generalized-alpha for ``rho_inf``.
+
+    Chung and Hulbert (1993): :math:`\alpha_m = (2\rho_\infty - 1)/(\rho_\infty + 1)`,
+    :math:`\alpha_f = \rho_\infty/(\rho_\infty + 1)`,
+    :math:`\gamma = 1/2 - \alpha_m + \alpha_f`,
+    :math:`\beta = (1 - \alpha_m + \alpha_f)^2/4`. ``rho_inf = 1`` gives
+    :math:`\alpha_m = \alpha_f = 1/2`, :math:`\beta = 1/4`, :math:`\gamma = 1/2`:
+    Newmark's average acceleration, which conserves the energy.
+    """
+    rho = float(spectral_radius)
+    alpha_m = (2 * rho - 1) / (rho + 1)
+    alpha_f = rho / (rho + 1)
+    gamma = 0.5 - alpha_m + alpha_f
+    beta = 0.25 * (1 - alpha_m + alpha_f) ** 2
+    return alpha_m, alpha_f, beta, gamma
+
+
+class GeneralizedAlphaStepper:
+    r"""Advance a linear second-order physics in time by generalized-alpha (ADR 0028).
+
+    Solves :math:`M \ddot u + C \dot u + K u = F(t)` with :math:`K` from ``forms.a``,
+    :math:`F(t)` from ``forms.L``, :math:`M` from the formulation's ``mass`` and
+    Rayleigh damping :math:`C = a_M M + b_K K`. Each step balances
+    :math:`M a_{n+1-\alpha_m} + C v_{n+1-\alpha_f} + K u_{n+1-\alpha_f} =
+    F(t_{n+1-\alpha_f})` with Newmark's updates, written for the unknown
+    displacement :math:`u_{n+1}` so that Dirichlet conditions (at
+    :math:`t_{n+1}`) apply to it directly; velocity and acceleration follow from
+    the updates. The effective matrix
+    :math:`(1-\alpha_m) M/(\beta\Delta t^2) + (1-\alpha_f)\gamma C/(\beta\Delta t)
+    + (1-\alpha_f) K` is factorised once per step size.
+
+    Parameters
+    ----------
+    forms : LinearForms
+        ``a``, ``L`` and the Dirichlet conditions, from the formulation.
+    mass : Any
+        UFL bilinear form ``m(u, v)`` (for a displacement, ``rho u . v dx``).
+    time : Any
+        The dolfinx constant that ``L`` and the Dirichlet data use for the time.
+    state : Any
+        dolfinx function with :math:`u^n`; each step overwrites it with :math:`u^{n+1}`.
+    velocity : Any
+        dolfinx function with :math:`\dot u^n` (field unit per second); updated each step.
+    spectral_radius : float
+        :math:`\rho_\infty` in [0, 1].
+    petsc_options : Mapping
+        PETSc options of the linear solver.
+    prefix : str
+        PETSc options prefix, unique per solve.
+    update : callable, optional
+        Interpolates time-dependent Dirichlet data at the constant ``time``.
+    rayleigh : tuple of float, optional
+        :math:`(a_M, b_K)`, in 1/s and s; no damping by default.
+    """
+
+    def __init__(
+        self,
+        forms: LinearForms,
+        mass: Any,
+        time: Any,
+        state: Any,
+        velocity: Any,
+        spectral_radius: float,
+        petsc_options: Mapping[str, Any],
+        prefix: str,
+        update: Callable[[], None] | None = None,
+        rayleigh: tuple[float, float] = (0.0, 0.0),
+    ) -> None:
+        """Compile the forms; :meth:`start` computes the initial acceleration."""
+        import ufl
+        from dolfinx import default_scalar_type, fem
+
+        self.system = _System(forms)
+        space = forms.space
+        mesh = space.mesh
+        self.comm = mesh.comm
+        self.time = time
+        self.state = state
+        self.velocity = velocity
+        self.acceleration = fem.Function(space, name="acceleration")
+        self.update = update
+        self.options = dict(petsc_options)
+        self.prefix = prefix
+        self.bcs = list(forms.bcs)
+        self.alpha_m, self.alpha_f, self.beta, self.gamma = alpha_parameters(spectral_radius)
+        self.damping_mass, self.damping_stiffness = (float(c) for c in rayleigh)
+        self.mass_weight = fem.Constant(mesh, default_scalar_type(1.0))
+        self.stiffness_weight = fem.Constant(mesh, default_scalar_type(1.0))
+        self.on_mass = fem.Function(space)  # known part of the step that M acts on
+        self.on_stiffness = fem.Function(space)  # and the part K acts on
+        self.lhs = fem.form(self.mass_weight * mass + self.stiffness_weight * forms.a)
+        self.rhs = fem.form(
+            forms.L + ufl.action(mass, self.on_mass) + ufl.action(forms.a, self.on_stiffness)
+        )
+        initial = forms.L - ufl.action(forms.a, state)
+        if self.damping_mass:
+            initial -= self.damping_mass * ufl.action(mass, velocity)
+        if self.damping_stiffness:
+            initial -= self.damping_stiffness * ufl.action(forms.a, velocity)
+        self.initial_rhs = fem.form(initial)
+        self.mass_form = fem.form(mass)
+        self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
+        self.strain = fem.form(0.5 * ufl.action(ufl.action(forms.a, state), state))
+        self.residual = ufl.action(forms.a, state) - forms.L
+        """UFL residual ``a(u) - L`` at the state, for the boundary reactions (no inertia)."""
+        self.vector = self.system.create_vector()
+        self.solution = self.system.create_vector()
+        self.operator: _Operator | None = None
+
+    def __enter__(self) -> GeneralizedAlphaStepper:
+        """Return the stepper."""
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        """Free the PETSc objects."""
+        self.close()
+
+    def close(self) -> None:
+        """Free the PETSc objects."""
+        if self.operator is not None:
+            self.operator.destroy()
+            self.operator = None
+        self.vector.destroy()
+        self.solution.destroy()
+
+    def _ksp(self, matrix: Any) -> Any:
+        """Return a KSP with this stepper's options on ``matrix``."""
+        from petsc4py import PETSc
+
+        solver = PETSc.KSP().create(self.comm)
+        solver.setOptionsPrefix(self.prefix)
+        options = PETSc.Options()
+        for key, value in self.options.items():
+            options[f"{self.prefix}{key}"] = value
+        solver.setFromOptions()
+        for key in self.options:
+            del options[f"{self.prefix}{key}"]
+        solver.setOperators(matrix)
+        return solver
+
+    def _solve(self, solver: Any, at: float) -> None:
+        """Solve into :attr:`solution`, raising if the solver did not converge."""
+        solver.solve(self.vector, self.solution)
+        reason = solver.getConvergedReason()
+        if reason < 0:
+            msg = f"linear solver did not converge at t = {at:g} s (PETSc reason {reason})"
+            raise SimulationError(msg)
+
+    def start(self, at: float) -> None:
+        """Compute the initial acceleration from ``M a0 = F(t0) - C v0 - K u0``.
+
+        ``at`` is the initial time, in s. Constrained degrees of freedom start
+        with zero acceleration.
+        """
+        from dolfinx.fem.petsc import assemble_matrix, assemble_vector
+        from petsc4py import PETSc
+
+        self.time.value = at
+        if self.update is not None:
+            self.update()
+        matrix = assemble_matrix(self.mass_form, bcs=self.bcs)
+        matrix.assemble()
+        with self.vector.localForm() as local:
+            local.set(0.0)
+        assemble_vector(self.vector, self.initial_rhs)
+        self.vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+        with self.vector.localForm() as local:
+            for bc in self.bcs:
+                local.array[bc.dof_indices()[0]] = 0.0
+        solver = self._ksp(matrix)
+        try:
+            self._solve(solver, at)
+        finally:
+            solver.destroy()
+            matrix.destroy()
+        self.system.assign(self.solution, self.acceleration)
+
+    def _solver_for(self, dt: float) -> tuple[Any, float]:
+        """KSP of the effective matrix for step ``dt`` (s) and the step it was built for."""
+        operator = self.operator
+        if operator is not None and abs(dt - operator.dt) <= _SAME_STEP * dt:
+            return operator.solver, operator.dt
+        if operator is not None:
+            operator.destroy()
+        a_m, a_f, beta, gamma = self.alpha_m, self.alpha_f, self.beta, self.gamma
+        damping = (1 - a_f) * gamma / (beta * dt)
+        self.mass_weight.value = (1 - a_m) / (beta * dt**2) + damping * self.damping_mass
+        self.stiffness_weight.value = (1 - a_f) + damping * self.damping_stiffness
+        matrix = self.system.assemble_matrix(self.lhs)
+        self.operator = _Operator(dt, 0.0, matrix, self._ksp(matrix))
+        return self.operator.solver, dt
+
+    def advance(self, new_time: float, dt: float) -> Any:
+        r"""Solve for the state at ``new_time`` (s), one step ``dt`` (s) after the current one.
+
+        Returns
+        -------
+        Any
+            The state function, now holding :math:`u^{n+1}`; :attr:`velocity` and
+            :attr:`acceleration` hold :math:`\dot u^{n+1}` and :math:`\ddot u^{n+1}`.
+
+        Raises
+        ------
+        SimulationError
+            If the linear solver does not converge.
+        """
+        a_m, a_f, beta, gamma = self.alpha_m, self.alpha_f, self.beta, self.gamma
+        solver, dt = self._solver_for(dt)
+        u0 = self.state.x.array.copy()
+        v0 = self.velocity.x.array.copy()
+        a0 = self.acceleration.x.array.copy()
+        c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
+        g0, g1, g2 = gamma / (beta * dt), 1 - gamma / beta, dt * (1 - gamma / (2 * beta))
+        on_damping = (1 - a_f) * (g0 * u0 - g1 * v0 - g2 * a0) - a_f * v0
+        self.on_mass.x.array[:] = (
+            (1 - a_m) * (c0 * u0 + c1 * v0 + c2 * a0) - a_m * a0 + self.damping_mass * on_damping
+        )
+        self.on_stiffness.x.array[:] = self.damping_stiffness * on_damping - a_f * u0
+        self.time.value = new_time
+        if self.update is not None:  # Dirichlet data at the new time level
+            self.update()
+        self.time.value = new_time - a_f * dt  # loads at t_{n+1-alpha_f}
+        self.system.assemble_vector(self.vector, self.rhs, self.lhs)
+        self._solve(solver, new_time)
+        self.system.assign(self.solution, self.state)
+        self.time.value = new_time
+        u = self.state.x.array
+        a = self.acceleration.x.array
+        a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
+        self.velocity.x.array[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+        return self.state
+
+    def energies(self) -> tuple[float, float]:
+        """Return the kinetic and strain energies, in J (J/m in plane 2D), over every process.
+
+        ``1/2 v.M v`` and ``1/2 u.K u`` from the forms (without the Dirichlet
+        rows), so constrained degrees of freedom count too.
+        """
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        kinetic = self.comm.allreduce(fem.assemble_scalar(self.kinetic), op=MPI.SUM)
+        strain = self.comm.allreduce(fem.assemble_scalar(self.strain), op=MPI.SUM)
+        return float(kinetic), float(strain)
+
+
+def integrate_second_order(
+    context: FenicsxContext,
+    forms: LinearForms,
+    mass: Any,
+    state: Any,
+    velocity: Any,
+    step: Transient,
+    petsc_options: Mapping[str, Any],
+    prefix: str,
+    write: Callable[[float, GeneralizedAlphaStepper], None] | None = None,
+    rayleigh: tuple[float, float] = (0.0, 0.0),
+    observe: Callable[[float, Any], None] | None = None,
+    steps: StepStatistics | None = None,
+) -> GeneralizedAlphaStepper:
+    """Integrate a linear second-order physics over a transient step (ADR 0028).
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        Context of the physics; its ``time`` follows the integration.
+    forms, mass, state, velocity, rayleigh
+        As in :class:`GeneralizedAlphaStepper`; ``state`` and ``velocity`` hold
+        the initial values and end with the final ones.
+    step : Transient
+        Time span, output frequency and ``spectral_radius``.
+    petsc_options : Mapping
+        PETSc options of the linear solver.
+    prefix : str
+        PETSc options prefix, unique per solve.
+    write : callable, optional
+        Called with ``(time, stepper)`` at the start, every ``output_every``
+        steps and at the end; the stepper holds the state, velocity,
+        acceleration and energies.
+    observe : callable, optional
+        Called with ``(time, state)`` at the start and after every accepted step.
+    steps : StepStatistics, optional
+        Receives the counts of adaptive time stepping (see :func:`_march_second_order`).
+
+    Returns
+    -------
+    GeneralizedAlphaStepper
+        The closed stepper (its PETSc objects freed; its dolfinx functions,
+        such as the final acceleration, stay usable).
+
+    Raises
+    ------
+    SimulationError
+        If a solve fails, or the adaptive step falls below ``min_step``.
+    """
+    times = step.span.times
+    last = len(times) - 1
+    update = context.update if context.time_dependent_conditions else None
+    stepper = GeneralizedAlphaStepper(
+        forms,
+        mass,
+        context.time,
+        state,
+        velocity,
+        step.spectral_radius,
+        petsc_options,
+        prefix,
+        update,
+        rayleigh,
+    )
+    with stepper:
+        stepper.start(times[0])
+        if observe is not None:
+            observe(times[0], state)
+        if write is not None:
+            write(times[0], stepper)
+        if step.adaptive is not None:
+            counts = _march_second_order(stepper, step, write, observe)
+            if steps is not None:
+                steps.add(counts)
+            return stepper
+        for number, (old, new) in enumerate(pairwise(times), start=1):
+            stepper.advance(new, new - old)
+            if observe is not None:
+                observe(new, state)
+            if write is not None and (number % step.output_every == 0 or number == last):
+                write(new, stepper)
+    return stepper
+
+
+def _march_second_order(
+    stepper: GeneralizedAlphaStepper,
+    step: Transient,
+    write: Callable[[float, GeneralizedAlphaStepper], None] | None,
+    observe: Callable[[float, Any], None] | None,
+) -> StepStatistics:
+    r"""Integrate over ``step.span`` with adaptive steps and the Zienkiewicz-Xie estimate.
+
+    The local error of a step :math:`h` is estimated from the change of the
+    acceleration, :math:`h^2 |\beta - 1/6| \|a_{n+1} - a_n\|_\infty`
+    (Zienkiewicz and Xie, 1991; ADR 0028), one solve per attempt, divided by the
+    size of the displacement :math:`\max(\|u_{n+1}\|_\infty, \|u_n\|_\infty)` with
+    the controller of ADR 0023 (order 2, so the step follows the local error to the
+    power 1/3). A rejected attempt, or one whose solve failed, restores the
+    displacement, velocity and acceleration and retries smaller. The instants of
+    the span are hit exactly and written as with a fixed step.
+
+    Raises
+    ------
+    SimulationError
+        If the step falls below the smallest allowed (``min_step``).
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    assert step.adaptive is not None
+    span = step.span
+    controller = StepController(step.adaptive, span.step.si_value, span.duration)
+    functions = (stepper.state, stepper.velocity, stepper.acceleration)
+    space = stepper.state.function_space
+    owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+    factor = abs(stepper.beta - 1 / 6)
+    times = span.times
+    last = len(times) - 1
+    now = times[0]
+    for number, target in enumerate(times[1:], start=1):
+        while now < target:
+            new = controller.propose(now, target)
+            dt = new - now
+            start = [f.x.array.copy() for f in functions]
+            try:
+                stepper.advance(new, dt)
+            except SimulationError as error:
+                for f, values in zip(functions, start, strict=True):
+                    f.x.array[:] = values
+                controller.fail(dt)
+                if controller.exhausted:
+                    msg = (
+                        f"adaptive time step fell below min_step ({controller.min_step:g} s) "
+                        f"at t = {now:g} s after a failed solve: {error}"
+                    )
+                    raise SimulationError(msg) from error
+                continue
+            change = stepper.acceleration.x.array[:owned] - start[2][:owned]
+            local = np.array(
+                [
+                    np.max(np.abs(change), initial=0.0),
+                    max(
+                        np.max(np.abs(stepper.state.x.array[:owned]), initial=0.0),
+                        np.max(np.abs(start[0][:owned]), initial=0.0),
+                    ),
+                ]
+            )
+            norms = np.empty_like(local)
+            stepper.comm.Allreduce(local, norms, op=MPI.MAX)
+            difference, size = (float(v) for v in norms)
+            estimate = controller.relative_error(dt**2 * factor * difference, size)
+            if controller.judge(dt, estimate, 2):
+                now = new
+                if observe is not None:
+                    observe(now, stepper.state)
+                continue
+            for f, values in zip(functions, start, strict=True):
+                f.x.array[:] = values
+            if controller.exhausted:
+                msg = (
+                    f"adaptive time step fell below min_step ({controller.min_step:g} s) "
+                    f"at t = {now:g} s: the error estimate {estimate:.3g} stays above "
+                    f"the tolerance {controller.tolerance:g}"
+                )
+                raise SimulationError(msg)
+        if write is not None and (number % step.output_every == 0 or number == last):
+            write(target, stepper)
+    return controller.statistics

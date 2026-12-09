@@ -1,0 +1,49 @@
+# Convection-diffusion-reaction written as a generic PDE (coefficient form):
+#     -c u'' + beta u' + a u = 0,   u(0) = 1,   u(L) = 0,
+# on a strip; the walls have no condition (zero flux), so u varies only along x.
+# Convection dominates (Peclet beta L / c = 100): a boundary layer about c / beta
+# = 1 cm thick forms at the outlet. Run it with:
+#     omphys run examples/pde/boundary_layer/model.yaml
+# and compare with the closed form in README.md.
+schema_version: 1
+name: boundary_layer
+description: Steady 1D convection-diffusion-reaction with an outlet boundary layer, in coefficient form.
+
+geometry:
+  space: 2d
+  regions: [strip]
+  boundaries: [inlet, outlet]
+  source:
+    primitive: rectangle
+    size: [1 m, 10 cm]
+    sides: {inlet: xmin, outlet: xmax}
+
+mesh:
+  # 2.5 mm: four elements across the 1 cm layer; cell Peclet beta h / (2 c) = 0.125.
+  max_size: 2.5 mm
+
+physics:
+  u:
+    type: pde
+    equation:
+      form: coefficient
+      field: u
+      unit: mol/m^3
+      source_unit: mol/(m^3*s)
+      coefficients:
+        diffusion: 0.01 m^2/s       # c
+        convection: [1 m/s, 0 m/s]  # beta
+        absorption: 1 1/s           # a
+    boundary_conditions:
+      - {type: dirichlet, boundaries: inlet, u: 1 mol/m^3}
+      - {type: dirichlet, boundaries: outlet, u: 0 mol/m^3}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+# The field along the centre line: one point mid-strip, three inside the outlet layer.
+probes:
+  centre: {line: {from: [0.97 m, 5 cm], to: [1 m, 5 cm], points: 7}}
+  middle: {point: [0.5 m, 5 cm]}
