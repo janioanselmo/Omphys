@@ -183,7 +183,7 @@ def test_layers_in_series(
     assert currents["ground_end"].value == pytest.approx(density, rel=1e-10)
     assert currents["terminal"].value == pytest.approx(-density, rel=1e-10)
     [row] = probe_rows(out / "main_electric_probes.csv")
-    junction = float(row["electric_potential [kg*m**2/A/s**3]"])
+    junction = float(row["electric_potential [V]"])
     assert junction == pytest.approx(voltage - density * l1 / s1, rel=1e-10)
 
 
@@ -246,7 +246,7 @@ def test_coaxial_cylinders_axisymmetric(
     currents, _, _ = _currents(path, out)
     expected = 2 * math.pi * sigma * height * v1 / math.log(r2 / r1)
     [row] = probe_rows(out / "main_electric_probes.csv")
-    middle = float(row["electric_potential [kg*m**2/A/s**3]"])
+    middle = float(row["electric_potential [V]"])
     exact_middle = v1 * math.log(r2 / 3e-3) / math.log(r2 / r1)
     print(
         f"coax P{degree}: current {currents['outer'].value!r} A, exact {expected!r}; "

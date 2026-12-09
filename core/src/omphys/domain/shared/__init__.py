@@ -2,7 +2,8 @@
 
 Holds the domain errors, :class:`Quantity` (value + unit, converted to SI at the
 domain boundary, ADR 0005 and ADR 0010), :class:`Dimension` (ADR 0015) and
-:class:`Identifier`. Domain events
+:class:`Identifier`, and :func:`si_symbol` (SI units by the names of the
+derived units, for outputs). Domain events
 will join later.
 """
 
@@ -15,10 +16,12 @@ from omphys.domain.shared.errors import (
 )
 from omphys.domain.shared.identifiers import MAX_IDENTIFIER_LENGTH, Identifier
 from omphys.domain.shared.quantity import Quantity
+from omphys.domain.shared.units import NAMED_SI_UNITS, si_symbol
 
 __all__ = [
     "DIMENSIONLESS",
     "MAX_IDENTIFIER_LENGTH",
+    "NAMED_SI_UNITS",
     "Dimension",
     "DomainError",
     "Identifier",
@@ -26,4 +29,5 @@ __all__ = [
     "Quantity",
     "UnitError",
     "UnknownEntityError",
+    "si_symbol",
 ]
