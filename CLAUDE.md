@@ -24,7 +24,7 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 
 ### Onde paramos
 
-**COMECE AQUI (09/12/2026), ORDEM:** (1) conferir e fazer o merge dos PRs dos agentes da 2ª onda: `SUBDOMAIN_PHYSICS` (PR 3 e Petri, `feat/subdomain-coupling`), `EIGEN_STUDIES` (`feat/eigen-*`), `SPECIES_SUPG_DEFAULT` e `COUPLING_MONOLITHIC_SETTINGS_WARNING`, `PDE_MODULE` (`feat/pde-module`), `FIRST_RELEASE_SETUP` (`chore/release-readiness`), `SURFACE_TO_SURFACE_RADIATION` (PRs 5 e 7); (2) `FIRST_RELEASE_SETUP`: o Jânio no PyPI e no Zenodo, depois a tag `v0.1.0`; (3) `DYNAMICS_STUDIES`; (4) `FREECAD_FEM_SOLVER`: teste do Jânio com interface. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (09/12/2026), ORDEM:** (1) conferir os PRs que ficaram abertos no fim de 09/12 (`gh pr list`) e fazer o merge com CI verde (merge `origin/main` na branch se o CHANGELOG conflitar; manter as duas entradas): `DYNAMICS_STUDIES` (#122, já com #124 e #125 dentro), `SPECIES_VARIABLE_DIFFUSIVITY` (#115), `SPECIES_NONLINEAR_KINETICS` (#118), `COUPLING_SEGREGATED_JOULE` (#123); depois, no WSL, `pip install --no-deps -e` dos pacotes (entry points novos); (2) `FIRST_RELEASE_SETUP`: o Jânio no PyPI (7 publishers) e no Zenodo, depois a tag `v0.1.0`; (3) `DYNAMICS_STUDIES`: tensão térmica com inércia, velocidade inicial, aceleração na saída; (4) `PDE_MODULE`: itens 2 e 5 da ADR 0026; (5) `FREECAD_FEM_SOLVER`: teste do Jânio com interface. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
