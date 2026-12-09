@@ -381,3 +381,46 @@ The questions as they were proposed:
    (`omphys-freecad`) for users who run FreeCAD from conda-forge in the same
    environment as dolfinx (Linux and macOS), where the adapter could call the
    engine without WSL?
+
+## Implementation notes
+
+**First PR (2026-12-08): translator, solver skeleton, runner.** Choices made
+there, open to the author's review:
+
+- **Package.** The existing `integrations/freecad_workbench/` keeps its name
+  and holds the add-on (`package.xml`, BSD-3-Clause `LICENSE`, `InitGui.py`,
+  package `omphys_freecad`). It **is** a uv workspace member, against the
+  "outside the uv workspace" line above, but only so that Ruff, mypy,
+  import-linter and pytest cover it: it has no dependencies, requires Python
+  3.11 (FreeCAD 1.x), is linted with `target-version = "py311"`, is marked
+  `Private :: Do Not Upload` and is not built by `release.yml`. Users still
+  install it with the Addon Manager and it runs on FreeCAD's Python.
+- **Import rule.** import-linter contract "The FreeCAD add-on is a translator:
+  it never imports Omphys" (`omphys`, `omphys_heat`, `yaml`, `pydantic`,
+  `pint`, `typer`), and the reverse one. The add-on writes YAML with the
+  standard library. Its *tests* do import Omphys: the translator's output is
+  checked by `omphys.interfaces.api.validate`.
+- **Mesh groups.** One Gmsh physical group per material (dimension 3, a
+  region) and per supported boundary constraint (dimension 2, a boundary),
+  named after the FEM object's internal `Name` made a valid Omphys name
+  (`omphys_freecad.naming.group_name`); `geometry.source` maps each region and
+  boundary to its group explicitly, `unit: mm`. A material without
+  `References` takes the remaining solids. The Gmsh export itself is the next
+  PR.
+- **Units.** Card values (`"237 W/m/K"`) are passed as text; FreeCAD
+  quantities are read with `getValueAs` in the unit FreeCAD documents (K,
+  W/m^2, W/(m^2*K), W/kg, W, s). *Dissipation Rate* × density is computed for
+  the usual density units and kept as a compound unit for pint otherwise
+  (`W/kg*(lb/ft^3)`); *Total Power* is divided by the solids' volume in mm³.
+- **Heat flux sign.** Copied unchanged (FreeCAD, CalculiX, Elmer and Omphys
+  all count heat entering the body as positive); still to verify with an
+  analytic case run through FreeCAD.
+- **Machine tasks.** Check translates and reports warnings and errors.
+  Prepare writes `model.yaml`, then (once the mesh exists) runs
+  `omphys validate`; validation moved there from Check because the file
+  does not exist before Prepare. Solve runs `omphys run model.yaml -o
+  results`. Results only points at the results folder until Omphys writes
+  `.pvd`. The runner settings are FreeCAD parameters
+  (`BaseApp/Preferences/Mod/Omphys`); a preferences page comes later.
+- **Versions.** The FreeCAD and add-on versions are written in the model
+  `description` until the manifest records them.
