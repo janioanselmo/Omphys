@@ -15,6 +15,16 @@ constant (1/s, source ``reaction``: the species is consumed at the rate
 ``species_source``). For a divergence-free velocity the advective term is the
 usual :math:`\mathbf{u} \cdot \nabla c`.
 
+Nonlinear kinetics add a consumption :math:`r(c)` (mol/(m³·s)) to the left-hand
+side: ``power_law_reaction``, :math:`r = k \, c_{ref} (c / c_{ref})^n` (order
+:math:`n`, so :math:`k` is in 1/s whatever the order; with the default
+:math:`c_{ref} = 1` mol/m³ it is the usual :math:`k_n` in SI units), and
+``michaelis_menten``, :math:`r = V_{max} c / (K_M + c)`. Either may follow
+Arrhenius' law, :math:`k(T) = k \exp(-E_a / R \, (1/T - 1/T_{ref}))` (and the
+same for :math:`V_{max}`), with the temperature a constant, an expression, or
+the field of a heat transfer physics (``temperature: {expression: temperature}``,
+ADR 0018). Negative concentrations (a numerical undershoot) do not react.
+
 Boundary conditions: a fixed concentration (also on interfaces), an inward
 normal molar flux :math:`-\mathbf{N} \cdot \mathbf{n} = N_0`, mass transfer to
 a surrounding fluid :math:`-\mathbf{N} \cdot \mathbf{n} = k_m (c_\infty - c)`,
@@ -44,13 +54,18 @@ problem stays linear). A model chooses Lagrange elements of degree 1 or 2
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from omphys.domain.expressions import Dependence
+from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryConditionKind,
     BoundaryConditionType,
     FieldVariable,
+    Finding,
     ParameterSpec,
     PhysicsInterface,
+    PhysicsSetup,
     Placement,
     SourceType,
 )
@@ -68,6 +83,10 @@ Off (0) instead in a transient step whose velocity depends on time.
 """
 
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
+SPACE_TIME_FIELD = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
+ARRHENIUS = ("activation_energy", "reference_temperature", "temperature")
+"""Parameters of the Arrhenius factor of a nonlinear reaction: all three, or none."""
+NONLINEAR_REACTIONS = ("power_law_reaction", "michaelis_menten")
 VELOCITY_COMPONENTS = ("velocity_x", "velocity_y", "velocity_z", "velocity_r")
 """Names of the velocity components a model may give (those of its space's coordinates)."""
 
@@ -81,6 +100,50 @@ def _velocity(name: str) -> ParameterSpec:
         required=False,
         varies_in=SPACE_TIME,
     )
+
+
+def _arrhenius() -> tuple[ParameterSpec, ...]:
+    return (
+        _spec(
+            "activation_energy",
+            "J/mol",
+            "Activation energy E_a of Arrhenius' law; without it the rate does not "
+            "depend on the temperature.",
+            required=False,
+            minimum=Quantity.of(0, "J/mol"),
+        ),
+        _spec(
+            "reference_temperature",
+            "K",
+            "Temperature at which the rate constant is given.",
+            required=False,
+            minimum=Quantity.of(0, "K"),
+            exclusive_minimum=True,
+        ),
+        _spec(
+            "temperature",
+            "K",
+            "Temperature of the reaction: a constant, an expression, or the field of a "
+            "heat transfer physics ({expression: temperature}).",
+            required=False,
+            varies_in=SPACE_TIME_FIELD,
+        ),
+    )
+
+
+def _arrhenius_complete(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
+    """Report a nonlinear reaction with some, but not all, of the Arrhenius parameters."""
+    for index, source in enumerate(setup.sources):
+        if str(source.type) not in NONLINEAR_REACTIONS:
+            continue
+        given = [name for name in ARRHENIUS if name in source.parameters]
+        if given and len(given) < len(ARRHENIUS):
+            missing = [name for name in ARRHENIUS if name not in given]
+            yield Finding(
+                f"source {source.type}: Arrhenius' law needs {', '.join(ARRHENIUS)}; "
+                f"missing {', '.join(missing)}",
+                ("sources", index),
+            )
 
 
 SPECIES_TRANSPORT = PhysicsInterface(
@@ -195,6 +258,62 @@ SPECIES_TRANSPORT = PhysicsInterface(
             description="First-order consumption k c (decay, a first-order reaction).",
         ),
         SourceType(
+            Identifier("power_law_reaction"),
+            (
+                _spec(
+                    "rate_constant",
+                    "1/s",
+                    "Rate constant k: the species is consumed at k c_ref (c/c_ref)^n.",
+                    minimum=Quantity.of(0, "1/s"),
+                    varies_in=SPACE_TIME,
+                ),
+                _spec(
+                    "order",
+                    "",
+                    "Reaction order n (orders below 1 have an infinite slope at c = 0).",
+                    minimum=Quantity.dimensionless(0),
+                ),
+                _spec(
+                    "reference_concentration",
+                    "mol/m**3",
+                    "Reference concentration c_ref; 1 mol/m^3 when not given, so that k is "
+                    "the usual k_n in SI units.",
+                    required=False,
+                    minimum=Quantity.of(0, "mol/m**3"),
+                    exclusive_minimum=True,
+                ),
+                *_arrhenius(),
+            ),
+            description=(
+                "Consumption of order n, k c_ref (c/c_ref)^n, optionally with Arrhenius' law "
+                "(nonlinear: Newton's method)."
+            ),
+        ),
+        SourceType(
+            Identifier("michaelis_menten"),
+            (
+                _spec(
+                    "maximum_rate",
+                    "mol/(m**3*s)",
+                    "Maximum rate V_max of the consumption V_max c / (K_M + c).",
+                    minimum=Quantity.of(0, "mol/(m**3*s)"),
+                    varies_in=SPACE_TIME,
+                ),
+                _spec(
+                    "michaelis_constant",
+                    "mol/m**3",
+                    "Michaelis constant K_M (> 0): the concentration at half the maximum rate.",
+                    minimum=Quantity.of(0, "mol/m**3"),
+                    exclusive_minimum=True,
+                ),
+                *_arrhenius(),
+            ),
+            description=(
+                "Saturating consumption V_max c / (K_M + c) (enzyme kinetics), optionally with "
+                "Arrhenius' law (nonlinear: Newton's method)."
+            ),
+        ),
+        SourceType(
             Identifier("species_source"),
             (
                 _spec(
@@ -217,4 +336,5 @@ SPECIES_TRANSPORT = PhysicsInterface(
         ),
     ),
     degrees=(1, 2),
+    rules=(_arrhenius_complete,),
 )

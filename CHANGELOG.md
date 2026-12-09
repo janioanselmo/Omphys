@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Nonlinear kinetics in `species_transport` (ticket `SPECIES_NONLINEAR_KINETICS`): sources
+  `power_law_reaction`, k c_ref (c/c_ref)^n, and `michaelis_menten`, V_max c / (K_M + c),
+  optionally with Arrhenius' law; the temperature may be a constant, an expression or the
+  field of a heat physics (`{expression: temperature}`, ADR 0018), with no coupling needed.
+  Solved by Newton's method (exact Jacobian, SUPG-consistent). Verified: batch reactors
+  (second order 9e-7, Michaelis-Menten 2e-7, Arrhenius 3e-6), steady Michaelis-Menten slab
+  against an O(h^4) reference (3e-9), MMS 2D P1 2.02 and P2 3.02, serial and `mpirun -n 2`.
 - Warning for `coupling:` settings with the monolithic strategy (Jânio, 09/12/2026).
   `omphys validate` and `omphys run` print a warning, with file, line and field, when a
   step solved by `coupling_strategy: monolithic` (set by the step or its study) gives

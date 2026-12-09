@@ -45,6 +45,17 @@ added term fades where diffusion dominates. With P1 elements in 1D and
 number. Axisymmetric models take the divergences in cylindrical coordinates.
 :math:`\tau` does not depend on the time step.
 
+**Nonlinear kinetics.** A ``power_law_reaction`` or ``michaelis_menten``
+source adds :math:`\int_\Omega r(c) \, v \, dx` to
+:meth:`SpeciesFenicsxFormulation.nonlinear`, with
+:math:`r = k \, c_{ref} (c^+ / c_{ref})^n` or :math:`r = V_{max} c^+ / (K_M + c^+)`,
+:math:`c^+ = \max(c, 0)` (an undershoot below zero does not react, and a
+fractional power stays real), times the Arrhenius factor
+:math:`\exp(-E_a / R \, (1/T - 1/T_{ref}))` when ``activation_energy`` is
+given; the temperature may be the field of another physics (ADR 0018). With
+SUPG the same rate enters the strong residual. The backend solves with
+Newton's method (exact UFL Jacobian).
+
 Values that depend on time (velocity, rate constant, mass transfer coefficient)
 multiply the unknown, so their terms go to :meth:`SpeciesFenicsxFormulation.nonlinear`
 (the backend assembles the bilinear form once): the problem stays linear and
@@ -84,12 +95,18 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
-from omphys_species.domain.species_transport import DEFAULT_STREAMLINE_STABILIZATION
+from omphys_species.domain.species_transport import (
+    ARRHENIUS,
+    DEFAULT_STREAMLINE_STABILIZATION,
+    NONLINEAR_REACTIONS,
+)
 
 FIELD = "concentration"
 DIFFUSIVITY = "diffusivity"
 MOLAR_FLOW_UNITS = {"m^2": "mol/s", "m": "mol/(m*s)", "1": "mol/(m^2*s)"}
 """Unit of the boundary molar flow, by the unit of the boundary measure."""
+GAS_CONSTANT = 8.314462618
+"""Molar gas constant R, in J/(mol*K) (exact since the 2019 SI)."""
 SMALL_PECLET = 1e-2
 """Cell Péclet number below which tau takes its series expansion (avoids 1/Pe - coth Pe)."""
 
@@ -233,6 +250,16 @@ class SpeciesFenicsxFormulation:
 
         v = ufl.TestFunction(u.function_space)
         terms = self._operator(context, setup, u, v, timed=True)
+        advection = self._advection(context, setup)
+        test = self._streamline_test(context, setup, advection, v)
+        for source in setup.sources:
+            if str(source.type) not in NONLINEAR_REACTIONS:
+                continue
+            rate = self.reaction_rate(context, source, u)
+            terms.append(rate * v * context.dx(source.regions))
+            shared = self._shared(context, advection, source)
+            if test is not None and shared is not None:
+                terms.append(rate * test * context.dx(shared))
         if not terms:
             return None
         form = terms[0]
@@ -252,6 +279,61 @@ class SpeciesFenicsxFormulation:
         over the boundary.
         """
         return [BoundaryReaction("molar_flow", MOLAR_FLOW_UNITS[context.boundary_measure_unit])]
+
+    # ------------------------------------------------------------- kinetics
+
+    @staticmethod
+    def reaction_rate(context: FenicsxContext, source: Source, c: Any) -> Any:
+        """Return the consumption rate r(c) of a nonlinear reaction source, in mol/(m^3*s).
+
+        ``power_law_reaction``: ``k c_ref (c+/c_ref)^n``; ``michaelis_menten``:
+        ``V_max c+ / (K_M + c+)``, with ``c+ = max(c, 0)``; times
+        ``exp(-E_a/R (1/T - 1/T_ref))`` when ``activation_energy`` is given.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The physics' context (other physics' fields, e.g. the temperature).
+        source : Source
+            A ``power_law_reaction`` or ``michaelis_menten`` source.
+        c : UFL expression
+            The concentration, in mol/m^3.
+
+        Raises
+        ------
+        SimulationError
+            For another source type, or Arrhenius' law with parameters missing.
+        """
+        import ufl
+
+        p = source.parameters
+        kind = str(source.type)
+        positive = ufl.max_value(c, 0.0)
+        if kind == "power_law_reaction":
+            k = context.value(p.value("rate_constant"))
+            order = _constant(p.value("order"))
+            c_ref = 1.0
+            if "reference_concentration" in p:
+                c_ref = _constant(p.value("reference_concentration"))
+            # order 0 is a constant consumption (and 0**0 would have no derivative)
+            rate: Any = k * c_ref if order == 0 else k * c_ref * (positive / c_ref) ** order
+        elif kind == "michaelis_menten":
+            v_max = context.value(p.value("maximum_rate"))
+            k_m = _constant(p.value("michaelis_constant"))
+            rate = v_max * positive / (k_m + positive)
+        else:
+            msg = f"source {kind} is not a nonlinear reaction"
+            raise SimulationError(msg)
+        given = [name for name in ARRHENIUS if name in p]
+        if not given:
+            return rate
+        if len(given) < len(ARRHENIUS):  # the model's rule reports it first
+            msg = f"source {kind}: Arrhenius' law needs {', '.join(ARRHENIUS)}"
+            raise SimulationError(msg)
+        energy = _constant(p.value("activation_energy"))
+        reference = _constant(p.value("reference_temperature"))
+        temperature = context.value(p.value("temperature"), {FIELD: c})
+        return rate * ufl.exp(-energy / GAS_CONSTANT * (1 / temperature - 1 / reference))
 
     # ------------------------------------------------------------------ SUPG
 
@@ -406,6 +488,12 @@ class SpeciesFenicsxFormulation:
             factor,
             timed,
         )
+
+
+def _constant(value: ParameterValue) -> float:
+    """SI value of a parameter that takes constants only."""
+    assert isinstance(value, Quantity)  # no varies_in
+    return value.si_value
 
 
 def _degree_of(v: Any) -> int:

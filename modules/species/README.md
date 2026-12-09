@@ -9,7 +9,8 @@ region). Sources: `advection` by a given velocity (`velocity_x`, `velocity_y`,
 `velocity_z`, or `velocity_r` and `velocity_z` axisymmetric; m/s, constants or
 expressions), stabilised by SUPG by default (`streamline_stabilization`, 1; 0
 switches it off); `reaction`, first
-order (`rate_constant`, 1/s); `species_source` (`production_rate`, mol/(m³·s)).
+order (`rate_constant`, 1/s); nonlinear consumption `power_law_reaction`
+(order n) and `michaelis_menten`, optionally with Arrhenius' law; `species_source` (`production_rate`, mol/(m³·s)).
 Conditions: `concentration` (also on interfaces), `molar_flux` (inward,
 mol/(m²·s)), `mass_transfer` (`mass_transfer_coefficient` m/s and
 `external_concentration`), `outflow`, and natural impermeability. Boundary
@@ -18,8 +19,7 @@ Stationary and transient (θ scheme, fixed or adaptive step); plane 1D/2D/3D and
 `2d_axisymmetric`; Lagrange P1 (default) or P2. Values may be expressions or tables
 in space and time (ADR 0015).
 
-Not yet: several species and reactions between them, kinetics nonlinear in the
-concentration, diffusivity depending on the concentration or the temperature,
+Not yet: several species and reactions between them, diffusivity depending on the concentration or the temperature,
 porous media (porosity, retardation), coupling with a computed flow or with heat.
 
 ## Decisions (Jânio, 2026-12-09)
@@ -37,6 +37,24 @@ Answers to the questions of PR #83 (`SPECIES_PR83_QUESTIONS`):
   would change in time; an explicit factor above 0 is refused there.
 - **Velocity and reaction rate** stay sources per region for now;
   physics-level parameters in the core are proposed in ADR 0027.
+
+## Nonlinear kinetics (2026-12-09, ticket `SPECIES_NONLINEAR_KINETICS`)
+
+Design choices, pre-approved by the author until the first release (to confirm):
+
+- **Two sources, one species:** `power_law_reaction`, r = k c_ref (c/c_ref)^n, and
+  `michaelis_menten`, r = V_max c / (K_M + c). Reactions between species wait for
+  `SPECIES_MULTIPLE`.
+- **Units of the power law:** a parameter's unit is fixed, but k_n's unit depends on
+  n, so the rate constant is in 1/s with a reference concentration c_ref (default
+  1 mol/m³: then k equals the usual k_n in SI units).
+- **Arrhenius without a coupling:** `activation_energy`, `reference_temperature`
+  and `temperature` (all three or none, a rule of the physics); `temperature` may be
+  a constant, an expression, or `{expression: temperature}`, the field of a heat
+  physics read through `FenicsxContext.fields` (ADR 0018). No coupling type needed.
+- **c+ = max(c, 0):** an undershoot below zero does not react (and a fractional
+  power stays real). Orders between 0 and 1 have an infinite slope at c = 0, where
+  Newton's method may stall (allowed, documented).
 
 ## Layout (ADR 0008)
 
@@ -62,3 +80,8 @@ Answers to the questions of PR #83 (`SPECIES_PR83_QUESTIONS`):
   Pe 200); Danckwerts outflow with reaction;
   mass transfer slab 1D/2D/3D (exact); molar flux slab; uniform production; radial
   shell, axisymmetric (1.8e-4 P1, 4e-8 P2); the example against its plug-flow solution.
+- Nonlinear kinetics (`test_species_kinetics.py`): batch reactor, Crank-Nicolson, second
+  order 9e-7, Michaelis-Menten 2e-7, Arrhenius at a constant temperature and from a heat
+  physics 3e-6; steady Michaelis-Menten slab against an O(h^4) finite difference
+  reference 3e-9 (P2), inflow against the first integral 2e-11; MMS 2D with both
+  kinetics, P1 2.02 / 1.99, P2 3.02 / 3.02 (Galerkin / SUPG).

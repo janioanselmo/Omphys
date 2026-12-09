@@ -993,6 +993,14 @@ stationary for now). Vector values are given by component, named after the
 model's coordinates (`traction_x`, `displacement_r`, ...); see the
 [theory page](../theory/solid-mechanics.md).
 
+For species transport (`species_transport`), the boundary values, the velocity, the
+rate constants and the production may vary in space and time; the `temperature` of
+Arrhenius' law (sources `power_law_reaction` and `michaelis_menten`) may also be a
+solved field, such as the `temperature` of a heat transfer physics. The reaction
+`order`, `reference_concentration`, `michaelis_constant`, `activation_energy` and
+`reference_temperature` are constants. See the
+[theory page](../theory/species-transport.md).
+
 ### Errors
 
 Problems inside an expression give the file, line and field, then the column,

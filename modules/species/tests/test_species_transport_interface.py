@@ -37,7 +37,13 @@ def test_variable_conditions_sources_and_property() -> None:
     assert placements["outflow"] is Placement.OUTER
     assert not SPECIES_TRANSPORT.boundary_condition_type("outflow").parameters
     sources = {str(s.name): s for s in SPECIES_TRANSPORT.source_types}
-    assert set(sources) == {"advection", "reaction", "species_source"}
+    assert set(sources) == {
+        "advection",
+        "reaction",
+        "power_law_reaction",
+        "michaelis_menten",
+        "species_source",
+    }
     advection = {str(p.name): p for p in sources["advection"].parameters}
     assert set(advection) == {*VELOCITY_COMPONENTS, "streamline_stabilization"}
     assert not any(p.required for p in advection.values())
@@ -81,8 +87,18 @@ def test_varies_in_follows_adr_0015() -> None:
         for p in kind.parameters
     }
     constant = {("advection", "streamline_stabilization")}
+    for kind in ("power_law_reaction", "michaelis_menten"):
+        constant |= {(kind, name) for name in ("activation_energy", "reference_temperature")}
+    constant |= {
+        ("power_law_reaction", "order"),
+        ("power_law_reaction", "reference_concentration"),
+        ("michaelis_menten", "michaelis_constant"),
+    }
+    with_field = {(kind, "temperature") for kind in ("power_law_reaction", "michaelis_menten")}
     assert all(not declared[key] for key in constant)
-    assert all(value == space_time for key, value in declared.items() if key not in constant)
+    assert all(declared[key] == {*space_time, Dependence.FIELD} for key in with_field)
+    others = constant | with_field
+    assert all(value == space_time for key, value in declared.items() if key not in others)
 
 
 def test_example_validates_without_the_fem_engine() -> None:
