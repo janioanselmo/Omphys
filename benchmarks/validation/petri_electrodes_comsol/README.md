@@ -242,35 +242,41 @@ python make_mesh.py petri.msh --near 0.5 --far 6
 omphys run model.yaml -o out          # or: mpirun -n 2 omphys run model.yaml -o out
 ```
 
-Results, Vdc = 8 V, case 9 (run with `mpirun -n 2`):
+Results, Vdc = 8 V, case 9 (run with `mpirun -n 2`; `--far 6` in both meshes):
 
-| Quantity | Omphys, near 0.5 mm (52 899 tets) | COMSOL, its mesh (164 666 tets, with bubbles, V on all domains) |
-| --- | --- | --- |
-| Joule power, total | 0.5780 W | 1.0715 W |
-| electrolyte / films | 0.5021 W / 0.0760 W | 1.0180 W / 0.0535 W |
-| Current P / U (= electrode current) | 0.07226 A (U I = P to 1e-6) | 0.13393 A |
-| V at the gap centre, (0, 0, 4) mm, (30, 0, 2.5) mm | 4.005, 4.005, 3.741 V | 3.971, 3.981, 1.711 V |
-| ΔT at the gap centre, t = 0.5, 1, 2, 5, 10, 15, 20 s | 0.046, 0.089, 0.172, 0.444, 0.926, 1.364, 1.751 K | 0.050, 0.095, 0.183, 0.459, 0.930, 1.364, 1.749 K |
-| ΔT at (0, 0, 4) mm, same times | 0.019, 0.038, 0.078, 0.215, 0.507, 0.838, 1.177 K | 0.032, 0.063, 0.128, 0.334, 0.714, 1.113, 1.503 K |
-| Stored heat at 20 s | P · t = 11.56 J (insulated: the balance holds by construction) | 21.43 J = P · t |
-
+| Quantity | Omphys, `--near 0.5` (52 899 tets) | Omphys, `--near 0.25` (158 398 tets) | COMSOL, its mesh (164 666 tets, with bubbles, V on all domains) |
+| --- | --- | --- | --- |
+| Joule power, total | 0.5780 W | 0.5498 W | 1.0715 W |
+| electrolyte / films | 0.5021 W / 0.0760 W | 0.4708 W / 0.0789 W | 1.0180 W / 0.0535 W |
+| Current P / U (= electrode current; U I = P to 1e-6) | 0.07226 A | 0.06872 A | 0.13393 A |
+| V at the gap centre, (0, 0, 4) mm, (30, 0, 2.5) mm | 4.005, 4.005, 3.741 V | 3.998, 3.999, 3.750 V | 3.971, 3.981, 1.711 V |
+| ΔT at the gap centre, t = 0.5, 1, 2, 5, 10, 15, 20 s | 0.046, 0.089, 0.172, 0.444, 0.926, 1.364, 1.751 K | 0.043, 0.082, 0.159, 0.415, 0.870, 1.286, 1.655 K | 0.050, 0.095, 0.183, 0.459, 0.930, 1.364, 1.749 K |
+| ΔT at (0, 0, 4) mm, same times | 0.019, 0.038, 0.078, 0.215, 0.507, 0.838, 1.177 K | 0.017, 0.034, 0.070, 0.195, 0.466, 0.777, 1.096 K | 0.032, 0.063, 0.128, 0.334, 0.714, 1.113, 1.503 K |
+| Stored heat at 20 s (insulated: P · t) | 11.56 J | 11.00 J | 21.43 J |
 
 ### Why the Joule power differs: the electrode edges touch the electrolyte
 
-The film alone would limit the current far more than either code finds: through its
-thickness one film has `t / (σ A) = 5e-5 m / (0.0116 S/m · 2.5e-5 m²) = 172 Ω`, so two films
-in series would give at least 345 Ω (P ≤ 0.19 W at 8 V), against 111 Ω (Omphys) and
+The film alone limits the current far more than either code finds: through its thickness
+one film has `t / (σ A) = 5e-5 m / (0.0116 S/m · 2.5e-5 m²) = 172 Ω`, so two films in series
+give at least 345 Ω (P ≤ 0.19 W at 8 V), against 111 and 116 Ω (Omphys, the two meshes) and
 59.7 Ω (COMSOL). The current bypasses the film. The potential is fixed on the whole metal |
-film face, **including its edges**; along the top edge (x = ∓2.5 mm, z = 2 mm) the
-electrolyte above the film (the top tape covers the metal, not the film) touches that edge,
-and at the ±y ends the electrolyte touches the film's edges. So the electrode touches the
-electrolyte along lines, and the current crowds there. A line electrode has a spreading
-resistance that falls as the mesh is refined (logarithmically, in theory), so the total
-current depends on the mesh, in COMSOL as here. The films get 13 % of the Joule heat in
-Omphys and 5 % in COMSOL, also mesh-dependent. The temperature rise at the gap centre,
-fed by the field in the middle of the gap, agrees within 8 % at 0.5 s and 0.1 % at 20 s,
-which supports that reading [assumption]. Until the geometry is changed (question 6), the
-power is not a mesh-converged quantity and cannot be compared to better than this.
+film face, **including its edges**. Along the top edge (x = ∓2.5 mm, z = 2 mm), the
+electrolyte above the film touches that edge, because the top tape covers the metal, not
+the film. At the ±y ends, the electrolyte touches the film's edges too. So the electrode
+touches the electrolyte along lines, and the discrete solution sends current through the
+elements next to those lines. A line electrode in 3D has an infinite spreading resistance
+in the limit (it grows like the logarithm of the line's thickness over its length). So this
+bypass is an artefact of the mesh, and it shrinks slowly as the mesh is refined. That is what
+Omphys shows: the current falls by 4.9 % when the size at the films is halved. The
+mesh-converged power of this geometry is the film-limited one, well below both codes'
+values. COMSOL's mesh (hmin 1 mm) is likely coarser at the film edges [assumption], hence
+its larger current.
+
+The temperature rise at the gap centre is fed by the field in the middle of the gap. On the
+coarse mesh it is within 8 % of COMSOL at 0.5 s and within 0.1 % at 20 s; it falls by 5 %
+on the finer mesh, like the current. Until the geometry is changed (question 6), the power
+is not a mesh-converged quantity in either code, and the comparison cannot be tighter than
+this.
 
 ## Questions for the author
 
