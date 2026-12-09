@@ -31,5 +31,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0022-surface-to-surface-radiation
 0023-adaptive-time-step
 0024-tabulated-heat-capacity
+0025-physics-on-subdomains
 template
 ```
