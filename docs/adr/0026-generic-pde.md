@@ -1,6 +1,6 @@
 # ADR 0026: A user-written PDE (`omphys-pde`) is declared in coefficient or general form, with every coefficient unit-checked against the field and the equation, and translated to UFL by the module; a restricted weak form comes later
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-09), with the answers to the questions below
 - **Date:** 2026-12-09
 
 ## Context
@@ -698,7 +698,7 @@ Examples:
 
 ```text
 model.yaml:12: physics.drug.equation.coefficients.diffusion: diffusion (c) must have the
-dimension of m**2/s (source_unit mol/(m^3*s) × m² ÷ unit mol/m^3), got 2e-10 m**2
+dimension of m^2/s (source_unit mol/(m^3*s) × m² ÷ unit mol/m^3), got 2e-10 m^2
 model.yaml:16: physics.drug.equation.by_region[0].coefficients.absorption: column 11:
 cannot add 1/s and mol/(m**3*s)
     1e-4[1/s] + 2e-5[mol/(m^3*s)]*(concentration/1[mol/m^3])
@@ -897,4 +897,33 @@ and a configurable physics keeps the equation forms out of the core.
     (`diff` serves heat's h(|∇T|)-type expressions too); PRs 3–6 need nothing
     else; PR 7 needs ADR 0018 PR 2. *Recommendation:* start at phase 3, after
     the current ORDER (`INTERNAL_FACES_DS`, `FREECAD_FEM_SOLVER`); PRs 1–2 may
+    go earlier if a terminal is free.
+
+## Answers to the questions left open
+
+Jânio (2026-12-09) accepted every recommendation above, as written:
+
+1. **Forms and order:** coefficient form first (PRs 3–5), then the general form
+   (PR 6), then the restricted weak form (PR 8).
+2. **Coefficient names:** descriptive keys (`diffusion`, `absorption`, ...),
+   with COMSOL's symbol (`c`, `a`, `e_a`, `d_a`, ...) in the reference page and
+   in every error message.
+3. **Units:** `unit` and `source_unit` are both required; `1` is accepted for a
+   dimensionless field or equation.
+4. **Systems:** several single-field `pde` physics coupled through ADR 0018
+   (N2); ADR 0018's "no gradients of other fields" is lifted for `diff` only,
+   in PR 7. A mixed element (N3) only if a case needs off-diagonal time terms.
+5. **Weak-form convention:** COMSOL's sign (contributions sum to zero) and
+   `test(u)`, with UFL's names for operators (`grad`, `inner`, `dot`).
+6. **Field-dependent time coefficient:** `damping(u)` is refused, with a
+   message pointing to `storage: S(u)` in the general form.
+7. **Second-order time and eigenvalues:** in their own ADRs, shared with solid
+   mechanics (dynamics and natural modes); until then `mass` is refused in
+   transient steps and ignored in stationary ones.
+8. **User-facing MMS:** an `omphys verify` command fed by a `verification:`
+   block, which `omphys run` ignores.
+9. **Coefficients per region:** `by_region` now; coefficients naming material
+   properties later, with material expressions.
+10. **Type name:** one physics type `pde` with a `form:` key.
+11. **Schedule:** phase 3, after the current ORDEM of `CLAUDE.md`; PRs 1–2 may
     go earlier if a terminal is free.

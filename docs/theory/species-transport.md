@@ -63,7 +63,9 @@ Where the velocity is tangent to the boundary (a wall), "impermeable" is the
 usual zero diffusive flux. An *outlet* of the flow must have `outflow`: left
 without a condition it would hold the species back (zero total flux). An inlet
 takes either a fixed concentration or the inflow $N_0 = (-\mathbf{u} \cdot
-\mathbf{n}) c_{in}$ as a `molar_flux` (the Danckwerts condition).
+\mathbf{n}) c_{in}$ as a `molar_flux` (the Danckwerts condition). This
+conservative form (total flux on the boundary, exact `molar_flow`) is kept
+(Jânio, 2026-12-09).
 
 ## Weak form
 
@@ -119,6 +121,8 @@ which tends to $s h_e^2 / (12 D)$ as $\mathrm{Pe} \to 0$: the added term fades w
 diffusion dominates, so SUPG may stay on everywhere. With P1 elements in 1D and
 $s = 1$ the stationary solution is exact at the nodes for any Péclet number.
 $s = 0$ (the default) switches it off; values up to 2 are accepted for tuning.
+Decision (Jânio, 2026-12-09): SUPG will be on by default ($s = 1$); until that
+code change, write `streamline_stabilization: 1` to turn it on.
 On axisymmetric models the divergences of $\mathbf{u}$ and $D \nabla c$ in $r(c)$
 are the cylindrical ones. $\tau$ does not depend on the time step, and the
 stabilised mass term $\int_\Omega c \, \tau \, \mathbf{u} \cdot \nabla v \, dx$

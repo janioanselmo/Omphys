@@ -703,6 +703,22 @@ Choices within the decision, for the author to confirm:
   pointer to `patches: {size: ...}`; the 98 % closure check) are written now
   (`check_patch_count`, `check_closure`) for PR 4 to call.
 
+### Note (2026-12-09): answers to the PR 3 questions
+
+Jânio (2026-12-09) accepted the suggestions of the PR 3 review
+(`ADR_0022_PR3_QUESTIONS`):
+
+1. The four core mechanisms (`DiscretizationSection`, `PhysicsInterface.rules`,
+   `BoundaryConditionType.with_essential` and `.unsolved`) are recorded in
+   their own short ADR, without code changes: ADR 0027.
+2. A fixed temperature and `surface_to_surface` on the same boundary (allowed
+   by `with_essential`): yes.
+3. `emissivity` and `ambient_temperature` only constant for now: yes
+   (constant ε first, answer 7).
+4. The enclosure `default` for conditions without `enclosure`, the keys
+   `max_patches` and `closure_tolerance`, `cache` relative to the model
+   file's folder, and `ambient_temperature` of at least 0 K: yes.
+
 ### Note (2026-12-09): PR 4 implemented (lumped coupling, `patches: boundaries`)
 
 `omphys run` solves `surface_to_surface` with `patches: boundaries` in stationary
