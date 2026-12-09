@@ -1,6 +1,6 @@
 # ADR 0030: One-step installation for v1.0: an Omphys WSL distribution on Windows, a conda `constructor` installer on Linux and macOS, both built in CI from the same lock, with the FreeCAD add-on finding the engine through a small engine file
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-09)
 - **Date:** 2026-12-09
 
 ## Context
@@ -267,7 +267,7 @@ Let the add-on install the engine.
 | Licence work (GPL) | Gmsh source | Gmsh source | none (user downloads) | whole image | whole image | – |
 | CI cost (public repo) | free runners; Linux + macOS jobs per release | free | none | free; one Linux job | free; one Linux job | – |
 
-## Decision (proposed)
+## Decision
 
 ### 1. One Linux artefact, built at release time from the lock
 
@@ -393,6 +393,27 @@ What has to be true, and who makes it true:
 - Whether `wsl --install --no-distribution` needs a reboot on Windows 11 Home and 10.
 - An osx-arm64 lock of the same environment (all packages exist for osx-arm64 per the
   table above; the solve itself not yet run).
+
+## Author's answers (Jânio, 2026-12-09)
+
+*"Aceito as sugestões da ADR 0030, pode seguir"*. Where the questions below carried no
+explicit suggestion, the main session took the cheapest option that keeps v1.0 compliant;
+the author may revise any of them in a later ADR.
+
+1. **Windows default:** yes, the `.wsl` distribution with `Install-Omphys.ps1`; Docker the
+   alternative; `setup-wsl.sh` for developers.
+2. **Name:** one distribution named `Omphys`, replaced on update (as in Decision 2).
+3. **Docker image:** yes, built from the lock and published to GHCR.
+4. **conda-forge:** required before v1.0.
+5. **macOS signing:** no paid programme for v1.0; ship the `.sh` installer only.
+6. **Windows signing:** apply to SignPath Foundation (free); until it is granted, the
+   script ships unsigned with its SHA-256 published in the release notes.
+7. **Licence compliance:** a licence inventory with each release plus links to the pinned
+   sources and a written offer of the source archives (GPL-2.0 §3(b)), kept for as long
+   as the artefact is distributed.
+8. **Native Windows:** accepted that the solver needs WSL for v1.0; revisit when PETSc
+   reaches win-64 on conda-forge.
+9. **FreeCAD:** separate install; no bundle.
 
 ## Open questions for the author
 
