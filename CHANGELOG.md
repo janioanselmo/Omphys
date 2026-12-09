@@ -11,6 +11,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- The FreeCAD add-on finds the engine through an **engine file** (ADR 0030, §3, item 1 of
+  its order of work): `%APPDATA%\Omphys\engine.json`, `~/.config/omphys/engine.json` or
+  `~/Library/Application Support/Omphys/engine.json`, schema version 1 (`mode`, `version`,
+  `omphys`, `gmsh`, `wsl_distribution`, `docker_image`), read when FreeCAD's `Mode`
+  preference is empty (preferences win); clear errors name the file and the key. Installers
+  write it with the new `omphys engine-file write` (`path` prints the place); in `native` mode
+  it records absolute paths, by default this `omphys` and the `gmsh` next to it. A `wsl` mode
+  without micromamba (`wsl.exe -d Omphys --cd <folder> -- env PYTHONUNBUFFERED=1 omphys …`;
+  preference `Micromamba` = `none`), the developer command unchanged. New FEM menu command
+  *Check Omphys engine*: runs `omphys --version` and `omphys modules` and warns when the
+  add-on's and the engine's major.minor differ; *Check* reports a broken engine file.
 - Dynamic steps, continued (ADR 0028, ticket `DYNAMICS_STUDIES`): initial values by
   component and initial velocity (`initial: {displacement_y: ..., velocity_x: ...}`,
   constants or expressions in space; components left out start at zero;

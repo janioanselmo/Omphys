@@ -3,15 +3,26 @@
 Omphys runs as a separate program, in one of three ways:
 
 ``native``
-    ``omphys`` on the ``PATH`` (Linux, macOS: the conda environment's).
+    ``omphys`` and ``gmsh`` of the conda environment (Linux, macOS): the
+    absolute paths of the engine file, or the names on the ``PATH``.
 ``wsl``
-    On Windows, the default (ADR 0021, answer 5): the environment that
-    ``scripts/setup-wsl.sh`` creates, through
-    ``wsl.exe -d <distro> --cd <folder> -- bash -lc '<micromamba> run -r <root>
-    -n omphys omphys ...'``.
+    On Windows, the default (ADR 0021, answer 5). Two variants:
+
+    - the Omphys WSL distribution (ADR 0030), ``omphys`` on its ``PATH``:
+      ``wsl.exe -d Omphys --cd <folder> -- env PYTHONUNBUFFERED=1 omphys ...``
+      (``Micromamba`` empty, as the engine file sets it, or ``none``);
+    - the developer environment that ``scripts/setup-wsl.sh`` creates (the
+      default without an engine file):
+      ``wsl.exe -d <distro> --cd <folder> -- bash -lc '<micromamba> run -r <root>
+      -n omphys omphys ...'``.
 ``docker``
     The official image (``docker/Dockerfile``), with the working folder
     mounted at ``/work``.
+
+Where the settings come from: FreeCAD's preferences
+(:data:`PARAMETER_GROUP`) and, when the ``Mode`` preference is empty, the
+engine file an installer wrote (:mod:`omphys_freecad.engine_file`); see
+:func:`config_from_parameters`.
 
 The functions here only build argument lists; :mod:`omphys_freecad.tasks`
 starts them. Nothing here needs FreeCAD.
@@ -28,6 +39,8 @@ from dataclasses import dataclass, fields
 from itertools import pairwise
 from pathlib import PureWindowsPath
 from typing import Any
+
+from omphys_freecad.engine_file import EngineFile
 
 MODES = ("native", "wsl", "docker")
 """Ways to run Omphys."""
@@ -54,7 +67,9 @@ class RunnerConfig:
     wsl_distribution : str, optional
         WSL distribution (``wsl -l -v``); empty for the default one.
     micromamba : str, optional
-        micromamba inside WSL; ``~/`` means the Linux home folder.
+        micromamba inside WSL; ``~/`` means the Linux home folder. Empty: no
+        micromamba, ``executable`` and ``gmsh`` are run directly in the
+        distribution (the Omphys WSL distribution).
     micromamba_root : str, optional
         micromamba's root prefix inside WSL.
     environment : str, optional
@@ -88,34 +103,72 @@ class RunnerConfig:
             raise ValueError(msg)
 
 
-def config_from_parameters(parameters: Any) -> RunnerConfig:
-    """Read a :class:`RunnerConfig` from FreeCAD preferences.
+NO_MICROMAMBA = "none"
+"""Value of the ``Micromamba`` preference that runs the engine without micromamba."""
+
+
+def config_from_engine_file(engine: EngineFile) -> RunnerConfig:
+    """Return the configuration an engine file describes (the other settings at their defaults).
+
+    ``wsl`` mode runs the programs directly in the distribution, without micromamba.
+    """
+    return RunnerConfig(
+        mode=engine.mode,
+        executable=engine.omphys,
+        gmsh=engine.gmsh,
+        wsl_distribution=engine.wsl_distribution,
+        micromamba="",
+        docker_image=engine.docker_image or RunnerConfig().docker_image,
+    )
+
+
+def parameter_key(name: str) -> str:
+    """Return the preference name of a field (``wsl_distribution``: ``WslDistribution``)."""
+    return "".join(part.capitalize() for part in name.split("_"))
+
+
+def config_from_parameters(parameters: Any, engine: EngineFile | None = None) -> RunnerConfig:
+    """Read a :class:`RunnerConfig` from FreeCAD preferences and the engine file.
 
     Parameters
     ----------
     parameters : Any
         A FreeCAD parameter group (``FreeCAD.ParamGet(PARAMETER_GROUP)``), or
         anything with ``GetString(name, default)``. Keys are the field names
-        of :class:`RunnerConfig` in CamelCase (``Mode``, ``WslDistribution``...);
-        all are strings, ``Timeout`` too (in seconds).
+        of :class:`RunnerConfig` in CamelCase (:func:`parameter_key`: ``Mode``,
+        ``WslDistribution``...); all are strings, ``Timeout`` too (in seconds).
+        ``Micromamba`` set to :data:`NO_MICROMAMBA` runs without micromamba.
+    engine : EngineFile, optional
+        The engine file an installer wrote (:func:`omphys_freecad.engine_file.read`).
 
     Returns
     -------
     RunnerConfig
-        Empty or missing preferences keep the defaults.
+        Preferences win. When the ``Mode`` preference is empty and there is an
+        engine file, the file gives the starting values and each non-empty
+        preference still replaces its own; when ``Mode`` is set, the engine
+        file is ignored. Empty or missing preferences keep the starting
+        values (the defaults without an engine file).
 
     Raises
     ------
     ValueError
         If ``Timeout`` is not a number, or a value is not allowed.
     """
-    defaults = RunnerConfig()
+    mode = str(parameters.GetString(parameter_key("mode"), "")).strip()
+    base = config_from_engine_file(engine) if engine is not None and not mode else RunnerConfig()
     values: dict[str, Any] = {}
     for item in fields(RunnerConfig):
-        key = "".join(part.capitalize() for part in item.name.split("_"))
-        default = getattr(defaults, item.name)
-        text = str(parameters.GetString(key, str(default))).strip() or str(default)
-        values[item.name] = float(text) if isinstance(default, float) else text
+        start = getattr(base, item.name)
+        text = str(parameters.GetString(parameter_key(item.name), "")).strip()
+        if not text:
+            values[item.name] = start
+        elif isinstance(start, float):
+            values[item.name] = float(text)
+        elif item.name == "micromamba" and text.lower() == NO_MICROMAMBA:
+            values[item.name] = ""
+        else:
+            values[item.name] = text
     return RunnerConfig(**values)
 
 
@@ -223,6 +276,14 @@ def engine_command(
             program,
             *arguments,
         ], working_dir
+    command = ["wsl.exe"]
+    if config.wsl_distribution:
+        command += ["-d", config.wsl_distribution]
+    command += ["--cd", windows_to_wsl(working_dir), "--"]
+    if not config.micromamba:
+        # The Omphys distribution: the program is on its PATH (or absolute); no shell.
+        # Windows variables do not reach WSL, hence ``env``.
+        return [*command, "env", "PYTHONUNBUFFERED=1", program, *arguments], None
     script = " ".join(
         [
             "PYTHONUNBUFFERED=1",
@@ -236,11 +297,7 @@ def engine_command(
             *(shlex.quote(argument) for argument in arguments),
         ]
     )
-    command = ["wsl.exe"]
-    if config.wsl_distribution:
-        command += ["-d", config.wsl_distribution]
-    command += ["--cd", windows_to_wsl(working_dir), "--", "bash", "-lc", script]
-    return command, None
+    return [*command, "bash", "-lc", script], None
 
 
 def container_name(command: Sequence[str]) -> str | None:

@@ -26,7 +26,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from omphys_freecad import __version__, meshing, results
+from omphys_freecad import __version__, engine_file, meshing, results
+from omphys_freecad.engine_file import EngineFile
 from omphys_freecad.process import Cancellation, ProcessResult, run_process
 from omphys_freecad.runner import (
     PARAMETER_GROUP,
@@ -36,6 +37,7 @@ from omphys_freecad.runner import (
     gmsh_command,
     mesh_arguments,
     omphys_command,
+    parameter_key,
     run_arguments,
     stop_container,
     validate_arguments,
@@ -99,13 +101,36 @@ def freecad_version() -> str:
     return ".".join(str(part) for part in FreeCAD.Version()[:3])
 
 
-def runner_config() -> RunnerConfig:
-    """Read the add-on's preferences; the defaults without FreeCAD."""
+def runner_settings() -> tuple[RunnerConfig, EngineFile | None]:
+    """Read the add-on's preferences and, when ``Mode`` is empty, the engine file.
+
+    Returns
+    -------
+    config : RunnerConfig
+        How to reach the engine; the defaults without FreeCAD.
+    engine : EngineFile or None
+        The engine file used, if any.
+
+    Raises
+    ------
+    ValueError
+        If a preference is not allowed, or the engine file is broken
+        (:class:`omphys_freecad.engine_file.EngineFileError`).
+    """
     try:
         import FreeCAD
     except ImportError:
-        return RunnerConfig()
-    return config_from_parameters(FreeCAD.ParamGet(PARAMETER_GROUP))
+        return RunnerConfig(), None
+    parameters = FreeCAD.ParamGet(PARAMETER_GROUP)
+    engine = None
+    if not str(parameters.GetString(parameter_key("mode"), "")).strip():
+        engine = engine_file.read()
+    return config_from_parameters(parameters, engine), engine
+
+
+def runner_config() -> RunnerConfig:
+    """How to reach the engine: :func:`runner_settings` without the engine file."""
+    return runner_settings()[0]
 
 
 def translate_analysis(task: Any) -> Translation:
@@ -202,6 +227,14 @@ class Check(_CheckBase):  # type: ignore[misc,valid-type]
     def run(self) -> None:
         """Fail on errors; warnings are only reported."""
         self.pushStatus(f"Omphys add-on {__version__}: checking the analysis...\n")
+        try:
+            config, engine = runner_settings()
+        except ValueError as error:  # a bad preference or a broken engine file
+            self.pushStatus(f"Error: how to reach Omphys: {error}\n")
+            self.fail()
+            return
+        source = f" (engine file {engine.path})" if engine is not None else ""
+        self.pushStatus(f"Omphys runs in {config.mode} mode{source}.\n")
         translation = translate_analysis(self)
         report(self, translation)
         if not translation.ok:
