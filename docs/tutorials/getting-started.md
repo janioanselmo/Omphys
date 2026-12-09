@@ -49,13 +49,27 @@ Omphys into it. The details are in [Use Omphys on Windows](../how-to/use-on-wind
 
 ### Docker
 
-The image is built on the official FEniCSx image and already holds Omphys and
-every module:
+The image holds the exact FEM stack of `conda-lock.yml` (the one CI tests), Omphys
+and every module, and runs as a non-root user `omphys`. Each release publishes it
+(from 0.1.0 on):
+
+```bash
+docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys:0.1.0 omphys modules
+```
+
+or build it from a checkout of the repository (the tag is then `omphys`):
 
 ```bash
 docker build -f docker/Dockerfile -t omphys .
 docker run --rm -it -v "$PWD":/work omphys omphys modules
 ```
+
+On Linux, files written in the mounted folder belong to the container's user
+(uid 1000); add `--user "$(id -u):$(id -g)"` to write them as yourself.
+
+Before ADR 0030 (December 2026) the image was built on the official FEniCSx image
+(`ghcr.io/fenics/dolfinx/dolfinx:stable`), whose FEM stack moved with each dolfinx
+release and was not the locked one (ADR 0030).
 
 The `-v "$PWD":/work` option mounts the current folder in the container, so
 `docker run --rm -v "$PWD":/work omphys omphys run model.yaml` solves a model

@@ -11,7 +11,7 @@ uv run pre-commit install --hook-type pre-commit --hook-type commit-msg
 ```
 
 For anything that touches the FEM engine, use the conda environment
-(`environment.yml`) or the Docker image (`docker/Dockerfile`).
+(`environment.yml`) or the Docker image (`docker/Dockerfile`, built from `conda-lock.yml`).
 
 ## Before opening a pull request
 

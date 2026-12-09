@@ -21,9 +21,11 @@ program, natively, in WSL2 or in Docker.
   The one-step installer (an `Omphys` WSL distribution, ADR 0030) is in
   preparation; it writes the engine file (section 3), so the add-on finds it
   without settings.
-- **Docker (alternative):** build the image
+- **Docker (alternative):** the image `ghcr.io/janioanselmo/omphys:<version>`
+  (from 0.1.0 on; set it as the add-on's `Docker image`), or build it
   (`docker build -f docker/Dockerfile -t omphys .`); the add-on mounts the
-  solver's working folder at `/work`.
+  solver's working folder at `/work`. The image runs as the user `omphys`
+  (uid 1000): on Linux, the working folder must be writable by that uid.
 
 ## 2. Install the add-on
 
