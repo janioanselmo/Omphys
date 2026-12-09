@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Warning for `coupling:` settings with the monolithic strategy (Jânio, 09/12/2026).
+  `omphys validate` and `omphys run` print a warning, with file, line and field, when a
+  step solved by `coupling_strategy: monolithic` (set by the step or its study) gives
+  `coupling:` settings (`tolerance`, `max_iterations`, `relaxation`), which only the
+  segregated loop uses; the model still runs. Documented in the how-to
+  `choose-a-coupling-strategy.md` and the model-file reference.
 - Monolithic coupling (ADR 0018, implementation plan item 3; ticket
   `COUPLING_SEGREGATED_JOULE`). `coupling_strategy: monolithic` now runs: each coupled
   group is one block system (the members' residuals as rows, each field in its own

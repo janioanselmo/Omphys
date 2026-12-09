@@ -304,6 +304,58 @@ def test_schema_error_inside_a_transient_step_has_a_clean_location() -> None:
     assert "studies.main.steps[0].span.step: Field required" in messages(run(data))
 
 
+def test_coupling_settings_with_the_monolithic_strategy_are_a_located_warning() -> None:
+    data = base()
+    data["studies"]["main"] = {
+        "coupling_strategy": "monolithic",
+        "steps": [
+            {"type": "stationary", "coupling": {"relaxation": 0.5, "tolerance": 1e-8}},
+            {
+                "type": "stationary",
+                "coupling_strategy": "segregated",
+                "coupling": {"tolerance": 1e-8},
+            },
+            {"type": "stationary", "coupling": {}},
+        ],
+    }
+    lines = {("studies", "main", "steps", 0, "coupling"): 31}
+    report = run(data, lines)
+    assert report.ok, messages(report)
+    (warning,) = report.warnings
+    assert warning.location == ("studies", "main", "steps", 0, "coupling")
+    assert str(warning) == (
+        "model.yaml:31: studies.main.steps[0].coupling: coupling settings (tolerance, "
+        "relaxation) are those of the segregated loop; the monolithic strategy (set by the "
+        "study) ignores them: its Newton's method follows the step's solver settings"
+    )
+
+
+def test_coupling_settings_of_a_monolithic_step_warn_in_a_segregated_study() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [
+        {"type": "stationary"},
+        {
+            "type": "stationary",
+            "coupling_strategy": "monolithic",
+            "coupling": {"max_iterations": 5},
+        },
+    ]
+    report = run(data)
+    assert report.ok, messages(report)
+    (warning,) = report.warnings
+    assert warning.location == ("studies", "main", "steps", 1, "coupling")
+    assert "coupling settings (max_iterations)" in warning.message
+    assert "(set by the step)" in warning.message
+
+
+def test_coupling_settings_with_the_segregated_strategy_do_not_warn() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [{"type": "stationary", "coupling": {"tolerance": 1e-8}}]
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.warnings == ()
+
+
 def _adaptive(adaptive: Any) -> dict[str, Any]:
     data = base()
     data["materials"]["copper"]["properties"] = {"density": "8960 kg/m^3"}
