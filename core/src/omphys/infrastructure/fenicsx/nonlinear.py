@@ -39,6 +39,17 @@ step. The continuation is compiled only when first needed.
 For heat this is a march towards steady state with an artificial capacity;
 it needs nothing from the physics (no scale, no parameter to ramp).
 
+Block systems
+-------------
+A field broken along contact interfaces (ADR 0020, J2) has one function per
+continuity group, on a sub-mesh. :class:`NewtonSolver` then takes the residual
+as a list of forms (one row per group, integrated on the parent mesh), the
+unknown as the list of functions, the sub-meshes' entity maps and the volume
+measure of each group; the Jacobian is the block derivative and the PETSc
+objects are one matrix and one vector (``kind="mpi"``), so the line search,
+the convergence test and the continuation work unchanged. The mass term of the
+continuation is ``inner(u_i - u_i^old, v_i)`` over each group's own cells.
+
 Convergence test
 ----------------
 SNES stops when ``||F(u)|| <= max(atol, rtol ||F(u_0)||)``, ``u_0`` being the
@@ -173,6 +184,27 @@ class NewtonStatistics:
         return "line_search+pseudo_transient" if self.continued else "line_search"
 
 
+def parts(u: Any) -> list[Any]:
+    """Return the functions of a field: itself, or each block of a broken field."""
+    return list(u) if isinstance(u, list | tuple) else [u]
+
+
+def snapshot(u: Any) -> list[Any]:
+    """Copy the local values (ghosts included) of each function of a field."""
+    return [p.x.array.copy() for p in parts(u)]
+
+
+def restore(u: Any, values: Sequence[Any]) -> None:
+    """Put back values taken by :func:`snapshot` (or the arrays of another field)."""
+    for p, v in zip(parts(u), values, strict=True):
+        p.x.array[:] = v
+
+
+def copy_field(target: Any, source: Any) -> None:
+    """Copy the values of ``source`` into ``target``, block by block."""
+    restore(target, [p.x.array for p in parts(source)])
+
+
 class NewtonSolver:
     """Solve ``F(u; v) = 0`` for a dolfinx function ``u``, starting from its current value.
 
@@ -183,15 +215,24 @@ class NewtonSolver:
     Parameters
     ----------
     residual : Any
-        UFL form ``F(u; v)``.
+        UFL form ``F(u; v)``, or a list of forms (one row per block).
     u : Any
-        The unknown; holds the initial guess and receives the solution.
+        The unknown; holds the initial guess and receives the solution. A list
+        of functions with a block residual.
     bcs : sequence
         Dirichlet conditions.
     options : Mapping
         PETSc options (see :func:`newton_options`).
     prefix : str
         PETSc options prefix, unique per solve.
+    entity_maps : sequence, optional
+        Entity maps of the sub-meshes the blocks live on (block residuals).
+    measures : sequence, optional
+        Volume measure of each block, for the continuation's mass term (block
+        residuals); by default ``dx`` over the unknown's mesh.
+    mesh : Any, optional
+        The mesh the residual is integrated on (the parent mesh of block
+        residuals); by default the unknown's.
     """
 
     def __init__(
@@ -201,6 +242,9 @@ class NewtonSolver:
         bcs: Sequence[Any],
         options: Mapping[str, Any],
         prefix: str,
+        entity_maps: Sequence[Any] = (),
+        measures: Sequence[Any] = (),
+        mesh: Any = None,
     ) -> None:
         """Compile the residual and its Jacobian; the continuation is compiled on first need."""
         from dolfinx.fem.petsc import NonlinearProblem
@@ -210,8 +254,18 @@ class NewtonSolver:
         self.bcs = list(bcs)
         self.options = dict(options)
         self.prefix = prefix
+        self.blocked = isinstance(residual, list | tuple)
+        self.entity_maps = list(entity_maps)
+        self.measures = list(measures)
+        self.mesh = parts(u)[0].function_space.mesh if mesh is None else mesh
         self.problem = NonlinearProblem(
-            residual, u, bcs=self.bcs, petsc_options=self.options, petsc_options_prefix=prefix
+            list(residual) if self.blocked else residual,
+            list(parts(u)) if self.blocked else u,
+            bcs=self.bcs,
+            petsc_options=self.options,
+            petsc_options_prefix=prefix,
+            kind="mpi" if self.blocked else None,
+            entity_maps=self.entity_maps or None,
         )
         self.rtol = float(self.problem.solver.getTolerances()[0])
         """The study's relative tolerance (see :func:`_guess_free_rtol`)."""
@@ -336,26 +390,35 @@ class _PseudoTransient:
         from dolfinx import default_scalar_type, fem
         from dolfinx.fem.petsc import NonlinearProblem, assemble_matrix
 
-        u = newton.u
-        space = u.function_space
-        mesh = space.mesh
-        self.old = fem.Function(space)
+        unknowns = parts(newton.u)
+        rows = list(newton.residual) if newton.blocked else [newton.residual]
+        measures = newton.measures or [ufl.dx(domain=p.function_space.mesh) for p in unknowns]
+        mesh = newton.mesh  # where the residual is integrated
+        self.old = [fem.Function(p.function_space) for p in unknowns]
         self.kappa = fem.Constant(mesh, default_scalar_type(0.0))
-        v = newton.residual.arguments()[0]
-        dx = ufl.dx(domain=mesh)
-        pseudo = newton.residual + self.kappa * ufl.inner(u - self.old, v) * dx
+        pseudo = []
+        self.mass_norm = 0.0
+        """Sum of the absolute diagonal of the mass matrix of every block."""
+        maps = newton.entity_maps or None
+        for u, old, row, dx in zip(unknowns, self.old, rows, measures, strict=True):
+            v = row.arguments()[0]
+            pseudo.append(row + self.kappa * ufl.inner(u - old, v) * dx)
+            trial = ufl.TrialFunction(u.function_space)
+            mass = assemble_matrix(fem.form(ufl.inner(trial, v) * dx, entity_maps=maps))
+            mass.assemble()
+            diagonal = mass.getDiagonal()
+            self.mass_norm += float(diagonal.norm(1))
+            diagonal.destroy()
+            mass.destroy()
         self.problem = NonlinearProblem(
-            pseudo,
-            u,
+            pseudo if newton.blocked else pseudo[0],
+            unknowns if newton.blocked else unknowns[0],
             bcs=newton.bcs,
             petsc_options=newton.options,
             petsc_options_prefix=f"{newton.prefix}ptc_",
+            kind="mpi" if newton.blocked else None,
+            entity_maps=maps,
         )
-        trial = ufl.TrialFunction(space)
-        mass = assemble_matrix(fem.form(ufl.inner(trial, v) * dx))
-        mass.assemble()
-        self.mass_diagonal = mass.getDiagonal()
-        mass.destroy()
 
     def march(self, newton: NewtonSolver, done: NewtonStatistics) -> bool:
         """March in pseudo-time from ``newton.u``, then finish with Newton; return if converged."""
@@ -369,25 +432,25 @@ class _PseudoTransient:
         snes.computeFunction(x, residual)
         snes.computeJacobian(x, jacobian, newton.problem.P_mat or jacobian)
         diagonal = jacobian.getDiagonal()
-        scale = diagonal.norm(1) / max(self.mass_diagonal.norm(1), 1e-300)
+        scale = diagonal.norm(1) / max(self.mass_norm, 1e-300)
         diagonal.destroy()
         norm = residual.norm()
         tau = PSEUDO_START
         try:
             while done.pseudo_steps < MAX_PSEUDO_STEPS and tau >= PSEUDO_MIN:
                 if tau >= PSEUDO_END:
-                    reached = newton.u.x.array.copy()
+                    reached = snapshot(newton.u)
                     if _run(newton.problem, newton.u, done, newton.rtol):
                         return True
-                    newton.u.x.array[:] = reached  # keep marching from the last pseudo-step
+                    restore(newton.u, reached)  # keep marching from the last pseudo-step
                     tau = PSEUDO_END / PSEUDO_GROWTH
                     continue
-                self.old.x.array[:] = newton.u.x.array
+                copy_field(self.old, newton.u)
                 self.kappa.value = scale / tau
                 done.pseudo_steps += 1
                 before = done.iterations
                 if not _run(self.problem, newton.u, done):
-                    newton.u.x.array[:] = self.old.x.array
+                    copy_field(newton.u, self.old)
                     tau /= 4
                     continue
                 assign(newton.u, x)

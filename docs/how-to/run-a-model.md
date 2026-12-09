@@ -139,7 +139,8 @@ value refers to) and printed by `omphys run`. Values are summed over all MPI
 processes. On an interface between regions (ADR 0020) there are two entries,
 one per side, each with `from` (the region the heat leaves) and `to`; with a
 `surface_heat_source` on the interface the two add up to minus the heat
-deposited there; with a `thermal_contact` they are opposite, `∫ (T_from - T_to)/R_c`.
+deposited there; with a `thermal_contact` they are opposite, `∫ (T_from - T_to)/R_c`
+(in a transient step, at the same time as the other flows).
 
 Heat reports `heat_flow`, the heat crossing the boundary,
 ∫ -k ∇T·n ds with the outward normal n:

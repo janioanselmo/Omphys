@@ -509,6 +509,62 @@ physics:
   Newton on blocks (PR 7), `R_c → 0` (J5), axisymmetric contact (the forms are the same, not
   measured), a COMSOL "Thermal Contact" check.
 
+- **PR 7, broken fields in transient and nonlinear problems (2026-12-09).** The steppers of
+  `transient.py` (`ThetaStepper`, `NewtonThetaStepper`, the adaptive march) and
+  `NewtonSolver` (with its continuation) take a block system: `blocks.BlockForms`
+  (`a[i][j]`, `L[i]`, the sub-meshes' entity maps, the parent mesh and each group's `dx`),
+  lists of masses, storages and nonlinear terms (one per group, built by the formulation
+  with the group's context and function), and the list of the groups' functions as the
+  state. Matrices and vectors stay single PETSc objects (`kind="mpi"`), so the linear θ
+  scheme still factorises once per step size, MUMPS and CG/GAMG are unchanged, Newton's
+  line search, guess-free tolerance and pseudo-transient continuation (mass term over each
+  group's cells) work as before, and the adaptive step measures its error over every group.
+  A continuous field goes through the same code as a block of one (single forms, no entity
+  maps). A coupling that uses `context.time` (`R_c(t)`) is moved into Newton's residual in a
+  transient step, because the linear scheme reuses its matrix. The flow through a contact
+  is now taken from each group's residual (its interior-facet terms on the interface,
+  tested with 1), so in a transient it refers to `t_n + θ Δt` like the outer flows. The
+  start of a step after a step with contact is the previous broken field restricted to each
+  group's cells. Output, probes and the table monitor follow every instant. A fix on the
+  way: an expression in time for a Dirichlet value on a sub-mesh space was frozen at the
+  time it was compiled (`_compiled` made a constant on the sub-mesh); those constants now
+  follow `context.time` in `update`. `omphys run` no longer refuses contact in transient
+  steps; still refused, with a message: a quasi-static physics with contact.
+  **Measured** (`test_heat_contact_transient.py`, serial and `mpirun -n 2`): MMS in time,
+  1D, k 1 and 2 W/(m·K), ρc_p 1 and 2 J/(m³·K), `R_c = 0.05`, solution linear in x with the
+  jump `R_c q(t)` (so P1 is exact in space): L2 error at t = 2 s for Δt = 0.2, 0.1, 0.05,
+  0.025 s, backward Euler 1.27e-1, 6.33e-2, 3.16e-2, 1.58e-2 (orders 1.005, 1.004, 1.002),
+  Crank-Nicolson 1.45e-3, 3.60e-4, 9.00e-5, 2.25e-5 (2.005, 2.001, 2.000); the same errors
+  when `R_c` is written to depend on time (Newton path). Copper/steel wall from 300 K to
+  3000 s: backward Euler (60 steps) ends at the stationary solution to 1e-12 K and the
+  contact flow to 3e-14; Crank-Nicolson adaptive (tolerance 1e-6, P2; 224 steps, 9 rejected)
+  to 7e-8 K. `R_c(t) = 2e-4 + 1e-2 exp(-t/100 s)`: the same end state to 1e-6 K. Nonlinear,
+  k(T) linear in T (10 to 30 W/(m·K)) on 5 cm, contact 1e-3, 2 cm of steel radiating
+  (ε = 0.8) to 300 K, from 600 K: Kirchhoff and the radiation balance give q =
+  4820.245734 W/m²; P1 and P2 at the nodes to 1e-12 and 5e-12 K, the flows (outer, both
+  sides of the contact) to 5e-14, 5 Newton iterations, line search only; the same wall as a
+  transient with a tabulated c_p (enthalpy form) to 4000 s ends there to 3e-12 K; the
+  continuation reproducer of `test_heat_newton_continuation.py` (1D, cut by a contact of
+  1e-4) fails plain Newton from 10 K and reaches the Kirchhoff solution with the jump
+  through the continuation on the block system.
+  Axisymmetric (J2 forms unchanged, now measured): shells r = 0.1-0.2-0.3 m, k 50 and
+  5 W/(m·K), `R_c = 1e-3` at r = 0.2 m, 400/300 K: max probe error P1 1.6e-1, 3.7e-2,
+  1.3e-2 K and P2 2.3e-3, 1.7e-4, 1.7e-5 K (h = 2, 1, 0.5 cm); radial jump
+  `q' R_c/(2π r2)` = 5.0022 K to 1e-4 (P1) and 2e-6 (P2, 0.5 cm); flow through the contact
+  P2 2.8e-7, 2.1e-8, 1.3e-9 relative. **Limit `R_c → 0` (J5)**, 1D copper/steel wall,
+  h = 2.5 mm (k/h = 6400 W/(m²·K) in the steel), condition number of the block matrix
+  (2-norm, dense) and max error of the probes: `R_c` 1e-2: 5.7e5, 1e-12 K; 1e-4: 5.7e5,
+  2e-13; 1e-6: 2.1e6, 2e-13; 1e-8: 2.0e8, 1e-10; 1e-10: 2.0e10, 3e-8; 1e-12: 2.0e12, 1e-6;
+  1e-14: 2.0e14, 1.2e-4; 1e-16: 2.0e16, 1.8e-3 K (MUMPS). The condition number grows like
+  `1/R_c` once `h_c h/k > 1`; CG with GAMG stays at its tolerance (2-4e-6 K) down to 1e-12
+  and degrades below (2.4e-5 K at 1e-14, 1.1e-2 K at 1e-16). Practical lower bound: about
+  `1e-6 h/k` (here 4e-10 m²·K/W) for 1e-7 K with the direct solver; below it the contact is
+  perfect for any purpose and the condition should be left out. The Robin-Nitsche blend
+  (Juntunen and Stenberg) that would remove the bound is not done; it stays out of scope
+  until a case needs `R_c` that small. Not done either: an explicit per-step energy balance
+  test (the consistent flows close each group's balance by construction) and the COMSOL
+  "Thermal Contact" check.
+
 ## Verification plan
 
 Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut

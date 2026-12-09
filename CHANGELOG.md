@@ -8,6 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Contact resistance in transient and nonlinear problems (ADR 0020, PR 7): the θ scheme
+  (backward Euler, Crank-Nicolson, adaptive steps) and Newton's method (radiation, k(T),
+  q(T), tabulated heat capacity; same settings and continuation) on the block system of a
+  broken field; `R_c` that varies in time goes through Newton's method in transient steps.
+  Output, probes and flows at every instant, as without contact. Verified: MMS in time with
+  a jump, backward Euler order 1.00 and Crank-Nicolson 2.00; long transients end at the
+  stationary jump (1e-12 K); k(T) + radiation + contact against Kirchhoff's transform to
+  round-off; axisymmetric shells with the radial jump `q' R_c / (2π r)`; `R_c → 0` measured
+  (condition number ~ 1/R_c; direct solver accurate to 1e-7 K down to about `1e-6 h/k`);
+  serial and `mpirun -n 2`. `omphys run` no longer refuses contact in transient steps.
 - Module `omphys-solid` (PHYSICS, ticket `SOLID_MECHANICS_MODULE`), first piece: linear
   elasticity, stationary. Physics `solid_mechanics` (3D, 2D axisymmetric, plane strain) and
   `solid_mechanics_plane_stress`; vector field `displacement` (m), P1 and P2; isotropic
@@ -316,6 +326,9 @@ All notable changes to this project are documented here. The format follows
   it in the transient.
 
 ### Fixed
+
+- A Dirichlet value given as an expression in time on a contact model (sub-mesh spaces,
+  ADR 0020) was frozen at the time it was compiled; it now follows the time scheme.
 
 - Newton's method no longer reports a wrong solution as converged when the initial value is
   far off: the relative tolerance is now measured against the smaller of the starting

@@ -184,6 +184,12 @@ duplicate tag lookups, unit handling and material checks.
   `function_space` of the group) and solves the block system. Heat changed
   `fem.functionspace(context.mesh, ...)` to `context.function_space(...)`; a
   module that keeps the former still works without contact conditions.
+- 2026-12-09 (ADR 0020 PR 7): with contact, `mass`, `storage` and `nonlinear` are
+  called once per group too, with the group's context and function (so their
+  `dx` and `ds` are the group's); the backend builds the θ scheme and Newton's
+  method on the block system. No new method: a formulation with `contact` gets
+  transient and nonlinear steps as it is. A coupling form that uses
+  `context.time` is moved into Newton's residual in transient steps.
 
 ## Alternatives considered
 
