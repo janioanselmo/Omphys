@@ -467,6 +467,11 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- The exact Jacobian of non-local terms (ADR 0022 option C): under MPI its PETSc `python`
+  matrix and the vectors of its context were never freed, not even by Python's cycle collector,
+  so every solve left them behind until the end of the program. `NewtonSolver.close()`
+  (`release_jacobian`) now destroys them at the end of each solve, at the same point on every
+  process.
 - Coupled groups (ADR 0018): the segregated loop with `linear_solver: iterative` stalled
   (Kohlrausch bar: the potential's residual stuck at 2.7e-11 of its zero-field value against a
   coupling tolerance of 1e-11), because the conjugate gradient stopped by the preconditioned
