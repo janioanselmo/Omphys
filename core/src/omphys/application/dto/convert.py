@@ -41,6 +41,7 @@ from omphys.application.dto.schema import (
     StudyDoc,
     TableDoc,
     TransientDoc,
+    VerificationDoc,
 )
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
@@ -126,6 +127,7 @@ from omphys.domain.study import (
     TimeSpan,
     Transient,
 )
+from omphys.domain.verification import ManufacturedSolution
 
 T = TypeVar("T")
 
@@ -1213,3 +1215,62 @@ def to_model(
     if notes is not None:
         notes.extend(converter.notes)
     return model, tuple(converter.problems)
+
+
+def to_verification(
+    doc: VerificationDoc, model: SimulationModel
+) -> tuple[ManufacturedSolution | None, tuple[Problem, ...]]:
+    """Convert a ``verification:`` block (ADR 0026, item 5) against a valid model.
+
+    Parameters
+    ----------
+    doc : VerificationDoc
+        The shape-checked block.
+    model : SimulationModel
+        The model it belongs to: the physics and field are looked up there, and
+        the solution checked against the field's dimension and the space.
+
+    Returns
+    -------
+    tuple
+        The manufactured solution (``None`` if anything is wrong) and every
+        problem found, located under ``verification``.
+    """
+    where: Location = ("verification",)
+    if doc.physics is None:
+        if len(model.physics) != 1:
+            labels = ", ".join(str(p.label) for p in model.physics)
+            msg = f"the model has several physics ({labels}): name the one to verify"
+            return None, (Problem(msg, (*where, "physics")),)
+        setup = model.physics[0]
+    else:
+        try:
+            setup = model.physics_setup(doc.physics)
+        except DomainError as error:
+            return None, (Problem.of(error, (*where, "physics")),)
+    names = [str(v.name) for v in setup.interface.variables]
+    if doc.field is None and len(names) != 1:
+        msg = f"physics {setup.label} solves several fields ({', '.join(names)}): name one"
+        return None, (Problem(msg, (*where, "field")),)
+    field = doc.field if doc.field is not None else names[0]
+    if field not in names:
+        msg = f"physics {setup.label} does not solve {field!r}; fields: {', '.join(names)}"
+        return None, (Problem(msg, (*where, "field")),)
+    variable = next(v for v in setup.interface.variables if str(v.name) == field)
+    text = doc.solution if isinstance(doc.solution, str) else doc.solution.expression
+    location: Location = (*where, "solution")
+    try:
+        solution = Expression.parse(text)
+        checked = check(solution, Scope(model.geometry.space.coordinates))
+        if checked.dimension != variable.dimension:
+            msg = (
+                f"the manufactured solution must have the dimension of {field} "
+                f"({variable.unit}), the expression gives {checked.dimension}"
+            )
+            raise ExpressionError(msg, text, 0, len(text))
+        manufactured = ManufacturedSolution(setup.label, variable.name, solution, doc.levels)
+    except ExpressionError as error:
+        return None, (Problem.of(error, location),)
+    except DomainError as error:
+        return None, (Problem.of(error, where),)
+    return manufactured, ()

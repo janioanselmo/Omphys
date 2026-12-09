@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from omphys.domain.model import SimulationModel
+from omphys.domain.verification import ManufacturedSolution
 
 
 class SimulationError(Exception):
@@ -353,6 +354,47 @@ class SolverBackend(Protocol):
         ------
         SimulationError
             If a feature is not supported or the solver fails.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ManufacturedErrors:
+    """Errors of a physics solved with a manufactured solution on one mesh (ADR 0026).
+
+    Parameters
+    ----------
+    unknowns : int
+        Degrees of freedom of the field.
+    degree : int
+        Polynomial degree of the field's elements.
+    dimension : int
+        Dimension of the mesh.
+    l2 : float
+        L2 norm of the error, in SI units.
+    h1 : float
+        L2 norm of the gradient of the error, in SI units.
+    """
+
+    unknowns: int
+    degree: int
+    dimension: int
+    l2: float
+    h1: float
+
+
+class ManufacturedSolver(Protocol):
+    """Solves one physics with a manufactured solution and measures its error (omphys verify)."""
+
+    def errors(
+        self, model: SimulationModel, mesh: MeshedGeometry, verification: ManufacturedSolution
+    ) -> ManufacturedErrors:
+        """Solve the stationary equation whose exact solution is the manufactured one.
+
+        Raises
+        ------
+        SimulationError
+            If the physics offers no manufactured source, or the solve fails.
         """
         ...
 

@@ -35,6 +35,7 @@ from omphys.interfaces.api import (
     model_schema,
     run,
     validate,
+    verify,
 )
 
 app = typer.Typer(
@@ -236,6 +237,50 @@ def run_command(
     for line in _range_lines(report.result.warnings):
         typer.echo(f"    warning: {line}")
     typer.echo(f"    results in {report.output_dir}")
+
+
+@app.command(name="verify")
+def verify_command(
+    model: Annotated[Path, typer.Argument(help="Model file (YAML) with a verification block.")],
+    materials: Annotated[
+        list[Path] | None,
+        typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
+    ] = None,
+) -> None:
+    """Check the convergence rates of a physics with a manufactured solution (ADR 0026).
+
+    Solves the physics named by the model's verification block on meshes with
+    mesh.max_size halved at each level, with the source and boundary data that
+    make the manufactured solution exact, and compares the L2 and H1 rates with
+    p + 1 and p. Exits with 1 when a rate falls short.
+    """
+    report = verify(model, materials or ())
+    quiet = _mpi_rank() != 0
+    origin = report.validation.origin
+    if not report.solved:
+        if not quiet:
+            typer.echo(f"ERR {origin}: {len(report.problems)} problem(s)", err=True)
+            for problem in report.problems:
+                typer.echo(_indented(problem), err=True)
+        raise typer.Exit(code=1)
+    if quiet:
+        raise typer.Exit(code=0 if report.ok else 1)
+    verification = report.validation.verification
+    assert verification is not None
+    l2, h1 = report.expected
+    flag = "ok " if report.ok else "ERR"
+    typer.echo(
+        f"{flag} {origin}: {verification.physics}.{verification.field}, "
+        f"P{report.degree}, {len(report.levels)} meshes"
+    )
+    typer.echo(f"    {'max_size [m]':>12} {'unknowns':>10} {'L2 error':>12} {'H1 error':>12}")
+    for level in report.levels:
+        row = f"{level.max_size:>12.4g} {level.unknowns:>10d} {level.l2:>12.4e}"
+        typer.echo(f"    {row} {level.h1:>12.4e}")
+    typer.echo(f"    L2 rate {report.l2_rate:.2f} (expected {l2})")
+    typer.echo(f"    H1 rate {report.h1_rate:.2f} (expected {h1})")
+    if not report.ok:
+        raise typer.Exit(code=1)
 
 
 def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
