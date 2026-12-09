@@ -426,6 +426,81 @@ started above the solution approach it from above and do not overshoot below
 absolute zero. In a transient step Newton starts each time step from the
 previous time level $T^n$.
 
+## Surface-to-surface radiation (ADR 0022)
+
+A `surface_to_surface` condition makes its boundaries grey, diffuse, opaque
+surfaces of an **enclosure** that exchange radiation with each other through a
+transparent, non-participating gap (vacuum, or a gas that is not meshed). For
+surface $i$ of an enclosure, with emissivity $\varepsilon_i$, view factors
+$F_{ij}$ and, if it is open, an ambient factor $F_{i,amb} = 1 - \sum_j F_{ij}$
+towards a black ambient at $T_{amb,i}$, the net-radiation (radiosity) method
+gives the irradiation $G_i$ and the radiosity $J_i$ (W/m²):
+
+$$
+G_i = \sum_j F_{ij} J_j + F_{i,amb} \sigma T_{amb,i}^4, \qquad
+J_i = E_i + (1 - \varepsilon_i) G_i, \qquad
+E_i = \frac{1}{A_i} \int_{\Gamma_i} \varepsilon_i \sigma T^4 \, ds .
+$$
+
+Eliminating $J$: $(I - F R)\, G = F E + F_{amb}\, \sigma T_{amb}^4$ with
+$R = \mathrm{diag}(1 - \varepsilon)$, a small dense system. Each point of the
+surface then loses
+
+$$
+q(\mathbf{x}) = \varepsilon_i \sigma T(\mathbf{x})^4 - \varepsilon_i G_i
+\qquad \text{(W/m², positive leaving the solid)},
+$$
+
+so emission stays local (a hot spot radiates more) and only the irradiation is
+uniform on a patch. The weak form gets
+
+$$
+N_{s2s}(T; v) = \sum_i \int_{\Gamma_i} \varepsilon_i \left(\sigma T^4 - G_i(T)\right) v \, ds ,
+$$
+
+whose second part is **non-local**: $G_i$ depends on the temperature of every
+surface the patch sees. Because the balance is written with the patch means
+$E_i$ of $\varepsilon \sigma T^4$ (not $\sigma \bar T^4$), the net radiation
+$\sum_i A_i (E_i - \varepsilon_i G_i) = \sum_i A_i F_{i,amb} J_i$ vanishes in a
+closed enclosure exactly, given reciprocity and summation of the view factors.
+
+**Patches.** With `patches: boundaries` each named boundary is one patch, the
+lumped enclosure of textbooks: exact when each surface is isothermal (or at a
+fixed temperature), an approximation where the irradiation varies strongly along
+a surface. One patch per facet and agglomerated patches are the next step
+(ADR 0022 PR 5).
+
+**View factors.** The facets of the radiating boundaries are oriented away from
+the solid and gathered on every process; the view factors between them
+(closed form or adaptive quadrature times a ray-cast visibility, Hottel's crossed
+strings in 2D, revolution into 64 sectors on axisymmetric models; ADR 0022
+PRs 1–2) are summed into patches. Each process computes the rows of its share of
+the facets, so the cost is shared, and the result is the same, bit for bit, on
+any number of processes. They are then made reciprocal, and the rows of closed
+surfaces are rescaled to sum to one, after checking that they sum to at least
+$1 - $ `closure_tolerance` (98 % by default): a closed surface that sees more of
+the outside is an error, not something to rescale silently. The factors are
+cached next to the results and reused when the geometry and the settings are the
+same.
+
+**Newton's method.** The irradiation enters the residual through one constant
+per patch (`NonlocalTerm`, a hook of the formulation contract). With
+`irradiation: exact` (the default, ADR 0022 option B) the backend updates the
+constants from the current iterate before **every** residual evaluation of
+SNES (line search and convergence test included): the residual is the exact
+discrete one, so the converged temperature is, while the Jacobian keeps only
+the local derivative $4 \varepsilon \sigma T^3$, which makes it a quasi-Newton
+method with linear convergence. With `irradiation: lagged` (option A) the
+constants are held during each Newton solve and updated between solves until
+they change by less than the study's relative tolerance. The exact non-local
+Jacobian (option C) is ADR 0022 PR 6.
+
+**Heat flow.** `net_radiation` is $\int_{\Gamma_i} \varepsilon_i (\sigma T^4 - G_i)\, ds$;
+`heat_flow` (the consistent flow conducted out of the solid) includes it on a
+radiating surface that is not at a fixed temperature, where the two are equal;
+on a surface at a fixed temperature the difference is the heat the fixed
+temperature supplies.
+
 ## Heat flow through a boundary
 
 After each solve the module reports, for every named boundary $\Gamma_b$, the
@@ -578,10 +653,13 @@ Confirmed by the code, as of this version:
   (and an $h$ that depends on time) are solved with Newton's method. $T_D$ may
   vary in space and time and is interpolated into the finite element space (so
   it is imposed at the nodes); the initial temperature may vary in space.
-- **Radiation to the surroundings only.** Each radiating surface exchanges heat
-  with a black enclosure at $T_{amb}$: gray, diffuse surface with a constant
-  emissivity, no view factors, no surface-to-surface exchange, no
-  participating medium.
+- **Radiation.** `radiation`: each surface exchanges heat with a black
+  enclosure at $T_{amb}$. `surface_to_surface`: grey, diffuse, opaque surfaces
+  with a constant emissivity exchange heat through view factors, with one patch
+  (uniform irradiation) per named boundary, in stationary steps of a physics
+  solved on its own (facet patches, transient steps and the exact non-local
+  Jacobian are ADR 0022 PRs 5 to 7). No participating medium, no spectral or
+  specular surfaces.
 - **Pure conduction in a solid.** No advection by a moving medium, no phase
   change, no contact resistance between regions.
 - **Adaptive time step by step doubling.** Three solves per attempt; the

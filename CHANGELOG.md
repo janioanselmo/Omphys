@@ -8,6 +8,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Surface-to-surface radiation solved with one patch per named boundary (ADR 0022
+  PR 4). `omphys run` solves `surface_to_surface` with
+  `discretization.surface_to_surface.patches: boundaries` in stationary steps: view
+  factors on the radiating facets (rows shared among MPI processes, the same numbers on
+  any number of processes), the closure and patch-count checks, the cache next to the
+  results, the net-radiation (radiosity) solve, and `net_radiation` per surface with an
+  enclosure summary in `omphys run` and `manifest.json` (`engine.nonlocal`). New setting
+  `irradiation: exact | lagged`. `patches: facets` (the default) and `{size}`,
+  transient steps, coupled groups and contact resistance are refused with a clear
+  message (PRs 5 to 7). Core: the `nonlocal_terms` hook (`NonlocalTerm`), updated
+  before every residual evaluation of Newton's method (ADR 0013 note).
 - Coupled physics, segregated (ADR 0018, implementation plan item 2; ticket
   `COUPLING_SEGREGATED_JOULE`). A material table or an expression may read the field
   of another physics (σ(T)); `couplings:` in the model file binds the roles of a

@@ -1,0 +1,571 @@
+r"""Surface-to-surface radiation solved with the heat equation (ADR 0022, PR 4; tests 6-9).
+
+One patch per named boundary (``patches: boundaries``); meshes written here with the
+Gmsh API (rank 0). Every case also runs under ``mpirun -n 2``.
+
+- **6. Two parallel strips** (2D planar), fixed temperatures, open ends to a 0 K
+  ambient: the net radiation equals the net-radiation equations solved here with
+  Hottel's exact :math:`F_{12} = \sqrt{1 + (H/W)^2} - H/W`, to round-off; with
+  :math:`H/W = 0.01` it approaches the infinite-plate answer
+  :math:`\sigma (T_1^4 - T_2^4) / (1/\varepsilon_1 + 1/\varepsilon_2 - 1)` within
+  :math:`O(H/W)`. The consistent ``heat_flow`` through a radiating face at a fixed
+  temperature equals its net radiation.
+- **7. Concentric cylinders (2D planar) and spheres (2D axisymmetric)**, fixed
+  temperatures: :math:`Q = \sigma A_1 (T_1^4 - T_2^4) / (1/\varepsilon_1 + (A_1/A_2)
+  (1/\varepsilon_2 - 1))` with the areas of the faceted surfaces, to round-off (the
+  inner surface is convex: :math:`F_{12} = 1`). Then a heated rod inside a cooled
+  shell (conduction plus radiation): the 1D closed form, approached with mesh
+  refinement.
+- **8. Three-surface duct** (equilateral triangle, 2D planar), two walls at fixed
+  temperatures and the third re-radiating (an insulated plate, solved): the net
+  radiation equations solved here, to the solver's tolerance; the same with the
+  lagged irradiation (option A).
+- **9. Energy balance:** in the closed enclosures the net radiation sums to zero, and the
+  consistent ``heat_flow`` closes the balance with the source.
+
+Also: patches ``facets`` (the default) and transient steps are refused with a clear
+message, and the view factors are cached next to the results.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from omphys.interfaces.api import run
+
+pytestmark = pytest.mark.integration
+
+SIGMA = 5.670374419e-8
+
+Builder = Callable[[Any], None]
+
+
+@pytest.fixture
+def msh_file(shared_dir: Path) -> Callable[[str, Builder], Path]:
+    """Write a .msh file once (rank 0) from a function that builds the Gmsh model."""
+    from mpi4py import MPI
+
+    def write(name: str, build: Builder) -> Path:
+        path = shared_dir / f"{name}.msh"
+        if MPI.COMM_WORLD.rank == 0:
+            import gmsh
+
+            gmsh.initialize()
+            try:
+                gmsh.option.setNumber("General.Terminal", 0)
+                build(gmsh)
+                gmsh.write(str(path))
+            finally:
+                gmsh.finalize()
+        MPI.COMM_WORLD.barrier()
+        return path
+
+    return write
+
+
+MODEL = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: {space}
+  regions: [{regions}]
+  boundaries: [{boundaries}]
+  source: {{mesh: {name}.msh}}
+materials:
+  metal:
+    regions: [{regions}]
+    properties:
+      thermal_conductivity: {k} W/(m*K)
+      density: 8000 kg/m^3
+      heat_capacity: 500 J/(kg*K)
+physics:
+  heat:
+    type: heat_transfer
+    discretization:
+      degree: {degree}
+      surface_to_surface: {settings}
+    boundary_conditions:
+{conditions}
+{extra}studies:
+  main: {{steps: [{step}]}}
+"""
+
+
+def _model(
+    name: str,
+    regions: list[str],
+    boundaries: list[str],
+    conditions: list[str],
+    *,
+    space: str = "2d",
+    k: float = 50.0,
+    degree: int = 1,
+    settings: str = "{patches: boundaries}",
+    extra: str = "",
+    step: str = "{type: stationary}",
+) -> str:
+    return MODEL.format(
+        name=name,
+        space=space,
+        regions=", ".join(regions),
+        boundaries=", ".join(boundaries),
+        k=k,
+        degree=degree,
+        settings=settings,
+        conditions="\n".join(f"      - {c}" for c in conditions),
+        extra=extra,
+        step=step,
+    )
+
+
+def _solve(write_model: Callable[[str, str], Path], shared_dir: Path, name: str, text: str) -> Any:
+    report = run(write_model(name, text), shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    return report
+
+
+def _quantities(report: Any, name: str) -> dict[str, float]:
+    return {q.boundary: q.value for q in report.result.boundary_quantities if q.name == name}
+
+
+def _enclosure(report: Any) -> dict[str, Any]:
+    [entry] = report.manifest["engine"]["nonlocal"]
+    return dict(entry)
+
+
+def _net_radiation_equations(
+    factors: Any, ambient: Any, eps: Any, t: Any, t_amb: float, fixed: Any
+) -> Any:
+    """Net flux (W/m²) of each surface: the textbook radiosity equations, solved here.
+
+    ``fixed`` surfaces have their temperature; the others are re-radiating (q = 0).
+    """
+    import numpy as np
+
+    n = len(eps)
+    a = np.zeros((n, n))
+    b = np.zeros(n)
+    e_amb = SIGMA * t_amb**4
+    for i in range(n):
+        a[i] = -factors[i]
+        a[i, i] += factors[i].sum() + ambient[i]
+        b[i] = ambient[i] * e_amb
+        if fixed[i]:  # (Eb - J) eps / (1 - eps) = sum_j F_ij (J_i - J_j) + F_amb (J_i - e_amb)
+            k = eps[i] / (1 - eps[i])
+            a[i, i] += k
+            b[i] += k * SIGMA * t[i] ** 4
+    j = np.linalg.solve(a, b)
+    g = factors @ j + ambient * e_amb
+    return j - g
+
+
+# ------------------------------------------------------------------ 6. parallel strips
+
+
+def _strips(width: float, gap: float, thickness: float, size: float) -> Builder:
+    def build(gmsh: Any) -> None:
+        occ = gmsh.model.occ
+        low = occ.addRectangle(0, -thickness, 0, width, thickness)
+        high = occ.addRectangle(0, gap, 0, width, thickness)
+        occ.synchronize()
+        gmsh.model.addPhysicalGroup(2, [low], name="low")
+        gmsh.model.addPhysicalGroup(2, [high], name="high")
+        for surface, y, name in ((low, 0.0, "face1"), (high, gap, "face2")):
+            [line] = [
+                c
+                for _, c in gmsh.model.getBoundary([(2, surface)], oriented=False)
+                if abs(gmsh.model.getBoundingBox(1, c)[1] - y) < 1e-6
+                and abs(gmsh.model.getBoundingBox(1, c)[4] - y) < 1e-6
+            ]
+            gmsh.model.addPhysicalGroup(1, [line], name=name)
+        gmsh.option.setNumber("Mesh.MeshSizeMax", size)
+        gmsh.model.mesh.generate(2)
+
+    return build
+
+
+STRIPS = ("face1", 800.0, 0.8), ("face2", 400.0, 0.5)
+
+
+def _strips_model(name: str) -> str:
+    conditions = []
+    for face, t, eps in STRIPS:
+        conditions.append(f"{{type: temperature, boundaries: {face}, temperature: {t} K}}")
+        conditions.append(
+            f"{{type: surface_to_surface, boundaries: {face}, emissivity: {eps}, "
+            "ambient_temperature: 0 K}"
+        )
+    return _model(name, ["low", "high"], ["face1", "face2"], conditions)
+
+
+def test_parallel_strips_open_to_the_ambient(
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    import numpy as np
+
+    width, gap = 1.0, 0.1
+    msh_file("strips", _strips(width, gap, 0.05, 0.05))
+    report = _solve(write_model, shared_dir, "strips", _strips_model("strips"))
+    f12 = math.sqrt(1 + (gap / width) ** 2) - gap / width
+    factors = np.array([[0.0, f12], [f12, 0.0]])
+    eps = np.array([e for _, _, e in STRIPS])
+    t = np.array([t for _, t, _ in STRIPS])
+    q = _net_radiation_equations(factors, 1 - factors.sum(axis=1), eps, t, 0.0, [True, True])
+    net = _quantities(report, "net_radiation")
+    assert net["face1"] == pytest.approx(q[0] * width, rel=1e-10)
+    assert net["face2"] == pytest.approx(q[1] * width, rel=1e-10)
+    flow = _quantities(report, "heat_flow")
+    # heat_flow is the flow conducted out of the solid (radiation leaving minus what the
+    # fixed temperature supplies): zero, since each strip is isothermal.
+    assert abs(flow["face1"]) < 1e-9 * net["face1"]
+    assert abs(flow["face2"]) < 1e-9 * net["face1"]
+    entry = _enclosure(report)
+    assert entry["kind"] == "surface_to_surface"
+    assert entry["strategy"] == "exact_residual"
+    assert entry["patches"] == "boundaries"
+    s1 = entry["surfaces"][0]
+    assert s1["view_factors"]["face2"] == pytest.approx(f12, rel=1e-12)
+    assert s1["ambient_factor"] == pytest.approx(1 - f12, rel=1e-12)
+    assert entry["view_factors"]["reciprocity_correction"] < 1e-12
+    assert not entry["view_factors"]["cache"]["hit"]
+    assert Path(entry["view_factors"]["cache"]["file"]).is_file()
+    assert report.result.info["newton_iterations"] <= 2  # every radiating face is fixed
+
+
+def test_parallel_strips_approach_infinite_plates(
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    width, gap = 1.0, 0.01
+    msh_file("wide", _strips(width, gap, 0.02, 0.02))
+    report = _solve(write_model, shared_dir, "wide", _strips_model("wide"))
+    (_, t1, e1), (_, t2, e2) = STRIPS
+    infinite = SIGMA * (t1**4 - t2**4) / (1 / e1 + 1 / e2 - 1)
+    error = _quantities(report, "net_radiation")["face1"] / (infinite * width) - 1
+    assert abs(error) < 3 * gap / width, error
+
+
+def test_the_cache_is_hit_on_the_second_run(
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    msh_file("cached", _strips(1.0, 0.2, 0.05, 0.1))
+    path = write_model("cached", _strips_model("cached"))
+    first = run(path, shared_dir / "cached")
+    second = run(path, shared_dir / "cached")
+    assert first.ok and second.ok
+    one, two = _enclosure(first), _enclosure(second)
+    assert not one["view_factors"]["cache"]["hit"]
+    assert two["view_factors"]["cache"]["hit"]
+    assert one["view_factors"]["cache"]["key"] == two["view_factors"]["cache"]["key"]
+    assert _quantities(first, "net_radiation") == _quantities(second, "net_radiation")
+    manifest = json.loads((shared_dir / "cached" / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["engine"]["nonlocal"][0]["view_factors"]["cache"]["hit"]
+
+
+# ------------------------------------------------------------------ 7. concentric shells
+
+
+R_A, R_1, R_2, R_B = 0.4, 0.5, 1.0, 1.1
+"""Inner shell from R_A to R_1, outer shell from R_2 to R_B, m; vacuum between."""
+
+
+def _annulus(occ: Any, inner: float, outer: float, half: bool) -> int:
+    disk = [(2, occ.addDisk(0, 0, 0, outer, outer))]
+    if inner > 0:
+        disk, _ = occ.cut(disk, [(2, occ.addDisk(0, 0, 0, inner, inner))])
+    if half:  # r >= 0 for an axisymmetric (r, z) model
+        box = [(2, occ.addRectangle(0, -2 * outer, 0, 2 * outer, 4 * outer))]
+        disk, _ = occ.intersect(disk, box)
+    [(_, tag)] = disk
+    return int(tag)
+
+
+def _shells(size: float, *, solid: bool = False, half: bool = False) -> Builder:
+    """Two concentric shells (or a solid rod inside a shell); curves named by radius."""
+
+    def build(gmsh: Any) -> None:
+        occ = gmsh.model.occ
+        inner = _annulus(occ, 0.0 if solid else R_A, R_1, half)
+        outer = _annulus(occ, R_2, R_B, half)
+        occ.synchronize()
+        gmsh.model.addPhysicalGroup(2, [inner], name="inner")
+        gmsh.model.addPhysicalGroup(2, [outer], name="outer")
+        names = {R_A: "hot", R_1: "s1", R_2: "s2", R_B: "cold"}
+        curves: dict[str, list[int]] = {}
+        for surface in (inner, outer):
+            for _, c in gmsh.model.getBoundary([(2, surface)], oriented=False):
+                x_max = gmsh.model.getBoundingBox(1, abs(c))[3]
+                for radius, name in names.items():
+                    if abs(x_max - radius) < 1e-6:
+                        curves.setdefault(name, []).append(abs(c))
+        for name, tags in curves.items():
+            gmsh.model.addPhysicalGroup(1, tags, name=name)
+        gmsh.option.setNumber("Mesh.MeshSizeMax", size)
+        gmsh.model.mesh.generate(2)
+
+    return build
+
+
+EPS_1, EPS_2 = 0.7, 0.4
+
+
+def _shell_conditions(t1: float | None, t2: float | None) -> list[str]:
+    conditions = [
+        f"{{type: surface_to_surface, boundaries: s1, emissivity: {EPS_1}}}",
+        f"{{type: surface_to_surface, boundaries: s2, emissivity: {EPS_2}}}",
+    ]
+    if t1 is not None:
+        conditions.append(f"{{type: temperature, boundaries: s1, temperature: {t1} K}}")
+    if t2 is not None:
+        conditions.append(f"{{type: temperature, boundaries: s2, temperature: {t2} K}}")
+    return conditions
+
+
+def _boxes(size: float) -> Builder:
+    """A solid cube (side 0.4 m) inside a hollow box (cavity 1 m, walls 0.1 m), 3D."""
+
+    def build(gmsh: Any) -> None:
+        occ = gmsh.model.occ
+        cube = occ.addBox(-0.2, -0.2, -0.2, 0.4, 0.4, 0.4)
+        shell, _ = occ.cut(
+            [(3, occ.addBox(-0.6, -0.6, -0.6, 1.2, 1.2, 1.2))],
+            [(3, occ.addBox(-0.5, -0.5, -0.5, 1.0, 1.0, 1.0))],
+        )
+        [(_, outer)] = shell
+        occ.synchronize()
+        gmsh.model.addPhysicalGroup(3, [cube], name="inner")
+        gmsh.model.addPhysicalGroup(3, [outer], name="outer")
+        s1 = [abs(f) for _, f in gmsh.model.getBoundary([(3, cube)], oriented=False)]
+        s2 = [
+            abs(f)
+            for _, f in gmsh.model.getBoundary([(3, outer)], oriented=False)
+            if max(abs(x) for x in gmsh.model.getBoundingBox(2, abs(f))) < 0.55
+        ]
+        gmsh.model.addPhysicalGroup(2, s1, name="s1")
+        gmsh.model.addPhysicalGroup(2, s2, name="s2")
+        gmsh.option.setNumber("Mesh.MeshSizeMax", size)
+        gmsh.model.mesh.generate(3)
+
+    return build
+
+
+@pytest.mark.parametrize("space", ["2d", "2d_axisymmetric", "3d"])
+def test_concentric_surfaces_at_fixed_temperatures(
+    space: str,
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    name = {"2d": "cylinders", "2d_axisymmetric": "spheres", "3d": "boxes"}[space]
+    t1, t2 = 900.0, 450.0
+    msh_file(
+        name,
+        _boxes(0.2)
+        if space == "3d"
+        else _shells(0.05 if space == "2d" else 0.1, half=space != "2d"),
+    )
+    text = _model(name, ["inner", "outer"], ["s1", "s2"], _shell_conditions(t1, t2), space=space)
+    report = _solve(write_model, shared_dir, name, text)
+    entry = _enclosure(report)
+    a1, a2 = (s["area"] for s in entry["surfaces"])
+    expected = SIGMA * a1 * (t1**4 - t2**4) / (1 / EPS_1 + (a1 / a2) * (1 / EPS_2 - 1))
+    net = _quantities(report, "net_radiation")
+    assert net["s1"] == pytest.approx(expected, rel=1e-9)
+    assert net["s2"] == pytest.approx(-expected, rel=1e-9)
+    assert abs(entry["net_radiation_sum"]) < 1e-9 * expected  # closed: conserved
+    assert entry["surfaces"][0]["view_factors"]["s2"] == pytest.approx(1.0, abs=1e-12)
+    if space == "2d":  # against the true circles, within the faceting error
+        resistance = 1 / EPS_1 + R_1 / R_2 * (1 / EPS_2 - 1)
+        true = 2 * math.pi * R_1 * SIGMA * (t1**4 - t2**4) / resistance
+        assert net["s1"] == pytest.approx(true, rel=0.05)
+    elif space == "3d":  # the cube's faces, exactly
+        assert a1 == pytest.approx(6 * 0.4**2, rel=1e-12)
+        assert a2 == pytest.approx(6 * 1.0**2, rel=1e-12)
+    else:
+        assert entry["view_factors"]["sectors"] == 64
+
+
+def _rod_reference(q: float, k_1: float, k_2: float, t_b: float) -> tuple[float, float]:
+    """Hottest temperature of the rod and its surface temperature (1D closed form), K."""
+    power = q * math.pi * R_1**2  # W per metre of depth
+    t2 = t_b + power / (2 * math.pi * k_2) * math.log(R_B / R_2)
+    resistance = 1 / EPS_1 + R_1 / R_2 * (1 / EPS_2 - 1)
+    t1 = (t2**4 + power * resistance / (SIGMA * 2 * math.pi * R_1)) ** 0.25
+    return t1 + q * R_1**2 / (4 * k_1), t1
+
+
+@pytest.mark.parametrize("irradiation", ["exact", "lagged"])
+def test_heated_rod_in_a_cooled_shell_conduction_and_radiation(
+    irradiation: str,
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    q, k, t_b = 2.0e5, 20.0, 300.0
+    hottest, _ = _rod_reference(q, k, k, t_b)
+    conditions = [
+        *_shell_conditions(None, None),
+        f"{{type: temperature, boundaries: cold, temperature: {t_b} K}}",
+    ]
+    extra = "    sources: [{type: heat_source, regions: inner, power_density: 2e5 W/m^3}]\n"
+    errors = []
+    for size in (0.1, 0.05):
+        name = f"rod_{irradiation}_{int(1000 * size)}"
+        msh_file(name, _shells(size, solid=True))
+        text = _model(
+            name, ["inner", "outer"], ["s1", "s2", "cold"], conditions, k=k, degree=2,
+            extra=extra, settings=f"{{patches: boundaries, irradiation: {irradiation}}}",
+        )  # fmt: skip
+        report = _solve(write_model, shared_dir, name, text)
+        [field] = report.result.fields
+        errors.append(abs(field.maximum - hottest) / (hottest - t_b))
+        net = _quantities(report, "net_radiation")
+        flow = _quantities(report, "heat_flow")
+        # 9. Energy balance: radiation conserved, the flows close with the source.
+        assert net["s1"] == pytest.approx(-net["s2"], rel=1e-9)
+        assert flow["s1"] == pytest.approx(net["s1"], rel=1e-12)  # the same integral
+        assert flow["cold"] == pytest.approx(net["s1"], rel=1e-6)  # to Newton's tolerance
+        # the source over the polygonal rod, whose area falls short of the disc by O(h^2)
+        assert net["s1"] == pytest.approx(q * math.pi * R_1**2, rel=1e-2)
+        # exact: quasi-Newton, linear (measured 23 and 34); lagged: 20 outer, 49 in all
+        assert report.result.info["newton_iterations"] < 60
+    assert errors[1] < errors[0] / 2, errors
+    assert errors[1] < 5e-3, errors
+
+
+# ------------------------------------------------------------------ 8. three-surface duct
+
+
+SIDE, PLATE = 1.0, 0.05
+DUCT = (("wall1", 900.0, 0.7), ("wall2", 400.0, 0.4), ("wall3", None, 0.5))
+
+
+def _duct(size: float) -> Builder:
+    """Three separate plates on the sides of an equilateral triangle, radiating inwards."""
+
+    def build(gmsh: Any) -> None:
+        gmsh.option.setNumber("Geometry.AutoCoherence", 0)  # corners touch, plates apart
+        geo = gmsh.model.geo
+        corners = [(0.0, 0.0), (SIDE, 0.0), (SIDE / 2, SIDE * math.sqrt(3) / 2)]
+        plates, faces = [], []
+        for i in range(3):
+            (x0, y0), (x1, y1) = corners[i], corners[(i + 1) % 3]
+            nx, ny = (y1 - y0) / SIDE, -(x1 - x0) / SIDE  # outward (corners counterclockwise)
+            p = [
+                geo.addPoint(x0, y0, 0, size),
+                geo.addPoint(x1, y1, 0, size),
+                geo.addPoint(x1 + PLATE * nx, y1 + PLATE * ny, 0, size),
+                geo.addPoint(x0 + PLATE * nx, y0 + PLATE * ny, 0, size),
+            ]
+            lines = [geo.addLine(p[j], p[(j + 1) % 4]) for j in range(4)]
+            plates.append(geo.addPlaneSurface([geo.addCurveLoop(lines)]))
+            faces.append(lines[0])
+        geo.synchronize()
+        for i in range(3):
+            gmsh.model.addPhysicalGroup(2, [plates[i]], name=f"plate{i + 1}")
+            gmsh.model.addPhysicalGroup(1, [faces[i]], name=f"wall{i + 1}")
+        gmsh.model.mesh.generate(2)
+
+    return build
+
+
+@pytest.mark.parametrize("irradiation", ["exact", "lagged"])
+def test_three_surface_duct_with_a_reradiating_wall(
+    irradiation: str,
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    import numpy as np
+
+    name = f"duct_{irradiation}"
+    msh_file(name, _duct(0.05))
+    conditions = []
+    for wall, t, eps in DUCT:
+        conditions.append(f"{{type: surface_to_surface, boundaries: {wall}, emissivity: {eps}}}")
+        if t is not None:
+            conditions.append(f"{{type: temperature, boundaries: {wall}, temperature: {t} K}}")
+    text = _model(
+        name,
+        ["plate1", "plate2", "plate3"],
+        ["wall1", "wall2", "wall3"],
+        conditions,
+        k=20.0,
+        degree=2,
+        settings=f"{{patches: boundaries, irradiation: {irradiation}}}",
+    )
+    report = run(write_model(name, text), shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    factors = np.full((3, 3), 0.5) - 0.5 * np.eye(3)
+    eps = np.array([e for _, _, e in DUCT])
+    t = np.array([t or 0.0 for _, t, _ in DUCT])
+    q = _net_radiation_equations(factors, np.zeros(3), eps, t, 0.0, [True, True, False])
+    net = _quantities(report, "net_radiation")
+    # to the tolerance of Newton's method (the insulated plate's temperature is solved)
+    assert net["wall1"] == pytest.approx(q[0] * SIDE, rel=1e-6)
+    assert net["wall2"] == pytest.approx(q[1] * SIDE, rel=1e-6)
+    assert abs(net["wall3"]) < 1e-6 * abs(net["wall1"])  # re-radiating
+    entry = _enclosure(report)
+    assert abs(entry["net_radiation_sum"]) < 1e-9 * abs(net["wall1"])
+    assert entry["view_factors"]["closure_residual"] < 1e-12  # crossed strings: exact
+    assert entry["strategy"] == ("lagged" if irradiation == "lagged" else "exact_residual")
+    # The insulated plate settles at the temperature of a re-radiating wall: sigma T^4 = G.
+    g3 = entry["surfaces"][2]["irradiation_W_m2"]
+    [field] = report.result.fields
+    assert field.minimum == pytest.approx(t[1], rel=1e-12)
+    assert 400.0 < (g3 / SIGMA) ** 0.25 < 900.0
+
+
+# ------------------------------------------------------------------ refusals
+
+
+def test_facet_patches_are_refused_until_pr_5(
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    msh_file("facets", _strips(1.0, 0.2, 0.05, 0.1))
+    text = _strips_model("facets").replace("surface_to_surface: {patches: boundaries}", "")
+    report = run(write_model("facets", text), shared_dir / "facets")
+    assert not report.ok
+    [problem] = report.problems
+    assert "patches: facets (the default) is validated but not solved yet (ADR 0022 PR 5)" in (
+        problem.message
+    )
+    assert "patches: boundaries" in problem.message
+
+
+def test_transient_steps_are_refused_for_now(
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    msh_file("warm", _strips(1.0, 0.2, 0.05, 0.1))
+    conditions = [
+        "{type: surface_to_surface, boundaries: [face1, face2], emissivity: 0.5}",
+        "{type: temperature, boundaries: face1, temperature: 600 K}",
+    ]
+    text = _model(
+        "warm",
+        ["low", "high"],
+        ["face1", "face2"],
+        conditions,
+        extra="    initial: {temperature: 500 K}\n",
+        step="{type: transient, span: {end: 10 s, step: 5 s}}",
+    )
+    report = run(write_model("warm", text), shared_dir / "warm")
+    assert not report.ok
+    message = report.problems[0].message
+    assert "surface-to-surface radiation in enclosure default" in message
+    assert "cannot be solved in a transient step yet" in message

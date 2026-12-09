@@ -190,6 +190,24 @@ duplicate tag lookups, unit handling and material checks.
   method on the block system. No new method: a formulation with `contact` gets
   transient and nonlinear steps as it is. A coupling form that uses
   `context.time` is moved into Newton's residual in transient steps.
+- 2026-12-09 (non-local terms, ADR 0022 PR 4): a formulation may define
+  `nonlocal_terms(context, setup, u) -> list[NonlocalTerm]` (protocol `Nonlocal`;
+  ADR 0022 calls it `nonlocal`, a Python keyword). A `NonlocalTerm` has a `name`,
+  the `coefficients` (dolfinx constants or functions) its `nonlinear` forms use,
+  `update(u)` (sets them from the whole field), `lagged` and an optional
+  `report()` for the manifest (`engine.nonlocal`, with a `summary` line that
+  `omphys run` prints). The backend calls `update` once at the start of a
+  stationary nonlinear solve (where set-up errors surface), then before every
+  residual evaluation of SNES (`NewtonSolver(update=...)` wraps the residual
+  callback, the continuation's too), and once more at the solution, before the
+  consistent boundary flows; `lagged` terms are instead iterated between Newton
+  solves (`nonlocal_terms.solve_lagged`). Not yet in transient steps, coupled
+  groups or broken fields: those paths refuse a formulation that returns terms.
+  The context gains `store` (objects a formulation shares between its methods),
+  `output_dir` and `base_dir` (the model file's folder, from
+  `MeshedGeometry.base_dir`, which `GmshMesher` sets); a `BoundaryIntegrand` may
+  map boundary names to integrands, to report a quantity on those boundaries only.
+  Additions only.
 
 ## Alternatives considered
 

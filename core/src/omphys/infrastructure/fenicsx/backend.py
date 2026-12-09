@@ -47,6 +47,7 @@ from omphys.infrastructure.fenicsx.context import (
     FenicsxFormulation,
     LinearForms,
     NonlinearTerms,
+    NonlocalTerm,
 )
 from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
 from omphys.infrastructure.fenicsx.derived import write_derived_fields
@@ -55,6 +56,11 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonStatistics,
     newton_options,
 )
+from omphys.infrastructure.fenicsx.nonlocal_terms import (
+    combined_update,
+    refuse_nonlocal,
+    solve_lagged,
+)
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
@@ -62,6 +68,10 @@ from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRange
 from omphys.infrastructure.fenicsx.transient import integrate
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
+
+#: Newton iterations allowed with exact non-local terms, per ``solver.max_iterations``:
+#: their Jacobian is approximate, so the convergence is linear (ADR 0022 option B).
+NONLOCAL_ITERATION_FACTOR = 4
 """Entry-point group where modules publish their FEniCSx formulations, by physics name."""
 
 
@@ -164,6 +174,21 @@ class FenicsxSolverBackend:
     table's first and last points and with ``valid_for``. A field that leaves
     them gives a :class:`RangeWarning` (ADR 0024, section 5); the run goes on.
 
+    A formulation with ``nonlocal_terms`` (ADR 0022, e.g. the irradiation of a
+    radiation enclosure) has their coefficients updated from the field once at
+    the start of a stationary nonlinear solve (where their set-up, such as view
+    factors, fails with a clear message), before every residual evaluation of
+    Newton's method (the exact residual with the local Jacobian; see
+    :mod:`~omphys.infrastructure.fenicsx.nonlocal_terms`), or, for ``lagged``
+    terms, between Newton solves until they settle, and once more at the
+    solution, before the consistent boundary flows. The Jacobian leaves out the
+    non-local part, so Newton's method converges linearly: it is allowed
+    ``NONLOCAL_ITERATION_FACTOR`` times ``solver.max_iterations``. Each term's report goes to
+    the manifest under ``nonlocal`` (with the study, step, physics and strategy).
+    Such terms are solved in stationary steps of a physics on its own (not in a
+    coupled group, nor with a field broken on interfaces, nor in transient
+    steps yet).
+
     A physics with a condition that breaks its field on an interface (kind
     ``CONTACT``, e.g. a thermal contact resistance; ADR 0020, J2) is solved with
     one space per continuity group, on sub-meshes, as a block system (see
@@ -223,6 +248,7 @@ class FenicsxSolverBackend:
         warnings: list[RangeWarning] = []
         started = time.perf_counter()
         couplings: list[dict[str, Any]] = []
+        nonlocal_entries: list[dict[str, Any]] = []
         for study in model.studies:
             states: dict[str, Any] = {}
             numbered = len(study.steps) > 1
@@ -286,6 +312,7 @@ class FenicsxSolverBackend:
                     setup = model.physics_setup(labels[0])
                     stem = f"{where}_{setup.label}"
                     departures: list[TableDeparture] = []
+                    reports: list[dict[str, Any]] = []
                     with single_threaded():
                         written, summary, dofs, statistics, quantities, sampled = self._solve_one(
                             model,
@@ -301,6 +328,7 @@ class FenicsxSolverBackend:
                             nonlinear_storage,
                             departures,
                             frozen,
+                            reports,
                         )
                         derived = write_derived_fields(
                             model,
@@ -314,6 +342,9 @@ class FenicsxSolverBackend:
                             now,
                             frozen,
                         )
+                    nonlocal_entries.extend(
+                        {"study": str(study.name), "step": number, **entry} for entry in reports
+                    )
                     solved.append(
                         (
                             setup,
@@ -409,6 +440,8 @@ class FenicsxSolverBackend:
             info["nonlinear_storage"] = nonlinear_storage
         if couplings:
             info["coupling"] = couplings
+        if nonlocal_entries:
+            info["nonlocal"] = nonlocal_entries
         if newton.continued:
             info["newton_continued"] = newton.continued
             info["newton_pseudo_steps"] = newton.pseudo_steps
@@ -433,6 +466,7 @@ class FenicsxSolverBackend:
         nonlinear_storage: list[str] | None = None,
         departures: list[TableDeparture] | None = None,
         fields: Mapping[str, Any] | None = None,
+        nonlocal_reports: list[dict[str, Any]] | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -454,6 +488,7 @@ class FenicsxSolverBackend:
         ``departures`` the material tables and validity ranges the field left.
         ``fields`` are the fields of physics solved before, by name, which the
         forms may read (``FenicsxContext.fields``, ADR 0018); they are held fixed.
+        ``nonlocal_reports`` receives the report of each non-local term (ADR 0022).
         """
         import ufl
         from dolfinx import fem
@@ -486,12 +521,17 @@ class FenicsxSolverBackend:
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
         context.fields = reads
+        context.output_dir = output_dir
         context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
+        label = str(setup.label)
         forms = formulation.stationary(context, setup)
         unknown = fem.Function(forms.space, name=forms.field_name)
         terms = formulation.nonlinear(context, setup, unknown)
+        try:
+            extra = _nonlocal_terms(formulation, context, setup, unknown, terms)
+        except SimulationError as error:
+            raise SimulationError(f"physics {label}: {error}") from error
         _refuse_time_in_bilinear_form(context, forms)
-        label = str(setup.label)
         options = petsc_options(step.solver)
         prefix = f"omphys_{stem}_"
         previous = states.get(label)
@@ -523,12 +563,43 @@ class FenicsxSolverBackend:
                     for bc in forms.bcs:  # start from the prescribed values
                         bc.set(uh.x.array)
                     residual = ufl.action(forms.a, uh) - forms.L + terms.form
+                    update = combined_update(extra)
+                    update(uh)  # the set-up of the non-local terms fails here, if it does
+                    lagged = any(term.lagged for term in extra)
+                    settings = newton_options(step.solver, options)
+                    if extra and not lagged:  # quasi-Newton: linear convergence
+                        settings["snes_max_it"] *= NONLOCAL_ITERATION_FACTOR
                     newton = NewtonSolver(
-                        residual, uh, forms.bcs, newton_options(step.solver, options), prefix
+                        residual,
+                        uh,
+                        forms.bcs,
+                        settings,
+                        prefix,
+                        update=update if extra and not lagged else None,
                     )
-                    newton.solve()
+                    outer = None
+                    if lagged:
+                        outer = solve_lagged(
+                            newton.solve,
+                            extra,
+                            uh,
+                            step.solver.relative_tolerance,
+                            step.solver.max_iterations,
+                            comm,
+                        )
+                    else:
+                        newton.solve()
+                    update(uh)  # consistent with the solution, for the boundary flows
                     statistics = newton.statistics
+                    if nonlocal_reports is not None:
+                        nonlocal_reports.extend(
+                            _nonlocal_report(label, term, outer) for term in extra
+                        )
                 elif isinstance(step, Transient):
+                    if extra:
+                        names = ", ".join(term.name for term in extra)
+                        msg = f"{names} cannot be solved in a transient step yet"
+                        raise SimulationError(msg)
                     uh = fem.Function(forms.space, name=forms.field_name)
                     quasi_static = setup.interface.quasi_static  # no time derivative
                     start = (terms.guess if terms is not None else 0.0) if quasi_static else None
@@ -695,6 +766,14 @@ class FenicsxSolverBackend:
             formulation.nonlinear(group, setup, u)
             for group, u in zip(groups, unknowns, strict=True)
         ]
+        for group, u in zip(groups, unknowns, strict=True):
+            refuse_nonlocal(
+                formulation,
+                group,
+                setup,
+                u,
+                "with a condition that breaks the field on an interface (ADR 0020)",
+            )
         spaces = {
             region: part.space
             for group, part in zip(groups, forms, strict=True)
@@ -896,6 +975,44 @@ class FenicsxSolverBackend:
         return output, summary, dofs, statistics, quantities, sampler
 
 
+def _nonlocal_terms(
+    formulation: FenicsxFormulation,
+    context: FenicsxContext,
+    setup: PhysicsSetup,
+    u: Any,
+    terms: NonlinearTerms | None,
+) -> list[NonlocalTerm]:
+    """Return the formulation's non-local terms for this setup (ADR 0022); none without the hook.
+
+    Raises
+    ------
+    SimulationError
+        If there are some but no nonlinear terms (whose forms must use them).
+    """
+    terms_of = getattr(formulation, "nonlocal_terms", None)
+    extra: list[NonlocalTerm] = [] if terms_of is None else list(terms_of(context, setup, u))
+    if extra and terms is None:
+        msg = "the formulation returned non-local terms without nonlinear forms that use them"
+        raise SimulationError(msg)
+    return extra
+
+
+def _nonlocal_report(
+    label: str, term: NonlocalTerm, lagged: tuple[int, float] | None
+) -> dict[str, Any]:
+    """Manifest entry of a non-local term: physics, name, strategy and the term's own report."""
+    entry: dict[str, Any] = {
+        "physics": label,
+        "name": term.name,
+        "strategy": "lagged" if term.lagged else "exact_residual",
+    }
+    if lagged is not None:
+        entry["lagged_iterations"], entry["lagged_change"] = lagged
+    if term.report is not None:
+        entry.update(term.report())
+    return entry
+
+
 def known_fields(
     model: SimulationModel, states: Mapping[str, Any], exclude: list[str]
 ) -> dict[str, Any]:
@@ -1070,6 +1187,8 @@ def _range_warning(
 def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[tuple[str, float]]:
     """Integrate ``integrand`` over each named boundary of the model, summed over the processes.
 
+    A mapping of boundary names to integrands is integrated on those boundaries only.
+
     Uses :meth:`FenicsxContext.ds`, so axisymmetric models carry the weight
     ``2 pi r``. Each exterior facet belongs to one process, so the local
     integrals add up to the global one.
@@ -1086,6 +1205,12 @@ def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[t
     values = []
     for name in context.model.geometry.boundary_names:
         if str(name) not in context.meshed.boundary_tags:  # pragma: no cover - mesher ensures it
+            continue
+        if isinstance(integrand, Mapping):  # one integrand per boundary, on those only
+            if str(name) not in integrand:
+                continue
+            local = fem.assemble_scalar(fem.form(integrand[str(name)] * context.ds([name])))
+            values.append((str(name), float(comm.allreduce(float(local), op=MPI.SUM))))
             continue
         local = fem.assemble_scalar(fem.form(integrand * context.ds([name])))
         values.append((str(name), float(comm.allreduce(float(local), op=MPI.SUM))))

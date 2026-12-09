@@ -14,13 +14,22 @@ visibility fraction of :mod:`~omphys_heat.infrastructure.radiation.occlusion`.
 The result is the matrix of exchange areas ``S_ab = A_a F_ab`` between patches; the
 reciprocity and summation correction is the separate step
 :func:`~omphys_heat.infrastructure.radiation.correction.correct_view_factors`.
+
+**Distributed rows** (ADR 0022 §4 (b)). Given a communicator (``rank``, ``size`` and
+``allgather``, as mpi4py's), the facets (rows) are split among the processes in whole
+blocks of the canonical order, the same blocks for any number of processes; each
+process computes the exchange areas of its facets with every facet (both ``i -> j``
+and ``j -> i``: twice the pairs of the serial path, but in parallel), summed into
+patches per facet, and the rows are gathered and summed into patches in canonical facet
+order. The geometry is replicated, so every process can
+compute any row, and the result is the same, bit for bit, on any number of processes.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 
@@ -54,6 +63,29 @@ where something blocks the view); ``hybrid``: rays for every pair against every 
 (the same factors as ``auto``, slower: a check of the culling)."""
 
 _PAIRS_PER_BLOCK = 500_000
+
+AXISYMMETRIC_SECTORS = 64
+"""Azimuthal sectors of the revolved surface of an axisymmetric model, by default."""
+
+
+class Communicator(Protocol):
+    """What the distributed computation needs of a communicator (mpi4py's has it)."""
+
+    @property
+    def rank(self) -> int:
+        """Number of this process."""
+        ...
+
+    @property
+    def size(self) -> int:
+        """Number of processes."""
+        ...
+
+    def allgather(self, sendobj: Any) -> list[Any]:
+        """Gather one object from every process, in rank order, on every process."""
+        ...
+
+
 _TOLERANCE = 1e-9
 """Distance, relative to the surface's size, below which a point counts as on a plane."""
 
@@ -129,8 +161,38 @@ class ViewFactors:
         return np.asarray(self.factors.sum(axis=1), dtype=np.float64)
 
 
+def view_factor_key(
+    mesh: SurfaceMesh, settings: ViewFactorSettings, sectors: int | None = None
+) -> str:
+    """Cache key of the view factors of ``mesh`` (before computing them).
+
+    Parameters
+    ----------
+    mesh : SurfaceMesh
+        The surface (the 2D ``(r, z)`` one on axisymmetric models).
+    settings : ViewFactorSettings
+        Method and resolution.
+    sectors : int or None
+        Sectors of revolution on an axisymmetric model; ``None`` otherwise.
+
+    Returns
+    -------
+    str
+        The key :func:`compute_view_factors` or :func:`compute_axisymmetric_view_factors`
+        gives the result.
+    """
+    canon = canonicalize(mesh)
+    if sectors is None:
+        extra: dict[str, Any] = {"dimension": mesh.dim, "axisymmetric": False}
+    else:
+        extra = {"dimension": 2, "axisymmetric": True, "sectors": sectors}
+    return cache_key(canon, {**settings.as_dict(), **extra})
+
+
 def compute_view_factors(
-    mesh: SurfaceMesh, settings: ViewFactorSettings | None = None
+    mesh: SurfaceMesh,
+    settings: ViewFactorSettings | None = None,
+    comm: Communicator | None = None,
 ) -> ViewFactors:
     """View factors between the patches of a 3D or planar 2D surface.
 
@@ -138,9 +200,12 @@ def compute_view_factors(
     ----------
     mesh : SurfaceMesh
         Triangles (3D) or segments (2D planar, infinitely long strips), oriented
-        towards the radiating side.
+        towards the radiating side. With ``comm``, the same on every process.
     settings : ViewFactorSettings, optional
         Method and resolution; the defaults of ADR 0022.
+    comm : Communicator, optional
+        Distribute the rows among the processes (see the module docstring); every
+        process gets the whole result. ``None``: the serial path (each pair once).
 
     Returns
     -------
@@ -148,13 +213,18 @@ def compute_view_factors(
     """
     settings = settings or ViewFactorSettings()
     canon = canonicalize(mesh)
-    exchange, areas, occluded = _exchange(canon, mesh.n_patches, settings, rows=None, weight=1.0)
-    key = cache_key(canon, {**settings.as_dict(), "dimension": mesh.dim, "axisymmetric": False})
+    exchange, areas, occluded = _exchange(
+        canon, mesh.n_patches, settings, rows=None, weight=1.0, comm=comm
+    )
+    key = view_factor_key(mesh, settings)
     return _in_input_order(exchange, areas, canon.patch_order, key, occluded)
 
 
 def compute_axisymmetric_view_factors(
-    mesh: SurfaceMesh, sectors: int = 64, settings: ViewFactorSettings | None = None
+    mesh: SurfaceMesh,
+    sectors: int = AXISYMMETRIC_SECTORS,
+    settings: ViewFactorSettings | None = None,
+    comm: Communicator | None = None,
 ) -> ViewFactors:
     """View factors between rings of a 2D axisymmetric surface, by revolution.
 
@@ -171,6 +241,8 @@ def compute_axisymmetric_view_factors(
         Azimuthal sectors of the virtual 3D surface.
     settings : ViewFactorSettings, optional
         Method and resolution.
+    comm : Communicator, optional
+        Distribute the rows of sector 0 among the processes (see the module docstring).
 
     Returns
     -------
@@ -189,17 +261,14 @@ def compute_axisymmetric_view_factors(
     canon3 = canonicalize(revolved.mesh)
     rows = np.nonzero(revolved.sector[canon3.facet_order] == 0)[0].astype(np.int64)
     exchange3, areas3, occluded = _exchange(
-        canon3, mesh.n_patches, settings, rows=rows, weight=float(sectors)
+        canon3, mesh.n_patches, settings, rows=rows, weight=float(sectors), comm=comm
     )
     # canon3's patch numbers -> canon2's patch numbers (the revolved mesh's own).
     exchange = np.empty_like(exchange3)
     exchange[np.ix_(canon3.patch_order, canon3.patch_order)] = exchange3
     areas = np.empty_like(areas3)
     areas[canon3.patch_order] = areas3
-    key = cache_key(
-        canon2,
-        {**settings.as_dict(), "dimension": 2, "axisymmetric": True, "sectors": sectors},
-    )
+    key = view_factor_key(mesh, settings, sectors)
     return _in_input_order(exchange, areas, canon2.patch_order, key, occluded)
 
 
@@ -247,8 +316,13 @@ def _exchange(
     settings: ViewFactorSettings,
     rows: IntArray | None,
     weight: float,
+    comm: Communicator | None = None,
 ) -> tuple[FloatArray, FloatArray, bool]:
-    """Patch exchange areas (canonical order), patch areas and whether rays were cast."""
+    """Patch exchange areas (canonical order), patch areas and whether rays were cast.
+
+    With ``comm``, the rows (every facet, or ``rows``) are split among the processes and
+    gathered (see the module docstring).
+    """
     coords = canon.coords
     n, _, dim = coords.shape
     areas = facet_sizes(coords)
@@ -264,6 +338,19 @@ def _exchange(
         if blockers.size:
             bvh = BoundingVolumeHierarchy(coords[blockers], blockers)
     occluded = bvh is not None
+    every = np.arange(n, dtype=np.int64) if rows is None else rows
+    if comm is not None:
+        # Whole blocks of _pair_blocks per process: the blocks (and so the order of every
+        # sum inside the quadrature) are the same on any number of processes.
+        step = max(1, _PAIRS_PER_BLOCK // max(n, 1))
+        blocks = -(-every.size // step)
+        begin = step * ((blocks * comm.rank) // comm.size)
+        end = step * ((blocks * (comm.rank + 1)) // comm.size)
+        mine = every[begin:end]
+        where = np.full(n, -1, dtype=np.int64)
+        where[mine] = np.arange(mine.size)
+        partial = np.zeros((mine.size, n_patches))
+        rows = mine
     exchange = np.zeros((n_patches, n_patches))
     for first, second in _pair_blocks(n, rows):
         # Vertices of each facet relative to the other's plane: a pair where either is
@@ -290,11 +377,16 @@ def _exchange(
         if bvh is not None:
             seen = np.nonzero(s > 0.0)[0]
             s[seen] *= visibility(coords, normals, bvh, first[seen], second[seen], settings.rays)
-        if rows is None:
+        if comm is not None:
+            np.add.at(partial, (where[first], patch[second]), s)
+        elif rows is None:
             np.add.at(exchange, (patch[first], patch[second]), s)
             np.add.at(exchange, (patch[second], patch[first]), s)
         else:
             np.add.at(exchange, (patch[first], patch[second]), weight * s)
+    if comm is not None:
+        gathered = np.concatenate(comm.allgather(partial), axis=0)
+        np.add.at(exchange, patch[every], weight * gathered)
     patch_areas = np.zeros(n_patches)
     np.add.at(patch_areas, patch, areas)
     return exchange, patch_areas, occluded

@@ -166,6 +166,9 @@ def run_command(
         typer.echo(f"    {line}")
     for line in _coupling_lines(report.result.info.get("coupling", ())):
         typer.echo(f"    {line}")
+    for entry in report.result.info.get("nonlocal", ()):  # e.g. radiation enclosures, ADR 0022
+        if entry.get("summary"):
+            typer.echo(f"    {entry['physics']}: {entry['summary']}")
     for note in report.result.info.get("notes", ()):
         typer.echo(f"    note: {note}")
     for line in _range_lines(report.result.warnings):

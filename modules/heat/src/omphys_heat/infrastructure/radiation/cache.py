@@ -5,7 +5,7 @@ settings, which the cache key covers. They are stored as ``.npz`` in **canonical
 order**, so a later run with the same geometry numbered differently (another mesh
 numbering, another MPI partition) reads them back in its own order. By default the file
 lives next to the results, ``results/<name>/cache/`` + :func:`cache_file_name`; choosing
-the directory is the caller's (the run wiring comes with ADR 0022's PR 4).
+the directory is the caller's (the heat formulation's enclosures, ADR 0022 PR 4).
 """
 
 from __future__ import annotations
