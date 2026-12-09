@@ -1,6 +1,6 @@
 # ADR 0014: CAD sources map solids by name and faces by position, with a mapping report
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-08), as proposed
 - **Date:** 2026-12-08
 
 ## Context

@@ -60,7 +60,7 @@ physics:
 
 studies:
   main:                           # study name
-    coupling_strategy: monolithic # monolithic | segregated
+    coupling_strategy: segregated # segregated (default) | monolithic
     steps:
       - type: stationary
         physics: [heat]           # optional; default: all
