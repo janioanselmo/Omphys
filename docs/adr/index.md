@@ -36,5 +36,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0027-physics-extension-points
 0028-second-order-time-and-eigenvalue-studies
 0030-installer-and-distribution
+0031-physics-options-and-hyperelasticity
 template
 ```

@@ -938,11 +938,22 @@ class FenicsxContext:
             expression = to_ufl(value, UflScope({n: x[i] for i, n in enumerate(names)}, now, {}))
         return fem.Expression(expression, space.element.interpolation_points)
 
-    def interpolate(self, target: Any, value: ParameterValue, what: str = "the value") -> None:
+    def interpolate(
+        self,
+        target: Any,
+        value: ParameterValue,
+        what: str = "the value",
+        *,
+        follow_time: bool = False,
+    ) -> None:
         """Fill a dolfinx function with a value at the current :attr:`time`.
 
         A constant fills every degree of freedom; an expression or a table in
-        space and time is interpolated into the function's space.
+        space and time is interpolated into the function's space. With
+        ``follow_time``, a value that depends on time is interpolated again by
+        :meth:`update`, like the data of :meth:`dirichlet` (for essential
+        conditions a formulation builds itself, e.g. on one component of a
+        vector field).
 
         Parameters
         ----------
@@ -952,6 +963,8 @@ class FenicsxContext:
             The value, e.g. an initial temperature.
         what : str, optional
             What the value is, for messages.
+        follow_time : bool, optional
+            Interpolate a value that depends on time again at each change of time.
 
         Raises
         ------
@@ -961,8 +974,11 @@ class FenicsxContext:
         if isinstance(value, Quantity):
             target.x.array[:] = value.si_value
             return
-        target.interpolate(self._compiled(value, target.function_space, what))
+        compiled = self._compiled(value, target.function_space, what)
+        target.interpolate(compiled)
         target.x.scatter_forward()
+        if follow_time and Dependence.TIME in value.depends_on():
+            self._updates.append((target, compiled))
 
     def dirichlet(
         self, space: Any, boundaries: Iterable[Identifier], value: ParameterValue

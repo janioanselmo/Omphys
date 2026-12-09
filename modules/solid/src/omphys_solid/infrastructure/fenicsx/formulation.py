@@ -1,4 +1,4 @@
-r"""Linear elasticity for FEniCSx: stationary, and the inertia of natural modes.
+r"""Elasticity for FEniCSx: linear (stationary, natural modes) and hyperelastic.
 
 Weak form, for the displacement :math:`\mathbf{u}` in m and every test function
 :math:`\mathbf{v}` whose components vanish where the displacement is prescribed:
@@ -50,6 +50,46 @@ restrained (in plane strain with its :math:`zz` component, in plane stress with
 stress is :math:`\boldsymbol{\sigma}(\mathbf{u}) - \boldsymbol{\sigma}^*`; the von
 Mises stress and the reactions include it. dolfinx and ufl are imported inside the
 methods.
+
+Hyperelasticity (``material_model: saint_venant_kirchhoff`` or ``neo_hookean``,
+ADR 0031) is written in the total Lagrangian form, on the reference
+configuration: with the deformation gradient :math:`\mathbf{F} = \mathbf{I} +
+\nabla \mathbf{u}` (3x3; :math:`F_{zz} = 1` in plane strain, :math:`F_{\theta\theta}
+= 1 + u_r / r` when axisymmetric) and the first Piola-Kirchhoff stress
+:math:`\mathbf{P}(\mathbf{F})` of the model,
+
+.. math::
+
+    \int_\Omega \mathbf{P}(\mathbf{F}) : \nabla \mathbf{v} \, dX
+    + \sum_{\text{pressure}} \int_\Gamma p \, J \mathbf{F}^{-T} \mathbf{N}
+    \cdot \mathbf{v} \, dS
+    = \int_\Omega \mathbf{f}_0 \cdot \mathbf{v} \, dX
+    + \sum_{\text{traction}} \int_\Gamma \mathbf{t}_0 \cdot \mathbf{v} \, dS
+
+(:math:`\nabla \mathbf{v}` with the hoop term :math:`v_r / r` when axisymmetric).
+The traction, the body force and the weight are dead loads per unit of reference
+area or volume (nominal); the pressure follows the deformed surface. The residual
+goes to the backend as nonlinear terms (:class:`NonlinearTerms`), so Newton's
+method runs with the exact Jacobian UFL derives from it. Models:
+
+- Saint Venant-Kirchhoff: :math:`\mathbf{P} = \mathbf{F} \mathbf{S}`, :math:`\mathbf{S}
+  = \lambda \operatorname{tr}(\mathbf{E}) \mathbf{I} + 2 \mu \mathbf{E}`,
+  :math:`\mathbf{E} = (\mathbf{F}^T \mathbf{F} - \mathbf{I}) / 2`;
+- compressible neo-Hookean (:math:`\psi = \tfrac{\mu}{2} (I_1 - 3) - \mu \ln J +
+  \tfrac{\lambda}{2} (\ln J)^2`): :math:`\mathbf{P} = \mu (\mathbf{F} - \mathbf{F}^{-T}) +
+  \lambda \ln J \, \mathbf{F}^{-T}`, :math:`J = \det \mathbf{F}`;
+
+both with the Lamé parameters of :math:`E` and :math:`\nu`, so both reduce to linear
+elasticity for small strains. The von Mises stress is that of the Cauchy stress
+:math:`\boldsymbol{\sigma} = J^{-1} \mathbf{P} \mathbf{F}^T` (in the deformed
+configuration, at the material points: the output is on the reference mesh), and
+the Cauchy components are written as ``cauchy_stress_<ij>`` (``xx``, ``yy``,
+``zz``, ``xy``, ``xz``, ``yz`` in 3D; ``xx``, ``yy``, ``xy`` and the out-of-plane
+``zz`` in plane strain; ``rr``, ``zz``, ``rz`` and the hoop ``hoop`` when
+axisymmetric). The reaction forces are those of the residual: the force on the
+deformed body, in N (or N/m). Plane stress and eigenstrains (thermal expansion)
+are refused with a hyperelastic model, as are inertia and natural modes (the
+backend refuses nonlinear terms there).
 """
 
 from __future__ import annotations
@@ -59,7 +99,7 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.materials import ConstantModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.shared import Identifier, InvariantViolationError, UnknownEntityError
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -68,6 +108,7 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
+from omphys.infrastructure.fenicsx.context import WeightedMeasure
 from omphys_solid.domain import components
 
 FIELD = "displacement"
@@ -75,6 +116,13 @@ EIGENSTRAIN_KEY = "solid.eigenstrain"
 """Key, in ``FenicsxContext.store``, of the function that adds an eigenstrain (see above)."""
 FORCE_UNITS = {"m^2": "N", "m": "N/m"}
 """Unit of the boundary force, by the unit of the boundary measure."""
+MATERIAL_MODEL = "material_model"
+"""Option of the setup that picks the constitutive model (ADR 0031)."""
+LINEAR = "linear_elastic"
+HYPERELASTIC = ("saint_venant_kirchhoff", "neo_hookean")
+"""Material models solved in the total Lagrangian form (large deformations)."""
+QUADRATURE_EXTRA = 2
+"""Quadrature degree of the hyperelastic forms: twice the element degree plus this."""
 
 
 class SolidFenicsxFormulation:
@@ -152,6 +200,60 @@ class SolidFenicsxFormulation:
             lam = 2 * lam * mu / (lam + 2 * mu)
         return lam, mu
 
+    def material_model(self, setup: PhysicsSetup) -> str:
+        """Return the setup's ``material_model`` (``linear_elastic`` where there is no option)."""
+        try:
+            return setup.option(MATERIAL_MODEL)
+        except UnknownEntityError:  # plane stress offers no choice
+            return LINEAR
+
+    def hyperelastic(self, setup: PhysicsSetup) -> bool:
+        """Whether the setup is solved in the total Lagrangian form (large deformations)."""
+        return self.material_model(setup) in HYPERELASTIC
+
+    def gradient_3d(self, context: FenicsxContext, u: Any) -> Any:
+        """3x3 gradient of a vector: zero out of plane, hoop ``u_r / r`` when axisymmetric."""
+        import ufl
+
+        g = ufl.grad(u)
+        if context.dimension == 3 and not context.axisymmetric:
+            return g
+        hoop = u[0] / context.radius if context.axisymmetric else 0
+        return ufl.as_matrix([[g[0, 0], g[0, 1], 0], [g[1, 0], g[1, 1], 0], [0, 0, hoop]])
+
+    def deformation_gradient(self, context: FenicsxContext, u: Any) -> Any:
+        """Deformation gradient F = I + grad u, 3x3 (``F_zz = 1`` in plane strain)."""
+        import ufl
+
+        return ufl.Identity(3) + self.gradient_3d(context, u)
+
+    def piola(self, setup: PhysicsSetup, F: Any, lam: Any, mu: Any) -> Any:  # noqa: N803
+        """First Piola-Kirchhoff stress P(F) of the setup's hyperelastic model, in Pa.
+
+        Raises
+        ------
+        SimulationError
+            For a model that is not hyperelastic.
+        """
+        import ufl
+
+        model = self.material_model(setup)
+        if model == "neo_hookean":
+            inverse_t = ufl.inv(F).T
+            return mu * (F - inverse_t) + lam * ufl.ln(ufl.det(F)) * inverse_t
+        if model == "saint_venant_kirchhoff":
+            green = (F.T * F - ufl.Identity(3)) / 2
+            return F * (lam * ufl.tr(green) * ufl.Identity(3) + 2 * mu * green)
+        msg = f"physics {setup.label}: material_model {model} is not hyperelastic"
+        raise SimulationError(msg)
+
+    def cauchy(self, context: FenicsxContext, u: Any, lam: Any, mu: Any) -> Any:
+        """Cauchy stress J^-1 P F^T (3x3, deformed configuration) of a hyperelastic setup, Pa."""
+        import ufl
+
+        F = self.deformation_gradient(context, u)  # noqa: N806
+        return self.piola(context.setup, F, lam, mu) * F.T / ufl.det(F)
+
     def strain(self, context: FenicsxContext, u: Any) -> Any:
         """Small strain tensor: 2x2 or 3x3, and 3x3 with the hoop term when axisymmetric."""
         import ufl
@@ -203,6 +305,13 @@ class SolidFenicsxFormulation:
         context.store[EIGENSTRAIN_KEY + ".list"] = added
 
         def add(eps: Any, v: Any) -> Any:
+            if self.hyperelastic(context.setup):
+                msg = (
+                    f"physics {context.setup.label}: an eigenstrain (thermal expansion) with "
+                    f"material_model {self.material_model(context.setup)} needs a multiplicative "
+                    "split of the deformation gradient, not available yet; use linear_elastic"
+                )
+                raise SimulationError(msg)
             added.append(eps)
             lam, mu = self.lame(context)  # again: the members' functions, not placeholders
             return ufl.inner(self.eigenstress(context, eps, lam, mu), self.strain(context, v))
@@ -238,7 +347,10 @@ class SolidFenicsxFormulation:
         """Von Mises equivalent stress, in Pa, as a UFL expression."""
         import ufl
 
-        sigma = self.stress_3d(context, u, lam, mu)
+        if self.hyperelastic(context.setup):
+            sigma = self.cauchy(context, u, lam, mu)
+        else:
+            sigma = self.stress_3d(context, u, lam, mu)
         s = ufl.dev(sigma)
         return ufl.sqrt(1.5 * ufl.inner(s, s))
 
@@ -286,8 +398,12 @@ class SolidFenicsxFormulation:
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
         lam, mu = self.lame(context)
-        a = ufl.inner(self.stress(context, u, lam, mu), self.strain(context, v)) * dx
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
+        hyperelastic = self.hyperelastic(setup)
+        if hyperelastic:  # the whole internal force is in the nonlinear terms
+            a = zero * ufl.inner(u, v) * dx
+        else:
+            a = ufl.inner(self.stress(context, u, lam, mu), self.strain(context, v)) * dx
         rhs: Any = zero * v[0] * dx
         bcs = []
         n = ufl.FacetNormal(context.mesh)
@@ -315,6 +431,8 @@ class SolidFenicsxFormulation:
                 t = self._vector(context, setup, owner, p, "traction", axes)
                 rhs += ufl.dot(t, v) * context.ds(condition.boundaries)
             elif kind == "pressure":
+                if hyperelastic:
+                    continue  # a follower load: in the nonlinear terms
                 pressure = context.value(p.value("pressure"))
                 rhs += -pressure * ufl.dot(n, v) * context.ds(condition.boundaries)
             else:
@@ -363,8 +481,33 @@ class SolidFenicsxFormulation:
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:
-        """Return ``None``: linear elasticity is linear."""
-        return None
+        """Return the hyperelastic residual (module docstring); ``None`` for linear elasticity.
+
+        ``P(F) : grad v`` over the body plus the follower pressure ``p J F^-T N . v``
+        on its boundaries; Newton starts from zero displacement. The integrals use
+        quadrature of degree ``2 p + 2`` (:data:`QUADRATURE_EXTRA`): UFL's estimate
+        for the rational integrand (``F^-1``, ``ln J``) grows with every factor.
+        """
+        if not self.hyperelastic(setup):
+            return None
+        import ufl
+
+        v = ufl.TestFunction(u.function_space)
+        quadrature = 2 * u.function_space.ufl_element().embedded_superdegree + QUADRATURE_EXTRA
+        lam, mu = self.lame(context)
+        F = self.deformation_gradient(context, u)  # noqa: N806
+        dx = with_degree(context.dx(), quadrature)
+        form = ufl.inner(self.piola(setup, F, lam, mu), self.gradient_3d(context, v)) * dx
+        normal = ufl.FacetNormal(context.mesh)
+        n3 = normal if normal.ufl_shape[0] == 3 else ufl.as_vector([normal[0], normal[1], 0])
+        v3 = v if len(v.ufl_shape) and v.ufl_shape[0] == 3 else ufl.as_vector([v[0], v[1], 0])
+        area = ufl.det(F) * ufl.inv(F).T * n3  # J F^-T N: the deformed area vector
+        for condition in setup.boundary_conditions:
+            if str(condition.type) == "pressure":
+                pressure = context.value(condition.parameters.value("pressure"))
+                ds = with_degree(context.ds(condition.boundaries), quadrature)
+                form += pressure * ufl.dot(area, v3) * ds
+        return NonlinearTerms(form, 0.0)
 
     def boundary_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -383,20 +526,77 @@ class SolidFenicsxFormulation:
     def derived_fields(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> list[DerivedField]:
-        """Return the von Mises stress, projected onto the displacement's Lagrange degree."""
+        """Return the von Mises stress, projected onto the displacement's Lagrange degree.
+
+        A hyperelastic setup also gets the components of the Cauchy stress
+        (``cauchy_stress_<ij>``, module docstring).
+        """
         lam, mu = self.lame(context)
         degree = u.function_space.ufl_element().embedded_superdegree
+        hyperelastic = self.hyperelastic(setup)
+        quadrature = 2 * degree + QUADRATURE_EXTRA if hyperelastic else None
         stress = project(
             context,
             self.von_mises(context, u, lam, mu),
             ("Lagrange", degree),
             f"omphys_vm_{setup.label}_",
+            quadrature,
         )
-        return [DerivedField("von_mises_stress", "Pa", stress)]
+        derived = [DerivedField("von_mises_stress", "Pa", stress)]
+        if hyperelastic:
+            sigma = self.cauchy(context, u, lam, mu)
+            for name, (i, j) in cauchy_components(context).items():
+                derived.append(
+                    DerivedField(
+                        f"cauchy_stress_{name}",
+                        "Pa",
+                        project(
+                            context,
+                            sigma[i, j],
+                            ("Lagrange", degree),
+                            f"omphys_cauchy_{name}_{setup.label}_",
+                            quadrature,
+                        ),
+                    )
+                )
+        return derived
 
 
-def project(context: FenicsxContext, expression: Any, element: Any, prefix: str) -> Any:
+def with_degree(measure: Any, degree: int) -> Any:
+    """Return the same measure (weighted or not) with a fixed quadrature degree."""
+    if isinstance(measure, WeightedMeasure):
+        return WeightedMeasure(measure.measure(degree=degree), measure.weight)
+    return measure(degree=degree)
+
+
+def cauchy_components(context: FenicsxContext) -> dict[str, tuple[int, int]]:
+    """Names and indices (in the 3x3 tensor) of the Cauchy stress components written."""
+    if context.axisymmetric:
+        return {"rr": (0, 0), "zz": (1, 1), "rz": (0, 1), "hoop": (2, 2)}
+    if context.dimension == 3:
+        return {
+            "xx": (0, 0),
+            "yy": (1, 1),
+            "zz": (2, 2),
+            "xy": (0, 1),
+            "xz": (0, 2),
+            "yz": (1, 2),
+        }
+    return {"xx": (0, 0), "yy": (1, 1), "xy": (0, 1), "zz": (2, 2)}
+
+
+def project(
+    context: FenicsxContext,
+    expression: Any,
+    element: Any,
+    prefix: str,
+    quadrature_degree: int | None = None,
+) -> Any:
     """L2 projection of a scalar UFL expression onto a space of the mesh.
+
+    ``quadrature_degree`` fixes the quadrature of the right-hand side (UFL's
+    estimate otherwise; it is far too high for the rational stresses of
+    hyperelasticity).
 
     Solved with conjugate gradients and a Jacobi preconditioner (a mass
     matrix), which runs in parallel without a direct solver. The integrals
@@ -414,9 +614,10 @@ def project(context: FenicsxContext, expression: Any, element: Any, prefix: str)
     space = fem.functionspace(context.mesh, element)
     w, q = ufl.TrialFunction(space), ufl.TestFunction(space)
     dx = ufl.dx(domain=context.mesh)
+    rhs_dx = dx if quadrature_degree is None else dx(degree=quadrature_degree)
     problem = LinearProblem(
         w * q * dx,
-        expression * q * dx,
+        expression * q * rhs_dx,
         petsc_options={
             "ksp_type": "cg",
             "pc_type": "jacobi",
@@ -470,7 +671,7 @@ def _component_bc(
     ).astype(np.int32)
     dofs = fem.locate_dofs_topological((sub, collapsed), context.dimension - 1, facets)
     prescribed = fem.Function(collapsed)
-    context.interpolate(prescribed, value, "a prescribed displacement")
+    context.interpolate(prescribed, value, "a prescribed displacement", follow_time=True)
     return fem.dirichletbc(prescribed, dofs, sub)
 
 

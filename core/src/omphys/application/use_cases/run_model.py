@@ -297,6 +297,15 @@ def run_model(
             str(setup.label): {
                 "type": str(setup.interface.name),
                 "discretization": {"degree": setup.discretization.degree},
+                **(
+                    {  # every option, with the default where the model gives none (ADR 0031)
+                        "options": {
+                            str(o.name): setup.option(o.name) for o in setup.interface.options
+                        }
+                    }
+                    if setup.interface.options
+                    else {}
+                ),
             }
             for setup in model.physics
         },

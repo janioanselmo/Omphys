@@ -275,3 +275,70 @@ def test_velocity_is_the_rate_of_the_displacement() -> None:
         "r",
     )
     assert Quantity.of(1, target.unit).has_dimension_of("m/s")
+
+
+def test_material_model_option_only_without_plane_stress() -> None:
+    option = SOLID_MECHANICS.option("material_model")
+    assert option.choices == ("linear_elastic", "saint_venant_kirchhoff", "neo_hookean")
+    assert option.default == "linear_elastic"
+    assert SOLID_MECHANICS_PLANE_STRESS.options == ()
+
+
+OPTIONS_MODEL = """\
+schema_version: 1
+name: options
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [a, b]
+  source: {{primitive: rectangle, size: [1 m, 1 m], sides: {{a: xmin, b: xmax}}}}
+materials:
+  m: {{regions: body, properties: {{youngs_modulus: 1 MPa, poissons_ratio: 0.3}}}}
+physics:
+  solid:
+    type: {physics}
+    options: {options}
+    boundary_conditions:
+      - {{type: fixed, boundaries: a}}
+      - {{type: pressure, boundaries: b, pressure: 1 kPa}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("physics", "options", "problem"),
+    [
+        ("solid_mechanics", "{}", None),
+        ("solid_mechanics", "{material_model: neo_hookean}", None),
+        ("solid_mechanics", "{material_model: saint_venant_kirchhoff}", None),
+        ("solid_mechanics", "{material_model: linear_elastic}", None),
+        (
+            "solid_mechanics",
+            "{material_model: mooney_rivlin}",
+            "option material_model is 'mooney_rivlin'; choose one of linear_elastic, "
+            "saint_venant_kirchhoff, neo_hookean",
+        ),
+        ("solid_mechanics", "{model: neo_hookean}", "has no option model"),
+        (
+            "solid_mechanics_plane_stress",
+            "{material_model: neo_hookean}",
+            "has no option material_model (options: none)",
+        ),
+    ],
+)
+def test_material_model_is_chosen_under_options(
+    physics: str, options: str, problem: str | None, tmp_path: Path
+) -> None:
+    path = tmp_path / "model.yaml"
+    path.write_text(OPTIONS_MODEL.format(physics=physics, options=options), encoding="utf-8")
+    report = validate(path)
+    messages = [str(p) for p in report.problems]
+    if problem is None:
+        assert report.ok, messages
+        assert report.model is not None
+        chosen = [str(name) for name, _ in report.model.physics[0].options]
+        assert chosen == ([] if options == "{}" else ["material_model"])
+    else:
+        assert any(problem in m for m in messages), messages
+        assert all("options" in p.location for p in report.problems), messages

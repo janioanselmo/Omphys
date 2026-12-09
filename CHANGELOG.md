@@ -11,6 +11,24 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Hyperelasticity in `omphys-solid` (ADR 0031, ticket `SOLID_MECHANICS_MODULE`):
+  `options: {material_model: neo_hookean}` (compressible) or `saint_venant_kirchhoff` on
+  `solid_mechanics` (3D, plane strain, axisymmetric), from the material's `E` and `ν`; total
+  Lagrangian form, the whole residual as nonlinear terms so the backend's Newton's method
+  runs with the exact Jacobian; dead tractions and body forces per reference area/volume,
+  follower pressure; outputs the Cauchy `von_mises_stress` and `cauchy_stress_<ij>`, and the
+  reactions from the residual. Loads and prescribed displacements of the solid may now vary
+  in time, so a transient step applies load increments (the quasi-static solid is solved at
+  each instant from the previous one). Refused with a message: hyperelastic plane stress,
+  thermal expansion, inertia and modes with a hyperelastic model; incompressible materials
+  (what the mixed form needs is in ADR 0031). Verified: @VERIFIED@
+- Physics options (ADR 0031): a physics may offer choices among named alternatives
+  (`PhysicsOption`, `PhysicsInterface.options`), made once per setup under the physics'
+  `options` block of the model file and read with `PhysicsSetup.option(name)`; `omphys
+  validate` reports an unknown option or choice at `physics.<label>.options.<key>`.
+  `FenicsxContext.interpolate(..., follow_time=True)` re-interpolates a time-dependent value
+  at each change of time, like `dirichlet` (for essential conditions a formulation builds on
+  one component of a vector field).
 - Dynamic steps, continued (ADR 0028, ticket `DYNAMICS_STUDIES`): initial values by
   component and initial velocity (`initial: {displacement_y: ..., velocity_x: ...}`,
   constants or expressions in space; components left out start at zero;

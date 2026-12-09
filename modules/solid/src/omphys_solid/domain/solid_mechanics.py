@@ -1,4 +1,4 @@
-r"""Declarative description of solid mechanics: linear elasticity, stationary.
+r"""Declarative description of solid mechanics: linear elasticity and hyperelasticity.
 
 Strong form, for the displacement :math:`\mathbf{u}` in m, small strains
 :math:`\boldsymbol{\varepsilon} = \tfrac12 (\nabla \mathbf{u} + \nabla \mathbf{u}^T)`
@@ -50,6 +50,18 @@ temperature). A setup with ``dynamics: dynamic`` is solved with inertia instead
 (elastodynamics, :math:`\rho \ddot{\mathbf{u}} - \nabla \cdot \boldsymbol{\sigma} =
 \mathbf{f}`, generalized-alpha, ADR 0028), from rest unless a previous step or an
 initial value says otherwise.
+
+Large deformations (ADR 0031): ``solid_mechanics`` offers the option
+``material_model``: ``linear_elastic`` (the default, small strains),
+``saint_venant_kirchhoff`` or ``neo_hookean`` (compressible). The last two are
+hyperelastic, solved in the total Lagrangian form with Newton's method, from the
+same :math:`E` and :math:`\nu` (:math:`\mu` and :math:`\lambda` as above), so
+they reduce to linear elasticity for small strains. Their tractions and body
+forces are per unit of reference area and volume; the pressure follows the
+deformed surface. Loads are applied in increments with a transient step, solved
+quasi-statically at each instant from the previous one (loads that grow with
+``t``). ``solid_mechanics_plane_stress`` offers no such option (plane stress
+with a hyperelastic law needs the out-of-plane stretch as an extra unknown).
 """
 
 from __future__ import annotations
@@ -67,6 +79,7 @@ from omphys.domain.physics import (
     Finding,
     ParameterSpec,
     PhysicsInterface,
+    PhysicsOption,
     PhysicsSetup,
     Placement,
     Source,
@@ -78,6 +91,8 @@ AXES = ("x", "y", "z", "r")
 """Every component name a vector parameter may carry; :func:`components` says which apply."""
 
 SPACE = frozenset({Dependence.SPACE})
+SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
+"""Loads and prescribed displacements may vary in space and time (load increments)."""
 
 
 def components(space: Space) -> tuple[str, ...]:
@@ -109,7 +124,7 @@ def _vector(prefix: str, unit: str, what: str) -> tuple[ParameterSpec, ...]:
             unit,
             f"{what}, {axis} component.",
             required=False,
-            varies_in=SPACE,
+            varies_in=SPACE_TIME,
         )
         for axis in AXES
     )
@@ -147,7 +162,7 @@ BOUNDARY_CONDITIONS = (
                 "pressure",
                 "Pa",
                 "Pressure on the boundary; positive pushes on the body.",
-                varies_in=SPACE,
+                varies_in=SPACE_TIME,
             ),
         ),
         description="Normal pressure: sigma . n = -p n.",
@@ -260,11 +275,22 @@ DISPLACEMENT = FieldVariable(
 Initial values (``initial:``) by component or whole, constants or expressions in
 space: ``displacement_x``, ``velocity_z``; components left out start at zero."""
 
+MATERIAL_MODEL = PhysicsOption(
+    Identifier("material_model"),
+    ("linear_elastic", "saint_venant_kirchhoff", "neo_hookean"),
+    "linear_elastic",
+    description=(
+        "Constitutive model: linear_elastic (small strains), or the hyperelastic "
+        "saint_venant_kirchhoff and neo_hookean (compressible), for large deformations."
+    ),
+)
+"""The ``material_model`` option of ``solid_mechanics`` (ADR 0031)."""
+
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
     description=(
-        "Linear elastic solid, stationary and natural modes: 3D, 2D axisymmetric, and plane 2D "
-        "in plane strain."
+        "Elastic solid, linear or hyperelastic (material_model), stationary and natural modes: "
+        "3D, 2D axisymmetric, and plane 2D in plane strain."
     ),
     variables=(DISPLACEMENT,),
     boundary_condition_types=BOUNDARY_CONDITIONS,
@@ -273,6 +299,7 @@ SOLID_MECHANICS = PhysicsInterface(
     degrees=(1, 2),
     quasi_static=True,
     rules=(solid_rules,),
+    options=(MATERIAL_MODEL,),
 )
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(

@@ -22,6 +22,7 @@ from omphys.domain.physics.discretization import (
     DiscretizationSection,
     check_degree,
 )
+from omphys.domain.physics.options import PhysicsOption
 from omphys.domain.physics.parameters import ParameterSpec, ParameterValue, check_parameters
 from omphys.domain.physics.variables import (
     FieldVariable,
@@ -210,6 +211,9 @@ class PhysicsInterface:
         Rules that look at several conditions together or at the model's
         space (e.g. which conditions may share a boundary, what is refused in
         1D); checked by the model, located at their own fields.
+    options : tuple of PhysicsOption, optional
+        Choices a model makes once per setup under the physics' ``options``
+        block (e.g. a solid's ``material_model``, ADR 0031); unique names.
 
     Raises
     ------
@@ -229,10 +233,12 @@ class PhysicsInterface:
     quasi_static: bool = False
     discretization_sections: tuple[DiscretizationSection, ...] = ()
     rules: tuple[SetupRule, ...] = ()
+    options: tuple[PhysicsOption, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "degrees", tuple(self.degrees))
+        object.__setattr__(self, "options", tuple(self.options))
         object.__setattr__(self, "discretization_sections", tuple(self.discretization_sections))
         object.__setattr__(self, "rules", tuple(self.rules))
         if not self.degrees:
@@ -255,6 +261,7 @@ class PhysicsInterface:
             ("source types", [s.name for s in self.source_types]),
             ("material properties", [p.name for p in self.material_properties]),
             ("discretization sections", [s.name for s in self.discretization_sections]),
+            ("options", [o.name for o in self.options]),
         ]
         named = [str(p.name) for p in self.material_properties if p.is_identifier]
         if named:
@@ -276,6 +283,22 @@ class PhysicsInterface:
                 f"transient steps: {', '.join(stored)}"
             )
             raise InvariantViolationError(msg)
+
+    def option(self, name: Identifier | str) -> PhysicsOption:
+        """Return the option called ``name`` (ADR 0031).
+
+        Raises
+        ------
+        UnknownEntityError
+            If the physics offers no such option.
+        """
+        wanted = Identifier(str(name))
+        for option in self.options:
+            if option.name == wanted:
+                return option
+        offered = _listing(o.name for o in self.options) if self.options else "none"
+        msg = f"physics {self.name} has no option {name} (options: {offered})"
+        raise UnknownEntityError(msg)
 
     def variable(self, name: Identifier | str) -> FieldVariable:
         """Return a field variable by name.
@@ -445,6 +468,10 @@ class PhysicsSetup:
     damping : RayleighDamping or None, optional
         Rayleigh damping of a physics with a second-order field, used when a
         transient step solves it with inertia; none by default.
+    options : tuple of (Identifier, str), optional
+        Choices of the physics' options (ADR 0031), by name; each must be an
+        option of the interface and one of its choices, at most once. Options
+        left out take their default (:meth:`option`).
 
     Raises
     ------
@@ -471,6 +498,7 @@ class PhysicsSetup:
     equation_regions: tuple[tuple[Identifier, ValuePath], ...] = ()
     dynamics: Dynamics | None = None
     damping: RayleighDamping | None = None
+    options: tuple[tuple[Identifier, str], ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
@@ -489,8 +517,14 @@ class PhysicsSetup:
             "initial_conditions",
             "other_fields",
             "equation_regions",
+            "options",
         ):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
+        if repeated := _repeated(name for name, _ in self.options):
+            msg = f"physics {self.label} gives options more than once: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        for key, choice in self.options:
+            self.interface.option(key).check(choice, context=f"physics {self.label}")
         if repeated := _repeated(self.regions):
             msg = f"physics {self.label} lists regions more than once: {', '.join(repeated)}"
             raise InvariantViolationError(msg)
@@ -527,6 +561,17 @@ class PhysicsSetup:
         if self.dynamics is None:
             return self.interface.quasi_static
         return self.dynamics is Dynamics.QUASI_STATIC
+
+    def option(self, name: Identifier | str) -> str:
+        """Return the choice of an option: the one given, else the option's default.
+
+        Raises
+        ------
+        UnknownEntityError
+            If the physics offers no such option.
+        """
+        spec = self.interface.option(name)
+        return next((choice for key, choice in self.options if key == spec.name), spec.default)
 
     def scope(self, coordinates: Iterable[str] = COORDINATES) -> Scope:
         """Variables an expression of this setup may use (ADR 0015, ADR 0018 section 5).

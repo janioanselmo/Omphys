@@ -289,6 +289,10 @@ class PhysicsDoc(_Strict):
     ``equation`` is the block of a physics configured by the model, such as a
     user-written PDE (type ``pde``, ADR 0026): its keys depend on the physics,
     which reads and checks them; other physics take no ``equation``.
+
+    ``options`` picks, by name, among the choices a physics offers (ADR 0031),
+    e.g. ``{material_model: neo_hookean}`` for a solid; options left out take
+    the physics' default.
     """
 
     type: str
@@ -300,6 +304,7 @@ class PhysicsDoc(_Strict):
     discretization: DiscretizationDoc | None = None
     dynamics: Literal["quasi_static", "dynamic"] | None = None
     damping: DampingDoc | None = None
+    options: dict[str, str] = Field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- couplings
