@@ -468,6 +468,7 @@ class _Converter:
                 self.warnings.append(Problem(finding.message, finding.path))
             elif finding.severity is Severity.NOTE:
                 self.notes.append(Problem(finding.message, finding.path))
+        self.notes.extend(subdomain_notes(model))
         self.notes.extend(solve_order_notes(model))
         return model
 
@@ -920,6 +921,35 @@ def _step(doc: StationaryDoc | TransientDoc) -> Step:
         strategy,
         coupling,
     )
+
+
+def subdomain_notes(model: SimulationModel) -> list[Problem]:
+    """Return one note per physics with its regions, when some physics is on part of them.
+
+    ADR 0025: a physics whose ``regions`` leave a region out is solved on a
+    sub-mesh of its regions. Each physics gets its regions (or "every region")
+    and its one-sided interfaces, with the side that is in it; models whose
+    physics all apply everywhere get no note. The area of the cut (the faces
+    between the physics' regions and the others, insulated unless an interface
+    there has a condition) is known once the mesh exists: ``omphys run`` reports it.
+    """
+    if all(model.is_whole_domain(setup) for setup in model.physics):
+        return []
+    notes: list[Problem] = []
+    for setup in model.physics:
+        path: Location = ("physics", str(setup.label))
+        if model.is_whole_domain(setup):
+            notes.append(Problem(f"physics {setup.label}: every region", path))
+            continue
+        regions = ", ".join(str(r) for r in model.regions_of(setup))
+        text = f"physics {setup.label}: regions {regions} only (solved on a sub-mesh)"
+        sided = model.one_sided_interfaces(setup)
+        if sided:
+            text += "; one-sided interfaces (outer faces for it): " + ", ".join(
+                f"{name} (side {side})" for name, side in sided
+            )
+        notes.append(Problem(text, (*path, "regions")))
+    return notes
 
 
 def solve_order_notes(model: SimulationModel) -> list[Problem]:

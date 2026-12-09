@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Physics on part of the regions, domain rules (ADR 0025, PR 1; ticket `SUBDOMAIN_PHYSICS`).
+  `SimulationModel.is_whole_domain`, `face_role` (`FaceRole`: outer, internal, one-sided,
+  outside), `inner_side` and `one_sided_interfaces`. Rule 1: an interface with one side in
+  a physics' regions is an outer face for it (types for outer boundaries, normal out of the
+  regions); one with no side in them takes no condition of that physics. Rule 3: a field
+  of another physics is read (material table, expression, coupling) only inside the
+  regions of the physics that solves it. `omphys validate` lists the regions of every
+  physics and its one-sided interfaces when some physics is on part of the regions.
 - Surface-to-surface radiation solved with one patch per named boundary (ADR 0022
   PR 4). `omphys run` solves `surface_to_surface` with
   `discretization.surface_to_surface.patches: boundaries` in stationary steps: view

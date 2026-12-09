@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from enum import Enum
 
 from omphys.domain.coupling import CouplingSetup, coupled_groups
 from omphys.domain.expressions import (
@@ -86,6 +87,35 @@ class ModelValidationError(InvariantViolationError):
 
 Located = tuple[str, ProblemPath]
 """A problem message and where it is."""
+
+
+class FaceRole(Enum):
+    """What a named boundary is for one physics (ADR 0025, section 2).
+
+    Attributes
+    ----------
+    OUTER
+        An outer boundary of the model. For a physics on part of the regions,
+        whether it touches them is known only after meshing (checked then).
+    INTERNAL
+        An interface with both sides in the physics' regions: an internal face
+        of the physics (ADR 0020).
+    ONE_SIDED
+        An interface with exactly one side in the physics' regions: an outer
+        face *for the physics*, with the normal out of its regions.
+    OUTSIDE
+        An interface with no side in the physics' regions.
+    """
+
+    OUTER = "outer"
+    INTERNAL = "internal"
+    ONE_SIDED = "one_sided"
+    OUTSIDE = "outside"
+
+    @property
+    def is_outer(self) -> bool:
+        """Whether conditions meant for outer boundaries go here (``OUTER`` or ``ONE_SIDED``)."""
+        return self in (FaceRole.OUTER, FaceRole.ONE_SIDED)
 
 
 def _repeated(items: Iterable[object]) -> list[str]:
@@ -235,10 +265,13 @@ class SimulationModel:
         in a physics no transient step solves, or a time table with
         ``extrapolation: error`` that does not cover the times it is used at,
         probes with a repeated name, the wrong number of coordinates or a
-        negative radius, and conditions in the wrong place (ADR 0020): a type
-        meant for outer boundaries on an interface or the other way round, a
-        condition on an interface with a side outside the physics' regions,
-        or an interface value that depends on a solved field; and the errors
+        negative radius, and conditions in the wrong place (ADR 0020, refined
+        by ADR 0025 rule 1): a type meant for outer boundaries on an interface
+        inside the physics or the other way round, a type meant for interfaces
+        on an interface with only one side in the physics' regions (which is an
+        outer face for it), any condition on an interface with no side in them,
+        or an interface value that depends on a solved field; a field of another
+        physics read where that physics is not solved (ADR 0025, rule 3); and the errors
         of each physics' own rules (:attr:`PhysicsInterface.rules`, see
         :meth:`findings`). For couplings (ADR 0018, section 2): a role bound to
         an unknown physics or to a physics of a type it refuses, a bound physics
@@ -278,6 +311,7 @@ class SimulationModel:
             *self._check_varying_values(),
             *self._check_probes(),
             *self._check_placements(),
+            *self._check_reads(),
             *(
                 (finding.message, finding.path)
                 for finding in self.findings()
@@ -334,6 +368,49 @@ class SimulationModel:
     def regions_of(self, setup: PhysicsSetup) -> tuple[Identifier, ...]:
         """Regions where a physics applies: its own list, or every region if empty."""
         return setup.regions or self.geometry.region_names
+
+    def is_whole_domain(self, setup: PhysicsSetup) -> bool:
+        """Whether a physics applies to every region (else it is solved on part of them).
+
+        ADR 0025: a physics whose ``regions`` leave some region out is solved
+        on a sub-mesh of its regions; a list of every region is the whole domain.
+        """
+        return set(self.regions_of(setup)) >= set(self.geometry.region_names)
+
+    def face_role(self, setup: PhysicsSetup, boundary: Identifier | str) -> FaceRole:
+        """Return what a named boundary is for a physics: outer, internal, one-sided or outside.
+
+        Raises
+        ------
+        UnknownEntityError
+            If the geometry has no such boundary.
+        """
+        sides = self.geometry.boundary(boundary).sides
+        if sides is None:
+            return FaceRole.OUTER
+        covered = set(self.regions_of(setup))
+        inside = sum(side in covered for side in sides)
+        return (FaceRole.OUTSIDE, FaceRole.ONE_SIDED, FaceRole.INTERNAL)[inside]
+
+    def inner_side(self, setup: PhysicsSetup, boundary: Identifier | str) -> Identifier | None:
+        """Return the side of a one-sided interface in the physics; ``None`` for other faces."""
+        if self.face_role(setup, boundary) is not FaceRole.ONE_SIDED:
+            return None
+        covered = set(self.regions_of(setup))
+        sides = self.geometry.boundary(boundary).sides
+        assert sides is not None
+        return next(side for side in sides if side in covered)
+
+    def one_sided_interfaces(
+        self, setup: PhysicsSetup
+    ) -> tuple[tuple[Identifier, Identifier], ...]:
+        """Return every interface with one side in a physics, and that side, in model order."""
+        found = []
+        for name in self.geometry.interface_names:
+            side = self.inner_side(setup, name)
+            if side is not None:
+                found.append((name, side))
+        return tuple(found)
 
     def solvers_of(self, name: Identifier | str) -> tuple[Identifier, ...]:
         """Labels of the physics that solve a field, in model order."""
@@ -960,7 +1037,13 @@ class SimulationModel:
         return problems
 
     def _check_placements(self) -> list[Located]:
-        """Check conditions against outer boundaries and interfaces (ADR 0020, rules 3, 5, 6)."""
+        """Check where conditions go (ADR 0020 rules 3, 5, 6, refined by ADR 0025 rule 1).
+
+        An outer boundary of the model and a one-sided interface are outer faces
+        for the physics: ``OUTER`` and ``ANY`` types; an interface with both sides
+        in the physics is internal: ``INTERFACE`` and ``ANY`` types; an interface
+        with no side in it takes no condition of the physics.
+        """
         problems: list[Located] = []
         for setup in self.physics:
             covered = set(self.regions_of(setup))
@@ -972,33 +1055,192 @@ class SimulationModel:
                     "boundary_conditions",
                     index,
                 )
+                at: ProblemPath = (*path, "boundaries")
                 placement = setup.interface.boundary_condition_type(condition.type).placement
                 on_interface = False
                 for name in condition.boundaries:
                     if not self.geometry.has_boundary(name):
                         continue  # already reported
                     boundary = self.geometry.boundary(name)
-                    if not placement.allows(interface=boundary.is_interface):
+                    role = self.face_role(setup, name)
+                    if role is FaceRole.OUTSIDE:
+                        assert boundary.sides is not None
                         problems.append(
-                            (_misplaced(where, boundary.name, placement), (*path, "boundaries"))
+                            (
+                                f"{where}: interface {boundary.name} lies between "
+                                f"{boundary.sides[0]} and {boundary.sides[1]}, outside the "
+                                f"regions of physics {setup.label} "
+                                f"({_listing(self.regions_of(setup))})",
+                                at,
+                            )
                         )
                         continue
-                    if boundary.sides is None:
-                        continue
-                    on_interface = True
-                    outside = [side for side in boundary.sides if side not in covered]
-                    if outside:
+                    if role is FaceRole.ONE_SIDED and placement is Placement.INTERFACE:
+                        assert boundary.sides is not None
+                        outside = [side for side in boundary.sides if side not in covered]
                         problems.append(
                             (
                                 f"{where}: interface {boundary.name} is between "
                                 f"{boundary.sides[0]} and {boundary.sides[1]}, but physics "
                                 f"{setup.label} does not cover {_listing(outside)}",
-                                (*path, "boundaries"),
+                                at,
                             )
                         )
+                        continue
+                    if role is not FaceRole.ONE_SIDED and not placement.allows(
+                        interface=boundary.is_interface
+                    ):
+                        problems.append((_misplaced(where, boundary.name, placement), at))
+                        continue
+                    on_interface = on_interface or role is FaceRole.INTERNAL
                 if on_interface:
                     problems.extend(self._field_dependent(setup, index, where, path))
         return problems
+
+    def _check_reads(self) -> list[Located]:
+        """Check that a field is read only where it is solved (ADR 0025, rule 3, X1).
+
+        Where a physics reads the field of another one (a material table, an
+        expression of a condition or a source, a coupling term), that place
+        must lie inside the regions of the physics that solves the field. A
+        one-sided interface counts as inside its side in the reader; an outer
+        boundary of the model is not checked here (its regions are known after
+        meshing). Fields that no physics or two physics solve are reported by
+        :meth:`_check_field_needs`.
+        """
+        problems: list[Located] = []
+        for setup in self.physics:
+            own = {v.name for v in setup.interface.variables}
+            base: ProblemPath = ("physics", str(setup.label))
+            reader_regions = self.regions_of(setup)
+            specs = [s.name for s in setup.interface.material_properties]
+            problems.extend(
+                self._table_reads(f"physics {setup.label}", specs, reader_regions, own)
+            )
+            for item in setup.varying_values:
+                assert isinstance(item.value, Expression)
+                places = self._places(setup, item.path)
+                for name in item.value.fields:
+                    if Identifier(name) in own:
+                        continue
+                    outside = self._outside_solver(Identifier(name), places)
+                    if outside is None:
+                        continue
+                    solver, missing = outside
+                    problems.append(
+                        (
+                            f"physics {setup.label}, {item.owner}: {item.name} reads {name} in "
+                            f"{_listing(missing)}, but {name} is solved by physics {solver.label} "
+                            f"only in {_listing(self.regions_of(solver))}",
+                            (*base, *item.path),
+                        )
+                    )
+        for coupling in self.couplings:
+            regions = self.coupling_regions(coupling)
+            properties = [
+                p.name for role in coupling.interface.roles for p in role.material_properties
+            ]
+            bound = set(coupling.physics)
+            for read in coupling.interface.reads:
+                outside = self._outside_solver(read.field, regions, exclude=bound)
+                if outside is None:
+                    continue
+                solver, missing = outside
+                problems.append(
+                    (
+                        f"coupling {coupling.label} reads {read.field} in {_listing(missing)}, "
+                        f"but {read.field} is solved by physics {solver.label} only in "
+                        f"{_listing(self.regions_of(solver))}",
+                        ("couplings", str(coupling.label)),
+                    )
+                )
+            problems.extend(
+                (message, ("couplings", str(coupling.label)))
+                for message, _ in self._table_reads(
+                    f"coupling {coupling.label}", properties, regions, set(), exclude=bound
+                )
+            )
+        return problems
+
+    def _table_reads(
+        self,
+        reader: str,
+        properties: Iterable[Identifier],
+        regions: Iterable[Identifier],
+        own: set[Identifier],
+        exclude: set[Identifier] | None = None,
+    ) -> list[Located]:
+        """Material tables in another physics' field, in regions where that field is not solved."""
+        problems: list[Located] = []
+        names = tuple(properties)
+        for region in regions:
+            material = self.material_of(region)
+            if material is None:
+                continue
+            for name in names:
+                if not material.has_property(name):
+                    continue
+                model = material.get_property(name).model
+                if not isinstance(model, TabulatedModel) or model.variable in own:
+                    continue
+                outside = self._outside_solver(model.variable, (region,), exclude)
+                if outside is None:
+                    continue
+                solver = outside[0]
+                label = self._assignment_of(region)
+                problems.append(
+                    (
+                        f"{reader}: material {material.id} in region {region}: {name} is "
+                        f"tabulated in {model.variable}, which physics {solver.label} solves "
+                        f"only in {_listing(self.regions_of(solver))}",
+                        ("materials", str(label)) if label else (),
+                    )
+                )
+        return problems
+
+    def _outside_solver(
+        self,
+        field: Identifier,
+        regions: Iterable[Identifier],
+        exclude: set[Identifier] | None = None,
+    ) -> tuple[PhysicsSetup, tuple[Identifier, ...]] | None:
+        """Return the physics that solves a field and the given regions outside it, if any.
+
+        ``None`` when the regions lie inside, or when no physics or more than one
+        solves the field (reported elsewhere). ``exclude`` drops some solvers: a
+        coupling's own physics, whose regions already contain the coupling's.
+        """
+        solvers = [s for s in self.solvers_of(field) if not exclude or s not in exclude]
+        if len(solvers) != 1:
+            return None
+        solver = self.physics_setup(solvers[0])
+        covered = set(self.regions_of(solver))
+        missing = tuple(r for r in regions if r not in covered)
+        return (solver, missing) if missing else None
+
+    def _places(self, setup: PhysicsSetup, path: tuple[str | int, ...]) -> tuple[Identifier, ...]:
+        """Regions a value of a setup is evaluated in, from its path (ADR 0025, rule 3).
+
+        A source acts in its regions (or the physics'); a condition on an
+        interface sits on both of its sides when they are in the physics, on its
+        inner side when one-sided; a condition on an outer boundary is checked
+        after meshing (no region here); an initial value applies to the
+        physics' regions.
+        """
+        kind = path[0] if path else ""
+        if kind == "sources":
+            source = setup.sources[int(path[1])]
+            return source.regions or self.regions_of(setup)
+        if kind == "boundary_conditions":
+            regions: list[Identifier] = []
+            for name in setup.boundary_conditions[int(path[1])].boundaries:
+                if not self.geometry.has_boundary(name):
+                    continue
+                sides = self.geometry.boundary(name).sides or ()
+                covered = set(self.regions_of(setup))
+                regions.extend(s for s in sides if s in covered and s not in regions)
+            return tuple(regions)
+        return self.regions_of(setup)
 
     def _field_dependent(
         self, setup: PhysicsSetup, index: int, where: str, path: ProblemPath

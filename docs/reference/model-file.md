@@ -84,6 +84,56 @@ output:                           # optional; file formats of the fields, see "O
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
 
+## Physics on part of the regions
+
+`physics.<label>.regions` lists the regions where the physics' equation,
+unknowns and conditions exist (ADR 0025). Without it, or with every region
+listed, the physics covers the whole geometry. With part of the regions, it is
+solved on a sub-mesh of them: a heat physics in the electrodes and the medium
+of a dish whose plastic it leaves out, an electric physics in the conductors
+only.
+
+```yaml
+geometry:
+  regions: [medium, anode, dish]
+  boundaries: [anode_top, dish_outer]
+  interfaces:
+    wet_wall: {between: [medium, dish]}   # optional: only to name the cut
+physics:
+  electric:
+    type: electric_currents
+    regions: [medium, anode]              # active only here
+    boundary_conditions:
+      - {type: electric_potential, boundaries: anode_top, electric_potential: 5 V}
+      - {type: ground, boundaries: wet_wall}   # an outer face for this physics
+```
+
+The boundary of the physics is made of three kinds of faces:
+
+- **Outer boundaries** of the model that touch its regions. A condition may name
+  one only if all of it touches them (checked by `omphys run`, after meshing:
+  a boundary under both an active and an inactive region is an error with the
+  fraction found; restrict it with a selector or split it).
+- **One-sided interfaces**: interfaces with one side in the regions. They are
+  outer faces *for this physics*: they take the conditions meant for outer
+  boundaries (convection, a fixed potential, a flux) and not those meant for
+  interfaces; the normal points out of the physics' regions.
+- **Cut faces**: faces between the physics' regions and the others, not in any
+  declared interface. They get the natural condition of the physics (zero normal
+  flux: thermal or electric insulation); `omphys run` reports their area. To put
+  a condition there, declare the interface.
+
+An interface with both sides in the regions is an internal face of the physics
+(see [Interfaces between regions](#interfaces-between-regions)); one with no
+side in them takes no condition of that physics. Sources must lie in the
+physics' regions, and materials need the physics' properties only there. A
+field is read only where it is solved: a material table, an expression or a
+coupling that reads the field of another physics must lie inside the regions of
+that physics.
+
+`omphys validate` lists, when some physics is on part of the regions, the
+regions of every physics and its one-sided interfaces with the side in it.
+
 ## Interfaces between regions
 
 `geometry.interfaces` names internal faces: the faces two regions share
@@ -994,9 +1044,13 @@ with a coupled group, and adaptive time steps for coupled physics.
   every region where a physics applies has the material properties it needs.
 - Interfaces: `between` names two different declared regions; names are unique
   among regions, boundaries and interfaces; `geometry.source.interfaces` names
-  declared interfaces; a condition goes where its type allows (outer boundary
-  or interface), and both sides of an interface with a condition are in the
-  physics' regions.
+  declared interfaces; a condition goes where its type allows: an outer
+  boundary or an interface with one side in the physics' regions takes types
+  for outer boundaries, an interface with both sides in them takes types for
+  interfaces, and an interface with no side in them takes no condition of that
+  physics (see [Physics on part of the regions](#physics-on-part-of-the-regions)).
+- Fields read across physics: a material table, an expression or a coupling that
+  reads the field of another physics lies inside the regions of that physics.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics.
 - Couplings and fields read from other physics: see

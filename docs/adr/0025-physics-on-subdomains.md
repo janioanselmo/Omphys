@@ -604,3 +604,25 @@ geometry of the first benchmark, not the design.
    sub-domain is useful and testable); PR 3 does. *Recommendation:* PRs 1–2
    right after ADR 0020 class 2 lands (to reuse its sub-mesh helper), PR 3
    after ADR 0018 PR 2.
+
+## Notes from the implementation
+
+### Note (2026-12-09): PR 1 implemented (domain rules, `omphys validate`)
+
+- `SimulationModel.is_whole_domain`, `face_role` (`FaceRole`: `OUTER`, `INTERNAL`,
+  `ONE_SIDED`, `OUTSIDE`; the fourth names an interface with no side in the physics),
+  `inner_side` and `one_sided_interfaces`.
+- Rule 1 replaces the placement check of ADR 0020 (rules 3 and 5): the messages of an
+  outer type on an internal interface, of an interface type on an outer boundary and of
+  an interface type on a one-sided interface ("does not cover") are unchanged; a
+  condition on an interface with no side in the physics is a new error. A one-sided
+  interface takes `OUTER` and `ANY` types, and its values may depend on the field (ADR
+  0020 rule 6 is for internal faces, where the side would be ambiguous).
+- Rule 3 is checked for material tables of the physics and of couplings, for
+  expressions of sources (their regions), of conditions on interfaces (the sides in the
+  reader) and of initial values (the reader's regions); conditions on outer boundaries
+  are left to the run, as the ADR says. A coupling's reads of its own bound physics need
+  no check (ADR 0018 rule 3 already keeps its regions inside them).
+- `omphys validate` prints the regions of every physics, and the one-sided interfaces
+  with the side in it, only when some physics is on part of the regions (the output of
+  other models is unchanged).
