@@ -2,15 +2,31 @@ r"""Non-local residual terms in Newton's method (ADR 0022, §3).
 
 A formulation with :class:`~omphys.infrastructure.fenicsx.context.NonlocalTerm` items
 writes them in its ``nonlinear`` forms through coefficients (dolfinx constants or
-functions) that ``update(u)`` computes from the whole field. Two ways to solve:
+functions) that ``update(u)`` computes from the whole field. Three ways to solve:
 
-- **Exact residual, local Jacobian** (option B, the default):
-  :func:`install_update` wraps the residual callback of a dolfinx
-  ``NonlinearProblem`` so that SNES updates the coefficients from its current
-  iterate before every residual evaluation (line search and convergence test
-  included). The residual is the exact discrete one, so the converged answer
-  is; the Jacobian is UFL's derivative with the coefficients held fixed, which
-  makes Newton's method a quasi-Newton method (linear convergence).
+- **Exact residual, exact Jacobian** (option C, the default when every term
+  gives its ``jacobian``): :func:`install_update` wraps the residual callback of
+  a dolfinx ``NonlinearProblem`` so that SNES updates the coefficients from its
+  current iterate before every residual evaluation (line search and
+  convergence test included), and :func:`install_jacobian` makes the SNES
+  operator :math:`J = J_\mathrm{local} + \sum \ell_i K_{ij} r_j^\mathsf{T}`
+  (a :class:`~omphys.infrastructure.fenicsx.context.LowRankJacobian` per term)
+  without forming it: a PETSc ``python`` matrix applies the assembled local
+  Jacobian and the low-rank correction, and the local Jacobian is the matrix
+  the preconditioner is built from. A rank-:math:`p` correction of an exactly
+  inverted matrix leaves at most :math:`p + 1` distinct eigenvalues, so GMRES
+  preconditioned by the LU factorisation of :math:`J_\mathrm{local}` (the
+  direct solver) solves each Newton step in at most :math:`p + 1` iterations:
+  :func:`exact_jacobian_options` turns ``preonly`` (and ``cg``, since :math:`J`
+  is not symmetric) into ``gmres``, with a relative tolerance of
+  :data:`DIRECT_KSP_RTOL` for the direct solver. Newton's method then converges
+  quadratically. Dense assembly of the coupling into the sparse matrix was not
+  chosen: it would couple every degree of freedom of each radiating boundary
+  with every other one (fill-in of :math:`O(n_\Gamma^2)`).
+- **Exact residual, local Jacobian** (option B, for a term without
+  ``jacobian``): the residual as above; the Jacobian is UFL's derivative with
+  the coefficients held fixed, which makes Newton's method a quasi-Newton
+  method (linear convergence).
 - **Lagged** (option A, a fallback): :func:`solve_lagged` keeps the coefficients
   fixed during each Newton solve and repeats update and solve until they change
   by less than the study's relative tolerance (a fixed-point iteration).
@@ -22,11 +38,16 @@ lazily.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.infrastructure.fenicsx.context import NonlocalTerm
+from omphys.infrastructure.fenicsx.context import LowRankJacobian, NonlocalTerm
+
+DIRECT_KSP_RTOL = 1.0e-12
+"""Relative tolerance of GMRES in a Newton step with the exact Jacobian and the direct
+solver (the local Jacobian factorised as preconditioner): tight, so that the step is
+the exact Newton step and the convergence quadratic."""
 
 
 def combined_update(terms: Sequence[NonlocalTerm]) -> Callable[[Any], None]:
@@ -66,6 +87,121 @@ def install_update(problem: Any, u: Any, update: Callable[[Any], None]) -> None:
         function(solver, x, b, *extra, **named)
 
     snes.setFunction(residual, vector, args=args, kargs=kargs)
+
+
+def exact_jacobian_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the SNES options for the exact Jacobian of non-local terms (module docstring).
+
+    The operator is not symmetric and only its preconditioner matrix is
+    assembled: ``preonly`` (the direct solver, LU of the local Jacobian)
+    becomes GMRES with :data:`DIRECT_KSP_RTOL`, ``cg`` becomes GMRES with the
+    same preconditioner and tolerances; other Krylov methods are kept.
+    """
+    settings = dict(options)
+    kind = settings.get("ksp_type")
+    if kind == "preonly":
+        settings["ksp_type"] = "gmres"
+        settings["ksp_rtol"] = DIRECT_KSP_RTOL
+    elif kind == "cg":
+        settings["ksp_type"] = "gmres"
+    return settings
+
+
+class _LowRankOperator:
+    """Context of the PETSc ``python`` matrix ``J_local + sum_i l_i (K r^T)_i`` (option C)."""
+
+    def __init__(self, local: Any) -> None:
+        self.local = local
+        self.blocks: list[tuple[list[Any], Any, list[Any]]] = []
+
+    def refresh(self, derivatives: Sequence[LowRankJacobian], bcs: Sequence[Any]) -> None:
+        """Assemble the vectors of every derivative at the current field (collective)."""
+        import numpy as np
+        from dolfinx.fem.petsc import assemble_vector, set_bc
+        from petsc4py import PETSc
+
+        def vector(form: Any) -> Any:
+            b = assemble_vector(form)
+            b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+            set_bc(b, bcs, alpha=0.0)  # no coupling through rows or columns of fixed values
+            return b
+
+        self.free()
+        for d in derivatives:
+            coupling = np.asarray(d.coupling, dtype=float)
+            self.blocks.append(
+                ([vector(f) for f in d.left], coupling, [vector(f) for f in d.right])
+            )
+
+    def free(self) -> None:
+        """Free the vectors now (the same point on every process; see ``_PseudoTransient``)."""
+        for left, _, right in self.blocks:
+            for v in (*left, *right):
+                v.destroy()
+        self.blocks = []
+
+    def destroy(self, mat: Any) -> None:
+        """Free the vectors when PETSc destroys the matrix."""
+        del mat
+        self.free()
+
+    def mult(self, mat: Any, x: Any, y: Any) -> None:
+        """``y = J x``."""
+        import numpy as np
+
+        del mat
+        self.local.mult(x, y)
+        for left, coupling, right in self.blocks:
+            y.maxpy(coupling @ np.array([r.dot(x) for r in right]), left)
+
+    def multTranspose(self, mat: Any, x: Any, y: Any) -> None:  # noqa: N802 - PETSc's name
+        """``y = J^T x``."""
+        import numpy as np
+
+        del mat
+        self.local.multTranspose(x, y)
+        for left, coupling, right in self.blocks:
+            y.maxpy(coupling.T @ np.array([v.dot(x) for v in left]), right)
+
+
+def install_jacobian(
+    problem: Any, jacobians: Sequence[Callable[[], LowRankJacobian]], bcs: Sequence[Any]
+) -> None:
+    """Make the SNES operator of ``problem`` the exact Jacobian of its non-local terms.
+
+    The local Jacobian is still assembled by dolfinx, into ``problem.A``, which
+    stays the matrix the preconditioner is built from; the operator is a PETSc
+    ``python`` matrix that adds the low-rank derivative of each term (see the
+    module docstring). The SNES options must suit a non-symmetric operator
+    (:func:`exact_jacobian_options`).
+
+    Parameters
+    ----------
+    problem : dolfinx.fem.petsc.NonlinearProblem
+        A single-field problem (not a block one).
+    jacobians : sequence of callable
+        The terms' ``jacobian``, called after the local Jacobian is assembled
+        at the iterate (which the problem's function then holds).
+    bcs : sequence
+        The problem's Dirichlet conditions: the correction leaves out their rows
+        and columns, as the local Jacobian does.
+    """
+    from petsc4py import PETSc
+
+    snes = problem.solver
+    local = problem.A
+    _, _, (assemble, args, kargs) = snes.getJacobian()
+    operator = _LowRankOperator(local)
+    shell = PETSc.Mat().createPython(local.getSizes(), operator, comm=local.comm)
+    shell.setUp()
+
+    def jacobian(solver: Any, x: Any, matrix: Any, preconditioner: Any) -> None:
+        del matrix, preconditioner  # the local Jacobian goes to problem.A, always
+        assemble(solver, x, local, local, *args, **(kargs or {}))
+        operator.refresh([j() for j in jacobians], bcs)
+
+    snes.setJacobian(jacobian, shell, local)
+    problem.exact_jacobian = (shell, operator)  # owned by the problem, freed with it
 
 
 def _values(terms: Sequence[NonlocalTerm]) -> list[Any]:

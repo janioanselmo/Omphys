@@ -238,6 +238,12 @@ class NewtonSolver:
         evaluation, also those of the continuation: the coefficients of
         non-local terms (ADR 0022, see
         :mod:`~omphys.infrastructure.fenicsx.nonlocal_terms`).
+    jacobians : sequence of callable, optional
+        The ``jacobian`` of those non-local terms (single-field residuals only):
+        Newton's method then uses the exact Jacobian, also in the continuation,
+        with the options of
+        :func:`~omphys.infrastructure.fenicsx.nonlocal_terms.exact_jacobian_options`
+        (ADR 0022 option C).
     """
 
     def __init__(
@@ -251,16 +257,25 @@ class NewtonSolver:
         measures: Sequence[Any] = (),
         mesh: Any = None,
         update: Callable[[Any], None] | None = None,
+        jacobians: Sequence[Callable[[], Any]] = (),
     ) -> None:
         """Compile the residual and its Jacobian; the continuation is compiled on first need."""
         from dolfinx.fem.petsc import NonlinearProblem
 
-        from omphys.infrastructure.fenicsx.nonlocal_terms import install_update
+        from omphys.infrastructure.fenicsx.nonlocal_terms import (
+            exact_jacobian_options,
+            install_jacobian,
+            install_update,
+        )
 
         self.u = u
         self.residual = residual
         self.bcs = list(bcs)
-        self.options = dict(options)
+        self.jacobians = list(jacobians)
+        if self.jacobians and isinstance(residual, list | tuple):
+            msg = "the exact Jacobian of non-local terms is not available for block residuals"
+            raise SimulationError(msg)
+        self.options = exact_jacobian_options(options) if self.jacobians else dict(options)
         self.prefix = prefix
         self.blocked = isinstance(residual, list | tuple)
         self.entity_maps = list(entity_maps)
@@ -278,6 +293,8 @@ class NewtonSolver:
         self.update = update
         if update is not None:
             install_update(self.problem, u, update)
+        if self.jacobians:
+            install_jacobian(self.problem, self.jacobians, self.bcs)
         self.rtol = float(self.problem.solver.getTolerances()[0])
         """The study's relative tolerance (see :func:`_guess_free_rtol`)."""
         self.statistics = NewtonStatistics()
@@ -434,6 +451,10 @@ class _PseudoTransient:
             from omphys.infrastructure.fenicsx.nonlocal_terms import install_update
 
             install_update(self.problem, newton.u, newton.update)
+        if newton.jacobians:
+            from omphys.infrastructure.fenicsx.nonlocal_terms import install_jacobian
+
+            install_jacobian(self.problem, newton.jacobians, newton.bcs)
 
     def march(self, newton: NewtonSolver, done: NewtonStatistics) -> bool:
         """March in pseudo-time from ``newton.u``, then finish with Newton; return if converged."""

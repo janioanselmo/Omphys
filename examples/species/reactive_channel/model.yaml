@@ -34,8 +34,9 @@ physics:
       - {type: concentration, boundaries: inlet, concentration: 1 mol/m^3}
       - {type: outflow, boundaries: outlet}
     sources:
-      # Cell Peclet number u h / (2 D) = 2.5 > 1: Galerkin alone would wiggle, so SUPG is on.
-      - {type: advection, velocity_x: 1 mm/s, streamline_stabilization: 1}
+      # Cell Peclet number u h / (2 D) = 2.5 > 1: Galerkin alone would wiggle; SUPG is on
+      # by default (streamline_stabilization: 0 would switch it off).
+      - {type: advection, velocity_x: 1 mm/s}
       - {type: reaction, rate_constant: 1e-3 1/s}
 
 studies:
