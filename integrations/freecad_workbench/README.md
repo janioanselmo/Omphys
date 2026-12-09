@@ -23,14 +23,14 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | Piece | State |
 | --- | --- |
 | Translator FEM → `model.yaml` (heat; ADR 0021 table) | done, unit tests with fake FEM objects; output checked by `omphys validate` |
-| Solver object `Fem::SolverOmphys` and the four machine tasks | done; run headless in a real **FreeCAD 1.1.4** (`tests/freecad_smoke.py`, 09/12/2026); **26.3 with its GUI: to test (author)** |
+| Solver object `Fem::SolverOmphys` and the four machine tasks | done; run headless in real FreeCADs (`tests/freecad_smoke.py`, 09/12/2026): **1.1.4** on Windows (engine in WSL2) and **26.3.0** from conda-forge on Linux; **26.3 with its GUI: to test (author)** |
 | Command builder (native, WSL2, Docker) | done, tested |
 | Running the engine (`process.py`): output streamed line by line, *Abort*, exit code, timeout | done, tested with fake and real processes; run end to end from Windows through WSL2 |
 | Gmsh mesh (`shape.brep` + `mesh.geo` → `mesh.msh`, one physical group per material and constraint, settings of the user's Gmsh mesh object) | done; meshed by the **engine's** Gmsh (WSL2, Docker or native) |
-| Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 headless; display in the GUI: to test (author) |
+| Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 and 26.3.0 headless; display in the GUI: to test (author) |
 | One analytic case per constraint (temperature, heat flux and its sign, convection, radiation, body heat source in both modes) | done, `tests/test_analytic_cases.py` (integration) |
 | Preferences page (runner mode, WSL distribution, Docker image) | later; read from FreeCAD parameters today |
-| CI job with a headless FreeCAD (`FreeCADCmd`) | proposed (see ADR 0021 notes); not in CI yet |
+| CI job with a headless FreeCAD (`FreeCADCmd`) | proposed (conda-forge `freecad=26.3`: 454 s and 4.4 GB to install, 21 s to run; see ADR 0021 notes); not in CI yet |
 
 ## Mapping (heat transfer)
 

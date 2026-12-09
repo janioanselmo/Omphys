@@ -487,6 +487,17 @@ there, open to the author's review:
 - **A real FreeCAD.** `tests/freecad_smoke.py`, run with `FreeCADCmd`, builds a
   Part box, a FEM analysis with real FEM objects (`ObjectsFem`), a Gmsh mesh
   object and the Omphys solver, runs FEM's solver machine (Check → Results) and
-  checks the pipeline. On 2026-12-09, in **FreeCAD 1.1.4 on Windows with the
-  engine in WSL2**: 400 to 410 K, bounds 0 to 100 mm, `SMOKE OK`. FreeCAD 26.3
-  with its GUI remains the author's test.
+  checks the pipeline. On 2026-12-09 it passed (400 to 410 K, bounds 0 to
+  100 mm, `SMOKE OK`) in **FreeCAD 1.1.4 on Windows with the engine in WSL2**
+  and in **FreeCAD 26.3.0 from conda-forge on Linux (WSL2), headless, with the
+  engine native** (`freecadcmd`, Python 3.14). FreeCAD 26.3 with its GUI
+  remains the author's test.
+- **Headless FreeCAD in CI (proposed, not added).** conda-forge has
+  `freecad=26.3` for linux-64. Measured on 2026-12-09: creating the environment
+  took 454 s and 4.4 GB; the smoke test then took 21 s with the engine from the
+  `omphys` environment on the `PATH` (`OMPHYS_SMOKE_MODE=native`). That works,
+  but it is too heavy for every PR. Proposal: a separate workflow run weekly
+  and on changes under `integrations/freecad_workbench/`, with a cached
+  `freecad=26.3` environment next to the locked `omphys` one, running
+  `freecadcmd integrations/freecad_workbench/tests/freecad_smoke.py`. It is not
+  required for merging. Left for the author's decision.
