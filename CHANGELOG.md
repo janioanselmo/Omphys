@@ -14,6 +14,18 @@ All notable changes to this project are documented here. The format follows
   `coupling:` settings (`tolerance`, `max_iterations`, `relaxation`), which only the
   segregated loop uses; the model still runs. Documented in the how-to
   `choose-a-coupling-strategy.md` and the model-file reference.
+- Exact Jacobian for surface-to-surface radiation (ADR 0022 PR 6, option C; ticket
+  `SURFACE_TO_SURFACE_RADIATION`). `irradiation: exact` (the default) now gives Newton's
+  method the derivative of the irradiation too, a low-rank correction (one rank per
+  patch) applied by a PETSc `python` matrix on top of the assembled local Jacobian,
+  which preconditions GMRES. Newton converges quadratically: the heated rod in a shell
+  takes 9 and 11 iterations instead of 23 and 34, the three-surface duct 3 instead of
+  8, with the same answers; the iteration cap is `solver.max_iterations` again (no
+  longer 4 ×). The manifest's `engine.nonlocal` strategy is `exact_jacobian`. Core:
+  `LowRankJacobian` and the optional `NonlocalTerm.jacobian` (ADR 0013 note); with the
+  exact Jacobian the linear solve is GMRES (`preonly` and `cg` are switched). Docs:
+  `heat_flow` on a radiating boundary at a fixed temperature is the conducted flow,
+  `net_radiation` the radiation (model-file reference and theory page).
 - Monolithic coupling (ADR 0018, implementation plan item 3; ticket
   `COUPLING_SEGREGATED_JOULE`). `coupling_strategy: monolithic` now runs: each coupled
   group is one block system (the members' residuals as rows, each field in its own
@@ -412,6 +424,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **SUPG on by default in species transport** (Jânio, 09/12/2026; ticket
+  `SPECIES_PR83_QUESTIONS`). An `advection` source without `streamline_stabilization`
+  now stabilises with SUPG (factor 1); `streamline_stabilization: 0` switches it off.
+  Rule: in a transient step whose velocity depends on time the default is off (the
+  stabilised mass would change in time), and an explicit factor above 0 is still
+  refused there. The term fades where diffusion dominates (τ → h²/12D). The
+  `reactive_channel` example drops the explicit factor. Verified: MMS with SUPG by
+  default and with it off (P1 ~2, P2 ~3; Euler ~1, CN ~2), 1D advection-diffusion exact
+  at the nodes by default at Pe 20 and Pe 200, Danckwerts with u(t) in a transient.
 - **Heat flow is now the consistent flow.** `heat_flow` in `manifest.json` and in `omphys
   run` comes from the residual, not from -k ∇T·n of the discrete field: same sign and unit,
   but exactly conservative and more accurate through fixed-temperature faces (order 2p
