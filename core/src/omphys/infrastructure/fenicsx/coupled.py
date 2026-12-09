@@ -221,6 +221,8 @@ class ClusterResult:
     dynamics: list[dict[str, Any]] = field(default_factory=list)
     """Per member solved with inertia (ADR 0028): scheme, spectral radius, Rayleigh
     coefficients, energies and (key ``files``) its velocity and acceleration files."""
+    notes: list[str] = field(default_factory=list)
+    """What the members' formulations left in :attr:`FenicsxContext.notes` (e.g. Péclet)."""
 
 
 class _Member:
@@ -1160,7 +1162,8 @@ def solve_cluster(
         quantities_of = _region_quantities(model, couplings)
         if quantities_of:
             report_entry["quantities"] = quantities_of
-    return ClusterResult(results, report_entry, dynamics)
+    notes = [n for member in members.values() for n in member.context.notes]
+    return ClusterResult(results, report_entry, dynamics, list(dict.fromkeys(notes)))
 
 
 def _with_block(own: NewtonStatistics, block: NewtonStatistics | None) -> NewtonStatistics:

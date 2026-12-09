@@ -63,6 +63,7 @@ from omphys.domain.physics import (
     ValuePath,
 )
 from omphys.domain.shared import DomainError, Identifier, InvariantViolationError, Quantity
+from omphys.domain.study import Step, Transient
 
 NAME = Identifier("pde")
 """Physics type of the module."""
@@ -244,6 +245,98 @@ class CoefficientForm:
             name in entry.coefficients for entry in self.by_region
         )
 
+    def separated(self) -> tuple[tuple[str, CoefficientForm], ...]:
+        """Return the equation term by term, for ``omphys verify --per-term`` (ADR 0026).
+
+        ``diffusion`` alone first, then ``diffusion`` with each other spatial
+        coefficient (the diffusion keeps every variant well posed); ``mass``
+        and ``damping`` are left out (a verification is stationary). Empty
+        without ``diffusion``, with ``by_region`` entries, or when diffusion is
+        the only term.
+        """
+        diffusion = self.coefficients.get("diffusion")
+        if diffusion is None or self.by_region:
+            return ()
+        others = [
+            (name, value)
+            for name, value in self.coefficients.entries
+            if name not in ("diffusion", "mass", "damping")
+        ]
+        if not others:
+            return ()
+        base: tuple[tuple[str, CoefficientValue], ...] = (("diffusion", diffusion),)
+        variants = [("diffusion", replace(self, coefficients=Coefficients(base)))]
+        for item in others:
+            variants.append((item[0], replace(self, coefficients=Coefficients((*base, item)))))
+        return tuple(variants)
+
+    def record(self, setup: PhysicsSetup) -> dict[str, object]:
+        """Return the equation as solved, for the run manifest (ADR 0026, section 7).
+
+        Every coefficient as written, with its symbol, its SI unit and the
+        form its term goes to: ``a`` (bilinear, assembled once), ``L``
+        (right-hand side), ``m`` (the mass form of ``damping``), ``N``
+        (Newton's residual: the coefficient reads the field, or a bilinear
+        one reads time) or ``none`` (``mass``, not solved); the same for the
+        terms of the ``flux`` conditions; and whether the problem is linear.
+        """
+        found: list[str] = []
+
+        def term(value: object, unit: str, where: str) -> dict[str, object]:
+            found.append(where)
+            return {"value": _written(value), "unit": _si(unit), "term": where}
+
+        def entries(coefficients: Coefficients) -> dict[str, object]:
+            return {
+                name: {
+                    "symbol": BY_NAME[name].symbol,
+                    **term(value, self.unit_of(name), self.destination(name, value)),
+                }
+                for name, value in coefficients.entries
+            }
+
+        conditions: list[dict[str, object]] = []
+        for index, bc in enumerate(setup.boundary_conditions):
+            if str(bc.type) != "flux":
+                continue
+            entry: dict[str, object] = {
+                "index": index,
+                "boundaries": [str(b) for b in bc.boundaries],
+            }
+            for name, unit, bilinear in (
+                ("flux", self.condition_flux_unit, False),
+                ("absorption", self.condition_absorption_unit, True),
+            ):
+                if name in bc.parameters:
+                    value = bc.parameters.value(name)
+                    where = destination(value, str(self.field), bilinear=bilinear)
+                    entry[name] = term(value, unit, where)
+            conditions.append(entry)
+        record: dict[str, object] = {
+            "form": "coefficient",
+            "field": str(self.field),
+            "unit": self.unit,
+            "source_unit": self.source_unit,
+            "coefficients": entries(self.coefficients),
+        }
+        if self.by_region:
+            record["by_region"] = [
+                {"regions": [str(r) for r in e.regions], "coefficients": entries(e.coefficients)}
+                for e in self.by_region
+            ]
+        if conditions:
+            record["flux_conditions"] = conditions
+        record["linear"] = "N" not in found
+        return record
+
+    def destination(self, name: str, value: CoefficientValue) -> str:
+        """Return the form a coefficient's term goes to: ``a``, ``L``, ``m``, ``N`` or ``none``."""
+        if name == "mass":
+            return "none"
+        if name == "damping":
+            return "m"
+        return destination(value, str(self.field), bilinear=BY_NAME[name].per_field)
+
     def values(self) -> Iterator[tuple[ValuePath, str, ParameterValue]]:
         """Every scalar value: its path under the setup, its coefficient and the value."""
         groups: list[tuple[ValuePath, Coefficients]] = [
@@ -256,6 +349,39 @@ class CoefficientForm:
         for base, coefficients in groups:
             for name, value in coefficients.entries:
                 yield from _scalars((*base, name), name, value)
+
+    def equation_values(self) -> Iterator[tuple[ValuePath, str, ParameterValue]]:
+        """Return :meth:`values`, from which the model orders the solves (ADR 0018)."""
+        return self.values()
+
+
+def _flat(value: object) -> list[object]:
+    if isinstance(value, tuple):
+        return [s for item in value for s in _flat(item)]
+    return [value]
+
+
+def destination(value: object, field: str, *, bilinear: bool) -> str:
+    """Return where a term goes: ``N`` if its coefficient reads ``field`` (or, bilinear, time).
+
+    Otherwise ``a`` for a term that multiplies the field and ``L`` for one
+    that does not. ``value`` is a scalar, vector or matrix of values. The
+    backend assembles ``a`` once, so a bilinear term varying in time goes to
+    Newton's residual too.
+    """
+    expressions = [s for s in _flat(value) if isinstance(s, Expression)]
+    if any(field in e.fields for e in expressions):
+        return "N"
+    if bilinear and any(Dependence.TIME in e.depends_on() for e in expressions):
+        return "N"
+    return "a" if bilinear else "L"
+
+
+def _written(value: object) -> object:
+    """Return a value as written: its text, or nested lists of texts."""
+    if isinstance(value, tuple):
+        return [_written(item) for item in value]
+    return str(value)
 
 
 def _scalars(
@@ -564,6 +690,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         degrees=DEGREES,
         quasi_static=not timed,
         rules=(_expressions_rule, _well_posed_rule, _flux_rule),
+        step_rules=(_second_order_rule,),
     )
 
 
@@ -629,6 +756,27 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
             "solution is determined only up to a constant",
             ("equation",),
             Severity.WARNING,
+        )
+
+
+def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse ``mass`` (e_a) in a transient step: no second-order time scheme yet (rule 8)."""
+    if not isinstance(step, Transient):
+        return
+    form = _form(setup)
+    paths: list[ValuePath] = []
+    if "mass" in form.coefficients:
+        paths.append(("equation", "coefficients", "mass"))
+    paths += [
+        ("equation", "by_region", index, "coefficients", "mass")
+        for index, entry in enumerate(form.by_region)
+        if "mass" in entry.coefficients
+    ]
+    for path in paths:
+        yield Finding(
+            "a transient step needs a second-order time scheme for mass (e_a), which Omphys "
+            "does not have yet (ADR 0026); use damping (d_a) for a first-order equation",
+            path,
         )
 
 

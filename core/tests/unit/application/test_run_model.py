@@ -415,3 +415,23 @@ def test_manifest_without_warnings_has_no_warning_section(
     model_file: Path, tmp_path: Path
 ) -> None:
     assert "warnings" not in _run(model_file, tmp_path).manifest
+
+
+def test_a_configurable_physics_records_its_equation_in_the_manifest() -> None:
+    from omphys.application.use_cases.run_model import _physics_entry
+    from omphys.domain.physics import FieldVariable, PhysicsInterface, PhysicsSetup
+    from omphys.domain.shared import Identifier
+
+    class Recorded:
+        def record(self, setup: PhysicsSetup) -> dict[str, object]:
+            return {"form": "toy", "label": str(setup.label)}
+
+    interface = PhysicsInterface(Identifier("toy"), (FieldVariable(Identifier("u"), "K"),))
+    setup = PhysicsSetup(Identifier("p"), interface, specification=Recorded())
+    assert _physics_entry(setup) == {
+        "type": "toy",
+        "discretization": {"degree": 1},
+        "equation": {"form": "toy", "label": "p"},
+    }
+    plain = PhysicsSetup(Identifier("p"), interface, specification={"opaque": 1})
+    assert "equation" not in _physics_entry(plain)

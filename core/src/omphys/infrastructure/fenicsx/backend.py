@@ -366,6 +366,7 @@ class FenicsxSolverBackend:
                         couplings.append(
                             {"study": str(study.name), "step": number, **result.report}
                         )
+                        notes.extend(note for note in result.notes if note not in notes)
                         for entry in result.dynamics:
                             files.extend(entry.pop("files"))
                             dynamics_entries.append(

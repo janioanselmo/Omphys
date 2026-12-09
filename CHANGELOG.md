@@ -30,6 +30,26 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `windows-2025`. Docs: "Install (one step)" on top of *Use Omphys on Windows* (developer
   setup kept), release step to attach the script and publish its SHA-256 (unsigned until
   SignPath, ADR 0030 answer 6). Not yet run on a clean Windows 11 machine.
+- User-written PDE, remaining items (ADR 0026, ticket `PDE_MODULE`): the equation as solved
+  in `manifest.json` (`physics.<label>.equation`: every coefficient as written with its
+  symbol, SI unit and the form its term went to, `a`, `L`, `m`, `N` or `none`; the
+  `by_region` entries and the `flux` condition terms; `linear`), through the domain
+  protocol `RecordedSpecification`; `omphys verify --per-term` (`api.verify(per_term=True)`,
+  `VerificationReport.terms`, protocol `SeparableSpecification`): after the whole
+  equation, `diffusion` alone and `diffusion` with each other coefficient, one line per
+  term, so a failure names it; study-aware physics rules (`PhysicsInterface.step_rules`,
+  called with each step that solves the physics): a `pde` with `mass` in a transient step is
+  now refused by `omphys validate` at the `mass` key; Péclet notes also from coupled
+  groups (`ClusterResult.notes`). Fixed: a `pde` coefficient that reads another physics'
+  field now orders the solves and forms coupled groups (protocol `ValuedSpecification`;
+  before, the read was missed and the run failed with "not available here"). Verified:
+  electric currents written as a `pde` equal `electric_currents` (electrode, ground, fed
+  face, current source) to 8e-16 (plane P1), 3.6e-15 (P2), 4.1e-15 (axisymmetric P2) of
+  the 5 V on the probes, and the boundary `flow` equals `current` to 1e-14; a `pde` on the
+  middle of three layers (ADR 0025) equals the cropped model, flows to round-off and
+  probes to 3e-16; `omphys verify --per-term` on `examples/pde/manufactured`: every term
+  L2/H1 3.26/2.13 (P2), and a convection term of the wrong sign fails in the `convection`
+  run only (L2 rate 0.00).
 - `omphys verify` and `diff` for the user-written PDE (ADR 0026 items 2 and 5, ticket
   `PDE_MODULE`). Expressions gain `diff(<field>, <coordinate>)`, the partial derivative of
   a solved field (parsed, no `eval`; dimension [u]/m; allowed only where the scope lists

@@ -79,3 +79,77 @@ def test_fine_cells_and_nonlinear_diffusion_give_no_note(
 ) -> None:
     notes = _notes(shared_dir, write_model, f"fine_{size}", size=size, diffusion=diffusion)
     assert not [n for n in notes if "Péclet" in n]
+
+
+COUPLED = """\
+schema_version: 1
+name: peclet_coupled
+geometry:
+  space: 1d
+  regions: [bar]
+  boundaries: [inlet, outlet]
+  source: {primitive: interval, size: [1 m], sides: {inlet: xmin, outlet: xmax}}
+mesh: {max_size: 0.05 m}
+materials: {}
+physics:
+  u:
+    type: pde
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/s
+      coefficients:
+        diffusion: 0.01 m^2/s
+        convection: [1 m/s]
+        source: {expression: "0.1[1/s]*w"}
+    boundary_conditions:
+      - {type: dirichlet, boundaries: inlet, u: 1}
+      - {type: dirichlet, boundaries: outlet, u: 0}
+  w:
+    type: pde
+    equation:
+      form: coefficient
+      field: w
+      unit: 1
+      source_unit: 1/s
+      coefficients:
+        diffusion: 1 m^2/s
+        absorption: 1 1/s
+        source: {expression: "0.1[1/s]*u"}
+    boundary_conditions:
+      - {type: dirichlet, boundaries: [inlet, outlet], w: 0}
+studies:
+  main: {steps: [{type: stationary}]}
+"""
+
+
+def test_physics_solved_together_note_their_peclet_number_too(
+    shared_dir: Path, write_model: Callable[[str, str], Path]
+) -> None:
+    """``u`` and ``w`` read each other, so they are solved as one coupled group."""
+    report = run(write_model("peclet_coupled", COUPLED), shared_dir / "coupled")
+    assert report.ok, report.problems
+    assert report.result is not None
+    assert report.result.info["coupling"][0]["groups"] == [["u", "w"]]
+    notes = [n for n in report.result.info.get("notes", ()) if "Péclet" in n]
+    assert len(notes) == 1, notes
+    assert notes[0].startswith("physics u: largest cell Péclet number 2.5")
+    assert report.manifest["engine"]["notes"] == report.result.info["notes"]
+
+
+def test_the_manifest_records_the_equation_as_solved(
+    shared_dir: Path, write_model: Callable[[str, str], Path]
+) -> None:
+    """ADR 0026, section 7: each coefficient as written, its unit and the form it went to."""
+    report = run(write_model("peclet_coupled_manifest", COUPLED), shared_dir / "manifest")
+    assert report.ok, report.problems
+    u = report.manifest["physics"]["u"]["equation"]
+    assert u["coefficients"]["convection"] == {
+        "symbol": "beta",
+        "value": ["1 m/s"],
+        "unit": "m/s",
+        "term": "a",
+    }
+    assert u["coefficients"]["source"]["term"] == "L"  # reads w, not u
+    assert u["linear"] is True
