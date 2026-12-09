@@ -388,8 +388,73 @@ class FenicsxContext:
         return int(self.meshed.region_tags[str(name)])
 
     def boundary_tag(self, name: Identifier) -> int:
-        """Physical tag of a boundary."""
+        """Physical tag of an outer boundary."""
         return int(self.meshed.boundary_tags[str(name)])
+
+    def interface_tag(self, name: Identifier) -> int:
+        """Physical tag of an interface between two regions (ADR 0020)."""
+        return int(self.meshed.interface_tags[str(name)])
+
+    def facet_tag(self, name: Identifier) -> int:
+        """Physical tag of an outer boundary or an interface, in the facet tags."""
+        key = str(name)
+        if key in self.meshed.interface_tags:
+            return int(self.meshed.interface_tags[key])
+        return int(self.meshed.boundary_tags[key])
+
+    def interface_sides(self, name: Identifier) -> tuple[Identifier, Identifier]:
+        """Return the two regions of an interface: ``(first, second)``, its ``'+'`` and ``'-'``."""
+        sides = self.model.geometry.boundary(name).sides
+        if sides is None:  # pragma: no cover - callers pass interfaces
+            msg = f"{name} is an outer boundary, not an interface between two regions"
+            raise SimulationError(msg)
+        return sides
+
+    def interface_normal(self, name: Identifier) -> Any:
+        """Return the unit normal of an interface, from its first region into its second.
+
+        Valid inside integrals over :meth:`dS` of that interface, whose ``'+'``
+        side is the first region.
+        """
+        import ufl
+
+        del name  # every interface is oriented the same way: '+' is its first region
+        return ufl.FacetNormal(self.mesh)("+")
+
+    @cached_property
+    def _interface_data(self) -> list[tuple[int, Any]]:
+        """Ordered interior-facet integration entities of every interface (ADR 0020, O1).
+
+        For each interface, ``(cell, local facet)`` of its first region come
+        first, so that ``'+'`` is the first region in :meth:`dS` (UFL's own
+        choice of side is arbitrary). Owned facets only, as dolfinx assembles;
+        the mesh is ghosted across shared facets, so both cells are local.
+        """
+        import numpy as np
+        from dolfinx import fem
+
+        topology = self.mesh.topology
+        tdim = topology.dim
+        topology.create_connectivity(tdim - 1, tdim)
+        topology.create_connectivity(tdim, tdim - 1)
+        cell_map = topology.index_map(tdim)
+        region = np.full(cell_map.size_local + cell_map.num_ghosts, -1, dtype=np.int64)
+        region[self.cell_tags.indices] = self.cell_tags.values
+        data: list[tuple[int, Any]] = []
+        for name in self.model.geometry.interface_names:
+            if str(name) not in self.meshed.interface_tags:  # pragma: no cover - mesher tags all
+                continue
+            tag = self.interface_tag(name)
+            facets = self.facet_tags.find(tag)
+            entities = fem.compute_integration_domains(
+                fem.IntegralType.interior_facet, topology, facets
+            )
+            pairs = np.array(entities, dtype=np.int32).reshape(-1, 4)
+            first = self.region_tag(self.interface_sides(name)[0])
+            swap = region[pairs[:, 0]] != first
+            pairs[swap] = pairs[swap][:, [2, 3, 0, 1]]
+            data.append((tag, pairs.reshape(np.shape(entities))))
+        return data
 
     def regions(self) -> tuple[Identifier, ...]:
         """Regions where the physics applies."""
@@ -421,6 +486,24 @@ class FenicsxContext:
 
         measure = ufl.Measure("ds", domain=self.mesh, subdomain_data=self.facet_tags)
         return self._weighted(measure(tuple(self.boundary_tag(b) for b in boundaries)))
+
+    def dS(self, interfaces: Iterable[Identifier]) -> Any:  # noqa: N802 - UFL's name
+        """Measure over some interfaces between two regions (ADR 0020).
+
+        The ``'+'`` side of each interface is its first region (``between``),
+        so ``n('+')`` points from the first region into the second (see
+        :meth:`interface_normal`). Integrands must be restricted (``v('+')``);
+        on axisymmetric models the weight ``2 pi r('+')`` is added.
+        """
+        import math
+
+        import ufl
+
+        measure = ufl.Measure("dS", domain=self.mesh, subdomain_data=self._interface_data)
+        restricted = measure(tuple(self.interface_tag(i) for i in interfaces))
+        if not self.axisymmetric:
+            return restricted
+        return WeightedMeasure(restricted, 2 * math.pi * self.radius("+"))
 
     def constant(self, value: Quantity) -> Any:
         """Return a dolfinx constant holding the SI value of a quantity."""
@@ -770,11 +853,11 @@ class FenicsxContext:
             raise SimulationError(msg)
 
     def boundary_dofs(self, space: Any, boundaries: Iterable[Identifier]) -> Any:
-        """Degrees of freedom of ``space`` on some boundaries."""
+        """Degrees of freedom of ``space`` on some outer boundaries or interfaces."""
         import numpy as np
         from dolfinx import fem
 
         facets = np.concatenate(
-            [self.facet_tags.find(self.boundary_tag(b)) for b in boundaries]
+            [self.facet_tags.find(self.facet_tag(b)) for b in boundaries]
         ).astype(np.int32)
         return fem.locate_dofs_topological(space, self.dimension - 1, facets)
