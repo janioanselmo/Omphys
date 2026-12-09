@@ -658,6 +658,51 @@ other jobs, so upper bounds): closed box, no rays: 48 facets 0.9 s, 192 facets 2
 the cache, `patches: {size}` agglomeration (which today still sums facet pairs) and a
 compiled kernel are the levers for later PRs.
 
+### Note (2026-12-09): PR 3 implemented (domain, schema, `omphys validate`)
+
+The condition and its settings are validated; `omphys run` refuses them until PR 4.
+Code in `omphys_heat/domain/surface_to_surface.py`; tests
+`modules/heat/tests/test_surface_to_surface.py` (real YAML files, file, line and field)
+and, for the core pieces, `core/tests/unit/domain/test_physics_extensions.py` and
+`core/tests/unit/application/test_validate_extensions.py`.
+
+Core extensions (physics-agnostic, each small):
+
+- **Identifier parameters** (answer 3): `ParameterSpec.kind` is `QUANTITY` (default) or
+  `IDENTIFIER`; names given to identifier parameters are kept apart in
+  `Parameters.labels` (read with `identifier()`), so code that reads values never meets
+  one. The conversion reads a name, not a quantity, for such a parameter.
+- **Physics settings under `discretization`:** a `DiscretizationSection` (name and a
+  `read` function) declared by the physics; `Discretization.sections` holds the object
+  read, opaque to the core. A `SettingsError` carries the key inside the block, so the
+  problem is located there. The JSON Schema allows any object under `discretization`
+  besides `degree` (the keys depend on the physics).
+- **Physics rules:** `PhysicsInterface.rules`, functions of the setup and the model's
+  space returning `Finding` items (error, warning or note, with a path under the
+  setup); the model raises the errors located at their fields, the report carries the
+  warnings and the notes (the validation summary: each enclosure with its surfaces,
+  closed or open, and the settings).
+- **`BoundaryConditionType.with_essential`:** the example of §1 puts a fixed
+  temperature and `surface_to_surface` on the same boundary, which the generic rule
+  (an essential condition takes no other) refused; a type may now declare that it
+  shares a boundary with an essential condition.
+- **`BoundaryConditionType.unsolved`:** a reason text; `omphys run` refuses a model
+  using the type before meshing ("cannot be solved yet: ... (ADR 0022 PR 4)"). PR 4
+  removes it from `surface_to_surface`.
+
+Choices within the decision, for the author to confirm:
+
+- `emissivity` and `ambient_temperature` take **constants** for now (§ Physics scope:
+  constant ε first); `ambient_temperature` is at least 0 K.
+- Conditions without `enclosure` share the enclosure named `default`.
+- `discretization.surface_to_surface` adds `max_patches` (20 000) and
+  `closure_tolerance` (0.02) to the keys of §1, since §2 calls them defaults; `cache`
+  is `true`, `false` or `{directory: path}` (answer 8; a relative path is taken from
+  the model file's folder). `view_factors: hemicube` is refused as not available yet.
+- The messages of the run-time checks (patch limit with the memory estimate and the
+  pointer to `patches: {size: ...}`; the 98 % closure check) are written now
+  (`check_patch_count`, `check_closure`) for PR 4 to call.
+
 ## References
 
 - COMSOL AB, *Heat Transfer Module User's Guide*, COMSOL 6.4:

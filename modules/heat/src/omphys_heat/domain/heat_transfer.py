@@ -19,6 +19,10 @@ they may depend on (ADR 0015); the FEniCSx formulation evaluates them all.
 
 A model chooses Lagrange elements of degree 1, 2 or 3 for the temperature
 (``discretization: {degree: 2}``, ADR 0017); each is verified by MMS.
+
+Surface-to-surface radiation (``surface_to_surface``, ADR 0022) is validated
+here (:mod:`omphys_heat.domain.surface_to_surface`) but not solved yet:
+``omphys run`` refuses it until ADR 0022 PR 4.
 """
 
 from __future__ import annotations
@@ -27,13 +31,21 @@ from omphys.domain.expressions import Dependence
 from omphys.domain.physics import (
     BoundaryConditionKind,
     BoundaryConditionType,
+    DiscretizationSection,
     FieldVariable,
+    ParameterKind,
     ParameterSpec,
     PhysicsInterface,
     Placement,
     SourceType,
 )
 from omphys.domain.shared import Identifier, Quantity
+from omphys_heat.domain.surface_to_surface import (
+    CONDITION,
+    UNSOLVED,
+    read_settings,
+    surface_to_surface_rules,
+)
 
 
 def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec:
@@ -125,6 +137,42 @@ HEAT_TRANSFER = PhysicsInterface(
             placement=Placement.OUTER,
         ),
         BoundaryConditionType(
+            CONDITION,
+            BoundaryConditionKind.ROBIN,
+            (
+                _spec(
+                    "emissivity",
+                    "",
+                    "Surface emissivity (grey, diffuse, opaque); constant.",
+                    minimum=Quantity.dimensionless(0),
+                    maximum=Quantity.dimensionless(1),
+                ),
+                _spec(
+                    "ambient_temperature",
+                    "K",
+                    "Black ambient seen through what the enclosure does not cover; "
+                    "omitted: a closed surface.",
+                    required=False,
+                    minimum=_non_negative("K"),
+                ),
+                _spec(
+                    "enclosure",
+                    "",
+                    "Name of the group of surfaces that see each other; one per physics "
+                    "by default.",
+                    required=False,
+                    kind=ParameterKind.IDENTIFIER,
+                ),
+            ),
+            description=(
+                "Radiation exchanged between surfaces that see each other (view factors, "
+                "net-radiation method), and with the ambient for open surfaces (ADR 0022)."
+            ),
+            placement=Placement.OUTER,
+            unsolved=UNSOLVED,
+            with_essential=True,  # a surface at a fixed temperature still radiates
+        ),
+        BoundaryConditionType(
             Identifier("surface_heat_source"),
             BoundaryConditionKind.NEUMANN,
             (
@@ -200,4 +248,12 @@ HEAT_TRANSFER = PhysicsInterface(
         ),
     ),
     degrees=(1, 2, 3),
+    discretization_sections=(
+        DiscretizationSection(
+            CONDITION,
+            read_settings,
+            "Patches, view factors and cache of surface-to-surface radiation (ADR 0022).",
+        ),
+    ),
+    rules=(surface_to_surface_rules,),
 )
