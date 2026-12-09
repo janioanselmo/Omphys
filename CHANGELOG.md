@@ -404,6 +404,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `coupling_strategy: monolithic` with `linear_solver: iterative` used conjugate gradients
+  on the block Jacobian, which is not symmetric: the Joule bar failed (linear solve
+  diverged) in 1D and did not finish in 3D. The block system now uses GMRES with the same
+  preconditioner and tolerances (5 Newton iterations, as with the direct solver).
+
 - A Dirichlet value given as an expression in time on a contact model (sub-mesh spaces,
   ADR 0020) was frozen at the time it was compiled; it now follows the time scheme.
 

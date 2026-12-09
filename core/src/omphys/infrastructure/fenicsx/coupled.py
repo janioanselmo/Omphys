@@ -73,7 +73,9 @@ solves them together. UFL derives every block of the Jacobian,
 source's derivative in the potential, the conductivity's derivative in the
 temperature) are exact and the convergence is quadratic. Each physics keeps its
 own space and degree; the PETSc matrix and vector are single objects (``kind =
-"mpi"``) and the linear solver is the step's. The step's solver settings apply
+"mpi"``) and the linear solver is the step's, except that the block Jacobian
+is not symmetric, so the iterative solver's conjugate gradients become GMRES
+(:func:`block_options`). The step's solver settings apply
 (``solver.relative_tolerance``, ``absolute_tolerance``, ``max_iterations``);
 ``coupling:`` (the segregated loop's settings) does not. The rows of the
 physics have different units (ampere and watt for Joule heating), so after
@@ -396,6 +398,24 @@ class _Member:
         return norm
 
 
+def block_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the SNES options of a monolithic block system: no conjugate gradients.
+
+    The block Jacobian is not symmetric (its cross terms, such as the Joule
+    source's derivative in the potential and the conductivity's in the
+    temperature, are not transposes of each other), so ``cg`` (the iterative
+    linear solver's Krylov method) becomes ``gmres``, with the same
+    preconditioner and tolerances. Measured (09/12/2026): with ``cg`` the
+    Kohlrausch bar of ``test_joule_monolithic`` failed in 1D (the linear solve
+    diverged, PETSc reason -3, and so did the continuation) and did not finish
+    in 15 minutes in 3D.
+    """
+    settings = dict(options)
+    if settings.get("ksp_type") == "cg":
+        settings["ksp_type"] = "gmres"
+    return settings
+
+
 class _Block:
     """Members of a coupled group solved as one block system by one Newton's method (monolithic).
 
@@ -416,7 +436,7 @@ class _Block:
             [m.residual for m in self.members],
             [m.u for m in self.members],
             bcs,
-            options,
+            block_options(options),
             f"omphys_{stems}_monolithic_",
         )
 
