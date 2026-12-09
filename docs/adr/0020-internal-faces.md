@@ -419,6 +419,17 @@ physics:
   `omphys run` refuses only `CONTACT` conditions now. Measured: the axisymmetric
   weight on `dS` and a fixed value on an interface (both were "not measured"
   below). Still open for PR 4: interface quantities.
+- **PR 4, interface flows (2026-12-08).** `reaction.interface_reactions`: for
+  each side, `-R(u_h; chi phi)` over the cell and exterior-facet integrals,
+  with `chi` the DG0 indicator of the region and `phi` 1 at the interface
+  DOFs. Two manifest entries per interface (`from`, `to`), not one: with a
+  surface source the sides differ by `∫ q_s`. Where the interface meets a face
+  at fixed temperature, those nodes are left out of `phi` (their residual is
+  that face's reaction; keeping them put an O(h) error of 33 % (P2) to 98 % (P1) of the
+  sum in the 2D MMS), unless the whole interface is fixed. Measured: wall
+  exact to 1e-9, MMS orders P1 1.95 and P2 4.2, MPI equal. Gradient-type
+  `BoundaryIntegrand`s on interfaces are not evaluated (no module asks for
+  one). Still open: the COMSOL copper → steel benchmark.
 
 - **Feasibility on dolfinx 0.11 (2026-12-08, standalone prototypes, WSL, P1/P2, 2D/3D,
   serial and 2–4 processes, one partition with every interface facet on a process

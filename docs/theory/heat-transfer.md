@@ -502,6 +502,25 @@ with backward Euler, the middle of the last step with Crank–Nicolson). If the
 last step is one of the backward Euler half-steps of the Crank–Nicolson
 start-up (a span of one or two steps), θ = 1 there.
 
+### Interfaces between regions
+
+The flow leaving region $A$ through an interface $\Gamma_I$ (between $A$ and
+$B$) is
+
+$$
+\dot Q_{A \to B} = -R_A(T_h; \chi_A \varphi_I),
+$$
+
+where $\chi_A$ is 1 on the cells of $A$, $\varphi_I$ the discrete function equal
+to 1 at the nodes of $\Gamma_I$, and $R_A$ keeps the cell and outer-boundary
+terms of the residual (not the `surface_heat_source` on $\Gamma_I$). It is the
+same consistent flow as on outer boundaries, from one side: for the exact
+solution it equals $\int_{\Gamma_I} -k \nabla T|_A \cdot \mathbf{n}_A \, dS$. The
+manifest gives both sides; they add up to $-\int q_s \varphi_I \, dS$, which is
+$-\int q_s \, dS$ unless nodes were left out. Nodes at fixed temperature are left
+out of $\varphi_I$ (their residual is the reaction of the face that fixes them),
+unless the whole interface is at fixed temperature.
+
 ## Assumptions and limitations
 
 Confirmed by the code, as of this version:
@@ -704,6 +723,14 @@ comparison). All also pass under `mpirun -n 2`.
 | Kirchhoff wall above, $k(T)$ | $\mp h (T_s - T_\infty) = \mp 27703.3$ W/m² | P1 and P2 (5 mm): relative $< 10^{-13}$ (gradient P1: 0.7 % and 0.9 %) |
 | Plate 10 × 5 cm, left 400 K, right convection, top radiation (or not), source, from 300 K, 12 steps of 5 s, backward Euler and Crank–Nicolson | At every step (start-up half-steps included): stored heat rate + $\sum_b \dot Q_b = QV$ | Relative $\le 7 \times 10^{-14}$ (linear and Newton) |
 | Wall between fixed temperatures, transient to 20 000 s ($\gg L^2/\alpha$), backward Euler and Crank–Nicolson | Steady value; `time` 20 000 s (Euler) or 19 750 s (middle of the last step, CN) | Relative $10^{-6}$ |
+
+Interfaces (`test_heat_interfaces.py`, serial and `mpirun -n 2`): on the
+copper/steel wall with $q_s = 50$ kW/m² at the junction, the flows leaving
+copper and steel equal $-k_i (T_j - T_i)/L_i$ to $10^{-9}$, add up to $-q_s$,
+and the outer flows add up to $q_s$, in both orders of `between`. On the 2D
+MMS ($k = 1$ and 3) the flows leaving each side tend to $-20/\pi$ and
+$-30/\pi$ W/m: errors at $h = 1/8$ and $1/16$ m, P1 0.27 and 0.069 (order
+1.95), P2 $1.2 \times 10^{-3}$ and $6.4 \times 10^{-5}$ (order 4.2).
 
 Elsewhere: the h(T) wall of `test_heat_expressions.py` gives the exact flows
 to Newton's tolerance ($5 \times 10^{-10}$, also with $k(T)$, where the

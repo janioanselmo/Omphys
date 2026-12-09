@@ -45,7 +45,24 @@ In a transient step the residual is that of the last step of the θ scheme,
 R(u^n; v)`: backward Euler gives the flow at the final instant with the
 backward-difference storage term; Crank-Nicolson gives the mean flow over the
 last step, a second-order value at its midpoint. Either way the energy balance
-of the step closes exactly. dolfinx is imported inside the function.
+of the step closes exactly.
+
+Interfaces between regions (ADR 0020, class 1): :func:`interface_reactions`
+gives, for each side of each interface, the consistent flow leaving that
+region through the interface. It is the residual with the test function
+replaced by :math:`\chi \varphi`, where :math:`\chi` is 1 on the cells of the
+region and :math:`\varphi` the discrete function equal to 1 at the degrees of
+freedom of the interface and 0 elsewhere, with the opposite sign; only the
+cell and exterior-facet integrals count, so a surface source on the interface
+belongs to neither side. Fixed degrees of freedom are left out of
+:math:`\varphi` (their residual holds the reaction of the boundary that fixes
+them, e.g. where the interface meets a face at fixed temperature), unless every
+degree of freedom of the interface is fixed (a temperature on the interface
+itself): then the flows are those of each side into the interface. With
+:math:`q_s` deposited on the interface, the two sides add up to
+:math:`-\int q_s \varphi`, which is :math:`-\int q_s` when no node is left out;
+leaving out the nodes where the interface meets a fixed face is a convention
+whose share vanishes with the mesh size. dolfinx is imported inside the functions.
 """
 
 from __future__ import annotations
@@ -169,3 +186,66 @@ def _boundary_part(context: FenicsxContext, residual: Any, tag: int) -> Any:
                 integral.reconstruct(subdomain_id=tag, subdomain_data=context.facet_tags)
             )
     return ufl.Form(integrals) if integrals else None
+
+
+def interface_reactions(
+    context: FenicsxContext, residual: Any, bcs: Sequence[Any]
+) -> list[tuple[str, str, str, float]]:
+    """Consistent flow leaving each side of each interface, summed over the MPI processes.
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        The context the forms were built with.
+    residual : Any
+        UFL form :math:`R(u_h; v)`, as for :func:`boundary_reactions`.
+    bcs : sequence
+        The Dirichlet conditions of the solve.
+
+    Returns
+    -------
+    list of (str, str, str, float)
+        Interface name, the region the flow leaves, the region it enters and
+        the flow (unit of the residual), first region first, in the order of
+        the model's interfaces.
+    """
+    import ufl
+    from dolfinx import fem, la
+    from mpi4py import MPI
+
+    [test] = residual.arguments()
+    space = test.ufl_function_space()
+    comm = context.mesh.comm
+    cells = ufl.Form(
+        [i for i in residual.integrals() if i.integral_type() in ("cell", "exterior_facet")]
+    )
+    import numpy as np
+
+    regions = fem.functionspace(context.mesh, ("DG", 0))
+    fixed = fem.Function(space)
+    for bc in bcs:
+        fixed.x.array[bc.dof_indices()[0]] = 1.0
+    fixed.x.scatter_reverse(la.InsertMode.add)
+    fixed.x.scatter_forward()
+    is_fixed = fixed.x.array > 0
+    owned = space.dofmap.index_map.size_local
+    values = []
+    for boundary in context.model.geometry.boundaries:
+        if boundary.sides is None or str(boundary.name) not in context.meshed.interface_tags:
+            continue
+        phi = fem.Function(space)
+        phi.x.array[context.boundary_dofs(space, [boundary.name])] = 1.0
+        phi.x.scatter_reverse(la.InsertMode.add)  # a ghost on the interface reaches its owner
+        on = phi.x.array > 0
+        free = comm.allreduce(int(np.count_nonzero(on[:owned] & ~is_fixed[:owned])), op=MPI.SUM)
+        phi.x.array[:] = on if free == 0 else on & ~is_fixed
+        phi.x.scatter_forward()
+        first, second = boundary.sides
+        for side, other in ((first, second), (second, first)):
+            chi = fem.Function(regions)
+            chi.x.array[context.cell_tags.find(context.region_tag(side))] = 1.0
+            chi.x.scatter_forward()
+            local = fem.assemble_scalar(fem.form(ufl.replace(cells, {test: chi * phi})))
+            flow = -float(comm.allreduce(float(local), op=MPI.SUM))
+            values.append((str(boundary.name), str(side), str(other), flow))
+    return values

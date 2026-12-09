@@ -43,7 +43,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
 )
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
-from omphys.infrastructure.fenicsx.reaction import boundary_reactions
+from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import integrate
 
@@ -211,9 +211,17 @@ class FenicsxSolverBackend:
                     )
                     boundary.extend(
                         BoundaryQuantity(
-                            str(study.name), number, summary.physics, name, b, unit, value, at
+                            str(study.name),
+                            number,
+                            summary.physics,
+                            name,
+                            b,
+                            unit,
+                            value,
+                            at,
+                            sides,
                         )
-                        for name, b, unit, value, at in quantities
+                        for name, b, unit, value, at, sides in quantities
                     )
                     if sampled is not None:
                         files.append(sampled.file)
@@ -418,15 +426,21 @@ class FenicsxSolverBackend:
                     flows = boundary_reactions(context, residual, forms.bcs)
                 except SimulationError as error:
                     raise SimulationError(f"physics {label}: {error}") from error
-                quantities.extend((item.name, b, item.unit, v, flow_instant) for b, v in flows)
+                quantities.extend(
+                    (item.name, b, item.unit, v, flow_instant, None) for b, v in flows
+                )
+                quantities.extend(
+                    (item.name, b, item.unit, v, flow_instant, (leaves, enters))
+                    for b, leaves, enters, v in interface_reactions(context, residual, forms.bcs)
+                )
             else:
                 flows = integrate_over_boundaries(context, item.integrand)
-                quantities.extend((item.name, b, item.unit, v, instant) for b, v in flows)
+                quantities.extend((item.name, b, item.unit, v, instant, None) for b, v in flows)
         return output, summary, dofs, statistics, quantities, sampler
 
 
-_Integral = tuple[str, str, str, float, float | None]
-"""A boundary quantity before it is labelled: name, boundary, unit, value and time."""
+_Integral = tuple[str, str, str, float, float | None, tuple[str, str] | None]
+"""A boundary quantity before it is labelled: name, boundary, unit, value, time and sides."""
 
 
 def _range_warning(

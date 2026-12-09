@@ -169,6 +169,14 @@ def run_command(
     typer.echo(f"    results in {report.output_dir}")
 
 
+def _sides(quantity: BoundaryQuantity) -> str:
+    """`` (from A into B)`` for a quantity on an interface, empty on an outer boundary."""
+    if quantity.sides is None:
+        return ""
+    leaves, enters = quantity.sides
+    return f" (from {leaves} into {enters})"
+
+
 def _boundary_lines(quantities: Iterable[BoundaryQuantity]) -> list[str]:
     """Lines with each quantity integrated over a boundary; the step is named when it matters."""
     quantities = tuple(quantities)
@@ -178,7 +186,8 @@ def _boundary_lines(quantities: Iterable[BoundaryQuantity]) -> list[str]:
         where = f" ({q.study}, step {q.step})" if len(steps) > 1 else ""
         at = "" if q.time is None else f" at t = {q.time:g} s"
         lines.append(
-            f"{q.physics}.{q.name} through {q.boundary}: {q.value:.6g} {q.unit}{at}{where}"
+            f"{q.physics}.{q.name} through {q.boundary}{_sides(q)}: "
+            f"{q.value:.6g} {q.unit}{at}{where}"
         )
     return lines
 

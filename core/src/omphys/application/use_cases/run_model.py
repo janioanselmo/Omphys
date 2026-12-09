@@ -91,7 +91,10 @@ def _field_entry(summary: FieldSummary) -> dict[str, Any]:
 
 
 def _boundary_entry(quantity: BoundaryQuantity) -> dict[str, Any]:
-    """Manifest entry of a boundary quantity; ``time`` (s) only for transient steps."""
+    """Manifest entry of a boundary quantity.
+
+    ``time`` (s) only for transient steps; ``from`` and ``to`` only on interfaces.
+    """
     entry: dict[str, Any] = {
         "study": quantity.study,
         "step": quantity.step,
@@ -103,6 +106,8 @@ def _boundary_entry(quantity: BoundaryQuantity) -> dict[str, Any]:
     }
     if quantity.time is not None:
         entry["time"] = quantity.time
+    if quantity.sides is not None:
+        entry["from"], entry["to"] = quantity.sides
     return entry
 
 
