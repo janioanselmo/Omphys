@@ -34,6 +34,9 @@ from omphys.domain.physics.configurable import (
     ConfiguredPhysics,
     EquationBlock,
     EquationValue,
+    RecordedSpecification,
+    SeparableSpecification,
+    ValuedSpecification,
 )
 from omphys.domain.physics.damping import RayleighDamping
 from omphys.domain.physics.discretization import (
@@ -50,6 +53,7 @@ from omphys.domain.physics.interface import (
     SetupRule,
     SetupValue,
     Severity,
+    StepRule,
     ValuePath,
     check_initial_value,
 )
@@ -96,13 +100,17 @@ __all__ = [
     "PhysicsSetup",
     "Placement",
     "RayleighDamping",
+    "RecordedSpecification",
+    "SeparableSpecification",
     "SettingsError",
     "SetupRule",
     "SetupValue",
     "Severity",
     "Source",
     "SourceType",
+    "StepRule",
     "ValuePath",
+    "ValuedSpecification",
     "check_initial_value",
     "check_parameters",
     "dependence_listing",

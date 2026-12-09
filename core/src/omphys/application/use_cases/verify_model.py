@@ -28,6 +28,8 @@ from omphys.application.ports.simulation import (
 )
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.domain.geometry import MeshSize
+from omphys.domain.model import SimulationModel
+from omphys.domain.physics import SeparableSpecification
 from omphys.domain.shared import DomainError, Quantity
 from omphys.domain.verification import (
     RATE_TOLERANCE,
@@ -53,6 +55,9 @@ class VerificationReport:
         Dimension of the mesh (0 when nothing was solved).
     problems : tuple of Problem
         Validation, meshing or solving problems.
+    terms : tuple of (str, VerificationReport), optional
+        With ``per_term``: the same study for each term of the equation
+        alone (plus what keeps it well posed), by the term's name.
     """
 
     validation: ValidationReport
@@ -60,6 +65,7 @@ class VerificationReport:
     degree: int = 0
     dimension: int = 0
     problems: tuple[Problem, ...] = ()
+    terms: tuple[tuple[str, VerificationReport], ...] = ()
 
     @property
     def expected(self) -> tuple[int, int]:
@@ -89,8 +95,8 @@ class VerificationReport:
 
     @property
     def ok(self) -> bool:
-        """Whether every mesh was solved and both rates reach the expected ones."""
-        if not self.solved:
+        """Whether every mesh was solved and both rates reach the expected ones, term by term."""
+        if not self.solved or not all(report.ok for _, report in self.terms):
             return False
         l2, h1 = self.expected
         return self.l2_rate >= l2 - RATE_TOLERANCE and self.h1_rate >= h1 - RATE_TOLERANCE
@@ -105,6 +111,7 @@ def verify_model(
     mesher: GeometryMesher,
     solver: ManufacturedSolver,
     couplings: CouplingCatalog | None = None,
+    per_term: bool = False,
 ) -> VerificationReport:
     """Validate a model and run the convergence study of its ``verification:`` block.
 
@@ -118,6 +125,10 @@ def verify_model(
         Meshes the geometry at each level.
     solver : ManufacturedSolver
         Solves the physics with the manufactured solution and measures the error.
+    per_term : bool, optional
+        Also run the study for each term of the equation separately, so a
+        failure names the term; the physics' specification must offer
+        :class:`~omphys.domain.physics.SeparableSpecification` (``pde``).
 
     Returns
     -------
@@ -141,6 +152,44 @@ def verify_model(
             "omphys verify halves mesh.max_size at each level: give one", ("mesh", "max_size")
         )
         return VerificationReport(validation, problems=(problem,))
+    report = _study(validation, model, path, mesher, solver)
+    if not per_term or not report.solved:
+        return report
+    setup = model.physics_setup(verification.physics)
+    specification = setup.specification
+    variants = (
+        specification.separated() if isinstance(specification, SeparableSpecification) else ()
+    )
+    if not variants:
+        problem = Problem(
+            f"physics {setup.label}: --per-term needs an equation with separate terms and a "
+            "diffusion to keep each one well posed (a pde in coefficient form, without "
+            "by_region)"
+        )
+        return replace(report, problems=(problem,))
+    terms = []
+    for name, variant in variants:
+        physics = tuple(
+            replace(p, specification=variant) if p.label == setup.label else p
+            for p in model.physics
+        )
+        terms.append(
+            (name, _study(validation, replace(model, physics=physics), path, mesher, solver))
+        )
+    return replace(report, terms=tuple(terms))
+
+
+def _study(
+    validation: ValidationReport,
+    model: SimulationModel,
+    path: Path,
+    mesher: GeometryMesher,
+    solver: ManufacturedSolver,
+) -> VerificationReport:
+    """Solve the model's verification on each level, ``mesh.max_size`` halved at each one."""
+    verification = validation.verification
+    assert verification is not None and validation.document is not None
+    assert model.mesh.max_size is not None
     size = model.mesh.max_size.meters
     levels: list[ConvergenceLevel] = []
     degree = dimension = 0

@@ -989,8 +989,48 @@ Done under the author's pre-approval, in one PR:
   `manufactured`; today only `pde` does (others answer that they cannot be
   verified this way). `by_region` is refused. Measured: 2.15/1.08 (P1),
   3.26/2.13 (P2) and 3.12/2.09 (axisymmetric P2); an altered weak form gives
-  −0.19. Not done: `--per-term`.
+  −0.19. Not done: `--per-term` (done in the next note).
 - **Péclet.** `FenicsxContext.notes` lets a formulation add run notes; the
   `pde` formulation notes the largest cell Péclet number `|α + β| h / (2 c_v)`
   (c_v the diffusion along the flow) above 1, for coefficients that do not
-  depend on the field. Coupled (segregated) solves do not collect the notes yet.
+  depend on the field. Coupled (segregated) solves do not collect the notes yet
+  (done in the next note).
+
+## Note (2026-12-09): manifest, per-term verification, studies-aware rules
+
+Done under the author's pre-approval, in one PR:
+
+- **Manifest (section 7).** A specification may offer `record(setup)` (domain
+  protocol `RecordedSpecification`); `run_model` writes it under
+  `physics.<label>.equation`. The coefficient form records `form`, `field`,
+  `unit`, `source_unit`, each coefficient as written with its symbol, SI unit
+  and `term` (`a`, `L`, `m`, `N`, or `none` for `mass`), the same per
+  `by_region` entry (with its regions) and for the `flux` condition terms, and
+  `linear`. The split is decided by one domain function, `destination`, which
+  the formulation now uses too, so the record and the forms cannot disagree.
+  `storage` comes with the general form.
+- **Studies-aware rules (rule 8).** `PhysicsInterface.step_rules`: functions
+  `(setup, step)` the model calls with every study step that solves the
+  physics, their findings located like the other rules with the study and step
+  in the message. The `pde` rule refuses `mass` in a transient step at the
+  `mass` key (the formulation's refusal stays as a guard); stationary steps keep
+  the note.
+- **`omphys verify --per-term` (test 10).** A specification may offer
+  `separated()` (protocol `SeparableSpecification`): `(name, specification)`
+  pairs. The coefficient form gives `diffusion` alone, then `diffusion` with each
+  other coefficient (`mass` and `damping` left out); none without `diffusion` or
+  with `by_region`. `verify_model(per_term=True)` runs the whole equation, then
+  each variant on the same meshes; `VerificationReport.terms` holds them and
+  `ok` needs every one. The boundary conditions stay in every run.
+- **Reads of other fields.** A coefficient reading another physics' field was
+  not seen by the solve plan (the model looked only at conditions, sources and
+  initial values), so the physics could be solved before the field existed. A
+  specification may offer `equation_values()` (protocol `ValuedSpecification`):
+  the model adds those reads to its field needs (ADR 0018), so the order and
+  the coupled groups take them into account and `omphys validate` lists them.
+- **Péclet in coupled groups.** `ClusterResult.notes` gathers the members'
+  context notes; the backend adds them to the run's notes.
+- **Verification plan:** test 6 (electric: the σ problem with electrode,
+  ground, fed face and current source, plane P1/P2 and axisymmetric P2) and the
+  sub-domain part of test 8 (three layers against the cropped model) are in
+  `test_pde_equivalence.py` and `test_pde_subdomain.py`.

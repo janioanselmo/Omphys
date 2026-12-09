@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.expressions import Dependence, Expression, constant_value
+from omphys.domain.expressions import Expression, constant_value
 from omphys.domain.physics import ParameterValue, PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import (
@@ -54,7 +54,7 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
-from omphys_pde.domain import CoefficientForm, Coefficients, CoefficientValue
+from omphys_pde.domain import CoefficientForm, Coefficients, CoefficientValue, destination
 
 BILINEAR = ("diffusion", "conservative_convection", "convection", "absorption")
 """Coefficients of terms that multiply the field (those of ``a``)."""
@@ -303,10 +303,7 @@ class PdeFenicsxFormulation:
             return ufl.as_matrix([[value(x) for x in row] for row in items])  # type: ignore[union-attr]
 
         def add(coefficient: CoefficientValue, bilinear: bool, build: Any) -> None:
-            deps = [_depends(s, own) for s in _scalars(coefficient)]
-            on_field = any("own" in d for d in deps)
-            timed = any(Dependence.TIME in d for d in deps)
-            goes_to_n = on_field or (bilinear and timed)
+            goes_to_n = destination(coefficient, own, bilinear=bilinear) == "N"
             if goes_to_n != nonlinear:
                 return
             term = build()
