@@ -208,6 +208,14 @@ duplicate tag lookups, unit handling and material checks.
   `MeshedGeometry.base_dir`, which `GmshMesher` sets); a `BoundaryIntegrand` may
   map boundary names to integrands, to report a quantity on those boundaries only.
   Additions only.
+- 2026-12-09 (physics on part of the regions, ADR 0025 PR 2): `check_whole_domain()`
+  is removed; the backend builds the context on a sub-mesh of the physics' regions
+  when it is restricted (`context.view`, the parent's tag numbers kept), so the
+  formulations are unchanged. `ds(boundaries)` now integrates over the tagged facets
+  of the mesh (exterior facets of the sub-mesh), so it also takes one-sided
+  interfaces; `context.outer_faces()` lists the outer boundaries and one-sided
+  interfaces of the physics, the names boundary quantities and reactions are
+  reported on. The removal is breaking only for a module that called the check.
 
 ## Alternatives considered
 

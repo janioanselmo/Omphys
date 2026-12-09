@@ -64,6 +64,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
+from omphys.infrastructure.fenicsx.submesh import SubMeshView, check_condition_boundaries
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import integrate
 
@@ -237,6 +238,7 @@ class FenicsxSolverBackend:
         output_dir.mkdir(parents=True, exist_ok=True)
         files: list[Path] = []
         notes: list[str] = []
+        subdomains = _Subdomains(model, mesh, points, notes)
         fields: list[FieldSummary] = []
         boundary: list[BoundaryQuantity] = []
         probes: list[ProbeSummary] = []
@@ -261,11 +263,12 @@ class FenicsxSolverBackend:
                     labels = [label for group in cluster for label in group]
                     frozen = known_fields(model, states, labels)
                     coupled = len(labels) > 1 or bool(model.couplings_into(labels[0]))
+                    meshed, sampled_on = subdomains.mesh_for(labels)
                     if coupled:
                         with single_threaded():
                             result = solve_cluster(
                                 model,
-                                mesh,
+                                meshed,
                                 step,
                                 cluster,
                                 plan.settings,
@@ -275,14 +278,15 @@ class FenicsxSolverBackend:
                                 states,
                                 frozen,
                                 now,
-                                points,
+                                sampled_on,
                                 nonlinear_storage,
                             )
                             for member in result.members:
                                 stem = f"{where}_{member.setup.label}"
+                                subdomains.solved(member.setup, member.dofs)
                                 derived = write_derived_fields(
                                     model,
-                                    mesh,
+                                    meshed,
                                     member.setup,
                                     step,
                                     states,
@@ -316,23 +320,24 @@ class FenicsxSolverBackend:
                     with single_threaded():
                         written, summary, dofs, statistics, quantities, sampled = self._solve_one(
                             model,
-                            mesh,
+                            meshed,
                             setup,
                             step,
                             output_dir,
                             stem,
                             states,
                             now,
-                            points,
+                            sampled_on,
                             stepping,
                             nonlinear_storage,
                             departures,
                             frozen,
                             reports,
                         )
+                        subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
                             model,
-                            mesh,
+                            meshed,
                             setup,
                             step,
                             states,
@@ -442,6 +447,8 @@ class FenicsxSolverBackend:
             info["coupling"] = couplings
         if nonlocal_entries:
             info["nonlocal"] = nonlocal_entries
+        if subdomains.entries:
+            info["subdomains"] = subdomains.entries
         if newton.continued:
             info["newton_continued"] = newton.continued
             info["newton_pseudo_steps"] = newton.pseudo_steps
@@ -496,6 +503,13 @@ class FenicsxSolverBackend:
 
         own = str(setup.interface.variables[0].name)
         reads = {name: f for name, f in (fields or {}).items() if name != own}
+        if contact_interfaces(setup) and getattr(mesh.handle, "view", None) is not None:
+            msg = (
+                f"physics {setup.label}: a physics on part of the regions with a condition that "
+                "breaks its field on an interface (contact) is not solved yet (ADR 0025, "
+                "ADR 0020)"
+            )
+            raise SimulationError(msg)
         if contact_interfaces(setup):
             if any(need.physics == setup.label for need in model.field_needs()):
                 msg = (
@@ -975,6 +989,150 @@ class FenicsxSolverBackend:
         return output, summary, dofs, statistics, quantities, sampler
 
 
+class _Subdomains:
+    """The sub-meshes of the physics on part of the regions, in one run (ADR 0025).
+
+    Built right after meshing: one :class:`SubMeshView` per distinct set of
+    regions that is not the whole domain, the outer boundaries named by each
+    such physics checked against its regions (rule V1), and, with probes, the
+    probe points located on each sub-mesh, with one note per probe and field
+    for the points outside it (answer 5).
+
+    Parameters
+    ----------
+    model : SimulationModel
+        The validated model.
+    mesh : MeshedGeometry
+        The whole mesh.
+    points : ProbePoints or None
+        The model's probes on the whole mesh.
+    notes : list of str
+        The run's notes, to which the views' lines are added.
+
+    Raises
+    ------
+    SimulationError
+        For regions without a cell, or a boundary named by a condition that
+        does not lie (all of it) on the physics' regions.
+    """
+
+    def __init__(
+        self,
+        model: SimulationModel,
+        mesh: MeshedGeometry,
+        points: ProbePoints | None,
+        notes: list[str],
+    ) -> None:
+        self.model = model
+        self.mesh = mesh
+        self.points = points
+        self.notes = notes
+        self.views: dict[frozenset[str], SubMeshView] = {}
+        self.sampled: dict[frozenset[str], ProbePoints] = {}
+        self.entries: list[dict[str, Any]] = []
+        """Manifest entries: one per physics on part of the regions, at its first solve."""
+        for setup in model.physics:
+            if model.is_whole_domain(setup):
+                continue
+            try:
+                view = self._view(setup)
+                check_condition_boundaries(model, setup, view)
+            except SimulationError as error:
+                if str(error).startswith("physics "):
+                    raise
+                raise SimulationError(f"physics {setup.label}: {error}") from error
+
+    def _view(self, setup: PhysicsSetup) -> SubMeshView:
+        """Return the view of a physics' regions (built once per set of regions)."""
+        key = frozenset(str(r) for r in self.model.regions_of(setup))
+        if key not in self.views:
+            self.views[key] = SubMeshView(self.model, self.mesh, self.model.regions_of(setup))
+        return self.views[key]
+
+    @property
+    def unit(self) -> str:
+        """Unit of the reported areas: m^2 (3D, axisymmetric), m (2D, per depth), 1 (1D)."""
+        space = self.model.geometry.space
+        if space is Space.AXISYMMETRIC or space.dimension == 3:
+            return "m^2"
+        return "m" if space.dimension == 2 else "1"
+
+    def mesh_for(self, labels: list[str]) -> tuple[MeshedGeometry, ProbePoints | None]:
+        """Return the mesh some physics solved together are formulated on, and its probes.
+
+        The whole mesh when they, and the physics whose fields they read, apply
+        everywhere; the sub-mesh of their regions when all of them share the
+        same regions.
+
+        Raises
+        ------
+        SimulationError
+            When a physics on part of the regions would be coupled with, or read
+            the field of, a physics on other regions (a coupling across meshes,
+            ADR 0025 PR 3).
+        """
+        model = self.model
+        involved = list(labels)
+        for need in model.field_needs():
+            if str(need.physics) not in labels:
+                continue
+            solvers = [str(s) for s in model.solvers_of(need.field) if s != need.physics]
+            if len(solvers) == 1 and solvers[0] not in involved:
+                involved.append(solvers[0])
+        setups = [model.physics_setup(label) for label in involved]
+        restricted = [s for s in setups if not model.is_whole_domain(s)]
+        if not restricted:
+            return self.mesh, self.points
+        regions = {frozenset(str(r) for r in model.regions_of(s)) for s in setups}
+        if len(regions) > 1:
+            parts = "; ".join(
+                f"{s.label} on {', '.join(map(str, model.regions_of(s)))}"
+                if not model.is_whole_domain(s)
+                else f"{s.label} on every region"
+                for s in setups
+            )
+            msg = (
+                f"physics {', '.join(labels)}: a physics on part of the regions cannot yet be "
+                f"coupled with, or read the field of, a physics on other regions ({parts}); "
+                "coupling across meshes is ADR 0025 PR 3"
+            )
+            raise SimulationError(msg)
+        view = self._view(restricted[0])
+        return view.meshed, self._points(view, [s for s in setups if s in restricted])
+
+    def _points(self, view: SubMeshView, setups: list[PhysicsSetup]) -> ProbePoints | None:
+        """Locate the probe points on a view, with a note per probe outside it and field."""
+        if self.points is None:
+            return None
+        key = frozenset(str(r) for r in view.regions)
+        if key not in self.sampled:
+            self.sampled[key] = ProbePoints(
+                view.submesh, self.model.probes, self.model.geometry.space, strict=False
+            )
+        located = self.sampled[key]
+        regions = ", ".join(map(str, view.regions))
+        for setup in setups:
+            for variable in setup.interface.variables:
+                for name, outside, count in located.outside_counts():
+                    note = (
+                        f"probe {name}: {outside} of {count} point(s) outside the regions of "
+                        f"physics {setup.label} ({regions}); {variable.name} is left empty there"
+                    )
+                    if note not in self.notes:
+                        self.notes.append(note)
+        return located
+
+    def solved(self, setup: PhysicsSetup, unknowns: int) -> None:
+        """Record a physics on part of the regions in the manifest, once (its first solve)."""
+        if self.model.is_whole_domain(setup) or any(
+            entry["physics"] == str(setup.label) for entry in self.entries
+        ):
+            return
+        view = self._view(setup)
+        self.entries.append(view.report(setup, unknowns, self.unit))
+        self.notes.append(view.summary(setup, self.unit))
+
+
 def _nonlocal_terms(
     formulation: FenicsxFormulation,
     context: FenicsxContext,
@@ -1203,9 +1361,7 @@ def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[t
 
     comm = context.mesh.comm
     values = []
-    for name in context.model.geometry.boundary_names:
-        if str(name) not in context.meshed.boundary_tags:  # pragma: no cover - mesher ensures it
-            continue
+    for name in context.outer_faces():
         if isinstance(integrand, Mapping):  # one integrand per boundary, on those only
             if str(name) not in integrand:
                 continue

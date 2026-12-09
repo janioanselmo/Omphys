@@ -626,3 +626,35 @@ geometry of the first benchmark, not the design.
 - `omphys validate` prints the regions of every physics, and the one-sided interfaces
   with the side in it, only when some physics is on part of the regions (the output of
   other models is unchanged).
+
+### Note (2026-12-09): PR 2 implemented (a restricted physics alone)
+
+- `omphys/infrastructure/fenicsx/submesh.py`: `SubMeshView` builds the sub-mesh from
+  the owned and ghost cells of the regions (`create_submesh`) and transfers the cell
+  and facet tags (`transfer_meshtags_to_submesh`); the region, boundary and interface
+  numbers stay the parent's. It measures, on the parent, the cut area, the area of each
+  one-sided interface and of each outer boundary on the regions. The backend keeps one
+  view per set of regions; the whole domain uses the parent mesh as before.
+- The context is built on the view (`context.view`); `ds` integrates over tagged
+  facets, so one-sided interfaces are outer faces with the normal out of the regions;
+  internal interfaces whose sides are not both in the physics are skipped.
+  `check_whole_domain()` is gone from the context and from heat, electric, solid and
+  species (all four run on a sub-domain).
+- V1 at run time: a boundary named by a condition that touches the regions on only
+  part of its area is an error with the percentage; one that does not touch them is an
+  error too. Regions without a cell are an error.
+- Outputs: the XDMF/VTX files of a restricted physics hold its sub-mesh; probe points
+  outside it get empty CSV cells, with one note per probe and physics; the manifest
+  gains `engine.subdomains` (physics, regions, cells, unknowns, cut area and its unit,
+  one-sided interfaces with side and area) and `omphys run` prints one line per
+  restricted physics.
+- Refused with a clear message (until PR 3): a coupled group or a field read across
+  physics on different regions (two physics on the same regions share one sub-mesh
+  and couple as before), and contact resistance on a restricted physics.
+  Surface-to-surface radiation works on a sub-domain (the strips test).
+- Tests (`modules/heat/tests/integration/test_heat_subdomain.py`, serial and
+  `mpirun -n 2`): 1 (cropped mesh, equal to round-off), the low-conductivity
+  workaround (S1: the difference falls by 100 per factor 100 in k), 3 (MMS 2D/3D,
+  P1 rate 2, P2 rate 3, each rank owning sub-domain cells), 4 (1D layers, exact), 7
+  (outputs and probes), V1 and the refusals; one analytic case each for electric,
+  species, solid and Joule heating on the same regions, and the refusal across meshes.

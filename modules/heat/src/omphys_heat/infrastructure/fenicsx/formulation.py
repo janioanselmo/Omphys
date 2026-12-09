@@ -181,12 +181,11 @@ class HeatFenicsxFormulation:
         Raises
         ------
         SimulationError
-            For a physics on part of the domain or an unknown condition.
+            For an unknown condition.
         """
         import ufl
         from dolfinx import default_scalar_type, fem
 
-        context.check_whole_domain()
         space = context.function_space(("Lagrange", self.element_degree(context)))
         t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()

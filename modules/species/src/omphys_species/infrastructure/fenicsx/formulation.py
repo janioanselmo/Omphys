@@ -142,13 +142,12 @@ class SpeciesFenicsxFormulation:
         Raises
         ------
         SimulationError
-            For a physics on part of the domain, an unknown condition, more than
-            one advection source or a velocity component the space lacks.
+            For an unknown condition, more than one advection source or a
+            velocity component the space lacks.
         """
         import ufl
         from dolfinx import default_scalar_type, fem
 
-        context.check_whole_domain()
         space = context.function_space(("Lagrange", self.element_degree(context)))
         c, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()

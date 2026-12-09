@@ -8,6 +8,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Physics on part of the regions, solved on a sub-mesh (ADR 0025, PR 2; ticket
+  `SUBDOMAIN_PHYSICS`). `physics.<label>.regions` with part of the regions now runs:
+  heat, electric currents, solid mechanics and species transport are solved on a
+  sub-mesh of those regions (owned and ghost cells, so under MPI too). Cut faces are
+  insulated (natural condition) and their area is reported; one-sided interfaces are
+  outer faces; a condition on a boundary only partly in the regions is an error with
+  the fraction. Output files hold the sub-mesh, probe points outside it are left empty
+  in the CSV with a note, and `manifest.json` gains `engine.subdomains`. Physics on the
+  same regions couple as before; a coupling across different regions and contact
+  resistance on such a physics are refused until PR 3. `FenicsxContext.check_whole_domain`
+  is removed (ADR 0013 note).
 - Physics on part of the regions, domain rules (ADR 0025, PR 1; ticket `SUBDOMAIN_PHYSICS`).
   `SimulationModel.is_whole_domain`, `face_role` (`FaceRole`: outer, internal, one-sided,
   outside), `inner_side` and `one_sided_interfaces`. Rule 1: an interface with one side in

@@ -134,6 +134,23 @@ that physics.
 `omphys validate` lists, when some physics is on part of the regions, the
 regions of every physics and its one-sided interfaces with the side in it.
 
+`omphys run` solves such a physics on a sub-mesh of its regions (also under
+MPI) and prints one line for it, with its cells and the cut area (m², m per
+metre of depth in 2D, 1 in 1D). Its output files hold only the sub-mesh; a
+probe point outside it gets an empty cell in the CSV file, with one note per
+probe and physics. `manifest.json` records each such physics under
+`engine.subdomains`: regions, cells, unknowns, `cut_area` and `area_unit`, and
+the one-sided interfaces with their side and area. Boundary quantities (heat
+flow, current, reactions) are reported on its outer boundaries and one-sided
+interfaces.
+
+Not yet (ADR 0025 PR 3): physics on *different* regions that are coupled or
+read each other's field (Joule heating with the current in the electrodes and
+heat everywhere); contact resistance on a physics on part of the regions. Both
+are refused with a message. Physics on the *same* regions share one sub-mesh
+and couple as on the whole mesh. See
+[Solve a physics on part of the regions](../how-to/solve-a-physics-on-part-of-the-regions.md).
+
 ## Interfaces between regions
 
 `geometry.interfaces` names internal faces: the faces two regions share
@@ -459,7 +476,9 @@ Coordinates are lengths with a unit (a bare number is refused), one per
 coordinate of the space: `[x]` in 1d, `[x, y]` in 2d, `[r, z]` in
 `2d_axisymmetric` (with `r >= 0`) and `[x, y, z]` in 3d. Names follow the
 rules of other names and are unique. A point outside the mesh is reported
-when the run starts, before solving (the mesh is not known before). The
+when the run starts, before solving (the mesh is not known before); a point
+outside the regions of a physics on part of them is left empty for that
+physics. The
 values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
 [Sample fields with probes](../how-to/sample-fields-with-probes.md).
 

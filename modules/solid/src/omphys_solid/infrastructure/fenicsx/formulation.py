@@ -215,14 +215,13 @@ class SolidFenicsxFormulation:
         Raises
         ------
         SimulationError
-            For a physics on part of the domain, a 1D model, an unknown
-            condition, or a component outside the model's space.
+            For a 1D model, an unknown condition, or a component outside the
+            model's space.
         """
         import numpy as np
         import ufl
         from dolfinx import default_scalar_type, fem
 
-        context.check_whole_domain()
         axes = self.axes(context)
         size = len(axes)
         space = context.function_space(("Lagrange", self.element_degree(context), (size,)))
