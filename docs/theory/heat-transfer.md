@@ -374,10 +374,12 @@ with backtracking line search). The Jacobian is derived from $F$ by UFL
 (automatic symbolic differentiation), so it contains the exact linearisation of
 the radiation term, $\int_{\Gamma_r} 4 \varepsilon \sigma T^3 \, \delta T \, v \, ds$.
 The study's `solver` settings control it: `relative_tolerance` (default
-$10^{-8}$), `absolute_tolerance` (default $10^{-10}$) and `max_iterations`
+$10^{-8}$), `absolute_tolerance` (none by default) and `max_iterations`
 (default 25); the linear systems inside Newton use the same `linear_solver`.
-Newton stops when $\|F\| \le$ `absolute_tolerance` or
-$\|F\| \le$ `relative_tolerance` $\cdot \min(\|F(T_0)\|, \|F(0)\|)$, with $T_0$
+Newton stops when $\|F\| \le$ `relative_tolerance` $\cdot \min(\|F(T_0)\|,
+\|F(0)\|)$, when its step is below $10^{-8}$ of the solution, or, if given, when
+$\|F\| \le$ `absolute_tolerance` (ADR 0029: an absolute value in the
+residual's units suits one scale only), with $T_0$
 the initial value and $F(0)$ the residual of the zero field (0 K, Dirichlet
 rows included). The second term keeps the test from loosening when the
 initial value is far off: from 1e5 K the starting residual is $10^{8}$ times

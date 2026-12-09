@@ -86,6 +86,35 @@ only (the same as ``F(0)`` without Dirichlet conditions, and its rows at the
 conditions vanish, so it is often smaller than ``F(0)`` with no gain: ``F(0)``
 already passes the reproducer).
 
+Absolute and step tests (ADR 0029)
+----------------------------------
+``atol`` is in the residual's units, which carry the physics' scales: the old
+default ``1e-10`` was round-off for a heat residual of order 1e3 W and loose
+for a 1 cm species slab with ``D = 1e-9 m^2/s``, fed at ``0.05 mol/m^3`` and
+consuming of order ``5e-5 mol/(m^3 s)``, whose residual starts between 1e-11
+and 1e-9 mol/s. With Michaelis-Menten kinetics (``K = 79 mol/m^3``) SNES
+accepted the initial value without an iteration, ``c(L) = 0.05`` instead of
+``0.048459``; with ``K = 1 mol/m^3``, after one iteration, ``0.009809``
+instead of ``0.010766`` (9 %). Unless the study sets ``absolute_tolerance``,
+the absolute test is therefore off (:data:`NO_ABSOLUTE_TOLERANCE`: only an
+exactly zero residual passes it) and Newton stops by one of two scale-free
+tests: the relative residual above, or a Newton step below
+:data:`STEP_TOLERANCE` times the solution (SNES ``stol``,
+``||du|| < stol ||u||``), which ends a solve whose residual is already at
+round-off (a start on the solution takes one iteration). An explicit
+``absolute_tolerance`` keeps its meaning; if SNES stops by it after iterating
+while the residual fell by less than :data:`POOR_DECREASE`, a
+``RuntimeWarning`` says it is loose for the problem
+(:func:`poor_absolute_stop`). The linear iterative solver and the coupling
+checks, which need a number, keep ``1e-10`` when none is given
+(:attr:`~omphys.domain.study.SolverSettings.absolute_floor`). Rejected: an
+absolute tolerance relative to ``||F(0)||`` (its Dirichlet rows, ``-g``, are in
+the field's units and dominate it: in the slab ``||F(0)|| = 0.05`` against
+interior rows of order 1e-6, so the test would follow the units of the
+Dirichlet values, not the physics), and one relative to ``||F(u_0)||`` (that
+is the relative test again; at a start on the solution it is round-off and
+never met).
+
 Measured (08/12/2026): the reproducer above now takes 23 iterations to 300 K
 (``300.00000000003``), with no continuation. In the integration suite only
 the k(T) reproducer started at 600 K has ``||F(u_0)|| > ||F(0)||`` (1.7e5
@@ -138,16 +167,67 @@ MAX_PSEUDO_STEPS = 100
 """Most pseudo-time steps (converged or not) in one solve."""
 
 
+NO_ABSOLUTE_TOLERANCE = 1.0e-300
+"""SNES absolute tolerance when the study gives none: only an exactly zero residual passes it."""
+
+STEP_TOLERANCE = 1.0e-8
+"""SNES step tolerance: Newton stops when its step is below this fraction of the solution."""
+
+POOR_DECREASE = 1.0e-4
+"""Residual decrease (final over start) above which a stop by the absolute tolerance warns."""
+
+
 def newton_options(settings: SolverSettings, linear: Mapping[str, Any]) -> dict[str, Any]:
-    """PETSc SNES options: Newton with line search, the study's tolerances and linear solver."""
+    """PETSc SNES options: Newton with line search, the study's tolerances and linear solver.
+
+    Without an ``absolute_tolerance`` in the study, the absolute test is off
+    (:data:`NO_ABSOLUTE_TOLERANCE`): Newton stops by the relative residual or
+    by its step (:data:`STEP_TOLERANCE`), see the module docstring (ADR 0029).
+    """
+    atol = settings.absolute_tolerance
     return {
         "snes_type": "newtonls",
         "snes_linesearch_type": "bt",
         "snes_rtol": settings.relative_tolerance,
-        "snes_atol": settings.absolute_tolerance,
+        "snes_atol": NO_ABSOLUTE_TOLERANCE if atol is None else atol,
+        "snes_stol": STEP_TOLERANCE,
         "snes_max_it": settings.max_iterations,
         **linear,
     }
+
+
+def scaled_rtol(rtol: float, start: float, reference: float) -> float:
+    """SNES relative tolerance that makes ``rtol`` relative to ``min(start, reference)``.
+
+    ``start`` is ``||F(u_0)||``, ``reference`` is ``||F(0)||`` (see the module
+    docstring); a zero or non-finite ``reference`` is not a reference, and
+    ``rtol`` is returned unchanged, as it is when the start is no worse.
+    """
+    import math
+
+    if not (math.isfinite(reference) and 0 < reference < start):
+        return rtol
+    return rtol * reference / start
+
+
+def poor_absolute_stop(
+    reason: int, iterations: int, start: float, final: float, atol: float
+) -> bool:
+    """Whether a converged SNES stopped by an explicit absolute tolerance alone, too early.
+
+    True when SNES gave ``SNES_CONVERGED_FNORM_ABS`` (reason 2) after at least
+    one iteration, the study set an absolute tolerance, and the residual fell
+    by less than :data:`POOR_DECREASE` from ``start`` to ``final``: the
+    absolute tolerance is then loose for the scale of the problem. A start
+    already below it (no iteration) is accepted silently, as asked.
+    """
+    return (
+        reason == 2
+        and iterations > 0
+        and atol > NO_ABSOLUTE_TOLERANCE
+        and start > 0
+        and final > POOR_DECREASE * start
+    )
 
 
 @dataclass(slots=True)
@@ -296,7 +376,7 @@ class NewtonSolver:
         if self.jacobians:
             install_jacobian(self.problem, self.jacobians, self.bcs)
         self.rtol = float(self.problem.solver.getTolerances()[0])
-        """The study's relative tolerance (see :func:`_guess_free_rtol`)."""
+        """The study's relative tolerance (see :func:`scaled_rtol`)."""
         self.statistics = NewtonStatistics()
         """Counts over every call of :meth:`solve`."""
         self._pseudo: _PseudoTransient | None = None
@@ -368,35 +448,48 @@ def _run(problem: Any, u: Any, done: NewtonStatistics, rtol: float | None = None
     Same steps as ``NonlinearProblem.solve`` of dolfinx. With ``rtol`` (the
     study's relative tolerance) the relative test is measured against the
     smaller of the starting residual and the zero-field residual (see
-    :func:`_guess_free_rtol`); without it, against the starting residual only.
+    :func:`scaled_rtol`), and a stop by a loose explicit absolute tolerance
+    warns (see :func:`poor_absolute_stop`); without it, against the starting
+    residual only.
     """
     from dolfinx.fem.petsc import assign
     from petsc4py import PETSc
 
     snes, x = problem.solver, problem.x
     assign(u, x)
+    start = 0.0
     if rtol is not None:
-        snes.setTolerances(rtol=_guess_free_rtol(snes, x, rtol))
+        start, reference = _start_and_zero_norms(snes, x)
+        snes.setTolerances(rtol=scaled_rtol(rtol, start, reference))
     snes.solve(None, x)
     x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
     assign(x, u)
-    done.iterations += int(snes.getIterationNumber())
-    return int(snes.getConvergedReason()) > 0
+    iterations = int(snes.getIterationNumber())
+    done.iterations += iterations
+    reason = int(snes.getConvergedReason())
+    if rtol is not None:
+        final = float(snes.getFunctionNorm())
+        atol = float(snes.getTolerances()[1])
+        if poor_absolute_stop(reason, iterations, start, final, atol):
+            import warnings
+
+            warnings.warn(
+                f"Newton's method stopped by solver.absolute_tolerance ({atol:g}) with the "
+                f"residual down only from {start:.3g} to {final:.3g} in {iterations} "
+                "iterations: the tolerance is loose for the scale of this problem; remove "
+                "it (the default criterion is scale-free) or lower it",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+    return reason > 0
 
 
-def _guess_free_rtol(snes: Any, x: Any, rtol: float) -> float:
-    """SNES relative tolerance that makes ``rtol`` relative to ``min(||F(x)||, ||F(0)||)``.
+def _start_and_zero_norms(snes: Any, x: Any) -> tuple[float, float]:
+    """``(||F(x)||, ||F(0)||)``, global norms (the same on every MPI process).
 
-    SNES stops when ``||F|| <= rtol ||F(x)||``, ``x`` being the start; the
-    returned value ``rtol min(1, ||F(0)|| / ||F(x)||)`` makes that
-    ``||F|| <= rtol min(||F(x)||, ||F(0)||)`` (see the module docstring). Both
-    norms are global, so every MPI process returns the same value. A zero or
-    non-finite ``||F(0)||`` is not a reference: ``rtol`` is returned unchanged.
     The evaluation at zero overwrites the problem's unknown, which ``snes.solve``
     sets again from ``x``.
     """
-    import math
-
     residual = x.duplicate()
     zero = x.duplicate()
     try:
@@ -408,9 +501,7 @@ def _guess_free_rtol(snes: Any, x: Any, rtol: float) -> float:
     finally:
         residual.destroy()
         zero.destroy()
-    if not (math.isfinite(reference) and 0 < reference < start):
-        return rtol
-    return rtol * reference / start
+    return start, reference
 
 
 class _PseudoTransient:
