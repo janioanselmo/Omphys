@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "omphys-multiphysics"
 version = "0.0.1"
-description = "omphys coupling module: terms that link physics (Joule heating, ...)."
+description = "omphys coupling module: terms that link physics (Joule heating, thermal expansion, ...)."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
 authors = [{ name = "Jânio Anselmo" }]
-dependencies = ["omphys>=0.0.1,<0.1", "omphys-heat>=0.0.1,<0.1", "omphys-electric>=0.0.1,<0.1"]
+dependencies = ["omphys>=0.0.1,<0.1", "omphys-heat>=0.0.1,<0.1", "omphys-electric>=0.0.1,<0.1", "omphys-solid>=0.0.1,<0.1"]
 
 # This line is what makes the module visible to the core (ADR 0008).
 [project.entry-points."omphys.modules"]
@@ -19,10 +19,12 @@ multiphysics = "omphys_multiphysics.manifest:MANIFEST"
 # One entry per coupling interface (ADR 0018); the name must match the interface name.
 [project.entry-points."omphys.couplings"]
 joule_heating = "omphys_multiphysics.domain.joule_heating:JOULE_HEATING"
+thermal_expansion = "omphys_multiphysics.domain.thermal_expansion:THERMAL_EXPANSION"
 
 # FEniCSx terms of each coupling, by coupling name (ADR 0018, section 4).
 [project.entry-points."omphys.fenicsx.couplings"]
 joule_heating = "omphys_multiphysics.infrastructure.fenicsx:JOULE_HEATING_FENICSX"
+thermal_expansion = "omphys_multiphysics.infrastructure.fenicsx:THERMAL_EXPANSION_FENICSX"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omphys_multiphysics"]

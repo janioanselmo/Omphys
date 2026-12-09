@@ -36,8 +36,20 @@ with :math:`\mathbf{s}` the deviatoric part of the 3D stress tensor (with
 :math:`\sigma_{zz} = \lambda (\varepsilon_{xx} + \varepsilon_{yy})` in plane strain,
 0 in plane stress, and :math:`\sigma_{\theta\theta}` when axisymmetric), is projected
 (:math:`L^2`) onto continuous Lagrange elements of the displacement's degree and
-written as the derived field ``von_mises_stress`` (Pa). dolfinx and ufl are imported
-inside the methods.
+written as the derived field ``von_mises_stress`` (Pa).
+
+Eigenstrains (inelastic strains such as the thermal strain
+:math:`\alpha (T - T_{ref}) \mathbf{I}`) come from couplings (ADR 0018): the
+formulation puts in its context's ``store``, under :data:`EIGENSTRAIN_KEY`, a
+function ``add(eps, v)`` that records a 3x3 eigenstrain :math:`\boldsymbol{\varepsilon}^*`
+(components :math:`x, y, z`, or :math:`r, z, \theta` when axisymmetric) and returns the
+integrand :math:`\boldsymbol{\sigma}^* : \boldsymbol{\varepsilon}(\mathbf{v})`, with
+:math:`\boldsymbol{\sigma}^*` the stress the eigenstrain would cause if fully
+restrained (in plane strain with its :math:`zz` component, in plane stress with
+:math:`\lambda^*`). The coupling subtracts that integrand from the residual, so the
+stress is :math:`\boldsymbol{\sigma}(\mathbf{u}) - \boldsymbol{\sigma}^*`; the von
+Mises stress and the reactions include it. dolfinx and ufl are imported inside the
+methods.
 """
 
 from __future__ import annotations
@@ -59,6 +71,8 @@ from omphys.infrastructure.fenicsx import (
 from omphys_solid.domain import components
 
 FIELD = "displacement"
+EIGENSTRAIN_KEY = "solid.eigenstrain"
+"""Key, in ``FenicsxContext.store``, of the function that adds an eigenstrain (see above)."""
 FORCE_UNITS = {"m^2": "N", "m": "N/m"}
 """Unit of the boundary force, by the unit of the boundary measure."""
 
@@ -161,14 +175,57 @@ class SolidFenicsxFormulation:
         eps = self.strain(context, u)
         return lam * ufl.tr(eps) * ufl.Identity(eps.ufl_shape[0]) + 2 * mu * eps
 
+    def eigenstress(self, context: FenicsxContext, eps: Any, lam: Any, mu: Any) -> Any:
+        """Stress of a fully restrained 3x3 eigenstrain, in the forms' shape, in Pa.
+
+        3D and axisymmetric: ``lam tr(eps) I + 2 mu eps``. Plane strain: the
+        in-plane part, with the 3D trace (``eps_zz`` is restrained). Plane
+        stress (``lam`` is lambda*): the in-plane part with the in-plane trace.
+        """
+        import ufl
+
+        if context.axisymmetric or context.dimension == 3:
+            return lam * ufl.tr(eps) * ufl.Identity(3) + 2 * mu * eps
+        plane = ufl.as_matrix([[eps[0, 0], eps[0, 1]], [eps[1, 0], eps[1, 1]]])
+        trace = ufl.tr(plane) if self.plane_stress else ufl.tr(eps)
+        return lam * trace * ufl.Identity(2) + 2 * mu * plane
+
+    def _eigenstrains(self, context: FenicsxContext) -> list[Any]:
+        """Return the eigenstrains the couplings added to this context (empty if none)."""
+        found: list[Any] = context.store.get(EIGENSTRAIN_KEY + ".list", [])
+        return found
+
+    def _publish_eigenstrain(self, context: FenicsxContext) -> None:
+        """Put the function ``add(eps, v)`` into the context's store (module docstring)."""
+        import ufl
+
+        added: list[Any] = []
+        context.store[EIGENSTRAIN_KEY + ".list"] = added
+
+        def add(eps: Any, v: Any) -> Any:
+            added.append(eps)
+            lam, mu = self.lame(context)  # again: the members' functions, not placeholders
+            return ufl.inner(self.eigenstress(context, eps, lam, mu), self.strain(context, v))
+
+        context.store[EIGENSTRAIN_KEY] = add
+
     def stress_3d(self, context: FenicsxContext, u: Any, lam: Any, mu: Any) -> Any:
-        """Full 3x3 stress tensor, with sigma_zz of plane strain (0 in plane stress)."""
+        """Full 3x3 stress tensor, with sigma_zz of plane strain (0 in plane stress).
+
+        The eigenstrains added by couplings are subtracted (module docstring).
+        """
         import ufl
 
         sigma = self.stress(context, u, lam, mu)
+        eigen = self._eigenstrains(context)
+        for eps in eigen:
+            sigma = sigma - self.eigenstress(context, eps, lam, mu)
         if sigma.ufl_shape[0] == 3:
             return sigma
         zz = 0 if self.plane_stress else lam * ufl.tr(self.strain(context, u))
+        if not self.plane_stress:
+            for eps in eigen:
+                zz = zz - (lam * ufl.tr(eps) + 2 * mu * eps[2, 2])
         return ufl.as_matrix(
             [
                 [sigma[0, 0], sigma[0, 1], 0],
@@ -224,6 +281,7 @@ class SolidFenicsxFormulation:
 
         axes = self.axes(context)
         size = len(axes)
+        self._publish_eigenstrain(context)
         space = context.function_space(("Lagrange", self.element_degree(context), (size,)))
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()

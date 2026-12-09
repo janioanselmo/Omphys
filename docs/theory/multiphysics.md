@@ -1,4 +1,4 @@
-# Coupled physics and Joule heating
+# Coupled physics: Joule heating and thermal stress
 
 Module `omphys-multiphysics` (kind `COUPLING`, depends on `omphys-electric` and
 `omphys-heat`); coupling framework in the core. Decision record:
@@ -201,6 +201,44 @@ interpolation error would mix with the one being measured. With σ linear and
 k constant the relation still has a closed form,
 T = T₀ + (exp(σ₀β V(U − V)/(2k)) − 1)/β, so nothing is lost (Jânio,
 09/12/2026, answer 2 to the questions of PR #89).
+
+## Thermal expansion (thermal stress)
+
+With *T* the temperature of the role `heat` and **v** the test function of the
+role `solid`, the coupling writes the isotropic thermal strain
+**ε**_th = α(T − T_ref)**I** into the solid, whose stress becomes
+**σ** = **C** : (**ε**(**u**) − **ε**_th). It adds to the solid's residual
+
+```{math}
+-\int_{\Omega_c} \boldsymbol{\sigma}^* : \boldsymbol{\varepsilon}(\mathbf{v}) \, \mathrm{d}x ,
+\qquad \boldsymbol{\sigma}^* = \mathbf{C} : \boldsymbol{\varepsilon}_{th},
+```
+
+the stress of the fully restrained thermal strain. The solid formulation
+computes **σ**\* for its hypothesis: 3D and axisymmetric, (3λ + 2μ)αΔT**I**
+(the hoop strain included); plane strain, the in-plane part (3λ + 2μ)αΔT**I**₂,
+with σ_zz = λ tr**ε** − (3λ + 2μ)αΔT; plane stress, (2λ\* + 2μ)αΔT**I**₂ =
+EαΔT/(1 − ν)**I**₂. The coupling does not import the solid module: the solid
+publishes an *eigenstrain* function in its context's `store` (key
+`solid.eigenstrain`), which takes a 3×3 strain and the test function and
+returns σ\*:ε(**v**); it also records the strain, so the von Mises stress
+subtracts it (the backend copies a coupled member's `store` into the context
+of its derived fields). The reactions come from the residual, so they include
+the thermal load. The coupling is one-way: heat is solved first, then the
+solid (a group of one each, ADR 0018); a transient step solves the solid,
+quasi-static, at every instant of the heat physics. With
+`coupling_strategy: monolithic` both are one block system (the cross block
+∂R_u/∂T is the thermal load's derivative), with the same answer.
+
+| Case | Result |
+| --- | --- |
+| Free expansion, uniform T, on rollers: 3D, plane stress, axisymmetric (u = αΔT **x**, no stress); plane strain (u = (1 + ν)αΔT **x**, σ_zz = −EαΔT) | displacement exact to 1e-14 relative (P1), von Mises 0 (≤ 2e-6 Pa against 2.4e8) or EαΔT to 1e-15, both strategies |
+| Bar clamped at both ends (3D): σ_xx = −EαΔT, lateral strain (1 + ν)αΔT | von Mises and reactions EαΔT A to 1e-9 |
+| Thick cylinder, logarithmic T(r) (axisymmetric, plane strain, P2): Timoshenko and Goodier §150 | u_r within 1e-5 relative |
+| Transient heat (T uniform, rising linearly), quasi-static plane-stress solid | u = αΔT(t) **x** at every instant |
+| Coupled MMS (plane strain, T and **u** manufactured, sources as expressions) | P1 rate 2, P2 rate 3 (pointwise) |
+
+Example: [`examples/multiphysics/thermal_stress_pipe`](https://github.com/janioanselmo/Omphys/tree/main/examples/multiphysics/thermal_stress_pipe).
 
 ## Writing a coupling module
 

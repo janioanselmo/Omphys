@@ -9,6 +9,7 @@ run-a-model
 sample-fields-with-probes
 solve-a-physics-on-part-of-the-regions
 choose-a-coupling-strategy
+compute-thermal-stress
 mesh-an-stl-file
 create-a-module
 use-on-windows

@@ -2,7 +2,7 @@
 
 Coupling module (`ModuleKind.COUPLING`, ADR 0018): terms that link physics
 modules, so that physics modules never depend on each other. Depends on
-`omphys-heat` and `omphys-electric` (in the manifest); its code imports neither:
+`omphys-heat`, `omphys-electric` and `omphys-solid` (in the manifest); its code imports neither:
 roles bind to physics by the fields they solve.
 
 Status (ADR 0018, implementation plan item 2): `joule_heating`, roles `electric`
@@ -10,12 +10,16 @@ Status (ADR 0018, implementation plan item 2): `joule_heating`, roles `electric`
 (`temperature`), writes σ|∇V|² into the heat equation and reports `joule_power`
 per region. σ(T) needs no coupling: a table of `electrical_conductivity` in
 `temperature` makes the two physics one coupled group, solved segregated by the
-core. Monolithic strategy: item 3.
+core. Monolithic strategy: item 3 (done). `thermal_expansion` (2026-12-09), roles
+`heat` (`temperature`) and `solid` (`displacement`, reads
+`thermal_expansion_coefficient`), parameter `reference_temperature`: the thermal
+strain α(T − T_ref)**I** in the solid, through the solid's eigenstrain extension
+point (no import of `omphys-solid`).
 
 | Coupling | From → to | Status |
 | --- | --- | --- |
-| Joule heating | electric → heat | done (segregated) |
-| Thermal expansion | heat → solid | planned |
+| Joule heating | electric → heat | done (segregated and monolithic) |
+| Thermal expansion | heat → solid | done (segregated and monolithic) |
 | Thermal damage (Arrhenius) | heat → material state | planned |
 
 ## Layout (ADR 0008)
@@ -23,9 +27,9 @@ core. Monolithic strategy: item 3.
 | Item | Where |
 | --- | --- |
 | Manifest | `src/omphys_multiphysics/manifest.py` |
-| Coupling interface (domain) | `src/omphys_multiphysics/domain/joule_heating.py` |
-| Terms (FEniCSx) | `src/omphys_multiphysics/infrastructure/fenicsx/joule.py` |
+| Coupling interface (domain) | `src/omphys_multiphysics/domain/joule_heating.py`, `thermal_expansion.py` |
+| Terms (FEniCSx) | `src/omphys_multiphysics/infrastructure/fenicsx/joule.py`, `thermal.py` |
 | Theory page | `docs/theory/multiphysics.md` (main docs) |
-| Example | `examples/multiphysics/joule_wire/` |
-| Tests | `tests/` (unit), `tests/integration/` (FEM: wire, Kohlrausch, coupled MMS) |
+| Examples | `examples/multiphysics/joule_wire/`, `examples/multiphysics/thermal_stress_pipe/` |
+| Tests | `tests/` (unit), `tests/integration/` (FEM: wire, Kohlrausch, coupled MMS, thermal stress) |
 | Entry points | `pyproject.toml`: `omphys.modules`, `omphys.couplings`, `omphys.fenicsx.couplings` |

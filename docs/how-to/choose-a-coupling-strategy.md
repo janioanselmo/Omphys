@@ -3,7 +3,7 @@
 Physics that read each other's fields (Joule heating with a conductivity that
 depends on temperature, for example) form a **coupled group**, solved by one of
 two strategies (ADR 0018; theory in
-[Coupled physics and Joule heating](../theory/multiphysics.md)).
+[Coupled physics: Joule heating and thermal stress](../theory/multiphysics.md)).
 
 ## See whether a step has a coupled group
 

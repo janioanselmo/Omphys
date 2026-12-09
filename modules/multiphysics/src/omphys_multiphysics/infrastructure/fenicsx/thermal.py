@@ -1,0 +1,124 @@
+r"""Thermal expansion for FEniCSx: the thermal strain of a temperature field in a solid.
+
+With :math:`T` the temperature of the physics bound to the role ``heat`` and
+:math:`\mathbf{v}` the test function of the physics bound to ``solid``, the
+coupling adds to the solid's residual
+
+.. math::
+
+    -\int_{\Omega_c} \boldsymbol{\sigma}^*(\boldsymbol{\varepsilon}_{th}) :
+    \boldsymbol{\varepsilon}(\mathbf{v}) \, dx, \qquad
+    \boldsymbol{\varepsilon}_{th} = \alpha (T - T_{ref}) \mathbf{I}
+
+over the coupling's regions :math:`\Omega_c`, so that the solid's stress is
+:math:`\boldsymbol{\sigma}(\mathbf{u}) - \boldsymbol{\sigma}^*`.
+:math:`\boldsymbol{\sigma}^*` is the stress of the fully restrained thermal
+strain, which the solid formulation computes for its own hypothesis (3D,
+axisymmetric and plane strain: :math:`(3\lambda + 2\mu)\,\alpha\,\Delta T`
+on the diagonal; plane stress: :math:`E \alpha \Delta T / (1 - \nu)`). The coupling
+hands the strain to the solid through the extension point it publishes in its
+context's ``store`` (key ``solid.eigenstrain``; the coupling does not import the
+solid module, ADR 0018), and the solid's von Mises stress and reactions then
+include it.
+
+alpha is zero outside the coupling's regions; in each region it is the
+material's constant, or its table in the temperature (a secant coefficient
+about :math:`T_{ref}`), linearly interpolated and held constant outside the
+table. dolfinx and ufl are imported inside the methods.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from omphys.application.ports.simulation import SimulationError
+from omphys.domain.coupling import CouplingSetup
+from omphys.domain.materials import ConstantModel
+from omphys.domain.shared import Identifier
+from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingTerm
+from omphys.infrastructure.fenicsx.expressions import interpolate_table
+
+EIGENSTRAIN_KEY = "solid.eigenstrain"
+"""Where the solid formulation publishes its eigenstrain function (``omphys_solid``)."""
+EXPANSION = "thermal_expansion_coefficient"
+
+
+class ThermalExpansionFenicsx:
+    """FEniCSx terms of ``thermal_expansion``, published in ``omphys.fenicsx.couplings``."""
+
+    @staticmethod
+    def expansion_coefficient(
+        group: CoupledGroup, regions: tuple[Identifier, ...], temperature: Any
+    ) -> Any:
+        """Return alpha (1/K) as a UFL expression: per region, zero outside ``regions``.
+
+        Raises
+        ------
+        SimulationError
+            If a region's material tabulates alpha in a variable other than
+            the temperature.
+        """
+        from dolfinx import fem
+
+        context = group["solid"].context
+        space = fem.functionspace(context.mesh, ("DG", 0))
+        constant = fem.Function(space, name=EXPANSION)
+        expression: Any = constant
+        for region in regions:
+            material = context.model.material_of(region)
+            if material is None:  # pragma: no cover - the model checks this
+                msg = f"region {region} has no material"
+                raise SimulationError(msg)
+            model = material.get_property(EXPANSION).model
+            cells = context.cell_tags.find(context.region_tag(region))
+            if isinstance(model, ConstantModel):
+                constant.x.array[cells] = model.value.si_value
+                continue
+            variable = str(getattr(model, "variable", ""))
+            if variable != "temperature":
+                msg = (
+                    f"material {material.id}: {EXPANSION} is tabulated in {variable}; "
+                    "the coupling accepts a constant or a table in temperature"
+                )
+                raise SimulationError(msg)
+            indicator = fem.Function(space)
+            indicator.x.array[cells] = 1.0
+            indicator.x.scatter_forward()
+            expression = expression + indicator * interpolate_table(model, temperature)
+        constant.x.scatter_forward()
+        return expression
+
+    def thermal_strain(self, group: CoupledGroup, setup: CouplingSetup) -> Any:
+        """Return the 3x3 thermal strain alpha (T - T_ref) I as a UFL tensor (dimensionless)."""
+        import ufl
+
+        solid = group["solid"]
+        temperature = group["heat"].u
+        regions = solid.context.model.coupling_regions(setup)
+        alpha = self.expansion_coefficient(group, regions, temperature)
+        reference = solid.context.value(setup.parameters.value("reference_temperature"))
+        return alpha * (temperature - reference) * ufl.Identity(3)
+
+    def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:
+        """Return the thermal stress on the solid role, with the minus sign of a load.
+
+        Raises
+        ------
+        SimulationError
+            If the solid physics publishes no eigenstrain extension point.
+        """
+        solid = group["solid"]
+        add = solid.context.store.get(EIGENSTRAIN_KEY)
+        if add is None:
+            msg = (
+                f"physics {solid.label} takes no eigenstrain (its formulation does not "
+                f"publish {EIGENSTRAIN_KEY!r}); thermal_expansion needs solid_mechanics"
+            )
+            raise SimulationError(msg)
+        regions = solid.context.model.coupling_regions(setup)
+        integrand = add(self.thermal_strain(group, setup), solid.test)
+        return [CouplingTerm("solid", -integrand * solid.context.dx(regions))]
+
+
+THERMAL_EXPANSION_FENICSX = ThermalExpansionFenicsx()
+"""Published in the ``omphys.fenicsx.couplings`` entry-point group."""

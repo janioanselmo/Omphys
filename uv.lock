@@ -1126,6 +1126,7 @@ dependencies = [
     { name = "omphys" },
     { name = "omphys-electric" },
     { name = "omphys-heat" },
+    { name = "omphys-solid" },
 ]
 
 [package.metadata]
@@ -1133,6 +1134,7 @@ requires-dist = [
     { name = "omphys", editable = "core" },
     { name = "omphys-electric", editable = "modules/electric" },
     { name = "omphys-heat", editable = "modules/heat" },
+    { name = "omphys-solid", editable = "modules/solid" },
 ]
 
 [[package]]
