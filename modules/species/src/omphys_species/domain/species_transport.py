@@ -47,7 +47,8 @@ The weak form lives in ``omphys_species.infrastructure.fenicsx``. This module
 is pure Python.
 
 ``varies_in`` states which parameters may be expressions or tables and what
-they may depend on (ADR 0015): space and time. The diffusivity (and the Arrhenius temperature) may also
+they may depend on (ADR 0015): space and time. The diffusivity (and the
+Arrhenius temperature) may also
 depend on solved fields: the material ``diffusivity`` may be tabulated in the
 concentration (:math:`D(c)`, then the problem is nonlinear and solved by
 Newton's method) or in a field of another physics (:math:`D(T)` read from a
