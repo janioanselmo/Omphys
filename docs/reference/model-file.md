@@ -993,6 +993,13 @@ stationary for now). Vector values are given by component, named after the
 model's coordinates (`traction_x`, `displacement_r`, ...); see the
 [theory page](../theory/solid-mechanics.md).
 
+For species transport (`species_transport`), the boundary values, the velocity, the
+rate constant and the production may vary in space and time; the diffusivity of the
+`diffusion` source may vary in space and in solved fields (the `concentration`, which
+makes the problem nonlinear, or a field of another physics such as `temperature`), not
+in time. The material `diffusivity` is a constant or a table in one of those fields. See
+the [theory page](../theory/species-transport.md).
+
 ### Errors
 
 Problems inside an expression give the file, line and field, then the column,

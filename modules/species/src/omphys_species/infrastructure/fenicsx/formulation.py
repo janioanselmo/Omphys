@@ -45,6 +45,20 @@ added term fades where diffusion dominates. With P1 elements in 1D and
 number. Axisymmetric models take the divergences in cylindrical coordinates.
 :math:`\tau` does not depend on the time step.
 
+**Variable diffusivity.** :math:`D` is the material's ``diffusivity`` (a DG0
+field, or its table interpolated in the field it depends on), replaced in the
+regions of a ``diffusion`` source by that source's expression or table. When it
+depends on another physics' field only (:math:`D(T)`, read through
+``FenicsxContext.fields``, ADR 0018) the forms stay bilinear in :math:`c`. When
+it depends on the concentration itself, :math:`D(c)`, the diffusion term
+:math:`\int_\Omega D(c) \nabla c \cdot \nabla v \, dx` (and, with SUPG, the
+diffusive part :math:`-\nabla \cdot (D(c) \nabla c)` of the strong residual)
+moves to :meth:`SpeciesFenicsxFormulation.nonlinear` and the backend solves with
+Newton's method, whose Jacobian UFL derives exactly. The SUPG parameter
+:math:`\tau` then takes :math:`D` at Newton's starting concentration (a fixed
+value per cell): :math:`\tau` only scales the stabilisation, the method stays
+consistent, and the mass matrix of a transient step stays constant.
+
 Values that depend on time (velocity, rate constant, mass transfer coefficient)
 multiply the unknown, so their terms go to :meth:`SpeciesFenicsxFormulation.nonlinear`
 (the backend assembles the bilinear form once): the problem stays linear and
@@ -137,7 +151,8 @@ class SpeciesFenicsxFormulation:
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
         """Build ``a(c, v) = L(v)`` and the fixed-concentration conditions.
 
-        Terms whose coefficients depend on time are left to :meth:`nonlinear`.
+        Terms whose coefficients depend on time, and the diffusion with a
+        diffusivity that depends on the concentration, are left to :meth:`nonlinear`.
 
         Raises
         ------
@@ -151,11 +166,14 @@ class SpeciesFenicsxFormulation:
         space = context.function_space(("Lagrange", self.element_degree(context)))
         c, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
-        diffusivity = context.material_field(DIFFUSIVITY)
-        a: Any = diffusivity * ufl.inner(ufl.grad(c), ufl.grad(v)) * dx
+        zero = fem.Constant(context.mesh, default_scalar_type(0.0))
+        if self.concentration_dependent(context, setup):  # D(c): in :meth:`nonlinear`
+            a: Any = zero * c * v * dx
+        else:
+            diffusivity = self.diffusivity(context, setup, None)
+            a = diffusivity * ufl.inner(ufl.grad(c), ufl.grad(v)) * dx
         for term in self._operator(context, setup, c, v, timed=False):
             a = a + term
-        zero = fem.Constant(context.mesh, default_scalar_type(0.0))
         rhs: Any = zero * v * dx
         bcs = []
         for condition in setup.boundary_conditions:
@@ -215,17 +233,28 @@ class SpeciesFenicsxFormulation:
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:
-        """Build the terms whose coefficients depend on time; ``None`` if there are none.
+        """Build the terms whose coefficients depend on time or on the concentration.
 
-        They are linear in the concentration (advection with ``u(t)``, reaction
-        with ``k(t)``, mass transfer with ``k_m(t)``), so Newton's method takes
-        one iteration. It starts from the mean of the constant concentrations
-        given in the conditions, or else from 0.
+        ``None`` if there are none. Those that depend on time are linear in the
+        concentration (advection with ``u(t)``, reaction with ``k(t)``, mass
+        transfer with ``k_m(t)``), so Newton's method takes one iteration. A
+        diffusivity that depends on the concentration adds
+        ``D(c) grad(c) . grad(v) dx`` (and, with SUPG, the diffusive part of the
+        stabilised residual). Newton's method starts from the mean of the
+        constant concentrations given in the conditions, or else from 0.
         """
         import ufl
 
         v = ufl.TestFunction(u.function_space)
         terms = self._operator(context, setup, u, v, timed=True)
+        if self.concentration_dependent(context, setup):
+            diffusivity = self.diffusivity(context, setup, u)
+            terms.append(diffusivity * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx())
+            advection = self._advection(context, setup)
+            test = self._streamline_test(context, setup, advection, v)
+            if advection is not None and test is not None:
+                residual = _diffusive_residual(context, diffusivity, u)
+                terms.append(residual * test * context.dx(advection.regions))
         if not terms:
             return None
         form = terms[0]
@@ -246,6 +275,74 @@ class SpeciesFenicsxFormulation:
         """
         return [BoundaryReaction("molar_flow", MOLAR_FLOW_UNITS[context.boundary_measure_unit])]
 
+    # ------------------------------------------------------------- diffusivity
+
+    def diffusivity(self, context: FenicsxContext, setup: PhysicsSetup, c: Any | None) -> Any:
+        """Return the diffusivity D as a UFL expression, in m^2/s.
+
+        The material's ``diffusivity`` (a DG0 field, or its tables interpolated
+        in the field they depend on), replaced in the regions of each
+        ``diffusion`` source by the source's value (a later source wins where
+        regions overlap). Fields of other physics come from
+        ``FenicsxContext.fields`` (ADR 0018).
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The physics' context.
+        setup : PhysicsSetup
+            The physics' setup.
+        c : UFL expression or None
+            The concentration, in mol/m^3, at which a D(c) is evaluated (the
+            unknown, or a fixed value); ``None`` when D must not depend on it.
+
+        Raises
+        ------
+        SimulationError
+            If D depends on the concentration and ``c`` is ``None``, or on a
+            field neither solved nor read from another physics.
+        """
+        from dolfinx import fem
+
+        fields = {} if c is None else {FIELD: c}
+        if c is None and self.concentration_dependent(context, setup):
+            msg = f"physics {setup.label}: the diffusivity depends on the concentration here"
+            raise SimulationError(msg)
+        if context.material_tables(DIFFUSIVITY):
+            value: Any = context.material_expression(DIFFUSIVITY, fields)
+        else:
+            value = context.material_field(DIFFUSIVITY)
+        for source in setup.sources:
+            if str(source.type) != "diffusion":
+                continue
+            given = context.value(source.parameters.value(DIFFUSIVITY), fields)
+            indicator = fem.Function(fem.functionspace(context.mesh, ("DG", 0)))
+            for region in source.regions or context.regions():
+                indicator.x.array[context.cell_tags.find(context.region_tag(region))] = 1.0
+            indicator.x.scatter_forward()
+            value = (1 - indicator) * value + indicator * given
+        return value
+
+    @staticmethod
+    def concentration_dependent(context: FenicsxContext, setup: PhysicsSetup) -> bool:
+        """Whether the diffusivity depends on the concentration (then the problem is nonlinear)."""
+        if any(str(t.variable) == FIELD for t in context.material_tables(DIFFUSIVITY)):
+            return True
+        for source in setup.sources:
+            if str(source.type) != "diffusion":
+                continue
+            value = source.parameters.value(DIFFUSIVITY)
+            if isinstance(value, Expression) and FIELD in value.fields:
+                return True
+        return False
+
+    def _reference_diffusivity(self, context: FenicsxContext, setup: PhysicsSetup) -> Any:
+        """D for the SUPG parameter: a D(c) taken at Newton's starting concentration."""
+        if not self.concentration_dependent(context, setup):
+            return self.diffusivity(context, setup, None)
+        reference = context.constant(Quantity.of(_guess(setup), "mol/m**3"))
+        return self.diffusivity(context, setup, reference)
+
     # ------------------------------------------------------------------ SUPG
 
     def streamline_test(self, context: FenicsxContext, setup: PhysicsSetup, v: Any) -> Any | None:
@@ -265,9 +362,12 @@ class SpeciesFenicsxFormulation:
         advection = self._advection(context, setup)
         return () if advection is None else advection.regions
 
-    @staticmethod
     def _streamline_test(
-        context: FenicsxContext, setup: PhysicsSetup, advection: _Advection | None, v: Any
+        self,
+        context: FenicsxContext,
+        setup: PhysicsSetup,
+        advection: _Advection | None,
+        v: Any,
     ) -> Any | None:
         import ufl
 
@@ -275,7 +375,7 @@ class SpeciesFenicsxFormulation:
             return None
         u = advection.velocity
         h = ufl.CellDiameter(context.mesh) / _degree_of(v)
-        diffusivity = context.material_field(DIFFUSIVITY)
+        diffusivity = self._reference_diffusivity(context, setup)
         speed = ufl.sqrt(ufl.dot(u, u))
         peclet = speed * h / (2 * diffusivity)
         small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
@@ -321,12 +421,10 @@ class SpeciesFenicsxFormulation:
             return terms
         if advection.timed == timed:  # the transport part of the strong residual
             u = advection.velocity
-            diffusivity = context.material_field(DIFFUSIVITY)
-            grad = ufl.grad(c)
-            residual = ufl.dot(u, grad) + advection.divergence * c
-            residual = residual - ufl.div(diffusivity * grad)
-            if context.axisymmetric:  # (1/r) d/dr (r D dc/dr) = ... + D (dc/dr) / r
-                residual = residual - diffusivity * grad[0] / context.radius
+            residual = ufl.dot(u, ufl.grad(c)) + advection.divergence * c
+            if not self.concentration_dependent(context, setup):  # else in :meth:`nonlinear`
+                diffusivity = self.diffusivity(context, setup, None)
+                residual = residual + _diffusive_residual(context, diffusivity, c)
             terms.append(residual * test * context.dx(advection.regions))
         for source in reactions:
             rate = source.parameters.value("rate_constant")
@@ -396,6 +494,20 @@ class SpeciesFenicsxFormulation:
             factor,
             _timed(*(value for value in values if value is not None)),
         )
+
+
+def _diffusive_residual(context: FenicsxContext, diffusivity: Any, c: Any) -> Any:
+    """Diffusive part of the strong residual, ``-div(D grad c)``, in mol/(m^3*s).
+
+    Axisymmetric models add the cylindrical term: (1/r) d/dr (r D dc/dr) = ... + D (dc/dr) / r.
+    """
+    import ufl
+
+    grad = ufl.grad(c)
+    residual = -ufl.div(diffusivity * grad)
+    if context.axisymmetric:
+        residual = residual - diffusivity * grad[0] / context.radius
+    return residual
 
 
 def _degree_of(v: Any) -> int:

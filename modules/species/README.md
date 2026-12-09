@@ -5,7 +5,8 @@ Type `PHYSICS`; depends on no module.
 
 Status (first piece): `species_transport`, one diluted species, field
 `concentration` (mol/m³), material property `diffusivity` (m²/s, constant per
-region). Sources: `advection` by a given velocity (`velocity_x`, `velocity_y`,
+region or tabulated in the concentration or another physics' field; the source
+`diffusion` gives it as an expression). Sources: `advection` by a given velocity (`velocity_x`, `velocity_y`,
 `velocity_z`, or `velocity_r` and `velocity_z` axisymmetric; m/s, constants or
 expressions), with optional SUPG (`streamline_stabilization: 1`); `reaction`, first
 order (`rate_constant`, 1/s); `species_source` (`production_rate`, mol/(m³·s)).
@@ -18,8 +19,7 @@ Stationary and transient (θ scheme, fixed or adaptive step); plane 1D/2D/3D and
 in space and time (ADR 0015).
 
 Not yet: several species and reactions between them, kinetics nonlinear in the
-concentration, diffusivity depending on the concentration or the temperature,
-porous media (porosity, retardation), coupling with a computed flow or with heat.
+concentration, porous media (porosity, retardation), coupling with a computed flow or with heat.
 
 ## Decisions (Jânio, 2026-12-09)
 
@@ -37,6 +37,24 @@ Answers to the questions of PR #83 (`SPECIES_PR83_QUESTIONS`):
   velocity that depends on time, which SUPG refuses).
 - **Velocity and reaction rate** stay sources per region for now;
   physics-level parameters in the core are proposed in ADR 0027.
+
+## Variable diffusivity (2026-12-09, ticket `SPECIES_VARIABLE_DIFFUSIVITY`)
+
+Design choices, pre-approved by the author until the first release (to confirm):
+
+- **Tables in the material, expressions in a source.** Material properties are
+  constants or tables in the core, so a table of `diffusivity` in `concentration`
+  or `temperature` stays in the material, and an expression goes in a new source,
+  `diffusion` (parameter `diffusivity`, in space and solved fields, not in time),
+  which replaces the material value in its regions. The material must still
+  define `diffusivity` (the core checks every property a physics declares).
+  When physics-level parameters arrive (ADR 0027) the expression may move there.
+- **D(T) without a coupling:** the temperature is read through
+  `FenicsxContext.fields` (ADR 0018), like σ(T) in `joule_heating`: from a heat
+  physics solved in an earlier step, or iterated in a coupled group.
+- **D(c) by Newton's method** with the exact UFL Jacobian; SUPG's τ takes D at
+  Newton's starting concentration (fixed per cell), so the stabilised mass stays
+  constant and the method consistent.
 
 ## Layout (ADR 0008)
 
@@ -61,3 +79,8 @@ Answers to the questions of PR #83 (`SPECIES_PR83_QUESTIONS`):
   the nodes, where Galerkin overshoots by 67 %); Danckwerts outflow with reaction;
   mass transfer slab 1D/2D/3D (exact); molar flux slab; uniform production; radial
   shell, axisymmetric (1.8e-4 P1, 4e-8 P2); the example against its plug-flow solution.
+- Variable diffusivity (`test_species_variable_diffusivity.py`): Kirchhoff 1D with
+  D(c) linear (expression and table), P1 nodal error 2e-11, also from a long
+  transient; D(T) from a heat physics solved in a first step (table and expression),
+  4e-9; MMS 2D with D(c) and Newton, P1 2.00 / 2.00, P2 3.02 / 3.02 (without / with
+  SUPG).
