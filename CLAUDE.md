@@ -11,7 +11,9 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0025 aceitas; 0026 proposta).
+Decisões: `docs/adr/` (0001–0028 aceitas; na 0027, os parâmetros de física ainda propostos).
+**Pré-aprovação (Jânio, 09/12/2026):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
+aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para perguntar.
 
 ## Situação atual
 
@@ -22,7 +24,7 @@ Decisões: `docs/adr/` (0001–0025 aceitas; 0026 proposta).
 
 ### Onde paramos
 
-**COMECE AQUI (09/12/2026), ORDEM:** (1) conferir e fazer o merge dos PRs dos agentes da tarde: `SURFACE_TO_SURFACE_RADIATION` (PR 6, `feat/s2s-exact-jacobian`), `COUPLING_SEGREGATED_JOULE` (item 3, `feat/coupling-monolithic`), `SUBDOMAIN_PR94_QUESTIONS` e afins (`chore/decided-followups`), `ADR_0026_PDE_QUESTIONS` e afins (`docs/adr-decisions-0912`), `DYNAMICS_EIGEN_ADR` (`docs/adr-0028-dynamics-eigen`); (2) `SUBDOMAIN_PHYSICS`: PR 3, acoplamento entre malhas, depois do monolítico; (3) `SURFACE_TO_SURFACE_RADIATION`: PRs 5 e 7; (4) `FREECAD_FEM_SOLVER`: teste do Jânio com interface. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (09/12/2026), ORDEM:** (1) conferir e fazer o merge dos PRs dos agentes da 2ª onda: `SUBDOMAIN_PHYSICS` (PR 3 e Petri, `feat/subdomain-coupling`), `EIGEN_STUDIES` (`feat/eigen-*`), `SPECIES_SUPG_DEFAULT` e `COUPLING_MONOLITHIC_SETTINGS_WARNING`, `PDE_MODULE` (`feat/pde-module`), `FIRST_RELEASE_SETUP` (`chore/release-readiness`), `SURFACE_TO_SURFACE_RADIATION` (PRs 5 e 7); (2) `FIRST_RELEASE_SETUP`: o Jânio no PyPI e no Zenodo, depois a tag `v0.1.0`; (3) `DYNAMICS_STUDIES`; (4) `FREECAD_FEM_SOLVER`: teste do Jânio com interface. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
@@ -64,7 +66,7 @@ Sessão nova: `/retomar`. Para trocar de sessão no meio do dia, com tudo na `ma
 - **Threads:** o backend resolve dentro de `single_threaded()` (MUMPS com OpenMP/BLAS ficava ~50×
   mais lento), salvo se o usuário definir `OMP_NUM_THREADS` e afins.
 - **uv no Windows:** desde o uv 0.13.13 baixa sem `UV_NATIVE_TLS=1`; se voltar `invalid peer
-  certificate: UnknownIssuer`, usar a variável.
+  certificate: UnknownIssuer`, usar a variável (voltou em 09/12/2026 num agente: na dúvida, usar).
 - **COMSOL 6.4** instalado nesta máquina (licença do Jânio); a segurança padrão proíbe `getenv` e
   escrita de arquivo pelo Java (gravar pelas tabelas do COMSOL). O `.mph` fica fora do git.
 - **Manutenção (ADR 0016):** Python ≥ 3.12; Actions fixadas por SHA; Dependabot; pilha FEM

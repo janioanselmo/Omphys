@@ -485,21 +485,44 @@ same.
 
 **Newton's method.** The irradiation enters the residual through one constant
 per patch (`NonlocalTerm`, a hook of the formulation contract). With
-`irradiation: exact` (the default, ADR 0022 option B) the backend updates the
+`irradiation: exact` (the default, ADR 0022 option C) the backend updates the
 constants from the current iterate before **every** residual evaluation of
 SNES (line search and convergence test included): the residual is the exact
-discrete one, so the converged temperature is, while the Jacobian keeps only
-the local derivative $4 \varepsilon \sigma T^3$, which makes it a quasi-Newton
-method with linear convergence. With `irradiation: lagged` (option A) the
-constants are held during each Newton solve and updated between solves until
-they change by less than the study's relative tolerance. The exact non-local
-Jacobian (option C) is ADR 0022 PR 6.
+discrete one, so the converged temperature is. The Jacobian is exact as well.
+With $M = I - F\,\mathrm{diag}(1 - \varepsilon)$ the irradiation is
+$G = M^{-1}(F E + F_{amb} e)$, and $E_j$ depends on the temperature through
+$\int_{\Gamma_j} \varepsilon_j \sigma T^4 ds / A_j$, so
+
+$$
+J = J_\mathrm{local} + \sum_{i,j} \ell_i K_{ij} r_j^\mathsf{T}, \qquad
+\ell_i(v) = \int_{\Gamma_i} \varepsilon_i v\, ds, \quad
+r_j(v) = \int_{\Gamma_j} 4 \varepsilon_j \sigma T^3 v\, ds, \quad
+K = -M^{-1} F\, \mathrm{diag}(1/A),
+$$
+
+with $J_\mathrm{local}$ UFL's derivative at fixed $G$ (which holds the local
+$4 \varepsilon \sigma T^3$). The correction has rank at most the number of
+patches $p$; it is applied as a matrix-free operator (a PETSc `python` matrix)
+and never assembled, since it would couple every degree of freedom of a
+radiating boundary with every other one. Each Newton step is solved with GMRES
+preconditioned by $J_\mathrm{local}$; with its LU factorisation (the direct
+solver) the preconditioned operator has at most $p + 1$ distinct eigenvalues,
+so GMRES ends in at most $p + 1$ iterations. Newton's method converges
+quadratically: on the heated rod in a cooled shell (P2), 9 and 11 iterations
+($h = 0.1$, $0.05$) instead of 23 and 34 with the local Jacobian alone (option
+B, the default until ADR 0022 PR 6), observed order 2.0 against 1.0; on the
+three-surface duct, 3 instead of 8.
+With `irradiation: lagged` (option A) the constants are held during each
+Newton solve and updated between solves until they change by less than the
+study's relative tolerance.
 
 **Heat flow.** `net_radiation` is $\int_{\Gamma_i} \varepsilon_i (\sigma T^4 - G_i)\, ds$;
-`heat_flow` (the consistent flow conducted out of the solid) includes it on a
-radiating surface that is not at a fixed temperature, where the two are equal;
-on a surface at a fixed temperature the difference is the heat the fixed
-temperature supplies.
+`heat_flow` is, on every boundary, the consistent flow *conducted* out of the
+solid. On a radiating surface that is not at a fixed temperature the two are
+equal; on a surface at a fixed temperature `heat_flow` is the conducted flow
+that the fixed temperature takes or supplies (zero on an isothermal body) and
+`net_radiation` the radiation, reported separately (decision of 2026-12-09,
+ADR 0022).
 
 ## Heat flow through a boundary
 

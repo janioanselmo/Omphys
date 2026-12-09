@@ -40,6 +40,7 @@ __all__ = [
     "FenicsxContext",
     "FenicsxFormulation",
     "LinearForms",
+    "LowRankJacobian",
     "NonlinearTerms",
     "Nonlocal",
     "NonlocalTerm",
@@ -92,6 +93,43 @@ class NonlinearTerms:
     guess: float
 
 
+@dataclass(frozen=True, slots=True)
+class LowRankJacobian:
+    r"""The derivative of a non-local term, of low rank (ADR 0022, option C).
+
+    A term whose coefficients depend on the field through a few integrals of it
+    (e.g. the patch-mean emitted powers of a radiation enclosure) has a
+    derivative of rank at most the number of those integrals. With ``left``
+    the vectors :math:`\ell_i` of the linear forms :math:`\ell_i(v)`,
+    ``right`` the vectors :math:`r_j` of :math:`r_j(v)` and ``coupling`` the
+    small dense matrix :math:`K`, the Jacobian of the residual is
+
+    .. math::
+
+        J = J_\mathrm{local} + \sum_{i,j} \ell_i K_{ij} r_j^\mathsf{T},
+
+    :math:`J_\mathrm{local}` being UFL's derivative with the coefficients held
+    fixed. The backend assembles the forms at the current iterate (they are
+    compiled on the function the residual is written on) and applies :math:`J`
+    without forming it (see
+    :func:`~omphys.infrastructure.fenicsx.nonlocal_terms.install_jacobian`).
+
+    Parameters
+    ----------
+    left : tuple
+        Compiled dolfinx linear forms (``fem.Form``) on the field's test function.
+    coupling : numpy.ndarray
+        Shape ``(len(left), len(right))``; the same on every MPI process.
+    right : tuple
+        Compiled dolfinx linear forms on the field's test function, evaluated at
+        the current field.
+    """
+
+    left: tuple[Any, ...]
+    coupling: Any
+    right: tuple[Any, ...]
+
+
 @dataclass(slots=True)
 class NonlocalTerm:
     """Data of a residual term that is not a local UFL form of the field (ADR 0022, §3).
@@ -103,9 +141,12 @@ class NonlocalTerm:
     constants or functions) that it computes from the field in ``update``. The
     backend calls ``update`` with the current field before every evaluation of
     the residual of Newton's method (so the residual is exact) and before the
-    consistent boundary flow is taken from it; the Jacobian is UFL's derivative
-    of the forms with the coefficients held fixed (a *local* Jacobian, so the
-    convergence is that of a quasi-Newton method: linear).
+    consistent boundary flow is taken from it. The Jacobian is UFL's derivative
+    of the forms with the coefficients held fixed plus, if the term gives
+    ``jacobian``, the coefficients' own derivative (exact, so Newton's method
+    converges quadratically; ADR 0022 option C); without it, the *local*
+    Jacobian alone makes Newton's method a quasi-Newton method, which converges
+    linearly (option B).
 
     With ``lagged`` the backend instead keeps the coefficients fixed during each
     Newton solve and iterates: update, solve, until the coefficients change by
@@ -124,6 +165,12 @@ class NonlocalTerm:
         ``update(u)``: compute the coefficients from the field ``u`` (the
         function given to :meth:`Nonlocal.nonlocal_terms`, which already holds
         the values to use). Collective under MPI: every process calls it.
+    jacobian : callable, optional
+        ``jacobian()``: the term's derivative as a :class:`LowRankJacobian`, at
+        the field the function given to :meth:`Nonlocal.nonlocal_terms` holds
+        (the backend calls it after an ``update`` at that field). With it,
+        Newton's method uses the exact Jacobian and converges quadratically
+        (ADR 0022 option C); without it, the local Jacobian above (option B).
     lagged : bool, optional
         Iterate the coefficients outside Newton's method (see above).
     report : callable, optional
@@ -135,6 +182,7 @@ class NonlocalTerm:
     name: str
     coefficients: tuple[Any, ...]
     update: Callable[[Any], None]
+    jacobian: Callable[[], LowRankJacobian] | None = None
     lagged: bool = False
     report: Callable[[], Mapping[str, Any]] | None = None
 

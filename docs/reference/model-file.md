@@ -368,17 +368,26 @@ physics:
   `false` turns it off.
 - **`irradiation`.** How the non-local part enters Newton's method. `exact`
   (default): the irradiation of every patch is recomputed from the current
-  temperature before every residual evaluation, so the residual is exact and
-  the Jacobian keeps only the local term `4 ε σ T³` (a quasi-Newton method:
-  linear convergence, one Newton loop, allowed 4 × `solver.max_iterations`).
+  temperature before every residual evaluation, so the residual is exact, and
+  the Jacobian is exact too: besides the local term `4 ε σ T³` it carries the
+  coupling between the patches through the radiosity balance (a low-rank
+  correction, one rank per patch, applied without assembling it). Newton's
+  method converges quadratically within `solver.max_iterations`; each linear
+  solve is GMRES preconditioned by the local Jacobian (with the direct solver,
+  its LU factorisation: at most one GMRES iteration per patch, plus one).
   `lagged`: the irradiation is held during each Newton solve, then updated,
   until it changes by less than the study's relative tolerance (a fixed point;
   a fallback when `exact` struggles).
 - **Results.** `omphys run` reports `net_radiation` on each radiating boundary:
   the net radiation leaving it, `∫ ε (σ T⁴ − G) ds`, in W (W/m on plane 2D
-  models). On a boundary whose only condition it is, it equals `heat_flow`
-  (the flow conducted out of the solid); on a surface at a fixed temperature
-  the two differ by what the fixed temperature supplies. One line per enclosure summarises it, and `manifest.json` has
+  models). `heat_flow` stays what it is on every boundary: the flow
+  *conducted* out of the solid through it. On a radiating boundary whose
+  temperature is solved, the two are equal (to Newton's tolerance). On a
+  radiating boundary at a fixed `temperature`, they are different quantities:
+  `heat_flow` is the conducted flow the fixed temperature takes or supplies
+  (zero on an isothermal body, as in the example below), `net_radiation` the
+  radiation it exchanges; read the radiation there from `net_radiation`. One
+  line per enclosure summarises it, and `manifest.json` has
   `engine.nonlocal`: per surface its area, view factors, ambient factor,
   irradiation and net radiation; the view factor method, facets, time, cache key
   and hit, the reciprocity and summation corrections and the row sums before
@@ -1047,6 +1056,14 @@ The settings of the segregated loop, `coupling:`:
 | `max_iterations` | fixed-point iterations per solve (per instant in a transient step), at least 1 |
 | `relaxation` | under-relaxation ω in (0, 1] of each update |
 
+`coupling:` given in a step solved by `monolithic` (set by the step or by its
+study) is not an error, but `omphys validate` and `omphys run` print a warning
+at its line, since the settings are ignored:
+
+```text
+  warning: model.yaml:31: studies.steady.steps[0].coupling: coupling settings (tolerance, relaxation) are those of the segregated loop; the monolithic strategy (set by the study) ignores them: its Newton's method follows the step's solver settings
+```
+
 Monolithic converges quadratically and survives strong coupling (a property that
 changes fast with another field) where the fixed point needs relaxation or
 fails; it solves a larger linear system. Both give the same answer to the
@@ -1060,7 +1077,8 @@ physics; the materials there have the properties a role reads; the same
 coupling is not given twice between the same physics; a field read from
 another physics is solved by exactly one physics, in the step or in an
 earlier one (then held at that result); adaptive time steps are refused for
-coupled physics.
+coupled physics. A warning, not an error: `coupling:` settings in a step solved
+by `monolithic`, which ignores them.
 
 ## What `omphys validate` checks
 
@@ -1088,7 +1106,8 @@ coupled physics.
 - Fields read across physics: a material table, an expression or a coupling that
   reads the field of another physics lies inside the regions of that physics.
 - Studies: steps name existing physics; a transient step has initial values
-  unless an earlier step solves that physics.
+  unless an earlier step solves that physics; a warning for `coupling:` settings
+  in a step solved by the monolithic strategy, which ignores them.
 - Couplings and fields read from other physics: see
   [Couplings between physics](#couplings-between-physics).
 - Probes: either `point` or `line`; coordinates are lengths, as many as the

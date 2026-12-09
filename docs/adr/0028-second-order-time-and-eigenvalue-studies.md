@@ -1,0 +1,590 @@
+# ADR 0028: Second-order time steps by the generalized-α method and eigenvalue studies by SLEPc shift-and-invert, both built from the forms the formulations already return
+
+- **Status:** Accepted (Jânio, 2026-12-09)
+- **Date:** 2026-12-09
+
+## Context
+
+RF-21 (`docs/explanation/architecture.md`) asks for "stationary, transient
+(fixed and adaptive step) and eigenvalue" studies; the first two exist (ADR
+0013, ADR 0023), eigenvalues do not. The solid mechanics module (`omphys-solid`,
+PR #82, ticket `SOLID_MECHANICS_MODULE`) is stationary only: its formulation's
+`mass` refuses transient steps with "transient (elastodynamics) and natural
+modes come later", and the ticket lists both as missing. ADR 0026 (generic PDE,
+proposed) writes COMSOL's coefficient form with a term `e_a ∂²u/∂t²` and an
+eigenvalue mode, and defers both "to their own ADRs, with mechanics" (its
+question 7). This ADR is that decision, for both families:
+
+- **Second-order time:** `M ü + C u̇ + K u = f(t)`. Elastodynamics first (the
+  solid module, with `M` from the density), later wave-type equations of
+  `omphys-pde` (`e_a ≠ 0`) and, if ever wanted, acoustics in the time domain.
+- **Eigenvalue studies:** `K φ = λ M φ` with the same `K` and `M`. For a
+  second-order physics `λ = ω²` gives natural frequencies and mode shapes
+  (COMSOL's *Eigenfrequency* study); for a first-order physics (heat, species,
+  `pde` with `d_a`) `λ` is a decay rate in 1/s (COMSOL's *Eigenvalue* study),
+  whose inverse is a time constant.
+
+What the code offers today:
+
+- **Formulation contract (ADR 0013):** `stationary(context, setup)` returns
+  `LinearForms` (`a`, `L`, Dirichlet conditions, space); `mass(context, setup,
+  space)` the form multiplying ∂u/∂t; `nonlinear` the Newton residual;
+  `boundary_quantities` and `derived_fields` the outputs. The backend owns the
+  time scheme (`ThetaStepper`, `NewtonThetaStepper` in
+  `core/src/omphys/infrastructure/fenicsx/transient.py`), the outputs and the
+  manifest. The generalized eigenproblem needs exactly `a` (stiffness) and a
+  mass form; the second-order scheme needs those plus a damping form.
+- **Study domain:** `Study` is a sequence of `Stationary | Transient` steps,
+  each starting from the previous result (`domain/study/study.py`); a transient
+  step has `span`, `scheme` (`backward_euler`, `crank_nicolson`), `output_every`
+  and the optional `adaptive` mapping of ADR 0023 (step doubling, elementary
+  controller, output instants hit exactly). Its docstring already says
+  "Eigenvalue steps (RF-21) come later."
+- **Initial values:** `physics.<label>.initial: {<field>: value}` (constant,
+  expression or table, ADR 0015), required for a transient physics unless a
+  previous step solves it (`domain/model.py`). Vector fields are written by
+  component elsewhere (`traction_x`, `displacement_r`).
+- **Coupling (ADR 0018):** segregated groups iterate inside each time step;
+  monolithic blocks come in phase 3. **Sub-domains (ADR 0025):** a physics may
+  live on a sub-mesh.
+- **Environment:** `environment.yml` lists `fenics-dolfinx=0.11`, `mpich`,
+  `petsc4py`; SLEPc is not listed, but `conda-lock.yml` pins `slepc 3.25.2` and
+  `slepc4py 3.25.2` (linux-64) as **dependencies of `fenics-dolfinx 0.11.0`**,
+  next to `petsc 3.25.6`. In the WSL environment `import slepc4py` works:
+  `slepc4py 3.25.2, petsc4py 3.25.6, dolfinx 0.11.0, SLEPc (3, 25, 2)`.
+
+The forces: the formulation contract must not change for modules that do not
+opt in (rule 2: the core knows no concrete physics); the domain stays pure
+Python, PETSc and SLEPc only in the infrastructure, imported inside functions
+(rule 1); the YAML stays `schema_version: 1` (only additions); every physics is
+verified by MMS and analytical solutions (rule 6), now also in time and for
+spectra; same results on any number of processes (RF-24); units explicit
+(frequencies in Hz in the manifest, decay rates in 1/s).
+
+### How comparable tools do it
+
+As recalled from the manuals, not re-read page by page for this ADR (the
+COMSOL 6.4 installation on this machine can confirm the COMSOL items before
+acceptance):
+
+- **COMSOL** (Structural Mechanics and Multiphysics reference manuals): study
+  types *Eigenfrequency* (solid, acoustics; reports frequencies, by default
+  six around a shift, with mass-normalised or max-normalised modes),
+  *Eigenvalue* (other physics), *Time Dependent* whose solver offers BDF and
+  the generalized-α method, the latter used for structural dynamics;
+  damping as a sub-node of the material model (Rayleigh: mass and stiffness
+  coefficients, or two frequency–damping-ratio pairs; loss factor in the
+  frequency domain); *Prestressed Analysis, Eigenfrequency* and *Linear
+  Buckling* chain a stationary step with an eigenvalue step.
+- **Code_Aster:** `DYNA_VIBRA` (Newmark, HHT, generalized-α among others),
+  `CALC_MODES` with shift-and-invert Lanczos/IRAM and a frequency band, mass
+  normalisation and modal participation factors; Rayleigh damping via
+  `AMOR_ALPHA`/`AMOR_BETA` on the material.
+- **FEniCSx demos and community practice:** SLEPc through `slepc4py` with
+  `EPS` + `ST` shift-and-invert, MUMPS LU, `GHEP`; Dirichlet rows assembled with
+  `diag=1` in the stiffness and `diag=0` in the mass, which sends the spurious
+  eigenvalues of the constrained rows to infinity; elastodynamics written with
+  the generalized-α update formulas on top of the assembled forms.
+- **Literature:** Newmark (1959); Hilber, Hughes and Taylor (1977); Chung and
+  Hulbert (1993), generalized-α with one parameter, the spectral radius at
+  infinity `ρ∞ ∈ [0, 1]`, second order and unconditionally stable for every
+  `ρ∞`; Zienkiewicz and Xie (1991), a local error estimate for Newmark from the
+  change of acceleration; Hughes, *The Finite Element Method* (2000), ch. 9
+  (energy of Newmark, Rayleigh damping); Strang and Fix (eigenvalue errors of
+  order `h^{2p}`).
+
+### Feasibility (2026-12-09, WSL environment, dolfinx 0.11.0, SLEPc 3.25.2, serial unless noted)
+
+Two standalone scripts (not in the repository) assembled the stiffness and
+mass with `dolfinx.fem.petsc.assemble_matrix` and solved with `slepc4py`
+(`GHEP`, shift-and-invert, target 0, MUMPS LU). The shared WSL was running
+another agent's integration tests at the time, so timings are indicative only.
+
+**Natural frequencies.** Steel (E = 200 GPa, ρ = 7850 kg/m³).
+
+- Axial bar, 1 m, fixed–free, 1D scalar, exact `f_j = (2j−1)/(4L) √(E/ρ)` =
+  1261.886, 3785.658, 6309.431 Hz. Relative error of modes 1, 2, 3:
+
+  | elements | P1 | P2 |
+  | --- | --- | --- |
+  | 10 | 1.0e-3, 9.3e-3, 2.6e-2 | 4.2e-7, 3.4e-5, 2.6e-4 |
+  | 20 | 2.6e-4, 2.3e-3, 6.4e-3 | 2.6e-8, 2.1e-6, 1.6e-5 |
+  | 40 | 6.4e-5, 5.8e-4, 1.6e-3 | 1.7e-9, 1.3e-7, 1.0e-6 |
+  | 80 | 1.6e-5, 1.5e-4, 4.0e-4 | 1.0e-10, 8.4e-9, 6.5e-8 |
+
+  Rates 2.00 (P1) and 3.97–4.00 (P2): the expected `h^{2p}` of eigenvalues.
+- Dirichlet rows: with `diag=1` in both K and M the solver returns a spurious
+  `ω² = 1` (0.16 Hz) as the *lowest* eigenvalue, closest to the target; with
+  `diag=0` in M it is gone (the four lowest are the physical ones).
+- Free–free bar (no Dirichlet condition, singular K): target 0 and target
+  −1e4 rad²/s² both returned the rigid mode (`|ω²|` < 1e-6) and 2526.4 Hz for
+  the first elastic mode (P1, 20 elements; exact 2523.8 Hz). Target 0 relies on
+  MUMPS factorising a singular matrix; a small negative shift does not.
+- Cantilever 1 m × 50 mm × 50 mm, clamped, 40×2×2 hexahedra P2, 6075 degrees
+  of freedom: first two (equal, square section) bending modes 40.81 Hz, +0.107 %
+  from Euler–Bernoulli (40.77 Hz); second bending 252.86 Hz, −1.0 % (shear and
+  rotary inertia at L/h = 20). Assembly 0.57 s (including JIT), eigensolve
+  0.46 s for six modes. With `mpirun -n 2`: the same six frequencies to the
+  printed digits (eigensolve 3.4 s, on the loaded machine).
+
+**Second-order time.** The same bar, P2, 40 elements; the initial displacement
+is the discrete first mode (0.1 mm amplitude), zero velocity, so the
+semi-discrete solution is exactly `φ_h cos(ω_h t)` and the error measures the
+time scheme alone (an SDOF in modal coordinates). Update formulas of Chung and
+Hulbert on the assembled K and M (the march itself in NumPy on the free
+degrees of freedom); error at t = 2.25 periods (a zero crossing), relative to
+the amplitude:
+
+| scheme | Δt = T/20 | T/40 | T/80 | T/160 | rates |
+| --- | --- | --- | --- | --- | --- |
+| Newmark average acceleration (β = 1/4, γ = 1/2) | 1.1e-1 | 2.9e-2 | 7.3e-3 | 1.8e-3 | 1.98, 2.00, 2.00 |
+| generalized-α, ρ∞ = 1 | 1.1e-1 | 2.9e-2 | 7.3e-3 | 1.8e-3 | 1.98, 2.00, 2.00 |
+| generalized-α, ρ∞ = 0.8 | 1.2e-1 | 3.1e-2 | 7.7e-3 | 1.9e-3 | 1.98, 2.00, 2.00 |
+| generalized-α, ρ∞ = 0.5 | 1.7e-1 | 4.3e-2 | 1.1e-2 | 2.7e-3 | 1.95, 1.99, 2.00 |
+| Newmark γ = 0.6, β = 0.3025 | 1.1e-1 | 3.4e-2 | 1.1e-2 | 3.7e-3 | 1.67, 1.64, 1.53 (→ 1) |
+
+A first measurement at t = 2 periods (a crest of the cosine) gave rates of 4:
+there the phase error enters only at second order. **The verification must
+sample the error away from crests** (or over the whole history).
+
+Energy `½ vᵀMv + ½ uᵀKu` after 10 periods, Δt = T/40:
+
+| scheme | first mode as initial state | released uniform strain (all modes) |
+| --- | --- | --- |
+| average acceleration, and generalized-α ρ∞ = 1 | +1.6e-14 | +2.3e-13 (ρ∞ = 1: +3.2e-13) |
+| generalized-α ρ∞ = 0.9 | | −3.2e-2 |
+| generalized-α ρ∞ = 0.8 | −3.3e-4 | −6.2e-2 |
+| generalized-α ρ∞ = 0.5 | −8.9e-3 | −1.5e-1 |
+
+Rayleigh damping (stiffness-proportional, 2 % of critical on the first mode),
+average acceleration, Δt = T/160, t = 2T: error 5.9e-5 against
+`e^{−ζωt}(cos ω_d t + ζω/ω_d sin ω_d t)`; amplitude ratio 0.77777 against
+`e^{−ζωt}` = 0.77777.
+
+Zienkiewicz–Xie local error estimate `Δt² |β − 1/6| ‖a_{n+1} − a_n‖∞` for one
+average-acceleration step from the exact state: estimate / true local error =
+1.10 (Δt = T/20), 1.04 (T/40), 1.02 (T/80).
+
+Conclusion: SLEPc is already in the locked environment and works in serial and
+with two processes; frequencies converge at `h^{2p}`; generalized-α on the
+assembled forms gives second order, exact energy conservation at ρ∞ = 1 and
+controlled high-frequency dissipation below it; a one-solve error estimate is
+accurate to a few percent.
+
+## The equations
+
+For a physics whose formulation offers a mass form `m(ü, v)` (inertia),
+optionally a damping form `c(u̇, v)`, and the stationary bilinear form `a(u, v)`
+and right-hand side `L(v; t)`:
+
+```text
+M ü + C u̇ + K u = F(t),   u(0) = u₀,  u̇(0) = v₀   (on the free degrees of freedom)
+```
+
+**Generalized-α** (Chung and Hulbert 1993), with `x_{n+1−α} = (1−α) x_{n+1} +
+α x_n`:
+
+```text
+M a_{n+1−αm} + C v_{n+1−αf} + K u_{n+1−αf} = F(t_{n+1−αf})
+u_{n+1} = u_n + Δt v_n + Δt² ((½ − β) a_n + β a_{n+1})
+v_{n+1} = v_n + Δt ((1 − γ) a_n + γ a_{n+1})
+αm = (2ρ∞ − 1)/(ρ∞ + 1),  αf = ρ∞/(ρ∞ + 1),  γ = ½ − αm + αf,  β = ¼ (1 − αm + αf)²
+```
+
+One linear solve per step, for `a_{n+1}`, with the effective matrix
+`(1−αm) M + (1−αf) γ Δt C + (1−αf) β Δt² K` (constant for a fixed step). The
+initial acceleration solves `M a₀ = F(0) − C v₀ − K u₀`. With `ρ∞ = 1` the
+method is the (midpoint form of the) average-acceleration Newmark rule; Newmark
+itself is `αm = αf = 0` with free β, γ.
+
+**Rayleigh damping:** `C = α_M M + β_K K`, modal damping ratio
+`ζ(ω) = α_M/(2ω) + β_K ω/2`.
+
+**Eigenvalue problem:** `K φ = λ M φ`. Second-order physics: `λ = ω²`,
+`f = ω/(2π)` in Hz. First-order physics: `u = φ e^{−λt}`, `λ` in 1/s, time
+constant `1/λ`. Homogeneous conditions (Dirichlet values and loads are
+ignored, as in COMSOL), Robin terms kept in `K`.
+
+## Options
+
+### T. Second-order time integrator
+
+- **T1. Newmark-β with user β, γ.** Classical, average acceleration is
+  energy-conserving and second order; any γ > ½ for dissipation drops to first
+  order (measured above: 1.53 and falling).
+- **T2. HHT-α.** Second order with dissipation, one parameter α ∈ [−⅓, 0];
+  a special case of T3.
+- **T3. Generalized-α (Chung–Hulbert), one parameter ρ∞.** Second order for
+  every ρ∞, ρ∞ = 1 is average acceleration (energy-conserving, measured
+  3e-13), smaller ρ∞ damps the high, mesh-dependent frequencies and hardly the
+  low ones (measured: ρ∞ = 0.8 loses 3.3e-4 of the first mode's energy in 10
+  periods but 6.2e-2 of a rough state's). Also offered by COMSOL and
+  Code_Aster for structural dynamics.
+- **T4. Explicit central difference.** Needs a lumped mass and a CFL step;
+  suited to impact and wave propagation, not to the structural loads Omphys
+  targets first. Out of scope.
+- **T5. First-order rewrite** (`u̇ = v`, θ scheme on `(u, v)`): reuses the
+  existing stepper, but doubles the unknowns, Crank–Nicolson is undamped and
+  backward Euler kills the physics (artificial damping of order Δt).
+
+### E. Eigenvalue solver
+
+- **E1. SLEPc `EPS`, `GHEP`, shift-and-invert, MUMPS LU** (the FEniCSx
+  practice): the k eigenvalues closest to a target, robust for the lowest
+  modes, parallel. Already in the locked environment.
+- **E2. SciPy `eigsh`** on assembled matrices: serial only, a gather of the
+  matrix, no MPI (RF-24).
+- **E3. Krylov–Schur without spectral transformation:** converges to the
+  largest eigenvalues, useless for the lowest modes.
+- **E4. LOBPCG with an AMG preconditioner:** scales better for very large
+  3D problems with many modes; a later option behind the same YAML (SLEPc
+  offers it as `EPSLOBPCG`).
+
+### D. Dirichlet rows
+
+- **D1. `diag=1` in K, `diag=0` in M:** spurious eigenvalues at infinity,
+  never found by shift-and-invert near a finite target (measured).
+- **D2. `diag=1` in both:** spurious `λ = 1` in SI (0.16 Hz) for every
+  constrained degree of freedom, right where low targets look (measured).
+- **D3. Eliminate the constrained rows** (restrict to the free dofs, e.g. a
+  sub-matrix): exact, but a new index set and copies in parallel; D1 gives the
+  same spectrum at no cost.
+
+### W. How the formulation provides M and C
+
+- **W1. Reuse `mass`** (already the form multiplying the highest time
+  derivative, ADR 0013) and declare the time order of each field in the
+  domain: `FieldVariable.time_order` (1 default, 2 for displacement). Add one
+  optional method `damping(context, setup, space)` returning the form of a
+  physics-specific damping (Rayleigh is the backend's, from `mass` and `a`).
+- **W2. New `inertia` method** next to `mass`: explicit, but two methods with
+  the same shape and a physics would need both for a first-order-plus-inertia
+  system that does not exist yet.
+
+### S. Study syntax for eigenvalues
+
+- **S1. One step type `eigenvalue`**, whose result is shown as frequencies for
+  second-order physics and decay rates for first-order ones.
+- **S2. Two types, `eigenfrequency` and `eigenvalue`,** as in COMSOL: the
+  name says what comes out (Hz or 1/s); the step refuses a physics of the
+  wrong time order with a message naming the other type.
+
+## Decision
+
+Adopt **T3 + E1 + D1 + W1 + S2**, in steps (PR plan below).
+
+### 1. Domain
+
+- `FieldVariable` gains `time_order: int = 1` (1 or 2; frozen value object,
+  default keeps every existing physics unchanged). `DISPLACEMENT` in
+  `omphys-solid` becomes `time_order=2`; a `pde` field (ADR 0026) gets 2 when
+  its equation has `inertia` (`e_a`) and is not zero.
+- `TimeScheme` gains `GENERALIZED_ALPHA`; `Transient` gains
+  `spectral_radius: float = 0.8` (ρ∞ in [0, 1], used only by second-order
+  fields). A transient step with a second-order field and a first-order
+  scheme uses generalized-α for that field and the θ scheme for the others
+  (segregated coupling, ADR 0018); the manifest names the scheme of each
+  physics.
+- `Eigenfrequency` and `Eigenvalue` steps (frozen dataclasses, `Step` becomes
+  their union with `Stationary | Transient`): `modes: int = 6`, `around:
+  Quantity` (target; Hz for `Eigenfrequency`, 1/s for `Eigenvalue`, default 0),
+  `normalization: "mass" | "max"`, `physics`, `solver`. Pure value objects;
+  validation in the domain (`modes ≥ 1`, dimension of `around`, every solved
+  physics of the right time order, no nonlinear physics unless linearized
+  around the previous step, see §5).
+- Rayleigh damping is a physics setting (it describes the material response,
+  as in COMSOL), not a study setting: `physics.<label>.damping: {rayleigh:
+  {mass: 1.2 1/s, stiffness: 2e-5 s}}` or `{rayleigh: {ratios: [{frequency:
+  10 Hz, ratio: 0.02}, {frequency: 100 Hz, ratio: 0.02}]}}`, which the domain
+  converts to the two coefficients. Per region only after material
+  expressions (ADR 0015 out of scope).
+
+### 2. Model file (still `schema_version: 1`)
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    damping: {rayleigh: {mass: 0 1/s, stiffness: 2e-5 s}}
+    initial:
+      displacement_z: 0 m                    # by component; omitted components are 0
+      velocity_z: {expression: "0.1[m/s]*x/1[m]"}
+
+studies:
+  modes:
+    steps:
+      - type: eigenfrequency
+        modes: 6                             # default 6
+        around: 0 Hz                         # target of shift-and-invert; default 0
+        normalization: mass                  # mass (φᵀMφ = 1, default) or max (max |φ| = 1)
+  impact:
+    steps:
+      - type: transient
+        span: {end: 20 ms, step: 0.1 ms}
+        scheme: generalized_alpha            # default for second-order fields
+        spectral_radius: 0.8                 # ρ∞; 1 = no numerical dissipation
+        adaptive: {tolerance: 1e-4}          # ADR 0023, unchanged syntax
+  decay:
+    steps:
+      - type: eigenvalue                     # heat, species, first-order pde
+        modes: 4
+```
+
+- **Initial values.** `displacement` as today; `velocity` is an
+  initial-only quantity a second-order field declares (unit of the field per
+  second; components named like the field's). Both default to zero when no
+  previous step solves the field (the rest state is the natural start of a
+  dynamic analysis, unlike a temperature, which has no natural zero); a
+  previous stationary step gives the displacement (static preload, then
+  release), a previous dynamic step both. The initial acceleration is
+  computed, never given.
+- **Output.** The XDMF of a dynamic step holds `displacement`, `velocity` and
+  `acceleration` at the output instants (the stepper has them for free);
+  probes may sample all three. The engine section of the manifest adds per
+  physics the scheme, ρ∞, and at the output instants the kinetic and strain
+  energies (J; J/m in plane 2D) and the work of the loads, so a user can check
+  the energy balance.
+
+### 3. Second-order stepper (infrastructure)
+
+- `GeneralizedAlphaStepper` in `core/.../fenicsx/transient.py`, next to
+  `ThetaStepper`: it builds `M` from `mass`, `K` from `stationary`'s `a`, `C`
+  from `damping` and the Rayleigh coefficients, and assembles `F(t)` from `L`
+  at `t_{n+1−αf}`; the effective matrix is factorised once per step size (the
+  same cache as ADR 0023 point 7). Dirichlet conditions in time: the
+  acceleration of a constrained dof is the second derivative of the imposed
+  value (by finite difference of the expression at three instants, exact for
+  polynomials of degree 2), so `u` follows the imposed value to the scheme's
+  order.
+- **Nonlinear** second-order physics (hyperelasticity, later) use the same
+  update with Newton on `a_{n+1}`; the residual is `N(u)` at `u_{n+1−αf}`.
+  Not in the first PRs.
+- **Adaptive step (ADR 0023).** Same YAML, same controller (`p = 2`, exponent
+  1/3), same output-instant rule; the error estimate is the Zienkiewicz–Xie
+  estimate `Δt² |β − 1/6| ‖a_{n+1} − a_n‖` (one solve per attempt instead of
+  step doubling's three; measured within 10 % of the true local error), as a
+  relative error over the displacement with `absolute_tolerance` in metres.
+  Changing the step needs a new factorisation, so the "keep the step within
+  [1, 1.25)" rule matters more here.
+- **Parallel:** PETSc vectors and matrices only; energies and norms reduced
+  with `MPI_SUM`/`MPI_MAX`; no gathers.
+
+### 4. Eigenvalue step (infrastructure)
+
+- `EigenSolver` port in `application/ports` (a `Protocol`), implemented by a
+  SLEPc adapter in `infrastructure/fenicsx/eigen.py`, importing `slepc4py`
+  inside its functions. It assembles `K = a` with `diag=1` and `M = mass` with
+  `diag=0` on homogeneous Dirichlet conditions (D1), then `EPS` with `GHEP`,
+  `ST` shift-and-invert at the target (`(2π f)²` for `around` in Hz), `KSP
+  preonly` + MUMPS LU, `nev = modes`, tolerance 1e-10. The default target is
+  a small negative shift (−1e-6 of the largest diagonal ratio of K to M,
+  computed), not 0, so free bodies (singular K, rigid modes at 0) factorise
+  without relying on MUMPS' null pivots.
+- **Modes.** Sorted by eigenvalue; rigid-body modes (|λ| below 1e-8 of the
+  largest returned) reported as 0 Hz and labelled `rigid` in the manifest.
+  Mass normalisation `φᵀMφ = 1` by default (needed for modal mass and
+  participation factors later); `max` for display. Sign fixed so that the
+  largest-magnitude component is positive (same output on any number of
+  processes). Repeated eigenvalues (symmetric parts) give a basis of the
+  eigenspace that may differ between runs and process counts: tests compare
+  frequencies and eigenspaces (projections), never single vectors.
+- **Output.** One XDMF per eigenvalue step, a "time series" whose time value is
+  the **mode number** (1, 2, …), not the frequency (repeated frequencies would
+  give equal times and ParaView would drop one); the manifest lists, per mode,
+  the eigenvalue in SI, the frequency in Hz (eigenfrequency) or the decay rate
+  in 1/s and the time constant in s (eigenvalue), and the converged relative
+  residual `‖Kφ − λMφ‖/‖λMφ‖`. Derived fields (von Mises of a mode shape) are
+  written only on request (they scale with the arbitrary normalisation).
+- Unconverged modes (fewer than requested) are a warning in the run summary
+  and the manifest, not an error, as with SLEPc's own `nconv`.
+
+### 5. What eigenvalue steps accept
+
+- Linear physics: `K` and `M` from the forms as they are. Loads, Dirichlet
+  values and sources independent of the field are ignored (homogeneous
+  problem); Robin terms (convection, spring supports) stay in `K`.
+- Nonlinear physics: linearized around the previous step's solution (Newton's
+  Jacobian), which is also how prestressed modes work (§6). Refused in the
+  first PRs with a message naming the plan.
+- Coupled physics: only uncoupled steps at first; a monolithic eigenproblem of
+  a coupled group (piezoelectric modes, fluid–structure) waits for the
+  monolithic blocks of ADR 0018.
+- Axisymmetric solids give only the axisymmetric modes (circumferential
+  number 0); the manifest says so. Plane stress and strain give in-plane modes
+  only.
+
+### 6. Future, out of scope here
+
+- **Prestressed eigenfrequencies and linear buckling:** a stationary step,
+  then an eigenvalue step on `K + K_σ` (geometric stiffness from the
+  stationary stress) for modes, or `K φ = −λ K_σ φ` for the critical load
+  factor (COMSOL's *Linear Buckling*). Needs the geometric stiffness form
+  (`omphys-solid`, nonlinear kinematics); the step syntax adds `prestress:
+  previous` and a `type: buckling` step. Own ADR note when hyperelasticity
+  arrives.
+- **Damped (complex) modes:** quadratic eigenproblem with C, SLEPc `PEP`.
+- **Frequency-domain (harmonic) response and modal superposition:** complex
+  PETSc builds or real 2×2 block systems; their own ADR.
+- **Explicit dynamics** (T4) and lumped mass.
+- **Modal participation factors and effective modal mass** (direction-wise):
+  cheap once modes are mass-normalised; a follow-up PR when a user asks.
+
+## Verification plan
+
+Rule 6 for every new path; each test serial and with `mpirun -n 2`.
+
+1. **Spectra, analytical.** Axial bar fixed–free and fixed–fixed (1D, 3D on
+   rollers): frequencies to the `h^{2p}` rates measured above (P1 2.0, P2 4.0;
+   test asserts > 1.9 and > 3.8). Cantilever 3D and plane stress against
+   Euler–Bernoulli (P2, within 0.5 % for L/h ≥ 20) and Timoshenko for the
+   higher modes. Free–free bar: rigid mode at 0 Hz and the first elastic mode.
+   Heat `eigenvalue`: slab with fixed temperatures, `λ_n = α (nπ/L)²`, and
+   with convection (roots of the transcendental equation, Biot number).
+2. **Dirichlet handling:** no eigenvalue near 1 rad²/s² in a clamped problem
+   (regression for D2).
+3. **Mode shapes:** the first mode of the bar against `sin((2j−1)πx/(2L))`
+   after normalisation; repeated modes compared as subspaces.
+4. **Time order, exact semi-discrete solution.** Initial state = a discrete
+   mode from the eigenvalue step: the error against `φ_h cos(ω_h t)` measures
+   only the integrator; error at a non-crest instant (t = 2.25 T); expected
+   order 2.0 for generalized-α (every ρ∞), 1 for Newmark with γ > ½. Ties the
+   two halves of this ADR together.
+5. **MMS in space and time:** manufactured `u(x, t) = sin(πx) sin(ωt) + …`
+   with the body force computed from it, refined in Δt with fine h (order 2 in
+   time) and in h with small Δt (orders p+1 in L2 as in the stationary MMS).
+6. **1D wave (d'Alembert):** a smooth pulse in a long bar travels at
+   `c = √(E/ρ)` and reflects with the right sign at fixed and free ends.
+7. **SDOF with Rayleigh damping:** the modal initial state decays as
+   `e^{−ζωt}(cos ω_d t + ζω/ω_d sin ω_d t)` (measured 5.9e-5 at Δt = T/160).
+8. **Energy:** with ρ∞ = 1 and no damping or load, total energy constant to
+   1e-10 over 10 periods from a rough initial state (measured 3e-13); with ρ∞
+   < 1 it never grows; with loads, energy change equals the work of the loads
+   to the scheme's order.
+9. **Adaptive step:** the error at the end scales as `tol^{2/3}` (ADR 0023's
+   law for p = 2), output instants exact.
+10. **Initial values:** a static preload (stationary step) released in a
+    dynamic step oscillates about zero with the first-mode period.
+
+## Alternatives considered
+
+- **First-order rewrite (T5)** to reuse `ThetaStepper`: double unknowns, and
+  neither θ scheme gives second order with controlled dissipation.
+- **SciPy for eigenvalues (E2):** no MPI; SLEPc is already installed.
+- **Rayleigh damping in the study** (as a solver option): damping is a
+  property of the structure, it must be the same in a transient step and in a
+  future damped-mode step; the physics is the right owner.
+- **Frequency as the XDMF time of a mode:** breaks on repeated frequencies.
+- **One `eigenvalue` step type (S1):** fewer types, but the output unit (Hz
+  or 1/s) and the meaning of `around` would depend on the physics; two names
+  read better and match COMSOL.
+- **Requiring an explicit initial displacement and velocity** (like a
+  temperature): zero is the physical rest state of an unloaded structure; a
+  forgotten initial value cannot silently give a wrong answer as with a
+  temperature in kelvin.
+
+## Consequences
+
+- RF-21 is complete: stationary, transient (first and second order, fixed and
+  adaptive) and eigenvalue studies.
+- `omphys-solid` gets elastodynamics and natural modes by implementing `mass`
+  (`ρ u·v`) and optionally `damping`; `omphys-pde` gets `inertia` (`e_a`) and
+  eigenvalues with no new machinery. Modules that do nothing see no change.
+- The core gains `FieldVariable.time_order`, two step types, one scheme, one
+  port and one adapter; `slepc4py` becomes an explicit dependency in
+  `environment.yml` (today it is pulled only through `fenics-dolfinx`; making
+  it explicit protects against a future dolfinx build without SLEPc), with the
+  lock regenerated (ADR 0016).
+- The manifest grows: per-mode records, energies of dynamic steps.
+- Two things a user may trip over, documented in the theory page: the
+  eigenvectors of repeated modes are not unique; ρ∞ < 1 removes energy from
+  the high frequencies by design.
+
+## Implementation plan (small PRs)
+
+1. **Domain and schema:** `FieldVariable.time_order`, `Eigenfrequency`,
+   `Eigenvalue`, `TimeScheme.GENERALIZED_ALPHA`, `spectral_radius`, Rayleigh
+   `damping` and `velocity` initial values; validation rules and
+   `omphys validate` messages; unit tests only. Notes to ADRs 0004 and 0013.
+   `slepc4py` in `environment.yml`, lock refreshed.
+2. **Eigenvalue step, linear, uncoupled:** `EigenSolver` port, SLEPc adapter,
+   XDMF per mode, manifest; heat `eigenvalue` (the formulation already has
+   `mass`) with tests 1 (heat), 2; serial and MPI.
+3. **Solid natural modes:** `mass` and `time_order=2` in `omphys-solid`;
+   tests 1 (solid), 3; example `examples/solid/cantilever_modes`; theory page.
+4. **Generalized-α stepper, fixed step, linear:** `GeneralizedAlphaStepper`,
+   velocity and acceleration output, energies, time-dependent Dirichlet;
+   tests 4, 5, 6, 8, 10.
+5. **Rayleigh damping** (physics setting, both forms of input) and the solid
+   `damping` hook; test 7.
+6. **Adaptive second-order step** (Zienkiewicz–Xie estimate in the ADR 0023
+   controller); test 9.
+7. **`omphys-pde` inertia term** (`e_a`), after ADR 0026 PR 4: wave equation
+   test 6 in the PDE module; eigenvalues of a user PDE.
+8. **Later, own notes:** nonlinear dynamics (with hyperelasticity),
+   prestressed modes and linear buckling, damped modes (`PEP`), modal
+   participation factors.
+
+## Open questions for the author
+
+1. **Integrator.** Generalized-α (Chung–Hulbert) with one parameter ρ∞ as the
+   only second-order scheme (Newmark average acceleration = ρ∞ = 1), or also
+   expose Newmark's β and γ? *Recommendation:* generalized-α only, with
+   `spectral_radius`; Newmark's free β, γ add first-order variants nobody
+   should pick by accident (measured: γ = 0.6 drops to order 1).
+2. **Default ρ∞.** 1 (no numerical dissipation, energy exact), 0.9 or 0.8
+   (damps mesh noise)? *Recommendation:* 0.8: second order kept, 3e-4 of the
+   first mode's energy lost in 10 periods, high-frequency noise of rough loads
+   removed; energy-check tests set ρ∞ = 1 explicitly.
+3. **Eigenvalue step types.** Two types `eigenfrequency` (Hz, second-order
+   physics) and `eigenvalue` (1/s, first-order), or one `eigenvalue` type for
+   both? *Recommendation:* two, as COMSOL; the output unit and the unit of
+   `around` follow from the name.
+4. **Initial values of a dynamic step.** Default displacement and velocity to
+   zero (rest state) when no previous step gives them, or require them like a
+   temperature? *Recommendation:* zero by default, with `velocity` an
+   initial-only quantity by component; a previous stationary step gives the
+   preload.
+5. **Damping.** Rayleigh as a physics setting (`physics.<label>.damping`),
+   with coefficients or two (frequency, ratio) pairs? Per region later?
+   *Recommendation:* yes to both input forms on the physics; per region with
+   material expressions.
+6. **Output of dynamic steps.** Always write `velocity` and `acceleration`
+   with the displacement (three fields, ×3 file size), or only on request
+   (`output: [velocity, acceleration]`)? *Recommendation:* always velocity,
+   acceleration on request; energies always in the manifest.
+7. **Mode normalisation default.** Mass (`φᵀMφ = 1`, needed for modal mass and
+   participation factors) or max (`max |φ| = 1`, easy to
+   read)? (With M in kg, mass-normalised modes are in 1/√kg.)
+   *Recommendation:* mass by default, `normalization: max` available.
+8. **Adaptive estimate for second order.** Zienkiewicz–Xie (one solve per
+   attempt, measured within 10 %) or step doubling as in ADR 0023 (three
+   solves, same code)? *Recommendation:* Zienkiewicz–Xie; step doubling as a
+   check in the tests.
+9. **SLEPc as an explicit dependency.** List `slepc4py` in `environment.yml`
+   (today only transitive through `fenics-dolfinx`)? *Recommendation:* yes, in
+   PR 1, with the lock refreshed; nothing changes in the installed versions.
+10. **Prestress and buckling.** Leave prestressed modes and linear buckling
+    for a note after hyperelasticity (geometric stiffness), or do the linear
+    buckling of beams and plates earlier with a geometric stiffness form in the
+    linear solid module? *Recommendation:* after the first five PRs, as a note
+    to this ADR, since it reuses the eigen step and needs only `K_σ` from the
+    stationary stress (no hyperelasticity required for the linear case).
+11. **Schedule.** PRs 2–3 (modes) are independent of 4–6 (dynamics) once PR 1
+    is in. *Recommendation:* modes first (smaller, immediately useful for the
+    solid module, and they provide the exact initial states of the time-order
+    tests), then dynamics; PR 7 after ADR 0026 PR 4.
+
+## Answers (Jânio, 2026-12-09)
+
+The author accepted every recommendation above ("Aceito TODAS as sugestões"):
+generalized-α only, with `spectral_radius` (default 0.8); two step types,
+`eigenfrequency` and `eigenvalue`; displacement and velocity start at zero unless
+a previous step gives them; Rayleigh damping on the physics, by coefficients or by
+two (frequency, ratio) pairs; velocity always written, acceleration on request,
+energies always in the manifest; mass normalisation by default, `max` available;
+Zienkiewicz–Xie estimate for the adaptive step; `slepc4py` listed in
+`environment.yml` in PR 1; prestress and buckling as a note after the first five
+PRs; modes first (PRs 2–3), then dynamics (PRs 4–6), PR 7 after ADR 0026 PR 4.
+The COMSOL and Code_Aster comparisons in this ADR were written from memory and are
+to be checked against COMSOL 6.4 in the verification PRs.

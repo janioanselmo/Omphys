@@ -208,6 +208,17 @@ duplicate tag lookups, unit handling and material checks.
   `MeshedGeometry.base_dir`, which `GmshMesher` sets); a `BoundaryIntegrand` may
   map boundary names to integrands, to report a quantity on those boundaries only.
   Additions only.
+- 2026-12-09 (exact Jacobian of non-local terms, ADR 0022 PR 6): a `NonlocalTerm` may
+  give `jacobian()`, returning a `LowRankJacobian(left, coupling, right)`: compiled
+  linear forms `l_i(v)` and `r_j(v)` and a small dense matrix `K`, so that the
+  Jacobian of the residual is `J_local + sum_ij l_i K_ij r_j^T`. When every non-lagged
+  term of a solve gives it, `NewtonSolver(jacobians=...)` makes the SNES operator a
+  PETSc `python` matrix that applies `J_local` (still assembled by dolfinx into
+  `problem.A`, the preconditioner's matrix) plus the correction, and switches
+  `preonly` and `cg` to GMRES (`nonlocal_terms.exact_jacobian_options`); the
+  continuation gets the same operator. Without it the local Jacobian is used, as
+  before (option B, `NONLOCAL_ITERATION_FACTOR`). The manifest's `strategy` is
+  `exact_jacobian`, `exact_residual` or `lagged`. Additions only.
 - 2026-12-09 (physics on part of the regions, ADR 0025 PR 2): `check_whole_domain()`
   is removed; the backend builds the context on a sub-mesh of the physics' regions
   when it is restricted (`context.view`, the parent's tag numbers kept), so the
