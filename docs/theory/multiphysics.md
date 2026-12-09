@@ -2,8 +2,8 @@
 
 Module `omphys-multiphysics` (kind `COUPLING`, depends on `omphys-electric` and
 `omphys-heat`); coupling framework in the core. Decision record:
-[ADR 0018](../adr/0018-coupling.md). This page covers the segregated strategy
-(implementation plan, item 2); the monolithic strategy is item 3.
+[ADR 0018](../adr/0018-coupling.md). This page covers both strategies: the
+segregated one (implementation plan, item 2) and the monolithic one (item 3).
 
 ## Two ways physics depend on each other
 
@@ -68,7 +68,7 @@ run stops and names the member with the largest change and residual.
 ```yaml
 studies:
   steady:
-    coupling_strategy: segregated        # default; monolithic is refused for now
+    coupling_strategy: segregated        # default; or monolithic
     steps:
       - type: stationary
         coupling: {tolerance: 1e-8, max_iterations: 30, relaxation: 1.0}
@@ -91,6 +91,68 @@ The manifest gets a `coupling` entry per step and cluster: groups, strategy,
 tolerance, iteration limit, relaxation, number of solves (instants), total
 fixed-point iterations, the largest per solve, the last residuals and changes
 of each member, and the couplings' region quantities. `omphys run` prints it.
+
+## Monolithic strategy (one Newton's method)
+
+With `coupling_strategy: monolithic` a coupled group is one block system. Its
+rows are the residuals of the members, each as the segregated strategy builds
+it (time scheme and coupling terms included; a quasi-static row has no mass),
+its unknowns the members' fields, each in its own space and degree (no mixed
+element), and one Newton's method solves them together:
+
+```{math}
+\begin{bmatrix} \partial R_V/\partial V & \partial R_V/\partial T \\
+\partial R_T/\partial V & \partial R_T/\partial T \end{bmatrix}
+\begin{bmatrix} \delta V \\ \delta T \end{bmatrix}
+= -\begin{bmatrix} R_V \\ R_T \end{bmatrix}
+```
+
+UFL derives every block, so the cross terms are exact: ∂R_V/∂T is
+∇·(σ'(T) δT ∇V) from σ(T), ∂R_T/∂V is −2σ ∇V·∇δV from the Joule source. The
+convergence is quadratic however strong the coupling: in a bar whose
+conductivity rises with temperature (σ = σ₀(1 + β(T − T₀)), β = 0.02 1/K,
+heating it by 319 K), the fixed point does not converge in 100 iterations and
+Newton's method converges in 11. The cost is a larger linear system (the
+step's linear solver, direct by default, on one PETSc matrix of all the
+fields); iterative solves would need field-split preconditioners, not offered
+yet.
+
+```yaml
+studies:
+  steady:
+    coupling_strategy: monolithic        # the study's default; a step may override it
+    steps:
+      - type: stationary
+        solver: {relative_tolerance: 1e-10, max_iterations: 25}   # Newton's settings
+```
+
+The step's `solver:` settings control Newton's method; `coupling:` (the
+fixed-point settings) does not apply. Newton's method stops when the norm of
+the whole residual has dropped by `relative_tolerance` (relative to the smaller
+of its start and its value at zero, as every Newton solve in Omphys); the rows
+of different physics have different units (A and W for Joule heating), so each
+member's rows must then also satisfy ‖R_i‖ ≤ `relative_tolerance` ‖R_i(0)‖
+(or be below `absolute_tolerance`), or Newton's method runs again (at most
+three more times). As in a single-physics Newton solve, the accuracy is
+relative to the data: with the default 1e-8 a temperature near 300 K is
+converged to about 3e-6 K; lower `relative_tolerance` for tighter answers.
+
+Transient steps march exactly as with the segregated strategy (same θ scheme,
+Rannacher start-up, quasi-static rows at the new instant); at the first
+instant the quasi-static members are solved together with the others held at
+their initial values. The manifest's `coupling` entry gives the Newton
+iterations as `iterations` (total) and `max_iterations_per_solve`, the
+relative residual of each member, and `tolerance` and `max_iterations` from
+the step's solver (no `relaxation`); `newton_iterations` of the run counts
+them once.
+
+**Which one to use.** Segregated (the default) for weak or one-way coupling and
+large 3D models: small systems, each physics' own solver. Monolithic when the
+fixed point needs many iterations, needs relaxation or does not converge
+(strong dependence of a property on another field), or when a tight answer is
+wanted in few iterations: in the tests below it takes 4 to 5 iterations where
+the fixed point takes 10 to 11, and 2 per time step instead of 4 to 5. Both
+give the same discrete solution to the tolerances.
 
 ## Joule heating
 
@@ -116,13 +178,29 @@ in `modules/multiphysics/tests/integration/`.
 | Case | Result |
 | --- | --- |
 | Wire, 2D axisymmetric, P2: T(r) = T_s + σ(U/L)²(R² − r²)/(4k) | exact to 1e-9 K at r = 0 and R/2; Joule power = U I to 1e-9 |
+| Wire, 3D, P2, Gmsh mesh of a cylinder (first-order, 64 edges around) | T(0) and T(R/2) − T_s within 1.7e-3 relative (the meshed section is 0.12 % short of πR², as the current shows); Joule power = U I to 1e-8 |
 | Kohlrausch, σ(T) linear table, 1D bar and 3D block: ∫k/σ dT = (V − V₁)(V₂ − V)/2 | T − T₀ within 2e-10 (1D) and 1e-8 (3D) relative; 10 fixed-point iterations to 1e-10 |
-| Coupled MMS in space (2D, σ(T) and Joule, sources as expressions) | P1 rate 1.99, P2 rate 3.11 (pointwise); 5 iterations per solve |
-| Coupled MMS in time (1D, P2, quasi-static electric in each heat step) | backward Euler 0.98, Crank-Nicolson 2.08; 4 to 5 iterations per step |
+| Kohlrausch, monolithic against segregated, 1D and 3D | same probes to 4e-11 K (1D) and 7e-10 K (3D); 5 Newton iterations against 11 sweeps; Newton's residual norms 4.1e8, 2.7e7, 5.8e4, 8.9e2, 0.50, 5.8e-7 (local order 1.8) |
+| Strong coupling, σ rising with T (β = 0.02 1/K), T − T₀ = 319 K | segregated does not converge in 100 iterations; monolithic in 11 Newton iterations, Kohlrausch relation within 4e-5 |
+| Coupled MMS in space (2D, σ(T) and Joule, sources as expressions), both strategies | P1 rate 1.99, P2 rate 3.11 (pointwise); 5 sweeps or 4 Newton iterations per solve |
+| Coupled MMS in time (1D, P2, quasi-static electric in each heat step), both strategies | backward Euler 0.98, Crank-Nicolson 2.08; 4 to 5 sweeps or 2 Newton iterations per step |
+| Energy balance at every time step (1D, P1, σ(T), convection at both ends, no fixed temperature): ρc_p ∫∂T/∂t = Joule input − losses, each term integrated from the nodal fields | closes to 3e-13 of the Joule power at every step, backward Euler and Crank-Nicolson, both strategies |
 | σ(T) without coupling, one step and two steps (field held) | series conductance closed form to 1e-6 |
 
 Example: [`examples/multiphysics/joule_wire`](https://github.com/janioanselmo/Omphys/tree/main/examples/multiphysics/joule_wire)
 (copper wire cooled by air; 307.1 K and 17.75 A, two fixed-point iterations).
+
+### Why σ is linear in T in the Kohlrausch tests
+
+The Kohlrausch relation ∫_{T₀}^{T} k/σ ds = (V − V₁)(V₂ − V)/2 holds for any
+σ(T). The tests write σ as a two-point table in temperature, which Omphys
+interpolates linearly: the table *is* σ₀(1 + β(T − T₀)), exactly, so the only
+error left is the discretization's. The other classic form, σ₀/(1 + β(T −
+T₀)), which gives T(V) in closed form, would need a fine table whose
+interpolation error would mix with the one being measured. With σ linear and
+k constant the relation still has a closed form,
+T = T₀ + (exp(σ₀β V(U − V)/(2k)) − 1)/β, so nothing is lost (Jânio,
+09/12/2026, answer 2 to the questions of PR #89).
 
 ## Writing a coupling module
 

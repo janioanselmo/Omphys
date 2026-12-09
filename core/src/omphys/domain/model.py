@@ -281,8 +281,8 @@ class SimulationModel:
         same physics; a field read by a coupling, a material table or an
         expression that no other physics solves, or that two solve; a study
         step whose physics read a field that neither the step nor an earlier
-        step of the study solves; ``monolithic`` for a step with a coupled
-        group (phase 3) and adaptive time steps for coupled physics (not yet).
+        step of the study solves; adaptive time steps for coupled physics (not
+        yet).
     """
 
     name: Identifier
@@ -913,8 +913,8 @@ class SimulationModel:
 
         ADR 0018, rules 5 and 8: a field a physics of the step reads must be
         solved in the step or by an earlier step of the study (it is then held
-        at that result); ``monolithic`` waits for phase 3; adaptive time steps
-        are not offered for coupled physics yet.
+        at that result); adaptive time steps are not offered for coupled physics
+        yet. Both strategies, ``segregated`` and ``monolithic``, are allowed.
         """
         where = f"study {study.name}, step {number}"
         path: ProblemPath = ("studies", str(study.name), "steps", number - 1)
@@ -942,25 +942,6 @@ class SimulationModel:
         plan = self.solve_plan(study, step)
         coupled = plan.coupled
         receivers = [label for label in in_step if self.couplings_into(label)]
-        if coupled and plan.strategy is CouplingStrategy.MONOLITHIC:
-            groups = "; ".join(_listing(group) for group in coupled)
-            at = (
-                (*path, "coupling_strategy")
-                if step.coupling_strategy
-                else (
-                    "studies",
-                    str(study.name),
-                    "coupling_strategy",
-                )
-            )
-            problems.append(
-                (
-                    f"{where}: the coupled group {groups} would be solved monolithic, which "
-                    "is not available yet (ADR 0018, phase 3); use coupling_strategy: "
-                    "segregated",
-                    at,
-                )
-            )
         if isinstance(step, Transient) and step.adaptive is not None and (coupled or receivers):
             problems.append(
                 (

@@ -10,8 +10,9 @@ X = x / 1 m, Y = y / 1 m, the manufactured fields are
 (no ``sin(pi Y)`` in 1D; g = 1 when stationary, exp(t / tau) in time). The
 current source and the heat source that make them exact are written in the
 model file as expressions, so the whole path (``omphys run``, the segregated
-fixed point, the quasi-static electric physics inside each time step of the
-heat physics) is what is measured. The error is the largest difference from
+fixed point or the monolithic Newton's method, the quasi-static electric physics
+inside each time step of the heat physics) is what is measured; every test runs
+with both strategies. The error is the largest difference from
 the exact temperature at fixed points off the nodes (pointwise, rate p + 1).
 
 - Space (2D, stationary): P1 -> 2, P2 -> 3.
@@ -89,6 +90,13 @@ probes:
 PLANE_POINTS = [(0.13 + 0.25 * i, 0.17 + 0.25 * j) for i in range(4) for j in range(4)]
 LINE_POINTS = [0.13 + 0.1 * i for i in range(9)]
 
+STRATEGIES = ("segregated", "monolithic")
+# Tight enough that both strategies give the same discrete solution (ADR 0018, item 3).
+COUPLED = (
+    "coupling_strategy: {strategy}, coupling: {{tolerance: 1e-11, max_iterations: 50}}, "
+    "solver: {{relative_tolerance: 1e-12}}"
+)
+
 
 def _sources(space: str, transient: bool) -> tuple[str, str]:
     """Current source (A/m^3) and heat source (W/m^3) of the manufactured fields."""
@@ -140,8 +148,10 @@ def _probes(points: list[tuple[float, ...]]) -> str:
     )
 
 
+@pytest.mark.parametrize("strategy", STRATEGIES)
 @pytest.mark.parametrize(("degree", "divisions"), [(1, (8, 16, 32)), (2, (4, 8, 16))])
 def test_coupled_convergence_in_space(
+    strategy: str,
     degree: int,
     divisions: tuple[int, ...],
     write_model: Callable[[str, str], Path],
@@ -154,7 +164,7 @@ def test_coupled_convergence_in_space(
     points: list[tuple[float, ...]] = list(PLANE_POINTS)
     errors, iterations = [], []
     for n in divisions:
-        name = f"mms_space_p{degree}_{n}"
+        name = f"mms_space_{strategy}_p{degree}_{n}"
         text = MODEL.format(
             name=name,
             space="2d",
@@ -167,7 +177,7 @@ def test_coupled_convergence_in_space(
             current=current,
             heat=heat,
             initial="",
-            step="{type: stationary, coupling: {tolerance: 1e-11, max_iterations: 50}}",
+            step="{type: stationary, " + COUPLED.format(strategy=strategy) + "}",
             probes=_probes(points),
         )
         error, entry = _error(
@@ -176,12 +186,17 @@ def test_coupled_convergence_in_space(
         errors.append(error)
         iterations.append(entry["iterations"])
     rate = np.polyfit(np.log(1 / np.array(divisions)), np.log(errors), 1)[0]
-    print(f"coupled MMS space P{degree}: rate {rate:.2f}, errors {errors}, iters {iterations}")
+    print(
+        f"coupled MMS space {strategy} P{degree}: rate {rate:.2f}, errors {errors}, "
+        f"iters {iterations}"
+    )
     assert rate == pytest.approx(degree + 1, abs=0.3), (rate, errors)
 
 
+@pytest.mark.parametrize("strategy", STRATEGIES)
 @pytest.mark.parametrize(("scheme", "order"), [("backward_euler", 1), ("crank_nicolson", 2)])
 def test_coupled_convergence_in_time(
+    strategy: str,
     scheme: str,
     order: int,
     write_model: Callable[[str, str], Path],
@@ -195,7 +210,7 @@ def test_coupled_convergence_in_time(
     steps = (0.05, 0.025, 0.0125)
     errors, iterations = [], []
     for dt in steps:
-        name = f"mms_time_{scheme}_{round(1 / dt)}"
+        name = f"mms_time_{strategy}_{scheme}_{round(1 / dt)}"
         text = MODEL.format(
             name=name,
             space="1d",
@@ -212,7 +227,8 @@ def test_coupled_convergence_in_time(
             ),
             step=(
                 f"{{type: transient, scheme: {scheme}, span: {{end: 0.4 s, step: {dt} s}}, "
-                "coupling: {tolerance: 1e-11, max_iterations: 50}}"
+                + COUPLED.format(strategy=strategy)
+                + "}"
             ),
             probes=_probes(points),
         )
@@ -220,5 +236,8 @@ def test_coupled_convergence_in_time(
         errors.append(error)
         iterations.append((entry["iterations"], entry["max_iterations_per_solve"]))
     rate = np.polyfit(np.log(np.array(steps)), np.log(errors), 1)[0]
-    print(f"coupled MMS time {scheme}: rate {rate:.2f}, errors {errors}, iters {iterations}")
+    print(
+        f"coupled MMS time {strategy} {scheme}: rate {rate:.2f}, errors {errors}, "
+        f"iters {iterations}"
+    )
     assert rate == pytest.approx(order, abs=0.2), (rate, errors)
