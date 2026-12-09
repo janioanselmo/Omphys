@@ -11,6 +11,12 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Release workflow: the `release-assets` job checks out the tag, attaches
+  `installer/windows/Install-Omphys.ps1` to the GitHub release (after the WSL distribution)
+  and appends its SHA-256, the `Get-FileHash` check and a link to the code signing policy to
+  the release notes (ADR 0030, answer 6: unsigned until SignPath grants signing). Step 6 of
+  *Make a release* is now automatic.
+
 - Code signing policy (`docs/code-signing-policy.md`, linked from the documentation's home
   page under *Project*), in the form SignPath Foundation asks of the projects it signs for
   free (ADR 0030, answer 6; conditions read at <https://signpath.org/terms> on 2026-12-09):

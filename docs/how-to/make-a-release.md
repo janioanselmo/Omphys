@@ -5,8 +5,8 @@ official modules, publishes them to PyPI with Trusted Publishing (no stored toke
 attestations on), creates the GitHub release with the distributions attached, and Zenodo
 mints a DOI from that release. Before the PyPI upload, the same workflow builds the engine
 image from `conda-lock.yml` and the wheels about to be released and tests it; after PyPI it
-pushes that image to GHCR and attaches the WSL distribution to the release (ADR 0030,
-Decision 1).
+pushes that image to GHCR and attaches the WSL distribution and the Windows installer to the
+release (ADR 0030, Decisions 1 and 2).
 
 ## What is released
 
@@ -33,6 +33,7 @@ Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`
 | `Omphys-X.Y.Z.wsl` | release asset | the same tree plus `/etc/wsl.conf`, `/etc/wsl-distribution.conf` and a first-run script; `wsl --install --from-file Omphys-X.Y.Z.wsl` |
 | `Omphys-X.Y.Z-licences.md` | release asset | licence inventory: conda packages, pip packages, Debian packages (ADR 0030, section 5) |
 | `Omphys-X.Y.Z-SHA256SUMS.txt` | release asset | SHA-256 of the two files above |
+| `Install-Omphys.ps1` | release asset | the Windows installer from the tag, unsigned for now; its SHA-256 goes into the release notes |
 
 Order (Jânio, 09/12/2026): `build` → `image` (build the image from the release's wheels,
 integration tests inside it with 1 and 2 MPI processes, export the `.wsl`) → `pypi` →
@@ -141,25 +142,16 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    the engine image (measured on a pull request, 09/12/2026: about 25 minutes, most of it the
    integration tests inside the image; the `pypi` approval is asked after that), publishes the
    distributions to PyPI, creates the GitHub release with the files attached, pushes the
-   image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256 and the licence inventory.
-6. Attach the Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030,
-   Decision 2) and publish its SHA-256 in the release notes: the script is not signed
-   until SignPath Foundation grants signing (ADR 0030, answer 6;
-   [code signing policy](../code-signing-policy.md)), so the notes are how a
-   user checks it (`Get-FileHash .\Install-Omphys.ps1`). From the tagged checkout:
-
-   ```bash
-   gh release upload vX.Y.Z installer/windows/Install-Omphys.ps1
-   hash=$(sha256sum installer/windows/Install-Omphys.ps1 | cut -d' ' -f1)
-   gh release view vX.Y.Z --json body -q .body > "$TMPDIR/notes.md"
-   printf '\n### Windows installer\n\n`Install-Omphys.ps1` (unsigned) SHA-256: `%s`\n' "$hash" \
-     >> "$TMPDIR/notes.md"
-   gh release edit vX.Y.Z --notes-file "$TMPDIR/notes.md"
-   ```
-
-   The script installs the newest release that has `Omphys-X.Y.Z.wsl` and its
-   `SHA256SUMS` attached, so attach it after the WSL distribution. Before tagging, try it
-   on Windows with the `engine-assets` artifact of the *Engine image* workflow:
+   image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256, the licence inventory and
+   `Install-Omphys.ps1`.
+6. Nothing to do for the Windows installer: the `release-assets` job attaches
+   `installer/windows/Install-Omphys.ps1` from the tag (ADR 0030, Decision 2), after the WSL
+   distribution, and appends its SHA-256 and a link to the
+   [code signing policy](../code-signing-policy.md) to the release notes. The script is
+   not signed until SignPath Foundation grants signing (ADR 0030, answer 6), so the notes
+   are how a user checks it (`Get-FileHash .\Install-Omphys.ps1`). Check that the notes
+   end with a *Windows installer* section. Before tagging, try the script on Windows with
+   the `engine-assets` artifact of the *Engine image* workflow:
    `.\Install-Omphys.ps1 -WslFile .\Omphys-dev-<sha>.wsl -WhatIf`, then without `-WhatIf`
    on a machine where replacing the `Omphys` distribution is fine.
 7. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
