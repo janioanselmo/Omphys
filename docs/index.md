@@ -37,3 +37,10 @@ explanation/index
 theory/index
 adr/index
 ```
+
+```{toctree}
+:maxdepth: 1
+:caption: Project
+
+code-signing-policy
+```

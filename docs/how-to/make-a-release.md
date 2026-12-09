@@ -144,7 +144,8 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256 and the licence inventory.
 6. Attach the Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030,
    Decision 2) and publish its SHA-256 in the release notes: the script is not signed
-   until SignPath Foundation grants signing (ADR 0030, answer 6), so the notes are how a
+   until SignPath Foundation grants signing (ADR 0030, answer 6;
+   [code signing policy](../code-signing-policy.md)), so the notes are how a
    user checks it (`Get-FileHash .\Install-Omphys.ps1`). From the tagged checkout:
 
    ```bash

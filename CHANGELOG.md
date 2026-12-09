@@ -11,6 +11,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Code signing policy (`docs/code-signing-policy.md`, linked from the documentation's home
+  page under *Project*), in the form SignPath Foundation asks of the projects it signs for
+  free (ADR 0030, answer 6; conditions read at <https://signpath.org/terms> on 2026-12-09):
+  the required attribution, what is signed (`Install-Omphys.ps1` and later Windows
+  installers; never upstream binaries), signing only of release-workflow artefacts built
+  from a tag on the protected `main`, every change by pull request with CI green, manual
+  approval of each signing request, the roles (authors, reviewers, approvers: Jânio Anselmo
+  the only approver for now) with multi-factor authentication, how to check the published
+  SHA-256 and the Authenticode signature, and the privacy statement (no data collected).
+  The installer stays unsigned until SignPath grants the certificate.
+
 - Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030, Decision 2, item 3 of
   §7, the script part; Windows PowerShell 5.1 and 7). It checks Windows (x86-64, build
   19041+) and WSL (`wsl --version` ≥ 2.4.4; if missing, `wsl --install --no-distribution`
