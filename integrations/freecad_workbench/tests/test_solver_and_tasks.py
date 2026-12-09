@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -248,6 +249,51 @@ def test_stream_registers_and_removes_the_abort_callback(
     assert len(task.signalAbort) == 0
 
 
+def test_abort_stops_a_docker_container_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    stopped: list[str] = []
+    monkeypatch.setattr(tasks, "stop_container", lambda name: stopped.append(name) or [])
+
+    class _Running:
+        def __init__(self) -> None:
+            self.ended = threading.Event()
+            self.stdout = self._lines()
+
+        def _lines(self) -> Any:
+            yield "solving\n"
+            self.ended.wait(10)
+
+        def terminate(self) -> None:
+            self.ended.set()
+
+        def kill(self) -> None:
+            self.ended.set()
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.ended.wait(timeout)
+            return -15
+
+    monkeypatch.setattr(subprocess, "Popen", lambda command, **kw: _Running())
+    signal: set[Any] = set()
+    task = SimpleNamespace(status=[], signalAbort=signal)
+    task.pushStatus = task.status.append
+    command = ["docker", "run", "--rm", "--name", "omphys-0123456789ab", "omphys", "omphys"]
+    threading.Timer(0.3, lambda: [abort() for abort in list(signal)]).start()
+    outcome = tasks.stream(task, command, "/w")
+    assert outcome.cancelled
+    assert stopped == ["omphys-0123456789ab"]
+
+
+def test_other_commands_have_no_container_to_stop(
+    popen: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopped: list[str] = []
+    monkeypatch.setattr(tasks, "stop_container", lambda name: stopped.append(name) or [])
+    task = SimpleNamespace(status=[], signalAbort=set())
+    task.pushStatus = task.status.append
+    assert tasks.stream(task, ["omphys", "--version"], None).ok
+    assert stopped == []
+
+
 def _write_results(folder: Path) -> None:
     """A finished run: manifest, one collection, one frame, one piece (as Omphys writes)."""
     output = folder / "results"
@@ -347,6 +393,8 @@ def test_results_go_into_a_pipeline_and_a_text_document(
     assert pipeline.read_files == [str(tmp_path / "results" / "freecad" / "main_heat.pvd")]
     assert note.TypeId == "App::TextDocument"
     assert "heat.temperature: 1 to 2 K" in note.Text
+    assert "positive when heat LEAVES the body" in note.Text  # panel and document
+    assert any("positive when heat LEAVES the body" in line for line in task.status)
     assert pipeline in analysis.Group
     assert note in analysis.Group
     # A second run reuses both objects.

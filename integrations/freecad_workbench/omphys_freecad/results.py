@@ -32,6 +32,13 @@ M_TO_MM = 1000.0
 _POINTS = re.compile(r"(<Points>\s*<DataArray\b[^>]*>)(?P<values>[^<]*)(</DataArray>)", re.DOTALL)
 
 
+HEAT_FLOW_SIGN = (
+    "  Note: heat_flow is positive when heat LEAVES the body (outward normal), the opposite "
+    "of FreeCAD's heat flux constraint, where a positive DistributedHeatFlux enters the body."
+)
+"""Line added under the boundary quantities when the manifest reports ``heat_flow``."""
+
+
 class ResultsError(ValueError):
     """Results the add-on cannot read."""
 
@@ -299,10 +306,13 @@ def manifest_summary(manifest: Mapping[str, Any], extra: Sequence[str] = ()) -> 
             for item in manifest.get("fields", ())
         ),
     )
+    quantities = list(manifest.get("boundary_quantities", ()))
     lines += _lines(
         "Boundary and interface quantities (sign as the physics defines it):",
-        (_boundary(item) for item in manifest.get("boundary_quantities", ())),
+        (_boundary(item) for item in quantities),
     )
+    if any(item.get("name") == "heat_flow" for item in quantities):
+        lines.insert(len(lines) - 1, HEAT_FLOW_SIGN)
     lines += _lines("Probes:", (_probe(item) for item in manifest.get("probes", ())))
     lines += _lines(
         "Warnings:",

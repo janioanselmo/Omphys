@@ -20,9 +20,12 @@ starts them. Nothing here needs FreeCAD.
 from __future__ import annotations
 
 import shlex
+import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+import uuid
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields
+from itertools import pairwise
 from pathlib import PureWindowsPath
 from typing import Any
 
@@ -197,7 +200,9 @@ def engine_command(
     Notes
     -----
     Python output is unbuffered (``PYTHONUNBUFFERED=1``) so that it streams to
-    the task panel line by line.
+    the task panel line by line. A Docker container gets a unique ``--name``
+    (:func:`container_name` reads it back), so that *Abort* can stop the
+    container and not only the ``docker`` client (:func:`stop_container`).
     """
     if config.mode == "native":
         return [program, *arguments], working_dir
@@ -206,6 +211,8 @@ def engine_command(
             "docker",
             "run",
             "--rm",
+            "--name",
+            f"omphys-{uuid.uuid4().hex[:12]}",
             "-e",
             "PYTHONUNBUFFERED=1",
             "-v",
@@ -234,6 +241,54 @@ def engine_command(
         command += ["-d", config.wsl_distribution]
     command += ["--cd", windows_to_wsl(working_dir), "--", "bash", "-lc", script]
     return command, None
+
+
+def container_name(command: Sequence[str]) -> str | None:
+    """Return the ``--name`` of a ``docker run`` command, or ``None`` for other commands."""
+    if len(command) < 2 or command[0] != "docker" or command[1] != "run":
+        return None
+    for flag, value in pairwise(command):
+        if flag == "--name":
+            return value
+    return None
+
+
+def stop_container(
+    name: str,
+    run: Callable[..., Any] = subprocess.run,
+    timeout: float = 30.0,
+) -> list[list[str]]:
+    """Stop a container: ``docker stop``, then ``docker rm -f`` if it still exists.
+
+    Parameters
+    ----------
+    name : str
+        The container's name (:func:`container_name`).
+    run : callable, optional
+        ``subprocess.run``; tests pass a fake.
+    timeout : float, optional
+        Seconds allowed to each ``docker`` command.
+
+    Returns
+    -------
+    list of list of str
+        The commands run, in order.
+    """
+    done: list[list[str]] = []
+
+    def call(command: list[str]) -> int:
+        done.append(command)
+        try:
+            result = run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return 1
+        return int(result.returncode)
+
+    call(["docker", "stop", "--time", "10", name])
+    # Started with --rm, a stopped container is gone; if inspect still finds it, force it.
+    if call(["docker", "inspect", "--format", "{{.State.Running}}", name]) == 0:
+        call(["docker", "rm", "-f", name])
+    return done
 
 
 def run_arguments(model_file: str = "model.yaml", results: str = "results") -> list[str]:
