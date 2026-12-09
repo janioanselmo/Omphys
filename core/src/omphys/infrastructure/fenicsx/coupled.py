@@ -330,7 +330,12 @@ class _Member:
                 residual = change + theta * spatial + (1 - theta) * ufl.replace(spatial, to_old)
         self.residual = residual
         self.newton = NewtonSolver(
-            residual, self.u, self.forms.bcs, options, f"omphys_{self.stem}_"
+            residual,
+            self.u,
+            self.forms.bcs,
+            options,
+            f"omphys_{self.stem}_",
+            self.context.entity_maps,
         )
         self._diff = None
         self._size = None
@@ -446,6 +451,7 @@ class _Block:
             bcs,
             block_options(options),
             f"omphys_{stems}_monolithic_",
+            self.members[0].context.entity_maps,
         )
 
     @property
@@ -578,7 +584,7 @@ def _others(
 
 def solve_cluster(
     model: SimulationModel,
-    mesh: MeshedGeometry,
+    meshes: Mapping[str, MeshedGeometry],
     step: Step,
     groups: Sequence[tuple[str, ...]],
     settings: CouplingSettings,
@@ -588,15 +594,21 @@ def solve_cluster(
     states: dict[str, Any],
     frozen: Mapping[str, Any],
     now: float,
-    points: ProbePoints | None,
+    points: Mapping[str, ProbePoints | None],
     nonlinear_storage: list[str],
+    entity_maps: Sequence[Any] = (),
 ) -> ClusterResult:
     """Solve the physics of a cluster together over a step (see the module docstring).
 
     Parameters
     ----------
-    model, mesh, step
-        The model, its mesh and the study step.
+    model : SimulationModel
+        The model.
+    meshes : mapping of str to MeshedGeometry
+        The mesh of every physics of the model, by label: the whole mesh, or
+        the sub-mesh of its regions (ADR 0025).
+    step : Step
+        The study step.
     groups : sequence of tuple of str
         The coupled groups of the cluster, in solve order (physics labels).
     settings : CouplingSettings
@@ -616,10 +628,14 @@ def solve_cluster(
         field name.
     now : float
         Time of a stationary step, in s.
-    points : ProbePoints or None
-        The model's probes.
+    points : mapping of str to ProbePoints or None
+        The model's probes located on each member's mesh.
     nonlinear_storage : list of str
         Receives the labels of members whose stored quantity is nonlinear.
+    entity_maps : sequence, optional
+        Entity maps relating the sub-meshes to the whole mesh, when the members
+        (or the fields they read) live on different meshes: every form is
+        compiled with them (ADR 0025, PR 3).
 
     Raises
     ------
@@ -647,11 +663,13 @@ def solve_cluster(
             raise SimulationError(msg)
     transient = isinstance(step, Transient)
     start_time = step.span.start.si_value if isinstance(step, Transient) else now
-    clock = fem.Constant(mesh.handle.mesh, default_scalar_type(start_time))
+    # Constants may sit on any mesh of the family when the forms carry the entity maps.
+    base = meshes[labels[0]].handle.mesh
+    clock = fem.Constant(base, default_scalar_type(start_time))
     members = {
         label: _Member(
             model,
-            mesh,
+            meshes[label],
             setups[label],
             step,
             load_formulation(str(setups[label].interface.name)),
@@ -660,6 +678,8 @@ def solve_cluster(
         )
         for label in labels
     }
+    for member in members.values():
+        member.context.entity_maps = list(entity_maps)
     placeholders = {m.field_name: m.placeholder for m in members.values()}
     for member in members.values():
         member.context.fields = _others(placeholders, member.field_name, frozen)
@@ -674,13 +694,13 @@ def solve_cluster(
         member.context.fields = _others(real, member.field_name, frozen)
         if member.storage is not None and member.label not in nonlinear_storage:
             nonlinear_storage.append(member.label)
-    couplings = _add_coupling_terms(model, mesh, step, members, states, frozen)
+    couplings = _add_coupling_terms(model, meshes, step, members, states, frozen, entity_maps)
     # Residuals and solvers.
     options = newton_options(step.solver, petsc_options(step.solver))
-    rate = fem.Constant(mesh.handle.mesh, default_scalar_type(1.0))
-    old_time = fem.Constant(mesh.handle.mesh, default_scalar_type(start_time))
+    rate = fem.Constant(base, default_scalar_type(1.0))
+    old_time = fem.Constant(base, default_scalar_type(start_time))
     scheme = THETA[step.scheme] if isinstance(step, Transient) else 1.0
-    theta = fem.Constant(mesh.handle.mesh, default_scalar_type(scheme)) if scheme != 1 else None
+    theta = fem.Constant(base, default_scalar_type(scheme)) if scheme != 1 else None
     old = {m.u: m.previous for m in members.values()}
     for member in members.values():
         member.compile(old, rate, old_time, theta, _member_options(options))
@@ -735,12 +755,13 @@ def solve_cluster(
                     model.output.formats,
                 )
             )
-            if points is not None:
+            located = points.get(label)
+            if located is not None:
                 samplers[label] = stack.enter_context(
                     ProbeOutput(
                         output_dir,
                         stems[label],
-                        points,
+                        located,
                         member.field_name,
                         member.variable.si_symbol,
                     )
@@ -981,16 +1002,17 @@ def _iterate(
 
 def _add_coupling_terms(
     model: SimulationModel,
-    mesh: MeshedGeometry,
+    meshes: Mapping[str, MeshedGeometry],
     step: Step,
     members: Mapping[str, _Member],
     states: Mapping[str, Any],
     frozen: Mapping[str, Any],
+    entity_maps: Sequence[Any] = (),
 ) -> list[tuple[Any, CoupledGroup]]:
     """Ask each coupling that writes into a member for its terms; add them to the residuals.
 
     A role bound to a physics outside the cluster (solved by an earlier group
-    or step) gets a context of its own and its result.
+    or step) gets a context of its own, on that physics' mesh, and its result.
     """
     import ufl
 
@@ -1021,7 +1043,8 @@ def _add_coupling_terms(
                     msg = f"coupling {coupling.label}: physics {label} has not been solved"
                     raise SimulationError(msg)
                 setup = model.physics_setup(label)
-                context = FenicsxContext(model, mesh, setup, step)
+                context = FenicsxContext(model, meshes[label], setup, step)
+                context.entity_maps = list(entity_maps)
                 context.time = members[member.label].context.time
                 own = str(setup.interface.variables[0].name)
                 context.fields = _others(fields, own)
@@ -1071,7 +1094,7 @@ def _region_quantities(
         for item in items:
             total = 0.0
             for region in model.coupling_regions(coupling):
-                form = fem.form(item.integrand * context.dx([region]))
+                form = context.form(item.integrand * context.dx([region]))
                 value = comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM)
                 total += value
                 entries.append(

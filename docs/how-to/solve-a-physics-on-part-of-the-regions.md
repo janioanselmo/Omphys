@@ -78,14 +78,23 @@ outer boundaries and one-sided interfaces of the physics. `manifest.json`
 records the regions, cells, unknowns, cut area and one-sided interfaces under
 `engine.subdomains`.
 
-## What is not there yet
+## Coupling physics on different regions
 
 - Two physics on the **same** regions share one sub-mesh and couple as on the
-  whole mesh (Joule heating with both in the conductor). Physics on
-  **different** regions that are coupled or read each other's field are
-  refused until ADR 0025 PR 3 (coupling across meshes).
-- Contact resistance (a condition that breaks the field on an interface) on a
-  physics on part of the regions is refused.
+  whole mesh (Joule heating with both in the conductor).
+- A physics on part of the regions may be coupled with, or read the field of, a
+  physics on **every** region (ADR 0025, PR 3): for example electric currents
+  only in a wire and heat in the wire and its insulating sleeve. The Joule
+  source of the potential (on the wire's sub-mesh) heats the temperature (on
+  the whole mesh), and a conductivity tabulated in the temperature reads the
+  whole-mesh temperature in the wire. Both `coupling_strategy: segregated` and
+  `monolithic` work. A coupling's regions default to where both physics apply.
+- Two physics on two **different** parts of the regions, neither on every
+  region, cannot read each other's field yet: put one of them on every region.
+- Contact resistance (a condition that breaks the field on an interface) works
+  inside a physics on part of the regions: the continuity groups are made of
+  its regions only. Such a physics cannot be coupled to others yet (as on the
+  whole mesh).
 - Surface-to-surface radiation works on a sub-domain.
 
 See [Physics on part of the regions](../reference/model-file.md#physics-on-part-of-the-regions)

@@ -11,6 +11,19 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Coupling across meshes (ADR 0025, PR 3; ticket `SUBDOMAIN_PHYSICS`). A physics on
+  part of the regions may be coupled with, or read the field of, a physics on every
+  region: each physics is formulated on its own mesh (the whole mesh or the sub-mesh of
+  its regions) and every form of the coupled group is compiled with the sub-meshes'
+  entity maps, segregated and monolithic. Joule heating with the current only in a wire
+  and heat in the wire and its sleeve: exact in 1D layers (P2), wire in a sleeve
+  axisymmetric (T within 1e-7 in the wire, 1.1e-5 in the sleeve, I and P = U I to 1e-12)
+  and 3D (0.2 % from the facetted section); σ(T) two-way, segregated = monolithic, and
+  the low-conductivity workaround converges to it like ε (×100 per factor 100); serial
+  and `mpirun -n 2`. Contact resistance inside a physics on part of the regions now
+  runs (one-sided interfaces are outer faces of its continuity groups); exact in 1D.
+  Two physics on two different parts of the regions that read each other's field are
+  refused with a message.
 - Thermal expansion coupling `thermal_expansion` (heat → solid, thermal stress; ADR 0018
   note of 2026-12-09, module `omphys-multiphysics`). The temperature of a physics that
   solves `temperature` gives the strain α(T − T_ref)**I** in a physics that solves

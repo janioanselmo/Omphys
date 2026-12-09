@@ -269,7 +269,12 @@ class BrokenField:
         return next(g for g, group in enumerate(self.groups) if region in group)
 
     def _exterior_data(self, context: FenicsxContext) -> list[tuple[int, Any]]:
-        """``(id, entities)`` of the exterior facets of each outer boundary in each group."""
+        """``(id, entities)`` of the exterior facets of each outer face in each group.
+
+        The outer faces are the model's outer boundaries and, for a physics on
+        part of the regions (ADR 0025), its one-sided interfaces, which are
+        exterior facets of its sub-mesh.
+        """
         import numpy as np
         from dolfinx import fem
 
@@ -279,10 +284,15 @@ class BrokenField:
         for index, parents in enumerate(self.parent_cells):
             group[parents] = index
         data: list[tuple[int, Any]] = []
-        for name in context.model.geometry.boundary_names:
-            if str(name) not in context.meshed.boundary_tags:  # pragma: no cover - mesher tags all
+        names = list(context.model.geometry.boundary_names)
+        if context.view is not None:
+            names.extend(Identifier(name) for name in context.view.one_sided)
+        for name in names:
+            if str(name) not in context.meshed.boundary_tags and str(name) not in (
+                context.meshed.interface_tags
+            ):  # pragma: no cover - mesher tags all
                 continue
-            tag = context.boundary_tag(name)
+            tag = context.facet_tag(name)
             entities = fem.compute_integration_domains(
                 fem.IntegralType.exterior_facet, topology, context.facet_tags.find(tag)
             )
@@ -386,12 +396,12 @@ class GroupContext(FenicsxContext):
 
         data = self.broken.exterior_data
         measure = ufl.Measure("ds", domain=self.mesh, subdomain_data=data)
-        ids = tuple(self.broken.exterior_id(self.boundary_tag(b), self.index) for b in boundaries)
+        ids = tuple(self.broken.exterior_id(self.facet_tag(b), self.index) for b in boundaries)
         return self._weighted(measure(ids))
 
     def exterior_subdomain(self, name: Identifier) -> tuple[int, Any]:
-        """Subdomain id and data of the group's exterior facets of an outer boundary."""
-        return self.broken.exterior_id(self.boundary_tag(name), self.index), (
+        """Subdomain id and data of the group's exterior facets of an outer face."""
+        return self.broken.exterior_id(self.facet_tag(name), self.index), (
             self.broken.exterior_data
         )
 
