@@ -417,6 +417,7 @@ def integrate(
     statistics: NewtonStatistics | None = None,
     steps: StepStatistics | None = None,
     storage: Any = None,
+    observe: Callable[[float, Any], None] | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -458,6 +459,11 @@ def integrate(
         UFL form ``S(u; v)`` of a stored quantity nonlinear in the field, built on
         ``unknown`` (the formulation's ``storage``, ADR 0024); it replaces ``mass``
         and Newton's method is used.
+    observe : callable, optional
+        Called with ``(time, state)`` at the start and after every accepted step
+        (every step of the span with a fixed step; Crank-Nicolson's start-up
+        half-steps count as one), whether or not it is written. It must not
+        change ``state``.
 
     Returns
     -------
@@ -479,6 +485,8 @@ def integrate(
     context.time.value = times[0]
     if write is not None:
         write(times[0], state)
+    if observe is not None:
+        observe(times[0], state)
     theta = THETA[step.scheme]
     update = context.update if context.time_dependent_conditions else None
     stepper: ThetaStepper | NewtonThetaStepper
@@ -508,7 +516,7 @@ def integrate(
     startup = STARTUP_STEPS if theta != 1 else 0
     with stepper:
         if step.adaptive is not None:
-            counts = _march_adaptive(stepper, step, state, theta, write)
+            counts = _march_adaptive(stepper, step, state, theta, write, observe)
             if steps is not None:
                 steps.add(counts)
         else:
@@ -519,6 +527,8 @@ def integrate(
                     stepper.advance(new, half, theta=1.0)
                 else:
                     stepper.advance(new, new - old)
+                if observe is not None:
+                    observe(new, state)
                 if write is not None and (number % step.output_every == 0 or number == last):
                     write(new, state)
         if last_step is not None:
@@ -534,6 +544,7 @@ def _march_adaptive(
     state: Any,
     theta: float,
     write: Callable[[float, Any], None] | None,
+    observe: Callable[[float, Any], None] | None = None,
 ) -> StepStatistics:
     r"""Integrate over ``step.span`` with adaptive steps chosen by step doubling.
 
@@ -630,6 +641,8 @@ def _march_adaptive(
                 newton.continuation = False
             if controller.judge(dt, error_estimate, order):
                 now = new
+                if observe is not None:
+                    observe(now, state)
                 continue
             state.x.array[:] = start.x.array
             if controller.exhausted:

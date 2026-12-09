@@ -14,6 +14,7 @@ from omphys.application.ports.simulation import (
     FieldSummary,
     MeshedGeometry,
     ProbeSummary,
+    RangeWarning,
     SimulationError,
     SolveResult,
 )
@@ -333,3 +334,41 @@ def test_models_with_interfaces_are_refused_before_meshing(tmp_path: Path) -> No
     assert problem.location == ("geometry", "interfaces")
     assert mesher.calls == []
     assert solver.calls == []
+
+
+class WarningSolver(Solver):
+    """Reports a table left (extrapolated) and a validity range left."""
+
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        result = super().solve(model, mesh, output_dir)
+        where = ("main", 1, "heat", "steel", "thermal_conductivity", ("rod",), "temperature", "K")
+        warnings = (
+            RangeWarning(*where, "extrapolated", (300.0, 350.0), 273.15, 373.15),
+            RangeWarning(*where, "outside_valid_for", (280.0, 600.0), 273.15, 373.15),
+        )
+        return replace(result, warnings=warnings)
+
+
+def test_manifest_records_the_tables_left(model_file: Path, tmp_path: Path) -> None:
+    report = _run(model_file, tmp_path / "out", solver=WarningSolver())
+    assert report.ok, [str(p) for p in report.problems]
+    table, valid = report.manifest["warnings"]
+    common = {
+        "study": "main",
+        "step": 1,
+        "physics": "heat",
+        "material": "steel",
+        "property": "thermal_conductivity",
+        "regions": ["rod"],
+        "field": "temperature",
+        "unit": "K",
+        "range_of_field": [273.15, 373.15],
+    }
+    assert table == {**common, "kind": "extrapolated", "range_of_table": [300.0, 350.0]}
+    assert valid == {**common, "kind": "outside_valid_for", "valid_for": [280.0, 600.0]}
+
+
+def test_manifest_without_warnings_has_no_warning_section(
+    model_file: Path, tmp_path: Path
+) -> None:
+    assert "warnings" not in _run(model_file, tmp_path).manifest

@@ -21,6 +21,7 @@ from omphys.application.ports.simulation import (
     ManifestWriter,
     MeshedGeometry,
     ProbeSummary,
+    RangeWarning,
     SimulationError,
     SolverBackend,
     SolveResult,
@@ -136,6 +137,32 @@ def _probe_entry(summary: ProbeSummary, probes: dict[str, Probe]) -> dict[str, A
     return entry
 
 
+RANGE_KEYS = {"extrapolated": "range_of_table", "outside_valid_for": "valid_for"}
+"""Manifest key of the property's range, by kind of :class:`RangeWarning`."""
+
+
+def _warning_entry(warning: RangeWarning) -> dict[str, Any]:
+    """Manifest entry of a material table or validity range left by a solved field.
+
+    The property's range is ``range_of_table`` (first and last points) or
+    ``valid_for``, after ``kind``; ``range_of_field`` is the field's range over
+    the material's regions, in the same SI ``unit``.
+    """
+    return {
+        "study": warning.study,
+        "step": warning.step,
+        "physics": warning.physics,
+        "material": warning.material,
+        "property": warning.property,
+        "regions": list(warning.regions),
+        "field": warning.field,
+        "unit": warning.unit,
+        "kind": warning.kind,
+        RANGE_KEYS.get(warning.kind, "range"): list(warning.limits),
+        "range_of_field": [warning.minimum, warning.maximum],
+    }
+
+
 def run_model(
     path: Path,
     output_dir: Path | None,
@@ -231,6 +258,7 @@ def run_model(
             else {}
         ),
         **({"probes": [_probe_entry(s, probes) for s in result.probes]} if result.probes else {}),
+        **({"warnings": [_warning_entry(w) for w in result.warnings]} if result.warnings else {}),
         "files": [str(p) for p in result.files],
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
