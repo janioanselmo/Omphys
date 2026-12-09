@@ -251,9 +251,14 @@ DISPLACEMENT = FieldVariable(
     "m",
     rank=FieldRank.VECTOR,
     description="Displacement.",
+    initial_varies_in=SPACE,
     time_order=2,
+    rate_name=Identifier("velocity"),
 )
-"""Second order in time: the mass form is the inertia ``rho u . v`` (ADR 0028)."""
+"""Second order in time: the mass form is the inertia ``rho u . v`` (ADR 0028).
+
+Initial values (``initial:``) by component or whole, constants or expressions in
+space: ``displacement_x``, ``velocity_z``; components left out start at zero."""
 
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),

@@ -227,3 +227,51 @@ def test_dynamics_and_damping_settings(settings: str, problem: str | None, tmp_p
         assert report.ok, messages
     else:
         assert any(problem in m for m in messages), messages
+
+
+@pytest.mark.parametrize(
+    ("settings", "problem"),
+    [
+        ("dynamics: dynamic\n    initial: {displacement_y: 1 mm, velocity_x: 2 m/s}", None),
+        ("dynamics: dynamic\n    initial: {displacement: 0 m, velocity: 0 m/s}", None),
+        (
+            "dynamics: dynamic\n    initial:\n"
+            '      velocity_y: {expression: "0.1[m/s] * x / 1[m]"}\n'
+            '      displacement_x: {expression: "1[mm] * sin(pi * y / 1[m])"}',
+            None,
+        ),
+        (
+            "dynamics: dynamic\n    initial: {velocity_z: 1 m/s}",
+            "names the component z, but the components of a 2d model are x, y",
+        ),
+        ("dynamics: dynamic\n    initial: {velocity_x: 1 m}", "dimension of '(m)/s'"),
+        ("dynamics: dynamic\n    initial: {speed: 1 m/s}", "no field 'speed'"),
+        (
+            "dynamics: dynamic\n    initial: {displacement: 0 m, displacement_x: 1 mm}",
+            "repeat a component of a vector given whole",
+        ),
+        (
+            'dynamics: dynamic\n    initial:\n      velocity_x: {expression: "1[m/s] * t / 1[s]"}',
+            "",
+        ),
+    ],
+)
+def test_initial_values_by_component(settings: str, problem: str | None, tmp_path: Path) -> None:
+    path = tmp_path / "model.yaml"
+    path.write_text(DYNAMIC_MODEL.format(settings=settings), encoding="utf-8")
+    report = validate(path)
+    messages = [str(p) for p in report.problems]
+    if problem is None:
+        assert report.ok, messages
+    else:
+        assert messages and any(problem in m for m in messages), messages
+
+
+def test_velocity_is_the_rate_of_the_displacement() -> None:
+    target = SOLID_MECHANICS.initial_target("velocity_r")
+    assert (str(target.variable.name), target.rate, target.component) == (
+        "displacement",
+        True,
+        "r",
+    )
+    assert Quantity.of(1, target.unit).has_dimension_of("m/s")

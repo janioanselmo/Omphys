@@ -27,6 +27,21 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   (axisymmetric P2), an altered weak form −0.19 (fails); Péclet 2.5 measured where
   β h / (2c) = 2.5. Example `examples/pde/manufactured`; how-to "Verify your own
   equation".
+- Dynamic steps, continued (ADR 0028, ticket `DYNAMICS_STUDIES`): initial values by
+  component and initial velocity (`initial: {displacement_y: ..., velocity_x: ...}`,
+  constants or expressions in space; components left out start at zero;
+  `FieldVariable.rate_name`, `initial_target` in the domain); the acceleration written on
+  request (`output: {acceleration: true}`); the work of the loads and the energy taken out
+  by Rayleigh damping in `engine.dynamics` (`work_J`, `dissipated_J`); thermal stress with
+  inertia (a generalized-alpha member in the coupled loop, `thermal_expansion` with
+  `dynamics: dynamic`). Verified: bar started from its first mode by displacement and
+  velocity expressions, 1.8e-3 of the amplitude over a period; energy balance closed to
+  7e-13 (undamped and damped, ρ∞ = 1); cantilever started from the Euler–Bernoulli mode
+  vibrates at the `eigenfrequency` step's 40.7153 Hz up to Newmark's period elongation
+  (1.320e-3 against 1.316e-3 at T/50, 3.38e-4 against 3.29e-4 at T/100); suddenly
+  heated bar rings about `α ΔT L` (mean +0.12 %, peak 1.96×), both coupling strategies;
+  serial and `mpirun -n 2`. ADR 0028's "within 10 %" for the Zienkiewicz–Xie estimate
+  corrected to 0.5–1 times the true local error.
 - Variable diffusivity in `species_transport` (ticket `SPECIES_VARIABLE_DIFFUSIVITY`). The
   material `diffusivity` may be tabulated in the concentration, D(c), or in another
   physics' field, D(T) read through `FenicsxContext.fields` (ADR 0018); the new source

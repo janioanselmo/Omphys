@@ -19,9 +19,11 @@ from omphys.application.ports.simulation import (
     SimulationError,
     SolveResult,
 )
+from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
+from omphys.domain.shared import Quantity
 from omphys.domain.study import (
     EigenStep,
     LinearSolver,
@@ -364,6 +366,11 @@ class FenicsxSolverBackend:
                         couplings.append(
                             {"study": str(study.name), "step": number, **result.report}
                         )
+                        for entry in result.dynamics:
+                            files.extend(entry.pop("files"))
+                            dynamics_entries.append(
+                                {"study": str(study.name), "step": number, **entry}
+                            )
                         continue
                     setup = model.physics_setup(labels[0])
                     stem = f"{where}_{setup.label}"
@@ -622,8 +629,8 @@ class FenicsxSolverBackend:
         ``nonlocal_reports`` receives the report of each non-local term (ADR 0022).
         ``dynamics_reports`` receives, for a physics solved with inertia (ADR 0028), its
         scheme, spectral radius, Rayleigh coefficients, energies at the output instants
-        and (key ``files``) the velocity files written. ``notes`` receives the
-        notes the formulation leaves in :attr:`FenicsxContext.notes`.
+        and (key ``files``) the velocity and acceleration files written. ``notes``
+        receives the notes the formulation leaves in :attr:`FenicsxContext.notes`.
         """
         import ufl
         from dolfinx import fem
@@ -751,23 +758,39 @@ class FenicsxSolverBackend:
                     velocity = fem.Function(forms.space, name="velocity")
                     previous_velocity = states.get(label + VELOCITY_KEY)
                     if previous is not None and previous_velocity is not None:
-                        velocity.interpolate(previous_velocity)  # else at rest
+                        velocity.interpolate(previous_velocity)
+                    elif previous is None:  # the initial velocity, else at rest
+                        _apply_initial(velocity, context, forms.field_name, rate=True)
                     energies: list[dict[str, float]] = []
                     rayleigh = (0.0, 0.0) if setup.damping is None else setup.damping.coefficients
 
-                    with FieldOutput(
-                        output_dir, f"{stem}_velocity", forms.space, "velocity",
-                        model.output.formats,
-                    ) as speed:  # fmt: skip
+                    with (
+                        FieldOutput(
+                            output_dir, f"{stem}_velocity", forms.space, "velocity",
+                            model.output.formats,
+                        ) as speed,
+                        FieldOutput(
+                            output_dir, f"{stem}_acceleration", forms.space, "acceleration",
+                            model.output.formats,
+                        ) if model.output.acceleration else nullcontext() as rate,
+                    ):  # fmt: skip
 
                         def write_dynamic(at: float, stepper: GeneralizedAlphaStepper) -> None:
                             output.write(stepper.state, at)
                             speed.write(stepper.velocity, at)
+                            if rate is not None:
+                                rate.write(stepper.acceleration, at)
                             if sampler is not None:
                                 sampler.write(stepper.state, at)
                             kinetic, strain = stepper.energies()
                             energies.append(
-                                {"time_s": at, "kinetic_J": kinetic, "strain_J": strain}
+                                {
+                                    "time_s": at,
+                                    "kinetic_J": kinetic,
+                                    "strain_J": strain,
+                                    "work_J": stepper.work,
+                                    "dissipated_J": stepper.dissipated,
+                                }
                             )
 
                         integrate_second_order(
@@ -793,7 +816,10 @@ class FenicsxSolverBackend:
                                 "spectral_radius": step.spectral_radius,
                                 "rayleigh": {"mass_1/s": rayleigh[0], "stiffness_s": rayleigh[1]},
                                 "energies": energies,
-                                "files": list(speed.files),
+                                "files": [
+                                    *speed.files,
+                                    *(rate.files if rate is not None else ()),
+                                ],
                             }
                         )
                     residual = ufl.action(forms.a, uh) - forms.L  # reactions without inertia
@@ -1628,10 +1654,9 @@ def _dynamic(setup: PhysicsSetup) -> bool:
 def _set_start(state: Any, context: FenicsxContext, previous: Any, guess: float | None) -> None:
     """Fill ``state`` with the start of a step.
 
-    In order of preference: the previous step's result, the initial condition
-    (a constant, or an expression or table in space interpolated at the
-    context's current time), then ``guess`` (the formulation's starting value
-    for Newton's method).
+    In order of preference: the previous step's result, the initial values of
+    the field (see :func:`_apply_initial`), then ``guess`` (the formulation's
+    starting value for Newton's method).
 
     Raises
     ------
@@ -1643,12 +1668,62 @@ def _set_start(state: Any, context: FenicsxContext, previous: Any, guess: float 
     if previous is not None:
         state.interpolate(previous)
         return
-    for condition in context.setup.initial_conditions:
-        if str(condition.variable) == name:
-            context.interpolate(state, condition.value, f"the initial value of {name}")
-            return
+    if _apply_initial(state, context, name):
+        return
     if guess is not None:
         state.x.array[:] = guess
         return
     msg = f"no initial value for {name}"
     raise SimulationError(msg)
+
+
+def _apply_initial(state: Any, context: FenicsxContext, field: str, rate: bool = False) -> bool:
+    """Fill ``state`` with the initial values the setup gives for ``field`` (or its rate).
+
+    A value given for the whole field fills it (a constant every component of a
+    vector, an expression or table each component); ``<field>_<axis>`` (or the
+    rate's ``velocity_<axis>``, ADR 0028) fills one component, and components
+    no value names start at zero. Expressions and tables are interpolated at the
+    context's current time. Returns whether any value was given.
+
+    Raises
+    ------
+    SimulationError
+        If an initial value depends on a solved field.
+    """
+    setup = context.setup
+    given = [
+        (target, condition)
+        for condition in setup.initial_conditions
+        if str((target := setup.interface.initial_target(condition.variable)).variable.name)
+        == field
+        and target.rate == rate
+    ]
+    if not given:
+        return False
+    state.x.array[:] = 0.0
+    axes = context.model.geometry.space.coordinates
+    components = state.function_space.num_sub_spaces
+    for target, condition in given:
+        what = f"the initial value {target.name}"
+        if target.component is not None:
+            _fill_component(state, axes.index(target.component), condition.value, context, what)
+        elif components == 0 or isinstance(condition.value, Quantity):
+            context.interpolate(state, condition.value, what)
+        else:
+            for index in range(components):
+                _fill_component(state, index, condition.value, context, what)
+    state.x.scatter_forward()
+    return True
+
+
+def _fill_component(
+    state: Any, index: int, value: Quantity | Expression, context: FenicsxContext, what: str
+) -> None:
+    """Fill component ``index`` of a vector function with a value (see ``context.interpolate``)."""
+    from dolfinx import fem
+
+    space, dofs = state.function_space.sub(index).collapse()
+    part = fem.Function(space)
+    context.interpolate(part, value, what)
+    state.x.array[dofs] = part.x.array

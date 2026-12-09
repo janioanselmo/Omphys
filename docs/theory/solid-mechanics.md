@@ -151,7 +151,19 @@ in 1/√kg (per metre of depth on plane 2D models); `normalization: max` scales 
 largest displacement component to 1. On `2d_axisymmetric` models only the
 axisymmetric modes exist, and plane 2D models have in-plane modes only. Equal
 frequencies (symmetric sections) have modes that are any basis of their
-eigenspace. Transient (elastodynamic) steps come later (generalized-α).
+eigenspace.
+
+## Elastodynamics
+
+With `dynamics: dynamic`, a transient step solves
+$\mathbf{M} \ddot{\mathbf{u}} + \mathbf{C} \dot{\mathbf{u}} + \mathbf{K} \mathbf{u} =
+\mathbf{F}(t)$ by generalized-α (ADR 0028), with Rayleigh damping
+$\mathbf{C} = a_M \mathbf{M} + b_K \mathbf{K}$. The displacement and the velocity start
+at rest unless `initial` gives them (whole or by component, `velocity_x`; constants or
+expressions in space). The manifest lists the kinetic and strain energies, the work of the
+loads and the energy the damping took out, which balance exactly with
+$\rho_\infty = 1$. With `thermal_expansion` the solid is a dynamic member of the coupled
+loop (thermal shock).
 
 ## Verification
 
@@ -204,6 +216,20 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     against 255.50 Hz (−1.0 %, shear and rotary inertia at L/h = 20);
   - the first mode of the bar is $\sin(\pi x / (2 L))$ to $2.7 \times 10^{-6}$
     (relative L2, P2), with $\boldsymbol{\phi}^T \mathbf{M} \boldsymbol{\phi} = 1$.
+- **Elastodynamics** (`test_solid_dynamics.py`, `test_solid_free_vibration.py`), through
+  `omphys run`:
+  - suddenly loaded bar: mean tip displacement over a period +0.12 % from $SL/E$, peak
+    −2.1 % from twice it; the energy balance closes to $7 \times 10^{-13}$ of the work
+    ($\rho_\infty = 1$, with and without damping);
+  - fixed–fixed bar started from its first mode by `displacement_x` and `velocity_x`
+    expressions: within $1.8 \times 10^{-3}$ of the amplitude over a period
+    ($\Delta t = T/100$);
+  - cantilever 1 m × 50 mm (plane stress, P2) started from the Euler–Bernoulli first
+    mode shape: its period matches the `eigenfrequency` step (40.7153 Hz) up to Newmark's
+    period elongation $(\omega \Delta t)^2/12$ (1.320e-3 against 1.316e-3 at T/50,
+    3.38e-4 against 3.29e-4 at T/100);
+  - suddenly heated bar (`thermal_expansion`, `omphys-multiphysics`): mean tip +0.12 %
+    from $\alpha \Delta T L$, peak 1.96 times it.
 
 ## Tutorial: a steel cantilever
 
