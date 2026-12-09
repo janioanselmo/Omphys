@@ -539,6 +539,25 @@ conditions, which take longer to compile; tables in time do too, for now.
 validate`); a table in a coordinate or a field must hold its end values
 (`constant`), or `omphys run` refuses it.
 
+**When the field leaves a material table.** Outside its first and last points
+a material table in the solved field holds its end values. After each step,
+`omphys run` compares the range of the field over the regions of each
+material (its nodal values; in a transient step the initial value and every
+accepted time step) with the tables the physics used, and with their
+`valid_for` range in that field, constant properties included. A field that
+goes outside gives a warning, printed by `omphys run` and listed in
+`manifest.json` under `warnings`; the run still succeeds:
+
+```json
+{"study": "main", "step": 1, "physics": "heat", "material": "model/m",
+ "property": "heat_capacity", "regions": ["wall"], "field": "temperature",
+ "unit": "K", "kind": "extrapolated", "range_of_table": [250.0, 400.0],
+ "range_of_field": [300.0, 500.0]}
+```
+
+`kind` is `extrapolated` (with `range_of_table`, the first and last points) or
+`outside_valid_for` (with `valid_for`, its bounds); values are in SI units.
+
 ### The expression language
 
 **Numbers and units.** A number is dimensionless (`2`, `1.5e-3`, `.5`). A number

@@ -323,6 +323,7 @@ class FenicsxContext:
         self.cell_tags = data.cell_tags
         self.facet_tags = data.facet_tags
         self._updates: list[tuple[Any, Any]] = []  # (function, compiled expression) in time
+        self._used_properties: list[str] = []  # material properties the forms asked for
 
     @cached_property
     def time(self) -> Any:
@@ -654,8 +655,19 @@ class FenicsxContext:
         """Return what a value depends on: space, time and/or a field; empty if constant."""
         return value.depends_on() if isinstance(value, Expression) else frozenset()
 
+    @property
+    def used_properties(self) -> tuple[str, ...]:
+        """Material properties the formulation has asked for so far, in order of first use.
+
+        The backend checks the solved field against their tables and validity
+        ranges after the solve (see :mod:`~omphys.infrastructure.fenicsx.table_range`).
+        """
+        return tuple(self._used_properties)
+
     def _property_models(self, name: str) -> list[tuple[Identifier, Material, Any]]:
         """(region, material, property model) of a property over the physics' regions."""
+        if name not in self._used_properties:
+            self._used_properties.append(name)
         models = []
         for region in self.regions():
             material = self.model.material_of(region)

@@ -16,6 +16,7 @@ from omphys.application.ports.simulation import (
     FieldSummary,
     MeshedGeometry,
     ProbeSummary,
+    RangeWarning,
     SimulationError,
     SolveResult,
 )
@@ -139,6 +140,53 @@ def test_cli_run_prints_the_notes_of_the_solver(
     result = runner.invoke(app, ["run", str(model_file), "-o", str(tmp_path / "out")])
     assert result.exit_code == 0, result.output
     assert "    note: no lossless .bp file\n" in result.stdout
+
+
+class WarningSolver(FakeSolver):
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        result = super().solve(model, mesh, output_dir)
+        warning = RangeWarning(
+            "main", 1, "heat", "steel", "thermal_conductivity", ("bar",), "temperature", "K",
+            "extrapolated", (300.0, 350.0), 273.15, 373.15,
+        )  # fmt: skip
+        return SolveResult(
+            result.files, result.fields, result.info, result.boundary_quantities, (), (warning,)
+        )
+
+
+def test_cli_run_prints_the_tables_left_and_succeeds(
+    model_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api, "GmshMesher", FakeMesher)
+    monkeypatch.setattr(api, "FenicsxSolverBackend", WarningSolver)
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["run", str(model_file), "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert (
+        "    warning: heat.temperature 273.15 to 373.15 K in material steel (regions bar) "
+        "left the table of thermal_conductivity (300 to 350 K); end values held\n"
+    ) in result.stdout
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    [entry] = manifest["warnings"]
+    assert entry["kind"] == "extrapolated"
+
+
+def test_range_lines_name_valid_for_and_the_step_when_there_are_several() -> None:
+    from omphys.interfaces.cli.main import _range_lines
+
+    where = ("thermal_conductivity", ("a", "b"), "temperature", "K")
+    lines = _range_lines(
+        [
+            RangeWarning("s", 1, "heat", "m", *where, "outside_valid_for", (0, 1), 2, 3),
+            RangeWarning("s", 2, "heat", "m", *where, "extrapolated", (0, 1), -1, 0.5),
+        ]
+    )
+    assert lines == [
+        "heat.temperature 2 to 3 K in material m (regions a, b) left the valid_for range of "
+        "thermal_conductivity (0 to 1 K) (s, step 1)",
+        "heat.temperature -1 to 0.5 K in material m (regions a, b) left the table of "
+        "thermal_conductivity (0 to 1 K); end values held (s, step 2)",
+    ]
 
 
 def test_cli_run_reports_validation_problems(model_file: Path) -> None:
