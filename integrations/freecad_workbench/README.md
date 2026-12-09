@@ -30,7 +30,7 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 and 26.3.0 headless; display in the GUI: to test (author) |
 | One analytic case per constraint (temperature, heat flux and its sign, convection, radiation, body heat source in both modes) | done, `tests/test_analytic_cases.py` (integration) |
 | Preferences page (runner mode, WSL distribution, Docker image) | later; read from FreeCAD parameters today |
-| CI job with a headless FreeCAD (`FreeCADCmd`) | proposed (conda-forge `freecad=26.3`: 454 s and 4.4 GB to install, 21 s to run; see ADR 0021 notes); not in CI yet |
+| CI job with a headless FreeCAD (`FreeCADCmd`) | done: workflow `FreeCAD` (`.github/workflows/freecad.yml`), conda-forge `freecad=26.3` cached, runs `tests/freecad_smoke.py`; weekly, by hand and on PRs touching the add-on; not a required check |
 
 ## Mapping (heat transfer)
 
@@ -70,7 +70,8 @@ use that function.
 analytic case `test_heat_flux_into_the_body_is_positive` (5000 W/m² into the end
 of a bar held at 300 K at the other end gives 310 K, not 290 K) and the smoke
 test in FreeCAD 1.1.4 (a real `ConstraintHeatflux`, 400 → 410 K) confirm it.
-The manifest's `heat_flow`, on the other hand, is **outward** positive.
+The manifest's `heat_flow`, on the other hand, is **outward** positive; the
+Results panel and `SolverOmphys_Output` say so in a line under the flows.
 
 ## How a run goes
 
@@ -85,7 +86,8 @@ Every external program goes through `process.run_process`: its output streams
 to the task panel line by line (`PYTHONUNBUFFERED=1`), *Abort* terminates it
 (then kills it after 5 s), and the `Timeout` preference (seconds, 0 = none)
 bounds it. Ending `wsl.exe` ends the Linux processes it started (measured);
-with Docker, *Abort* ends the `docker` client, not necessarily the container.
+with Docker, each run gets a unique `--name` and *Abort* or the timeout runs
+`docker stop` (then `docker rm -f` if the container is still there).
 FreeCAD's `PYTHONHOME`/`PYTHONPATH` are not passed to the engine.
 
 ## Preferences

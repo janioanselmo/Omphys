@@ -1,0 +1,64 @@
+# The FreeCAD add-on inside a real, headless FreeCAD 26.3 (ADR 0021, Jânio, 09/12/2026).
+# FreeCADCmd runs integrations/freecad_workbench/tests/freecad_smoke.py: real FEM objects,
+# FEM's solver machine (Check, Prepare, Solve, Results) and the result pipeline read back,
+# with the Omphys engine (the locked environment) on the PATH. FreeCAD from conda-forge is
+# large (about 4.4 GB, 7 to 8 min to install), so this job runs weekly, by hand and on PRs
+# that touch the add-on, and it is not a required check.
+name: FreeCAD
+
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays, 05:17 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "integrations/freecad_workbench/**"
+      - ".github/workflows/freecad.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FREECAD_VERSION: "26.3"
+  UCX_TLS: self,sm,tcp # see ci.yml (MPICH and the runners' RDMA card)
+
+jobs:
+  smoke:
+    name: Headless FreeCAD smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Omphys engine (locked environment)
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: conda-lock.yml
+          environment-name: omphys
+          cache-environment: true
+      - run: pip install -e ./core -e ./modules/heat
+      - name: Restore the FreeCAD environment
+        id: freecad-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/micromamba/envs/freecad
+          key: freecad-${{ env.FREECAD_VERSION }}-ubuntu-24.04-v1
+      - name: Install FreeCAD from conda-forge
+        if: steps.freecad-cache.outputs.cache-hit != 'true'
+        run: micromamba create -y -q -n freecad -c conda-forge "freecad=${FREECAD_VERSION}"
+      - name: Smoke test (FreeCADCmd, engine native)
+        env:
+          OMPHYS_SMOKE_MODE: native
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          "$HOME/micromamba/envs/freecad/bin/freecadcmd" \
+            integrations/freecad_workbench/tests/freecad_smoke.py 2>&1 | tee smoke.log
+          grep -q "SMOKE OK" smoke.log

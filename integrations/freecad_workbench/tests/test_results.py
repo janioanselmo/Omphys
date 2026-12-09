@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from omphys_freecad.results import (
+    HEAT_FLOW_SIGN,
     Frame,
     ResultsError,
     collections,
@@ -260,3 +261,14 @@ def test_an_empty_manifest_still_gives_a_summary() -> None:
     text = manifest_summary({})
     assert text.startswith("Omphys ?: model ?")
     assert "Fields:" not in text
+
+
+def test_the_summary_warns_that_heat_flow_is_positive_leaving_the_body() -> None:
+    text = manifest_summary(MANIFEST)
+    lines = text.splitlines()
+    assert HEAT_FLOW_SIGN in lines
+    assert "positive when heat LEAVES the body" in HEAT_FLOW_SIGN
+    assert "opposite of FreeCAD's heat flux constraint" in HEAT_FLOW_SIGN
+    # Right after the quantities it explains, before the probes.
+    assert lines.index(HEAT_FLOW_SIGN) == lines.index("Probes:") - 2
+    assert HEAT_FLOW_SIGN not in manifest_summary({"fields": MANIFEST["fields"]})
