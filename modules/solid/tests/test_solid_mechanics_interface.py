@@ -1,0 +1,159 @@
+from pathlib import Path
+
+import pytest
+
+from omphys.domain.geometry import Space
+from omphys.domain.physics import BoundaryConditionKind, FieldRank, Placement
+from omphys.domain.shared import InvariantViolationError, Quantity
+from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
+from omphys.interfaces.api import validate
+from omphys_solid import MANIFEST
+from omphys_solid.domain import SOLID_MECHANICS, SOLID_MECHANICS_PLANE_STRESS, components
+
+EXAMPLE = Path(__file__).parents[3] / "examples" / "solid" / "cantilever" / "model.yaml"
+
+
+@pytest.mark.parametrize("interface", [SOLID_MECHANICS, SOLID_MECHANICS_PLANE_STRESS])
+def test_interfaces_match_manifest_and_entry_points(interface: object) -> None:
+    name = str(interface.name)  # type: ignore[attr-defined]
+    assert name in MANIFEST.physics
+    assert EntryPointPhysicsCatalog().get(name) is interface
+
+
+def test_displacement_is_a_vector_in_metres() -> None:
+    displacement = SOLID_MECHANICS.variable("displacement")
+    assert displacement.rank is FieldRank.VECTOR
+    assert displacement.si_symbol == "m"
+
+
+def test_conditions_sources_and_properties() -> None:
+    kinds = {str(b.name): b.kind for b in SOLID_MECHANICS.boundary_condition_types}
+    assert kinds == {
+        "fixed": BoundaryConditionKind.DIRICHLET,
+        "prescribed_displacement": BoundaryConditionKind.DIRICHLET,
+        "traction": BoundaryConditionKind.NEUMANN,
+        "pressure": BoundaryConditionKind.NEUMANN,
+    }
+    assert SOLID_MECHANICS.boundary_condition_type("fixed").placement is Placement.ANY
+    displacement = SOLID_MECHANICS.boundary_condition_type("prescribed_displacement")
+    names = [str(p.name) for p in displacement.parameters]
+    assert names == ["displacement_x", "displacement_y", "displacement_z", "displacement_r"]
+    assert not any(p.required for p in displacement.parameters)
+    sources = {str(s.name): s for s in SOLID_MECHANICS.source_types}
+    assert set(sources) == {"body_force", "gravity"}
+    assert sources["body_force"].parameters[0].unit == "N/m**3"
+    properties = {str(p.name): p for p in SOLID_MECHANICS.material_properties}
+    assert properties["youngs_modulus"].required and properties["poissons_ratio"].required
+    assert not properties["density"].required
+    assert SOLID_MECHANICS.degrees == (1, 2)
+    assert SOLID_MECHANICS_PLANE_STRESS.boundary_condition_types == (
+        SOLID_MECHANICS.boundary_condition_types
+    )
+
+
+def test_material_bounds() -> None:
+    properties = {str(p.name): p for p in SOLID_MECHANICS.material_properties}
+    properties["youngs_modulus"].check(Quantity.of(200, "GPa"))
+    properties["poissons_ratio"].check(Quantity.of(0.3, ""))
+    with pytest.raises(InvariantViolationError):
+        properties["youngs_modulus"].check(Quantity.of(0, "Pa"))
+    with pytest.raises(InvariantViolationError):
+        properties["poissons_ratio"].check(Quantity.of(0.6, ""))
+    with pytest.raises(InvariantViolationError):
+        properties["poissons_ratio"].check(Quantity.of(-1, ""))
+
+
+def test_components_follow_the_space() -> None:
+    assert components(Space.PLANE) == ("x", "y")
+    assert components(Space.SOLID) == ("x", "y", "z")
+    assert components(Space.AXISYMMETRIC) == ("r", "z")
+    with pytest.raises(InvariantViolationError, match="not 1d"):
+        components(Space.LINE)
+
+
+def test_example_validates() -> None:
+    report = validate(EXAMPLE)
+    assert report.ok, [str(p) for p in report.problems]
+
+
+RULES_MODEL = """\
+schema_version: 1
+name: rules
+geometry:
+  space: {space}
+  regions: [body]
+  boundaries: [a, b]
+  source: {{primitive: {primitive}, size: {size}, sides: {{a: xmin, b: xmax}}}}
+materials:
+  m: {{regions: body, properties: {{youngs_modulus: 1 GPa, poissons_ratio: 0.3}}}}
+physics:
+  solid:
+    type: {physics}
+    boundary_conditions:
+      - {{type: fixed, boundaries: a}}
+      - {condition}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+SPACES = {
+    "1d": ("interval", "[1 m]"),
+    "2d": ("rectangle", "[1 m, 1 m]"),
+    "3d": ("box", "[1 m, 1 m, 1 m]"),
+    "2d_axisymmetric": ("rectangle", "[1 m, 1 m]"),
+}
+
+
+@pytest.mark.parametrize(
+    ("space", "physics", "condition", "problem"),
+    [
+        ("2d", "solid_mechanics", "{type: traction, boundaries: b, traction_x: 1 Pa}", None),
+        (
+            "2d",
+            "solid_mechanics",
+            "{type: traction, boundaries: b, traction_z: 1 Pa}",
+            "traction gives traction_z, but the components of a 2d model are x, y",
+        ),
+        (
+            "2d_axisymmetric",
+            "solid_mechanics",
+            "{type: prescribed_displacement, boundaries: b, displacement_x: 0 m}",
+            "the components of a 2d_axisymmetric model are r, z",
+        ),
+        (
+            "3d",
+            "solid_mechanics",
+            "{type: prescribed_displacement, boundaries: b}",
+            "prescribed_displacement gives no component",
+        ),
+        (
+            "3d",
+            "solid_mechanics_plane_stress",
+            "{type: pressure, boundaries: b, pressure: 1 Pa}",
+            "plane stress is for plane 2d models",
+        ),
+        (
+            "1d",
+            "solid_mechanics",
+            "{type: pressure, boundaries: b, pressure: 1 Pa}",
+            "not 1d",
+        ),
+    ],
+)
+def test_rules_check_the_space(
+    space: str, physics: str, condition: str, problem: str | None, tmp_path: Path
+) -> None:
+    primitive, size = SPACES[space]
+    path = tmp_path / "model.yaml"
+    path.write_text(
+        RULES_MODEL.format(
+            space=space, primitive=primitive, size=size, physics=physics, condition=condition
+        ),
+        encoding="utf-8",
+    )
+    report = validate(path)
+    messages = [str(p) for p in report.problems]
+    if problem is None:
+        assert report.ok, messages
+    else:
+        assert any(problem in m for m in messages), messages

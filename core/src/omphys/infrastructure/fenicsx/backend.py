@@ -43,6 +43,7 @@ from omphys.infrastructure.fenicsx.context import (
     FenicsxFormulation,
     LinearForms,
 )
+from omphys.infrastructure.fenicsx.derived import write_derived_fields
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
     NewtonStatistics,
@@ -122,6 +123,11 @@ class FenicsxSolverBackend:
     including ``vtk``, each field is also written, the same way and at the same
     instants, to ``<stem>.pvd`` (VTK; ADR 0021). The field summaries
     (minimum and maximum) come from the solution itself, not from the files.
+
+    A formulation with ``derived_fields`` (a stress computed from a displacement)
+    gets them written after the solve, each to ``<stem>_<name>`` in the model's
+    formats, with its range among the field summaries (see
+    :func:`~omphys.infrastructure.fenicsx.derived.write_derived_fields`).
 
     A formulation with ``boundary_quantities`` gets them evaluated on each
     named boundary of the model after the solve and summed over the MPI
@@ -224,6 +230,9 @@ class FenicsxSolverBackend:
                             nonlinear_storage,
                             departures,
                         )
+                        derived = write_derived_fields(
+                            model, mesh, setup, step, states, output_dir, stem, summary, now
+                        )
                     warnings.extend(
                         _range_warning(str(study.name), number, summary, d) for d in departures
                     )
@@ -265,6 +274,8 @@ class FenicsxSolverBackend:
                     if written.note is not None and written.note not in notes:
                         notes.append(written.note)
                     fields.append(summary)
+                    files.extend(derived.files)
+                    fields.extend(derived.summaries)
                     unknowns += dofs
                     if isinstance(step, Transient) and step.adaptive is None:
                         time_steps += step.span.number_of_steps
@@ -440,7 +451,8 @@ class FenicsxSolverBackend:
         states[label] = uh
         if departures is not None:
             departures.extend(monitor.departures())
-        local = uh.x.array[: uh.function_space.dofmap.index_map.size_local]
+        owned = uh.function_space.dofmap.index_map.size_local  # nodes; values are unrolled
+        local = uh.x.array[: owned * uh.function_space.dofmap.index_map_bs]
         # A process may own no degree of freedom (a mesh of a few cells under MPI): the
         # identities keep the reduction collective instead of raising on that process only.
         low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
@@ -455,16 +467,18 @@ class FenicsxSolverBackend:
         quantities: list[_Integral] = []
         for item in items:
             if isinstance(item, BoundaryReaction):
+                sign = -1.0 if item.inward else 1.0
                 try:
-                    flows = boundary_reactions(context, residual, forms.bcs)
+                    flows = boundary_reactions(context, residual, forms.bcs, item.component)
+                    inner = interface_reactions(context, residual, forms.bcs, item.component)
                 except SimulationError as error:
                     raise SimulationError(f"physics {label}: {error}") from error
                 quantities.extend(
-                    (item.name, b, item.unit, v, flow_instant, None) for b, v in flows
+                    (item.name, b, item.unit, sign * v + 0.0, flow_instant, None) for b, v in flows
                 )
                 quantities.extend(
-                    (item.name, b, item.unit, v, flow_instant, (leaves, enters))
-                    for b, leaves, enters, v in interface_reactions(context, residual, forms.bcs)
+                    (item.name, b, item.unit, sign * v + 0.0, flow_instant, (leaves, enters))
+                    for b, leaves, enters, v in inner
                 )
             else:
                 flows = integrate_over_boundaries(context, item.integrand)

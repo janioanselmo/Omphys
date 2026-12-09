@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Module `omphys-solid` (PHYSICS, ticket `SOLID_MECHANICS_MODULE`), first piece: linear
+  elasticity, stationary. Physics `solid_mechanics` (3D, 2D axisymmetric, plane strain) and
+  `solid_mechanics_plane_stress`; vector field `displacement` (m), P1 and P2; isotropic
+  `youngs_modulus`, `poissons_ratio`, `density`; conditions `fixed`, `prescribed_displacement`
+  (by component), `traction`, `pressure`; sources `body_force` and `gravity`. Outputs the
+  consistent `reaction_force_<axis>` per boundary and the derived field `von_mises_stress`
+  (L2-projected). Verified: MMS L2 P1 ≈ 2 and P2 ≈ 3 in plane strain, plane stress, 3D and
+  axisymmetric; bar in tension exact; weight on a support exact; cantilever against
+  Euler-Bernoulli (P2 within 0.1 %); Lamé cylinder axisymmetric and 3D; serial and
+  `mpirun -n 2`. Example `examples/solid/cantilever`, theory page `docs/theory/solid-mechanics.md`.
+  Core (generic): `BoundaryReaction.component` and `inward` (consistent flow of one component of
+  a vector field, and its opposite), `DerivedField` / `derived_fields` (fields computed from the
+  solution, written to `<stem>_<name>` and summarised), and the field summary of a vector
+  field now covers every component (it read only the first half of the owned values).
 - Thermal contact resistance (ADR 0020, PR 6): `thermal_contact` on an interface, with
   `contact_resistance` in m²·K/W (> 0, may vary in space and time). The temperature jumps:
   each continuity group (regions joined without crossing a contact) gets its own space on a
