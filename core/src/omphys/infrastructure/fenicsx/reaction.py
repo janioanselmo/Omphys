@@ -122,9 +122,7 @@ def boundary_reactions(
     size, c = _component(space, component)
     comm = context.mesh.comm
     owned = space.dofmap.index_map.size_local
-    names = [
-        b for b in context.model.geometry.boundary_names if str(b) in context.meshed.boundary_tags
-    ]
+    names = list(context.outer_faces())  # a physics on part of the regions: its own (ADR 0025)
 
     def owned_indicator(dofs: Any) -> Any:
         """Owned nodes whose component ``c`` is flagged by any process (ghosts reach their owner).

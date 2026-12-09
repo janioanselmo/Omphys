@@ -517,6 +517,14 @@ class FenicsxContext:
         self.mesh = data.mesh
         self.cell_tags = data.cell_tags
         self.facet_tags = data.facet_tags
+        self.view: Any = getattr(data, "view", None)
+        """The sub-mesh view when the physics is on part of the regions (ADR 0025), else ``None``.
+
+        A :class:`~omphys.infrastructure.fenicsx.submesh.SubMeshView`: :attr:`mesh`,
+        :attr:`cell_tags` and :attr:`facet_tags` are then those of the sub-mesh of the
+        physics' regions, where formulations build everything as on a whole mesh.
+        Formulations need not look at it.
+        """
         self._updates: list[tuple[Any, Any]] = []  # (function, compiled expression) in time
         self._clocks: list[Any] = []  # time constants of sub-meshes, set by :meth:`update`
         self._used_properties: list[str] = []  # material properties the forms asked for
@@ -665,8 +673,11 @@ class FenicsxContext:
         region = np.full(cell_map.size_local + cell_map.num_ghosts, -1, dtype=np.int64)
         region[self.cell_tags.indices] = self.cell_tags.values
         data: list[tuple[int, Any]] = []
+        covered = set(self.model.regions_of(self.setup))
         for name in self.model.geometry.interface_names:
             if str(name) not in self.meshed.interface_tags:  # pragma: no cover - mesher tags all
+                continue
+            if not set(self.interface_sides(name)) <= covered:  # outer for the physics, or off
                 continue
             tag = self.interface_tag(name)
             facets = self.facet_tags.find(tag)
@@ -701,14 +712,18 @@ class FenicsxContext:
 
         return fem.form(form, entity_maps=self.entity_maps or None)
 
-    def check_whole_domain(self) -> None:
-        """Raise unless the physics applies to every region (subdomains come later)."""
-        if set(self.model.regions_of(self.setup)) != set(self.model.geometry.region_names):
-            msg = (
-                f"physics {self.setup.label} applies to only part of the geometry; "
-                "the FEniCSx backend solves on the whole domain for now"
-            )
-            raise SimulationError(msg)
+    def outer_faces(self) -> tuple[Identifier, ...]:
+        """Outer faces of the physics, in model order, for the quantities reported per boundary.
+
+        Every outer boundary of the model on the whole mesh; on the sub-mesh of a
+        physics on part of the regions (ADR 0025), the outer boundaries that
+        touch its regions and the one-sided interfaces (outer faces for it).
+        """
+        if self.view is not None:
+            faces: tuple[Identifier, ...] = self.view.outer_faces()
+            return faces
+        names = self.model.geometry.boundary_names
+        return tuple(b for b in names if str(b) in self.meshed.boundary_tags)
 
     def dx(self, regions: Iterable[Identifier] = ()) -> Any:
         """Volume measure over some regions; all regions of the physics when empty.
@@ -722,15 +737,20 @@ class FenicsxContext:
         return self._weighted(measure(tags))
 
     def ds(self, boundaries: Iterable[Identifier]) -> Any:
-        """Surface measure over some (outer) boundaries; weighted by ``2 pi r`` if axisymmetric."""
+        """Surface measure over some outer faces; weighted by ``2 pi r`` if axisymmetric.
+
+        Outer boundaries of the model and, for a physics on part of the regions
+        (ADR 0025), one-sided interfaces, which are outer faces for it (the
+        normal points out of its regions).
+        """
         import ufl
 
         measure = ufl.Measure("ds", domain=self.mesh, subdomain_data=self.facet_tags)
-        return self._weighted(measure(tuple(self.boundary_tag(b) for b in boundaries)))
+        return self._weighted(measure(tuple(self.facet_tag(b) for b in boundaries)))
 
     def exterior_subdomain(self, name: Identifier) -> tuple[int, Any]:
-        """Return the subdomain id and data of an outer boundary's facets, as :meth:`ds` uses."""
-        return self.boundary_tag(name), self.facet_tags
+        """Return the subdomain id and data of an outer face's facets, as :meth:`ds` uses."""
+        return self.facet_tag(name), self.facet_tags
 
     def dS(self, interfaces: Iterable[Identifier]) -> Any:  # noqa: N802 - UFL's name
         """Measure over some interfaces between two regions (ADR 0020).

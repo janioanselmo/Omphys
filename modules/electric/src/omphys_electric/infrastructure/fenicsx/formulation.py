@@ -101,12 +101,11 @@ class ElectricFenicsxFormulation:
         Raises
         ------
         SimulationError
-            For a physics on part of the domain or an unknown condition.
+            For an unknown condition.
         """
         import ufl
         from dolfinx import default_scalar_type, fem
 
-        context.check_whole_domain()
         space = fem.functionspace(context.mesh, ("Lagrange", self.element_degree(context)))
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()

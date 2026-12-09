@@ -18,12 +18,17 @@ coordinate columns are those of the model's space (``r [m],z [m]`` on
 of the double. A vector field would get one column per component,
 ``<name>[i] [unit]``.
 
+A physics on part of the regions (ADR 0025) is sampled on its sub-mesh with
+``strict=False``: a point outside it is not an error but a NaN, written as an
+empty cell, and the backend adds one note per probe and physics.
+
 dolfinx, mpi4py and numpy are imported inside the functions.
 """
 
 from __future__ import annotations
 
 import csv
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -79,15 +84,22 @@ class ProbePoints:
         The model's probes, with as many coordinates as the mesh's dimension.
     space : Space
         The model's space, for the names of the coordinates.
+    strict : bool, optional
+        Whether a point outside the mesh is an error (the default). On the
+        sub-mesh of a physics on part of the regions (ADR 0025, answer 5) it is
+        not: the point gets no value (NaN, an empty cell in the CSV file) and
+        :attr:`outside` tells which.
 
     Raises
     ------
     SimulationError
-        On every process, if a point is outside the mesh; the message names
-        each probe concerned and its first point outside.
+        On every process, if a point is outside the mesh and ``strict``; the
+        message names each probe concerned and its first point outside.
     """
 
-    def __init__(self, mesh: Any, probes: tuple[Probe, ...], space: Space) -> None:
+    def __init__(
+        self, mesh: Any, probes: tuple[Probe, ...], space: Space, *, strict: bool = True
+    ) -> None:
         import numpy as np
         from dolfinx import geometry
         from mpi4py import MPI
@@ -119,8 +131,10 @@ class ProbePoints:
         owner = np.empty_like(mine)
         self.comm.Allreduce(mine, owner, op=MPI.MIN)
         outside = owner == size
-        if outside.any():
+        if strict and outside.any():
             raise SimulationError(self._outside_message(outside))
+        self.outside = outside
+        """Whether each point (one per row of :attr:`rows`) lies outside the mesh."""
         local = np.flatnonzero(owner == self.comm.rank).astype(np.int32)
         self._local = local
         self._cells = cells[local]
@@ -144,13 +158,26 @@ class ProbePoints:
             "converted to m)"
         )
 
+    def outside_counts(self) -> list[tuple[str, int, int]]:
+        """Each probe with points outside the mesh: name, points outside, points."""
+        counts = []
+        start = 0
+        for probe in self.probes:
+            count = len(probe.points)
+            missing = int(self.outside[start : start + count].sum())
+            start += count
+            if missing:
+                counts.append((str(probe.name), missing, count))
+        return counts
+
     def evaluate(self, function: Any) -> Any:
         """Values of ``function`` at every point, on every process.
 
         Returns
         -------
         numpy.ndarray
-            Shape ``(points, components)``, in the order of :attr:`rows`.
+            Shape ``(points, components)``, in the order of :attr:`rows`; NaN at
+            the points outside the mesh (see ``strict``).
         """
         import numpy as np
 
@@ -160,7 +187,7 @@ class ProbePoints:
         else:
             values = np.zeros((0, components), dtype=np.float64)
         values = np.asarray(values, dtype=np.float64).reshape(-1, components)
-        result = np.zeros((len(self.rows), components), dtype=np.float64)
+        result = np.full((len(self.rows), components), np.nan, dtype=np.float64)
         for indices, part in self.comm.allgather((self._local, values)):
             result[indices] = part
         return result
@@ -241,12 +268,18 @@ class ProbeOutput:
                     name,
                     index,
                     *(repr(float(c)) for c in xyz[:dimension]),
-                    *(repr(float(v)) for v in row),
+                    *("" if math.isnan(v) else repr(float(v)) for v in row),
                 ]
             )
 
     def summaries(self) -> list[ProbeSummaryValues]:
-        """Each probe's range at the last instant written (first component of the field)."""
+        """Each probe's range at the last instant written (first component of the field).
+
+        Over the points where the field has a value; a probe with none (all
+        outside the field's regions, ADR 0025) has no summary.
+        """
+        import numpy as np
+
         if self._last is None:
             return []
         result = []
@@ -255,6 +288,9 @@ class ProbeOutput:
             count = len(probe.points)
             values = self._last[start : start + count, 0]
             start += count
+            values = values[~np.isnan(values)]
+            if not values.size:
+                continue
             result.append(
                 ProbeSummaryValues(
                     str(probe.name),

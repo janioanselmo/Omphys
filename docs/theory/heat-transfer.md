@@ -664,8 +664,11 @@ Confirmed by the code, as of this version:
   change, no contact resistance between regions.
 - **Adaptive time step by step doubling.** Three solves per attempt; the
   error allowed is `absolute_tolerance + tolerance * max T` (ADR 0023).
-- **Physics on the whole domain.** The FEniCSx backend rejects a physics
-  restricted to part of the geometry.
+- **Physics on part of the regions.** `physics.heat.regions` solves heat on a
+  sub-mesh of those regions (ADR 0025): cut faces are insulated, a one-sided
+  interface is an outer face. Coupling with a physics on other regions (Joule
+  heating, a table in another field) and contact resistance on such a physics
+  are refused until ADR 0025 PR 3.
 - **Crank–Nicolson and non-smooth initial data.** Crank–Nicolson does not damp
   high-frequency error components. When the initial value disagrees with a
   fixed boundary temperature (for example a body at 20 °C with a face held at
