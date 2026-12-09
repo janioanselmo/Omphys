@@ -1,4 +1,4 @@
-r"""Physics that read each other's fields, solved segregated (fixed point; ADR 0018).
+r"""Physics that read each other's fields, solved segregated or monolithic (ADR 0018).
 
 The backend hands this module a **cluster**: the physics of a study step that
 are linked by dependences (coupling terms, material tables or expressions that
@@ -59,6 +59,32 @@ units, so the test is scale-free and does not loosen with a poor start, as in
 the processes, so every rank takes the same decision. Not converging within
 ``max_iterations`` sweeps is an error that names the physics with the largest
 relative residual.
+
+The monolithic strategy
+-----------------------
+With ``coupling_strategy: monolithic`` a coupled group is solved as one block
+system: the residuals :math:`R_i` above (time scheme and coupling terms
+included, the quasi-static rows without mass) are the rows, the members'
+functions the unknowns, and one Newton's method
+(:class:`~omphys.infrastructure.fenicsx.nonlinear.NewtonSolver` with a list of
+residuals, the block machinery of :mod:`~omphys.infrastructure.fenicsx.blocks`)
+solves them together. UFL derives every block of the Jacobian,
+:math:`J_{ij} = \partial R_i / \partial u_j`, so the cross terms (the Joule
+source's derivative in the potential, the conductivity's derivative in the
+temperature) are exact and the convergence is quadratic. Each physics keeps its
+own space and degree; the PETSc matrix and vector are single objects (``kind =
+"mpi"``) and the linear solver is the step's. The step's solver settings apply
+(``solver.relative_tolerance``, ``absolute_tolerance``, ``max_iterations``);
+``coupling:`` (the segregated loop's settings) does not. The rows of the
+physics have different units (ampere and watt for Joule heating), so after
+Newton's method has stopped by the norm of the whole residual, each row is also
+checked against its own data: :math:`\|R_i(u)\| \le \mathrm{rtol}\,
+\|R_i(0)\|` (or below ``absolute_tolerance``), measured with
+:func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
+converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs).
+At the first instant of a transient step the quasi-static members are solved
+together the same way, the others held at their initial values. Newton's
+iterations are reported as the group's iterations.
 """
 
 from __future__ import annotations
@@ -74,8 +100,8 @@ from typing import Any
 from omphys.application.ports.simulation import FieldSummary, MeshedGeometry, SimulationError
 from omphys.domain.model import SimulationModel, SolvePlan
 from omphys.domain.physics import FieldRank, PhysicsSetup
-from omphys.domain.study import CouplingSettings, Step, Transient
-from omphys.infrastructure.fenicsx.blocks import contact_interfaces
+from omphys.domain.study import CouplingSettings, CouplingStrategy, Step, Transient
+from omphys.infrastructure.fenicsx.blocks import block_norms, contact_interfaces
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -98,6 +124,9 @@ from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRange
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
 
 _TINY = 1e-300
+
+ROW_RETRIES = 3
+"""Extra Newton runs of a monolithic group whose rows are not all converged on their own."""
 
 
 def clusters(plan: SolvePlan) -> list[list[tuple[str, ...]]]:
@@ -130,7 +159,7 @@ def clusters(plan: SolvePlan) -> list[list[tuple[str, ...]]]:
 
 @dataclass(slots=True)
 class CouplingStatistics:
-    """Work done by the segregated loop over the instants of one step.
+    """Work done by the segregated loop, or the monolithic Newton, over the instants of a step.
 
     Attributes
     ----------
@@ -138,14 +167,16 @@ class CouplingStatistics:
         Instants solved (one for a stationary step; every time level of a
         transient step, the Crank-Nicolson half-steps included).
     iterations : int
-        Sweeps over the coupled groups (groups of more than one physics), all
-        instants together; 0 when no group is coupled (one-way dependences).
+        Sweeps over the coupled groups (groups of more than one physics), or
+        Newton iterations of the monolithic block systems, all instants
+        together; 0 when no group is coupled (one-way dependences).
     largest : int
-        Most sweeps one coupled group needed at one instant.
+        Most sweeps (or Newton iterations) one coupled group needed at one instant.
     residuals : dict of str to float
         Relative residual of each member at the last convergence test.
     changes : dict of str to float
-        Relative change of each member's field at the last convergence test.
+        Relative change of each member's field at the last convergence test
+        (segregated only).
     """
 
     solves: int = 0
@@ -365,6 +396,100 @@ class _Member:
         return norm
 
 
+class _Block:
+    """Members of a coupled group solved as one block system by one Newton's method (monolithic).
+
+    The rows are the members' residuals as :meth:`_Member.compile` built them;
+    the unknowns their functions; the Dirichlet conditions all of theirs.
+    """
+
+    def __init__(self, members: Sequence[_Member], options: Mapping[str, Any]) -> None:
+        """Compile the block residual and its Jacobian (every block derived by UFL)."""
+        self.members = list(members)
+        bcs = []
+        for member in self.members:
+            assert member.forms is not None
+            bcs.extend(member.forms.bcs)
+        stems = "_".join(m.stem for m in self.members)
+        self.spaces = [m.u.function_space for m in self.members]
+        self.newton = NewtonSolver(
+            [m.residual for m in self.members],
+            [m.u for m in self.members],
+            bcs,
+            options,
+            f"omphys_{stems}_monolithic_",
+        )
+
+    @property
+    def labels(self) -> str:
+        """The members' labels, for messages."""
+        return ", ".join(m.label for m in self.members)
+
+    def row_norms(self, at_zero: bool = False) -> list[float]:
+        """Norm of each row (member) of the residual at the current fields, or at zero.
+
+        Global, so equal on every process. The unknowns are left as they were.
+        """
+        from dolfinx.fem.petsc import assign
+
+        problem = self.newton.problem
+        unknowns = [m.u for m in self.members]
+        saved = [u.x.array.copy() for u in unknowns]
+        x = problem.x
+        residual = x.duplicate()
+        try:
+            assign(unknowns, x)
+            if at_zero:
+                x.set(0.0)
+            problem.solver.computeFunction(x, residual)
+            return block_norms(residual, self.spaces)
+        finally:
+            residual.destroy()
+            for u, values in zip(unknowns, saved, strict=True):
+                u.x.array[:] = values
+
+    def solve(self, rtol: float, atol: float, statistics: CouplingStatistics) -> None:
+        """Solve the group from its current fields; every row converged on its own scale.
+
+        Raises
+        ------
+        SimulationError
+            If Newton's method fails, or a row is still not converged after
+            :data:`ROW_RETRIES` more runs.
+        """
+        scales = []
+        for zero in self.row_norms(at_zero=True):
+            scales.append(zero if math.isfinite(zero) and zero > 0 else 1.0)
+        iterations = 0
+        relative: list[float] = []
+        for _ in range(ROW_RETRIES + 1):
+            try:
+                iterations += self.newton.solve()
+            except SimulationError as error:
+                msg = f"physics {self.labels} (monolithic): {error}"
+                raise SimulationError(msg) from error
+            norms = self.row_norms()
+            relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
+            if all(r <= rtol or n <= atol for r, n in zip(relative, norms, strict=True)):
+                break
+        else:
+            listing = ", ".join(
+                f"{m.label} {r:.3g}" for m, r in zip(self.members, relative, strict=True)
+            )
+            msg = (
+                f"physics {self.labels} (monolithic): Newton's method stopped by the whole "
+                f"residual, but not every physics' rows converged (relative residuals "
+                f"{listing}; solver.relative_tolerance {rtol:g}); try a smaller "
+                "solver.absolute_tolerance or coupling_strategy: segregated"
+            )
+            raise SimulationError(msg)
+        statistics.iterations += iterations
+        statistics.largest = max(statistics.largest, iterations)
+        statistics.residuals.update(
+            {m.label: r for m, r in zip(self.members, relative, strict=True)}
+        )
+
+
 def _placeholder(context: FenicsxContext, rank: FieldRank) -> Any:
     """Return a cell-wise constant standing for a member's field until its space exists."""
     from dolfinx import fem
@@ -410,7 +535,8 @@ def solve_cluster(
     settings : CouplingSettings
         Tolerance, iterations and relaxation of the segregated loop.
     strategy : str
-        The strategy's name, for the report (``segregated``).
+        ``segregated`` (fixed point) or ``monolithic`` (one Newton's method
+        per coupled group; see the module docstring).
     output_dir : Path
         Results folder.
     stems : mapping of str to str
@@ -493,6 +619,8 @@ def solve_cluster(
         member.compile(old, rate, old_time, theta, options)
     statistics = CouplingStatistics()
     member_groups = [[members[label] for label in group] for group in groups]
+    monolithic = strategy == CouplingStrategy.MONOLITHIC.value
+    blocks: dict[tuple[str, ...], _Block] = {}  # by the labels of the members solved together
 
     def solve_instant(only: Callable[[_Member], bool] = lambda _: True) -> None:
         statistics.solves += 1
@@ -502,6 +630,14 @@ def solve_cluster(
                 continue
             if len(active) == 1:
                 _solve_member(active[0], 1.0)
+                continue
+            if monolithic:
+                key = tuple(m.label for m in active)
+                if key not in blocks:
+                    blocks[key] = _Block(active, options)
+                blocks[key].solve(
+                    step.solver.relative_tolerance, step.solver.absolute_tolerance, statistics
+                )
                 continue
             _iterate(active, settings, step.solver.absolute_tolerance, statistics)
 
@@ -602,6 +738,11 @@ def solve_cluster(
         except SimulationError as error:
             raise SimulationError(f"coupled physics {', '.join(labels)}: {error}") from error
     results: list[MemberResult] = []
+    # A block's Newton iterations count once, with its first member.
+    block_statistics: dict[str, NewtonStatistics] = {}
+    for block in blocks.values():
+        first = block.members[0].label
+        block_statistics.setdefault(first, NewtonStatistics()).add(block.newton.statistics)
     for label, member in members.items():
         states[label] = member.u
         u = member.u
@@ -651,7 +792,7 @@ def solve_cluster(
                 outputs[label],
                 summary,
                 space.dofmap.index_map.size_global * space.dofmap.index_map_bs,
-                member.newton.statistics,
+                _with_block(member.newton.statistics, block_statistics.get(label)),
                 quantities,
                 samplers.get(label),
                 monitors[label].departures(),
@@ -661,15 +802,20 @@ def solve_cluster(
     report_entry: dict[str, Any] = {
         "groups": [list(group) for group in groups],
         "strategy": strategy,
-        "tolerance": settings.tolerance,
-        "max_iterations": settings.max_iterations,
-        "relaxation": settings.relaxation,
-        "solves": statistics.solves,
-        "iterations": statistics.iterations,
-        "max_iterations_per_solve": statistics.largest,
     }
+    if monolithic:  # one Newton's method per group, with the step's solver settings
+        report_entry["tolerance"] = step.solver.relative_tolerance
+        report_entry["max_iterations"] = step.solver.max_iterations
+    else:
+        report_entry["tolerance"] = settings.tolerance
+        report_entry["max_iterations"] = settings.max_iterations
+        report_entry["relaxation"] = settings.relaxation
+    report_entry["solves"] = statistics.solves
+    report_entry["iterations"] = statistics.iterations
+    report_entry["max_iterations_per_solve"] = statistics.largest
     if statistics.residuals:
         report_entry["residuals"] = dict(statistics.residuals)
+    if statistics.changes:
         report_entry["changes"] = dict(statistics.changes)
     if couplings:
         report_entry["couplings"] = [str(c.label) for c, _ in couplings]
@@ -677,6 +823,16 @@ def solve_cluster(
         if quantities_of:
             report_entry["quantities"] = quantities_of
     return ClusterResult(results, report_entry)
+
+
+def _with_block(own: NewtonStatistics, block: NewtonStatistics | None) -> NewtonStatistics:
+    """Return a member's Newton counts, plus those of the monolithic block it leads, if any."""
+    if block is None:
+        return own
+    total = NewtonStatistics()
+    total.add(own)
+    total.add(block)
+    return total
 
 
 def _solve_member(member: _Member, relaxation: float) -> None:

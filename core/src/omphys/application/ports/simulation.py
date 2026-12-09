@@ -173,7 +173,8 @@ class ProbeSummary:
     unit : str
         SI unit of the values.
     minimum, maximum : float
-        Smallest and largest value on the probe's points (equal for a point).
+        Smallest and largest value on the probe's points (equal for a point
+        with a scalar field), over all the components of a vector field.
     points : int
         Number of points sampled.
     time : float or None, optional
@@ -181,6 +182,9 @@ class ProbeSummary:
         ``None`` for a stationary step.
     file : Path or None, optional
         CSV file with the values at every instant written.
+    components : tuple of (str, float, float), optional
+        For a vector field, each component's name (``x``, ``y``, ``z``; ``r``,
+        ``z``) with its smallest and largest value; empty for a scalar field.
     """
 
     study: str
@@ -195,6 +199,7 @@ class ProbeSummary:
     points: int
     time: float | None = None
     file: Path | None = None
+    components: tuple[tuple[str, float, float], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

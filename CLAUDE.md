@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0025 aceitas; 0026 proposta).
 
 ### Onde paramos
 
-**COMECE AQUI (09/12/2026), ORDEM:** (1) respostas do Jânio às perguntas da noite: `ADR_0026_PDE_QUESTIONS`, `ADR_0022_PR3_QUESTIONS`, `S2S_PR91_QUESTIONS`, `COUPLING_PR89_QUESTIONS`, `CONTACT_PR81_QUESTIONS`, `SOLID_PR82_QUESTIONS`, `SPECIES_PR83_QUESTIONS`, `SUBDOMAIN_PR94_QUESTIONS`, e `WSL_ENV_MODULES`; (2) `SURFACE_TO_SURFACE_RADIATION` (modelo concentrado na `main`, PR #91): PR 6, Jacobiana exata, depois PRs 5 e 7; (3) `COUPLING_SEGREGATED_JOULE` (segregado e Joule na `main`, PR #89): item 3, monolítico; (4) `SUBDOMAIN_PHYSICS` (PRs 1 e 2 na `main`, #93 e #94): PR 3, acoplamento entre malhas; (5) `FREECAD_FEM_SOLVER`: teste do Jânio com interface.
+**COMECE AQUI (09/12/2026), ORDEM:** (1) conferir e fazer o merge dos PRs dos agentes da tarde: `SURFACE_TO_SURFACE_RADIATION` (PR 6, `feat/s2s-exact-jacobian`), `COUPLING_SEGREGATED_JOULE` (item 3, `feat/coupling-monolithic`), `SUBDOMAIN_PR94_QUESTIONS` e afins (`chore/decided-followups`), `ADR_0026_PDE_QUESTIONS` e afins (`docs/adr-decisions-0912`), `DYNAMICS_EIGEN_ADR` (`docs/adr-0028-dynamics-eigen`); (2) `SUBDOMAIN_PHYSICS`: PR 3, acoplamento entre malhas, depois do monolítico; (3) `SURFACE_TO_SURFACE_RADIATION`: PRs 5 e 7; (4) `FREECAD_FEM_SOLVER`: teste do Jânio com interface. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
@@ -57,9 +57,9 @@ Sessão nova: `/retomar`. Para trocar de sessão no meio do dia, com tudo na `ma
   exigidos (Settings → Branches).
 - **FEniCSx no WSL2** (Ubuntu 26.04): micromamba em `~/.local/bin`, ambiente `omphys` em
   `~/micromamba` (dolfinx 0.11.0, MPICH, Gmsh, PyVista). Recriar: `bash scripts/setup-wsl.sh`.
-  Rodar: `~/.local/bin/micromamba run -n omphys <comando>`. O ambiente tem `core` e `heat`
-  instalados em modo editável a partir deste checkout: num worktree, usar `PYTHONPATH` apontando
-  para o `core/src` e o `modules/heat/src` dele.
+  Rodar: `~/.local/bin/micromamba run -n omphys <comando>`. O ambiente tem o `core` e todos os
+  módulos instalados em modo editável a partir deste checkout (09/12/2026): num worktree, usar
+  `PYTHONPATH` apontando para o `core/src` e os `modules/*/src` dele.
 - **MPI no CI:** `UCX_TLS=self,sm,tcp` (o UCX do MPICH tentava a placa RDMA de runners da Azure).
 - **Threads:** o backend resolve dentro de `single_threaded()` (MUMPS com OpenMP/BLAS ficava ~50×
   mais lento), salvo se o usuário definir `OMP_NUM_THREADS` e afins.

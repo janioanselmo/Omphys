@@ -118,7 +118,9 @@ def _probe_entry(summary: ProbeSummary, probes: dict[str, Probe]) -> dict[str, A
     """Manifest entry of a field on a probe, at the last instant written.
 
     A point gets its coordinates (m) and ``value``; a line its ends, number of
-    points, ``min`` and ``max``. ``time`` (s) only for transient steps.
+    points, ``min`` and ``max``. For a vector field, ``components`` names them
+    and ``value``, ``min`` and ``max`` are lists, one item per component.
+    ``time`` (s) only for transient steps.
     """
     entry: dict[str, Any] = {
         "study": summary.study,
@@ -134,12 +136,20 @@ def _probe_entry(summary: ProbeSummary, probes: dict[str, Probe]) -> dict[str, A
         entry["point"] = list(probe.points[0])
     elif isinstance(probe, LineProbe):
         entry["from"], entry["to"] = list(probe.points[0]), list(probe.points[-1])
+    if summary.components:
+        entry["components"] = [name for name, _, _ in summary.components]
     if summary.kind == "point":
-        entry["value"] = summary.minimum
+        entry["value"] = (
+            [low for _, low, _ in summary.components] if summary.components else summary.minimum
+        )
     else:
         entry["points"] = summary.points
-        entry["min"] = summary.minimum
-        entry["max"] = summary.maximum
+        if summary.components:
+            entry["min"] = [low for _, low, _ in summary.components]
+            entry["max"] = [high for _, _, high in summary.components]
+        else:
+            entry["min"] = summary.minimum
+            entry["max"] = summary.maximum
     if summary.time is not None:
         entry["time"] = summary.time
     if summary.file is not None:

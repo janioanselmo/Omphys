@@ -100,11 +100,12 @@ def test_two_way_group_is_noted_with_its_settings(tmp_path: Path) -> None:
     assert "segregated (tolerance 1e-08, at most 12 iterations, relaxation 0.8)" in text
 
 
-def test_monolithic_is_refused(tmp_path: Path) -> None:
+def test_monolithic_is_accepted_and_reported(tmp_path: Path) -> None:
     steps = "      - {type: stationary, coupling_strategy: monolithic}"
-    ok, problems, _ = _validate(tmp_path, sigma=SIGMA_T, steps=steps)
-    assert not ok
-    assert any("monolithic, which is not available yet" in p for p in problems), problems
+    ok, problems, notes = _validate(tmp_path, sigma=SIGMA_T, steps=steps)
+    assert ok, problems
+    text = "\n".join(notes)
+    assert "coupled: electric + heat, monolithic (one Newton's method" in text, text
 
 
 def test_adaptive_steps_are_refused_for_coupled_physics(tmp_path: Path) -> None:

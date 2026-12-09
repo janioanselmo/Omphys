@@ -27,9 +27,12 @@ the system
     \begin{bmatrix} b_0 \\ \vdots \\ b_n \end{bmatrix},
 
 with the group's own forms on the diagonal. Nothing here knows a physics: the
-same machinery serves any scalar or vector field, and is meant to be the block
-machinery of the monolithic coupling of ADR 0018 too. dolfinx and ufl are
-imported inside the functions.
+same machinery serves any scalar or vector field, and the block machinery of
+the monolithic coupling of ADR 0018 too, whose blocks are the physics of a
+coupled group (each on its own space) instead of the continuity groups of one
+field: :func:`block_norms` splits a residual of such a system by block, so each
+physics is judged in its own units. dolfinx and ufl are imported inside the
+functions.
 """
 
 from __future__ import annotations
@@ -51,6 +54,7 @@ __all__ = [
     "add_forms",
     "bcs_by_block",
     "block_action",
+    "block_norms",
     "contact_flows",
     "contact_interfaces",
     "split_blocks",
@@ -114,6 +118,37 @@ def block_action(a: Sequence[Sequence[Any | None]], u: Sequence[Any]) -> list[An
             raise ValueError(msg)
         rows.append(acted)
     return rows
+
+
+def block_norms(vector: Any, spaces: Sequence[Any]) -> list[float]:
+    """Euclidean norm of each block of a block vector, the same on every process.
+
+    Parameters
+    ----------
+    vector : Any
+        PETSc vector of kind ``"mpi"`` over ``spaces`` (one vector, the owned
+        entries of block 0, then of block 1, ..., on each process), such as the
+        residual of a block :class:`~omphys.infrastructure.fenicsx.nonlinear.NewtonSolver`.
+    spaces : sequence
+        The space of each block, in order.
+
+    Returns
+    -------
+    list of float
+        The norm of each block, in the unit of its rows, summed over the processes.
+    """
+    import math
+    from itertools import pairwise
+
+    import numpy as np
+    from mpi4py import MPI
+
+    local = vector.getArray(readonly=True)
+    sizes = [V.dofmap.index_map.size_local * V.dofmap.index_map_bs for V in spaces]
+    offsets = np.cumsum([0, *sizes])
+    squares = np.array([float(np.dot(local[a:b], local[a:b])) for a, b in pairwise(offsets)])
+    total = spaces[0].mesh.comm.allreduce(squares, op=MPI.SUM)
+    return [math.sqrt(float(value)) for value in total]
 
 
 def bcs_by_block(spaces: Sequence[Any], bcs: Sequence[Any]) -> list[list[Any]]:

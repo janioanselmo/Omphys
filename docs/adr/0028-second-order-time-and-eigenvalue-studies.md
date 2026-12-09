@@ -1,6 +1,6 @@
 # ADR 0028: Second-order time steps by the generalized-α method and eigenvalue studies by SLEPc shift-and-invert, both built from the forms the formulations already return
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-09)
 - **Date:** 2026-12-09
 
 ## Context
@@ -574,3 +574,17 @@ Rule 6 for every new path; each test serial and with `mpirun -n 2`.
     is in. *Recommendation:* modes first (smaller, immediately useful for the
     solid module, and they provide the exact initial states of the time-order
     tests), then dynamics; PR 7 after ADR 0026 PR 4.
+
+## Answers (Jânio, 2026-12-09)
+
+The author accepted every recommendation above ("Aceito TODAS as sugestões"):
+generalized-α only, with `spectral_radius` (default 0.8); two step types,
+`eigenfrequency` and `eigenvalue`; displacement and velocity start at zero unless
+a previous step gives them; Rayleigh damping on the physics, by coefficients or by
+two (frequency, ratio) pairs; velocity always written, acceleration on request,
+energies always in the manifest; mass normalisation by default, `max` available;
+Zienkiewicz–Xie estimate for the adaptive step; `slepc4py` listed in
+`environment.yml` in PR 1; prestress and buckling as a note after the first five
+PRs; modes first (PRs 2–3), then dynamics (PRs 4–6), PR 7 after ADR 0026 PR 4.
+The COMSOL and Code_Aster comparisons in this ADR were written from memory and are
+to be checked against COMSOL 6.4 in the verification PRs.

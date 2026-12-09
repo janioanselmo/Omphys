@@ -62,3 +62,23 @@ def test_one_way_chain_has_no_iterations() -> None:
         "coupling (main, step 2): electric, then heat; segregated (tolerance 1e-06, at most 30 "
         "iterations, relaxation 1)"
     ]
+
+
+def test_monolithic_group_has_no_relaxation() -> None:
+    entry = {
+        "study": "main",
+        "step": 1,
+        "groups": [["electric", "heat"]],
+        "strategy": "monolithic",
+        "tolerance": 1e-8,
+        "max_iterations": 50,
+        "solves": 1,
+        "iterations": 4,
+        "max_iterations_per_solve": 4,
+        "residuals": {"electric": 3e-15, "heat": 2e-16},
+    }
+    assert _coupling_lines([entry]) == [
+        "coupling (main, step 1): electric + heat; monolithic (tolerance 1e-08, at most 50 "
+        "iterations): 4 iteration(s) in 1 solve(s), at most 4 per solve; last residuals "
+        "electric 3e-15, heat 2e-16"
+    ]

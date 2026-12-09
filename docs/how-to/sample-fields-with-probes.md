@@ -66,7 +66,15 @@ line = last[last["probe"] == "across"]
 
 `manifest.json` summarises each probe at the last instant, under `probes`:
 a point gets its coordinates and `value`, a line its ends, number of points,
-`min` and `max`; transient steps add `time`.
+`min` and `max`; transient steps add `time`. A vector field (displacement)
+has one CSV column per component (`displacement[0] [m]`, ...); its manifest
+entry names them in `components` (`[x, y]`, `[r, z]` on axisymmetric models)
+and gives `value`, `min` and `max` as lists, one item per component, and
+`omphys run` prints every component:
+
+```text
+    solid.displacement at probe tip: x 1.2e-05, y -0.000431 m
+```
 
 ```json
 {"study": "steady", "step": 1, "physics": "heat", "field": "temperature",
