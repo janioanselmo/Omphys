@@ -11,6 +11,25 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030, Decision 2, item 3 of
+  §7, the script part; Windows PowerShell 5.1 and 7). It checks Windows (x86-64, build
+  19041+) and WSL (`wsl --version` ≥ 2.4.4; if missing, `wsl --install --no-distribution`
+  as administrator once, exit code 4 when Windows must restart; if older, `wsl --update`),
+  resolves the release (`-Version`, default the latest; or a local `-WslFile` with the
+  `SHA256SUMS` next to it or `-Sha256`), downloads `Omphys-<version>.wsl` and checks its
+  SHA-256 against `Omphys-<version>-SHA256SUMS.txt`, asks before replacing an existing
+  `Omphys` distribution (`-Force` skips; files inside it are lost), runs
+  `wsl --install --from-file … --name Omphys --no-launch`, smoke-tests
+  `omphys --version` inside it and writes `%APPDATA%\Omphys\engine.json` through
+  `omphys engine-file write --mode wsl` (path translated to `/mnt/<drive>/…`, `wslpath`
+  for paths without a drive letter). `-WhatIf` dry run, `-Uninstall` (unregisters after
+  asking; removes the engine file only if it points to `Omphys`), exit codes 0–11. Tests:
+  `installer/windows/tests/Test-InstallOmphys.ps1` (27 cases with `wsl.exe`, downloads and
+  prompts replaced: version parsing, WSL threshold and localized output, SHA mismatch,
+  existing distribution, path translation, dry run, uninstall), new CI job on
+  `windows-2025`. Docs: "Install (one step)" on top of *Use Omphys on Windows* (developer
+  setup kept), release step to attach the script and publish its SHA-256 (unsigned until
+  SignPath, ADR 0030 answer 6). Not yet run on a clean Windows 11 machine.
 - `omphys verify` and `diff` for the user-written PDE (ADR 0026 items 2 and 5, ticket
   `PDE_MODULE`). Expressions gain `diff(<field>, <coordinate>)`, the partial derivative of
   a solved field (parsed, no `eval`; dimension [u]/m; allowed only where the scope lists
