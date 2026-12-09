@@ -6,8 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Everything below goes into **0.1.0**, the first release (all packages at 0.1.0; on release
+this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.md`).
+
 ### Added
 
+- Ready for the first release: `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid`,
+  `omphys-species` and `omphys-multiphysics` at 0.1.0, one version for all; modules pin
+  `omphys>=0.1,<0.2` and their manifests declare the same `core_compatibility`. Full PyPI
+  metadata (license file, classifiers, URLs, READMEs with absolute links and install lines).
+- `scripts/release.py`: the single list of released packages (`PACKAGES`), `check` (versions,
+  pins, manifests, metadata, `LICENSE` copies, README links, workspace members), `bump` and
+  `build`. The release workflow builds from that list and runs `twine check`; CI runs the same
+  check, build and `twine check` on every PR.
+- `.zenodo.json` and a fuller `CITATION.cff`; how-to "Make a release" (PyPI trusted
+  publishers, the `pypi` environment, Zenodo, conda-forge, the tag).
 - Monolithic coupling (ADR 0018, implementation plan item 3; ticket
   `COUPLING_SEGREGATED_JOULE`). `coupling_strategy: monolithic` now runs: each coupled
   group is one block system (the members' residuals as rows, each field in its own
@@ -440,3 +453,5 @@ All notable changes to this project are documented here. The format follows
   at the parameter's own line and field (`...boundary_conditions[1].heat_transfer_coefficient`),
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
+
+[Unreleased]: https://github.com/janioanselmo/Omphys/commits/main

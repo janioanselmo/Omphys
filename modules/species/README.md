@@ -1,5 +1,11 @@
 # omphys-species
 
+[![PyPI](https://img.shields.io/pypi/v/omphys-species)](https://pypi.org/project/omphys-species/)
+
+Install: `pip install omphys-species` (it brings the core, `omphys`); the FEM
+stack that `omphys run` needs (dolfinx, PETSc, MPI, Gmsh) comes from conda-forge, see
+the [Omphys README](https://github.com/janioanselmo/Omphys#readme).
+
 Physics module: **transport of species** by diffusion, advection and reaction.
 Type `PHYSICS`; depends on no module.
 
@@ -28,7 +34,7 @@ Answers to the questions of PR #83 (`SPECIES_PR83_QUESTIONS`):
 - **The conservative form stays.** A boundary without a condition blocks the
   total flux (impermeable), an outlet of the flow needs `outflow`, and
   `molar_flow` is exact
-  ([theory page](../../docs/theory/species-transport.md), "Weak form").
+  ([theory page](https://github.com/janioanselmo/Omphys/blob/main/docs/theory/species-transport.md), "Weak form").
 - **SUPG on by default.** Decided: the advection source will stabilise with
   `streamline_stabilization: 1` unless the model says otherwise, since the
   added term fades where diffusion dominates. *Not yet in the code:* the
