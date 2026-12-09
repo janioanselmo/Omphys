@@ -588,3 +588,15 @@ Zienkiewicz–Xie estimate for the adaptive step; `slepc4py` listed in
 PRs; modes first (PRs 2–3), then dynamics (PRs 4–6), PR 7 after ADR 0026 PR 4.
 The COMSOL and Code_Aster comparisons in this ADR were written from memory and are
 to be checked against COMSOL 6.4 in the verification PRs.
+
+## Notes
+
+- 2026-12-09 (PR 1, foundations): PR 1 of the plan was split. This PR adds only
+  `FieldVariable.time_order` and lists `slepc4py` in `environment.yml`; the
+  eigenvalue step types and their schema go with PR 2 (where they are used), the
+  generalized-α scheme, `spectral_radius`, Rayleigh `damping` and `velocity`
+  initial values with PRs 4–5. The lock was not re-solved: `slepc4py 3.25.2` was
+  already pinned as a dependency of `fenics-dolfinx`, so only `content_hash` of
+  `conda-lock.yml` changed (computed with conda-lock 4.1.0, which reproduces the
+  previous hash from the previous `environment.yml`). Until PR 4, the model
+  validation refuses a transient step on a second-order field.
