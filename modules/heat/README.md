@@ -10,7 +10,9 @@ Crank-Nicolson) studies, with FEniCSx (`omphys_heat.infrastructure.fenicsx`).
 Heat flux, convection, radiation and sources may be expressions or tables in
 space, time and temperature, fixed temperatures in space and time, and the
 initial temperature in space (ADR 0015). The model file chooses Lagrange P1 (default),
-P2 or P3 elements (`discretization: {degree: 2}`, ADR 0017).
+P2 or P3 elements (`discretization: {degree: 2}`, ADR 0017). On interfaces between
+regions (ADR 0020): a surface heat source, a fixed temperature and, in stationary linear
+studies, a thermal contact resistance (`thermal_contact`; the temperature jumps).
 
 ## What a module must contain (ADR 0008)
 
@@ -26,6 +28,9 @@ P2 or P3 elements (`discretization: {degree: 2}`, ADR 0017).
 
 ## Verification (`tests/integration/`)
 
+- Thermal contact (`test_heat_contact.py`): 1D wall with `R_c`, jump `q R_c` and flows to
+  2e-14 (P1, P2); MMS with a jump, L2 rates P1 2.00 and P2 3.11; a meshed thin layer
+  `k = d/R_c` converges to the jump solution at order 2; serial and `mpirun -n 2`.
 - MMS in 2D, P1 and P2: L2 rates 2.09 and 3.10, with convection and with radiation.
 - Element degree from the model file (`test_heat_discretization.py`): MMS in 2D with the
   data and the degree written in the model file, L2 rates P1 2.14, P2 3.16, P3 4.14;

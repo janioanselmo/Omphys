@@ -9,8 +9,10 @@ Strong form, for temperature :math:`T` in K:
 with fixed temperature, heat flux, convection and surface radiation on the
 outer boundaries, and a fixed temperature or a surface heat source on the
 interfaces between regions (ADR 0020; the field stays continuous across
-them). The weak form lives in ``omphys_heat.infrastructure.fenicsx`` (phase 1,
-task 9). This module is pure Python.
+them). A thermal contact resistance on an interface breaks the temperature
+there: the heat flux crossing it is :math:`(T_a - T_b)/R_c`, from the first
+region ``a`` of ``between`` into the second ``b``. The weak form lives in
+``omphys_heat.infrastructure.fenicsx`` (phase 1, task 9). This module is pure Python.
 
 ``varies_in`` states which parameters may be expressions or tables and what
 they may depend on (ADR 0015); the FEniCSx formulation evaluates them all.
@@ -136,6 +138,25 @@ HEAT_TRANSFER = PhysicsInterface(
             description=(
                 "Heat source on an interface (heater film, friction): the normal heat flux "
                 "jumps by q_s, the temperature stays continuous."
+            ),
+            placement=Placement.INTERFACE,
+        ),
+        BoundaryConditionType(
+            Identifier("thermal_contact"),
+            BoundaryConditionKind.CONTACT,
+            (
+                _spec(
+                    "contact_resistance",
+                    "m**2*K/W",
+                    "Thermal contact resistance R_c (> 0); the conductance is h_c = 1/R_c.",
+                    minimum=_non_negative("m**2*K/W"),
+                    exclusive_minimum=True,
+                    varies_in=SPACE_TIME,
+                ),
+            ),
+            description=(
+                "Contact resistance between two regions: the heat flux is continuous and "
+                "equals (T_first - T_second)/R_c; the temperature jumps across the interface."
             ),
             placement=Placement.INTERFACE,
         ),

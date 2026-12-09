@@ -8,6 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Thermal contact resistance (ADR 0020, PR 6): `thermal_contact` on an interface, with
+  `contact_resistance` in m²·K/W (> 0, may vary in space and time). The temperature jumps:
+  each continuity group (regions joined without crossing a contact) gets its own space on a
+  sub-mesh, and the groups are coupled by `h_c (T_a - T_b)(v_a - v_b) dS` in a block system
+  (core: `infrastructure/fenicsx/blocks.py`, reusable for ADR 0018's monolithic coupling).
+  XDMF per group, VTK with the jump, flows through the contact for each side. Stationary
+  linear steps only (`omphys run` refuses contact in a transient step). Verified: 1D wall
+  exact (jump to 2e-14), MMS L2 P1 2.00 and P2 3.11, thin layer converging at order 2, serial
+  and `mpirun -n 2`. Domain: `continuity_groups`, `check_contact_separates`,
+  `ParameterSpec.exclusive_minimum`.
 - COMSOL benchmark of the heat flow through an interface
   (`benchmarks/validation/heat_interface_comsol`, ADR 0020): the copper block on the steel
   plate with `joint` between them; COMSOL 6.4 script (`HeatInterface.java`, five meshes,

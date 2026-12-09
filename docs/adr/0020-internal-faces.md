@@ -463,6 +463,52 @@ physics:
   measured: axisymmetric weight on `dS`, fixed value on an internal surface, DOF
   attribution where an interface meets a fixed face, Newton/θ on blocks, R_c → 0.
 
+- **PR 6, contact resistance, stationary linear (2026-12-09).** `thermal_contact`
+  (`CONTACT`, `INTERFACE`, `contact_resistance` in m²·K/W, > 0 through the new
+  `ParameterSpec.exclusive_minimum`, may vary in space and time). Continuity groups:
+  `domain.geometry.continuity_groups` (connected components of the regions that share a
+  face off the contact interfaces, union-find) and `check_contact_separates` (a contact
+  whose regions are also joined, directly through faces a selector left out or around
+  through a third region, is refused at run time, naming the group); the joined pairs come
+  from the mesh (interior facets whose two cells have different regions and are not on a
+  contact interface, gathered over the processes). No block machinery of ADR 0018 phase 3
+  existed, so the generic part lives in core, `infrastructure/fenicsx/blocks.py`, written
+  to be that machinery: `BrokenField` (one `create_submesh` per group, ghosts included;
+  parent facet tags carried to each sub-mesh by local facet index; entity maps),
+  `GroupContext` (the formulation's `stationary` runs once per group: `function_space` on
+  the sub-mesh, `dx` over the group's regions, `ds` over its exterior facets with one
+  explicit subdomain id per boundary and group, `boundary_dofs` on the sub-mesh),
+  `split_blocks` (the coupling form split by zeroing the other arguments), and
+  `contact_flows`. Every form is integrated on the **parent** mesh (dolfinx 0.11 compiles
+  one integration domain per form, so the group terms could not stay on the sub-meshes);
+  a measured trap: integrating over parent entities that are not in a sub-mesh does not
+  skip them (a `ds` over a boundary crossing two groups returned 0.75 instead of 0.5), so
+  each group needs its own entities. Contract (note in ADR 0013): `context.function_space`,
+  `context.form`, and the optional `contact(context, setup, spaces)`; heat's term is
+  `h_c (T_a('+') - T_b('-')) (v_a('+') - v_b('-')) dS`. Solve: `LinearProblem` with the
+  blocks, `kind="mpi"` (one PETSc matrix, so MUMPS and CG/GAMG work unchanged); a transient
+  step with contact is refused by `omphys run` (with the study), nonlinear terms by the
+  backend (PR 7). **Output:** XDMF holds one continuous field per file, so with `xdmf`
+  each group goes to `<stem>_<first region>.xdmf` on its sub-mesh (and `.bp` for P2/P3);
+  with `vtk`, one `<stem>.pvd` on the whole mesh as discontinuous Lagrange of the geometry
+  degree. Probes, the table monitor and the field summary use the field interpolated into
+  DG of the same degree on the parent mesh (lossless). **Flows:** outer boundaries and the
+  interfaces inside a group from each group's row of the residual (`reaction.py` now
+  compiles through `context.form` and takes the context's `ds` data); a contact interface
+  from the coupling term at the solution, tested with 1 on one side (`∫ h_c (T_a - T_b)`,
+  opposite values for the two sides). **Measured** (`test_heat_contact.py`, serial and
+  `mpirun -n 2` identical): 1D copper/steel wall, `R_c = 2 K·cm²/W`: temperatures to
+  6e-13 K (P1) and 3e-12 K (P2), jump `q R_c` = 13.559322034 K to 2e-14 relative, flows
+  (outer and both sides of the contact) to 3e-14, both orders of `between`; three layers
+  with one contact and one perfect interface (groups `{a}`, `{b, c}`) exact to 1e-9; 2D MMS
+  with a jump (k 1 and 3, `R_c = 0.5`): L2 P1 0.339, 0.0844 (h = 1/16, 1/32) rates 2.03,
+  2.00; P2 rates 2.98, 3.11; flow through the contact P1 order 2.3-2.5, P2 3.9-4.5 (≥ 2p);
+  thin layer (J1, `k = d/R_c`, d = 0.08 → 0.01, P2): probes 0.1 m from the joint converge
+  to the jump solution at order **2.0** (the in-plane conduction of the layer is O(d²);
+  the net flow is the same for every d, the mean field being 1D). Not done: transient and
+  Newton on blocks (PR 7), `R_c → 0` (J5), axisymmetric contact (the forms are the same, not
+  measured), a COMSOL "Thermal Contact" check.
+
 ## Verification plan
 
 Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut

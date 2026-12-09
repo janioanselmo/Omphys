@@ -33,6 +33,7 @@ __all__ = [
     "BoundaryIntegrand",
     "BoundaryQuantities",
     "BoundaryReaction",
+    "Contact",
     "FenicsxContext",
     "FenicsxFormulation",
     "LinearForms",
@@ -162,6 +163,41 @@ class BoundaryQuantities(Protocol):
         ...
 
 
+class Contact(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: conditions that break the field (ADR 0020).
+
+    A physics with a condition of kind ``CONTACT`` on an interface (a thermal
+    contact resistance) is solved with one space per continuity group, each on
+    a sub-mesh (see :mod:`~omphys.infrastructure.fenicsx.blocks`). The backend
+    calls :meth:`FenicsxFormulation.stationary` once per group, with a context
+    whose :meth:`~FenicsxContext.function_space`, ``dx``, ``ds`` and
+    ``boundary_dofs`` are the group's (so the formulation must build its space
+    with ``context.function_space`` and skip the contact conditions there), and
+    then this method for the terms that couple the groups.
+    """
+
+    def contact(
+        self, context: FenicsxContext, setup: PhysicsSetup, spaces: Mapping[Identifier, Any]
+    ) -> Any:
+        """Return the bilinear form coupling the groups across the contact interfaces.
+
+        For example ``h (u_a('+') - u_b('-')) (v_a('+') - v_b('-')) * context.dS([name])``,
+        with ``u_a``, ``v_a`` the trial and test functions of the space of the
+        interface's first region (its ``'+'`` side) and ``u_b``, ``v_b`` those of
+        the second. Integrated on the whole mesh.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The context of the physics on the whole mesh.
+        setup : PhysicsSetup
+            The physics being formulated.
+        spaces : Mapping[Identifier, Any]
+            The space of each region's group, by region.
+        """
+        ...
+
+
 class Storage(Protocol):
     """Optional part of a :class:`FenicsxFormulation`: a stored quantity nonlinear in the field.
 
@@ -214,6 +250,9 @@ class FenicsxFormulation(Protocol):
     :class:`BoundaryQuantities`): the backend then evaluates them on each
     named boundary after solving (an integral, or the consistent flow of the
     field) and records them in the run manifest.
+
+    A formulation may also define ``contact`` (see :class:`Contact`): the
+    coupling across interfaces where the field jumps (ADR 0020, J2).
 
     A formulation may also define ``storage`` (see :class:`Storage`): a stored
     quantity that is nonlinear in the field (a heat capacity tabulated in
@@ -324,6 +363,12 @@ class FenicsxContext:
         self.facet_tags = data.facet_tags
         self._updates: list[tuple[Any, Any]] = []  # (function, compiled expression) in time
         self._used_properties: list[str] = []  # material properties the forms asked for
+        self.entity_maps: list[Any] = []
+        """dolfinx entity maps of the sub-meshes the forms' spaces live on (ADR 0020, J2).
+
+        Empty unless the field is broken along contact interfaces (see
+        :mod:`~omphys.infrastructure.fenicsx.blocks`); :meth:`form` passes them on.
+        """
 
     @cached_property
     def time(self) -> Any:
@@ -457,12 +502,29 @@ class FenicsxContext:
         return data
 
     def regions(self) -> tuple[Identifier, ...]:
-        """Regions where the physics applies."""
+        """Regions where the physics applies (those of the continuity group, for a group)."""
         return self.model.regions_of(self.setup)
+
+    def function_space(self, element: Any) -> Any:
+        """Return a dolfinx function space for the physics' field, e.g. ``("Lagrange", 2)``.
+
+        On the mesh, or on the sub-mesh of a continuity group when the field
+        is broken along contact interfaces (ADR 0020, J2). Formulations build
+        their spaces with this, never with ``fem.functionspace(context.mesh, ...)``.
+        """
+        from dolfinx import fem
+
+        return fem.functionspace(self.mesh, element)
+
+    def form(self, form: Any) -> Any:
+        """Compile a UFL form with dolfinx, passing the sub-meshes' entity maps if any."""
+        from dolfinx import fem
+
+        return fem.form(form, entity_maps=self.entity_maps or None)
 
     def check_whole_domain(self) -> None:
         """Raise unless the physics applies to every region (subdomains come later)."""
-        if set(self.regions()) != set(self.model.geometry.region_names):
+        if set(self.model.regions_of(self.setup)) != set(self.model.geometry.region_names):
             msg = (
                 f"physics {self.setup.label} applies to only part of the geometry; "
                 "the FEniCSx backend solves on the whole domain for now"
@@ -486,6 +548,10 @@ class FenicsxContext:
 
         measure = ufl.Measure("ds", domain=self.mesh, subdomain_data=self.facet_tags)
         return self._weighted(measure(tuple(self.boundary_tag(b) for b in boundaries)))
+
+    def exterior_subdomain(self, name: Identifier) -> tuple[int, Any]:
+        """Return the subdomain id and data of an outer boundary's facets, as :meth:`ds` uses."""
+        return self.boundary_tag(name), self.facet_tags
 
     def dS(self, interfaces: Iterable[Identifier]) -> Any:  # noqa: N802 - UFL's name
         """Measure over some interfaces between two regions (ADR 0020).
@@ -565,7 +631,8 @@ class FenicsxContext:
         SimulationError
             If the value depends on a solved field.
         """
-        from dolfinx import fem
+        import ufl
+        from dolfinx import default_scalar_type, fem
 
         if Dependence.FIELD in value.depends_on():
             msg = (
@@ -573,7 +640,14 @@ class FenicsxContext:
                 f"({value}); it may vary in space and time"
             )
             raise SimulationError(msg)
-        return fem.Expression(self.value(value), space.element.interpolation_points)
+        if space.mesh is self.mesh:
+            expression = self.value(value)
+        else:  # a sub-mesh space (ADR 0020, J2): its own coordinates, the current time
+            x = ufl.SpatialCoordinate(space.mesh)
+            names = self.model.geometry.space.coordinates
+            now = fem.Constant(space.mesh, default_scalar_type(float(self.time.value)))
+            expression = to_ufl(value, UflScope({n: x[i] for i, n in enumerate(names)}, now, {}))
+        return fem.Expression(expression, space.element.interpolation_points)
 
     def interpolate(self, target: Any, value: ParameterValue, what: str = "the value") -> None:
         """Fill a dolfinx function with a value at the current :attr:`time`.

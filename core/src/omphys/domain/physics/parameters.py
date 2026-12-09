@@ -66,6 +66,9 @@ class ParameterSpec:
     varies_in : frozenset of Dependence, optional
         What the value may depend on when given as an expression or a table
         (ADR 0015). Empty by default: only constants are accepted.
+    exclusive_minimum : bool, optional
+        Whether ``minimum`` itself is refused (the value must be greater than
+        it, e.g. a contact resistance > 0). ``False`` by default: inclusive.
 
     Raises
     ------
@@ -84,6 +87,7 @@ class ParameterSpec:
     description: str = ""
     needed_by_transient: bool = False
     varies_in: frozenset[Dependence] = field(default_factory=frozenset)
+    exclusive_minimum: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -142,9 +146,13 @@ class ParameterSpec:
         if not value.has_dimension_of(self.unit):
             msg = f"{where}{self.name} must have the dimension of {self.unit!r}, got {value}"
             raise UnitError(msg)
-        if self.minimum is not None and value.si_value < self.minimum.si_value:
+        if self.minimum is not None and (
+            value.si_value < self.minimum.si_value
+            or (self.exclusive_minimum and value.si_value == self.minimum.si_value)
+        ):
+            bound = "greater than" if self.exclusive_minimum else "at least"
             msg = (
-                f"{where}{self.name} must be at least {self.show(self.minimum)}, "
+                f"{where}{self.name} must be {bound} {self.show(self.minimum)}, "
                 f"got {self.show(value)}"
             )
             raise InvariantViolationError(msg)

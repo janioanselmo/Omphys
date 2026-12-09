@@ -4,7 +4,7 @@ import pytest
 
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import BoundaryConditionKind, Placement
-from omphys.domain.shared import Quantity
+from omphys.domain.shared import InvariantViolationError, Quantity, UnitError
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 from omphys_heat import MANIFEST
 from omphys_heat.domain import HEAT_TRANSFER
@@ -24,6 +24,7 @@ def test_variables_conditions_and_properties() -> None:
         "convection": BoundaryConditionKind.ROBIN,
         "radiation": BoundaryConditionKind.ROBIN,
         "surface_heat_source": BoundaryConditionKind.NEUMANN,
+        "thermal_contact": BoundaryConditionKind.CONTACT,
     }
     required = {str(p.name) for p in HEAT_TRANSFER.material_properties if p.required}
     assert required == {"thermal_conductivity"}
@@ -55,6 +56,7 @@ def test_varies_in_follows_adr_0015() -> None:
         ("radiation", "ambient_temperature"): {space, time, field},
         # On an interface, a value may not depend on the temperature (ADR 0020, rule 6).
         ("surface_heat_source", "heat_flux"): {space, time},
+        ("thermal_contact", "contact_resistance"): {space, time},
     }
     assert HEAT_TRANSFER.variable("temperature").initial_varies_in == {space}
     assert all(not p.varies_in for p in HEAT_TRANSFER.material_properties)
@@ -68,13 +70,28 @@ def test_placements_follow_adr_0020() -> None:
         "convection": Placement.OUTER,
         "radiation": Placement.OUTER,
         "surface_heat_source": Placement.INTERFACE,
+        "thermal_contact": Placement.INTERFACE,
     }
     source = HEAT_TRANSFER.boundary_condition_type("surface_heat_source")
     [flux] = source.parameters
     assert str(flux.name) == "heat_flux"
     assert flux.required
     flux.check(Quantity.parse("500 W/m**2"))
-    assert not any(b.kind.breaks_field for b in HEAT_TRANSFER.boundary_condition_types)
+    breaking = [str(b.name) for b in HEAT_TRANSFER.boundary_condition_types if b.kind.breaks_field]
+    assert breaking == ["thermal_contact"]
+
+
+def test_thermal_contact_takes_a_positive_resistance() -> None:
+    contact = HEAT_TRANSFER.boundary_condition_type("thermal_contact")
+    assert contact.kind is BoundaryConditionKind.CONTACT
+    [resistance] = contact.parameters
+    assert str(resistance.name) == "contact_resistance"
+    resistance.check(Quantity.parse("2e-4 m**2*K/W"))
+    resistance.check(Quantity.parse("2 K*cm**2/W"))
+    with pytest.raises(InvariantViolationError, match="greater than 0"):
+        resistance.check(Quantity.parse("0 m**2*K/W"))
+    with pytest.raises(UnitError):
+        resistance.check(Quantity.parse("2 W/(m**2*K)"))
 
 
 def test_offers_p1_to_p3() -> None:
