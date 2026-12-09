@@ -273,7 +273,7 @@ def solve_modes(
             for number, (value, vector, residual) in enumerate(
                 zip(pairs.values, pairs.vectors, pairs.residuals, strict=True), start=1
             ):
-                _normalise(vector, mass, step.normalization)
+                normalise_mode(vector, mass, step.normalization)
                 vector.copy(mode.x.petsc_vec)
                 mode.x.scatter_forward()
                 output.write(mode, float(number))
@@ -316,7 +316,7 @@ def solve_modes(
     return result
 
 
-def _normalise(vector: Any, mass: Any, normalization: Normalization) -> None:
+def normalise_mode(vector: Any, mass: Any, normalization: Normalization) -> None:
     """Scale a mode: ``phi^T M phi = 1`` or largest value 1; largest value positive."""
     from mpi4py import MPI
 

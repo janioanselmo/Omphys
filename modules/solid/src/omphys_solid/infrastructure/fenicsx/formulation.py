@@ -1,4 +1,4 @@
-r"""Linear elasticity for FEniCSx, stationary.
+r"""Linear elasticity for FEniCSx: stationary, and the inertia of natural modes.
 
 Weak form, for the displacement :math:`\mathbf{u}` in m and every test function
 :math:`\mathbf{v}` whose components vanish where the displacement is prescribed:
@@ -285,18 +285,30 @@ class SolidFenicsxFormulation:
         return LinearForms(FIELD, space, a, rhs, bcs)
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
-        """Refuse transient steps: elastodynamics is not available yet.
+        """Build the inertia ``m(u, v) = rho u . v dx`` (ADR 0028), in kg/m^3 times the field.
+
+        Used by eigenfrequency steps; on axisymmetric models the measure carries
+        ``2 pi r``. Transient (elastodynamic) steps are refused until the
+        generalized-alpha stepper exists (the model validation refuses them first).
 
         Raises
         ------
         SimulationError
-            Always.
+            In a transient step, or if a material lacks ``density``.
         """
-        msg = (
-            f"physics {setup.label}: solid mechanics is stationary for now; "
-            "transient (elastodynamics) and natural modes come later"
-        )
-        raise SimulationError(msg)
+        from omphys.domain.study import Transient
+
+        if isinstance(context.step, Transient):
+            msg = (
+                f"physics {setup.label}: transient (elastodynamic) steps come with the "
+                "generalized-alpha scheme (ADR 0028, PR 4)"
+            )
+            raise SimulationError(msg)
+        import ufl
+
+        u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        rho = context.material_field("density")
+        return rho * ufl.inner(u, v) * context.dx()
 
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
