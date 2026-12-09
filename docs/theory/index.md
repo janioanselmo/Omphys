@@ -9,6 +9,7 @@ reviewer or a thesis committee reads.
 
 heat-transfer
 electric-currents
+solid-mechanics
 ```
 
 [Heat transfer](heat-transfer.md) (module `omphys-heat`) is the reference page:

@@ -1,0 +1,212 @@
+# Solid mechanics
+
+Module `omphys-solid`, physics types `solid_mechanics` and
+`solid_mechanics_plane_stress`. This first piece is linear elasticity,
+stationary. This page states the equations the module solves, how they are
+discretised, what has been done to verify them, and walks through a first model.
+Everything here follows the code:
+
+- declarative interfaces (unknown, conditions, properties, units):
+  `modules/solid/src/omphys_solid/domain/solid_mechanics.py`;
+- weak form (FEniCSx): `modules/solid/src/omphys_solid/infrastructure/fenicsx/formulation.py`;
+- reaction forces: `core/src/omphys/infrastructure/fenicsx/reaction.py`.
+
+## Strong form
+
+Small deformations of a linear elastic, isotropic body $\Omega \subset
+\mathbb{R}^d$, $d = 2, 3$, with outward unit normal $\mathbf{n}$. With the
+small-strain tensor $\boldsymbol{\varepsilon}(\mathbf{u}) = \tfrac12 (\nabla
+\mathbf{u} + \nabla \mathbf{u}^T)$ and Hooke's law
+
+$$
+\boldsymbol{\sigma} = \lambda \operatorname{tr}(\boldsymbol{\varepsilon}) \mathbf{I}
++ 2 \mu \boldsymbol{\varepsilon},
+\qquad
+\mu = \frac{E}{2 (1 + \nu)}, \quad
+\lambda = \frac{E \nu}{(1 + \nu)(1 - 2 \nu)},
+$$
+
+static equilibrium reads
+
+$$
+-\nabla \cdot \boldsymbol{\sigma} = \mathbf{f} \quad \text{in } \Omega .
+$$
+
+| Symbol | Meaning | SI unit | Model file name |
+| --- | --- | --- | --- |
+| $\mathbf{u}$ | displacement (the unknown, a vector) | m | `displacement` (field variable) |
+| $E$ | Young's modulus | Pa | `youngs_modulus` (material, $E > 0$) |
+| $\nu$ | Poisson's ratio | 1 | `poissons_ratio` (material, $-1 < \nu < 0.5$) |
+| $\rho$ | density, for gravity | kg/m³ | `density` (material, optional) |
+| $\mathbf{f}$ | body force per unit volume | N/m³ | source `body_force` (`force_density_*`), or $\rho \mathbf{g}$ with source `gravity` (`acceleration_*`) |
+
+Vector data are given by component, with the coordinate names of the model's
+space: `x`, `y` in plane 2D, `x`, `y`, `z` in 3D, `r`, `z` in 2D axisymmetric
+(`traction_x`, `displacement_r`, `force_density_z`, ...). A component left out of
+a traction, a body force or gravity is zero.
+
+### Boundary conditions
+
+| Condition | Model file | Meaning |
+| --- | --- | --- |
+| Fixed support | `fixed` | $\mathbf{u} = 0$ |
+| Prescribed displacement | `prescribed_displacement` with some of `displacement_*` (m) | the components given are fixed; the others are free (`displacement_x: 0 m` alone is a roller) |
+| Traction | `traction` with some of `traction_*` (Pa) | $\boldsymbol{\sigma} \mathbf{n} = \mathbf{t}$ |
+| Pressure | `pressure` with `pressure` (Pa) | $\boldsymbol{\sigma} \mathbf{n} = -p \mathbf{n}$; positive pushes on the body |
+| none | | free surface, $\boldsymbol{\sigma} \mathbf{n} = 0$ |
+
+Prescribed displacements and pressures may vary in space (expressions or tables,
+ADR 0015). `fixed` and `prescribed_displacement` may also go on an interface
+between two regions.
+
+### 2D models
+
+- **Plane strain** (`solid_mechanics` on a `2d` model): a long body,
+  $\varepsilon_{zz} = 0$; the 2D tensors with $\lambda$ and $\mu$, and
+  $\sigma_{zz} = \lambda (\varepsilon_{xx} + \varepsilon_{yy})$.
+- **Plane stress** (`solid_mechanics_plane_stress`, `2d` only): a thin plate,
+  $\sigma_{zz} = 0$; $\lambda$ is replaced by
+  $\lambda^* = 2 \lambda \mu / (\lambda + 2 \mu)$.
+
+Both are per metre of depth: forces in N/m. The choice is the physics `type`;
+a 3D or axisymmetric model takes `solid_mechanics`.
+
+- **Axisymmetric** (`solid_mechanics` on a `2d_axisymmetric` model): the
+  displacement is $(u_r, u_z)$, with no twist. The strain gains the hoop term
+  $\varepsilon_{\theta\theta} = u_r / r$ and the integrals carry $2 \pi r$, so
+  forces are on the whole body of revolution, in N. A boundary on the axis
+  ($r = 0$) needs `prescribed_displacement` with `displacement_r: 0 m`.
+
+## Weak form
+
+Find $\mathbf{u}$ in the vector Lagrange space of degree $p$ (P1 or P2, chosen
+with `discretization: {degree: 2}`, ADR 0017), equal to the prescribed components
+on their boundaries, such that for every test function $\mathbf{v}$ whose
+prescribed components vanish
+
+$$
+\int_\Omega \boldsymbol{\sigma}(\mathbf{u}) : \boldsymbol{\varepsilon}(\mathbf{v}) \, dx
+= \int_\Omega \mathbf{f} \cdot \mathbf{v} \, dx
++ \sum_{\text{traction}} \int_{\Gamma} \mathbf{t} \cdot \mathbf{v} \, ds
+- \sum_{\text{pressure}} \int_{\Gamma} p \, \mathbf{n} \cdot \mathbf{v} \, ds .
+$$
+
+Low-order triangles and tetrahedra are too stiff in bending (shear locking): use
+P2 for beams, plates and thin walls. A Poisson's ratio of 0.5 (incompressible) is
+refused: it needs a mixed formulation, not available yet.
+
+### Reaction forces
+
+For each named boundary and each component, `omphys run` reports
+`reaction_force_<axis>`: the force the surroundings exert on the body through
+the boundary, in N (3D, axisymmetric) or N/m (plane 2D). It is the consistent,
+residual-based force, $R_i = \sum_{j \in \Gamma} r(\mathbf{u}_h; \mathbf{e}_i
+\varphi_j)$ at the fixed degrees of freedom (the residual
+$r = a - L$ tested with the shape functions of the boundary), plus the
+prescribed load on loaded boundaries; see
+`core/src/omphys/infrastructure/fenicsx/reaction.py`. On a support it is the
+support's reaction; on a loaded boundary, the resultant of the load. Over all
+boundaries the forces balance the body forces exactly (to round-off), whatever
+the mesh. On an axisymmetric model `reaction_force_z` is the axial force and
+`reaction_force_r` the integral of the radial traction over the surface (not a
+net force, which is zero by symmetry).
+
+### Von Mises stress
+
+The derived field `von_mises_stress` (Pa),
+$\sigma_{vm} = \sqrt{\tfrac32 \mathbf{s} : \mathbf{s}}$ with $\mathbf{s}$ the
+deviatoric part of the 3D stress tensor ($\sigma_{zz}$ of plane strain, 0 in
+plane stress, $\sigma_{\theta\theta}$ when axisymmetric), is projected ($L^2$)
+onto continuous Lagrange elements of the displacement's degree and written next
+to the displacement (`<study>_<physics>_von_mises_stress.xdmf`); its range is in
+the run report and `manifest.json`. The projection smooths the jumps of the
+stress between cells, so peaks at re-entrant corners and supports depend on the
+mesh.
+
+## Verification
+
+The tests are in `modules/solid/tests/integration/`; all of them also run with
+`mpirun -n 2`.
+
+- **Manufactured solutions** (`test_solid_mms.py`), with a fixed boundary and a
+  traction $\boldsymbol{\sigma}(\mathbf{u}) \mathbf{n}$ on another, L2 rate
+  against the mesh size:
+
+  | Model | P1 | P2 |
+  | --- | --- | --- |
+  | plane strain | 1.98 | 2.97 |
+  | plane stress | 1.97 | 2.97 |
+  | 3D | 1.93 | 2.92 |
+  | 2d_axisymmetric | 2.07 | 2.99 |
+
+- **Closed-form solutions** (`test_solid_analytic.py`), through `omphys run`:
+  - bar under a uniform tension $s$ on rollers, 3D, plane stress and plane
+    strain, loaded by a traction or a (negative) pressure: $u_x(L) = s L / E$
+    (times $1 - \nu^2$ in plane strain), the lateral contraction, the von Mises
+    stress ($s$, or $s \sqrt{1 - \nu + \nu^2}$ in plane strain) and the reaction
+    $-s A$, exact to $10^{-9}$ with P1;
+  - block under its own weight (`gravity`, and the same as `body_force`): the
+    reaction on the base is $\rho g V$ to $10^{-10}$;
+  - cantilever in plane stress (2 m × 100 mm, load at the tip) against
+    Euler-Bernoulli, $\delta = P L^3 / (3 E I)$: P1 is 32 %, 7.6 % and 2.1 %
+    too stiff with 2, 4 and 8 elements through the height; P2 is within
+    +0.06 % and +0.10 % (2 and 4 elements), consistent with the +0.2 % shear
+    deflection of Timoshenko's beam; the reaction at the clamp is $P$ exactly;
+  - thick-walled cylinder under internal pressure (Lamé, $r_1 = 0.1$ m,
+    $r_2 = 0.2$ m, plane strain), with
+    $u_r(r_1) = \frac{1 + \nu}{E} \left[(1 - 2 \nu) C r_1 + \frac{C r_2^2}{r_1}\right]$,
+    $C = p r_1^2 / (r_2^2 - r_1^2)$: axisymmetric, error of $u_r(r_1)$
+    $8.5 \times 10^{-5}$ (P1) and $1.5 \times 10^{-6}$ (P2), of the von Mises
+    stress at the bore $1.1 \times 10^{-2}$ (P1) and $2.1 \times 10^{-4}$ (P2),
+    radial force $p \, 2 \pi r_1 H$ exact; 3D (a quarter of the ring, P2, from
+    a Gmsh mesh with a faceted bore), $1.1 \times 10^{-3}$ and
+    $7.9 \times 10^{-3}$, and the pressure resultant $p r_1 H$ along x and y
+    exact.
+
+## Tutorial: a steel cantilever
+
+The example `examples/solid/cantilever/model.yaml` is a steel beam, 2 m long and
+100 mm high, clamped at one end and loaded at the other, in plane stress:
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics_plane_stress
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: fixed, boundaries: clamped}
+      - {type: traction, boundaries: tip, traction_y: -10 kPa}
+```
+
+The load is 1 kN per metre of depth spread over the 100 mm end (10 kPa); the top
+and bottom faces have no condition, so they are free. Check and run it:
+
+```bash
+uv run omphys validate examples/solid/cantilever/model.yaml
+omphys run examples/solid/cantilever/model.yaml   # needs the FEM engine (WSL2, conda or Docker)
+```
+
+`omphys run` prints the ranges and the reaction forces:
+
+```text
+solid.displacement: -0.000160152 to 5.99807e-06 m
+solid.von_mises_stress: 9803.72 to 1.20707e+06 Pa
+solid.reaction_force_y through clamped: 1000 N/m
+solid.reaction_force_y through tip: -1000 N/m
+```
+
+The tip deflection, 0.1602 mm, is Euler-Bernoulli's
+$P L^3 / (3 E I) = 1000 \times 2^3 / (3 \times 2 \times 10^{11} \times 8.33 \times 10^{-5})
+= 0.1600$ mm plus a little shear; the clamp holds the 1000 N/m load up; the
+largest stress, 1.2 MPa, is the bending stress $6 P L / h^2$ at the clamp. The
+probe line `steady_solid_probes.csv` gives both displacement components along the
+neutral axis. In ParaView, open `steady_solid.xdmf` with the `Xdmf3` reader and
+apply *Warp By Vector* to see the deformed beam. Change the degree to 1 and run
+again: the beam comes out about 8 % stiffer (shear locking).
+
+## References
+
+- S. P. Timoshenko, J. N. Goodier, *Theory of Elasticity*, 3rd ed., McGraw-Hill,
+  1970, §28 (thick-walled cylinder, Lamé) and §21 (bending of a cantilever).
+- T. J. R. Hughes, *The Finite Element Method: Linear Static and Dynamic Finite
+  Element Analysis*, Dover, 2000, chapters 2 and 4 (weak form, locking).

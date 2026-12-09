@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-solid"
+version = "0.0.1"
+description = "omphys physics module: solid mechanics (linear elasticity, stationary)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-3-Clause"
+authors = [{ name = "Jânio Anselmo" }]
+dependencies = ["omphys>=0.0.1,<0.1"]
+
+# This line is what makes the module visible to the core (ADR 0008).
+[project.entry-points."omphys.modules"]
+solid = "omphys_solid.manifest:MANIFEST"
+
+# One entry per physics interface (ADR 0012); the name must match the interface name.
+[project.entry-points."omphys.physics"]
+solid_mechanics = "omphys_solid.domain.solid_mechanics:SOLID_MECHANICS"
+solid_mechanics_plane_stress = "omphys_solid.domain.solid_mechanics:SOLID_MECHANICS_PLANE_STRESS"
+
+# FEniCSx weak form of each physics, by physics name (ADR 0013).
+[project.entry-points."omphys.fenicsx"]
+solid_mechanics = "omphys_solid.infrastructure.fenicsx:SOLID_FENICSX"
+solid_mechanics_plane_stress = "omphys_solid.infrastructure.fenicsx:SOLID_PLANE_STRESS_FENICSX"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_solid"]

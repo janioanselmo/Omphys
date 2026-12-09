@@ -1,7 +1,46 @@
-# omphys-solid (planned, phase 2)
+# omphys-solid
 
-Physics module: solid mechanics, linear elastic and hyperelastic, stationary,
-transient and eigenvalue (natural modes).
+Physics module: **solid mechanics**. Type `PHYSICS`; depends on no module.
 
-Planned verification: MMS; cantilever beam (Euler-Bernoulli) deflection;
-thick-walled cylinder under pressure (Lamé); natural frequencies of a beam.
+Status (first piece): linear elasticity, stationary. Physics `solid_mechanics`
+(3D, `2d_axisymmetric`, and plane 2D in plane strain) and
+`solid_mechanics_plane_stress` (plane 2D in plane stress). Field `displacement`
+(m, a vector); isotropic material with `youngs_modulus` (Pa), `poissons_ratio`
+(below 0.5) and, for gravity, `density`. Conditions `fixed`,
+`prescribed_displacement` (by component; the others free), `traction` (Pa, by
+component) and `pressure` (Pa, normal, positive pushes); sources `body_force`
+(N/m³) and `gravity` (m/s², with the density). Vector components are named after
+the model's coordinates (`traction_x`, `displacement_r`, ...). Lagrange P1
+(default) or P2 (`discretization: {degree: 2}`, ADR 0017). Outputs: the
+displacement, the derived field `von_mises_stress` (Pa, L2-projected) and, per
+boundary and component, the consistent `reaction_force_<axis>` (N, or N/m in
+plane 2D).
+
+Not yet: transient (elastodynamics), natural modes, hyperelasticity, thermal
+stress (with the coupling module), incompressible materials (mixed form),
+anisotropic materials.
+
+## Layout (ADR 0008)
+
+| Item | Where |
+| --- | --- |
+| Manifest | `src/omphys_solid/manifest.py` |
+| Declarative physics description (domain) | `src/omphys_solid/domain/solid_mechanics.py` |
+| Weak form (FEniCSx) | `src/omphys_solid/infrastructure/fenicsx/formulation.py` |
+| Theory page and tutorial | `docs/theory/solid-mechanics.md` (main docs) |
+| Example | `examples/solid/cantilever/` |
+| Tests | `tests/` (unit), `tests/integration/` (FEM) |
+| Entry points | `pyproject.toml`: `omphys.modules`, `omphys.physics`, `omphys.fenicsx` |
+
+## Verification (`tests/integration/`, serial and `mpirun -n 2`)
+
+- MMS, L2 rates against h: plane strain P1 1.98, P2 2.97; plane stress P1 1.97,
+  P2 2.97; 3D P1 1.93, P2 2.92; axisymmetric P1 2.07, P2 2.99.
+- Bar in tension on rollers (3D, plane stress, plane strain; traction and
+  pressure): displacement, von Mises stress and reaction exact to 1e-9 with P1.
+- Block under its own weight (gravity and body force): reaction ρgV to 1e-10.
+- Cantilever (plane stress) against Euler-Bernoulli: P1 −32 %, −7.6 %, −2.1 %
+  with refinement (locking); P2 +0.06 % to +0.10 % (Timoshenko shear: +0.2 %).
+- Lamé cylinder under internal pressure, plane strain: axisymmetric u_r error
+  8.5e-5 (P1), 1.5e-6 (P2), von Mises 1.1e-2 (P1), 2.1e-4 (P2); 3D quarter
+  (P2) 1.1e-3 and 7.9e-3; pressure resultants exact.

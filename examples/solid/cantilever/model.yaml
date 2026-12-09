@@ -1,0 +1,45 @@
+# Steel cantilever, clamped at one end, with a downward load at the free end.
+# Run it with:  omphys run examples/solid/cantilever/model.yaml
+# Plane stress, per metre of depth; Euler-Bernoulli gives a tip deflection of
+# P L^3 / (3 E I) = 0.160 mm (see README.md); P2 elements avoid shear locking.
+schema_version: 1
+name: cantilever
+description: Steel cantilever, 2 m x 100 mm, plane stress, 1 kN/m at the free end.
+
+geometry:
+  space: 2d
+  regions: [beam]
+  boundaries: [clamped, tip]
+  source:
+    primitive: rectangle
+    size: [2 m, 100 mm]
+    sides: {clamped: xmin, tip: xmax}
+  # The top and bottom faces are free (no condition).
+
+mesh:
+  max_size: 25 mm
+
+materials:
+  steel:
+    regions: beam
+    properties:
+      youngs_modulus: 200 GPa       # structural steel, typical value
+      poissons_ratio: 0.3
+
+physics:
+  solid:
+    type: solid_mechanics_plane_stress
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: fixed, boundaries: clamped}
+      # 1 kN per metre of depth spread over the 100 mm end: 10 kPa, downward.
+      - {type: traction, boundaries: tip, traction_y: -10 kPa}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+# The deflection along the neutral axis (steady_solid_probes.csv).
+probes:
+  axis: {line: {from: [0 m, 50 mm], to: [2 m, 50 mm], points: 11}}

@@ -34,6 +34,8 @@ __all__ = [
     "BoundaryQuantities",
     "BoundaryReaction",
     "Contact",
+    "DerivedField",
+    "DerivedFields",
     "FenicsxContext",
     "FenicsxFormulation",
     "LinearForms",
@@ -120,12 +122,18 @@ class BoundaryReaction:
     the field. It is exactly conservative: over all boundaries it adds up to
     the source minus the storage. Through a fixed-value boundary it converges
     faster than the gradient; through a boundary with a prescribed flow it is
-    the integral of that flow. Scalar fields only.
+    the integral of that flow. A vector field reports one component per
+    item (``component``).
 
     The residual ``a - L + N`` (and the storage term of a transient) must be
     that of a conservation law written in divergence form and integrated by
     parts, with prescribed boundary flows entering as outflow: then the value
     is the outward flow of the conserved quantity (heat in W for temperature).
+    For linear momentum (a solid: ``a(u, v) = integral of sigma(u) : eps(v)``,
+    tractions in ``L``) the outward flow of component ``i`` is the force the
+    body exerts on its surroundings through the boundary; ``inward=True``
+    reports its opposite, the force the surroundings (a support, a load)
+    exert on the body: the reaction force.
 
     Parameters
     ----------
@@ -133,10 +141,64 @@ class BoundaryReaction:
         Quantity name, e.g. ``heat_flow``.
     unit : str
         SI unit of the flow (that of the residual tested with 1).
+    component : int or None, optional
+        For a vector field, the component reported (0 for x or r, 1 for y or
+        z, 2 for z); ``None`` (the default) for a scalar field.
+    inward : bool, optional
+        Report the inward flow, minus the outward one. ``False`` by default.
     """
 
     name: str
     unit: str
+    component: int | None = None
+    inward: bool = False
+
+
+@dataclass(slots=True)
+class DerivedField:
+    """A field a physics computes from its solution, written and summarised next to it.
+
+    For example the von Mises stress of a solid, projected onto a Lagrange
+    space. The backend writes it to ``<stem>_<name>`` in the model's output
+    formats (as it writes the solved field, see
+    :class:`~omphys.infrastructure.fenicsx.output.FieldOutput`) and reports
+    its range in the run manifest. In a transient step it is evaluated once,
+    at the final time.
+
+    Parameters
+    ----------
+    name : str
+        Field name, e.g. ``von_mises_stress``.
+    unit : str
+        SI unit of its values, e.g. ``Pa``.
+    function : Any
+        dolfinx function holding the values, on the physics' mesh.
+    """
+
+    name: str
+    unit: str
+    function: Any
+
+
+class DerivedFields(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: fields computed from the solution."""
+
+    def derived_fields(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[DerivedField]:
+        """Return the derived fields to write after the solve.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            A context of the physics, at the instant of the solution.
+        setup : PhysicsSetup
+            The physics being reported.
+        u : Any
+            dolfinx function holding the solution (at the final time of a
+            transient step).
+        """
+        ...
 
 
 class BoundaryQuantities(Protocol):
@@ -253,6 +315,9 @@ class FenicsxFormulation(Protocol):
 
     A formulation may also define ``contact`` (see :class:`Contact`): the
     coupling across interfaces where the field jumps (ADR 0020, J2).
+
+    A formulation may also define ``derived_fields`` (see :class:`DerivedFields`):
+    fields computed from the solution (a stress), written next to it.
 
     A formulation may also define ``storage`` (see :class:`Storage`): a stored
     quantity that is nonlinear in the field (a heat capacity tabulated in
