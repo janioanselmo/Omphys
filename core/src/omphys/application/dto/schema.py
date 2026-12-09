@@ -349,6 +349,8 @@ class CouplingSettingsDoc(_Strict):
     tolerance: float | None = None
     max_iterations: int | None = Field(default=None, strict=True)
     relaxation: float | None = None
+    acceleration: Literal["none", "aitken", "anderson"] | None = None
+    history: int | None = Field(default=None, strict=True)
 
 
 CouplingStrategyName = Literal["monolithic", "segregated"]
