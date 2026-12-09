@@ -131,7 +131,7 @@ def run_command(
         typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
     ] = None,
 ) -> None:
-    """Validate, mesh and solve a model; write the fields (XDMF) and manifest.json.
+    """Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json.
 
     In parallel (``mpirun -n 4 omphys run ...``) only the first process prints.
     """

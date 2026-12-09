@@ -111,7 +111,9 @@ class FenicsxSolverBackend:
     space before it is written: the file keeps its values at the mesh nodes
     and loses the higher-order part between them. A Lagrange field of a
     higher degree than the geometry is also written, without loss, to a VTX
-    file ``<stem>.bp`` (see :class:`FieldOutput`). The field summaries
+    file ``<stem>.bp`` (see :class:`FieldOutput`). With ``output.formats``
+    including ``vtk``, each field is also written, the same way and at the same
+    instants, to ``<stem>.pvd`` (VTK; ADR 0021). The field summaries
     (minimum and maximum) come from the solution itself, not from the files.
 
     A formulation with ``boundary_quantities`` gets them evaluated on each
@@ -329,7 +331,9 @@ class FenicsxSolverBackend:
         )
         monitor = TableRangeMonitor(context, forms.field_name, variable.si_unit)
         with (
-            FieldOutput(output_dir, stem, forms.space, forms.field_name) as output,
+            FieldOutput(
+                output_dir, stem, forms.space, forms.field_name, model.output.formats
+            ) as output,
             sampler if sampler is not None else nullcontext(),
         ):
             try:

@@ -326,6 +326,29 @@ class ProbeDoc(_Strict):
         return self
 
 
+# --------------------------------------------------------------------------- output
+
+
+FormatName = Literal["xdmf", "vtk"]
+"""Name of a field file format in the model file."""
+
+
+def _xdmf_only() -> list[FormatName]:
+    return ["xdmf"]
+
+
+class OutputDoc(_Strict):
+    """Field output: the file ``formats`` the solved fields are written in.
+
+    ``xdmf`` (XDMF + HDF5) and ``vtk`` (``.pvd`` + ``.pvtu``/``.vtu``); a single
+    format may be written without brackets. XDMF alone by default.
+    """
+
+    formats: Annotated[list[FormatName], BeforeValidator(_as_list)] = Field(
+        default_factory=_xdmf_only, min_length=1
+    )
+
+
 # --------------------------------------------------------------------------- model
 
 
@@ -341,3 +364,4 @@ class ModelDoc(_Strict):
     physics: dict[str, PhysicsDoc] = Field(min_length=1)
     studies: dict[str, StudyDoc] = Field(min_length=1)
     probes: dict[str, ProbeDoc] = Field(default_factory=dict)
+    output: OutputDoc = Field(default_factory=OutputDoc)

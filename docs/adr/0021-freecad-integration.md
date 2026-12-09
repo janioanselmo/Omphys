@@ -318,7 +318,12 @@ FEM) and leaves items 1–2 (Gmsh, CAD files, `.FCStd`) unchanged.
 ## Consequences
 
 - Omphys gains a **VTK/PVD output** (dolfinx `VTKFile`, P1, time series), next
-  to XDMF and VTX, because the FEM pipeline cannot read XDMF.
+  to XDMF and VTX, because the FEM pipeline cannot read XDMF. *Implemented
+  (2026-12-08):* the model chooses it with `output: {formats: [xdmf, vtk]}`
+  (default `[xdmf]`); each field gets `<stem>.pvd`, which lists per instant a
+  `<stem>NNNNNN.pvtu` (written in serial too) with one `<stem>_p<rank>_NNNNNN.vtu`
+  piece per MPI process, the field named as in XDMF and the times in s; every
+  file goes to `files` in `manifest.json`. The FEM add-on loads the `.pvd`.
 - A new package, `integrations/freecad_fem/` (or the existing
   `integrations/freecad_workbench/` renamed), outside the uv workspace (it
   runs on FreeCAD's Python), with its own tests against a headless FreeCAD
