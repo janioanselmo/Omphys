@@ -229,6 +229,16 @@ SECTION_JSON_SCHEMA: dict[str, Any] = {
 """JSON Schema of a block of physics-specific settings under ``discretization``."""
 
 
+EQUATION_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "The equation of a physics configured by the model, e.g. a PDE in coefficient "
+        "form for type pde (ADR 0026); the keys depend on the physics."
+    ),
+}
+"""JSON Schema of the ``equation`` block of a configurable physics."""
+
+
 class DiscretizationDoc(BaseModel):
     """Finite elements of a physics (ADR 0017): Lagrange elements of ``degree`` (1 is P1).
 
@@ -254,10 +264,15 @@ class PhysicsDoc(_Strict):
     touches them, the interfaces with one side in them (outer faces for the
     physics) and the faces between them and the other regions, which get the
     natural condition (zero normal flux) unless an interface there has one.
+
+    ``equation`` is the block of a physics configured by the model, such as a
+    user-written PDE (type ``pde``, ADR 0026): its keys depend on the physics,
+    which reads and checks them; other physics take no ``equation``.
     """
 
     type: str
     regions: NameList = Field(default_factory=list)
+    equation: Annotated[dict[str, Any] | None, WithJsonSchema(EQUATION_JSON_SCHEMA)] = None
     boundary_conditions: list[BoundaryConditionDoc] = Field(default_factory=list)
     sources: list[SourceDoc] = Field(default_factory=list)
     initial: dict[str, ParameterValueDoc] = Field(default_factory=dict)

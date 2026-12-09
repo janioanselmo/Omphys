@@ -6,6 +6,7 @@ API generated from the docstrings.
 :maxdepth: 1
 
 model-file
+pde
 ```
 
 ## Modules

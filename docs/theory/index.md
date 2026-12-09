@@ -11,6 +11,7 @@ heat-transfer
 electric-currents
 solid-mechanics
 species-transport
+pde
 multiphysics
 ```
 

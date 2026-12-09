@@ -8,6 +8,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A PDE written in the model file (ADR 0026, first PR): new physics
+  module `omphys-pde`, physics type `pde`, coefficient form
+  `d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f` with descriptive keys (`damping`,
+  `diffusion`, `conservative_convection`, `conservative_source`, `convection`,
+  `absorption`, `source`; COMSOL's symbols in messages), `unit` and `source_unit`
+  required (`1` allowed) and the unit of every coefficient checked against them, scalar,
+  diagonal or full `diffusion`, coefficients per region (`by_region`), constants,
+  expressions or tables (in space, time, the field itself through Newton, or other
+  fields), `dirichlet` and `flux` (`−n·Γ = g − q u`) conditions, stationary, first-order
+  transient and quasi-static steps, P1–P3, consistent boundary `flow`. The core gains a
+  physics configured by the model (`ConfigurablePhysics`, `ConfiguredPhysics`,
+  `EquationBlock`, `PhysicsDoc.equation`, `PhysicsSetup.specification`); `omphys modules`
+  shows it as "configured by the model". Verified by strong-form MMS (2D P1–P3 with a full
+  matrix and every coefficient, nonlinear 2D, 3D, axisymmetric; Euler and Crank–Nicolson
+  in time), equivalence with `heat_transfer` and `species_transport` to round-off, and
+  closed forms; serial and `mpirun -n 2`. Pages: reference `docs/reference/pde.md`,
+  theory `docs/theory/pde.md`, how-to `docs/how-to/write-your-own-equation.md`.
 - Monolithic coupling (ADR 0018, implementation plan item 3; ticket
   `COUPLING_SEGREGATED_JOULE`). `coupling_strategy: monolithic` now runs: each coupled
   group is one block system (the members' residuals as rows, each field in its own

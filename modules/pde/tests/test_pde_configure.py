@@ -1,0 +1,200 @@
+"""``omphys validate`` of ``pde`` models: units, shapes, rules and located messages (ADR 0026)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from omphys.domain.geometry import Space
+from omphys.domain.physics import BoundaryConditionKind, EquationBlock
+from omphys.domain.shared import Quantity
+from omphys.interfaces.api import validate
+from omphys_pde.domain import PDE, CoefficientForm, configure
+from omphys_pde.manifest import MANIFEST
+
+HEAD = """\
+schema_version: 1
+name: m
+geometry:
+  space: 2d
+  regions: [gel, tissue]
+  boundaries: [coating, outer]
+  source: {{primitive: rectangle, size: [1 m, 1 m], sides: {{coating: xmin, outer: xmax}}}}
+physics:
+  drug:
+    type: pde
+{body}
+studies:
+  s: {{steps: [{{type: {step}}}]}}
+"""
+
+GOOD = """\
+    equation:
+      form: coefficient
+      field: concentration
+      unit: mol/m^3
+      source_unit: mol/(m^3*s)
+      coefficients:
+        damping: 1
+        diffusion: 2e-10 m^2/s
+        absorption: 1e-4 1/s
+      by_region:
+        - regions: [tissue]
+          coefficients:
+            diffusion: 5e-11 m^2/s
+            absorption: {expression: "1e-4[1/s] + 2e-5[1/s]*(concentration/1[mol/m^3])"}
+    boundary_conditions:
+      - type: flux
+        boundaries: coating
+        flux: {expression: "1e-7[mol/(m^2*s)]*exp(-t/1[h])"}
+      - {type: dirichlet, boundaries: outer, concentration: 0 mol/m^3}
+    initial: {concentration: 0 mol/m^3}
+"""
+
+
+def check(tmp_path: Path, body: str, step: str = "transient, span: {end: 1 h, step: 10 min}"):  # type: ignore[no-untyped-def]
+    path = tmp_path / "m.yaml"
+    path.write_text(HEAD.format(body=body, step=step), encoding="utf-8")
+    return validate(path)
+
+
+def messages(report) -> list[str]:  # type: ignore[no-untyped-def]
+    return [str(p) for p in report.problems]
+
+
+def test_manifest() -> None:
+    assert MANIFEST.physics == ("pde",)
+    assert str(PDE.name) == "pde"
+
+
+def test_the_drug_release_model_of_the_adr_is_valid(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD, "transient, span: {end: 1 h, step: 10 min}")
+    assert report.ok, messages(report)
+    [setup] = report.model.physics
+    form = setup.specification
+    assert isinstance(form, CoefficientForm)
+    assert str(form.field) == "concentration"
+    assert [str(r) for r in form.by_region[0].regions] == ["tissue"]
+    interface = setup.interface
+    assert not interface.quasi_static
+    assert interface.variable("concentration").dimension == Quantity.of(1, "mol/m^3").dimension
+    kinds = {str(t.name): t.kind for t in interface.boundary_condition_types}
+    assert kinds == {
+        "dirichlet": BoundaryConditionKind.DIRICHLET,
+        "flux": BoundaryConditionKind.ROBIN,
+    }
+    assert interface.degrees == (1, 2, 3)
+    assert Quantity.of(1, "m^2/s").has_dimension_of(form.unit_of("diffusion"))
+
+
+def test_a_coefficient_with_the_wrong_dimension_is_located(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD.replace("diffusion: 2e-10 m^2/s", "diffusion: 2e-10 m^2"))
+    [problem] = report.problems
+    assert problem.field == "physics.drug.equation.coefficients.diffusion"
+    assert "diffusion (c) must have the dimension of" in problem.message
+    assert "source_unit * m**2 / unit" in problem.message
+
+
+def test_an_expression_with_the_wrong_dimension_is_located(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD.replace("2e-5[1/s]*(conc", "2e-5[mol/(m^3*s)]*(conc"))
+    [problem] = report.problems
+    assert problem.field == "physics.drug.equation.by_region[0].coefficients.absorption"
+    assert "absorption (a" in problem.message
+
+
+def test_units_are_required(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD.replace("      source_unit: mol/(m^3*s)\n", ""))
+    [problem] = report.problems
+    assert problem.field == "physics.drug.equation.source_unit"
+
+
+def test_unknown_coefficient_and_key(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD.replace("damping: 1", "dampin: 1"))
+    [problem] = report.problems
+    assert problem.field == "physics.drug.equation.coefficients.dampin"
+    assert "unknown coefficient 'dampin'" in problem.message
+
+
+def test_vectors_have_one_entry_per_coordinate(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD.replace("damping: 1", "convection: [1 1/s]"))
+    [problem] = report.problems
+    assert "is a vector: give a list of 2 values" in problem.message
+
+
+def test_diffusion_must_be_positive_definite(tmp_path: Path) -> None:
+    body = GOOD.replace(
+        "diffusion: 2e-10 m^2/s",
+        "diffusion: [[1 m^2/s, 2 m^2/s], [2 m^2/s, 1 m^2/s]]",
+    )
+    [problem] = check(tmp_path, body).problems
+    assert "positive definite" in problem.message
+
+
+def test_damping_cannot_depend_on_the_field(tmp_path: Path) -> None:
+    body = GOOD.replace("damping: 1", 'damping: {expression: "concentration/1[mol/m^3]"}')
+    [problem] = check(tmp_path, body).problems
+    assert problem.field == "physics.drug.equation.coefficients.damping"
+    assert "storage" in problem.message
+
+
+def test_a_field_name_must_be_free(tmp_path: Path) -> None:
+    [problem] = check(tmp_path, GOOD.replace("field: concentration", "field: t")).problems
+    assert problem.field == "physics.drug.equation.field"
+
+
+def test_by_region_regions_must_exist(tmp_path: Path) -> None:
+    [problem] = check(tmp_path, GOOD.replace("regions: [tissue]", "regions: [bone]")).problems
+    assert "unknown region bone" in problem.message
+    assert problem.field == "physics.drug.equation.by_region[0].regions"
+
+
+def test_an_equation_is_needed_and_only_for_pde(tmp_path: Path) -> None:
+    report = check(tmp_path, "    boundary_conditions: []\n")
+    [problem] = report.problems
+    assert "needs an 'equation' block" in problem.message
+
+
+def test_mass_gets_a_note_and_no_time_term_makes_it_quasi_static(tmp_path: Path) -> None:
+    report = check(tmp_path, GOOD.replace("damping: 1", "mass: 1 s"))
+    assert report.ok, messages(report)
+    assert any("mass (e_a) is ignored" in str(n) for n in report.notes)
+    body = GOOD.replace("        damping: 1\n", "").replace(
+        "    initial: {concentration: 0 mol/m^3}\n", ""
+    )
+    report = check(tmp_path, body)
+    assert report.ok, messages(report)
+    assert report.model.physics[0].interface.quasi_static
+
+
+def test_a_floating_solution_is_warned(tmp_path: Path) -> None:
+    body = """\
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/m^2
+      coefficients: {diffusion: 1, source: 1 1/m^2}
+"""
+    report = check(tmp_path, body)
+    assert report.ok, messages(report)
+    assert any("up to a constant" in str(w) for w in report.warnings)
+
+
+def test_configure_directly() -> None:
+    block = EquationBlock.of(
+        {
+            "form": "coefficient",
+            "field": "u",
+            "unit": 1,
+            "source_unit": "1/m^2",
+            "coefficients": EquationBlock.of({"diffusion": ("1", "2")}),
+        }
+    )
+    configured = configure(block, Space.PLANE)
+    assert isinstance(configured.specification, CoefficientForm)
+    with pytest.raises(Exception, match="form 'general' is not available"):
+        configure(
+            EquationBlock(tuple((k, "general" if k == "form" else v) for k, v in block.entries)),
+            Space.PLANE,
+        )

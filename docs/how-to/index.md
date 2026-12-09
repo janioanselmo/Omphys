@@ -8,6 +8,7 @@ Recipes for a specific goal.
 run-a-model
 sample-fields-with-probes
 solve-a-physics-on-part-of-the-regions
+write-your-own-equation
 choose-a-coupling-strategy
 mesh-an-stl-file
 create-a-module

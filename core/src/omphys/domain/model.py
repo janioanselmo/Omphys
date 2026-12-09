@@ -618,6 +618,8 @@ class SimulationModel:
             for index, source in enumerate(setup.sources):
                 for region in source.regions:
                     regions.setdefault(region, (*base, "sources", index, "regions"))
+            for region, path in setup.equation_regions:
+                regions.setdefault(region, (*base, *path))
             boundaries: dict[Identifier, ProblemPath] = {}
             for index, condition in enumerate(setup.boundary_conditions):
                 for boundary in condition.boundaries:

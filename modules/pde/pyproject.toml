@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-pde"
+version = "0.0.1"
+description = "omphys physics module: a PDE written in the model file, in coefficient form."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-3-Clause"
+authors = [{ name = "Jânio Anselmo" }]
+dependencies = ["omphys>=0.0.1,<0.1"]
+
+# This line is what makes the module visible to the core (ADR 0008).
+[project.entry-points."omphys.modules"]
+pde = "omphys_pde.manifest:MANIFEST"
+
+# A physics configured by the model's equation block (ADR 0026); the name must match.
+[project.entry-points."omphys.physics"]
+pde = "omphys_pde.domain:PDE"
+
+# FEniCSx weak form of the physics, by physics name (ADR 0013).
+[project.entry-points."omphys.fenicsx"]
+pde = "omphys_pde.infrastructure.fenicsx:PDE_FENICSX"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_pde"]
