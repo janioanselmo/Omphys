@@ -219,6 +219,10 @@ class FenicsxFormulation(Protocol):
     quantity that is nonlinear in the field (a heat capacity tabulated in
     temperature, ADR 0024). When it returns a form, a transient step uses it in
     place of :meth:`mass`, which is then not called.
+
+    A physics declared ``quasi_static`` (no time derivative, ADR 0018) is
+    solved by a transient step as a stationary problem at each instant of the
+    span; neither :meth:`mass` nor ``storage`` is called for it.
     """
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:

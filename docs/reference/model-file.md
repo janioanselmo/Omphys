@@ -162,6 +162,11 @@ with the θ scheme: `backward_euler` (first order, the default) or
 `crank_nicolson` (second order; it starts with backward Euler steps, which damp
 the oscillations of rough initial data).
 
+A *quasi-static* physics has no time derivative (`electric_currents`, ADR
+0018): a transient step solves it as a stationary problem at each of its
+instants, the first included, with the data of that instant. It needs no
+`initial` value, and the scheme and `adaptive` do not apply to it.
+
 **Fixed step** (no `adaptive` key): every step is `span.step`, the last one
 shorter if needed to end at `span.end`. Results are written at the start, every
 `output_every` steps and at the end.

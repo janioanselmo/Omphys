@@ -10,6 +10,7 @@ resolution-markers = [
 [manifest]
 members = [
     "omphys",
+    "omphys-electric",
     "omphys-freecad",
     "omphys-heat",
     "omphys-workspace",
@@ -1011,6 +1012,17 @@ requires-dist = [
 ]
 
 [[package]]
+name = "omphys-electric"
+version = "0.0.1"
+source = { editable = "modules/electric" }
+dependencies = [
+    { name = "omphys" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "omphys", editable = "core" }]
+
+[[package]]
 name = "omphys-freecad"
 version = "0.0.1"
 source = { editable = "integrations/freecad_workbench" }
@@ -1032,6 +1044,7 @@ version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "omphys" },
+    { name = "omphys-electric" },
     { name = "omphys-freecad" },
     { name = "omphys-heat" },
 ]
@@ -1057,6 +1070,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "omphys", editable = "core" },
+    { name = "omphys-electric", editable = "modules/electric" },
     { name = "omphys-freecad", editable = "integrations/freecad_workbench" },
     { name = "omphys-heat", editable = "modules/heat" },
 ]

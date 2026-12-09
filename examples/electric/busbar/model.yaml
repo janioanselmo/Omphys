@@ -1,0 +1,47 @@
+# DC current through a copper busbar, driven by a voltage between its two ends.
+# Run it with:  omphys run examples/electric/busbar/model.yaml
+# The other four faces are insulated, so the field is uniform (see README.md):
+# R = L / (sigma A) = 33.56 micro-ohm and a current of 298.0 A for 10 mV.
+schema_version: 1
+name: busbar
+description: Copper busbar, 100 mm x 10 mm x 5 mm, with 10 mV between its ends.
+
+geometry:
+  space: 3d
+  regions: [bar]
+  boundaries: [terminal, ground_end]
+  # The length (100 mm) is along x; the other four sides are insulated.
+  source:
+    primitive: box
+    size: [100 mm, 10 mm, 5 mm]
+    sides: {terminal: xmin, ground_end: xmax}
+
+mesh:
+  max_size: 2.5 mm
+
+materials:
+  copper:
+    regions: bar
+    properties:
+      electrical_conductivity: {value: 5.96e7 S/m, reference: crc}
+    references:
+      crc:
+        citation: >-
+          W. M. Haynes (ed.), CRC Handbook of Chemistry and Physics, 97th ed., CRC Press,
+          2016, "Electrical resistivity of pure metals" (copper, 293 K: 1.68e-8 ohm m).
+
+physics:
+  electric:
+    type: electric_currents
+    boundary_conditions:
+      - {type: electric_potential, boundaries: terminal, electric_potential: 10 mV}
+      - {type: ground, boundaries: ground_end}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+# The potential along the bar (busbar_probes.csv and manifest.json): linear, 10 mV to 0.
+probes:
+  along: {line: {from: [0 mm, 5 mm, 2.5 mm], to: [100 mm, 5 mm, 2.5 mm], points: 11}}

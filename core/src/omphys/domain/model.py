@@ -618,8 +618,8 @@ def _check_initial_values(
 ) -> list[str]:
     problems = []
     for setup in in_step:
-        if setup.label in solved:
-            continue  # starts from the previous step's result
+        if setup.label in solved or setup.interface.quasi_static:
+            continue  # starts from the previous step's result, or has no time derivative
         given = {ic.variable for ic in setup.initial_conditions}
         missing = [v.name for v in setup.interface.variables if v.name not in given]
         if missing:
