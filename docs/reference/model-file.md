@@ -365,17 +365,26 @@ physics:
   `false` turns it off.
 - **`irradiation`.** How the non-local part enters Newton's method. `exact`
   (default): the irradiation of every patch is recomputed from the current
-  temperature before every residual evaluation, so the residual is exact and
-  the Jacobian keeps only the local term `4 ε σ T³` (a quasi-Newton method:
-  linear convergence, one Newton loop, allowed 4 × `solver.max_iterations`).
+  temperature before every residual evaluation, so the residual is exact, and
+  the Jacobian is exact too: besides the local term `4 ε σ T³` it carries the
+  coupling between the patches through the radiosity balance (a low-rank
+  correction, one rank per patch, applied without assembling it). Newton's
+  method converges quadratically within `solver.max_iterations`; each linear
+  solve is GMRES preconditioned by the local Jacobian (with the direct solver,
+  its LU factorisation: at most one GMRES iteration per patch, plus one).
   `lagged`: the irradiation is held during each Newton solve, then updated,
   until it changes by less than the study's relative tolerance (a fixed point;
   a fallback when `exact` struggles).
 - **Results.** `omphys run` reports `net_radiation` on each radiating boundary:
   the net radiation leaving it, `∫ ε (σ T⁴ − G) ds`, in W (W/m on plane 2D
-  models). On a boundary whose only condition it is, it equals `heat_flow`
-  (the flow conducted out of the solid); on a surface at a fixed temperature
-  the two differ by what the fixed temperature supplies. One line per enclosure summarises it, and `manifest.json` has
+  models). `heat_flow` stays what it is on every boundary: the flow
+  *conducted* out of the solid through it. On a radiating boundary whose
+  temperature is solved, the two are equal (to Newton's tolerance). On a
+  radiating boundary at a fixed `temperature`, they are different quantities:
+  `heat_flow` is the conducted flow the fixed temperature takes or supplies
+  (zero on an isothermal body, as in the example below), `net_radiation` the
+  radiation it exchanges; read the radiation there from `net_radiation`. One
+  line per enclosure summarises it, and `manifest.json` has
   `engine.nonlocal`: per surface its area, view factors, ambient factor,
   irradiation and net radiation; the view factor method, facets, time, cache key
   and hit, the reciprocity and summation corrections and the row sums before

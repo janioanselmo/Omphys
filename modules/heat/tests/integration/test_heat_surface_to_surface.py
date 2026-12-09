@@ -229,7 +229,7 @@ def test_parallel_strips_open_to_the_ambient(
     assert abs(flow["face2"]) < 1e-9 * net["face1"]
     entry = _enclosure(report)
     assert entry["kind"] == "surface_to_surface"
-    assert entry["strategy"] == "exact_residual"
+    assert entry["strategy"] == "exact_jacobian"
     assert entry["patches"] == "boundaries"
     s1 = entry["surfaces"][0]
     assert s1["view_factors"]["face2"] == pytest.approx(f12, rel=1e-12)
@@ -438,8 +438,9 @@ def test_heated_rod_in_a_cooled_shell_conduction_and_radiation(
         assert flow["cold"] == pytest.approx(net["s1"], rel=1e-6)  # to Newton's tolerance
         # the source over the polygonal rod, whose area falls short of the disc by O(h^2)
         assert net["s1"] == pytest.approx(q * math.pi * R_1**2, rel=1e-2)
-        # exact: quasi-Newton, linear (measured 23 and 34); lagged: 20 outer, 49 in all
-        assert report.result.info["newton_iterations"] < 60
+        # exact: Newton with the exact Jacobian (measured 9 and 11; 23 and 34 with the
+        # local Jacobian of PR #91); lagged: 20 outer, 49 Newton iterations in all
+        assert report.result.info["newton_iterations"] < (15 if irradiation == "exact" else 60)
     assert errors[1] < errors[0] / 2, errors
     assert errors[1] < 5e-3, errors
 
@@ -519,7 +520,7 @@ def test_three_surface_duct_with_a_reradiating_wall(
     entry = _enclosure(report)
     assert abs(entry["net_radiation_sum"]) < 1e-9 * abs(net["wall1"])
     assert entry["view_factors"]["closure_residual"] < 1e-12  # crossed strings: exact
-    assert entry["strategy"] == ("lagged" if irradiation == "lagged" else "exact_residual")
+    assert entry["strategy"] == ("lagged" if irradiation == "lagged" else "exact_jacobian")
     # The insulated plate settles at the temperature of a re-radiating wall: sigma T^4 = G.
     g3 = entry["surfaces"][2]["irradiation_W_m2"]
     [field] = report.result.fields
@@ -569,3 +570,148 @@ def test_transient_steps_are_refused_for_now(
     message = report.problems[0].message
     assert "surface-to-surface radiation in enclosure default" in message
     assert "cannot be solved in a transient step yet" in message
+
+
+# ------------------------------------------------------------------ 11. exact Jacobian
+
+
+def _residual_histories(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[float], int]]:
+    """Record the residual norms and the SNES reason of every Newton run."""
+    from omphys.infrastructure.fenicsx import nonlinear
+
+    histories: list[tuple[list[float], int]] = []
+    original = nonlinear._run
+
+    def run_recorded(problem: Any, u: Any, done: Any, rtol: float | None = None) -> bool:
+        problem.solver.setConvergenceHistory(length=1000, reset=True)
+        converged = original(problem, u, done, rtol)
+        norms, _ = problem.solver.getConvergenceHistory()
+        histories.append(([float(r) for r in norms], int(problem.solver.getConvergedReason())))
+        return bool(converged)
+
+    monkeypatch.setattr(nonlinear, "_run", run_recorded)
+    return histories
+
+
+def _local_jacobian_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Drop the terms' ``jacobian``: option B, the solver of PR #91."""
+    import dataclasses
+
+    from omphys.infrastructure.fenicsx import backend
+
+    original = backend._nonlocal_terms
+
+    def local_only(*args: Any) -> Any:
+        return [dataclasses.replace(t, jacobian=None) for t in original(*args)]
+
+    monkeypatch.setattr(backend, "_nonlocal_terms", local_only)
+
+
+def _without_step_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turn off SNES's step-size test, so that Newton stops on the residual only."""
+    from omphys.infrastructure.fenicsx import backend
+
+    original = backend.newton_options
+
+    def options(*args: Any) -> dict[str, Any]:
+        return {**original(*args), "snes_stol": 0.0}
+
+    monkeypatch.setattr(backend, "newton_options", options)
+
+
+def _orders(norms: list[float]) -> list[float]:
+    """Observed orders ``log(r_k+1 / r_k) / log(r_k / r_k-1)`` above round-off (1e-13 r_0)."""
+    floor = 1e-13 * norms[0]
+    return [
+        math.log(norms[k + 1] / norms[k]) / math.log(norms[k] / norms[k - 1])
+        for k in range(1, len(norms) - 1)
+        if norms[k + 1] > floor and norms[k] < norms[k - 1]
+    ]
+
+
+EXACT_CASES = {
+    "rod": (["inner", "outer"], ["s1", "s2", "cold"], "direct"),
+    "duct": (["plate1", "plate2", "plate3"], ["wall1", "wall2", "wall3"], "direct"),
+    "duct_iterative": (["plate1", "plate2", "plate3"], ["wall1", "wall2", "wall3"], "iterative"),
+}
+
+
+@pytest.mark.parametrize("case", list(EXACT_CASES))
+def test_the_exact_jacobian_converges_quadratically_to_the_same_answer(
+    case: str,
+    monkeypatch: pytest.MonkeyPatch,
+    msh_file: Callable[[str, Builder], Path],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """Test 11: option C (exact Jacobian) against option B (local Jacobian, PR #91)."""
+    regions, boundaries, linear = EXACT_CASES[case]
+    if case == "rod":
+        build = _shells(0.05, solid=True)
+        conditions = [
+            *_shell_conditions(None, None),
+            "{type: temperature, boundaries: cold, temperature: 300 K}",
+        ]
+        extra = "    sources: [{type: heat_source, regions: inner, power_density: 2e5 W/m^3}]\n"
+    else:
+        build = _duct(0.05)
+        conditions = []
+        for wall, t, eps in DUCT:
+            conditions.append(
+                f"{{type: surface_to_surface, boundaries: {wall}, emissivity: {eps}}}"
+            )
+            if t is not None:
+                conditions.append(f"{{type: temperature, boundaries: {wall}, temperature: {t} K}}")
+        extra = ""
+    solver = f"solver: {{linear_solver: {linear}, relative_tolerance: 1e-12}}"
+    results = {}
+    for option in ("C", "B"):
+        with monkeypatch.context() as patch:
+            if option == "B":
+                _local_jacobian_only(patch)
+                _without_step_test(patch)
+            histories = _residual_histories(patch)
+            name = f"{case}_{option}"
+            msh_file(name, build)
+            text = _model(
+                name, regions, boundaries, conditions, k=20.0, degree=2, extra=extra,
+                step=f"{{type: stationary, {solver}}}",
+            )  # fmt: skip
+            report = _solve(write_model, shared_dir, name, text)
+        [field] = report.result.fields
+        results[option] = (
+            report.result.info["newton_iterations"],
+            histories,
+            field.maximum,
+            _quantities(report, "net_radiation"),
+            _enclosure(report)["strategy"],
+        )
+    iterations_c, histories_c, hottest_c, net_c, strategy_c = results["C"]
+    iterations_b, histories_b, hottest_b, net_b, strategy_b = results["B"]
+    assert (strategy_c, strategy_b) == ("exact_jacobian", "exact_residual")
+    [(norms_c, reason_c)] = histories_c  # one Newton run each, no continuation
+    [(norms_b, reason_b)] = histories_b
+    # C: quadratic (measured: rod 12 iterations, last orders 1.98 and 2.0; duct 4, 1.98);
+    # B: linear (orders 1.0). With SNES's step test (as in a run) B stops there, before
+    # the residual test (rod after 34 iterations, duct 11, 2e-9 from the answer); without
+    # it, as here, B meets the residual test too, and both give the same answer.
+    assert _orders(norms_c)[-1] > 1.8, norms_c
+    assert max(_orders(norms_b)[-4:]) < 1.2, norms_b
+    assert iterations_c <= (15 if case == "rod" else 6)
+    assert 2 * iterations_c < iterations_b
+    assert reason_c in (2, 3)  # the residual test (relative or absolute)
+    assert reason_b in (2, 3)
+    assert hottest_c == pytest.approx(hottest_b, rel=1e-11)
+    scale = max(abs(x) for x in net_b.values())
+    for boundary, value in net_b.items():
+        assert net_c[boundary] == pytest.approx(value, rel=1e-10, abs=1e-10 * scale)
+    if case != "rod":  # the duct's net radiation is exact: C reaches it to round-off
+        import numpy as np
+
+        factors = np.full((3, 3), 0.5) - 0.5 * np.eye(3)
+        eps = np.array([e for _, _, e in DUCT])
+        t = np.array([t or 0.0 for _, t, _ in DUCT])
+        q = _net_radiation_equations(factors, np.zeros(3), eps, t, 0.0, [True, True, False])
+        assert net_c["wall1"] == pytest.approx(q[0] * SIDE, rel=1e-10)
+        assert net_c["wall2"] == pytest.approx(q[1] * SIDE, rel=1e-10)
+        assert abs(net_c["wall3"]) < 1e-10 * abs(net_c["wall1"])

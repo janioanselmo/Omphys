@@ -767,6 +767,81 @@ Measured (serial; the same assertions pass with `mpirun -n 2`, 19 tests in 126 s
 Timing (serial, shared machine): the axisymmetric spheres (64 sectors) take about
 100 s, the 3D boxes 16 s, every other case below 2 s.
 
+### Note (2026-12-09): PR 6 implemented (exact Jacobian, option C)
+
+`irradiation: exact` (the default) now uses the exact Jacobian, and Newton's method
+converges quadratically. Code: `LowRankJacobian` and `NonlocalTerm.jacobian` in
+`core/.../fenicsx/context.py`, `install_jacobian` and `exact_jacobian_options` in
+`nonlocal_terms.py`, `NewtonSolver(jacobians=...)` in `nonlinear.py`;
+`RadiationEnclosure.jacobian` in `omphys_heat/infrastructure/fenicsx/enclosure.py`.
+Tests: `test_the_exact_jacobian_converges_quadratically_to_the_same_answer` in
+`modules/heat/tests/integration/test_heat_surface_to_surface.py` (test 11, serial and
+`mpirun -n 2`) and `core/tests/unit/infrastructure/test_fenicsx_nonlocal_terms.py`.
+
+**Representation.** The irradiation depends on the temperature only through the
+patch-mean emitted powers `E_j`, so its derivative has rank at most the number of
+patches `p`:
+
+```text
+J = J_local + sum_ij l_i K_ij r_j^T,
+l_i(v) = ∫_Γi ε_i v ds,   r_j(v) = ∫_Γj 4 ε_j σ T³ v ds,   K = −M⁻¹ F diag(1/A),
+M = I − F diag(1 − ε).
+```
+
+`J_local` is UFL's derivative at fixed `G` (as before) and stays the assembled AIJ
+matrix; the SNES operator is a PETSc `python` matrix applying `J_local x + Σ l_i (K
+(rᵀx))_i` (and its transpose), the vectors assembled at each Jacobian evaluation with
+the Dirichlet rows and columns left out, as dolfinx does for `J_local`. Each Newton
+step is solved with GMRES preconditioned by `J_local`: with the direct solver, its
+LU factorisation, so the preconditioned operator is the identity plus rank `p` and
+GMRES ends in at most `p + 1` iterations (`ksp_rtol` 1e-12, so the step is the
+Newton step); with the iterative solver, CG (the operator is not symmetric) becomes
+GMRES with GAMG on `J_local` and the study's tolerances. Not chosen: assembling the
+dense block into the AIJ matrix (fill-in `O(n_Γ²)` among the degrees of freedom of the
+radiating boundaries, and a new sparsity pattern), and a Sherman–Morrison–Woodbury
+preconditioner (`p` extra solves per Jacobian, and exact only with a direct solver);
+the shell keeps the user's preconditioner unchanged. The term interface is generic
+(`LowRankJacobian`), so PR 5's facet patches can give the same form: there `p` grows
+with the mesh, and a dense `K` of size `p²` with GMRES restarts (default 30) will need
+the matrix-free radiosity solve of § 3 instead; to measure in PR 5.
+
+**Measured** (serial; the same assertions pass with `mpirun -n 2`). Newton iterations
+at the default tolerances (`relative_tolerance` 1e-8), in the PR 4 tests:
+
+| Case | Option B (PR 4) | Option C (PR 6) |
+|------|-----------------|-----------------|
+| Heated rod in a cooled shell, P2, h = 0.1 / 0.05 | 23 / 34 | 9 / 11 |
+| Three-surface duct, one re-radiating wall, P2 | 8 | 3 |
+
+Test 11 (tolerance 1e-12, h = 0.05): the residual of C falls 3.1e1 → 2.0e-2 → 8.0e-9
+on the rod (12 iterations, observed orders 1.98 and 2.0) and 1.8 → 7.2e-4 → 1.6e-10
+on the duct (4 iterations, order 1.98), also with the iterative linear solver; B's
+orders tend to 1.0 (ratio 0.38 per iteration on the rod, 0.16 on the duct). With
+SNES's step-size test (`snes_stol`, on in every run) B stops on it before the residual
+test (rod 34 iterations, duct 11), 1e-9 to 2e-9 (relative) from the answer; with that
+test off, B meets the residual test too and C equals B to 1e-11 in the hottest
+temperature and 1e-10 in the net radiation, and the duct's net radiation equals the
+net-radiation equations to 1e-10 (the re-radiating plate is isothermal, so the
+discrete answer is exact). The extra cost per Newton iteration is one GMRES solve of at
+most `p + 1` iterations on the same factorisation and `2p` vector assemblies on the
+boundaries; not timed separately (the test cases run in seconds either way), expected
+small against the factorisation for `patches: boundaries`.
+
+**Decisions (Jânio, 2026-12-09, accepted suggestions):**
+
+1. `irradiation: exact` stays the default and, now that option C exists, uses the
+   exact Jacobian; the iteration cap returns to `solver.max_iterations` (the factor
+   `NONLOCAL_ITERATION_FACTOR` = 4 now applies only to a non-local term without
+   `jacobian`, option B, which no physics uses today). Option B is no longer a setting:
+   `exact` means C and `lagged` means A.
+2. The hook keeps the name `nonlocal_terms` (`nonlocal` is a Python keyword); the text
+   above that says `nonlocal` means it.
+3. `heat_flow` on a radiating boundary at a fixed temperature is the flow *conducted*
+   out of the solid there (what the fixed temperature takes or supplies), and
+   `net_radiation` the radiation, reported separately; on a radiating boundary whose
+   temperature is solved the two are equal. Documented in the model-file reference
+   (`surface_to_surface`, Results) and the theory page (heat transfer, Heat flow).
+
 ## References
 
 - COMSOL AB, *Heat Transfer Module User's Guide*, COMSOL 6.4:

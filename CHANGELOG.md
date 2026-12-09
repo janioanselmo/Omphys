@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Exact Jacobian for surface-to-surface radiation (ADR 0022 PR 6, option C; ticket
+  `SURFACE_TO_SURFACE_RADIATION`). `irradiation: exact` (the default) now gives Newton's
+  method the derivative of the irradiation too, a low-rank correction (one rank per
+  patch) applied by a PETSc `python` matrix on top of the assembled local Jacobian,
+  which preconditions GMRES. Newton converges quadratically: the heated rod in a shell
+  takes 9 and 11 iterations instead of 23 and 34, the three-surface duct 3 instead of
+  8, with the same answers; the iteration cap is `solver.max_iterations` again (no
+  longer 4 ×). The manifest's `engine.nonlocal` strategy is `exact_jacobian`. Core:
+  `LowRankJacobian` and the optional `NonlocalTerm.jacobian` (ADR 0013 note); with the
+  exact Jacobian the linear solve is GMRES (`preonly` and `cg` are switched). Docs:
+  `heat_flow` on a radiating boundary at a fixed temperature is the conducted flow,
+  `net_radiation` the radiation (model-file reference and theory page).
 - Physics on part of the regions, solved on a sub-mesh (ADR 0025, PR 2; ticket
   `SUBDOMAIN_PHYSICS`). `physics.<label>.regions` with part of the regions now runs:
   heat, electric currents, solid mechanics and species transport are solved on a
