@@ -3,12 +3,16 @@
 A parameter value is a constant :class:`Quantity` or, where the parameter
 allows it (:attr:`ParameterSpec.varies_in`), an :class:`Expression`: a
 formula or a table that varies in space, time or a solved field (ADR 0015).
+A parameter of kind :attr:`ParameterKind.IDENTIFIER` takes a name instead
+(an :class:`Identifier`, such as the enclosure of a radiating surface,
+ADR 0022).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 
 from omphys.domain.expressions import (
     Dependence,
@@ -30,6 +34,27 @@ from omphys.domain.shared import (
 
 ParameterValue = Quantity | Expression
 """A constant, or a value that varies (expression or table)."""
+
+ParameterInput = Quantity | Expression | Identifier
+"""Anything a parameter may be given: a value, or a name for identifier parameters."""
+
+
+class ParameterKind(Enum):
+    """What a parameter takes (ADR 0022, answer 3).
+
+    Attributes
+    ----------
+    QUANTITY
+        A physical value: a constant with a unit or, where allowed, an
+        expression or a table.
+    IDENTIFIER
+        A name (letters, digits, ``_``, ``-``, ``.``), e.g. the enclosure a
+        radiating surface belongs to. Not a quantity: no unit, no bounds.
+    """
+
+    QUANTITY = "quantity"
+    IDENTIFIER = "identifier"
+
 
 DEPENDENCE_ORDER = (Dependence.SPACE, Dependence.TIME, Dependence.FIELD)
 
@@ -69,14 +94,19 @@ class ParameterSpec:
     exclusive_minimum : bool, optional
         Whether ``minimum`` itself is refused (the value must be greater than
         it, e.g. a contact resistance > 0). ``False`` by default: inclusive.
+    kind : ParameterKind, optional
+        A quantity (default) or an identifier (a name, ADR 0022). An
+        identifier parameter has an empty ``unit``, no bounds, no
+        ``varies_in`` and is not a material property.
 
     Raises
     ------
     UnitError
         If ``unit`` is unknown or a bound has another dimension.
     InvariantViolationError
-        If ``minimum > maximum``, or ``needed_by_transient`` is set on a
-        required parameter (it is needed everywhere already).
+        If ``minimum > maximum``, ``needed_by_transient`` is set on a
+        required parameter (it is needed everywhere already), or an
+        identifier parameter has a unit, bounds or ``varies_in``.
     """
 
     name: Identifier
@@ -88,10 +118,26 @@ class ParameterSpec:
     needed_by_transient: bool = False
     varies_in: frozenset[Dependence] = field(default_factory=frozenset)
     exclusive_minimum: bool = False
+    kind: ParameterKind = ParameterKind.QUANTITY
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "varies_in", frozenset(self.varies_in))
+        if self.kind is ParameterKind.IDENTIFIER:
+            extras = [
+                what
+                for what, given in (
+                    ("unit", bool(self.unit)),
+                    ("minimum", self.minimum is not None),
+                    ("maximum", self.maximum is not None),
+                    ("varies_in", bool(self.varies_in)),
+                    ("needed_by_transient", self.needed_by_transient),
+                )
+                if given
+            ]
+            if extras:
+                msg = f"identifier parameter {self.name} takes no {', '.join(extras)}"
+                raise InvariantViolationError(msg)
         if self.required and self.needed_by_transient:
             msg = (
                 f"parameter {self.name}: needed_by_transient applies only to optional "
@@ -110,17 +156,23 @@ class ParameterSpec:
             msg = f"parameter {self.name}: minimum {self.minimum} exceeds maximum {self.maximum}"
             raise InvariantViolationError(msg)
 
+    @property
+    def is_identifier(self) -> bool:
+        """Whether the parameter takes a name rather than a value."""
+        return self.kind is ParameterKind.IDENTIFIER
+
     def check(
-        self, value: ParameterValue, *, context: str = "", scope: Scope | None = None
+        self, value: ParameterInput, *, context: str = "", scope: Scope | None = None
     ) -> None:
         """Check a value against this specification.
 
         Constants and table values are checked against the bounds; expressions
-        are not (ADR 0015, answer 5).
+        are not (ADR 0015, answer 5). An identifier parameter takes only an
+        :class:`Identifier`, and a quantity parameter never takes one.
 
         Parameters
         ----------
-        value : Quantity or Expression
+        value : Quantity, Expression or Identifier
             The value given by the user.
         context : str, optional
             Where the value comes from, prefixed to error messages.
@@ -131,15 +183,24 @@ class ParameterSpec:
         Raises
         ------
         UnitError
-            If the dimension is wrong.
+            If the dimension is wrong, or a name is given for a quantity.
         InvariantViolationError
-            If the value is out of bounds.
+            If the value is out of bounds, or an identifier parameter is given
+            a value.
         ExpressionError
             If an expression is not allowed here, uses unknown variables,
             has inconsistent units or depends on something outside
             :attr:`varies_in` (with the column, when there is one).
         """
         where = f"{context}: " if context else ""
+        if self.is_identifier:
+            if not isinstance(value, Identifier):
+                msg = f"{where}{self.name} must be a name, such as 'main', got {value}"
+                raise InvariantViolationError(msg)
+            return
+        if isinstance(value, Identifier):
+            msg = f"{where}{self.name} must be a value with a unit, got the name {value}"
+            raise UnitError(msg)
         if isinstance(value, Expression):
             self._check_expression(value, where, scope)
             return
@@ -209,40 +270,63 @@ class Parameters:
     """Immutable set of named parameter values, sorted by name.
 
     Build it with :meth:`of`. Supports ``len``, iteration over names, ``in``
-    and :meth:`get`.
+    and :meth:`get`. Values (constants, expressions, tables) are in
+    :attr:`items`; names given to identifier parameters (ADR 0022) are kept
+    apart in :attr:`labels`, so code that reads values never meets one.
 
     Parameters
     ----------
     items : tuple of (Identifier, Quantity or Expression)
         Unique names.
+    labels : tuple of (Identifier, Identifier), optional
+        Identifier parameters and the names they were given.
 
     Raises
     ------
     InvariantViolationError
-        If a name repeats.
+        If a name repeats (also between ``items`` and ``labels``).
     """
 
     items: tuple[tuple[Identifier, ParameterValue], ...] = ()
+    labels: tuple[tuple[Identifier, Identifier], ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants and sort by name."""
-        names = [name for name, _ in self.items]
+        names = [name for name, _ in self.items] + [name for name, _ in self.labels]
         if len(set(names)) != len(names):
             msg = "a parameter is given more than once"
             raise InvariantViolationError(msg)
         object.__setattr__(self, "items", tuple(sorted(self.items, key=lambda kv: kv[0])))
+        object.__setattr__(self, "labels", tuple(sorted(self.labels, key=lambda kv: kv[0])))
 
     @classmethod
     def of(
-        cls, values: Mapping[str, ParameterValue] | Mapping[Identifier, ParameterValue]
+        cls, values: Mapping[str, ParameterInput] | Mapping[Identifier, ParameterInput]
     ) -> Parameters:
-        """Create parameters from a mapping of names (``str`` or ``Identifier``) to values."""
-        return cls(tuple((Identifier(str(name)), value) for name, value in values.items()))
+        """Create parameters from a mapping of names (``str`` or ``Identifier``) to values.
+
+        An :class:`Identifier` value goes to :attr:`labels`; anything else to :attr:`items`.
+        """
+        items: list[tuple[Identifier, ParameterValue]] = []
+        labels: list[tuple[Identifier, Identifier]] = []
+        for name, value in values.items():
+            key = Identifier(str(name))
+            if isinstance(value, Identifier):
+                labels.append((key, value))
+            else:
+                items.append((key, value))
+        return cls(tuple(items), tuple(labels))
 
     @property
     def names(self) -> tuple[Identifier, ...]:
-        """Parameter names, sorted."""
-        return tuple(name for name, _ in self.items)
+        """Parameter names, sorted (values and identifiers together)."""
+        return tuple(name for name, _ in self.given)
+
+    @property
+    def given(self) -> tuple[tuple[Identifier, ParameterInput], ...]:
+        """Every parameter and what it was given, values and identifiers, sorted by name."""
+        pairs: list[tuple[Identifier, ParameterInput]] = [*self.items, *self.labels]
+        return tuple(sorted(pairs, key=lambda kv: kv[0]))
 
     def get(self, name: Identifier | str) -> Quantity:
         """Return the constant value of a parameter.
@@ -270,11 +354,36 @@ class Parameters:
         ------
         UnknownEntityError
             If there is no such parameter.
+        InvariantViolationError
+            If the parameter is an identifier; use :meth:`identifier`.
         """
         wanted = Identifier(str(name))
         for key, value in self.items:
             if key == wanted:
                 return value
+        if any(key == wanted for key, _ in self.labels):
+            msg = f"parameter {wanted} is a name, not a value; read it with identifier()"
+            raise InvariantViolationError(msg)
+        msg = f"no parameter {str(wanted)!r}; given: {_listing(self.names)}"
+        raise UnknownEntityError(msg)
+
+    def identifier(self, name: Identifier | str) -> Identifier:
+        """Return the name given to an identifier parameter (ADR 0022).
+
+        Raises
+        ------
+        UnknownEntityError
+            If there is no such parameter.
+        InvariantViolationError
+            If the parameter holds a value; use :meth:`value`.
+        """
+        wanted = Identifier(str(name))
+        for key, label in self.labels:
+            if key == wanted:
+                return label
+        if any(key == wanted for key, _ in self.items):
+            msg = f"parameter {wanted} is a value, not a name; read it with value()"
+            raise InvariantViolationError(msg)
         msg = f"no parameter {str(wanted)!r}; given: {_listing(self.names)}"
         raise UnknownEntityError(msg)
 
@@ -293,7 +402,7 @@ class Parameters:
 
     def __len__(self) -> int:
         """Return the number of parameters."""
-        return len(self.items)
+        return len(self.items) + len(self.labels)
 
 
 def check_parameters(
@@ -329,7 +438,7 @@ def check_parameters(
     if missing:
         msg = f"{context}: missing parameters {_listing(tuple(missing))}"
         raise InvariantViolationError(msg)
-    for name, value in given.items:
+    for name, value in given.given:
         by_name[name].check(value, context=context, scope=scope)
 
 

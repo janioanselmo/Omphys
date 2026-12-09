@@ -23,6 +23,7 @@ def test_variables_conditions_and_properties() -> None:
         "heat_flux": BoundaryConditionKind.NEUMANN,
         "convection": BoundaryConditionKind.ROBIN,
         "radiation": BoundaryConditionKind.ROBIN,
+        "surface_to_surface": BoundaryConditionKind.ROBIN,
         "surface_heat_source": BoundaryConditionKind.NEUMANN,
         "thermal_contact": BoundaryConditionKind.CONTACT,
     }
@@ -54,6 +55,10 @@ def test_varies_in_follows_adr_0015() -> None:
         ("convection", "external_temperature"): {space, time, field},
         ("radiation", "emissivity"): {space, time, field},
         ("radiation", "ambient_temperature"): {space, time, field},
+        # Constant emissivity first (ADR 0022); the enclosure is a name, not a value.
+        ("surface_to_surface", "emissivity"): set(),
+        ("surface_to_surface", "ambient_temperature"): set(),
+        ("surface_to_surface", "enclosure"): set(),
         # On an interface, a value may not depend on the temperature (ADR 0020, rule 6).
         ("surface_heat_source", "heat_flux"): {space, time},
         ("thermal_contact", "contact_resistance"): {space, time},
@@ -69,6 +74,7 @@ def test_placements_follow_adr_0020() -> None:
         "heat_flux": Placement.OUTER,
         "convection": Placement.OUTER,
         "radiation": Placement.OUTER,
+        "surface_to_surface": Placement.OUTER,
         "surface_heat_source": Placement.INTERFACE,
         "thermal_contact": Placement.INTERFACE,
     }
