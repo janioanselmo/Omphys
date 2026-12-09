@@ -88,6 +88,18 @@ formulation builds the spaces of its fields with `context.degree`, so list a
 degree in `degrees` only once the formulation does so and your MMS test checks
 that degree's convergence rate.
 
+A physics may also declare (ADR 0027; the heat module's `surface_to_surface`
+uses all of them):
+
+- `discretization_sections`: named blocks of its own numerical settings under
+  `discretization`, each with a `read` function (`DiscretizationSection`);
+- `rules`: checks over the whole setup that return errors, warnings or notes
+  located at a field (`SetupRule`, `Finding`);
+- `with_essential=True` on a non-essential condition type that may share a
+  boundary with a fixed value;
+- `unsolved="..."` on a condition type that `omphys validate` checks before
+  `omphys run` can solve it (the run refuses it with that text).
+
 ## 4. Publish the entry point
 
 ```toml

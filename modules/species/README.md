@@ -21,6 +21,23 @@ Not yet: several species and reactions between them, kinetics nonlinear in the
 concentration, diffusivity depending on the concentration or the temperature,
 porous media (porosity, retardation), coupling with a computed flow or with heat.
 
+## Decisions (Jânio, 2026-12-09)
+
+Answers to the questions of PR #83 (`SPECIES_PR83_QUESTIONS`):
+
+- **The conservative form stays.** A boundary without a condition blocks the
+  total flux (impermeable), an outlet of the flow needs `outflow`, and
+  `molar_flow` is exact
+  ([theory page](../../docs/theory/species-transport.md), "Weak form").
+- **SUPG on by default.** Decided: the advection source will stabilise with
+  `streamline_stabilization: 1` unless the model says otherwise, since the
+  added term fades where diffusion dominates. *Not yet in the code:* the
+  default is still 0 (off) on 2026-12-09; the switch is a code change of its
+  own (it must also keep SUPG off by default in a transient step with a
+  velocity that depends on time, which SUPG refuses).
+- **Velocity and reaction rate** stay sources per region for now;
+  physics-level parameters in the core are proposed in ADR 0027.
+
 ## Layout (ADR 0008)
 
 | Item | Where |

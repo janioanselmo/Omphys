@@ -72,7 +72,9 @@ between two regions.
   $\lambda^* = 2 \lambda \mu / (\lambda + 2 \mu)$.
 
 Both are per metre of depth: forces in N/m. The choice is the physics `type`;
-a 3D or axisymmetric model takes `solid_mechanics`.
+a 3D or axisymmetric model takes `solid_mechanics`. Plane stress stays a
+separate physics type rather than a setting of `solid_mechanics` (Jânio,
+2026-12-09).
 
 - **Axisymmetric** (`solid_mechanics` on a `2d_axisymmetric` model): the
   displacement is $(u_r, u_z)$, with no twist. The strain gains the hoop term
@@ -102,7 +104,8 @@ refused: it needs a mixed formulation, not available yet.
 
 For each named boundary and each component, `omphys run` reports
 `reaction_force_<axis>`: the force the surroundings exert on the body through
-the boundary, in N (3D, axisymmetric) or N/m (plane 2D). It is the consistent,
+the boundary, in N (3D, axisymmetric) or N/m (plane 2D); this is COMSOL's
+convention, kept on purpose (Jânio, 2026-12-09). It is the consistent,
 residual-based force, $R_i = \sum_{j \in \Gamma} r(\mathbf{u}_h; \mathbf{e}_i
 \varphi_j)$ at the fixed degrees of freedom (the residual
 $r = a - L$ tested with the shape functions of the boundary), plus the
