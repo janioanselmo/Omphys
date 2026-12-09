@@ -16,6 +16,7 @@ electric-busbar
 solid-cantilever
 species-reactive-channel
 joule-heating-wire
+radiation-between-surfaces
 ```
 
 Planned:
