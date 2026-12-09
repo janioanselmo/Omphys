@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-pde"
+version = "0.1.0"
+description = "Omphys physics module: a PDE written in the model file, in coefficient form."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Jânio Anselmo" }]
+keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "pde", "coefficient form"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+dependencies = ["omphys>=0.1,<0.2"]
+
+# This line is what makes the module visible to the core (ADR 0008).
+[project.entry-points."omphys.modules"]
+pde = "omphys_pde.manifest:MANIFEST"
+
+# A physics configured by the model's equation block (ADR 0026); the name must match.
+[project.entry-points."omphys.physics"]
+pde = "omphys_pde.domain:PDE"
+
+# FEniCSx weak form of the physics, by physics name (ADR 0013).
+[project.entry-points."omphys.fenicsx"]
+pde = "omphys_pde.infrastructure.fenicsx:PDE_FENICSX"
+
+[project.urls]
+Homepage = "https://github.com/janioanselmo/Omphys"
+Documentation = "https://janioanselmo.github.io/Omphys/"
+Source = "https://github.com/janioanselmo/Omphys"
+Issues = "https://github.com/janioanselmo/Omphys/issues"
+Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_pde"]
