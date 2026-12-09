@@ -42,16 +42,22 @@ elements are stiff in bending (shear locking): use P2 for beams and plates.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from omphys.domain.expressions import Dependence
 from omphys.domain.geometry import Space
 from omphys.domain.physics import (
+    BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
     FieldRank,
     FieldVariable,
+    Finding,
     ParameterSpec,
     PhysicsInterface,
+    PhysicsSetup,
     Placement,
+    Source,
     SourceType,
 )
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
@@ -168,6 +174,60 @@ MATERIAL_PROPERTIES = (
     _spec("density", "kg/m**3", "Density rho, for gravity.", required=False),
 )
 
+VECTOR_PREFIXES = {
+    "prescribed_displacement": "displacement",
+    "traction": "traction",
+    "body_force": "force_density",
+    "gravity": "acceleration",
+}
+"""Prefix of the vector components of each condition and source."""
+
+
+def solid_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Check a setup against the model's space (``PhysicsInterface.rules``).
+
+    Refuses a 1D model, plane stress outside plane 2D, a vector component the
+    space does not have (``traction_z`` in 2D, ``displacement_x`` when
+    axisymmetric) and a ``prescribed_displacement`` without any component.
+    """
+    if space is Space.LINE:
+        yield Finding("solid mechanics needs a 2d, 2d_axisymmetric or 3d model, not 1d")
+        return
+    if setup.interface.name == Identifier("solid_mechanics_plane_stress") and (
+        space is not Space.PLANE
+    ):
+        yield Finding(
+            f"plane stress is for plane 2d models; use solid_mechanics on a {space.value} model"
+        )
+        return
+    axes = components(space)
+    groups: tuple[tuple[str, tuple[BoundaryCondition | Source, ...]], ...] = (
+        ("boundary_conditions", setup.boundary_conditions),
+        ("sources", setup.sources),
+    )
+    for where, items in groups:
+        for index, item in enumerate(items):
+            prefix = VECTOR_PREFIXES.get(str(item.type))
+            if prefix is None:
+                continue
+            given = [str(n) for n in item.parameters.names if str(n).startswith(f"{prefix}_")]
+            for name in given:
+                if name.removeprefix(f"{prefix}_") not in axes:
+                    yield Finding(
+                        f"{item.type} gives {name}, but the components of a {space.value} "
+                        f"model are {', '.join(axes)}",
+                        (where, index, name),
+                    )
+            if str(item.type) == "prescribed_displacement" and not any(
+                name.removeprefix(f"{prefix}_") in axes for name in given
+            ):
+                yield Finding(
+                    "prescribed_displacement gives no component; give some of "
+                    + ", ".join(f"{prefix}_{a}" for a in axes),
+                    (where, index),
+                )
+
+
 DISPLACEMENT = FieldVariable(
     Identifier("displacement"), "m", rank=FieldRank.VECTOR, description="Displacement."
 )
@@ -182,6 +242,7 @@ SOLID_MECHANICS = PhysicsInterface(
     source_types=SOURCES,
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
+    rules=(solid_rules,),
 )
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
@@ -192,4 +253,5 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     source_types=SOURCES,
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
+    rules=(solid_rules,),
 )

@@ -44,6 +44,9 @@ Vector data are given by component, with the coordinate names of the model's
 space: `x`, `y` in plane 2D, `x`, `y`, `z` in 3D, `r`, `z` in 2D axisymmetric
 (`traction_x`, `displacement_r`, `force_density_z`, ...). A component left out of
 a traction, a body force or gravity is zero.
+`omphys validate` refuses a component the space does not have (`traction_z` in
+2D, `displacement_x` when axisymmetric), a `prescribed_displacement` without any
+component, plane stress outside plane 2D, and 1D models.
 
 ### Boundary conditions
 

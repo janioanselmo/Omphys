@@ -74,3 +74,86 @@ def test_components_follow_the_space() -> None:
 def test_example_validates() -> None:
     report = validate(EXAMPLE)
     assert report.ok, [str(p) for p in report.problems]
+
+
+RULES_MODEL = """\
+schema_version: 1
+name: rules
+geometry:
+  space: {space}
+  regions: [body]
+  boundaries: [a, b]
+  source: {{primitive: {primitive}, size: {size}, sides: {{a: xmin, b: xmax}}}}
+materials:
+  m: {{regions: body, properties: {{youngs_modulus: 1 GPa, poissons_ratio: 0.3}}}}
+physics:
+  solid:
+    type: {physics}
+    boundary_conditions:
+      - {{type: fixed, boundaries: a}}
+      - {condition}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+SPACES = {
+    "1d": ("interval", "[1 m]"),
+    "2d": ("rectangle", "[1 m, 1 m]"),
+    "3d": ("box", "[1 m, 1 m, 1 m]"),
+    "2d_axisymmetric": ("rectangle", "[1 m, 1 m]"),
+}
+
+
+@pytest.mark.parametrize(
+    ("space", "physics", "condition", "problem"),
+    [
+        ("2d", "solid_mechanics", "{type: traction, boundaries: b, traction_x: 1 Pa}", None),
+        (
+            "2d",
+            "solid_mechanics",
+            "{type: traction, boundaries: b, traction_z: 1 Pa}",
+            "traction gives traction_z, but the components of a 2d model are x, y",
+        ),
+        (
+            "2d_axisymmetric",
+            "solid_mechanics",
+            "{type: prescribed_displacement, boundaries: b, displacement_x: 0 m}",
+            "the components of a 2d_axisymmetric model are r, z",
+        ),
+        (
+            "3d",
+            "solid_mechanics",
+            "{type: prescribed_displacement, boundaries: b}",
+            "prescribed_displacement gives no component",
+        ),
+        (
+            "3d",
+            "solid_mechanics_plane_stress",
+            "{type: pressure, boundaries: b, pressure: 1 Pa}",
+            "plane stress is for plane 2d models",
+        ),
+        (
+            "1d",
+            "solid_mechanics",
+            "{type: pressure, boundaries: b, pressure: 1 Pa}",
+            "not 1d",
+        ),
+    ],
+)
+def test_rules_check_the_space(
+    space: str, physics: str, condition: str, problem: str | None, tmp_path: Path
+) -> None:
+    primitive, size = SPACES[space]
+    path = tmp_path / "model.yaml"
+    path.write_text(
+        RULES_MODEL.format(
+            space=space, primitive=primitive, size=size, physics=physics, condition=condition
+        ),
+        encoding="utf-8",
+    )
+    report = validate(path)
+    messages = [str(p) for p in report.problems]
+    if problem is None:
+        assert report.ok, messages
+    else:
+        assert any(problem in m for m in messages), messages
