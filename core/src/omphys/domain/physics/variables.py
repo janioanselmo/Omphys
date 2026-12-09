@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from omphys.domain.expressions import Dependence, Expression
-from omphys.domain.shared import Dimension, Identifier, Quantity
+from omphys.domain.shared import Dimension, Identifier, Quantity, si_symbol
 
 
 class FieldRank(Enum):
@@ -61,8 +61,16 @@ class FieldVariable:
 
     @property
     def si_unit(self) -> str:
-        """SI base unit of the field."""
+        """SI base unit of the field (``"kg*m**2/A/s**3"``), the form the code compares."""
         return Quantity.of(1, self.unit, difference=True).si_unit
+
+    @property
+    def si_symbol(self) -> str:
+        """SI unit of the field by the name of the derived unit (``"V"``), for outputs.
+
+        See :func:`~omphys.domain.shared.units.si_symbol`; the values stay in SI.
+        """
+        return si_symbol(self.unit)
 
     @property
     def dimension(self) -> Dimension:

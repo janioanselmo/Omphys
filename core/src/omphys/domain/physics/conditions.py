@@ -92,12 +92,24 @@ class BoundaryConditionType:
     placement : Placement, optional
         Where it may be applied: outer boundaries (default), interfaces or
         both (ADR 0020). A contact condition goes only on interfaces.
+    unsolved : str, optional
+        Why ``omphys run`` cannot solve the condition yet, for a type that
+        ``omphys validate`` already checks while its solver is being built
+        (e.g. ``"... ADR 0022 PR 4"``); ``omphys run`` refuses a model that
+        uses it, with this text. Empty (the default): the condition is solved.
+    with_essential : bool, optional
+        Whether it may share a boundary with an essential (Dirichlet)
+        condition. ``False`` by default: a fixed field leaves nothing for a
+        flux condition to set. A condition whose boundary also acts on other
+        boundaries sets it ``True``: a surface at a fixed temperature still
+        radiates to the surfaces it sees (ADR 0022). An essential type
+        cannot set it.
 
     Raises
     ------
     InvariantViolationError
-        If a parameter name repeats, or a contact condition is not placed
-        only on interfaces.
+        If a parameter name repeats, a contact condition is not placed only
+        on interfaces, or an essential condition sets ``with_essential``.
     """
 
     name: Identifier
@@ -105,6 +117,8 @@ class BoundaryConditionType:
     parameters: tuple[ParameterSpec, ...]
     description: str = ""
     placement: Placement = Placement.OUTER
+    unsolved: str = ""
+    with_essential: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -115,6 +129,12 @@ class BoundaryConditionType:
             msg = (
                 f"boundary condition type {self.name}: a {self.kind.value} condition "
                 "must be placed only on interfaces"
+            )
+            raise InvariantViolationError(msg)
+        if self.kind.is_essential and self.with_essential:
+            msg = (
+                f"boundary condition type {self.name}: an essential condition sets no "
+                "with_essential"
             )
             raise InvariantViolationError(msg)
 

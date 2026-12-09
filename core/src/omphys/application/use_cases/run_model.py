@@ -27,6 +27,7 @@ from omphys.application.ports.simulation import (
     SolveResult,
 )
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.domain.model import SimulationModel
 from omphys.domain.results import LineProbe, PointProbe, Probe
 
 MANIFEST_NAME = "manifest.json"
@@ -212,6 +213,8 @@ def run_model(
     if not validation.ok or validation.model is None or validation.document is None:
         return RunReport(validation, output_dir, problems=validation.problems)
     model = validation.model
+    if refused := _unsolved_conditions(model):
+        return RunReport(validation, output_dir, problems=refused)
     if output_dir is None:
         output_dir = path.parent / RESULTS_FOLDER / str(model.name)
     started = clock()
@@ -260,3 +263,28 @@ def run_model(
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
     return RunReport(validation, output_dir, mesh, result, (), manifest)
+
+
+def _unsolved_conditions(model: SimulationModel) -> tuple[Problem, ...]:
+    """Refuse conditions that are validated but cannot be solved yet (``unsolved``).
+
+    A physics may publish a condition type before its solver exists, so that
+    ``omphys validate`` checks models that use it (e.g. surface-to-surface
+    radiation, ADR 0022 PR 3); ``omphys run`` stops before meshing, with the
+    reason the type gives.
+    """
+    problems = []
+    for setup in model.physics:
+        reported = set()
+        for index, condition in enumerate(setup.boundary_conditions):
+            reason = setup.interface.boundary_condition_type(condition.type).unsolved
+            if reason and condition.type not in reported:  # once per type, at the first
+                reported.add(condition.type)
+                problems.append(
+                    Problem(
+                        f"physics {setup.label}: boundary condition {condition.type} cannot "
+                        f"be solved yet: {reason}",
+                        ("physics", str(setup.label), "boundary_conditions", index),
+                    )
+                )
+    return tuple(problems)

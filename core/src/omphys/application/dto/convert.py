@@ -66,11 +66,14 @@ from omphys.domain.physics import (
     BoundaryCondition,
     Discretization,
     InitialCondition,
+    ParameterInput,
     Parameters,
     ParameterSpec,
     ParameterValue,
     PhysicsInterface,
     PhysicsSetup,
+    SettingsError,
+    Severity,
     Source,
     check_initial_value,
     check_parameters,
@@ -245,6 +248,27 @@ def parameter_value(name: str, value: Any) -> ParameterValue:
     return quantity(value)
 
 
+def identifier_value(name: str, value: Any) -> Identifier:
+    """Read the value of an identifier parameter: a name, such as ``oven`` (ADR 0022).
+
+    Raises
+    ------
+    InvariantViolationError
+        If the value is not text, or not a valid name.
+    """
+    if not isinstance(value, str):
+        msg = (
+            f"parameter {name}: expected a name (letters, digits, _ - .; starting with a "
+            f"letter), got {value!r}"
+        )
+        raise InvariantViolationError(msg)
+    try:
+        return Identifier(value)
+    except InvariantViolationError as error:
+        msg = f"parameter {name}: {error}"
+        raise InvariantViolationError(msg) from error
+
+
 # --------------------------------------------------------------------------- materials
 
 
@@ -324,11 +348,15 @@ class _Converter:
         self.materials = materials
         self.problems: list[Problem] = []
         self.warnings: list[Problem] = []
+        self.notes: list[Problem] = []
         self.coordinates: tuple[str, ...] = COORDINATES
 
     def attempt(self, location: Location, build: Callable[..., T], *args: Any) -> T | None:
         try:
             return build(*args)
+        except SettingsError as error:  # inside a block of settings: down to its key
+            self.problems.append(Problem.of(error, (*location, *error.path)))
+            return None
         except (DomainError, DocumentError) as error:
             self.problems.append(Problem.of(error, location))
             return None
@@ -357,7 +385,7 @@ class _Converter:
         assert name is not None and geometry is not None and mesh is not None
         assert output is not None
         try:
-            return SimulationModel(
+            model = SimulationModel(
                 name=name,
                 geometry=geometry,
                 materials=tuple(a for a in assignments if a is not None),
@@ -374,6 +402,12 @@ class _Converter:
                 for message, path in zip(error.problems, error.paths, strict=True)
             )
             return None
+        for finding in model.findings():
+            if finding.severity is Severity.WARNING:
+                self.warnings.append(Problem(finding.message, finding.path))
+            elif finding.severity is Severity.NOTE:
+                self.notes.append(Problem(finding.message, finding.path))
+        return model
 
     def geometry(self, doc: GeometryDoc) -> Geometry | None:
         """Build the geometry; interfaces are checked one by one, at their own entries."""
@@ -508,6 +542,8 @@ class _Converter:
         by_name = {str(spec.name): spec for spec in specs or ()}
         context = str(doc.type)
         scope = interface.scope(self.coordinates) if interface else Scope(self.coordinates)
+        if specs is None and interface is not None:  # unknown type: say that, not more
+            return self.attempt(where, partial(build, scope=scope), doc, interface)
         good = True
         for name, value in (doc.model_extra or {}).items():
             checked = self.attempt(
@@ -558,11 +594,8 @@ class _Converter:
         regions = self.attempt(
             (*where, "regions"), lambda: tuple(Identifier(r) for r in doc.regions)
         )
-        discretization = self.attempt(
-            (*where, "discretization", "degree"),
-            _discretization,
-            doc.discretization,
-            interface,
+        discretization = self.discretization(
+            (*where, "discretization"), doc.discretization, interface
         )
         parts = [interface, regions, discretization, *conditions, *sources, *initial]
         if any(part is None for part in parts):
@@ -579,6 +612,31 @@ class _Converter:
                 tuple(i for i in initial if i is not None),
                 discretization,
             ),
+        )
+
+    def discretization(
+        self,
+        where: Location,
+        doc: DiscretizationDoc | None,
+        interface: PhysicsInterface | None,
+    ) -> Discretization | None:
+        """Read the degree and each block of physics settings, each at its own key.
+
+        A block (``discretization.<name>``) is read by the physics'
+        :class:`~omphys.domain.physics.DiscretizationSection`; its errors point
+        inside the block. With an unknown physics only the degree is read.
+        """
+        degree = self.attempt((*where, "degree"), _degree, doc, interface)
+        sections: list[tuple[Identifier, object] | None] = []
+        for name, raw in ((doc.model_extra or {}) if doc is not None else {}).items():
+            if interface is None:
+                continue
+            sections.append(self.attempt((*where, name), _section, interface, name, raw))
+        if degree is None or any(section is None for section in sections):
+            return None
+        return self.attempt(
+            where,
+            lambda: Discretization(degree, tuple(s for s in sections if s is not None)),
         )
 
     def study(self, label: str, doc: StudyDoc) -> Study | None:
@@ -651,38 +709,40 @@ def _model_property(name: str, value: PropertyDoc | QuantityText) -> Property:
 def _boundary_condition(
     doc: BoundaryConditionDoc, interface: PhysicsInterface | None, *, scope: Scope
 ) -> BoundaryCondition:
+    kind = Identifier(doc.type)
+    # Check the type first, so the error points to this condition (and its specs tell
+    # which parameters are names).
+    specs = interface.boundary_condition_type(kind).parameters if interface else ()
     condition = BoundaryCondition(
-        Identifier(doc.type),
-        tuple(Identifier(b) for b in doc.boundaries),
-        _parameters(doc.model_extra),
+        kind, tuple(Identifier(b) for b in doc.boundaries), _parameters(doc.model_extra, specs)
     )
-    if interface is not None:  # check here too, so the error points to this condition
-        bc_type = interface.boundary_condition_type(condition.type)
-        check_parameters(
-            condition.parameters, bc_type.parameters, context=f"{condition.type}", scope=scope
-        )
+    if interface is not None:
+        check_parameters(condition.parameters, specs, context=f"{condition.type}", scope=scope)
     return condition
 
 
 def _source(doc: SourceDoc, interface: PhysicsInterface | None, *, scope: Scope) -> Source:
+    kind = Identifier(doc.type)
+    specs = interface.source_type(kind).parameters if interface else ()
     regions = tuple(Identifier(r) for r in doc.regions)
-    source = Source(Identifier(doc.type), regions, _parameters(doc.model_extra))
+    source = Source(kind, regions, _parameters(doc.model_extra, specs))
     if interface is not None:  # check here too, so the error points to this source
-        source_type = interface.source_type(source.type)
-        check_parameters(
-            source.parameters, source_type.parameters, context=f"{source.type}", scope=scope
-        )
+        check_parameters(source.parameters, specs, context=f"{source.type}", scope=scope)
     return source
 
 
-def _discretization(
-    doc: DiscretizationDoc | None, interface: PhysicsInterface | None
-) -> Discretization:
+def _degree(doc: DiscretizationDoc | None, interface: PhysicsInterface | None) -> int:
     """Read the element degree and check it against the physics, if the physics is known."""
     discretization = Discretization() if doc is None else Discretization(doc.degree)
     if interface is not None:  # check here too, so the error points to the degree
         interface.check_discretization(discretization)
-    return discretization
+    return discretization.degree
+
+
+def _section(interface: PhysicsInterface, name: str, raw: Any) -> tuple[Identifier, object]:
+    """Read a block of physics settings under ``discretization`` (e.g. ``surface_to_surface``)."""
+    section = interface.discretization_section(name)
+    return section.name, section.read(raw)
 
 
 def _initial(
@@ -697,17 +757,27 @@ def _initial(
 
 def _parameter(
     name: str, value: Any, specs: dict[str, ParameterSpec], context: str, scope: Scope
-) -> ParameterValue:
+) -> ParameterInput:
     """Read one parameter and check it against its specification, if one is known."""
-    v = parameter_value(name, value)
-    if name in specs:
-        specs[name].check(v, context=context, scope=scope)
+    spec = specs.get(name)
+    v = (
+        identifier_value(name, value)
+        if spec and spec.is_identifier
+        else parameter_value(name, value)
+    )
+    if spec is not None:
+        spec.check(v, context=context, scope=scope)
     return v
 
 
-def _parameters(extra: dict[str, Any] | None) -> Parameters:
+def _parameters(extra: dict[str, Any] | None, specs: tuple[ParameterSpec, ...]) -> Parameters:
+    """Read the parameters of a condition or source; names for identifier parameters."""
+    names = {str(spec.name) for spec in specs if spec.is_identifier}
     return Parameters.of(
-        {name: parameter_value(name, value) for name, value in (extra or {}).items()}
+        {
+            name: identifier_value(name, value) if name in names else parameter_value(name, value)
+            for name, value in (extra or {}).items()
+        }
     )
 
 
@@ -754,6 +824,7 @@ def to_model(
     catalog: PhysicsCatalog,
     materials: MaterialRepository,
     warnings: list[Problem] | None = None,
+    notes: list[Problem] | None = None,
 ) -> tuple[SimulationModel | None, tuple[Problem, ...]]:
     """Convert a model document into a :class:`SimulationModel`.
 
@@ -768,6 +839,9 @@ def to_model(
     warnings : list of Problem, optional
         Receives the warnings found (legal but suspicious values, such as
         ``temperature + 5[degC]``), when given.
+    notes : list of Problem, optional
+        Receives the notes of the physics' rules for the validation summary
+        (e.g. the radiation enclosures and their surfaces), when given.
 
     Returns
     -------
@@ -778,4 +852,6 @@ def to_model(
     model = converter.model(doc)
     if warnings is not None:
         warnings.extend(converter.warnings)
+    if notes is not None:
+        notes.extend(converter.notes)
     return model, tuple(converter.problems)

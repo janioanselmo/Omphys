@@ -380,7 +380,7 @@ class FenicsxSolverBackend:
         sampler = (
             None
             if points is None
-            else ProbeOutput(output_dir, stem, points, forms.field_name, variable.si_unit)
+            else ProbeOutput(output_dir, stem, points, forms.field_name, variable.si_symbol)
         )
         monitor = TableRangeMonitor(context, forms.field_name, variable.si_unit)
         with (
@@ -465,7 +465,7 @@ class FenicsxSolverBackend:
         high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
         index_map = uh.function_space.dofmap.index_map
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
-        summary = FieldSummary(label, forms.field_name, variable.si_unit, low, high, instant)
+        summary = FieldSummary(label, forms.field_name, variable.si_symbol, low, high, instant)
         report = getattr(formulation, "boundary_quantities", None)
         items: list[BoundaryIntegrand | BoundaryReaction] = (
             [] if report is None else report(context, setup, uh)
@@ -623,7 +623,7 @@ class FenicsxSolverBackend:
         sampler = (
             None
             if points is None
-            else ProbeOutput(output_dir, stem, points, field_name, variable.si_unit)
+            else ProbeOutput(output_dir, stem, points, field_name, variable.si_symbol)
         )
         monitor = TableRangeMonitor(context, field_name, variable.si_unit)
         output = BrokenFieldOutput(
@@ -731,7 +731,7 @@ class FenicsxSolverBackend:
         states[label] = field
         if departures is not None:
             departures.extend(monitor.departures())
-        summary = _broken_summary(label, field_name, variable.si_unit, solutions, instant)
+        summary = _broken_summary(label, field_name, variable.si_symbol, solutions, instant)
         dofs = sum(
             s.function_space.dofmap.index_map.size_global * s.function_space.dofmap.index_map_bs
             for s in solutions
