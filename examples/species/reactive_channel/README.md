@@ -30,7 +30,7 @@ dispersion) and `A` negligible except in a 1 mm layer at the outlet. Hence
 | --- | --- | --- |
 | `c` at the outlet | 0.36861 mol/m³ | `probes`, last point |
 | `molar_flow`, outlet | +3.6861e-5 mol/(m·s) | manifest, leaves the channel |
-| `molar_flow`, inlet | -1.00100e-4 mol/(m·s) | manifest, enters (`u H + D λ₂ H`) |
+| `molar_flow`, inlet | -1.00100e-4 mol/(m·s) | manifest, enters (`(u − D λ₂) H`) |
 | consumed by the reaction | 6.324e-5 mol/(m·s) | the difference |
 
 The flows are per metre of depth (a plane 2D model). The consistent flows of the
