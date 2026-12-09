@@ -15,6 +15,7 @@ and a short README explaining what it shows.
 | [`solid/cantilever`](solid/cantilever/README.md) | Linear elastic steel cantilever in plane stress (P2): tip deflection against Euler-Bernoulli, reaction force at the clamp, von Mises stress. |
 | [`solid/cantilever_modes`](solid/cantilever_modes/README.md) | Natural frequencies of a 3D steel cantilever (P2, `eigenfrequency` step): the first bending pairs against Euler-Bernoulli, mode shapes as an XDMF series indexed by mode number. |
 | [`species/reactive_channel`](species/reactive_channel/README.md) | Steady transport along a channel with plug flow, dispersion and first-order decay, SUPG on (the default): outlet concentration and molar flows against the closed form. |
+| [`pde/boundary_layer`](pde/boundary_layer/README.md) | A convection-diffusion-reaction equation written in coefficient form (`pde` physics): the outlet boundary layer and the boundary flows against the closed form. |
 | [`multiphysics/joule_wire`](multiphysics/joule_wire/README.md) | Copper wire heated by its own current: electric currents and heat transfer coupled by `joule_heating`, with the conductivity tabulated in the temperature (one coupled group, segregated fixed point); Joule power against U I. |
 
 ```bash
@@ -23,6 +24,7 @@ omphys run examples/electric/busbar/model.yaml        # electric currents: 298 A
 omphys run examples/solid/cantilever/model.yaml       # linear elasticity: 0.160 mm at the tip
 omphys run examples/solid/cantilever_modes/model.yaml # natural frequencies: 40.8 Hz (twice)
 omphys run examples/species/reactive_channel/model.yaml  # species: c = 0.3686 mol/m^3 at the outlet
+omphys run examples/pde/boundary_layer/model.yaml     # generic PDE: u = 0.6095 mol/m^3 at x = 0.5 m
 omphys run examples/multiphysics/joule_wire/model.yaml  # Joule heating: 307.1 K, 17.75 A
 omphys run examples/thermal/steel_wall/model.yaml   # needs the FEM engine (conda, Docker or WSL2)
 omphys run examples/thermal/copper_slab/model.yaml  # transient: an XDMF time series
