@@ -5,8 +5,9 @@
   ``j = sigma U / L``, a uniform source ``q = sigma (U / L)^2`` and, with both
   ends at T_s, ``T = T_s + q s (L - s) / (2 k)``, exact with P2; the Joule power
   is ``U j``.
-- Electric on the middle layer only and heat everywhere need a coupling across
-  meshes (ADR 0025, PR 3): refused with a clear message.
+- Electric on the middle layer only and heat everywhere: a coupling across
+  meshes (ADR 0025, PR 3); with both ends at T_s the profile is quadratic in
+  the wire and linear outside, exact with P2.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from omphys.interfaces.api import run
@@ -87,12 +89,56 @@ def test_electric_and_heat_on_the_same_regions(
     assert regions == {"electric": ["wire"], "heat": ["wire"]}
 
 
-def test_coupling_across_meshes_is_refused(
-    write_model: Callable[[str, str], Path], shared_dir: Path
+def _layered_temperature(x: float) -> float:
+    """Heat on the three layers, the source in the wire only, both ends at T_s.
+
+    In ``a`` the temperature is ``T_s + A x``, in ``c`` ``T_s + C (end - x)``, in
+    the wire ``T_1 + B s - q s^2 / (2 k)``; continuity of T and of the flux at
+    both interfaces gives ``A``, ``B``, ``C`` and ``T_1``.
+    """
+    q = SIGMA * (U / LENGTH) ** 2
+    k_out = 0.2
+    la, lc = START, 0.060 - START - LENGTH
+    # Unknowns A, B, C (T_1 = T_s + A la): flux at the start of the wire, flux and
+    # temperature at its end.
+    a_ = np.array(
+        [
+            [k_out, -K, 0.0],
+            [0.0, K, k_out],
+            [la, LENGTH, -lc],
+        ]
+    )
+    b_ = np.array([0.0, q * LENGTH, q * LENGTH**2 / (2 * K)])
+    first, slope, last = np.linalg.solve(a_, b_)
+    if x <= START:
+        return TS + first * x
+    if x >= START + LENGTH:
+        return TS + last * (0.060 - x)
+    s = x - START
+    return TS + first * la + slope * s - q * s**2 / (2 * K)
+
+
+def test_electric_on_the_wire_heat_everywhere(
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
 ) -> None:
+    """Coupling across meshes (ADR 0025, PR 3): V on the wire's sub-mesh, T on the whole mesh.
+
+    The Joule source of the potential on the sub-mesh heats the whole-mesh
+    temperature; P2 holds the piecewise quadratic profile exactly.
+    """
     text = MODEL.format(heat_regions="", held="[start, end]")
-    report = run(write_model("joule_across", text), shared_dir / "across")
-    assert not report.ok
-    assert any("coupling across meshes is ADR 0025 PR 3" in str(p) for p in report.problems), [
-        str(p) for p in report.problems
-    ]
+    out = shared_dir / "across"
+    report = run(write_model("joule_across", text), out)
+    assert report.ok, [str(p) for p in report.problems]
+    rows = probe_rows(out / "main_heat_probes.csv")
+    assert rows
+    for row in rows:
+        x = float(row["x [m]"])
+        assert float(row["temperature [K]"]) == pytest.approx(_layered_temperature(x), abs=1e-9)
+    [entry] = report.manifest["engine"]["coupling"]
+    [power] = [q for q in entry["quantities"] if q["region"] is None]
+    assert power["value"] == pytest.approx(U * SIGMA * U / LENGTH, rel=1e-9)
+    regions = {e["physics"]: e["regions"] for e in report.manifest["engine"]["subdomains"]}
+    assert regions == {"electric": ["wire"]}

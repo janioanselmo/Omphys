@@ -52,8 +52,11 @@ u_i^{prev}`. After each sweep the loop has converged when, for every member,
 the relative change of its field over the sweep,
 :math:`\|u_i - u_i^{prev}\|_{L^2} / \|u_i\|_{L^2}`, and its residual relative to
 the residual at the zero field, :math:`\|R_i(u)\| / \|R_i(0)\|`, are both below
-the tolerance. The zero-field residual carries the data of the problem
-(sources, Dirichlet values, the previous time level) in the residual's own
+the tolerance (a row with no data of its own, :math:`\|R_i(0)\| = 0`, is
+measured against its residual at the start). With an iterative linear solver
+each member's Krylov solve stops by the true residual, the norm the loop
+measures (:func:`_member_options`). The zero-field residual carries the data of
+the problem (sources, Dirichlet values, the previous time level) in the residual's own
 units, so the test is scale-free and does not loosen with a poor start, as in
 :mod:`~omphys.infrastructure.fenicsx.nonlinear`. Every norm is reduced over
 the processes, so every rank takes the same decision. Not converging within
@@ -81,9 +84,12 @@ is not symmetric, so the iterative solver's conjugate gradients become GMRES
 physics have different units (ampere and watt for Joule heating), so after
 Newton's method has stopped by the norm of the whole residual, each row is also
 checked against its own data: :math:`\|R_i(u)\| \le \mathrm{rtol}\,
-\|R_i(0)\|` (or below ``absolute_tolerance``), measured with
+\|R_i(0)\|` (its residual at the start when :math:`\|R_i(0)\|` is zero,
+as in the segregated loop; or below ``absolute_tolerance``), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
-converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs).
+converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
+from the accepted state and without the continuation; a run that cannot
+improve ends them).
 At the first instant of a transient step the quasi-static members are solved
 together the same way, the others held at their initial values. Newton's
 iterations are reported as the group's iterations.
@@ -324,7 +330,12 @@ class _Member:
                 residual = change + theta * spatial + (1 - theta) * ufl.replace(spatial, to_old)
         self.residual = residual
         self.newton = NewtonSolver(
-            residual, self.u, self.forms.bcs, options, f"omphys_{self.stem}_"
+            residual,
+            self.u,
+            self.forms.bcs,
+            options,
+            f"omphys_{self.stem}_",
+            self.context.entity_maps,
         )
         self._diff = None
         self._size = None
@@ -440,6 +451,7 @@ class _Block:
             bcs,
             block_options(options),
             f"omphys_{stems}_monolithic_",
+            self.members[0].context.entity_maps,
         )
 
     @property
@@ -473,43 +485,82 @@ class _Block:
     def solve(self, rtol: float, atol: float, statistics: CouplingStatistics) -> None:
         """Solve the group from its current fields; every row converged on its own scale.
 
+        A row's scale is its zero-field residual or, when that is zero or not
+        finite, its residual at the start, as in the segregated loop
+        (:func:`_row_scales`). The extra runs start from a state Newton's method
+        has already accepted, so they run without the continuation: one that
+        fails (a line search that cannot reduce a residual at round-off) leaves
+        the fields as they were and ends the retries.
+
         Raises
         ------
         SimulationError
             If Newton's method fails, or a row is still not converged after
             :data:`ROW_RETRIES` more runs.
         """
-        scales = []
-        for zero in self.row_norms(at_zero=True):
-            scales.append(zero if math.isfinite(zero) and zero > 0 else 1.0)
+        scales = _row_scales(self.row_norms(at_zero=True), self.row_norms)
         iterations = 0
         relative: list[float] = []
-        for _ in range(ROW_RETRIES + 1):
-            try:
-                iterations += self.newton.solve()
-            except SimulationError as error:
-                msg = f"physics {self.labels} (monolithic): {error}"
-                raise SimulationError(msg) from error
-            norms = self.row_norms()
-            relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
-            if all(r <= rtol or n <= atol for r, n in zip(relative, norms, strict=True)):
-                break
-        else:
-            listing = ", ".join(
-                f"{m.label} {r:.3g}" for m, r in zip(self.members, relative, strict=True)
-            )
-            msg = (
-                f"physics {self.labels} (monolithic): Newton's method stopped by the whole "
-                f"residual, but not every physics' rows converged (relative residuals "
-                f"{listing}; solver.relative_tolerance {rtol:g}); try a smaller "
-                "solver.absolute_tolerance or coupling_strategy: segregated"
-            )
-            raise SimulationError(msg)
+        continuation = self.newton.continuation
+        try:
+            for retry in range(ROW_RETRIES + 1):
+                if retry:
+                    self.newton.continuation = False
+                stuck = False
+                try:
+                    iterations += self.newton.solve()
+                except SimulationError as error:
+                    if not retry:
+                        msg = f"physics {self.labels} (monolithic): {error}"
+                        raise SimulationError(msg) from error
+                    stuck = True  # the accepted fields are left as they were
+                norms = self.row_norms()
+                relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
+                if all(r <= rtol or n <= atol for r, n in zip(relative, norms, strict=True)):
+                    break
+                if stuck:
+                    self._not_converged(relative, rtol)
+            else:
+                self._not_converged(relative, rtol)
+        finally:
+            self.newton.continuation = continuation
         statistics.iterations += iterations
         statistics.largest = max(statistics.largest, iterations)
         statistics.residuals.update(
             {m.label: r for m, r in zip(self.members, relative, strict=True)}
         )
+
+    def _not_converged(self, relative: Sequence[float], rtol: float) -> None:
+        """Raise the error of rows that do not converge on their own scale."""
+        listing = ", ".join(
+            f"{m.label} {r:.3g}" for m, r in zip(self.members, relative, strict=True)
+        )
+        msg = (
+            f"physics {self.labels} (monolithic): Newton's method stopped by the whole "
+            f"residual, but not every physics' rows converged (relative residuals "
+            f"{listing}; solver.relative_tolerance {rtol:g}); try a smaller "
+            "solver.absolute_tolerance or coupling_strategy: segregated"
+        )
+        raise SimulationError(msg)
+
+
+def _row_scales(zero: Sequence[float], current: Callable[[], Sequence[float]]) -> list[float]:
+    """Scale of each row's residual: its zero-field norm, else its current one, else 1.
+
+    A row whose zero-field residual is zero or not finite (no data of its own)
+    is measured against its residual at the start, as the segregated loop
+    does; ``current`` is evaluated only if some row needs it.
+    """
+    scales = list(zero)
+    now: Sequence[float] | None = None
+    for i, value in enumerate(scales):
+        if math.isfinite(value) and value > 0:
+            continue
+        if now is None:
+            now = current()
+        value = now[i]
+        scales[i] = value if math.isfinite(value) and value > 0 else 1.0
+    return scales
 
 
 def _placeholder(context: FenicsxContext, rank: FieldRank) -> Any:
@@ -533,7 +584,7 @@ def _others(
 
 def solve_cluster(
     model: SimulationModel,
-    mesh: MeshedGeometry,
+    meshes: Mapping[str, MeshedGeometry],
     step: Step,
     groups: Sequence[tuple[str, ...]],
     settings: CouplingSettings,
@@ -543,15 +594,21 @@ def solve_cluster(
     states: dict[str, Any],
     frozen: Mapping[str, Any],
     now: float,
-    points: ProbePoints | None,
+    points: Mapping[str, ProbePoints | None],
     nonlinear_storage: list[str],
+    entity_maps: Sequence[Any] = (),
 ) -> ClusterResult:
     """Solve the physics of a cluster together over a step (see the module docstring).
 
     Parameters
     ----------
-    model, mesh, step
-        The model, its mesh and the study step.
+    model : SimulationModel
+        The model.
+    meshes : mapping of str to MeshedGeometry
+        The mesh of every physics of the model, by label: the whole mesh, or
+        the sub-mesh of its regions (ADR 0025).
+    step : Step
+        The study step.
     groups : sequence of tuple of str
         The coupled groups of the cluster, in solve order (physics labels).
     settings : CouplingSettings
@@ -571,10 +628,14 @@ def solve_cluster(
         field name.
     now : float
         Time of a stationary step, in s.
-    points : ProbePoints or None
-        The model's probes.
+    points : mapping of str to ProbePoints or None
+        The model's probes located on each member's mesh.
     nonlinear_storage : list of str
         Receives the labels of members whose stored quantity is nonlinear.
+    entity_maps : sequence, optional
+        Entity maps relating the sub-meshes to the whole mesh, when the members
+        (or the fields they read) live on different meshes: every form is
+        compiled with them (ADR 0025, PR 3).
 
     Raises
     ------
@@ -602,11 +663,13 @@ def solve_cluster(
             raise SimulationError(msg)
     transient = isinstance(step, Transient)
     start_time = step.span.start.si_value if isinstance(step, Transient) else now
-    clock = fem.Constant(mesh.handle.mesh, default_scalar_type(start_time))
+    # Constants may sit on any mesh of the family when the forms carry the entity maps.
+    base = meshes[labels[0]].handle.mesh
+    clock = fem.Constant(base, default_scalar_type(start_time))
     members = {
         label: _Member(
             model,
-            mesh,
+            meshes[label],
             setups[label],
             step,
             load_formulation(str(setups[label].interface.name)),
@@ -615,6 +678,8 @@ def solve_cluster(
         )
         for label in labels
     }
+    for member in members.values():
+        member.context.entity_maps = list(entity_maps)
     placeholders = {m.field_name: m.placeholder for m in members.values()}
     for member in members.values():
         member.context.fields = _others(placeholders, member.field_name, frozen)
@@ -629,16 +694,16 @@ def solve_cluster(
         member.context.fields = _others(real, member.field_name, frozen)
         if member.storage is not None and member.label not in nonlinear_storage:
             nonlinear_storage.append(member.label)
-    couplings = _add_coupling_terms(model, mesh, step, members, states, frozen)
+    couplings = _add_coupling_terms(model, meshes, step, members, states, frozen, entity_maps)
     # Residuals and solvers.
     options = newton_options(step.solver, petsc_options(step.solver))
-    rate = fem.Constant(mesh.handle.mesh, default_scalar_type(1.0))
-    old_time = fem.Constant(mesh.handle.mesh, default_scalar_type(start_time))
+    rate = fem.Constant(base, default_scalar_type(1.0))
+    old_time = fem.Constant(base, default_scalar_type(start_time))
     scheme = THETA[step.scheme] if isinstance(step, Transient) else 1.0
-    theta = fem.Constant(mesh.handle.mesh, default_scalar_type(scheme)) if scheme != 1 else None
+    theta = fem.Constant(base, default_scalar_type(scheme)) if scheme != 1 else None
     old = {m.u: m.previous for m in members.values()}
     for member in members.values():
-        member.compile(old, rate, old_time, theta, options)
+        member.compile(old, rate, old_time, theta, _member_options(options))
     statistics = CouplingStatistics()
     member_groups = [[members[label] for label in group] for group in groups]
     monolithic = strategy == CouplingStrategy.MONOLITHIC.value
@@ -690,12 +755,13 @@ def solve_cluster(
                     model.output.formats,
                 )
             )
-            if points is not None:
+            located = points.get(label)
+            if located is not None:
                 samplers[label] = stack.enter_context(
                     ProbeOutput(
                         output_dir,
                         stems[label],
-                        points,
+                        located,
                         member.field_name,
                         member.variable.si_symbol,
                     )
@@ -858,6 +924,25 @@ def _with_block(own: NewtonStatistics, block: NewtonStatistics | None) -> Newton
     return total
 
 
+def _member_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    r"""PETSc options of a member's own Newton solver: a Krylov solve stops by the true residual.
+
+    By default PETSc's conjugate gradient stops by the *preconditioned*
+    residual, whose ``ksp_atol`` is reached long before the true residual
+    meets the segregated loop's tolerance relative to :math:`\|R_i(0)\|` (a
+    Kohlrausch bar whose zero-field residual is 4e8 A stalled at a relative
+    residual of 2.7e-11 against a tolerance of 1e-11: every sweep's linear
+    solve stopped at 0 iterations and changed nothing). Stopping by the
+    unpreconditioned norm, the norm Newton's method and the loop measure,
+    makes each solve reduce the residual the loop checks. A direct solve
+    (``preonly``) is left as it is.
+    """
+    member = dict(options)
+    if member.get("ksp_type", "preonly") != "preonly":
+        member["ksp_norm_type"] = "unpreconditioned"
+    return member
+
+
 def _solve_member(member: _Member, relaxation: float) -> None:
     """Solve one member, naming it in the error."""
     try:
@@ -879,12 +964,9 @@ def _iterate(
     SimulationError
         If it does not converge within ``settings.max_iterations`` sweeps.
     """
-    scales = {}
-    for member in group:
-        zero = member.residual_norm(at_zero=True)
-        if not (math.isfinite(zero) and zero > 0):
-            zero = member.residual_norm()
-        scales[member.label] = zero if math.isfinite(zero) and zero > 0 else 1.0
+    zero = [m.residual_norm(at_zero=True) for m in group]
+    start = _row_scales(zero, lambda: [m.residual_norm() for m in group])
+    scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
     residuals: dict[str, float] = {}
     changes: dict[str, float] = {}
     for sweep in range(1, settings.max_iterations + 1):
@@ -920,16 +1002,17 @@ def _iterate(
 
 def _add_coupling_terms(
     model: SimulationModel,
-    mesh: MeshedGeometry,
+    meshes: Mapping[str, MeshedGeometry],
     step: Step,
     members: Mapping[str, _Member],
     states: Mapping[str, Any],
     frozen: Mapping[str, Any],
+    entity_maps: Sequence[Any] = (),
 ) -> list[tuple[Any, CoupledGroup]]:
     """Ask each coupling that writes into a member for its terms; add them to the residuals.
 
     A role bound to a physics outside the cluster (solved by an earlier group
-    or step) gets a context of its own and its result.
+    or step) gets a context of its own, on that physics' mesh, and its result.
     """
     import ufl
 
@@ -960,7 +1043,8 @@ def _add_coupling_terms(
                     msg = f"coupling {coupling.label}: physics {label} has not been solved"
                     raise SimulationError(msg)
                 setup = model.physics_setup(label)
-                context = FenicsxContext(model, mesh, setup, step)
+                context = FenicsxContext(model, meshes[label], setup, step)
+                context.entity_maps = list(entity_maps)
                 context.time = members[member.label].context.time
                 own = str(setup.interface.variables[0].name)
                 context.fields = _others(fields, own)
@@ -1010,7 +1094,7 @@ def _region_quantities(
         for item in items:
             total = 0.0
             for region in model.coupling_regions(coupling):
-                form = fem.form(item.integrand * context.dx([region]))
+                form = context.form(item.integrand * context.dx([region]))
                 value = comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM)
                 total += value
                 entries.append(

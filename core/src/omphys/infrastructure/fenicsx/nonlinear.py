@@ -347,6 +347,20 @@ class NewtonSolver:
             start.destroy()
             self.statistics.add(done)
 
+    def close(self) -> None:
+        """Free the exact Jacobian's operator of this solver and its continuation, now.
+
+        Collective: every process calls it at the same point (see
+        :func:`~omphys.infrastructure.fenicsx.nonlocal_terms.release_jacobian`).
+        The solver cannot be used afterwards. Nothing to do without non-local
+        Jacobians.
+        """
+        from omphys.infrastructure.fenicsx.nonlocal_terms import release_jacobian
+
+        release_jacobian(self.problem)
+        if self._pseudo is not None:
+            release_jacobian(self._pseudo.problem)
+
 
 def _run(problem: Any, u: Any, done: NewtonStatistics, rtol: float | None = None) -> bool:
     """Solve ``problem`` from ``u`` (which receives the last iterate); return whether it converged.

@@ -708,9 +708,10 @@ Confirmed by the code, as of this version:
   error allowed is `absolute_tolerance + tolerance * max T` (ADR 0023).
 - **Physics on part of the regions.** `physics.heat.regions` solves heat on a
   sub-mesh of those regions (ADR 0025): cut faces are insulated, a one-sided
-  interface is an outer face. Coupling with a physics on other regions (Joule
-  heating, a table in another field) and contact resistance on such a physics
-  are refused until ADR 0025 PR 3.
+  interface is an outer face. Heat on every region may be coupled with a
+  physics on part of them (Joule heating from currents in some regions only),
+  and contact resistance works on a sub-domain (ADR 0025 PR 3); two physics on
+  two different parts of the regions cannot read each other's field yet.
 - **Crank–Nicolson and non-smooth initial data.** Crank–Nicolson does not damp
   high-frequency error components. When the initial value disagrees with a
   fixed boundary temperature (for example a body at 20 °C with a face held at

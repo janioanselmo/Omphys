@@ -150,11 +150,13 @@ the one-sided interfaces with their side and area. Boundary quantities (heat
 flow, current, reactions) are reported on its outer boundaries and one-sided
 interfaces.
 
-Not yet (ADR 0025 PR 3): physics on *different* regions that are coupled or
-read each other's field (Joule heating with the current in the electrodes and
-heat everywhere); contact resistance on a physics on part of the regions. Both
-are refused with a message. Physics on the *same* regions share one sub-mesh
-and couple as on the whole mesh. See
+Physics on the *same* regions share one sub-mesh and couple as on the whole
+mesh. A physics on part of the regions may be coupled with, or read the field
+of, a physics on every region (Joule heating with the current in the
+electrodes and heat everywhere; ADR 0025 PR 3), with either coupling strategy;
+contact resistance works inside a physics on part of the regions. Two physics
+on two different parts of the regions, neither on every region, cannot read
+each other's field yet (refused with a message). See
 [Solve a physics on part of the regions](../how-to/solve-a-physics-on-part-of-the-regions.md).
 
 ## Interfaces between regions
@@ -1048,10 +1050,14 @@ model's coordinates (`traction_x`, `displacement_r`, ...); see the
 [theory page](../theory/solid-mechanics.md).
 
 For species transport (`species_transport`), the boundary values, the velocity, the
-rate constants and the production may vary in space and time; the `temperature` of
-Arrhenius' law (sources `power_law_reaction` and `michaelis_menten`) may also be a
-solved field, such as the `temperature` of a heat transfer physics. The reaction
-`order`, `reference_concentration`, `michaelis_constant`, `activation_energy` and
+rate constants and the production may vary in space and time; the diffusivity of the
+`diffusion` source may vary in space and in solved fields (the `concentration`, which
+makes the problem nonlinear, or a field of another physics such as `temperature`), not
+in time. The material `diffusivity` is a constant or a table in one of those fields.
+The `temperature` of Arrhenius' law (sources `power_law_reaction` and
+`michaelis_menten`) may vary in space, time and solved fields, such as the
+`temperature` of a heat transfer physics; the reaction `order`,
+`reference_concentration`, `michaelis_constant`, `activation_energy` and
 `reference_temperature` are constants. See the
 [theory page](../theory/species-transport.md).
 

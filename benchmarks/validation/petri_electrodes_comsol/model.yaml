@@ -1,0 +1,78 @@
+# Two electrodes in a saline-filled Petri dish, DC Joule heating (first version).
+# Variant of ADR 0025: electric currents only in the electrolyte and the two films, with
+# the potential on the film faces towards the metal; heat in every region; Joule heat in
+# the electrolyte and the films (the coupling's default regions). No lid, no bubbles,
+# insulated outer faces (Jânio, 2026-12-09). Mesh: python make_mesh.py petri.msh
+schema_version: 1
+name: petri_electrodes
+description: Petri dish, 8 V between two electrodes, 20 s of Joule heating (COMSOL case).
+
+geometry:
+  space: 3d
+  regions: [electrolyte, glass, electrode1, electrode2, film1, film2, tape]
+  boundaries: [top]
+  interfaces:
+    e1_face: {between: [film1, electrode1]}
+    e2_face: {between: [film2, electrode2]}
+  source: {mesh: petri.msh, unit: mm}
+
+materials:
+  saline:
+    regions: electrolyte
+    properties:
+      electrical_conductivity: 1.5 S/m
+      thermal_conductivity: 0.6 W/(m*K)
+      density: 997 kg/m^3
+      heat_capacity: 4180 J/(kg*K)
+  glass:
+    regions: glass
+    properties:
+      thermal_conductivity: 1.0 W/(m*K)
+      density: 2500 kg/m^3
+      heat_capacity: 750 J/(kg*K)
+  steel:
+    regions: [electrode1, electrode2]
+    properties:
+      thermal_conductivity: 15 W/(m*K)
+      density: 8000 kg/m^3
+      heat_capacity: 500 J/(kg*K)
+  film:  # EIS case 9: sigma_film_eff = 0.008 S/m (1 + 0.45)
+    regions: [film1, film2]
+    properties:
+      electrical_conductivity: 0.0116 S/m
+      thermal_conductivity: 0.2 W/(m*K)
+      density: 1200 kg/m^3
+      heat_capacity: 1200 J/(kg*K)
+  tape:
+    regions: tape
+    properties:
+      thermal_conductivity: 0.2 W/(m*K)
+      density: 1200 kg/m^3
+      heat_capacity: 1200 J/(kg*K)
+
+physics:
+  electric:
+    type: electric_currents
+    regions: [electrolyte, film1, film2]
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: e1_face, electric_potential: 8 V}
+      - {type: ground, boundaries: e2_face}
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    initial: {temperature: 293.95 K}
+
+couplings:
+  joule: {type: joule_heating, physics: {electric: electric, heat: heat}}
+
+studies:
+  dc:
+    steps:
+      - type: transient
+        span: {end: 20 s, step: 0.5 s}
+
+probes:
+  gap: {point: [0 mm, 0 mm, 1.5 mm]}
+  above_gap: {point: [0 mm, 0 mm, 4 mm]}
+  far: {point: [30 mm, 0 mm, 2.5 mm]}

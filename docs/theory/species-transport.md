@@ -29,7 +29,7 @@ $$
 | Symbol | Meaning | SI unit | Model file name |
 | --- | --- | --- | --- |
 | $c$ | molar concentration (the unknown) | mol/m³ | `concentration` (field variable) |
-| $D$ | diffusivity (or an effective dispersion coefficient) | m²/s | `diffusivity` (material, $D > 0$) |
+| $D$ | diffusivity (or an effective dispersion coefficient) | m²/s | `diffusivity` (material, $D > 0$; or source `diffusion`) |
 | $\mathbf{u}$ | velocity of the medium, given | m/s | `velocity_x`, `velocity_y`, `velocity_z` (`velocity_r`, `velocity_z` axisymmetric) of the source `advection` |
 | $k$ | first-order rate constant | 1/s | `rate_constant` (source `reaction`, $k \ge 0$) |
 | $R$ | production per unit volume | mol/(m³·s) | `production_rate` (source `species_source`) |
@@ -40,10 +40,10 @@ $$
 All values are converted to SI at the boundary of the domain layer (ADR 0005).
 The velocity, the rate constant, the production and every boundary value may be
 expressions or tables in space and time (ADR 0015); none may depend on the
-concentration, so the problem is linear. For a divergence-free velocity the
+concentration, so the problem is linear, except the diffusivity (next section). For a divergence-free velocity the
 advective term is the familiar $\mathbf{u} \cdot \nabla c$; the conservative form
 is kept because it is the balance of moles for any given velocity and it makes
-the boundary flows exact (below). The diffusivity is constant per region.
+the boundary flows exact (below).
 
 The velocity, the reaction and the production are *sources* of the model file:
 each may name the regions where it acts (all of them by default). A physics takes
@@ -82,6 +82,45 @@ $\int_\Omega r(c) \, v \, dx$ is a residual solved by Newton's method, its
 Jacobian derived by UFL; with SUPG, $r(c)$ is part of the strong residual. These
 kinetics are of one species; reactions between species come with several
 species (`SPECIES_MULTIPLE`).
+
+### Variable diffusivity
+
+The diffusivity may depend on the position, the concentration and the fields of
+other physics:
+
+- the material property `diffusivity` is a constant per region, or a table
+  (ADR 0015) in `concentration` or in a field of another physics, such as
+  `temperature`;
+- the source `diffusion` gives it as an expression or table in space, the
+  concentration or another physics' field, and replaces the material value in
+  its regions (the material must still define `diffusivity`, which the source
+  overrides). It may not vary in time.
+
+```yaml
+sources:
+  - type: diffusion
+    diffusivity: {expression: "1e-9[m^2/s]*(1 + 0.5[m^3/mol]*concentration)"}
+```
+
+A diffusivity in **another physics' field**, $D(T)$, is read through the fields
+the backend hands the formulation (ADR 0018): the result of a heat transfer
+physics solved in an earlier step, or its latest iterate in a coupled group. The
+species problem stays linear in $c$.
+
+A diffusivity in **the concentration**, $D(c)$, makes the problem nonlinear: the
+diffusion term $\int_\Omega D(c) \nabla c \cdot \nabla v \, dx$ is a residual and
+the backend solves with Newton's method, its Jacobian derived exactly by UFL
+(the same path as the heat conductivity $k(T)$). Newton starts from the mean of
+the constant concentrations given in the conditions. With SUPG the diffusive part
+of the strong residual, $-\nabla \cdot (D(c) \nabla c)$, is in the residual too,
+and the parameter $\tau$ takes $D$ at that starting concentration (a fixed value
+per cell): $\tau$ only scales the added term, so the method stays consistent, and
+the stabilised mass of a transient step stays constant.
+
+In 1D the Kirchhoff transform $\phi(c) = \int_0^c D(s) \, ds$ turns steady
+diffusion without sources into $\phi'' = 0$: $\phi$ is linear between two fixed
+concentrations and the flux is $(\phi(c_0) - \phi(c_L)) / L$. P1 elements are
+exact at the nodes when $D$ is linear in $c$ (the test below).
 
 ### Boundary conditions
 
@@ -235,6 +274,19 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
   - radial diffusion through a cylindrical shell (axisymmetric),
     $\dot n = 2 \pi D H c_1 / \ln(r_2 / r_1)$: relative error $1.8 \times 10^{-4}$
     (P1) and $4 \times 10^{-8}$ (P2).
+- **Variable diffusivity** (`test_species_variable_diffusivity.py`):
+  - Kirchhoff transform in 1D, $D = D_0 (1 + b c)$ between $c_0 = 2$ and
+    $c_L = 0.5$ mol/m³, as an expression and as a material table: P1 nodal
+    error $2 \times 10^{-11}$, flows to $5 \times 10^{-9}$ (Newton's
+    tolerance); a long transient reaches it to $3 \times 10^{-11}$;
+  - $D(T)$ from a heat transfer physics solved in a first step (a linear
+    temperature, $D$ linear in $T$), as a material table in `temperature` and as
+    an expression of `temperature`:
+    $c = c_0 - (c_0 - c_L) \ln(1 + 2 x / L) / \ln 3$, P2, nodal error and flow
+    to $4 \times 10^{-9}$;
+  - manufactured solution in plane 2D with $D = D_0 (1 + b c^2)$, advection and a
+    reaction (Newton's method): L2 rates P1 2.00 (2.00 with SUPG), P2
+    3.02 (3.02 with SUPG).
 - **Nonlinear kinetics** (`test_species_kinetics.py`):
   - batch reactor (a closed bar with a uniform start), Crank-Nicolson, 0.002 s
     steps: second order $c = c_0 / (1 + k c_0 t)$, relative error $9 \times 10^{-7}$;

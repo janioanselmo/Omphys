@@ -39,6 +39,7 @@ def test_variable_conditions_sources_and_property() -> None:
     sources = {str(s.name): s for s in SPECIES_TRANSPORT.source_types}
     assert set(sources) == {
         "advection",
+        "diffusion",
         "reaction",
         "power_law_reaction",
         "michaelis_menten",
@@ -95,10 +96,25 @@ def test_varies_in_follows_adr_0015() -> None:
         ("michaelis_menten", "michaelis_constant"),
     }
     with_field = {(kind, "temperature") for kind in ("power_law_reaction", "michaelis_menten")}
+    space_field = {("diffusion", "diffusivity")}  # D(x), D(c), D(T); never D(t)
     assert all(not declared[key] for key in constant)
     assert all(declared[key] == {*space_time, Dependence.FIELD} for key in with_field)
-    others = constant | with_field
+    assert all(declared[key] == {Dependence.SPACE, Dependence.FIELD} for key in space_field)
+    others = constant | with_field | space_field
     assert all(value == space_time for key, value in declared.items() if key not in others)
+
+
+def test_diffusion_source_takes_a_concentration_dependent_expression() -> None:
+    from omphys.domain.expressions import Expression, ExpressionError
+
+    [diffusivity] = SPECIES_TRANSPORT.source_type("diffusion").parameters
+    scope = SPECIES_TRANSPORT.scope()
+    linear = Expression.parse("1e-9[m^2/s]*(1 + 0.5[m^3/mol]*concentration)")
+    diffusivity.check(linear, scope=scope)
+    with pytest.raises(ExpressionError, match="cannot vary in time"):
+        diffusivity.check(Expression.parse("1e-9[m^2/s]*(1 + 1[1/s]*t)"), scope=scope)
+    with pytest.raises(InvariantViolationError, match="diffusivity"):
+        diffusivity.check(Quantity.of(0, "m**2/s"))
 
 
 def test_example_validates_without_the_fem_engine() -> None:
