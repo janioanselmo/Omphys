@@ -82,3 +82,26 @@ def test_monolithic_group_has_no_relaxation() -> None:
         "iterations): 4 iteration(s) in 1 solve(s), at most 4 per solve; last residuals "
         "electric 3e-15, heat 2e-16"
     ]
+
+
+def test_an_accelerated_loop_names_its_acceleration() -> None:
+    entry = {
+        "study": "main",
+        "step": 1,
+        "groups": [["electric", "heat"]],
+        "strategy": "segregated",
+        "tolerance": 1e-11,
+        "max_iterations": 200,
+        "relaxation": 1.0,
+        "acceleration": "anderson",
+        "history": 5,
+        "solves": 1,
+        "iterations": 25,
+        "max_iterations_per_solve": 25,
+        "residuals": {"electric": 3e-12, "heat": 2e-16},
+    }
+    assert _coupling_lines([entry]) == [
+        "coupling (main, step 1): electric + heat; segregated (tolerance 1e-11, at most 200 "
+        "iterations, relaxation 1, anderson acceleration): 25 iteration(s) in 1 solve(s), at "
+        "most 25 per solve; last residuals electric 3e-12, heat 2e-16"
+    ]

@@ -129,6 +129,32 @@ class CouplingStrategy(Enum):
     SEGREGATED = "segregated"
 
 
+class CouplingAcceleration(Enum):
+    """Acceleration of the segregated fixed point over a coupled group (ADR 0018).
+
+    The sweep over the group's physics is a fixed-point map ``x -> G(x)`` of
+    all its fields together; an accelerated loop sets the next start from the
+    last sweeps instead of taking ``G(x)`` as it is (or relaxed by a constant).
+
+    Attributes
+    ----------
+    NONE
+        Plain sweeps, with the constant ``relaxation``. The default.
+    AITKEN
+        Aitken's Δ² dynamic relaxation (Irons and Tuck, 1969; Küttler and Wall,
+        2008): the relaxation factor of each sweep is computed from the last
+        two sweeps; ``relaxation`` is the first factor.
+    ANDERSON
+        Anderson mixing (Anderson, 1965; Walker and Ni, 2011): the next start
+        combines the last ``history`` sweeps to minimise the linearised change;
+        ``relaxation`` is the mixing factor.
+    """
+
+    NONE = "none"
+    AITKEN = "aitken"
+    ANDERSON = "anderson"
+
+
 @dataclass(frozen=True, slots=True)
 class CouplingSettings:
     """Settings of the segregated (fixed-point) loop over a coupled group (ADR 0018).
@@ -150,6 +176,13 @@ class CouplingSettings:
     relaxation : float, optional
         Under-relaxation factor ``omega`` in (0, 1]: each new field is
         ``omega * solved + (1 - omega) * previous``. 1 (none) by default.
+        With an ``acceleration``, the first Aitken factor or Anderson's mixing
+        factor instead.
+    acceleration : CouplingAcceleration, optional
+        Acceleration of the fixed point: none (the default), Aitken or Anderson.
+    history : int, optional
+        Sweeps Anderson's mixing combines (besides the last); at least 1. 5 by
+        default; ignored by the other accelerations.
 
     Raises
     ------
@@ -160,9 +193,14 @@ class CouplingSettings:
     tolerance: float = 1e-6
     max_iterations: int = 30
     relaxation: float = 1.0
+    acceleration: CouplingAcceleration = CouplingAcceleration.NONE
+    history: int = 5
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        if type(self.history) is not int or self.history < 1:
+            msg = f"coupling history must be a positive integer, got {self.history!r}"
+            raise InvariantViolationError(msg)
         if not (isinstance(self.tolerance, int | float) and 0 < self.tolerance < 1):
             msg = f"coupling tolerance must be in (0, 1), got {self.tolerance!r}"
             raise InvariantViolationError(msg)

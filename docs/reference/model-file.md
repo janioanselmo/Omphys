@@ -541,7 +541,12 @@ step below the tolerance.
 | `max_step` | none | Largest step; steps never cross an output instant anyway |
 
 `initial_step` and `min_step` may not exceed `span.step`, and `min_step <=
-initial_step <= max_step`. `adaptive: {}` uses every default.
+initial_step <= max_step`. `adaptive: {}` uses every default. In a step that
+couples physics (ADR 0018), either strategy, each attempt solves the whole
+coupled group; every field's error is measured on its own scale and the
+largest decides (see [Coupled physics](../theory/multiphysics.md)); the
+manifest's `coupling` entry lists the accepted steps (`adaptive.steps_s`).
+Not yet for coupled physics with inertia.
 
 How it works. Each attempt takes one step of size `h` and, from the same
 start, two of `h/2` (step doubling); their difference estimates the error of
@@ -1210,7 +1215,9 @@ The settings of the segregated loop, `coupling:`:
 | --- | --- |
 | `tolerance` | relative change (L2) and relative residual of every member, in (0, 1) |
 | `max_iterations` | fixed-point iterations per solve (per instant in a transient step), at least 1 |
-| `relaxation` | under-relaxation ω in (0, 1] of each update |
+| `relaxation` | under-relaxation ω in (0, 1] of each update; with an `acceleration`, Aitken's first factor or Anderson's mixing factor |
+| `acceleration` | `none` (default), `aitken` (Δ² dynamic relaxation) or `anderson` (Anderson mixing over the last sweeps) |
+| `history` | sweeps Anderson's mixing combines, at least 1 (default 5) |
 
 `coupling:` given in a step solved by `monolithic` (set by the step or by its
 study) is not an error, but `omphys validate` and `omphys run` print a warning
@@ -1233,7 +1240,8 @@ physics; the materials there have the properties a role reads; the same
 coupling is not given twice between the same physics; a field read from
 another physics is solved by exactly one physics, in the step or in an
 earlier one (then held at that result); adaptive time steps are refused for
-coupled physics. A warning, not an error: `coupling:` settings in a step solved
+coupled physics with inertia (second-order fields); an adaptive
+`absolute_tolerance` must have the unit of every field of the step. A warning, not an error: `coupling:` settings in a step solved
 by `monolithic`, which ignores them.
 
 ## What `omphys validate` checks

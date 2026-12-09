@@ -11,6 +11,19 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Adaptive time steps in coupled groups and Aitken/Anderson acceleration of the segregated
+  loop (ADR 0018 note of 2026-12-09, ticket `COUPLING_SEGREGATED_JOULE`). `adaptive:` on a
+  transient step now works when physics are coupled, segregated or monolithic: ADR 0023's
+  step doubling on the whole group, the error the largest of the fields' relative errors,
+  each on its own scale; the manifest's `coupling` entry lists the accepted steps
+  (`adaptive.steps_s`). Still refused for coupled physics with inertia. New
+  `coupling.acceleration: none | aitken | anderson` and `coupling.history` (Anderson's
+  depth, default 5). Verified: coupled MMS error ∝ tol^0.51 (Euler) and tol^0.64
+  (Crank-Nicolson), both strategies; Joule-heated copper wire within 1.6e-3 K of a fine
+  fixed step over a 14.1 K rise in 42 steps instead of 400; strongly coupled Kohlrausch
+  bar that plain sweeps do not converge in 200 iterations: Aitken 21, Anderson 25,
+  `relaxation: 0.5` 39 (moderate coupling: plain 11, Aitken 8, Anderson 7); serial and
+  `mpirun -n 2`.
 - Dynamic steps, continued (ADR 0028, ticket `DYNAMICS_STUDIES`): initial values by
   component and initial velocity (`initial: {displacement_y: ..., velocity_x: ...}`,
   constants or expressions in space; components left out start at zero;

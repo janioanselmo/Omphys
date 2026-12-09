@@ -112,6 +112,7 @@ from omphys.domain.shared import (
 )
 from omphys.domain.study import (
     AdaptiveStepping,
+    CouplingAcceleration,
     CouplingSettings,
     CouplingStrategy,
     Eigenfrequency,
@@ -1052,10 +1053,22 @@ def _adaptive(doc: AdaptiveDoc | None) -> AdaptiveStepping | None:
     return AdaptiveStepping(**given)
 
 
+def _accelerated(settings: CouplingSettings) -> str:
+    """Describe the acceleration of a segregated loop for the solve-order note, if any."""
+    if settings.acceleration is CouplingAcceleration.NONE:
+        return ""
+    if settings.acceleration is CouplingAcceleration.ANDERSON:
+        return f", anderson acceleration over {settings.history} sweeps"
+    return f", {settings.acceleration.value} acceleration"
+
+
 def _coupling_settings(doc: CouplingSettingsDoc | None) -> CouplingSettings:
     if doc is None:
         return CouplingSettings()
-    return CouplingSettings(**doc.model_dump(exclude_none=True))
+    given = doc.model_dump(exclude_none=True)
+    if "acceleration" in given:
+        given["acceleration"] = CouplingAcceleration(given["acceleration"])
+    return CouplingSettings(**given)
 
 
 def _step(doc: StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc) -> Step:
@@ -1153,7 +1166,7 @@ def solve_order_notes(model: SimulationModel) -> list[Problem]:
                     text += (
                         f"; coupled: {groups}, {plan.strategy.value} (tolerance "
                         f"{settings.tolerance:g}, at most {settings.max_iterations} "
-                        f"iterations, relaxation {settings.relaxation:g})"
+                        f"iterations, relaxation {settings.relaxation:g}{_accelerated(settings)})"
                     )
             notes.append(Problem(text, path))
             seen: set[tuple[Identifier, Identifier, str]] = set()
