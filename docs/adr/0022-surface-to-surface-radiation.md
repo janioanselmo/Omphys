@@ -979,8 +979,13 @@ stays at 1.4e-5): the initial state is not compatible with the shell's fixed fac
 (1 000 K inside, 300 K on the face), an error that does not shrink with the step; not
 investigated further (question for the author).
 
-Still to do for PR 7: the tutorial and the COMSOL 6.4 cross-check (small oven,
-constant ε, test 13).
+COMSOL 6.4 cross-check (test 13, stationary part): `benchmarks/validation/radiant_oven_comsol`,
+the radiant oven example against COMSOL's surface-to-surface radiation (hemicube), three
+meshes each. On 2.5 mm, P2, facet patches: temperatures within 0.02 K of COMSOL's finest
+mesh, boundary heat flows within 0.07 W/m (0.01 %), both inside COMSOL's own mesh spread
+(0.04 K, 0.23 W/m).
+
+Still to do for PR 7: the tutorial and the transient part of the COMSOL case.
 
 ## References
 
