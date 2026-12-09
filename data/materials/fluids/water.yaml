@@ -1,0 +1,48 @@
+# Liquid water at 101.325 kPa (1 atm), 280 K to 370 K.
+# Tables copied from the NIST Chemistry WebBook, isobaric data at 0.101325 MPa, 10 K steps
+# (IAPWS-95 equation of state, IAPWS 2008 viscosity, IAPWS 2011 thermal conductivity).
+schema_version: 1
+id: fluids/water
+name: Water (liquid, 1 atm)
+description: Pure liquid water at 101.325 kPa, 280 K to 370 K; properties tabulated in temperature.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["280 K", "290 K", "300 K", "310 K", "320 K", "330 K", "340 K", "350 K", "360 K", "370 K"]
+      value: ["0.57198 W/(m*K)", "0.59230 W/(m*K)", "0.60950 W/(m*K)", "0.62427 W/(m*K)", "0.63700 W/(m*K)",
+              "0.64791 W/(m*K)", "0.65717 W/(m*K)", "0.66487 W/(m*K)", "0.67111 W/(m*K)", "0.67596 W/(m*K)"]
+    valid_for: {temperature: ["280 K", "370 K"]}
+    reference: nist_webbook_water
+  density:
+    table:
+      temperature: ["280 K", "290 K", "300 K", "310 K", "320 K", "330 K", "340 K", "350 K", "360 K", "370 K"]
+      value: ["999.91 kg/m^3", "998.80 kg/m^3", "996.56 kg/m^3", "993.38 kg/m^3", "989.43 kg/m^3",
+              "984.79 kg/m^3", "979.54 kg/m^3", "973.73 kg/m^3", "967.40 kg/m^3", "960.59 kg/m^3"]
+    valid_for: {temperature: ["280 K", "370 K"]}
+    reference: nist_webbook_water
+  heat_capacity:
+    table:
+      temperature: ["280 K", "290 K", "300 K", "310 K", "320 K", "330 K", "340 K", "350 K", "360 K", "370 K"]
+      value: ["4200.9 J/(kg*K)", "4186.6 J/(kg*K)", "4180.6 J/(kg*K)", "4179.2 J/(kg*K)", "4180.5 J/(kg*K)",
+              "4183.7 J/(kg*K)", "4188.3 J/(kg*K)", "4194.5 J/(kg*K)", "4202.3 J/(kg*K)", "4212.1 J/(kg*K)"]
+    valid_for: {temperature: ["280 K", "370 K"]}
+    reference: nist_webbook_water
+  dynamic_viscosity:
+    table:
+      temperature: ["280 K", "290 K", "300 K", "310 K", "320 K", "330 K", "340 K", "350 K", "360 K", "370 K"]
+      value: ["0.0014336 Pa*s", "0.0010840 Pa*s", "0.00085374 Pa*s", "0.00069333 Pa*s", "0.00057673 Pa*s",
+              "0.00048915 Pa*s", "0.00042163 Pa*s", "0.00036847 Pa*s", "0.00032586 Pa*s", "0.00029118 Pa*s"]
+    valid_for: {temperature: ["280 K", "370 K"]}
+    reference: nist_webbook_water
+
+references:
+  nist_webbook_water:
+    citation: >-
+      E. W. Lemmon, I. H. Bell, M. L. Huber, M. O. McLinden, "Thermophysical Properties of
+      Fluid Systems", in NIST Chemistry WebBook, NIST Standard Reference Database Number 69,
+      eds. P. J. Linstrom and W. G. Mallard, National Institute of Standards and Technology,
+      Gaithersburg MD. Water, isobaric data at 0.101325 MPa, 280 K to 370 K in 10 K steps
+      (read 09/12/2026; IAPWS-95 formulation, Wagner and Pruss, J. Phys. Chem. Ref. Data 31,
+      387 (2002), doi:10.1063/1.1461829).
+    url: "https://webbook.nist.gov/cgi/fluid.cgi?Action=Load&ID=C7732185&Type=IsoBar&Digits=5&P=0.101325&THigh=370&TLow=280&TInc=10&RefState=DEF&TUnit=K&PUnit=MPa&DUnit=kg%2Fm3&HUnit=kJ%2Fkg&WUnit=m%2Fs&VisUnit=Pa*s&STUnit=N%2Fm"

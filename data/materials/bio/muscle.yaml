@@ -1,0 +1,59 @@
+# Muscle: average values of the IT'IS tissue database (tissue "Muscle"), read 09/12/2026.
+# Spread in the database (min-max): density 1041-1178 kg/m^3, heat capacity 2624-3799 J/(kg*K),
+# thermal conductivity 0.4225-0.56 W/(m*K), low-frequency electrical conductivity 0.1-0.726 S/m.
+# Assumption (not stated by the database): the thermal values hold at body temperature, so the
+# validity range is the single point 37 degC; a model away from it is warned.
+# Muscle is anisotropic; the database also lists "Muscle Parallel" 0.4151 S/m and
+# "Muscle Perpendicular" 0.1319 S/m (low frequency). The value here mixes all directions.
+schema_version: 1
+id: bio/muscle
+name: Muscle (human soft tissue)
+description: Average muscle properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
+
+properties:
+  thermal_conductivity:
+    value: "0.49 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis_thermal
+  density:
+    value: "1090 kg/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis_density
+  heat_capacity:
+    value: "3421 J/(kg*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis_heat_capacity
+  electrical_conductivity:
+    value: "0.461 S/m"
+    valid_for: {frequency: ["0 Hz", "1 MHz"]}
+    reference: itis_low_frequency
+
+references:
+  itis_thermal:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "thermal conductivity", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity
+    doi: "10.13099/VIP21000-05-0"
+  itis_density:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "density", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density
+    doi: "10.13099/VIP21000-05-0"
+  itis_heat_capacity:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "heat capacity", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity
+    doi: "10.13099/VIP21000-05-0"
+  itis_low_frequency:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "low-frequency conductivity (up to 1 MHz)", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity
+    doi: "10.13099/VIP21000-05-0"

@@ -1,0 +1,56 @@
+# Austenitic stainless steel AISI 304 (UNS S30400), annealed: typical values of the Atlas Steels
+# grade data sheet; Poisson's ratio from the ASM sheet. Assumption: density and Young's modulus
+# come without a temperature; taken at 20 degC (MatWeb/ASM give the 72 microOhm*cm resistivity
+# at 20 degC). Thermal conductivity is given at 100 degC and 500 degC only; near room
+# temperature it is lower (NIST cryogenic fit: about 15 W/(m*K) at 293 K).
+schema_version: 1
+id: metals/stainless_steel_aisi_304
+name: Stainless steel AISI 304 (annealed)
+description: Austenitic 18Cr-8Ni stainless steel 304 in the annealed condition; typical values.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["100 degC", "500 degC"]
+      value: ["16.3 W/(m*K)", "21.5 W/(m*K)"]
+    valid_for: {temperature: ["100 degC", "500 degC"]}
+    reference: atlas_304
+  density:
+    value: "7900 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: atlas_304
+  heat_capacity:
+    value: "500 J/(kg*K)"
+    valid_for: {temperature: ["0 degC", "100 degC"]}
+    reference: atlas_304
+  electrical_conductivity:
+    value: "1.389e6 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: atlas_304
+  thermal_expansion_coefficient:
+    value: "17.2e-6 1/K"
+    valid_for: {temperature: ["0 degC", "100 degC"]}
+    reference: atlas_304
+  youngs_modulus:
+    value: "193 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: atlas_304
+  poissons_ratio:
+    value: 0.29
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_304
+
+references:
+  atlas_304:
+    citation: >-
+      Atlas Steels, "Stainless Steel 304, 304L, 304H Grade Data Sheet", revised 23/04/2021,
+      typical physical properties (annealed): density 7900 kg/m^3; elastic modulus 193 GPa;
+      mean thermal expansion 17.2e-6 1/K (0-100 degC); thermal conductivity 16.3 W/(m*K) at
+      100 degC and 21.5 W/(m*K) at 500 degC; specific heat 500 J/(kg*K) (0-100 degC);
+      electrical resistivity 720 nOhm*m, here as conductivity 1/(720 nOhm*m) = 1.389e6 S/m.
+    url: "https://atlassteels.com.au/stainless-steel-304-304l-304h-grade-data-sheet-23-04-21"
+  asm_304:
+    citation: >-
+      ASM Aerospace Specification Metals, "AISI Type 304 Stainless Steel" material data sheet:
+      Poisson's ratio 0.29. Copy read at the URL below.
+    url: "https://www.aerospacemetals.com/wp-content/uploads/2023/07/AISI-Type-304-Stainless-Steel.pdf"

@@ -1,0 +1,52 @@
+# PDMS, Dow SYLGARD 184 (10:1 mix), typical values of the Dow data sheet (read 09/12/2026).
+# Assumption: the sheet states no test temperature; the values are taken at room temperature
+# (25 degC). The older Dow Corning sheet (form 06-1009-01, 2007) gives 0.2 W/(m*K),
+# 310 ppm/degC and 1.2e14 ohm*cm; the current form is used.
+# Left out: Young's modulus (1.32 to 2.97 MPa depending on the cure temperature, Johnston et al.
+# 2014, doi:10.1088/0960-1317/24/3/035017; the value per cure was not checked) and Poisson's
+# ratio (no source checked); O2 diffusivity (a species property, not of the medium alone).
+schema_version: 1
+id: polymers/pdms_sylgard_184
+name: PDMS (Dow SYLGARD 184)
+description: Cured polydimethylsiloxane elastomer SYLGARD 184, base and curing agent 10:1.
+
+properties:
+  thermal_conductivity:
+    value: "0.27 W/(m*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dow_sylgard184
+  density:
+    value: "1030 kg/m^3"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dow_sylgard184
+  thermal_expansion_coefficient:
+    value: "340e-6 1/K"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dow_sylgard184
+  electrical_conductivity:
+    value: "3.4e-13 S/m"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dow_sylgard184
+  heat_capacity:
+    value: "1590 J/(kg*K)"
+    valid_for: {temperature: ["298.15 K", "298.15 K"]}
+    reference: gaur1983
+
+references:
+  dow_sylgard184:
+    citation: >-
+      Dow, "SYLGARD 184 Silicone Elastomer, Technical Data Sheet", Form No.
+      11-3184-01-0224 S2D, 2024 (typical properties, not for specifications): specific gravity
+      (cured) 1.03; thermal conductivity 0.27 W/(m*K); coefficient of thermal expansion
+      340 ppm/degC (DMA); volume resistivity 2.9e14 ohm*cm, here as conductivity
+      1/(2.9e12 ohm*m) = 3.4e-13 S/m. Copy read at the URL below; same values in form
+      11-3184-01 C (2017), https://www.farnell.com/datasheets/3154500.pdf.
+    url: "https://storage.googleapis.com/eezee-technical-data/q_sRU8AQAChwjcsuePai5F.pdf"
+  gaur1983:
+    citation: >-
+      U. Gaur, S.-F. Lau, B. Wunderlich, "Heat Capacity and Other Thermodynamic Properties of
+      Linear Macromolecules. IX. Final Group of Aromatic and Inorganic Polymers", J. Phys.
+      Chem. Ref. Data 12, 91-108, 1983, Table 8: poly(dimethyl siloxane), recommended
+      Cp = 117.8 J/(mol*K) at 298.15 K; per repeat unit Si(CH3)2O of 74.15 g/mol,
+      1.59 J/(g*K). Linear (uncured, unfilled) PDMS: a proxy for the cured elastomer.
+    doi: "10.1063/1.555679"

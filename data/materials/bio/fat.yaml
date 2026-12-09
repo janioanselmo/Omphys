@@ -1,0 +1,57 @@
+# Fat: average values of the IT'IS tissue database (tissue "Fat"), read 09/12/2026.
+# Spread in the database (min-max): density 812-961 kg/m^3, heat capacity 1806-2973 J/(kg*K),
+# thermal conductivity 0.18-0.2416 W/(m*K), low-frequency electrical conductivity 0.024-0.215 S/m.
+# Assumption (not stated by the database): the thermal values hold at body temperature, so the
+# validity range is the single point 37 degC; a model away from it is warned.
+schema_version: 1
+id: bio/fat
+name: Fat (human soft tissue)
+description: Average fat properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
+
+properties:
+  thermal_conductivity:
+    value: "0.21 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis_thermal
+  density:
+    value: "911 kg/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis_density
+  heat_capacity:
+    value: "2348 J/(kg*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis_heat_capacity
+  electrical_conductivity:
+    value: "0.0776 S/m"
+    valid_for: {frequency: ["0 Hz", "1 MHz"]}
+    reference: itis_low_frequency
+
+references:
+  itis_thermal:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "thermal conductivity", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity
+    doi: "10.13099/VIP21000-05-0"
+  itis_density:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "density", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density
+    doi: "10.13099/VIP21000-05-0"
+  itis_heat_capacity:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "heat capacity", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity
+    doi: "10.13099/VIP21000-05-0"
+  itis_low_frequency:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "low-frequency conductivity (up to 1 MHz)", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity
+    doi: "10.13099/VIP21000-05-0"

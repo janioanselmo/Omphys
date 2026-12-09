@@ -1,0 +1,58 @@
+# Dry air at 101.325 kPa (1 atm), 200 K to 1000 K.
+# Values evaluated with CoolProp 8.1.0 (PropsSI, fluid "Air", P = 101325 Pa), which implements
+# the reference equations cited below; ideal-gas check: rho(300 K) = p/(R T) = 1.1766 kg/m^3.
+schema_version: 1
+id: fluids/air
+name: Dry air (1 atm)
+description: Dry air (pseudo-pure fluid) at 101.325 kPa, 200 K to 1000 K; properties tabulated in temperature.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["200 K", "250 K", "300 K", "350 K", "400 K", "500 K", "600 K", "700 K", "800 K", "900 K", "1000 K"]
+      value: ["0.01850 W/(m*K)", "0.02256 W/(m*K)", "0.02638 W/(m*K)", "0.03000 W/(m*K)", "0.03345 W/(m*K)",
+              "0.03994 W/(m*K)", "0.04601 W/(m*K)", "0.05176 W/(m*K)", "0.05725 W/(m*K)", "0.06254 W/(m*K)",
+              "0.06768 W/(m*K)"]
+    valid_for: {temperature: ["200 K", "1000 K"]}
+    reference: lemmon2004
+  density:
+    table:
+      temperature: ["200 K", "250 K", "300 K", "350 K", "400 K", "500 K", "600 K", "700 K", "800 K", "900 K", "1000 K"]
+      value: ["1.7692 kg/m^3", "1.4133 kg/m^3", "1.1770 kg/m^3", "1.0085 kg/m^3", "0.88231 kg/m^3",
+              "0.70574 kg/m^3", "0.58810 kg/m^3", "0.50408 kg/m^3", "0.44108 kg/m^3", "0.39208 kg/m^3",
+              "0.35288 kg/m^3"]
+    valid_for: {temperature: ["200 K", "1000 K"], pressure: ["101.325 kPa", "101.325 kPa"]}
+    reference: lemmon2000
+  heat_capacity:
+    table:
+      temperature: ["200 K", "250 K", "300 K", "350 K", "400 K", "500 K", "600 K", "700 K", "800 K", "900 K", "1000 K"]
+      value: ["1006.8 J/(kg*K)", "1005.5 J/(kg*K)", "1006.4 J/(kg*K)", "1009.2 J/(kg*K)", "1014.1 J/(kg*K)",
+              "1029.9 J/(kg*K)", "1051.2 J/(kg*K)", "1075.0 J/(kg*K)", "1098.7 J/(kg*K)", "1120.9 J/(kg*K)",
+              "1141.0 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "1000 K"]}
+    reference: lemmon2000
+  dynamic_viscosity:
+    table:
+      temperature: ["200 K", "250 K", "300 K", "350 K", "400 K", "500 K", "600 K", "700 K", "800 K", "900 K", "1000 K"]
+      value: ["1.333e-5 Pa*s", "1.604e-5 Pa*s", "1.854e-5 Pa*s", "2.087e-5 Pa*s", "2.306e-5 Pa*s",
+              "2.709e-5 Pa*s", "3.077e-5 Pa*s", "3.418e-5 Pa*s", "3.737e-5 Pa*s", "4.039e-5 Pa*s",
+              "4.328e-5 Pa*s"]
+    valid_for: {temperature: ["200 K", "1000 K"]}
+    reference: lemmon2004
+
+references:
+  lemmon2000:
+    citation: >-
+      E. W. Lemmon, R. T. Jacobsen, S. G. Penoncello, D. G. Friend, "Thermodynamic Properties
+      of Air and Mixtures of Nitrogen, Argon, and Oxygen from 60 to 2000 K at Pressures to
+      2000 MPa", J. Phys. Chem. Ref. Data 29(3), 331-385, 2000. Evaluated at 101.325 kPa with
+      CoolProp 8.1.0 (I. H. Bell et al., Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014,
+      doi:10.1021/ie4033999).
+    doi: "10.1063/1.1285884"
+  lemmon2004:
+    citation: >-
+      E. W. Lemmon, R. T. Jacobsen, "Viscosity and Thermal Conductivity Equations for Nitrogen,
+      Oxygen, Argon, and Air", Int. J. Thermophys. 25(1), 21-69, 2004. Evaluated at
+      101.325 kPa with CoolProp 8.1.0 (I. H. Bell et al., Ind. Eng. Chem. Res. 53(6),
+      2498-2508, 2014, doi:10.1021/ie4033999).
+    doi: "10.1023/B:IJOT.0000022327.04529.f3"

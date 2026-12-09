@@ -7,6 +7,7 @@ API generated from the docstrings.
 
 model-file
 pde
+materials
 ```
 
 ## Modules
