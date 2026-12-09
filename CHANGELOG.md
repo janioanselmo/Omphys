@@ -21,6 +21,12 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   check, build and `twine check` on every PR.
 - `.zenodo.json` and a fuller `CITATION.cff`; how-to "Make a release" (PyPI trusted
   publishers, the `pypi` environment, Zenodo, conda-forge, the tag).
+- Warning for `coupling:` settings with the monolithic strategy (Jânio, 09/12/2026).
+  `omphys validate` and `omphys run` print a warning, with file, line and field, when a
+  step solved by `coupling_strategy: monolithic` (set by the step or its study) gives
+  `coupling:` settings (`tolerance`, `max_iterations`, `relaxation`), which only the
+  segregated loop uses; the model still runs. Documented in the how-to
+  `choose-a-coupling-strategy.md` and the model-file reference.
 - Exact Jacobian for surface-to-surface radiation (ADR 0022 PR 6, option C; ticket
   `SURFACE_TO_SURFACE_RADIATION`). `irradiation: exact` (the default) now gives Newton's
   method the derivative of the irradiation too, a low-rank correction (one rank per
