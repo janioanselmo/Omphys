@@ -532,6 +532,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- Newton's method no longer stops too early when the residual is small (ticket
+  `NEWTON_ABSOLUTE_TOLERANCE`, ADR 0029). The default absolute tolerance, 1e-10 in the
+  residual's units, accepted wrong solutions silently for small data: a 1 cm species slab
+  with D = 1e-9 m^2/s gave c(L) = 0.05 (no iteration) for 0.048459, or 0.009809 for 0.010766.
+  `solver.absolute_tolerance` now has no default: Newton stops by the relative residual or
+  by a step below 1e-8 of the solution (PETSc `stol`), both scale-free; an explicit value
+  still applies and warns (`RuntimeWarning`) when Newton stops by it with the residual down
+  by less than 1e-4. The iterative linear solver and the coupled row checks keep 1e-10.
 - The exact Jacobian of non-local terms (ADR 0022 option C): under MPI its PETSc `python`
   matrix and the vectors of its context were never freed, not even by Python's cycle collector,
   so every solve left them behind until the end of the program. `NewtonSolver.close()`
