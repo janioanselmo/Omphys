@@ -102,9 +102,24 @@ class Dimension:
         return Dimension(*(a * factor for a in self.exponents))
 
     def __str__(self) -> str:
-        """Return the SI base units, e.g. ``"kg/s^3"``, or ``"dimensionless"``."""
+        """Return the SI unit of the dimension for messages, or ``"dimensionless"``.
+
+        A dimension with a named SI unit in
+        :data:`~omphys.domain.shared.units.NAMED_SI_UNITS` is written with it
+        (``"W/m^2"``); any other in SI base units (``"kg/(s^4*K)"``). pint reads
+        both.
+        """
         if self.is_dimensionless:
             return "dimensionless"
+        # Imported here: units.py builds on quantity.py, which builds on this module.
+        from omphys.domain.shared.units import NAMED_SI_UNITS, si_symbol
+
+        text = self.base_units()
+        named = si_symbol(text)
+        return named if named in NAMED_SI_UNITS else text
+
+    def base_units(self) -> str:
+        """Return the dimension in SI base units, e.g. ``"kg/s^3"``; ``"1"`` if dimensionless."""
         up = [
             _power(sym, e)
             for (_, sym), e in zip(BASE_SYMBOLS, self.exponents, strict=True)

@@ -4,7 +4,7 @@ import pytest
 
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import BoundaryConditionKind, Placement
-from omphys.domain.shared import InvariantViolationError, Quantity
+from omphys.domain.shared import InvariantViolationError, Quantity, UnitError
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 from omphys_species import MANIFEST
 from omphys_species.domain import SPECIES_TRANSPORT
@@ -55,6 +55,12 @@ def test_bounds() -> None:
     supg = SPECIES_TRANSPORT.source_type("advection").parameters[-1]
     with pytest.raises(InvariantViolationError, match="streamline_stabilization"):
         supg.check(Quantity.dimensionless(3))
+
+
+def test_wrong_dimension_is_reported_in_named_units() -> None:
+    [diffusivity] = SPECIES_TRANSPORT.material_properties
+    with pytest.raises(UnitError, match=r"diffusivity must have .*, got 2e-09 m/s$"):
+        diffusivity.check(Quantity.of(2e-9, "m/s"))
 
 
 def test_varies_in_follows_adr_0015() -> None:

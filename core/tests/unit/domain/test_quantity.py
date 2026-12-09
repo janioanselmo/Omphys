@@ -143,6 +143,31 @@ def test_str() -> None:
     assert str(Quantity.dimensionless(2)) == "2"
 
 
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        ("50 W/(m^2)", "50 W/m^2"),  # si_unit kg/s**3
+        ("12 kV", "12000 V"),
+        ("200 GPa", "2e+11 Pa"),
+        ("45 W/(m*K)", "45 W/(m*K)"),
+        ("2 cm^2/s", "0.0002 m^2/s"),
+        ("20 degC", "293.15 K"),
+        ("9.81 m/s^2", "9.81 m/s**2"),  # no named unit: base units
+        ("3 mol/m^3", "3 mol/m**3"),
+    ],
+)
+def test_str_names_the_derived_unit_and_reads_back(value: str, text: str) -> None:
+    quantity = Quantity.parse(value)
+    assert str(quantity) == text
+    assert Quantity.parse(str(quantity)) == quantity  # the value stays in SI
+
+
+def test_dimension_error_names_the_unit() -> None:
+    expected = r"k must have the dimension of 'W/\(m\*K\)', got 50 W/m\^2$"
+    with pytest.raises(UnitError, match=expected):
+        Quantity.parse("50 W/m^2").require_dimension("W/(m*K)", name="k")
+
+
 def test_is_immutable() -> None:
     quantity = Quantity.of(1, "m")
     with pytest.raises(AttributeError):

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import re
+import tokenize
 from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Any
@@ -62,8 +63,16 @@ def _as_pint(value: float, unit: str, *, difference: bool) -> PlainQuantity[Any]
     except (pint.UndefinedUnitError, pint.errors.DefinitionSyntaxError) as error:
         msg = f"unknown unit {unit!r}: {error}"
         raise UnitError(msg) from error
-    except (AssertionError, AttributeError, TypeError, ValueError, pint.PintError) as error:
-        # pint 0.26 on Python 3.11 fails some malformed expressions with an assert.
+    except (
+        AssertionError,
+        AttributeError,
+        TypeError,
+        ValueError,
+        tokenize.TokenError,
+        pint.PintError,
+    ) as error:
+        # pint 0.26 on Python 3.11 fails some malformed expressions with an assert,
+        # and text that is not a unit ("50[W/m^2]") with the tokenizer's error.
         msg = f"cannot read unit {unit!r}: {error}"
         raise UnitError(msg) from error
     return quantity
@@ -262,8 +271,17 @@ class Quantity:
         return self
 
     def __str__(self) -> str:
-        """Return ``"<value> <SI unit>"``, e.g. ``"0.005 m"``."""
-        return f"{self.si_value:g} {self.si_unit}".rstrip()
+        """Return ``"<value> <SI unit>"`` for messages, e.g. ``"0.005 m"`` or ``"50 W/m^2"``.
+
+        The unit is written with the named SI units (:func:`~omphys.domain.shared.units.si_symbol`:
+        ``W/m^2`` rather than ``kg/s**3``); the value stays in SI, so pint reads
+        the text back as the same quantity. Code compares :attr:`si_unit`, never
+        this text.
+        """
+        # Imported here: units.py builds on this module's pint registry.
+        from omphys.domain.shared.units import si_symbol
+
+        return f"{self.si_value:g} {si_symbol(self.si_unit)}".rstrip()
 
 
 @cache

@@ -4,7 +4,7 @@ import pytest
 
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import BoundaryConditionKind, Placement
-from omphys.domain.shared import InvariantViolationError, Quantity
+from omphys.domain.shared import InvariantViolationError, Quantity, UnitError
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 from omphys_electric import MANIFEST
 from omphys_electric.domain import ELECTRIC_CURRENTS
@@ -48,6 +48,15 @@ def test_conductivity_must_not_be_negative() -> None:
     [sigma] = ELECTRIC_CURRENTS.material_properties
     with pytest.raises(InvariantViolationError, match="electrical_conductivity must be at least"):
         sigma.check(Quantity.of(-1, "S/m"))
+
+
+def test_wrong_dimension_is_reported_in_named_units() -> None:
+    [sigma] = ELECTRIC_CURRENTS.material_properties
+    with pytest.raises(UnitError, match=r"must have the dimension of 'S/m', got 2 ohm\*m$"):
+        sigma.check(Quantity.of(2, "ohm*m"))
+    [potential] = ELECTRIC_CURRENTS.boundary_condition_type("electric_potential").parameters
+    with pytest.raises(UnitError, match=r"got 5 W$"):
+        potential.check(Quantity.of(5, "W"))
 
 
 def test_varies_in_follows_adr_0015() -> None:

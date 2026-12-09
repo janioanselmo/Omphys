@@ -32,8 +32,10 @@ def test_arithmetic() -> None:
     [
         ("", "dimensionless"),
         ("m", "m"),
-        ("W/m^2", "kg/s^3"),
-        ("W/(m*K)", "kg*m/(s^3*K)"),
+        ("W/m^2", "W/m^2"),
+        ("kg/s^3", "W/m^2"),
+        ("W/(m*K)", "W/(m*K)"),
+        ("kV", "V"),
         ("W/(m^1.75*K^1.25)", "kg*m^0.25/(s^3*K^1.25)"),
         ("1/s", "1/s"),
         ("mol/m^3", "mol/m^3"),
@@ -43,6 +45,19 @@ def test_arithmetic() -> None:
 )
 def test_text(unit: str, text: str) -> None:
     assert str(Quantity.of(1, unit).dimension) == text
+
+
+@pytest.mark.parametrize(
+    ("unit", "text"),
+    [
+        ("", "1"),
+        ("W/m^2", "kg/s^3"),
+        ("W/(m*K)", "kg*m/(s^3*K)"),
+        ("V", "kg*m^2/(s^3*A)"),
+    ],
+)
+def test_base_units(unit: str, text: str) -> None:
+    assert Quantity.of(1, unit).dimension.base_units() == text
 
 
 def test_quantity_dimension_of_temperatures() -> None:

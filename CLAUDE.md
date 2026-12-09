@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0025 aceitas; 0025 em 09/12/2026).
 
 ### Onde paramos
 
-**COMECE AQUI (09/12/2026), ORDEM:** (1) `INTERNAL_FACES_DS` (classe 2 estacionária na `main`, PR #68): PR 7, contato no transiente e não linear; (2) `FREECAD_FEM_SOLVER` (execução, malha, resultados e ajustes na `main`, PRs #66 e #70): teste do Jânio com interface; (3) `COUPLING_SEGREGATED_JOULE` (módulo elétrico na `main`, PR #73): núcleo segregado e Joule; (4) `SURFACE_TO_SURFACE_RADIATION` (fatores de forma na `main`, PR #72): PR 3, domínio e schema, depois a ligação com o calor; (5) `SUBDOMAIN_PHYSICS` (ADR 0025).
+**COMECE AQUI (09/12/2026), ORDEM:** (1) `COUPLING_SEGREGATED_JOULE` (módulos elétrico, mecânico e de espécies na `main`): item 2, núcleo segregado e Joule (onda 2 da noite); (2) `SURFACE_TO_SURFACE_RADIATION` (fatores de forma e domínio na `main`, PRs #72 e #78): PR 4, ligação com o calor; (3) `SUBDOMAIN_PHYSICS` (ADR 0025): PRs 1 e 2; (4) `FREECAD_FEM_SOLVER`: teste do Jânio com interface; (5) `INTERNAL_FACES_DS` (classe 2 completa, PRs #68 e #81): opcionais e PR 8.
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
