@@ -288,6 +288,13 @@ def test_transient_without_initial_value() -> None:
     )
 
 
+def test_quasi_static_physics_needs_no_initial_value() -> None:
+    span = TimeSpan(end=q("60 s"), step=q("1 s"))
+    static = heat(interface=replace(TOY, quasi_static=True))
+    built = model(physics=(static,), studies=(Study(i("main"), (Transient(span),)),))
+    assert built.physics[0].interface.quasi_static
+
+
 def test_previous_step_must_solve_the_same_physics() -> None:
     other = PhysicsSetup(i("other"), PhysicsInterface(i("bare"), (FieldVariable(i("u"), ""),)))
     span = TimeSpan(end=q("60 s"), step=q("1 s"))

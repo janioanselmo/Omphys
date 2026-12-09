@@ -121,12 +121,18 @@ class PhysicsInterface:
         P1 by default: a module lists a higher degree once its formulation
         builds its spaces with the model's degree and its verification (MMS)
         covers it.
+    quasi_static : bool, optional
+        The physics has no time derivative (electric currents, ADR 0018): a
+        transient step solves it as a stationary problem at each instant of
+        its span, with the data of that instant, so it needs no initial value
+        and no property ``needed_by_transient``. ``False`` by default.
 
     Raises
     ------
     InvariantViolationError
-        If there is no variable, a name repeats, or the degrees are empty,
-        repeated or below 1.
+        If there is no variable, a name repeats, the degrees are empty,
+        repeated or below 1, or a quasi-static physics has a property
+        ``needed_by_transient``.
     """
 
     name: Identifier
@@ -136,6 +142,7 @@ class PhysicsInterface:
     material_properties: tuple[ParameterSpec, ...] = ()
     description: str = ""
     degrees: tuple[int, ...] = (1,)
+    quasi_static: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -164,6 +171,13 @@ class PhysicsInterface:
             if repeated := _repeated(names):
                 msg = f"physics {self.name} repeats {what}: {', '.join(repeated)}"
                 raise InvariantViolationError(msg)
+        stored = [str(p.name) for p in self.material_properties if p.needed_by_transient]
+        if self.quasi_static and stored:
+            msg = (
+                f"physics {self.name} is quasi-static, so no property is needed by "
+                f"transient steps: {', '.join(stored)}"
+            )
+            raise InvariantViolationError(msg)
 
     def variable(self, name: Identifier | str) -> FieldVariable:
         """Return a field variable by name.
