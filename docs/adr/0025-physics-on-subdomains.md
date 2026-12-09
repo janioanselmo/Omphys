@@ -1,6 +1,6 @@
 # ADR 0025: A physics may be active on part of the regions; it is solved on a sub-mesh of its regions and coupled to fields on other meshes through entity maps
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-09), with the answers to the questions below
 - **Date:** 2026-12-09
 
 ## Context
@@ -554,7 +554,11 @@ and parent without workarounds (measured).
    sleeve), and the COMSOL Petri dish case when its files are available
    (ADR 0018 phase 4).
 
-## Open questions for the author
+## Answers to the questions left open
+
+Jânio (2026-12-09) accepted every recommendation below, as written. Question 8 (the
+COMSOL case) still needs the `.mph` file or a screenshot of the selections; it decides the
+geometry of the first benchmark, not the design.
 
 1. **Representation.** A sub-mesh per restricted physics (S3), or a space on
    the whole mesh with the inactive unknowns fixed (S2, simpler but wasteful
