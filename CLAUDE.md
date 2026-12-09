@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0024 aceitas; 0014, 0018, 0019 e 0022 aceitas pelo Jânio em 08/12/2026).
+Decisões: `docs/adr/` (0001–0025 aceitas; 0025 em 09/12/2026).
 
 ## Situação atual
 
@@ -22,7 +22,7 @@ Decisões: `docs/adr/` (0001–0024 aceitas; 0014, 0018, 0019 e 0022 aceitas pel
 
 ### Onde paramos
 
-**COMECE AQUI (08/12/2026), ORDEM:** (1) `INTERNAL_FACES_DS` (ADR 0020 aceita; classe 1 completa na `main`: PRs 1 a 4 e benchmark cobre → aço contra o COMSOL): classe 2 (resistência de contato, submalhas e blocos); (2) `FREECAD_FEM_SOLVER` (ADR 0021 aceita; tradutor #57 e saída VTK #58 na `main`): execução pelo FreeCAD e carga dos resultados (`.pvd`) num FreeCAD real; os dois primeiros em andamento com agentes em paralelo (08/12/2026); (3) `COUPLING_SEGREGATED_JOULE` (ADR 0018 aceita): núcleo segregado, módulo elétrico e efeito Joule; (4) `SURFACE_TO_SURFACE_RADIATION` (ADR 0022 aceita): radiosidade entre superfícies.
+**COMECE AQUI (09/12/2026), ORDEM:** (1) `INTERNAL_FACES_DS` (classe 2 estacionária na `main`, PR #68): PR 7, contato no transiente e não linear; (2) `FREECAD_FEM_SOLVER` (execução, malha e resultados na `main`, PR #66): PR de ajustes e teste do Jânio com interface; (3) `COUPLING_SEGREGATED_JOULE`: merge do módulo elétrico (refeito sobre a `main`), depois núcleo segregado e Joule; (4) `SURFACE_TO_SURFACE_RADIATION` (ADR 0022): fatores de forma em agente, depois a ligação com o calor; (5) `SUBDOMAIN_PHYSICS` (ADR 0025).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
