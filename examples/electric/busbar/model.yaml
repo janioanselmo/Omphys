@@ -42,6 +42,6 @@ studies:
     steps:
       - type: stationary
 
-# The potential along the bar (busbar_probes.csv and manifest.json): linear, 10 mV to 0.
+# The potential along the bar (steady_electric_probes.csv and manifest.json): linear, 10 mV to 0.
 probes:
   along: {line: {from: [0 mm, 5 mm, 2.5 mm], to: [100 mm, 5 mm, 2.5 mm], points: 11}}
