@@ -107,6 +107,7 @@ def run_process(
     timeout: float | None = None,
     cancellation: Cancellation | None = None,
     popen: Callable[..., Any] | None = None,
+    on_stop: Callable[[], Any] | None = None,
 ) -> ProcessResult:
     """Run a command, sending its output (stdout and stderr) line by line to ``on_line``.
 
@@ -124,6 +125,9 @@ def run_process(
         Stops the process when cancelled.
     popen : callable, optional
         The process factory; ``subprocess.Popen`` by default.
+    on_stop : callable, optional
+        Called first when the process is stopped (cancel or timeout), for what
+        ending the process alone does not end (a Docker container).
 
     Returns
     -------
@@ -186,6 +190,11 @@ def run_process(
             on_line(f"Stopping the process: no result after {timeout:g} s (timeout)...\n")
         else:
             continue
+        if on_stop is not None:
+            try:
+                on_stop()
+            except Exception as error:  # noqa: BLE001 - stopping must go on
+                on_line(f"Warning: could not stop cleanly: {error}\n")
         _stop(process)
         drain_until = time.monotonic() + GRACE_S
     reader.join(timeout=_POLL_S)

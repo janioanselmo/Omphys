@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import re
+import subprocess
+from types import SimpleNamespace
+from typing import Any
+
 import pytest
 
 from omphys_freecad.runner import (
     RunnerConfig,
     config_from_parameters,
+    container_name,
     default_mode,
     describe,
     engine_command,
@@ -14,6 +20,7 @@ from omphys_freecad.runner import (
     mesh_arguments,
     omphys_command,
     run_arguments,
+    stop_container,
     validate_arguments,
     windows_to_wsl,
 )
@@ -40,10 +47,15 @@ def test_native_with_a_custom_executable() -> None:
 def test_docker_mounts_the_working_folder() -> None:
     config = RunnerConfig(mode="docker", docker_image="omphys:0.1")
     command, cwd = omphys_command(config, run_arguments(), r"C:\Users\me\run")
+    name = container_name(command)
+    assert name is not None
+    assert re.fullmatch(r"omphys-[0-9a-f]{12}", name)
     assert command == [
         "docker",
         "run",
         "--rm",
+        "--name",
+        name,
         "-e",
         "PYTHONUNBUFFERED=1",
         "-v",
@@ -158,3 +170,50 @@ def test_timeout_from_the_preferences() -> None:
         config_from_parameters(_Parameters({"Timeout": "one hour"}))
     with pytest.raises(ValueError, match="timeout"):
         RunnerConfig(timeout=-1.0)
+
+
+def test_every_docker_run_gets_its_own_container_name() -> None:
+    config = RunnerConfig(mode="docker")
+    first, _ = omphys_command(config, run_arguments(), "/w")
+    second, _ = omphys_command(config, run_arguments(), "/w")
+    assert container_name(first) != container_name(second)
+    assert container_name(["wsl.exe", "--name", "x"]) is None
+    assert container_name(["docker", "run", "image"]) is None
+
+
+def _docker(codes: dict[str, int]) -> tuple[list[list[str]], Any]:
+    seen: list[list[str]] = []
+
+    def run(command: list[str], **kwargs: Any) -> SimpleNamespace:
+        seen.append(command)
+        assert kwargs["timeout"] > 0
+        return SimpleNamespace(returncode=codes.get(command[1], 0))
+
+    return seen, run
+
+
+def test_a_stopped_container_that_is_gone_is_not_removed_again() -> None:
+    seen, run = _docker({"inspect": 1})  # --rm removed it
+    done = stop_container("omphys-abc", run)
+    assert done == seen
+    assert [command[:2] for command in done] == [["docker", "stop"], ["docker", "inspect"]]
+    assert done[0][-1] == "omphys-abc"
+
+
+def test_a_container_still_there_after_stop_is_removed_by_force() -> None:
+    seen, run = _docker({"stop": 1, "inspect": 0})
+    stop_container("omphys-abc", run)
+    assert seen[-1] == ["docker", "rm", "-f", "omphys-abc"]
+
+
+def test_a_hanging_docker_command_does_not_block_the_stop() -> None:
+    seen: list[list[str]] = []
+
+    def run(command: list[str], **kwargs: Any) -> SimpleNamespace:
+        seen.append(command)
+        if command[1] == "stop":
+            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        return SimpleNamespace(returncode=0)
+
+    stop_container("omphys-abc", run)
+    assert [command[1] for command in seen] == ["stop", "inspect", "rm"]

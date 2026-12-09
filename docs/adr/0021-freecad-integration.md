@@ -492,7 +492,7 @@ there, open to the author's review:
   and in **FreeCAD 26.3.0 from conda-forge on Linux (WSL2), headless, with the
   engine native** (`freecadcmd`, Python 3.14). FreeCAD 26.3 with its GUI
   remains the author's test.
-- **Headless FreeCAD in CI (proposed, not added).** conda-forge has
+- **Headless FreeCAD in CI (proposed here, added in the next PR).** conda-forge has
   `freecad=26.3` for linux-64. Measured on 2026-12-09: creating the environment
   took 454 s and 4.4 GB; the smoke test then took 21 s with the engine from the
   `omphys` environment on the `PATH` (`OMPHYS_SMOKE_MODE=native`). That works,
@@ -501,3 +501,18 @@ there, open to the author's review:
   `freecad=26.3` environment next to the locked `omphys` one, running
   `freecadcmd integrations/freecad_workbench/tests/freecad_smoke.py`. It is not
   required for merging. Left for the author's decision.
+
+**Follow-up PR (2026-12-09): the author's answers to the second PR.** Jânio
+(2026-12-09) accepted the three suggestions:
+
+- **CI with a headless FreeCAD.** Workflow `FreeCAD` (`.github/workflows/freecad.yml`):
+  the locked `omphys` environment plus a cached conda-forge `freecad=26.3`
+  environment, running `tests/freecad_smoke.py` with `FreeCADCmd` (engine
+  native). Weekly, on manual dispatch and on PRs that touch the add-on; not a
+  required check.
+- **Sign of `heat_flow`.** The Results panel and the `<solver>_Output` document
+  add a line under the boundary quantities: `heat_flow` is positive when heat
+  leaves the body, the opposite of FreeCAD's heat flux constraint.
+- **Docker.** Each `docker run` gets a unique `--name omphys-<12 hex>`; *Abort*
+  or the timeout runs `docker stop`, then `docker rm -f` if `docker inspect`
+  still finds the container, before the client is ended.

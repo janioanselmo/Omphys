@@ -595,6 +595,69 @@ Radiosity and coupled FEM (integration, WSL, serial and `mpirun -n 2`):
 7. **Transient and documentation:** θ scheme with `update` at both instants,
    transient tests; theory page, how-to, tutorial; COMSOL cross-check (test 13).
 
+### Note (2026-12-09): PRs 1 and 2 implemented (view factors, no FEM)
+
+Code in `modules/heat/src/omphys_heat/infrastructure/radiation/` (pure numpy; nothing
+else imports it yet); tests `modules/heat/tests/test_radiation_view_factors.py` (tests
+1, 2, 5) and `test_radiation_occlusion.py` (tests 3, 4). numpy joins the `dev`
+dependency group so the tests run with `uv` on Windows.
+
+How the plan above was realised:
+
+- **3D unobstructed factor:** each facet clipped to the half-space in front of the
+  other; the inner integral in closed form by Lambert's contour formula
+  (differential area to polygon), the outer one by a degree-5 Gauss rule on
+  subtriangles refined **adaptively** where a subtriangle is closer to the other facet
+  than twice its size (graded towards the shared edge of adjacent facets, so the
+  near-field cost grows like `2^depth`, not `4^depth`; `max_subdivision`, default 6);
+  far pieces use 3-point and 1-point rules (beyond 5 and 12 diameters). This replaces
+  the full Schröder–Hanrahan closed form: the adjacent-pair error falls by 4 per level
+  (measured), 1e-9 at the default depth.
+- **2D planar:** Hottel's crossed strings after clipping; exact to round-off.
+- **Pairs once, in canonical order:** facets sorted by quantised coordinates
+  (triangles rotated to their smallest vertex; patches by their smallest facet), each
+  pair `i < j` computed once, so exchange areas are symmetric by construction and
+  **bitwise identical** for any numbering (tested with renumbered vertices, facets,
+  patches and rotated triangles, with and without occlusion). The cache key is the
+  SHA-256 of the algorithm version, the settings and the canonical quantised
+  geometry and grouping (sorting by quantised vertices rather than rounded centroids:
+  same independence, with integers); the `.npz` stores canonical order and is read
+  back in any numbering.
+- **Occlusion (hybrid):** `rays` (default 16) segments per pair between fixed
+  low-discrepancy points, weighted by `cos θ_i cos θ_j / r²`; a BVH traversed breadth
+  first in numpy, Möller–Trumbore for triangles. Only facets with some vertex
+  **behind** their own plane can block anything, so only those enter the BVH; on a
+  convex enclosure there are none and `auto` casts no rays (`hybrid` tests every
+  facet: same factors, a check of the culling).
+- **Axisymmetric:** revolved into `M` sectors (answer 6); only the rows of sector 0 are
+  computed, times `M` (exact by symmetry).
+- **Correction:** symmetrise, error if a closed row sums below `1 − tolerance` (2 %),
+  symmetric Sinkhorn rescaling of the closed rows (to 1e-14), ambient factor clipped
+  at 0 with the negative ones reported; reported quantities: reciprocity and summation
+  corrections (largest change of a factor), closure residual, iterations.
+
+Measured accuracy (all against closed forms):
+
+| Case | Result |
+|------|--------|
+| Parallel aligned rectangles (C-11), perpendicular with a common edge (C-14) | error ≤ 1e-6 asserted, ~1e-9 measured |
+| Unit cube, opposite 0.19982 / adjacent 0.20004 | error ~1e-9; row sums 1 ± 1e-8 |
+| Coaxial disks (C-41), polygonal disks | error `O(sides⁻²)` (ratio 4.0 per doubling), < 2e-3 at 48 sides |
+| 2D strips, crossed strings | exact (1e-12) |
+| Plate fully blocked / wall halving the view | 0 exactly / C-11 of the halves to 1e-6 |
+| Concave L-shaped 2D cavity, strings around the corner | error < 2e-3 with 16 rays; row sums 1 ± 5e-3 |
+| Concentric spheres 3D (icosphere, 160 facets) | `F_12 = 1 − 1e-7`, `F_21 = 0.25 ± 1e-6`; closure of the outer row 1.3e-3 (160 facets), 6e-4 (640): the ray estimate of partial visibility, removed by the correction |
+| Concentric spheres, axisymmetric (8 segments × 16 sectors; 16 × 32) | `F_21 = 0.249998`; `0.2499995` |
+| Coaxial disks, axisymmetric | error `O(M⁻²)` (ratio 4 per doubling) |
+
+Performance (pure numpy, one process, on the development machine while shared with
+other jobs, so upper bounds): closed box, no rays: 48 facets 0.9 s, 192 facets 2.2 s,
+768 facets 8 s, 1 728 facets 21 s (~13 µs per pair); concentric spheres with rays:
+160 facets 4 s, 640 facets 34 s; axisymmetric 16 segments × 32 sectors 16 s. The
+`O(N²)` cost is what ADR 0022 anticipated; 10⁴ facets would take tens of minutes, so
+the cache, `patches: {size}` agglomeration (which today still sums facet pairs) and a
+compiled kernel are the levers for later PRs.
+
 ## References
 
 - COMSOL AB, *Heat Transfer Module User's Guide*, COMSOL 6.4:

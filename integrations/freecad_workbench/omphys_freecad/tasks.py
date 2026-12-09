@@ -32,10 +32,12 @@ from omphys_freecad.runner import (
     PARAMETER_GROUP,
     RunnerConfig,
     config_from_parameters,
+    container_name,
     gmsh_command,
     mesh_arguments,
     omphys_command,
     run_arguments,
+    stop_container,
     validate_arguments,
 )
 from omphys_freecad.translator import Translation, fem_type, translate
@@ -131,7 +133,8 @@ def stream(
 ) -> ProcessResult:
     """Run a command, sending its output line by line to the task panel.
 
-    *Abort* in the task panel (the task's ``signalAbort``) stops the process.
+    *Abort* in the task panel (the task's ``signalAbort``) stops the process; a
+    Docker container is stopped by name too (``docker stop``, then ``docker rm -f``).
 
     Returns
     -------
@@ -143,9 +146,21 @@ def stream(
     signal = getattr(task, "signalAbort", None)
     if signal is not None:
         signal.add(cancellation.cancel)
+    name = container_name(command)
+
+    def stop() -> None:
+        if name is not None:
+            for step in stop_container(name):
+                task.pushStatus("$ " + " ".join(step) + "\n")
+
     try:
         return run_process(
-            command, cwd, task.pushStatus, timeout=timeout, cancellation=cancellation
+            command,
+            cwd,
+            task.pushStatus,
+            timeout=timeout,
+            cancellation=cancellation,
+            on_stop=stop if name is not None else None,
         )
     finally:
         if signal is not None:

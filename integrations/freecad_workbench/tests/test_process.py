@@ -88,7 +88,7 @@ def test_the_timeout_stops_a_real_process() -> None:
         [sys.executable, "-c", "import time; print('started', flush=True); time.sleep(60)"],
         None,
         lines.append,
-        timeout=1.0,
+        timeout=5.0,  # room for a slow interpreter start on a busy machine
     )
     assert result.timed_out
     assert not result.ok
@@ -152,3 +152,42 @@ def test_child_environment_from_a_mapping() -> None:
         "PATH": "/bin",
         "PYTHONUNBUFFERED": "1",
     }
+
+
+def test_on_stop_runs_before_the_process_is_terminated() -> None:
+    fake = _Hanging([])
+    order: list[str] = []
+    original = fake.terminate
+
+    def terminate() -> None:
+        order.append("terminate")
+        original()
+
+    fake.terminate = terminate  # type: ignore[method-assign]
+    cancellation = Cancellation()
+    cancellation.cancel()
+    result = run_process(
+        ["docker", "run"],
+        None,
+        lambda line: None,
+        cancellation=cancellation,
+        popen=_factory(fake),
+        on_stop=lambda: order.append("docker stop"),
+    )
+    assert result.cancelled
+    assert order == ["docker stop", "terminate"]
+
+
+def test_a_failing_on_stop_still_stops_the_process() -> None:
+    fake = _Hanging([])
+    lines: list[str] = []
+
+    def broken() -> None:
+        raise RuntimeError("docker is gone")
+
+    result = run_process(
+        ["docker", "run"], None, lines.append, timeout=0.2, popen=_factory(fake), on_stop=broken
+    )
+    assert result.timed_out
+    assert fake.calls == ["terminate"]
+    assert any("could not stop cleanly: docker is gone" in line for line in lines)
