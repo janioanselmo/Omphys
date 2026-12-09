@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +17,7 @@ import yaml
 import omphys_freecad
 from omphys_freecad import solver as solver_module
 from omphys_freecad import tasks
+from omphys_freecad.results import read_point_values
 from omphys_freecad.runner import RunnerConfig
 
 ADDON = Path(__file__).resolve().parents[1]
@@ -93,24 +96,34 @@ def _task(cls: type, solver: Any, directory: Path) -> Any:
 
 
 class _Process:
+    """A finished process: prints ``lines`` and exits with ``code``."""
+
     def __init__(self, lines: list[str], code: int) -> None:
         self.stdout = iter(lines)
         self.code = code
 
-    def wait(self) -> int:
+    def wait(self, timeout: float | None = None) -> int:
         return self.code
 
     def terminate(self) -> None:
         pass
 
+    def kill(self) -> None:
+        pass
+
 
 @pytest.fixture
 def popen(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """Record the commands the tasks start; they print two lines and succeed."""
+    """Record the commands the tasks start; they print two lines and succeed.
+
+    A ``gmsh`` command writes ``mesh.msh`` in its working folder, as Gmsh would.
+    """
     calls: list[dict[str, Any]] = []
 
     def fake(command: list[str], **kwargs: Any) -> _Process:
         calls.append({"command": command, **kwargs})
+        if command[0] == "gmsh":
+            (Path(kwargs["cwd"]) / "mesh.msh").write_text("$MeshFormat\n", encoding="utf-8")
         return _Process(["line 1\n", "line 2\n"], 0)
 
     monkeypatch.setattr(subprocess, "Popen", fake)
@@ -136,31 +149,42 @@ def test_check_fails_on_errors(fc: Any, tmp_path: Path) -> None:
     assert any(line.startswith("Error:") for line in task.status)
 
 
-def test_prepare_writes_the_model_and_waits_for_the_mesh(
+def test_prepare_writes_the_model_meshes_and_validates(
     fc: Any, tmp_path: Path, popen: list[dict[str, Any]]
 ) -> None:
-    _, solver = _analysis(fc)
+    analysis, solver = _analysis(fc)
+    analysis.Group[0].CharacteristicLengthMax = fc.Quantity(5.0, "mm")
     task = _task(tasks.Prepare, solver, tmp_path)
     task.run()
+    assert not task.failed, task.status
     model = yaml.safe_load((tmp_path / "model.yaml").read_text(encoding="utf-8"))
     assert model["name"] == "Plate"
     assert model["geometry"]["source"]["mesh"] == "mesh.msh"
-    # The Gmsh export is the next PR: without a mesh file Prepare stops and lists the groups.
-    assert task.failed
-    assert "MaterialSolid, ConstraintTemperature" in task.status[-1]
-    assert popen == []
+    assert model["output"] == {"formats": ["xdmf", "vtk"]}
+    assert (tmp_path / "shape.brep").read_text(encoding="utf-8") == "fake BREP\n"
+    geo = (tmp_path / "mesh.geo").read_text(encoding="utf-8")
+    assert 'Physical Volume("MaterialSolid") = {1};' in geo
+    assert 'Physical Surface("ConstraintTemperature") = {1};' in geo
+    assert "Mesh.CharacteristicLengthMax = 5;" in geo
+    # Gmsh first (in the engine's environment), then omphys validate.
+    assert [call["command"] for call in popen] == [
+        ["gmsh", "mesh.geo", "-parse_and_exit"],
+        ["omphys", "validate", "model.yaml"],
+    ]
+    assert all(call["cwd"] == str(tmp_path) for call in popen)
+    assert "PYTHONHOME" not in popen[0]["env"]
 
 
-def test_prepare_validates_the_model_when_a_mesh_is_there(
-    fc: Any, tmp_path: Path, popen: list[dict[str, Any]]
+def test_prepare_fails_when_gmsh_writes_no_mesh(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "mesh.msh").write_text("", encoding="utf-8")
+    monkeypatch.setattr(subprocess, "Popen", lambda command, **kw: _Process([], 0))
+    monkeypatch.setattr(tasks, "runner_config", lambda: RunnerConfig(mode="native"))
     _, solver = _analysis(fc)
     task = _task(tasks.Prepare, solver, tmp_path)
     task.run()
-    assert not task.failed
-    assert popen[0]["command"] == ["omphys", "validate", "model.yaml"]
-    assert popen[0]["cwd"] == str(tmp_path)
+    assert task.failed
+    assert "wrote no mesh.msh" in task.status[-1]
 
 
 def test_solve_streams_the_output_of_omphys_run(
@@ -183,31 +207,210 @@ def test_solve_fails_when_omphys_fails(
     task = _task(tasks.Solve, solver, tmp_path)
     task.run()
     assert task.failed
+    assert "exit code 1" in task.status[-1]
+
+
+def test_an_aborted_task_is_not_failed(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # FreeCAD marks the task aborted itself; the add-on must not also fail it.
+    monkeypatch.setattr(subprocess, "Popen", lambda command, **kw: _Process([], -15))
+    monkeypatch.setattr(tasks, "runner_config", lambda: RunnerConfig(mode="native"))
+    _, solver = _analysis(fc)
+    task = _task(tasks.Solve, solver, tmp_path)
+    task.aborted = True
+    task.run()
+    assert not task.failed
 
 
 def test_solve_reports_a_missing_program(fc: Any, tmp_path: Path) -> None:
     _, solver = _analysis(fc)
     task = _task(tasks.Solve, solver, tmp_path)
-    code = tasks.stream(task, ["omphys-program-that-does-not-exist"], str(tmp_path))
-    assert code == 127
+    outcome = tasks.stream(task, ["omphys-program-that-does-not-exist"], str(tmp_path))
+    assert outcome.code == 127
     assert "cannot start" in task.status[-1]
 
 
-def test_stream_registers_the_abort_signal(fc: Any, tmp_path: Path, popen: Any) -> None:
-    signal = SimpleNamespace(added=[], removed=[])
-    signal.add = signal.added.append
-    signal.remove = signal.removed.append
-    task = SimpleNamespace(status=[], signalAbort=signal)
+def test_stream_registers_and_removes_the_abort_callback(
+    fc: Any, tmp_path: Path, popen: Any
+) -> None:
+    seen: list[int] = []
+
+    class _Signal(set[Any]):
+        def add(self, item: Any) -> None:
+            seen.append(len(self))
+            super().add(item)
+
+    task = SimpleNamespace(status=[], signalAbort=_Signal())
     task.pushStatus = task.status.append
-    assert tasks.stream(task, ["omphys", "--version"], None) == 0
-    assert len(signal.added) == len(signal.removed) == 1
+    assert tasks.stream(task, ["omphys", "--version"], None).ok
+    assert seen == [0]
+    assert len(task.signalAbort) == 0
 
 
-def test_results_points_at_the_results_folder(fc: Any, tmp_path: Path) -> None:
+def _write_results(folder: Path) -> None:
+    """A finished run: manifest, one collection, one frame, one piece (as Omphys writes)."""
+    output = folder / "results"
+    output.mkdir()
+    (output / "main_heat.pvd").write_text(PVD, encoding="utf-8")
+    (output / "main_heat000000.pvtu").write_text(PVTU, encoding="utf-8")
+    (output / "main_heat_p0_000000.vtu").write_text(VTU, encoding="utf-8")
+    manifest = {
+        "omphys_version": "0.0.1",
+        "model": {"name": "Plate", "file": "model.yaml"},
+        "fields": [{"physics": "heat", "name": "temperature", "unit": "K", "min": 1, "max": 2}],
+        "boundary_quantities": [
+            {
+                "study": "main",
+                "step": 1,
+                "physics": "heat",
+                "name": "heat_flow",
+                "boundary": "ConstraintTemperature",
+                "unit": "W",
+                "value": -3.5,
+            }
+        ],
+        "files": ["results/main_heat.pvd", "results/main_heat000000.pvtu"],
+    }
+    (output / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def test_results_copies_the_fields_to_millimetres(fc: Any, tmp_path: Path) -> None:
+    _write_results(tmp_path)
     _, solver = _analysis(fc)
     task = _task(tasks.Results, solver, tmp_path)
     task.run()
-    assert str(tmp_path / "results") in task.status[-1]
+    assert not task.failed, task.status
+    copy = tmp_path / "results" / "freecad"
+    assert (copy / "main_heat.pvd").is_file()
+    points, _ = read_point_values(copy / "main_heat_p0_000000.vtu", "temperature")
+    assert points[1] == (100.0, 0.0, 0.0)  # 0.1 m in Omphys, 100 mm in FreeCAD
+    text = "".join(task.status)
+    assert "heat.heat_flow through ConstraintTemperature: -3.5 W" in text
+    assert "FreeCAD is not running" in task.status[-1]
+
+
+def test_results_fail_without_a_manifest(fc: Any, tmp_path: Path) -> None:
+    _, solver = _analysis(fc)
+    task = _task(tasks.Results, solver, tmp_path)
+    task.run()
+    assert task.failed
+    assert "no run manifest" in task.status[-1]
+
+
+class _DocObject(SimpleNamespace):
+    def isDerivedFrom(self, type_id: str) -> bool:  # noqa: N802 - FreeCAD's name
+        return bool(self.TypeId == type_id)
+
+
+class _Document:
+    def __init__(self) -> None:
+        self.added: list[_DocObject] = []
+        self.recomputed = 0
+
+    def addObject(self, type_id: str, name: str) -> _DocObject:  # noqa: N802 - FreeCAD's name
+        obj = _DocObject(TypeId=type_id, Name=name, read_files=[], Text="")
+        obj.read = obj.read_files.append
+        self.added.append(obj)
+        return obj
+
+    def recompute(self) -> None:
+        self.recomputed += 1
+
+
+def _fake_freecad(monkeypatch: pytest.MonkeyPatch, keep: bool = False) -> None:
+    parameters = SimpleNamespace(GetBool=lambda name, default: keep)
+    module = SimpleNamespace(GuiUp=False, ParamGet=lambda group: parameters)
+    monkeypatch.setitem(sys.modules, "FreeCAD", module)
+
+
+def _analysis_in_a_document(fc: Any) -> tuple[Any, Any, _Document]:
+    analysis, solver = _analysis(fc)
+    document = _Document()
+    solver.Name = "SolverOmphys"
+    solver.Document = document
+    analysis.addObject = analysis.Group.append
+    return analysis, solver, document
+
+
+def test_results_go_into_a_pipeline_and_a_text_document(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_freecad(monkeypatch)
+    _write_results(tmp_path)
+    analysis, solver, document = _analysis_in_a_document(fc)
+    task = _task(tasks.Results, solver, tmp_path)
+    task.run()
+    assert not task.failed, task.status
+    pipeline, note = document.added
+    assert (pipeline.TypeId, pipeline.Name) == ("Fem::FemPostPipeline", "SolverOmphys_main_heat")
+    assert pipeline.read_files == [str(tmp_path / "results" / "freecad" / "main_heat.pvd")]
+    assert note.TypeId == "App::TextDocument"
+    assert "heat.temperature: 1 to 2 K" in note.Text
+    assert pipeline in analysis.Group
+    assert note in analysis.Group
+    # A second run reuses both objects.
+    task.run()
+    assert len(document.added) == 2
+    assert len(pipeline.read_files) == 2
+
+
+def test_keep_results_on_rerun_makes_new_objects(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_freecad(monkeypatch, keep=True)
+    _write_results(tmp_path)
+    _, solver, document = _analysis_in_a_document(fc)
+    task = _task(tasks.Results, solver, tmp_path)
+    task.run()
+    task.run()
+    assert len(document.added) == 4
+
+
+PVD = """<?xml version="1.0"?>
+<VTKFile type="Collection" version="1.0">
+  <Collection>
+    <DataSet timestep="0" part="0" file="main_heat000000.pvtu" />
+  </Collection>
+</VTKFile>
+"""
+
+PVTU = """<?xml version="1.0"?>
+<VTKFile type="PUnstructuredGrid" version="1.0">
+  <PUnstructuredGrid GhostLevel="1">
+    <PPointData>
+      <PDataArray type="Int64" Name="vtkOriginalPointIds" IdType="1" />
+      <PDataArray type="Float64" Name="temperature" NumberOfComponents="1" />
+    </PPointData>
+    <PPoints>
+      <PDataArray type="Float64" NumberOfComponents="3" />
+    </PPoints>
+    <Piece Source="main_heat_p0_000000.vtu" />
+  </PUnstructuredGrid>
+</VTKFile>
+"""
+
+VTU = """<?xml version="1.0"?>
+<VTKFile type="UnstructuredGrid" version="2.2">
+  <UnstructuredGrid>
+    <Piece NumberOfPoints="4" NumberOfCells="1">
+      <Points>
+        <DataArray type="Float64" NumberOfComponents="3" format="ascii">
+          0 0 0  0.1 0 0  0 0.02 0  0 0 0.02
+        </DataArray>
+      </Points>
+      <Cells>
+        <DataArray type="Int32" Name="connectivity" format="ascii">0 1 2 3 </DataArray>
+        <DataArray type="Int32" Name="offsets" format="ascii">4 </DataArray>
+        <DataArray type="Int8" Name="types" format="ascii">10 </DataArray>
+      </Cells>
+      <PointData>
+        <DataArray type="Float64" Name="temperature" format="ascii">300 400 300 300 </DataArray>
+      </PointData>
+    </Piece>
+  </UnstructuredGrid>
+</VTKFile>
+"""
 
 
 # ---------------------------------------------------------------------------- package

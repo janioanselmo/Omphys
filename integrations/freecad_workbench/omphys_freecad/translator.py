@@ -61,6 +61,9 @@ PHYSICS_LABEL = "heat"
 STUDY_NAME = "main"
 """Name of the study in the model file."""
 
+OUTPUT_FORMATS = ("xdmf", "vtk")
+"""Field files written: VTK (``.pvd``) for FreeCAD's result pipeline, XDMF for ParaView."""
+
 LENGTH_UNIT = "mm"
 """FreeCAD's length unit; the mesh file is written in it."""
 
@@ -250,6 +253,7 @@ class _Translator:
             "materials": materials,
             "physics": {PHYSICS_LABEL: physics},
             "studies": {STUDY_NAME: {"steps": [self.step()]}},
+            "output": {"formats": list(OUTPUT_FORMATS)},
         }
         groups = tuple(
             PhysicalGroup(r.name, 3, tuple(sorted(r.solids)), r.remaining) for r in self.regions
@@ -469,6 +473,8 @@ class _Translator:
 
     def heat_flux(self, obj: Any) -> list[dict[str, Any]]:
         kind = str(getattr(obj, "ConstraintType", "Flux"))
+        if kind == "DFlux":  # FreeCAD 1.x's name; 26.3 calls it Flux (DistributedHeatFlux)
+            kind = "Flux"
         if kind == "Radiation" and getattr(obj, "CavityRadiation", False):
             self.warnings.append(
                 f"{_label(obj)}: cavity (surface-to-surface) radiation is not supported; ignored."
@@ -747,6 +753,7 @@ def translate(
 __all__ = [
     "ANALYSIS_TYPES",
     "DEGREES",
+    "OUTPUT_FORMATS",
     "TIME_SCHEMES",
     "PhysicalGroup",
     "Translation",

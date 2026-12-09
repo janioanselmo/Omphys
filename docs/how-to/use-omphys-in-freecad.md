@@ -1,9 +1,9 @@
 # Use Omphys from FreeCAD (FEM workbench)
 
 ```{note}
-In development (ADR 0021). The translator, the solver object and the runner
-exist; FreeCAD does not yet write the mesh file (the next step) nor load the
-results (Omphys's VTK output comes first). This page grows with them.
+In development (ADR 0021). The whole run works (translation, Gmsh mesh,
+`omphys run`, results back in FreeCAD) and was run end to end in FreeCAD 1.1.4
+without its GUI; the test in FreeCAD 26.3 with its GUI is still to be done.
 ```
 
 The add-on in `integrations/freecad_workbench/` makes Omphys a solver of the
@@ -45,6 +45,8 @@ the defaults:
 | `MicromambaRoot` | `~/micromamba` | its root prefix |
 | `Environment` | `omphys` | the conda environment |
 | `DockerImage` | `omphys` | the Docker image |
+| `Gmsh` | `gmsh` | Gmsh, in the same environment as Omphys (it meshes) |
+| `Timeout` | `0` | seconds after which a run is stopped; `0` waits for ever |
 
 ## 4. Build and run the analysis
 
@@ -60,10 +62,25 @@ the defaults:
    `ElementDegree` (1 to 3).
 4. Double-click the solver and run it. **Check** lists what Omphys cannot
    represent (warnings) and what blocks the run (errors). **Prepare** writes
-   `model.yaml` in the working folder and runs `omphys validate`. **Solve**
-   runs `omphys run model.yaml -o results` and shows its output.
+   `model.yaml`, exports the shape (`shape.brep`) and a Gmsh script
+   (`mesh.geo`, with the sizes and algorithms of your Gmsh mesh object and one
+   physical group per material and constraint), meshes it with the engine's
+   Gmsh into `mesh.msh` and runs `omphys validate`. **Solve** runs
+   `omphys run model.yaml -o results` and shows its output line by line;
+   *Abort* stops it.
+5. **Results** adds to the analysis a result pipeline per field
+   (`SolverOmphys_main_heat`, the temperature, one frame per output instant of
+   a transient) and a text document `SolverOmphys_Output` with the run summary:
+   temperature range, heat flow through each boundary (**positive when heat
+   leaves the body**), probes, warnings. Clip, cut, plot along a line and the
+   other FEM filters work on the pipeline as for CalculiX or Elmer.
 
-Until the add-on writes the mesh, Prepare stops and lists the Gmsh physical
-groups `mesh.msh` must contain (one per material and per constraint, named
-after the FreeCAD object). Results are in `results/` (XDMF and
-`manifest.json`); open them in ParaView.
+The working folder keeps everything: `model.yaml` (run it again by hand with
+`omphys run model.yaml`), `mesh.geo`, `mesh.msh`, and `results/` (XDMF for
+ParaView, VTK in metres, `manifest.json`, and `results/freecad/`, the VTK copy
+in millimetres that FreeCAD shows).
+
+Your Gmsh mesh object itself is not used to solve: the add-on meshes the shape
+again with the same settings (ADR 0021, answer 4). Mesh regions, boundary
+layers and quadrilateral/hexahedral recombination are not carried over yet
+(Check warns).

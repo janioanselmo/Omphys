@@ -9,6 +9,9 @@ from omphys_freecad.runner import (
     config_from_parameters,
     default_mode,
     describe,
+    engine_command,
+    gmsh_command,
+    mesh_arguments,
     omphys_command,
     run_arguments,
     validate_arguments,
@@ -41,6 +44,8 @@ def test_docker_mounts_the_working_folder() -> None:
         "docker",
         "run",
         "--rm",
+        "-e",
+        "PYTHONUNBUFFERED=1",
         "-v",
         r"C:\Users\me\run:/work",
         "-w",
@@ -67,8 +72,8 @@ def test_wsl_runs_micromamba_in_the_translated_folder() -> None:
         "--",
         "bash",
         "-lc",
-        '"$HOME"/.local/bin/micromamba run -r "$HOME"/micromamba -n omphys omphys '
-        "run model.yaml -o results",
+        'PYTHONUNBUFFERED=1 "$HOME"/.local/bin/micromamba run -r "$HOME"/micromamba '
+        "-n omphys omphys run model.yaml -o results",
     ]
     assert cwd is None
 
@@ -79,7 +84,9 @@ def test_wsl_without_distribution_uses_the_default_one_and_quotes_words() -> Non
     )
     command, _ = omphys_command(config, ["run", "my model.yaml"], r"C:\run")
     assert command[:4] == ["wsl.exe", "--cd", "/mnt/c/run", "--"]
-    assert command[-1] == "/opt/micromamba run -r /opt/mm -n 'my env' omphys run 'my model.yaml'"
+    assert command[-1] == (
+        "PYTHONUNBUFFERED=1 /opt/micromamba run -r /opt/mm -n 'my env' omphys run 'my model.yaml'"
+    )
 
 
 @pytest.mark.parametrize(
@@ -128,3 +135,26 @@ def test_config_from_freecad_preferences() -> None:
 def test_describe_lists_every_setting() -> None:
     assert describe(RunnerConfig(mode="native"))["mode"] == "native"
     assert set(describe(RunnerConfig())) >= {"mode", "wsl_distribution", "docker_image"}
+
+
+def test_gmsh_runs_in_the_same_environment_as_omphys() -> None:
+    wsl = RunnerConfig(mode="wsl", wsl_distribution="Ubuntu-26.04")
+    command, _ = gmsh_command(wsl, mesh_arguments(), r"C:\run")
+    assert command[-1] == (
+        'PYTHONUNBUFFERED=1 "$HOME"/.local/bin/micromamba run -r "$HOME"/micromamba '
+        "-n omphys gmsh mesh.geo -parse_and_exit"
+    )
+    docker, _ = gmsh_command(RunnerConfig(mode="docker"), mesh_arguments("a.geo"), "/w")
+    assert docker[-3:] == ["gmsh", "a.geo", "-parse_and_exit"]
+    native, cwd = engine_command(RunnerConfig(mode="native"), "/opt/bin/gmsh", ["x.geo"], "/w")
+    assert (native, cwd) == (["/opt/bin/gmsh", "x.geo"], "/w")
+
+
+def test_timeout_from_the_preferences() -> None:
+    assert config_from_parameters(_Parameters({"Timeout": "3600"})).timeout == 3600.0
+    assert config_from_parameters(_Parameters({"Timeout": ""})).timeout == 0.0
+    assert config_from_parameters(_Parameters({"Gmsh": "/opt/gmsh"})).gmsh == "/opt/gmsh"
+    with pytest.raises(ValueError, match="could not convert"):
+        config_from_parameters(_Parameters({"Timeout": "one hour"}))
+    with pytest.raises(ValueError, match="timeout"):
+        RunnerConfig(timeout=-1.0)

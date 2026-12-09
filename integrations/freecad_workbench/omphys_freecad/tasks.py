@@ -5,25 +5,40 @@ their status lines to the solver task panel. The tasks here subclass
 ``femsolver.run.Check`` and the others when FreeCAD is there; without it (unit
 tests, documentation) they subclass a small stand-in with the same attributes
 (``solver``, ``directory``, ``testmode``, ``analysis``, ``pushStatus``,
-``fail``), so that their logic is tested without FreeCAD.
+``fail``, ``signalAbort``), so that their logic is tested without FreeCAD.
+
+- **Check** translates the analysis and lists warnings and errors.
+- **Prepare** writes ``model.yaml``, exports the shape (``shape.brep``) and
+  ``mesh.geo``, meshes with the engine's Gmsh into ``mesh.msh`` and runs
+  ``omphys validate``.
+- **Solve** runs ``omphys run model.yaml -o results``.
+- **Results** loads each ``results/<stem>.pvd`` (copied to millimetres in
+  ``results/freecad/``) into a ``Fem::FemPostPipeline`` and the run manifest
+  into a text document.
+
+Every external program goes through :func:`omphys_freecad.process.run_process`:
+its output streams to the task panel, *Abort* stops it, and the runner's
+``Timeout`` preference bounds it.
 """
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import Any
 
-from omphys_freecad import __version__
+from omphys_freecad import __version__, meshing, results
+from omphys_freecad.process import Cancellation, ProcessResult, run_process
 from omphys_freecad.runner import (
     PARAMETER_GROUP,
     RunnerConfig,
     config_from_parameters,
+    gmsh_command,
+    mesh_arguments,
     omphys_command,
     run_arguments,
     validate_arguments,
 )
-from omphys_freecad.translator import Translation, translate
+from omphys_freecad.translator import Translation, fem_type, translate
 from omphys_freecad.yamlio import dump_yaml
 
 MODEL_FILE = "model.yaml"
@@ -35,6 +50,9 @@ MESH_FILE = "mesh.msh"
 RESULTS_FOLDER = "results"
 """Omphys writes the fields and ``manifest.json`` here."""
 
+FREECAD_FOLDER = "freecad"
+"""Inside the results folder: the VTK files in millimetres that FreeCAD loads."""
+
 
 class _StandInTask:
     """What the tasks use of ``femsolver.run.BaseTask``, for use without FreeCAD."""
@@ -45,6 +63,8 @@ class _StandInTask:
         self.testmode: bool | None = None
         self.status: list[str] = []
         self.failed = False
+        self.aborted = False
+        self.signalAbort: set[Any] = set()
 
     @property
     def analysis(self) -> Any:
@@ -106,39 +126,59 @@ def report(task: Any, translation: Translation) -> None:
         task.pushStatus(f"Error: {error}\n")
 
 
-def stream(task: Any, command: list[str], cwd: str | None) -> int:
+def stream(
+    task: Any, command: list[str], cwd: str | None, timeout: float | None = None
+) -> ProcessResult:
     """Run a command, sending its output line by line to the task panel.
+
+    *Abort* in the task panel (the task's ``signalAbort``) stops the process.
 
     Returns
     -------
-    int
-        The exit code; 127 if the program was not found.
+    ProcessResult
+        Exit code, and whether the process was cancelled or timed out.
     """
     task.pushStatus("$ " + " ".join(command) + "\n")
-    try:
-        process = subprocess.Popen(
-            command,
-            cwd=cwd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-    except FileNotFoundError as error:
-        task.pushStatus(f"Error: cannot start {command[0]!r}: {error}\n")
-        return 127
+    cancellation = Cancellation()
     signal = getattr(task, "signalAbort", None)
     if signal is not None:
-        signal.add(process.terminate)
+        signal.add(cancellation.cancel)
     try:
-        assert process.stdout is not None
-        for line in process.stdout:
-            task.pushStatus(line)
-        return process.wait()
+        return run_process(
+            command, cwd, task.pushStatus, timeout=timeout, cancellation=cancellation
+        )
     finally:
         if signal is not None:
-            signal.remove(process.terminate)
+            signal.discard(cancellation.cancel)
+
+
+def run_engine(task: Any, command: tuple[list[str], str | None], what: str) -> bool:
+    """Run an engine command for a task; on failure report it and fail the task.
+
+    Returns
+    -------
+    bool
+        Whether the command succeeded.
+    """
+    outcome = stream(task, *command, timeout=runner_config().timeout or None)
+    if outcome.ok:
+        return True
+    if outcome.cancelled:
+        task.pushStatus(f"{what} cancelled.\n")
+    elif outcome.timed_out:
+        task.pushStatus(f"Error: {what} stopped by the timeout (preference Timeout).\n")
+    else:
+        task.pushStatus(f"Error: {what} failed with exit code {outcome.code}.\n")
+    if not getattr(task, "aborted", False):
+        task.fail()
+    return False
+
+
+def find_mesh(task: Any) -> Any:
+    """Return the analysis's mesh object (the translator checked there is exactly one)."""
+    return next(
+        (obj for obj in task.analysis.Group if fem_type(obj).startswith("Fem::FemMesh")), None
+    )
 
 
 class Check(_CheckBase):  # type: ignore[misc,valid-type]
@@ -168,21 +208,43 @@ class Prepare(_PrepareBase):  # type: ignore[misc,valid-type]
         header = "Omphys model written by FreeCAD; edit and run it with `omphys run`."
         (folder / MODEL_FILE).write_text(dump_yaml(translation.model, header), encoding="utf-8")
         self.pushStatus(f"Wrote {folder / MODEL_FILE}\n")
-        # TODO(FREECAD_FEM_SOLVER, next PR): mesh the analysis shape with Gmsh, with the
-        # settings of the user's FemMeshGmsh, one physical group per translation.groups
-        # entry (named by naming.group_name), saved as MESH_FILE (format 4, mm).
-        if not (folder / MESH_FILE).is_file():
-            self.pushStatus(
-                f"Error: writing {MESH_FILE} from FreeCAD is not implemented yet; put a "
-                "Gmsh mesh with these physical groups in the working folder: "
-                + ", ".join(group.name for group in translation.groups)
-                + "\n"
-            )
-            self.fail()
+        if not self.write_mesh(folder, translation):
             return
-        command, cwd = omphys_command(runner_config(), validate_arguments(MODEL_FILE), str(folder))
-        if stream(self, command, cwd) != 0:
+        config = runner_config()
+        command = omphys_command(config, validate_arguments(MODEL_FILE), str(folder))
+        run_engine(self, command, "omphys validate")
+
+    def write_mesh(self, folder: Path, translation: Translation) -> bool:
+        """Export the shape and the ``.geo`` script, then mesh with the engine's Gmsh."""
+        mesh = find_mesh(self)
+        part = getattr(mesh, "Shape", None)
+        settings, warnings = meshing.mesh_settings(mesh)
+        for warning in warnings:
+            self.pushStatus(f"Warning: {warning}\n")
+        try:
+            script = meshing.geo_script(
+                translation.groups,
+                meshing.solid_count(part),
+                settings,
+                mesh_file=MESH_FILE,
+                shape_name=str(getattr(part, "Name", "")),
+            )
+        except ValueError as error:
+            self.pushStatus(f"Error: cannot write the mesh groups: {error}\n")
             self.fail()
+            return False
+        meshing.export_brep(part, folder / meshing.BREP_FILE)
+        (folder / meshing.GEO_FILE).write_text(script, encoding="utf-8")
+        (folder / MESH_FILE).unlink(missing_ok=True)
+        self.pushStatus(f"Meshing {meshing.BREP_FILE} with Gmsh ({meshing.GEO_FILE})...\n")
+        command = gmsh_command(runner_config(), mesh_arguments(meshing.GEO_FILE), str(folder))
+        if not run_engine(self, command, "Gmsh"):
+            return False
+        if not (folder / MESH_FILE).is_file():
+            self.pushStatus(f"Error: Gmsh ran but wrote no {MESH_FILE}.\n")
+            self.fail()
+            return False
+        return True
 
 
 class Solve(_SolveBase):  # type: ignore[misc,valid-type]
@@ -191,23 +253,89 @@ class Solve(_SolveBase):  # type: ignore[misc,valid-type]
     def run(self) -> None:
         """Stream Omphys's output to the task panel; fail on a non-zero exit code."""
         self.pushStatus("Running Omphys...\n")
+        manifest = Path(str(self.directory)) / RESULTS_FOLDER / results.MANIFEST_FILE
+        manifest.unlink(missing_ok=True)  # never load the results of an earlier run
         arguments = run_arguments(MODEL_FILE, RESULTS_FOLDER)
-        command, cwd = omphys_command(runner_config(), arguments, str(self.directory))
-        if stream(self, command, cwd) != 0:
-            self.fail()
+        run_engine(self, omphys_command(runner_config(), arguments, str(self.directory)), "Omphys")
 
 
 class Results(_ResultsBase):  # type: ignore[misc,valid-type]
-    """Load the results into the analysis (not yet: Omphys writes no ``.pvd`` today)."""
+    """Load the fields into ``Fem::FemPostPipeline`` objects and the manifest as text."""
 
     def run(self) -> None:
-        """Point the user at the results folder."""
-        results = Path(str(self.directory)) / RESULTS_FOLDER
-        # TODO(FREECAD_FEM_SOLVER): Omphys writes XDMF, which Fem::FemPostPipeline cannot
-        # read. Once the core writes <stem>.pvd + .vtu (ADR 0021 "Consequences", the next PR
-        # of this ticket, in the core), load it here into a Fem::FemPostPipeline (one frame
-        # per time) and show manifest.json as a text document.
-        self.pushStatus(
-            f"Results are in {results} (XDMF and manifest.json); open them in ParaView. "
-            "Loading them into FreeCAD comes with Omphys's VTK output.\n"
+        """Copy the VTK files to millimetres and load them into the analysis."""
+        folder = Path(str(self.directory))
+        output = folder / RESULTS_FOLDER
+        try:
+            manifest = results.read_manifest(output / results.MANIFEST_FILE)
+            loaded = [
+                results.scale_collection(pvd, output / FREECAD_FOLDER)
+                for pvd in results.collections(folder, output, manifest)
+            ]
+        except results.ResultsError as error:
+            self.pushStatus(f"Error: {error}\n")
+            self.fail()
+            return
+        if not loaded:
+            self.pushStatus(
+                f"Warning: no .pvd in {output}; the model writes no VTK "
+                "(output: {formats: [xdmf, vtk]}).\n"
+            )
+        summary = results.manifest_summary(
+            manifest, [f"Results folder: {output}", f"Model file: {folder / MODEL_FILE}"]
         )
+        self.pushStatus(summary)
+        try:
+            load_into_document(self.analysis, self.solver, loaded, summary)
+        except ImportError:
+            self.pushStatus("FreeCAD is not running: results left in the results folder.\n")
+            return
+        for pvd in loaded:
+            self.pushStatus(f"Loaded {pvd}\n")
+
+
+def _member(analysis: Any, name: str, type_id: str) -> Any:
+    for obj in analysis.Group:
+        if obj.Name == name and obj.isDerivedFrom(type_id):
+            return obj
+    return None
+
+
+def load_into_document(analysis: Any, solver: Any, collections: list[Path], text: str) -> None:
+    """Load each collection into a pipeline and the run summary into a text document.
+
+    A run again reuses the objects it made before (named after the solver and
+    the field file), unless FEM's *Keep results on rerun* preference is set.
+
+    Raises
+    ------
+    ImportError
+        Without FreeCAD.
+    """
+    import FreeCAD
+
+    keep = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/Fem/General").GetBool(
+        "KeepResultsOnReRun", False
+    )
+    document = solver.Document
+    for pvd in collections:
+        name = f"{solver.Name}_{pvd.stem}"
+        pipeline: Any = None if keep else _member(analysis, name, "Fem::FemPostPipeline")
+        created = pipeline is None
+        if created:
+            pipeline = document.addObject("Fem::FemPostPipeline", name)
+            analysis.addObject(pipeline)
+        pipeline.read(str(pvd))
+        field = results.field_name(pvd)
+        if created and FreeCAD.GuiUp and field:
+            pipeline.ViewObject.DisplayMode = "Surface"
+            pipeline.ViewObject.SelectionStyle = "BoundBox"
+            if field in pipeline.ViewObject.getEnumerationsOfProperty("Field"):
+                pipeline.ViewObject.Field = field
+    name = f"{solver.Name}_Output"
+    note: Any = None if keep else _member(analysis, name, "App::TextDocument")
+    if note is None:
+        note = document.addObject("App::TextDocument", name)
+        analysis.addObject(note)
+    note.Text = text
+    document.recompute()
