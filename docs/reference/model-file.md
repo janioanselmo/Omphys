@@ -135,8 +135,9 @@ physics:
 - **Solved.** An interface without condition (perfect contact), a
   `surface_heat_source` and a fixed `temperature` on an interface are solved
   by `omphys run`. A condition that breaks the field (a contact resistance) is
-  validated but refused by `omphys run` until it is implemented; flows
-  through an interface are not in the manifest yet (ADR 0020, PR 4).
+  validated but refused by `omphys run` until it is implemented. The heat
+  flow leaving each side of an interface is in the manifest, with `from` and
+  `to` (ADR 0020, PR 4).
 
 ## Mesh size
 

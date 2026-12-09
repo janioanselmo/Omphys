@@ -134,7 +134,10 @@ A physics may report quantities integrated over each named boundary; they are
 listed under `boundary_quantities` in `manifest.json` (study, step, physics,
 name, boundary, unit, value and, for a transient step, the `time` in s the
 value refers to) and printed by `omphys run`. Values are summed over all MPI
-processes.
+processes. On an interface between regions (ADR 0020) there are two entries,
+one per side, each with `from` (the region the heat leaves) and `to`; with a
+`surface_heat_source` on the interface the two add up to minus the heat
+deposited there.
 
 Heat reports `heat_flow`, the heat crossing the boundary,
 ∫ -k ∇T·n ds with the outward normal n:
