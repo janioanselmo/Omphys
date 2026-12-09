@@ -201,6 +201,8 @@ class MemberResult:
     sampler: ProbeOutput | None
     departures: list[TableDeparture]
     solution: Any
+    store: dict[str, Any] = field(default_factory=dict)
+    """The member context's ``store``, for its derived fields (e.g. a solid's eigenstrains)."""
 
 
 @dataclass(slots=True)
@@ -838,6 +840,7 @@ def solve_cluster(
                 samplers.get(label),
                 monitors[label].departures(),
                 u,
+                member.context.store,
             )
         )
     report_entry: dict[str, Any] = {
