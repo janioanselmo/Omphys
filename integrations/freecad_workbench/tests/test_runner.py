@@ -1,0 +1,130 @@
+"""The command that runs Omphys outside FreeCAD."""
+
+from __future__ import annotations
+
+import pytest
+
+from omphys_freecad.runner import (
+    RunnerConfig,
+    config_from_parameters,
+    default_mode,
+    describe,
+    omphys_command,
+    run_arguments,
+    validate_arguments,
+    windows_to_wsl,
+)
+
+
+def test_default_mode_is_wsl_on_windows_only() -> None:
+    assert default_mode("win32") == "wsl"
+    assert default_mode("linux") == "native"
+    assert default_mode("darwin") == "native"
+
+
+def test_native_runs_omphys_in_the_working_folder() -> None:
+    command, cwd = omphys_command(RunnerConfig(mode="native"), run_arguments(), "/tmp/run")
+    assert command == ["omphys", "run", "model.yaml", "-o", "results"]
+    assert cwd == "/tmp/run"
+
+
+def test_native_with_a_custom_executable() -> None:
+    config = RunnerConfig(mode="native", executable="/opt/conda/envs/omphys/bin/omphys")
+    command, _ = omphys_command(config, validate_arguments(), "/tmp/run")
+    assert command == ["/opt/conda/envs/omphys/bin/omphys", "validate", "model.yaml"]
+
+
+def test_docker_mounts_the_working_folder() -> None:
+    config = RunnerConfig(mode="docker", docker_image="omphys:0.1")
+    command, cwd = omphys_command(config, run_arguments(), r"C:\Users\me\run")
+    assert command == [
+        "docker",
+        "run",
+        "--rm",
+        "-v",
+        r"C:\Users\me\run:/work",
+        "-w",
+        "/work",
+        "omphys:0.1",
+        "omphys",
+        "run",
+        "model.yaml",
+        "-o",
+        "results",
+    ]
+    assert cwd == r"C:\Users\me\run"
+
+
+def test_wsl_runs_micromamba_in_the_translated_folder() -> None:
+    config = RunnerConfig(mode="wsl", wsl_distribution="Ubuntu-26.04")
+    command, cwd = omphys_command(config, run_arguments(), r"F:\Projects\My plate\run")
+    assert command == [
+        "wsl.exe",
+        "-d",
+        "Ubuntu-26.04",
+        "--cd",
+        "/mnt/f/Projects/My plate/run",
+        "--",
+        "bash",
+        "-lc",
+        '"$HOME"/.local/bin/micromamba run -r "$HOME"/micromamba -n omphys omphys '
+        "run model.yaml -o results",
+    ]
+    assert cwd is None
+
+
+def test_wsl_without_distribution_uses_the_default_one_and_quotes_words() -> None:
+    config = RunnerConfig(
+        mode="wsl", micromamba="/opt/micromamba", micromamba_root="/opt/mm", environment="my env"
+    )
+    command, _ = omphys_command(config, ["run", "my model.yaml"], r"C:\run")
+    assert command[:4] == ["wsl.exe", "--cd", "/mnt/c/run", "--"]
+    assert command[-1] == "/opt/micromamba run -r /opt/mm -n 'my env' omphys run 'my model.yaml'"
+
+
+@pytest.mark.parametrize(
+    ("windows", "linux"),
+    [
+        (r"C:\Users\me\run", "/mnt/c/Users/me/run"),
+        ("D:/data/x", "/mnt/d/data/x"),
+        (r"\\wsl$\Ubuntu-26.04\home\me\run", "/home/me/run"),
+        (r"\\wsl.localhost\Ubuntu\tmp", "/tmp"),
+        ("/home/me", "/home/me"),
+    ],
+)
+def test_windows_paths_seen_from_wsl(windows: str, linux: str) -> None:
+    assert windows_to_wsl(windows) == linux
+
+
+@pytest.mark.parametrize("path", [r"\\server\share\run", r"relative\run"])
+def test_paths_wsl_cannot_reach(path: str) -> None:
+    with pytest.raises(ValueError, match="path"):
+        windows_to_wsl(path)
+
+
+def test_unknown_mode_is_refused() -> None:
+    with pytest.raises(ValueError, match="runner mode"):
+        RunnerConfig(mode="ssh")
+
+
+class _Parameters:
+    def __init__(self, values: dict[str, str]) -> None:
+        self.values = values
+
+    def GetString(self, key: str, default: str) -> str:  # noqa: N802 - FreeCAD's name
+        return self.values.get(key, default)
+
+
+def test_config_from_freecad_preferences() -> None:
+    config = config_from_parameters(
+        _Parameters({"Mode": "docker", "DockerImage": "ghcr.io/x/omphys", "Environment": " "})
+    )
+    assert config.mode == "docker"
+    assert config.docker_image == "ghcr.io/x/omphys"
+    assert config.environment == "omphys"  # blank keeps the default
+    assert config.micromamba == "~/.local/bin/micromamba"
+
+
+def test_describe_lists_every_setting() -> None:
+    assert describe(RunnerConfig(mode="native"))["mode"] == "native"
+    assert set(describe(RunnerConfig())) >= {"mode", "wsl_distribution", "docker_image"}

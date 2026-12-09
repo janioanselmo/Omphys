@@ -1,0 +1,31 @@
+# The FreeCAD add-on runs on FreeCAD's own Python (3.11 in FreeCAD 1.x), not in this
+# workspace's environment. It is a workspace member only so that the repository's tools
+# (Ruff, mypy, import-linter, pytest) see it; it is never published to PyPI (ADR 0021):
+# users install it with FreeCAD's Addon Manager.
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-freecad"
+version = "0.0.1"
+description = "FreeCAD add-on: Omphys as a solver of the FEM workbench (translator only)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+authors = [{ name = "Jânio Anselmo" }]
+# No dependencies: the add-on uses FreeCAD and the standard library only, and never omphys.
+dependencies = []
+classifiers = ["Private :: Do Not Upload"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["omphys_freecad"]
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+# FreeCAD's Python: keep the add-on readable by 3.11.
+target-version = "py311"
+
+[tool.ruff.lint.extend-per-file-ignores]
+"InitGui.py" = ["N999"]
