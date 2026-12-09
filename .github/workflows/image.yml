@@ -88,7 +88,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Image build (cold, no cache) | ${seconds} s |"
             echo "| Image size (uncompressed) | $(( bytes / 1000000 )) MB |"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The default wheels stage also builds (local `docker build`, no build context)
         run: docker build -f docker/Dockerfile --target wheels -o type=local,dest="$RUNNER_TEMP/wheels" .
       - name: Smoke test (user, PATH, versions)
@@ -133,7 +133,7 @@ jobs:
             echo '```text'
             cat "assets/Omphys-$VERSION-SHA256SUMS.txt"
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           ls -l assets
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -137,7 +137,8 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    that the tag matches the versions, builds and checks the distributions, publishes them to
    PyPI and creates the GitHub release with the files attached; then it builds and tests the
    engine image, pushes it to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256 and the
-   licence inventory to the release (about an hour more, *to measure on the first release*).
+   licence inventory to the release (measured on a pull request, 09/12/2026: about 25 minutes more, most of it the
+   integration tests inside the image).
 6. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
    the latest version), and check `pip install omphys-heat` in a clean environment and
