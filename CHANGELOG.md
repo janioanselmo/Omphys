@@ -440,6 +440,11 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- The exact Jacobian of non-local terms (ADR 0022 option C): under MPI its PETSc `python`
+  matrix and the vectors of its context were never freed, not even by Python's cycle collector,
+  so every solve left them behind until the end of the program. `NewtonSolver.close()`
+  (`release_jacobian`) now destroys them at the end of each solve, at the same point on every
+  process.
 - `coupling_strategy: monolithic` with `linear_solver: iterative` used conjugate gradients
   on the block Jacobian, which is not symmetric: the Joule bar failed (linear solve
   diverged) in 1D and did not finish in 3D. The block system now uses GMRES with the same

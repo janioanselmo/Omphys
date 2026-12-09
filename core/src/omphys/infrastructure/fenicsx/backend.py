@@ -679,17 +679,20 @@ class FenicsxSolverBackend:
                         jacobians=jacobians if exact else (),
                     )
                     outer = None
-                    if lagged:
-                        outer = solve_lagged(
-                            newton.solve,
-                            extra,
-                            uh,
-                            step.solver.relative_tolerance,
-                            step.solver.max_iterations,
-                            comm,
-                        )
-                    else:
-                        newton.solve()
+                    try:
+                        if lagged:
+                            outer = solve_lagged(
+                                newton.solve,
+                                extra,
+                                uh,
+                                step.solver.relative_tolerance,
+                                step.solver.max_iterations,
+                                comm,
+                            )
+                        else:
+                            newton.solve()
+                    finally:
+                        newton.close()  # the exact Jacobian's PETSc objects, on every process
                     update(uh)  # consistent with the solution, for the boundary flows
                     statistics = newton.statistics
                     if nonlocal_reports is not None:

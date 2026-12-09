@@ -201,7 +201,28 @@ def install_jacobian(
         operator.refresh([j() for j in jacobians], bcs)
 
     snes.setJacobian(jacobian, shell, local)
-    problem.exact_jacobian = (shell, operator)  # owned by the problem, freed with it
+    problem.exact_jacobian = (shell, operator)  # freed by release_jacobian
+
+
+def release_jacobian(problem: Any) -> None:
+    """Destroy the operator :func:`install_jacobian` gave ``problem``, now, on every process.
+
+    Measured (09/12/2026, ``mpirun -n 2``): with the problem gone, the
+    ``python`` matrix and the vectors of its context were never freed, not even
+    by Python's cycle collector (the matrix's context is referenced from
+    PETSc), so every solve left them behind until the end of the program;
+    serially they went with the problem. The problem's SNES is destroyed first
+    (it holds the matrix), so the problem can no longer be solved. Nothing
+    happens to a problem without the exact Jacobian; calling it twice is safe.
+    """
+    exact = getattr(problem, "exact_jacobian", None)
+    if exact is None:
+        return
+    shell, operator = exact
+    operator.free()
+    problem.solver.destroy()
+    shell.destroy()
+    problem.exact_jacobian = None
 
 
 def _values(terms: Sequence[NonlocalTerm]) -> list[Any]:
