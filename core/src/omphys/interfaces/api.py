@@ -130,7 +130,9 @@ def run(
     )
 
 
-def verify(path: str | Path, material_folders: Iterable[str | Path] = ()) -> VerificationReport:
+def verify(
+    path: str | Path, material_folders: Iterable[str | Path] = (), *, per_term: bool = False
+) -> VerificationReport:
     """Run the convergence study of a model's ``verification:`` block (ADR 0026).
 
     The physics the block names is solved, stationary, with the source and
@@ -144,12 +146,16 @@ def verify(path: str | Path, material_folders: Iterable[str | Path] = ()) -> Ver
         The model file (YAML).
     material_folders : iterable of str or Path, optional
         As in :func:`validate`.
+    per_term : bool, optional
+        Repeat the study for each term of the equation alone (with the
+        diffusion), so a failure names the term (``pde`` only).
 
     Returns
     -------
     VerificationReport
         ``report.levels`` (errors per mesh), ``report.l2_rate``,
-        ``report.h1_rate``, ``report.expected``, ``report.ok`` and ``report.problems``.
+        ``report.h1_rate``, ``report.expected``, ``report.ok``, ``report.problems``
+        and, with ``per_term``, ``report.terms``.
     """
     model_file = Path(path)
     return verify_model(
@@ -160,6 +166,7 @@ def verify(path: str | Path, material_folders: Iterable[str | Path] = ()) -> Ver
         mesher=GmshMesher(),
         solver=FenicsxManufacturedSolver(),
         couplings=EntryPointCouplingCatalog(),
+        per_term=per_term,
     )
 
 

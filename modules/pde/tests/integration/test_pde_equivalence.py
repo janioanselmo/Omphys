@@ -1,4 +1,4 @@
-"""The coefficient-form PDE against the heat and species modules and closed forms (ADR 0026 V3).
+"""The coefficient-form PDE against the heat, species and electric modules and closed forms.
 
 Each equivalence writes the same problem twice, once for the dedicated module
 and once as a ``pde``, runs both with ``omphys run`` on the same mesh and
@@ -296,3 +296,112 @@ def test_convection_diffusion_boundary_layer(
     worst = max(abs(g - e) for g, e in zip(got, exact, strict=True))
     print(f"boundary layer: worst probe error {worst:.2e}")
     assert worst < 1e-5
+
+
+ELECTRIC_GEOMETRY = {
+    "plane": """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [terminal, ground_end, fed]
+  source:
+    primitive: rectangle
+    size: [10 cm, 4 cm]
+    sides: {{terminal: xmin, ground_end: xmax, fed: ymax}}
+mesh: {{max_size: 4 mm}}
+probes:
+  line: {{line: {{from: [0 m, 2 cm], to: [10 cm, 2 cm], points: 11}}}}
+""",
+    "axisymmetric": """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 2d_axisymmetric
+  regions: [plate]
+  boundaries: [terminal, ground_end, fed]
+  source:
+    primitive: rectangle
+    origin: [1 mm, 0 m]
+    size: [4 mm, 2 mm]
+    sides: {{terminal: xmin, ground_end: xmax, fed: ymax}}
+mesh: {{max_size: 0.2 mm}}
+probes:
+  line: {{line: {{from: [1 mm, 1 mm], to: [5 mm, 1 mm], points: 11}}}}
+""",
+}
+
+ELECTRIC = """\
+materials:
+  m: {{regions: plate, properties: {{electrical_conductivity: 2 S/m}}}}
+physics:
+  electric:
+    type: electric_currents
+    discretization: {{degree: {degree}}}
+    boundary_conditions:
+      - {{type: electric_potential, boundaries: terminal, electric_potential: 5 V}}
+      - {{type: ground, boundaries: ground_end}}
+      - {{type: normal_current_density, boundaries: fed, current_density: 3 A/m^2}}
+    sources:
+      - {{type: current_source, current_source: 40 A/m^3}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+ELECTRIC_AS_PDE = """\
+materials: {{}}
+physics:
+  electric:
+    type: pde
+    discretization: {{degree: {degree}}}
+    equation:
+      form: coefficient
+      field: electric_potential
+      unit: V
+      source_unit: A/m^3
+      coefficients:
+        diffusion: 2 S/m            # J = -sigma grad V, div J = Q_j
+        source: 40 A/m^3
+    boundary_conditions:
+      - {{type: dirichlet, boundaries: terminal, electric_potential: 5 V}}
+      - {{type: dirichlet, boundaries: ground_end, electric_potential: 0 V}}
+      - {{type: flux, boundaries: fed, flux: 3 A/m^2}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+
+@pytest.mark.parametrize(("space", "degree"), [("plane", 1), ("plane", 2), ("axisymmetric", 2)])
+def test_electric_currents_written_as_a_pde_give_the_electric_module_answer(
+    space: str,
+    degree: int,
+    shared_dir: Path,
+    write_model: Callable[[str, str], Path],
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """The same sigma problem (electrode, ground, fed face, current source) both ways (V3)."""
+    tag = f"{space}{degree}"
+    geometry = ELECTRIC_GEOMETRY[space]
+    electric, electric_out = _run(
+        shared_dir,
+        write_model,
+        f"electric_{tag}",
+        geometry.format(name=f"electric_{tag}") + ELECTRIC.format(degree=degree),
+    )
+    pde, pde_out = _run(
+        shared_dir,
+        write_model,
+        f"electric_pde_{tag}",
+        geometry.format(name=f"electric_pde_{tag}") + ELECTRIC_AS_PDE.format(degree=degree),
+    )
+    expected = _column(probe_rows(electric_out), "electric_potential")
+    got = _column(probe_rows(pde_out), "electric_potential")
+    worst = max(abs(a - b) for a, b in zip(expected, got, strict=True)) / 5.0
+    currents, flows = _flows(electric, "current"), _flows(pde, "flow")
+    print(f"electric as pde {tag}: worst probe difference / 5 V {worst:.2e}")
+    print(f"  current {currents}\n  flow    {flows}")
+    assert worst < 1e-11
+    assert flows.keys() == currents.keys()
+    for boundary, value in currents.items():
+        assert flows[boundary] == pytest.approx(value, rel=1e-9, abs=1e-12)
