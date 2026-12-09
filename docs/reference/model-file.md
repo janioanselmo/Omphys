@@ -392,6 +392,11 @@ models; XDMF is more compact. Without `output`, a model writes XDMF alone;
 every file written is listed under `files` in `manifest.json`. A repeated
 format, an empty list or an unknown name is reported at `output.formats`.
 
+A physics may also write *derived fields*, computed from its solution after the
+solve, each to `<stem>_<name>` in the same formats, with its range in the run
+report and `manifest.json`: solid mechanics writes `von_mises_stress` (Pa) next
+to the displacement. In a transient step they are written once, at the end.
+
 ## Discretization (element degree)
 
 Each physics chooses the polynomial degree of its finite elements (ADR 0017):
@@ -852,6 +857,13 @@ reported. A parameter that accepts nothing takes constants only. For heat transf
 
 A value that depends on time in a physics that no transient step solves is
 reported too.
+
+For solid mechanics (`solid_mechanics`, `solid_mechanics_plane_stress`), the
+components of `prescribed_displacement`, `traction` and the sources, and
+`pressure`, may vary in space; nothing in time or in the field (the physics is
+stationary for now). Vector values are given by component, named after the
+model's coordinates (`traction_x`, `displacement_r`, ...); see the
+[theory page](../theory/solid-mechanics.md).
 
 ### Errors
 

@@ -1,4 +1,4 @@
-r"""Consistent (residual-based, "reaction") flow of a scalar field through each named boundary.
+r"""Consistent (residual-based, "reaction") flow of a field through each named boundary.
 
 A formulation solves :math:`R(u_h; v) = 0` for every test function :math:`v`
 that vanishes where the field is fixed, with the residual
@@ -62,7 +62,13 @@ itself): then the flows are those of each side into the interface. With
 :math:`q_s` deposited on the interface, the two sides add up to
 :math:`-\int q_s \varphi`, which is :math:`-\int q_s` when no node is left out;
 leaving out the nodes where the interface meets a fixed face is a convention
-whose share vanishes with the mesh size. dolfinx is imported inside the functions.
+whose share vanishes with the mesh size.
+
+Vector fields (a displacement): each component is a field of its own here. With
+``component`` the functions use the degrees of freedom of that component only,
+and test the residual with the unit vector of that axis in place of 1; for a
+solid the flow is then the force the body exerts through the boundary along that
+axis. dolfinx is imported inside the functions.
 """
 
 from __future__ import annotations
@@ -76,7 +82,7 @@ from omphys.infrastructure.fenicsx.context import FenicsxContext
 
 
 def boundary_reactions(
-    context: FenicsxContext, residual: Any, bcs: Sequence[Any]
+    context: FenicsxContext, residual: Any, bcs: Sequence[Any], component: int | None = None
 ) -> list[tuple[str, float]]:
     """Consistent outward flow through each named boundary, summed over the MPI processes.
 
@@ -90,6 +96,9 @@ def boundary_reactions(
         ``a - L + N``.
     bcs : sequence
         The Dirichlet conditions of the solve.
+    component : int or None, optional
+        For a vector field, the component whose flow is wanted; ``None`` for a
+        scalar field.
 
     Returns
     -------
@@ -100,7 +109,8 @@ def boundary_reactions(
     Raises
     ------
     SimulationError
-        If the field is not scalar.
+        If the field is a vector and no valid component is given, or a
+        component is given for a scalar field.
     """
     import numpy as np
     import ufl
@@ -109,9 +119,7 @@ def boundary_reactions(
 
     [test] = residual.arguments()
     space = test.ufl_function_space()
-    if space.dofmap.index_map_bs != 1 or space.value_shape != ():
-        msg = "the consistent boundary flow is implemented for scalar fields only"
-        raise SimulationError(msg)
+    size, c = _component(space, component)
     comm = context.mesh.comm
     owned = space.dofmap.index_map.size_local
     names = [
@@ -119,21 +127,25 @@ def boundary_reactions(
     ]
 
     def owned_indicator(dofs: Any) -> Any:
-        """Owned degrees of freedom flagged by any process (ghosts reach their owner)."""
+        """Owned nodes whose component ``c`` is flagged by any process (ghosts reach their owner).
+
+        ``dofs`` are unrolled indices (node times block size plus component).
+        """
         flags = fem.Function(space)
         flags.x.array[dofs] = 1.0
         flags.x.scatter_reverse(la.InsertMode.add)
-        return flags.x.array[:owned] > 0
+        return flags.x.array[: owned * size].reshape(owned, size)[:, c] > 0
 
-    vector = fem.assemble_vector(context.form(residual))
-    vector.scatter_reverse(la.InsertMode.add)
-    reaction = -vector.array[:owned]
+    assembled = fem.assemble_vector(context.form(residual))
+    assembled.scatter_reverse(la.InsertMode.add)
+    reaction = -assembled.array[: owned * size].reshape(owned, size)[:, c]
     fixed = owned_indicator(
         np.concatenate([bc.dof_indices()[0] for bc in bcs]) if bcs else np.array([], np.int32)
     )
     on = np.zeros((owned, len(names)), dtype=bool)
     for index, name in enumerate(names):
-        on[:, index] = owned_indicator(context.boundary_dofs(space, [name]))
+        nodes = context.boundary_dofs(space, [name])
+        on[:, index] = owned_indicator(nodes * size + c)
     free_on = comm.allreduce(np.count_nonzero(on & ~fixed[:, None], axis=0), op=MPI.SUM)
     total_on = comm.allreduce(np.count_nonzero(on, axis=0), op=MPI.SUM)
     essential = (free_on == 0) & (total_on > 0)
@@ -147,7 +159,7 @@ def boundary_reactions(
     shares = comm.allreduce(shares, op=MPI.SUM)
 
     one = fem.Function(space)
-    one.x.array[:] = 1.0
+    one.x.array[c::size] = 1.0  # 1, or the unit vector of the component
     values = []
     for index, name in enumerate(names):
         flow = float(shares[index])
@@ -157,6 +169,34 @@ def boundary_reactions(
             flow += float(comm.allreduce(float(local), op=MPI.SUM))
         values.append((str(name), flow))
     return values
+
+
+def _component(space: Any, component: int | None) -> tuple[int, int]:
+    """Return the block size of ``space`` and the component to use (0 for a scalar field).
+
+    Raises
+    ------
+    SimulationError
+        If a vector field gets no component or one out of range, or a scalar
+        field gets one.
+    """
+    size = int(space.dofmap.index_map_bs)
+    vector = space.value_shape != ()
+    if component is None:
+        if size != 1 or vector:
+            msg = (
+                "the consistent boundary flow of a vector field is reported by component; "
+                "the formulation must give one"
+            )
+            raise SimulationError(msg)
+        return size, 0
+    if not vector or size == 1:
+        msg = f"component {component} was given for a scalar field"
+        raise SimulationError(msg)
+    if not 0 <= component < size:
+        msg = f"component {component} does not exist in a field of {size} components"
+        raise SimulationError(msg)
+    return size, component
 
 
 def _boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> Any:
@@ -191,7 +231,7 @@ def _boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> 
 
 
 def interface_reactions(
-    context: FenicsxContext, residual: Any, bcs: Sequence[Any]
+    context: FenicsxContext, residual: Any, bcs: Sequence[Any], component: int | None = None
 ) -> list[tuple[str, str, str, float]]:
     """Consistent flow leaving each side of each interface, summed over the MPI processes.
 
@@ -203,6 +243,9 @@ def interface_reactions(
         UFL form :math:`R(u_h; v)`, as for :func:`boundary_reactions`.
     bcs : sequence
         The Dirichlet conditions of the solve.
+    component : int or None, optional
+        For a vector field, the component whose flow is wanted; ``None`` for a
+        scalar field.
 
     Returns
     -------
@@ -218,6 +261,7 @@ def interface_reactions(
 
     [test] = residual.arguments()
     space = test.ufl_function_space()
+    size, c = _component(space, component)
     comm = context.mesh.comm
     cells = ufl.Form(
         [i for i in residual.integrals() if i.integral_type() in ("cell", "exterior_facet")]
@@ -231,7 +275,7 @@ def interface_reactions(
     fixed.x.scatter_reverse(la.InsertMode.add)
     fixed.x.scatter_forward()
     is_fixed = fixed.x.array > 0
-    owned = space.dofmap.index_map.size_local
+    owned = space.dofmap.index_map.size_local * size  # unrolled
     values = []
     inside = set(context.regions())
     for boundary in context.model.geometry.boundaries:
@@ -240,7 +284,7 @@ def interface_reactions(
         if not set(boundary.sides) <= inside:  # another continuity group's, or a contact one
             continue
         phi = fem.Function(space)
-        phi.x.array[context.boundary_dofs(space, [boundary.name])] = 1.0
+        phi.x.array[context.boundary_dofs(space, [boundary.name]) * size + c] = 1.0
         phi.x.scatter_reverse(la.InsertMode.add)  # a ghost on the interface reaches its owner
         on = phi.x.array > 0
         free = comm.allreduce(int(np.count_nonzero(on[:owned] & ~is_fixed[:owned])), op=MPI.SUM)

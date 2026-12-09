@@ -9,6 +9,7 @@ reviewer or a thesis committee reads.
 
 heat-transfer
 electric-currents
+solid-mechanics
 species-transport
 ```
 

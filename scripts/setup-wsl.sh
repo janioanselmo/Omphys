@@ -26,7 +26,7 @@ echo "== Creating environment omphys from conda-lock.yml (large download the fir
 "$MM" create -y -n omphys -f "$ROOT/conda-lock.yml"
 
 echo "== Installing omphys (editable)"
-"$MM" run -n omphys pip install -q -e "$ROOT/core" -e "$ROOT/modules/heat" -e "$ROOT/modules/electric" -e "$ROOT/modules/species"
+"$MM" run -n omphys pip install -q -e "$ROOT/core" -e "$ROOT/modules/heat" -e "$ROOT/modules/electric" -e "$ROOT/modules/solid" -e "$ROOT/modules/species"
 
 echo "== Checking"
 "$MM" run -n omphys omphys modules
