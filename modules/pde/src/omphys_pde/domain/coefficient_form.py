@@ -40,7 +40,7 @@ Python: never imports the FEM engine.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from omphys.domain.expressions import COORDINATES, FUNCTIONS, TIME, Dependence, Expression
 from omphys.domain.geometry import Space
@@ -578,7 +578,7 @@ def _form(setup: PhysicsSetup) -> CoefficientForm:
 def _expressions_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     """Check each coefficient given as an expression or table (dimension, dependences)."""
     form = _form(setup)
-    scope = setup.scope(space.coordinates)
+    scope = replace(setup.scope(space.coordinates), derivatives=(str(form.field),))
     for path, name, value in form.values():
         if not isinstance(value, Expression):
             continue

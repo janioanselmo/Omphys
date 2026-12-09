@@ -85,6 +85,14 @@ def _nonlinear_2d(x: Any, u: Any) -> dict[str, Any]:
     return {"c": 1 + u**2, "a": 2.0 + u, "f": 0.0, "g": 0.5, "q": 1 + u**2}
 
 
+def _gradient_2d(x: Any, u: Any) -> dict[str, Any]:
+    import ufl
+
+    grad = ufl.grad(u)  # unequal weights: a swapped diff(u, x) / diff(u, y) would show
+    c = 1 + 0.5 * grad[0] ** 2 + 0.1 * grad[1] ** 2
+    return {"c": c, "a": 1.0, "f": 0.0, "g": 0.5, "q": 1.0}
+
+
 def _linear_3d(x: Any, u: Any) -> dict[str, Any]:
     import ufl
 
@@ -137,6 +145,16 @@ CASES: dict[str, tuple[str, str, str, str, str, str, Callable[..., dict[str, Any
         'diffusion: {expression: "1 + u^2"}\nabsorption: {expression: "2[1/m^2] + 1[1/m^2]*u"}',
         'flux: 0.5 1/m, absorption: {expression: "1[1/m]*(1 + u^2)"}',
         _nonlinear_2d,
+    ),
+    "gradient_2d": (
+        "2d",
+        "rectangle",
+        "[1 m, 1 m]",
+        "[xmin, ymin, ymax]",
+        'diffusion: {expression: "1 + 0.5[m^2]*diff(u, x)^2 + 0.1[m^2]*diff(u, y)^2"}\n'
+        "absorption: 1 1/m^2",
+        "flux: 0.5 1/m, absorption: 1 1/m",
+        _gradient_2d,
     ),
     "linear_3d": (
         "3d",
@@ -221,7 +239,7 @@ def _l2_error(path: Path, case: str, degree: int) -> tuple[float, int]:
     forms = formulation.stationary(context, setup)
     u = fem.Function(forms.space)
     terms = formulation.nonlinear(context, setup, u)
-    assert (terms is not None) == (case == "nonlinear_2d")
+    assert (terms is not None) == (case in ("nonlinear_2d", "gradient_2d"))
 
     x = ufl.SpatialCoordinate(context.mesh)
     exact = _exact(case, x)
@@ -250,6 +268,8 @@ RUNS = [
     ("linear_2d", 3, (4, 8, 16)),
     ("nonlinear_2d", 1, (8, 16, 32)),
     ("nonlinear_2d", 2, (8, 16, 32)),
+    ("gradient_2d", 1, (8, 16, 32)),
+    ("gradient_2d", 2, (8, 16, 32)),
     ("linear_3d", 1, (4, 8, 16)),
     ("linear_3d", 2, (3, 6, 12)),
     ("axisymmetric", 1, (8, 16, 32)),
