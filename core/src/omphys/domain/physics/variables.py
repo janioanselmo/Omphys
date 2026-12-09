@@ -6,7 +6,16 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from omphys.domain.expressions import Dependence, Expression
-from omphys.domain.shared import Dimension, Identifier, Quantity, si_symbol
+from omphys.domain.shared import (
+    Dimension,
+    Identifier,
+    InvariantViolationError,
+    Quantity,
+    si_symbol,
+)
+
+TIME_ORDERS = (1, 2)
+"""Orders of the highest time derivative a field may have (ADR 0028)."""
 
 
 class FieldRank(Enum):
@@ -41,11 +50,20 @@ class FieldVariable:
     initial_varies_in : frozenset of Dependence, optional
         What an initial value given as an expression or a table may depend on
         (ADR 0015); empty by default: only constants.
+    time_order : int, optional
+        Order of the highest time derivative of the field in its equation
+        (ADR 0028): 1 (the default) for a diffusion-type field such as a
+        temperature, whose ``mass`` form multiplies ``du/dt`` and whose
+        eigenvalue steps give decay rates in 1/s; 2 for an inertial field such
+        as a displacement, whose ``mass`` form multiplies ``d2u/dt2`` and whose
+        eigenfrequency steps give natural frequencies in Hz.
 
     Raises
     ------
     UnitError
         If ``unit`` is unknown.
+    InvariantViolationError
+        If ``time_order`` is not 1 or 2.
     """
 
     name: Identifier
@@ -53,11 +71,15 @@ class FieldVariable:
     rank: FieldRank = FieldRank.SCALAR
     description: str = ""
     initial_varies_in: frozenset[Dependence] = field(default_factory=frozenset)
+    time_order: int = 1
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "initial_varies_in", frozenset(self.initial_varies_in))
         Quantity.of(1, self.unit)  # raises UnitError if the unit is unknown
+        if type(self.time_order) is not int or self.time_order not in TIME_ORDERS:
+            msg = f"field {self.name}: time_order must be 1 or 2, got {self.time_order!r}"
+            raise InvariantViolationError(msg)
 
     @property
     def si_unit(self) -> str:

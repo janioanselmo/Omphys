@@ -185,6 +185,14 @@ def test_field_variable() -> None:
         FieldVariable(i("x"), "blorp")
 
 
+def test_field_variable_time_order() -> None:
+    assert FieldVariable(i("temperature"), "K").time_order == 1
+    assert FieldVariable(i("u"), "m", FieldRank.VECTOR, time_order=2).time_order == 2
+    for wrong in (0, 3, 1.0, True):
+        with pytest.raises(InvariantViolationError, match="time_order must be 1 or 2"):
+            FieldVariable(i("u"), "m", time_order=wrong)  # type: ignore[arg-type]
+
+
 def test_boundary_condition_kind() -> None:
     assert BoundaryConditionKind.DIRICHLET.is_essential
     assert not BoundaryConditionKind.NEUMANN.is_essential

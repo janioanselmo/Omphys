@@ -4,9 +4,9 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="species",
-    version="0.0.1",
+    version="0.1.0",
     kind=ModuleKind.PHYSICS,
-    core_compatibility=">=0.0.1,<0.1",
+    core_compatibility=">=0.1,<0.2",
     summary="Transport of a diluted species: diffusion, advection and first-order reaction",
     physics=("species_transport",),
 )

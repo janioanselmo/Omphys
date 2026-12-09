@@ -1,5 +1,11 @@
 # omphys-electric
 
+[![PyPI](https://img.shields.io/pypi/v/omphys-electric)](https://pypi.org/project/omphys-electric/)
+
+Install: `pip install omphys-electric` (it brings the core, `omphys`); the FEM
+stack that `omphys run` needs (dolfinx, PETSc, MPI, Gmsh) comes from conda-forge, see
+the [Omphys README](https://github.com/janioanselmo/Omphys#readme).
+
 Physics module: **electric currents** in conductors (ADR 0018, implementation
 plan item 1). Type `PHYSICS`; depends on no module.
 

@@ -13,6 +13,7 @@ import pytest
 from omphys.application.ports.simulation import (
     FieldSummary,
     MeshedGeometry,
+    ModeSummary,
     ProbeSummary,
     RangeWarning,
     SimulationError,
@@ -334,6 +335,35 @@ def test_manifest_lists_each_component_of_a_vector_field_on_a_probe() -> None:
     assert top["components"] == ["x", "y"]
     assert top["min"] == [1e-4, -2e-3]
     assert top["max"] == [2e-4, 0.0]
+
+
+def test_manifest_entries_of_modes() -> None:
+    import math
+
+    from omphys.application.use_cases.run_model import _mode_entry
+    from omphys.interfaces.cli.main import _mode_lines
+
+    omega = 2 * math.pi * 40.0
+    where = ("modes", 1, "solid", "displacement", "eigenfrequency")
+    rigid = ModeSummary(*where, 1, -3e-9, 1e-12, zero=True)
+    bending = ModeSummary(*where, 2, omega**2, 1e-11, file=Path("modes_solid.xdmf"))
+    assert _mode_entry(rigid)["eigenvalue"] == 0.0 and _mode_entry(rigid)["rigid"] is True
+    entry = _mode_entry(bending)
+    assert entry["frequency"] == pytest.approx(40.0)
+    assert (entry["mode"], entry["frequency_unit"], entry["eigenvalue_unit"]) == (2, "Hz", "1/s^2")
+    assert entry["file"] == "modes_solid.xdmf" and entry["rigid"] is False
+    decay = ModeSummary("decay", 2, "heat", "temperature", "eigenvalue", 1, 0.5, 1e-12)
+    assert decay.frequency is None and bending.time_constant is None
+    entry = _mode_entry(decay)
+    assert (entry["decay_rate"], entry["time_constant"], entry["eigenvalue_unit"]) == (
+        0.5,
+        2.0,
+        "1/s",
+    )
+    assert _mode_lines([rigid, bending, decay]) == [
+        "solid: natural frequencies (study modes, step 1): 0 (rigid), 40 Hz",
+        "heat: decay rates (study decay, step 2): 0.5 1/s",
+    ]
 
 
 def test_manifest_without_probes_has_no_probe_section(model_file: Path, tmp_path: Path) -> None:

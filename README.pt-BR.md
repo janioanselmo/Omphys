@@ -45,8 +45,8 @@ entre camadas são **verificadas no CI** pelo import-linter. Projeto completo em
 Requisitos: Python ≥ 3.12 e [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/SUA-ORG/omphys.git
-cd omphys
+git clone https://github.com/janioanselmo/Omphys.git
+cd Omphys
 uv sync                       # núcleo + módulos oficiais + ferramentas
 uv run omphys --version
 uv run omphys modules         # lista e verifica os módulos instalados

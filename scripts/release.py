@@ -1,0 +1,295 @@
+"""Release tooling: the list of published packages, their checks, version bump and build.
+
+``PACKAGES`` below is the only list of what a release publishes to PyPI (ADR 0016, section 6).
+The release workflow (``.github/workflows/release.yml``), the tests and the how-to all read it;
+to publish a new module, add its folder here and a pending trusted publisher on PyPI for its
+name (``docs/how-to/make-a-release.md``).
+
+Usage (from the repository root)::
+
+    uv run python scripts/release.py list              # folder and name of each package
+    uv run python scripts/release.py check             # metadata and version consistency
+    uv run python scripts/release.py check --tag v0.1.0  # ... and the tag matches the version
+    uv run python scripts/release.py bump 0.2.0        # one version everywhere
+    uv run python scripts/release.py build <out-dir>   # sdist and wheel of every package
+
+All packages share one version (lockstep): one tag releases them together, and each module
+requires the core's minor series (``omphys>=0.1,<0.2``). Standard library only, so CI runs it
+with ``uv run --no-project``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import filecmp
+import re
+import subprocess
+import sys
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Published packages, by folder. The core comes first: the modules depend on it.
+PACKAGES: tuple[str, ...] = (
+    "core",
+    "modules/heat",
+    "modules/electric",
+    "modules/solid",
+    "modules/species",
+    "modules/pde",
+    "modules/multiphysics",
+)
+
+LICENSE = "BSD-3-Clause"
+PRIVATE_CLASSIFIER = "Private :: Do Not Upload"
+REQUIRED_URLS = ("Homepage", "Documentation", "Source", "Issues", "Changelog")
+CITATION = ROOT / "CITATION.cff"
+
+RE_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
+RE_TAG = re.compile(r"^v(\d+\.\d+\.\d+)$")
+# A Markdown link or image whose target is a path, not a URL or an anchor: broken on PyPI.
+RE_RELATIVE_LINK = re.compile(r"\]\((?!https?://|#|mailto:)([^)\s]+)\)")
+RE_INTERNAL_DEP = re.compile(r"^(omphys(?:-[a-z]+)?)(.*)$")
+
+
+@dataclass(frozen=True, slots=True)
+class Package:
+    """A published package: its folder and the ``[project]`` table of its ``pyproject.toml``."""
+
+    folder: str
+    project: dict[str, Any]
+
+    @property
+    def name(self) -> str:
+        """Distribution name (``omphys-heat``)."""
+        return str(self.project["name"])
+
+    @property
+    def version(self) -> str:
+        """Version string."""
+        return str(self.project["version"])
+
+    @property
+    def path(self) -> Path:
+        """Absolute path of the package folder."""
+        return ROOT / self.folder
+
+    @property
+    def manifest(self) -> Path | None:
+        """Module manifest file (``src/omphys_<name>/manifest.py``); ``None`` for the core."""
+        candidate = self.path / "src" / self.name.replace("-", "_") / "manifest.py"
+        return candidate if candidate.is_file() else None
+
+
+def load(folder: str) -> Package:
+    """Read the package in ``folder`` (relative to the repository root)."""
+    with (ROOT / folder / "pyproject.toml").open("rb") as stream:
+        return Package(folder, tomllib.load(stream)["project"])
+
+
+def packages() -> list[Package]:
+    """Every published package, in ``PACKAGES`` order."""
+    return [load(folder) for folder in PACKAGES]
+
+
+def compatible_range(version: str) -> str:
+    """Return the specifier of the release series of ``version``.
+
+    ``0.1.3`` gives ``>=0.1,<0.2`` (in 0.x a minor release may break compatibility, ADR 0016);
+    ``1.4.0`` gives ``>=1.4,<2``.
+    """
+    major, minor, _ = (int(part) for part in version.split("."))
+    if major == 0:
+        return f">=0.{minor},<0.{minor + 1}"
+    return f">={major}.{minor},<{major + 1}"
+
+
+def workspace_members() -> list[str]:
+    """Folders of the uv workspace members, from the root ``pyproject.toml``."""
+    with (ROOT / "pyproject.toml").open("rb") as stream:
+        members = tomllib.load(stream)["tool"]["uv"]["workspace"]["members"]
+    return [str(member) for member in members]
+
+
+# ----------------------------------------------------------------------------------------- checks
+def check_package(package: Package, version: str) -> list[str]:
+    """Problems with one package's metadata, files and pins; ``version`` is the shared one."""
+    problems: list[str] = []
+    where = package.folder
+    project = package.project
+    if package.version != version:
+        problems.append(f"{where}: version {package.version}, the others have {version}")
+    for key in ("description", "readme", "requires-python", "authors", "keywords"):
+        if not project.get(key):
+            problems.append(f"{where}: [project] lacks {key!r}")
+    if project.get("license") != LICENSE:
+        problems.append(f"{where}: license must be {LICENSE!r}")
+    if "LICENSE" not in project.get("license-files", []):
+        problems.append(f"{where}: license-files must list 'LICENSE'")
+    license_file = package.path / "LICENSE"
+    same = license_file.is_file() and filecmp.cmp(license_file, ROOT / "LICENSE", shallow=False)
+    if not same:
+        problems.append(f"{where}: LICENSE must be a copy of the repository's LICENSE")
+    classifiers = project.get("classifiers", [])
+    if PRIVATE_CLASSIFIER in classifiers:
+        problems.append(f"{where}: published package marked {PRIVATE_CLASSIFIER!r}")
+    if not any(c.startswith("Programming Language :: Python :: 3.") for c in classifiers):
+        problems.append(f"{where}: classifiers lack the supported Python versions")
+    missing_urls = [key for key in REQUIRED_URLS if key not in project.get("urls", {})]
+    if missing_urls:
+        problems.append(f"{where}: [project.urls] lacks {', '.join(missing_urls)}")
+    readme = package.path / str(project.get("readme", "README.md"))
+    if readme.is_file():
+        for target in RE_RELATIVE_LINK.findall(readme.read_text(encoding="utf-8")):
+            problems.append(f"{where}: README link {target!r} is relative (broken on PyPI)")
+    names = {load(folder).name for folder in PACKAGES}
+    expected = compatible_range(version)
+    for dependency in project.get("dependencies", []):
+        match = RE_INTERNAL_DEP.match(dependency.replace(" ", ""))
+        if match and match.group(1) in names and match.group(2) != expected:
+            wanted = f"{match.group(1)}{expected}"
+            problems.append(f"{where}: dependency {dependency!r} must be {wanted}")
+    manifest = package.manifest
+    if manifest is not None:
+        text = manifest.read_text(encoding="utf-8")
+        if f'version="{version}"' not in text:
+            problems.append(f"{where}: manifest.py version differs from {version}")
+        if f'core_compatibility="{expected}"' not in text:
+            problems.append(f"{where}: manifest.py core_compatibility must be {expected!r}")
+    return problems
+
+
+def check(tag: str | None = None) -> list[str]:
+    """Every problem that would make a release fail or publish something wrong."""
+    found = packages()
+    version = found[0].version
+    problems: list[str] = []
+    if not RE_VERSION.match(version):
+        problems.append(f"core: version {version!r} is not X.Y.Z")
+    if tag is not None:
+        match = RE_TAG.match(tag)
+        if match is None:
+            problems.append(f"tag {tag!r} is not vX.Y.Z")
+        elif match.group(1) != version:
+            problems.append(f"tag {tag} does not match the packages' version {version}")
+    for package in found:
+        problems.extend(check_package(package, version))
+    members = workspace_members()
+    for folder in PACKAGES:
+        if folder not in members:
+            problems.append(f"{folder}: listed in PACKAGES but not a uv workspace member")
+    for member in members:
+        if member in PACKAGES:
+            continue
+        classifiers = load(member).project.get("classifiers", [])
+        if PRIVATE_CLASSIFIER not in classifiers:
+            problems.append(
+                f"{member}: workspace member neither in scripts/release.py PACKAGES nor marked "
+                f"{PRIVATE_CLASSIFIER!r}"
+            )
+    if f'version: "{version}"' not in CITATION.read_text(encoding="utf-8"):
+        problems.append(f"CITATION.cff: version differs from {version}")
+    return problems
+
+
+# ------------------------------------------------------------------------------------------ bump
+def bump(version: str) -> list[Path]:
+    """Write ``version`` in every package, its internal pins, the manifests and CITATION.cff."""
+    if not RE_VERSION.match(version):
+        msg = f"version {version!r} is not X.Y.Z"
+        raise ValueError(msg)
+    names = "|".join(re.escape(load(folder).name) for folder in PACKAGES)
+    pin = re.compile(rf'"({names})\s*[<>=!~][^"]*"')
+    expected = compatible_range(version)
+    changed: list[Path] = []
+
+    def rewrite(path: Path, *edits: tuple[re.Pattern[str], str]) -> None:
+        text = path.read_text(encoding="utf-8")
+        new = text
+        for pattern, replacement in edits:
+            new = pattern.sub(replacement, new)
+        if new != text:
+            path.write_text(new, encoding="utf-8", newline="\n")
+            changed.append(path)
+
+    for package in packages():
+        rewrite(
+            package.path / "pyproject.toml",
+            (re.compile(r'(?m)^version = "[^"]*"'), f'version = "{version}"'),
+            (pin, rf'"\1{expected}"'),
+        )
+        if package.manifest is not None:
+            rewrite(
+                package.manifest,
+                (re.compile(r'version="[^"]*"'), f'version="{version}"'),
+                (re.compile(r'core_compatibility="[^"]*"'), f'core_compatibility="{expected}"'),
+            )
+    rewrite(CITATION, (re.compile(r'(?m)^version: "[^"]*"'), f'version: "{version}"'))
+    return changed
+
+
+# ----------------------------------------------------------------------------------------- build
+def expected_files(package: Package) -> tuple[str, str]:
+    """File names of the sdist and the wheel of ``package`` (PEP 625 and PEP 427 names)."""
+    stem = f"{package.name.replace('-', '_')}-{package.version}"
+    return f"{stem}.tar.gz", f"{stem}-py3-none-any.whl"
+
+
+def build(out_dir: Path) -> int:
+    """Build the sdist and wheel of every package into ``out_dir`` and check they are all there.
+
+    ``--no-sources`` builds each package as PyPI users will install it, without the workspace's
+    path sources.
+    """
+    for package in packages():
+        command = ["uv", "build", "--package", package.name, "--no-sources", "--out-dir"]
+        result = subprocess.run([*command, str(out_dir)], cwd=ROOT, check=False)
+        if result.returncode != 0:
+            print(f"build of {package.name} failed", file=sys.stderr)
+            return result.returncode
+    expected = {name for package in packages() for name in expected_files(package)}
+    present = {path.name for path in out_dir.iterdir() if path.suffix in {".gz", ".whl"}}
+    if present != expected:
+        print(f"missing: {sorted(expected - present)}; extra: {sorted(present - expected)}")
+        return 1
+    print(f"{len(present)} distributions in {out_dir}")
+    return 0
+
+
+# ------------------------------------------------------------------------------------------- CLI
+def main(argv: list[str] | None = None) -> int:
+    """Run the command named in ``argv``."""
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("list", help="folder and name of each published package")
+    check_parser = commands.add_parser("check", help="metadata and version consistency")
+    check_parser.add_argument("--tag", help="release tag (vX.Y.Z) that must match the version")
+    bump_parser = commands.add_parser("bump", help="write one version everywhere")
+    bump_parser.add_argument("version")
+    build_parser = commands.add_parser("build", help="sdist and wheel of every package")
+    build_parser.add_argument("out_dir", type=Path)
+    args = parser.parse_args(argv)
+
+    if args.command == "list":
+        for package in packages():
+            print(f"{package.folder}\t{package.name}")
+        return 0
+    if args.command == "check":
+        problems = check(args.tag)
+        for problem in problems:
+            print(f"::error::{problem}" if args.tag else problem)
+        if not problems:
+            print(f"{len(PACKAGES)} packages ready, version {packages()[0].version}")
+        return 1 if problems else 0
+    if args.command == "bump":
+        for path in bump(args.version):
+            print(path.relative_to(ROOT).as_posix())
+        return 0
+    return build(args.out_dir)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

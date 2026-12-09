@@ -14,6 +14,7 @@ members = [
     "omphys-freecad",
     "omphys-heat",
     "omphys-multiphysics",
+    "omphys-pde",
     "omphys-solid",
     "omphys-species",
     "omphys-workspace",
@@ -1068,7 +1069,7 @@ wheels = [
 
 [[package]]
 name = "omphys"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "core" }
 dependencies = [
     { name = "packaging" },
@@ -1089,7 +1090,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-electric"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/electric" }
 dependencies = [
     { name = "omphys" },
@@ -1105,7 +1106,7 @@ source = { editable = "integrations/freecad_workbench" }
 
 [[package]]
 name = "omphys-heat"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/heat" }
 dependencies = [
     { name = "numpy" },
@@ -1120,7 +1121,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-multiphysics"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/multiphysics" }
 dependencies = [
     { name = "omphys" },
@@ -1136,8 +1137,19 @@ requires-dist = [
 ]
 
 [[package]]
+name = "omphys-pde"
+version = "0.1.0"
+source = { editable = "modules/pde" }
+dependencies = [
+    { name = "omphys" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "omphys", editable = "core" }]
+
+[[package]]
 name = "omphys-solid"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/solid" }
 dependencies = [
     { name = "omphys" },
@@ -1148,7 +1160,7 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-species"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/species" }
 dependencies = [
     { name = "omphys" },
@@ -1167,6 +1179,7 @@ dependencies = [
     { name = "omphys-freecad" },
     { name = "omphys-heat" },
     { name = "omphys-multiphysics" },
+    { name = "omphys-pde" },
     { name = "omphys-solid" },
     { name = "omphys-species" },
 ]
@@ -1197,6 +1210,7 @@ requires-dist = [
     { name = "omphys-freecad", editable = "integrations/freecad_workbench" },
     { name = "omphys-heat", editable = "modules/heat" },
     { name = "omphys-multiphysics", editable = "modules/multiphysics" },
+    { name = "omphys-pde", editable = "modules/pde" },
     { name = "omphys-solid", editable = "modules/solid" },
     { name = "omphys-species", editable = "modules/species" },
 ]
