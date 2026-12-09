@@ -32,7 +32,7 @@ V(x) = U (1 - x / L)
 - `manifest.json`, `boundary_quantities`: `current` is +298.0 A on `ground_end`
   (current leaves there) and −298.0 A on `terminal` (it enters); both are the
   consistent currents, exact to round-off for this linear field.
-- `busbar_probes.csv`: the potential along the axis, 10 mV to 0, linear.
+- `steady_electric_probes.csv`: the potential along the axis, 10 mV to 0, linear.
 - The XDMF file of `electric_potential`, in ParaView.
 
 The theory page is `docs/theory/electric-currents.md` in the documentation.

@@ -21,7 +21,7 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity, UnknownEntityError
-from omphys.domain.study import Stationary, Step
+from omphys.domain.study import Eigenfrequency, Eigenvalue, Stationary, Step, Transient
 from omphys.infrastructure.fenicsx.expressions import (
     TableFactor,
     UflScope,
@@ -1005,7 +1005,9 @@ class FenicsxContext:
             try:
                 prop = material.get_property(name)
             except UnknownEntityError as error:
-                kind = "stationary" if isinstance(self.step, Stationary) else "transient"
+                kinds = {Stationary: "stationary", Transient: "transient"}
+                kinds |= {Eigenfrequency: "eigenfrequency", Eigenvalue: "eigenvalue"}
+                kind = kinds[type(self.step)]
                 msg = f"physics {self.setup.label}: {error} (needed by the {kind} step)"
                 raise SimulationError(msg) from error
             models.append((region, material, prop.model))

@@ -16,6 +16,7 @@ dependencies:
   - fenics-dolfinx=0.11
   - mpich
   - petsc4py
+  - slepc4py      # eigenvalue studies (ADR 0028); also a dependency of fenics-dolfinx
   - python-gmsh
   - pyvista
   - threadpoolctl   # limits BLAS/OpenMP threads at run time (MPI gives parallelism)

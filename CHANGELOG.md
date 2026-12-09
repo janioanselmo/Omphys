@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Everything below goes into **0.1.0**, the first release (all packages at 0.1.0; on release
+this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.md`).
+
 ### Added
 
 - Coupling across meshes (ADR 0025, PR 3; ticket `SUBDOMAIN_PHYSICS`). A physics on
@@ -21,6 +24,33 @@ All notable changes to this project are documented here. The format follows
   runs (one-sided interfaces are outer faces of its continuity groups); exact in 1D.
   Two physics on two different parts of the regions that read each other's field are
   refused with a message.
+- A PDE written in the model file (ADR 0026, first PR): new physics
+  module `omphys-pde`, physics type `pde`, coefficient form
+  `d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f` with descriptive keys (`damping`,
+  `diffusion`, `conservative_convection`, `conservative_source`, `convection`,
+  `absorption`, `source`; COMSOL's symbols in messages), `unit` and `source_unit`
+  required (`1` allowed) and the unit of every coefficient checked against them, scalar,
+  diagonal or full `diffusion`, coefficients per region (`by_region`), constants,
+  expressions or tables (in space, time, the field itself through Newton, or other
+  fields), `dirichlet` and `flux` (`−n·Γ = g − q u`) conditions, stationary, first-order
+  transient and quasi-static steps, P1–P3, consistent boundary `flow`. The core gains a
+  physics configured by the model (`ConfigurablePhysics`, `ConfiguredPhysics`,
+  `EquationBlock`, `PhysicsDoc.equation`, `PhysicsSetup.specification`); `omphys modules`
+  shows it as "configured by the model". Verified by strong-form MMS (2D P1–P3 with a full
+  matrix and every coefficient, nonlinear 2D, 3D, axisymmetric; Euler and Crank–Nicolson
+  in time), equivalence with `heat_transfer` and `species_transport` to round-off, and
+  closed forms; serial and `mpirun -n 2`. Pages: reference `docs/reference/pde.md`,
+  theory `docs/theory/pde.md`, how-to `docs/how-to/write-your-own-equation.md`.
+- Ready for the first release: `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid`,
+  `omphys-species` and `omphys-multiphysics` at 0.1.0, one version for all; modules pin
+  `omphys>=0.1,<0.2` and their manifests declare the same `core_compatibility`. Full PyPI
+  metadata (license file, classifiers, URLs, READMEs with absolute links and install lines).
+- `scripts/release.py`: the single list of released packages (`PACKAGES`), `check` (versions,
+  pins, manifests, metadata, `LICENSE` copies, README links, workspace members), `bump` and
+  `build`. The release workflow builds from that list and runs `twine check`; CI runs the same
+  check, build and `twine check` on every PR.
+- `.zenodo.json` and a fuller `CITATION.cff`; how-to "Make a release" (PyPI trusted
+  publishers, the `pypi` environment, Zenodo, conda-forge, the tag).
 - Warning for `coupling:` settings with the monolithic strategy (Jânio, 09/12/2026).
   `omphys validate` and `omphys run` print a warning, with file, line and field, when a
   step solved by `coupling_strategy: monolithic` (set by the step or its study) gives
@@ -423,6 +453,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `coupling_strategy: monolithic` with `linear_solver: iterative` used conjugate gradients
+  on the block Jacobian, which is not symmetric: the Joule bar failed (linear solve
+  diverged) in 1D and did not finish in 3D. The block system now uses GMRES with the same
+  preconditioner and tolerances (5 Newton iterations, as with the direct solver).
+
 - A Dirichlet value given as an expression in time on a contact model (sub-mesh spaces,
   ADR 0020) was frozen at the time it was compiled; it now follows the time scheme.
 
@@ -480,3 +515,5 @@ All notable changes to this project are documented here. The format follows
   at the parameter's own line and field (`...boundary_conditions[1].heat_transfer_coefficient`),
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
+
+[Unreleased]: https://github.com/janioanselmo/Omphys/commits/main

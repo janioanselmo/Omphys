@@ -230,3 +230,25 @@ def test_strong_coupling_needs_the_monolithic_strategy(
         print(f"strong {probe}: V {v:.9f} V, T {t:.9f} K, Kohlrausch {exact:.9f} K")
         assert t - T0 == pytest.approx(exact - T0, rel=1e-4)
     assert values["middle"][1] - T0 == pytest.approx((math.e**2 - 1) / beta, rel=1e-4)
+
+
+def test_the_iterative_linear_solver_works_on_the_block_system(
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    # The block Jacobian is not symmetric: with conjugate gradients (the iterative linear
+    # solver's Krylov method) the linear solve diverged (PETSc reason -3); GMRES is used.
+    beta, u = -0.004, 0.15
+    text = _bar("1d", "monolithic", beta, u).replace(
+        "solver: {relative_tolerance: 1e-12}",
+        "solver: {relative_tolerance: 1e-10, linear_solver: iterative}",
+    )
+    assert "linear_solver: iterative" in text
+    values, entry = _solve("bar_iterative", text, write_model, shared_dir, probe_rows)
+    print(f"monolithic, iterative linear solver: {entry}")
+    assert isinstance(entry["iterations"], int)
+    assert entry["iterations"] <= 8
+    for probe, (v, t) in values.items():
+        exact = _kohlrausch(v, beta, u)
+        assert t - T0 == pytest.approx(exact - T0, rel=1e-6), probe

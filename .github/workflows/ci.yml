@@ -35,6 +35,11 @@ jobs:
         run: uv run lint-imports
       - name: Work queue gate (governance/FILA.md)
         run: uv run python scripts/session.py check
+      - name: Release readiness (packages build and pass twine, as the release workflow does)
+        run: |
+          uv run python scripts/release.py check
+          uv run python scripts/release.py build "$RUNNER_TEMP/dist"
+          uvx twine@7.0.0 check --strict "$RUNNER_TEMP"/dist/*
 
   tests:
     name: Unit tests (Python ${{ matrix.python }})
@@ -77,7 +82,7 @@ jobs:
           environment-file: conda-lock.yml
           environment-name: omphys
           cache-environment: true
-      - run: pip install -e ./core -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/multiphysics
+      - run: pip install -e ./core -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/pde -e ./modules/multiphysics
       - run: python -m pytest -m integration -q
       - name: Integration tests with MPI (2 processes)
         run: mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider

@@ -8,6 +8,7 @@ Recipes for a specific goal.
 run-a-model
 sample-fields-with-probes
 solve-a-physics-on-part-of-the-regions
+write-your-own-equation
 choose-a-coupling-strategy
 mesh-an-stl-file
 create-a-module
@@ -15,6 +16,7 @@ use-on-windows
 use-omphys-in-freecad
 compare-with-another-code
 maintain-and-update
+make-a-release
 ```
 
 Planned: import a STEP geometry, add a material, read a FreeCAD
