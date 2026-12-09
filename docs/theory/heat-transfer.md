@@ -63,7 +63,13 @@ interpolated between its points and held at the end values outside them
 then nonlinear: the term $\int_\Omega k(T) \nabla T \cdot \nabla v \, dx$
 moves from $a$ into $N$ and Newton's method solves the problem, also in
 transient steps. Regions with a constant $k$ may be mixed with tabulated ones.
-$\rho$ and $c_p$ must be constant for now (the mass form is bilinear).
+
+`density` and `heat_capacity` may be tables in temperature too, with the same
+interpolation and extrapolation (ADR 0024). The storage term is then written in
+enthalpy form (see "Tabulated density and heat capacity (enthalpy form)"
+under the time discretisation below) and each
+time step is solved with Newton's method. Constant and tabulated regions may be
+mixed, and $\rho$ and $c_p$ may have different table points.
 
 ### Boundary conditions
 
@@ -211,6 +217,52 @@ F(T^{n+1}; v) =
 $$
 
 with Newton's method (next section), starting from $T^n$.
+
+### Tabulated density and heat capacity (enthalpy form)
+
+With $\rho(T)$ or $c_p(T)$ tabulated, the storage $\rho c_p \, \partial_t T$
+is no longer bilinear. Since $\rho(T) c_p(T) \, \partial_t T = \partial_t H(T)$
+for the enthalpy per unit volume
+
+$$
+H(T) = \int_{T_{ref}}^{T} \rho(s)\, c_p(s) \, ds \quad \text{(J/m³)}, \qquad
+T_{ref} = 298.15 \text{ K},
+$$
+
+a step of the θ scheme solves (ADR 0024)
+
+$$
+F(T^{n+1}; v) =
+\frac{1}{\Delta t} \int_\Omega \left[ H(T^{n+1}) - H(T^n) \right] v \, dx
++ \theta \left[ a(T^{n+1}, v) - L(v; t_{n+1}) + N(T^{n+1}; v) \right]
++ (1 - \theta) \left[ a(T^n, v) - L(v; t_n) + N(T^n; v) \right] = 0 .
+$$
+
+The storage difference is not θ-weighted; for constant $\rho c_p$ it is exactly
+$m(T^{n+1} - T^n, v)/\Delta t$, and models without tables keep the linear path.
+$H$ is computed exactly from the tables: on each interval between the union of
+the points of both tables, $\rho$ and $c_p$ are linear, their product quadratic
+and $H$ cubic; outside the tables the end values are held and $H$ is linear. $H$
+is continuous with a continuous derivative ($\rho c_p$), so the Jacobian that UFL
+derives, $\frac{1}{\Delta t}\int_\Omega \rho(T) c_p(T)\, \delta T\, v \, dx +
+\dots$, is the exact derivative of the residual.
+
+Why this form and not an apparent heat capacity $C(T^*)(T^{n+1} - T^n)$:
+
+- **Conservation.** Tested with $v = 1$ (insulated body) the step gives
+  $\int_\Omega H(T^{n+1}) - \int_\Omega H(T^n) = \Delta t \, [\theta (\text{sources} -
+  \text{outflows})^{n+1} + (1 - \theta)(\dots)^n]$ to the Newton tolerance, and
+  the consistent heat flows of the last step add up to the sources minus the
+  storage $\int_\Omega (H(T^{n+1}) - H(T^n)) \, dx / \Delta t$.
+- **Latent heat.** A phase change smeared over a narrow peak of $c_p$ is
+  accounted for whatever the step: $H$ jumps by the peak's area even if a
+  point crosses the peak in one step, where $C(T^*)$ would miss it.
+- **Order.** Backward Euler stays first order and Crank–Nicolson second order
+  (the quotient approximates $\partial_t H$ at the middle of the step).
+
+`manifest.json` then lists the physics in `engine.nonlinear_storage`; the
+Newton counts include these steps. The adaptive time step works unchanged: Δt
+enters only through $1/\Delta t$.
 
 The initial value $T^0$ is, in order of preference, the result of an earlier
 step of the same study for this physics, or the uniform `initial` temperature
@@ -434,9 +486,11 @@ start-up (a span of one or two steps), θ = 1 there.
 
 Confirmed by the code, as of this version:
 
-- **Isotropic properties.** $k$, $\rho$ and $c_p$ are scalars. $k$ may be
-  tabulated in temperature; $\rho$ and $c_p$ must be constant in each region
-  (a table is refused with an error).
+- **Isotropic properties.** $k$, $\rho$ and $c_p$ are scalars. Each may be
+  tabulated in temperature (with `extrapolation: constant`).
+- **Fixed mesh with $\rho(T)$.** The model conserves $\int_\Omega H \, dx$ as
+  defined above; thermal expansion of the body (mass conservation, a moving
+  mesh) is not represented, the usual "heat transfer in solids" assumption.
 - **Data that vary (ADR 0015).** $q$, $h$, $T_\infty$, $\varepsilon$,
   $T_{amb}$ and $Q$ may be expressions or tables in space, time and $T$; the θ
   scheme evaluates them at $t_n$ and $t_{n+1}$, and those that depend on $T$
@@ -566,6 +620,25 @@ forms plus the manufactured source.
   same value (relative $10^{-7}$).
 - **MMS:** the convection MMS above with a five-point table of $k$ between 250
   and 450 K. L2 rates measured: P1 2.09, P2 2.91.
+
+### Tabulated density and heat capacity
+
+`test_heat_tabulated_capacity.py` (ADR 0024, section 6), measured serial:
+
+| Case | Expected | Result |
+| --- | --- | --- |
+| T1: bar 1 m, P2, $T = 300 + 50 \sin(\pi x) \cos t$, $\rho$ 0.8 → 1.2 kg/m³ and $c_p$ 0.6 → 1.4 J/(kg·K) between 200 and 400 K | Order 1 (Euler), 2 (Crank–Nicolson) | Euler Δt = 0.1, 0.05, 0.025 s: 1.12e-1, 5.45e-2, 2.68e-2 (**1.03**); CN Δt = 0.2, 0.1, 0.05 s: 1.54e-2, 3.78e-3, 9.48e-4 (**2.01**) |
+| T2: as T1, $\rho = 1$, five-point $c_p$ table whose points the solution crosses | Order 1 and 2 | Euler **1.04**; CN **2.01** |
+| S: unit square, $c_p$ linear in $T$, $T = 300 + 50 \sin \pi x \sin \pi y + 20 t$ (CN is exact in time) | L2 order 2 (P1), 3 (P2) | h = 1/12, 1/24, 1/48: P1 **2.08**, P2 **3.10** |
+| E: two regions ($\rho(T)$ in one, latent peak of 2e5 J/kg over 1 K in the other), insulated, source in one, P1 and P2, Euler and CN | $\int H(t_f) - \int H(0) = Q_0 \lvert A \rvert t_f$; $\int T$ not conserved; with a fixed face, the flows close the balance | Relative $< 5 \times 10^{-15}$; flows to relative $10^{-8}$ |
+| A: lumped wall ($Bi = 10^{-8}$), $\rho$ 1000 → 900 kg/m³ and $c_p$ 500 → 1500 J/(kg·K) between 300 and 500 K, convection from 500 K | Closed form $t(T)$, $T(200 \text{ s}) = 318.5892$ K | Euler Δt = 2, 1, 0.5 s: +0.750, +0.375, +0.188 K (**1.00**); CN Δt = 8, 4, 2, 1 s: 4.27e-2, 1.04e-2, 2.58e-3, 6.41e-4 K (**2.02**) |
+| P: as A with $\rho = 1000$ kg/m³ and the latent peak, from 450 K | $T(600 \text{ s}) = 302.7474$ K (quadrature) | Euler Δt = 20, 10, 5, 2.5 s: +1.17, +0.57, +0.28, +0.14 K (**1.03**); CN +0.021, +0.0056, +0.0016, +0.0005 K (**1.82**, Rannacher start-up included); about 3 Newton iterations per step. Adaptive CN, tol 1e-5: −0.007 K in 40 steps |
+
+An apparent-capacity form, $C(T^{n+1})(T^{n+1} - T^n)$, misses the latent heat
+of case P by about −2.4 K whatever the step (ADR 0024, prototype).
+`test_heat_tabulated.py::test_tabulated_density_runs_in_a_transient_step`
+checks that a transient model with $\rho(T)$ reaches the Kirchhoff steady
+state.
 
 ### Newton's fallback (pseudo-transient continuation)
 
