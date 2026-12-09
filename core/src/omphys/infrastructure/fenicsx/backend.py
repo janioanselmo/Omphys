@@ -678,6 +678,7 @@ class FenicsxSolverBackend:
                         prefix,
                         update=update if extra and not lagged else None,
                         jacobians=jacobians if exact else (),
+                        entity_maps=context.entity_maps,
                     )
                     outer = None
                     if lagged:
@@ -1453,10 +1454,10 @@ def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[t
         if isinstance(integrand, Mapping):  # one integrand per boundary, on those only
             if str(name) not in integrand:
                 continue
-            local = fem.assemble_scalar(fem.form(integrand[str(name)] * context.ds([name])))
+            local = fem.assemble_scalar(context.form(integrand[str(name)] * context.ds([name])))
             values.append((str(name), float(comm.allreduce(float(local), op=MPI.SUM))))
             continue
-        local = fem.assemble_scalar(fem.form(integrand * context.ds([name])))
+        local = fem.assemble_scalar(context.form(integrand * context.ds([name])))
         values.append((str(name), float(comm.allreduce(float(local), op=MPI.SUM))))
     return values
 
