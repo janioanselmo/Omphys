@@ -4,7 +4,7 @@ import pytest
 
 from omphys.domain.geometry import Space
 from omphys.domain.physics import BoundaryConditionKind, FieldRank, Placement
-from omphys.domain.shared import InvariantViolationError, Quantity
+from omphys.domain.shared import InvariantViolationError, Quantity, UnitError
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 from omphys.interfaces.api import validate
 from omphys_solid import MANIFEST
@@ -61,6 +61,15 @@ def test_material_bounds() -> None:
         properties["poissons_ratio"].check(Quantity.of(0.6, ""))
     with pytest.raises(InvariantViolationError):
         properties["poissons_ratio"].check(Quantity.of(-1, ""))
+
+
+def test_wrong_dimension_is_reported_in_named_units() -> None:
+    properties = {str(p.name): p for p in SOLID_MECHANICS.material_properties}
+    with pytest.raises(UnitError, match=r"youngs_modulus must have .*, got 2e\+11 N/m$"):
+        properties["youngs_modulus"].check(Quantity.of(200e9, "N/m"))
+    force = SOLID_MECHANICS.source_type("body_force").parameters[0]
+    with pytest.raises(UnitError, match=r"got 3 Pa$"):
+        force.check(Quantity.of(3, "Pa"))
 
 
 def test_components_follow_the_space() -> None:

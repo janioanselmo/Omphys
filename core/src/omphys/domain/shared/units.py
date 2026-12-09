@@ -3,7 +3,8 @@
 :class:`~omphys.domain.shared.quantity.Quantity` keeps its unit in SI base units
 (``kg*m**2/A/s**3``), a canonical form that the code compares. People read
 ``V``: :func:`si_symbol` gives the named SI unit with the same dimension, for
-the command line, the probe tables and the run manifest. Only the text changes;
+the command line, the probe tables, the run manifest and the error and warning
+messages (through ``str`` of a quantity or a dimension). Only the text changes;
 the values stay in SI, and the symbol is one that pint reads back.
 
 One dimension can stand for several quantities (J/m^3 and Pa, N/m and J/m^2,

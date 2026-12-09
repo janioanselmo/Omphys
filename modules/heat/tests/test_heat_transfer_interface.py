@@ -133,3 +133,41 @@ def test_model_file_with_an_unoffered_degree_is_located(tmp_path: Path) -> None:
         f"{path}:{line}: physics.heat.discretization.degree: physics heat_transfer does not "
         "offer element degree 4; degrees: 1, 2, 3"
     ]
+
+
+STEEL_WALL = Path(__file__).parents[3] / "examples" / "thermal" / "steel_wall" / "model.yaml"
+
+
+@pytest.mark.parametrize(
+    ("value", "got"),
+    [
+        # The tutorial's mistake; it read "got 50 kg/s**3" before the named units.
+        ("50 W/m^2", "got 50 W/m^2"),
+        ("{expression: '50[W/m^2]'}", "the expression gives W/m^2"),
+    ],
+)
+def test_wrong_dimension_is_reported_in_named_units(value: str, got: str, tmp_path: Path) -> None:
+    from omphys.interfaces.api import validate
+
+    text = STEEL_WALL.read_text(encoding="utf-8")
+    model = tmp_path / "model.yaml"
+    model.write_text(text.replace("50 W/(m^2*K)", value), encoding="utf-8")
+    [problem] = validate(model).problems
+    assert "heat_transfer_coefficient must have the dimension of 'W/(m**2*K)'" in str(problem)
+    assert got in str(problem)
+
+
+def test_expression_without_its_key_is_a_located_problem(tmp_path: Path) -> None:
+    from omphys.interfaces.api import validate
+
+    text = STEEL_WALL.read_text(encoding="utf-8")
+    model = tmp_path / "model.yaml"
+    model.write_text(text.replace("50 W/(m^2*K)", "'50[W/m^2]'"), encoding="utf-8")
+    [problem] = validate(model).problems  # pint's tokenizer error used to escape
+    assert "cannot read unit '[W/m^2]'" in str(problem)
+
+
+def test_thermal_contact_wrong_dimension_names_the_unit() -> None:
+    [resistance] = HEAT_TRANSFER.boundary_condition_type("thermal_contact").parameters
+    with pytest.raises(UnitError, match=r"got 2 W/\(m\^2\*K\)$"):
+        resistance.check(Quantity.parse("2 W/(m**2*K)"))
