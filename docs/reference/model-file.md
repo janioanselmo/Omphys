@@ -129,9 +129,11 @@ physics:
 - **Report.** The mapping report (`manifest.json`, under `geometry`) has
   `interfaces`: for each, `between`, the `selector` if any, the number of
   `facets` and the `area_m2` (`length_m` in 2D).
-- **Not solved yet.** `omphys validate` checks all of the above and the
-  meshers tag the interfaces; `omphys run` refuses models with interfaces
-  until the solver supports them (ADR 0020, PR 3).
+- **Solved.** An interface without condition (perfect contact), a
+  `surface_heat_source` and a fixed `temperature` on an interface are solved
+  by `omphys run`. A condition that breaks the field (a contact resistance) is
+  validated but refused by `omphys run` until it is implemented; flows
+  through an interface are not in the manifest yet (ADR 0020, PR 4).
 
 ## Mesh size
 

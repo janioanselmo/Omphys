@@ -94,6 +94,26 @@ every row of the table prescribes.
 $\sigma = 5.670374419 \times 10^{-8}$ W/(m²·K⁴) is the Stefan–Boltzmann
 constant (exact in the 2019 SI).
 
+### Interfaces between regions (ADR 0020)
+
+An interface $\Gamma_I$ between two regions (`geometry.interfaces`, with
+`between: [first, second]`) is internal: with no condition the temperature and
+the normal heat flux are continuous across it (perfect contact). Two conditions
+may be placed on it:
+
+| Model file `type` | Condition on $\Gamma_I$ | Parameters (SI unit) |
+| --- | --- | --- |
+| `surface_heat_source` | $T$ continuous; $(k \nabla T)^+ \cdot \mathbf{n}^+ + (k \nabla T)^- \cdot \mathbf{n}^- = -q_s$ | `heat_flux` $q_s$ (W/m²), heat deposited per unit area |
+| `temperature` | $T = T_D$ on $\Gamma_I$ | `temperature` (K) |
+
+Here $\mathbf{n}^\pm$ is the outward normal of each side, so the heat leaving the
+interface through both sides is $q_s$ (a heater film, friction). The weak form
+gains $\int_{\Gamma_I} q_s \, v \, dS$ on the right-hand side; $v$ is
+continuous, so the side does not matter. The `'+'` side of `dS` is the first
+region (ordered integration entities): $\mathbf{n}^+$ points from the first
+region into the second, whatever side UFL would pick. On axisymmetric models
+the weight is $2 \pi r^+$.
+
 ### Volumetric source
 
 A `heat_source` adds $Q$ (W/m³), constant, on the regions it names (all the
@@ -639,6 +659,19 @@ of case P by about −2.4 K whatever the step (ADR 0024, prototype).
 `test_heat_tabulated.py::test_tabulated_density_runs_in_a_transient_step`
 checks that a transient model with $\rho(T)$ reaches the Kirchhoff steady
 state.
+
+### Interfaces (ADR 0020)
+
+`modules/heat/tests/integration/test_heat_interfaces.py`, serial and with
+`mpirun -n 2`:
+
+| Case | Result |
+| --- | --- |
+| 1D wall, copper 10 mm + steel 20 mm, 400 K / 300 K, $q_s = 50$ kW/m² on the junction, both orders of `between` | Junction and 31 points match the piecewise-linear solution to 1e-8 K (P1 exact) |
+| Same wall, junction held at 350 K | Each layer linear, to 1e-9 K |
+| Two squares, $\int n^+ \cdot e_x \, dS$ | +1 with `[left, right]`, −1 reversed (1e-12); $\int 1^+ dS = 1$ m; first-region indicator restricted to `'+'` is 1 on every facet |
+| Axisymmetric, interface at $r = 0.5$ m, 1 m high | $\int 1 \, dS = 2 \pi \cdot 0.5$ (1e-12) |
+| MMS, $T = 300 + 10 \sin(\pi y)\, \varphi(x)$, kink at $x = 1$ m, $k = 1$ / 3 W/(m·K), $q_s = 25 \sin(\pi y)$ W/m² | L2 errors P1 8.30e-2, 2.06e-2, 5.13e-3: rate **2.00**; P2 1.74e-3, 2.22e-4, 2.49e-5: rate **3.16** (h = 1/8 to 1/32 m) |
 
 ### Newton's fallback (pseudo-transient continuation)
 
