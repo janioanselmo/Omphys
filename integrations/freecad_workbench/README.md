@@ -23,12 +23,14 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | Piece | State |
 | --- | --- |
 | Translator FEM → `model.yaml` (heat; ADR 0021 table) | done, unit tests with fake FEM objects; output checked by `omphys validate` |
-| Solver object `Fem::SolverOmphys` and the four machine tasks | done, tested without FreeCAD; not yet run inside FreeCAD |
+| Solver object `Fem::SolverOmphys` and the four machine tasks | done; run headless in a real **FreeCAD 1.1.4** (`tests/freecad_smoke.py`, 09/12/2026); **26.3 with its GUI: to test (author)** |
 | Command builder (native, WSL2, Docker) | done, tested |
-| Gmsh mesh export (`mesh.msh`, one physical group per material and constraint) | **next PR**; Prepare stops and lists the groups it needs |
-| Results in FreeCAD (`.pvd` into a `Fem::FemPostPipeline`, manifest as text) | waits for Omphys's VTK/PVD output (core) |
+| Running the engine (`process.py`): output streamed line by line, *Abort*, exit code, timeout | done, tested with fake and real processes; run end to end from Windows through WSL2 |
+| Gmsh mesh (`shape.brep` + `mesh.geo` → `mesh.msh`, one physical group per material and constraint, settings of the user's Gmsh mesh object) | done; meshed by the **engine's** Gmsh (WSL2, Docker or native) |
+| Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 headless; display in the GUI: to test (author) |
+| One analytic case per constraint (temperature, heat flux and its sign, convection, radiation, body heat source in both modes) | done, `tests/test_analytic_cases.py` (integration) |
 | Preferences page (runner mode, WSL distribution, Docker image) | later; read from FreeCAD parameters today |
-| CI job with a headless FreeCAD (`FreeCADCmd`) | later |
+| CI job with a headless FreeCAD (`FreeCADCmd`) | proposed (see ADR 0021 notes); not in CI yet |
 
 ## Mapping (heat transfer)
 
@@ -47,6 +49,7 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | `ConstraintBodyHeatSource` *Total Power* | `power_density = P / volume` of the referenced solids (or the whole shape) |
 | amplitude (`EnableAmplitude`, `AmplitudeValues`) | `{table: {time, value}}` in a transient analysis (heat flux, temperature, body heat); ignored with a warning otherwise |
 | Omphys solver: `AnalysisType`, `EndTime`, `TimeStep`, `TimeScheme`, `OutputEvery`, `ElementDegree` | `studies.main.steps`, `physics.heat.discretization.degree` |
+| (always) | `output: {formats: [xdmf, vtk]}`: VTK for FreeCAD, XDMF for ParaView |
 | other constraints (mechanical, electromagnetic, flow) | warning, ignored (as Elmer's writer does) |
 | solvers, equations, results, post-processing | skipped |
 
@@ -60,11 +63,38 @@ named after the FEM object's internal `Name` (`MaterialSolid`,
 `omphys_freecad.naming.group_name`. The model file and the mesh writer both
 use that function.
 
-**Sign of the heat flux (to verify).** FreeCAD hands the same
-`DistributedHeatFlux` to CalculiX (`*DFLUX`) and Elmer (`Heat Flux`), where a
-positive value is heat entering the body; Omphys's `heat_flux` is inward
-positive too, so the value is copied unchanged. ADR 0021 asks for an analytic
-case per constraint run through FreeCAD to confirm it.
+**Sign of the heat flux (verified, 09/12/2026).** FreeCAD hands the same
+`DistributedHeatFlux` (`DFlux` in FreeCAD 1.x) to CalculiX (`*DFLUX`) and Elmer
+(`Heat Flux`), where a positive value is heat entering the body; Omphys's
+`heat_flux` is inward positive too, so the value is copied unchanged. The
+analytic case `test_heat_flux_into_the_body_is_positive` (5000 W/m² into the end
+of a bar held at 300 K at the other end gives 310 K, not 290 K) and the smoke
+test in FreeCAD 1.1.4 (a real `ConstraintHeatflux`, 400 → 410 K) confirm it.
+The manifest's `heat_flow`, on the other hand, is **outward** positive.
+
+## How a run goes
+
+| Task | What it does |
+| --- | --- |
+| Check | translates the analysis; warnings and errors in the task panel |
+| Prepare | writes `model.yaml`; exports the mesh object's shape as `shape.brep` (at its global placement) and writes `mesh.geo` (one physical group per region and boundary, FreeCAD's `SolidN`/`FaceN` numbers, the settings of the Gmsh mesh object: sizes, 2D/3D algorithms, optimisers); runs the engine's `gmsh mesh.geo -parse_and_exit` → `mesh.msh` (format 4.1, first order); runs `omphys validate model.yaml` |
+| Solve | runs `omphys run model.yaml -o results` (an old `manifest.json` is removed first) |
+| Results | copies each `results/<stem>.pvd` with its `.pvtu`/`.vtu` files to `results/freecad/`, coordinates × 1000 (Omphys writes m, FreeCAD draws mm), and loads it into a `Fem::FemPostPipeline` named `<solver>_<stem>` (field shown: `temperature`); writes the manifest summary (field ranges, heat flows, probes, warnings) into the text document `<solver>_Output`. A new run reuses both, unless FEM's *Keep results on rerun* is set |
+
+Every external program goes through `process.run_process`: its output streams
+to the task panel line by line (`PYTHONUNBUFFERED=1`), *Abort* terminates it
+(then kills it after 5 s), and the `Timeout` preference (seconds, 0 = none)
+bounds it. Ending `wsl.exe` ends the Linux processes it started (measured);
+with Docker, *Abort* ends the `docker` client, not necessarily the container.
+FreeCAD's `PYTHONHOME`/`PYTHONPATH` are not passed to the engine.
+
+## Preferences
+
+FreeCAD parameters under `BaseApp/Preferences/Mod/Omphys` (Tools → Edit
+parameters), all strings; empty keeps the default: `Mode` (`native`, `wsl`,
+`docker`), `Executable` (`omphys`), `Gmsh` (`gmsh`, in the same environment),
+`WslDistribution`, `Micromamba`, `MicromambaRoot`, `Environment`,
+`DockerImage`, `Timeout` (s, `0` = none).
 
 ## Layout
 
@@ -78,11 +108,16 @@ integrations/freecad_workbench/
 │   ├── naming.py         # region/boundary/physical group names
 │   ├── values.py         # FreeCAD quantities -> numbers and text with units
 │   ├── yamlio.py         # YAML writer with the standard library only
-│   ├── runner.py         # omphys command: native, WSL2, Docker
+│   ├── runner.py         # omphys and gmsh commands: native, WSL2, Docker
+│   ├── process.py        # run a command: stream, abort, timeout, exit code
+│   ├── meshing.py        # shape.brep + mesh.geo with the physical groups
+│   ├── results.py        # .pvd/.vtu (to mm) and manifest.json, without FreeCAD
 │   ├── solver.py         # Fem::SolverOmphys (Proxy, ViewProxy, create)
 │   ├── tasks.py          # Check, Prepare, Solve, Results (femsolver.run)
 │   └── commands.py       # GUI command and FEM workbench manipulator
 └── tests/                # fake FEM objects; run with the repository's pytest
+    ├── test_analytic_cases.py  # integration: one closed form per constraint, real runs
+    └── freecad_smoke.py        # run with FreeCADCmd: a real FreeCAD, end to end
 ```
 
 ## Development
@@ -94,6 +129,22 @@ dependencies. From the repository root:
 ```bash
 uv run pytest integrations/freecad_workbench/tests
 uv run lint-imports      # includes "The FreeCAD add-on ... never imports Omphys"
+```
+
+The analytic cases run Omphys for real (marked `integration`): natively when
+`omphys` and `gmsh` are on the `PATH` (the FEM CI job), or from Windows through
+WSL2:
+
+```powershell
+$env:OMPHYS_TEST_WSL = "Ubuntu-26.04"
+uv run pytest -m integration integrations/freecad_workbench/tests/test_analytic_cases.py
+```
+
+The smoke test runs the add-on inside a real FreeCAD without its GUI (FEM's
+solver machine, as the task panel does) and checks the pipeline it loads:
+
+```powershell
+& "C:\Program Files\FreeCAD 26.3\bin\freecadcmd.exe" integrations\freecad_workbench\tests\freecad_smoke.py
 ```
 
 The Addon Manager metadata is `package.xml` at the **repository root**, whose

@@ -58,6 +58,11 @@ class RunnerConfig:
         The conda environment with Omphys.
     docker_image : str, optional
         The Docker image with Omphys.
+    gmsh : str, optional
+        The Gmsh command inside the same environment; the add-on meshes with
+        the engine's Gmsh, so FreeCAD needs no Gmsh of its own.
+    timeout : float, optional
+        Seconds after which a run is stopped; 0 waits for ever.
     """
 
     mode: str = default_mode()
@@ -67,11 +72,16 @@ class RunnerConfig:
     micromamba_root: str = "~/micromamba"
     environment: str = "omphys"
     docker_image: str = "omphys"
+    gmsh: str = "gmsh"
+    timeout: float = 0.0
 
     def __post_init__(self) -> None:
-        """Check the mode."""
+        """Check the mode and the timeout."""
         if self.mode not in MODES:
             msg = f"runner mode {self.mode!r} is not one of {MODES}"
+            raise ValueError(msg)
+        if self.timeout < 0:
+            msg = f"runner timeout must be 0 (none) or positive, got {self.timeout}"
             raise ValueError(msg)
 
 
@@ -83,19 +93,26 @@ def config_from_parameters(parameters: Any) -> RunnerConfig:
     parameters : Any
         A FreeCAD parameter group (``FreeCAD.ParamGet(PARAMETER_GROUP)``), or
         anything with ``GetString(name, default)``. Keys are the field names
-        of :class:`RunnerConfig` in CamelCase (``Mode``, ``WslDistribution``...).
+        of :class:`RunnerConfig` in CamelCase (``Mode``, ``WslDistribution``...);
+        all are strings, ``Timeout`` too (in seconds).
 
     Returns
     -------
     RunnerConfig
         Empty or missing preferences keep the defaults.
+
+    Raises
+    ------
+    ValueError
+        If ``Timeout`` is not a number, or a value is not allowed.
     """
     defaults = RunnerConfig()
-    values: dict[str, str] = {}
+    values: dict[str, Any] = {}
     for item in fields(RunnerConfig):
         key = "".join(part.capitalize() for part in item.name.split("_"))
-        default = str(getattr(defaults, item.name))
-        values[item.name] = str(parameters.GetString(key, default)).strip() or default
+        default = getattr(defaults, item.name)
+        text = str(parameters.GetString(key, str(default))).strip() or str(default)
+        values[item.name] = float(text) if isinstance(default, float) else text
     return RunnerConfig(**values)
 
 
@@ -141,12 +158,31 @@ def omphys_command(
 ) -> tuple[list[str], str | None]:
     """Build the command that runs ``omphys <arguments>`` in ``working_dir``.
 
+    See :func:`engine_command`, with the program ``config.executable``.
+    """
+    return engine_command(config, config.executable, arguments, working_dir)
+
+
+def gmsh_command(
+    config: RunnerConfig, arguments: Sequence[str], working_dir: str
+) -> tuple[list[str], str | None]:
+    """Build the command that runs the engine's Gmsh (``config.gmsh``) in ``working_dir``."""
+    return engine_command(config, config.gmsh, arguments, working_dir)
+
+
+def engine_command(
+    config: RunnerConfig, program: str, arguments: Sequence[str], working_dir: str
+) -> tuple[list[str], str | None]:
+    """Build the command that runs ``program <arguments>`` in Omphys's environment.
+
     Parameters
     ----------
     config : RunnerConfig
         How to reach Omphys.
+    program : str
+        A program of the environment (``omphys``, ``gmsh``).
     arguments : sequence of str
-        Arguments of ``omphys``, with paths relative to ``working_dir``
+        Its arguments, with paths relative to ``working_dir``
         (e.g. ``["run", "model.yaml", "-o", "results"]``).
     working_dir : str
         The solver's working folder, as FreeCAD sees it.
@@ -157,31 +193,39 @@ def omphys_command(
         The program and its arguments.
     cwd : str or None
         The folder to start it in; ``None`` when the command sets it itself.
+
+    Notes
+    -----
+    Python output is unbuffered (``PYTHONUNBUFFERED=1``) so that it streams to
+    the task panel line by line.
     """
     if config.mode == "native":
-        return [config.executable, *arguments], working_dir
+        return [program, *arguments], working_dir
     if config.mode == "docker":
         return [
             "docker",
             "run",
             "--rm",
+            "-e",
+            "PYTHONUNBUFFERED=1",
             "-v",
             f"{working_dir}:/work",
             "-w",
             "/work",
             config.docker_image,
-            config.executable,
+            program,
             *arguments,
         ], working_dir
     script = " ".join(
         [
+            "PYTHONUNBUFFERED=1",
             _shell_word(config.micromamba),
             "run",
             "-r",
             _shell_word(config.micromamba_root),
             "-n",
             shlex.quote(config.environment),
-            shlex.quote(config.executable),
+            shlex.quote(program),
             *(shlex.quote(argument) for argument in arguments),
         ]
     )
@@ -200,6 +244,11 @@ def run_arguments(model_file: str = "model.yaml", results: str = "results") -> l
 def validate_arguments(model_file: str = "model.yaml") -> list[str]:
     """Arguments of ``omphys`` that check a model without solving it."""
     return ["validate", model_file]
+
+
+def mesh_arguments(geo_file: str = "mesh.geo") -> list[str]:
+    """Arguments of ``gmsh`` that run a ``.geo`` script (it meshes and saves) and exit."""
+    return [geo_file, "-parse_and_exit"]
 
 
 def describe(config: RunnerConfig) -> Mapping[str, str]:

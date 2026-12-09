@@ -212,13 +212,16 @@ def test_heat_flux_sign_is_copied_unchanged(fc: Any) -> None:
     assert conditions[2]["heat_flux"] == "-250 W/m^2"
 
 
-def test_heat_flux_reads_the_property_name_before_1_0(fc: Any) -> None:
+@pytest.mark.parametrize("kind", ["Flux", "DFlux"])
+def test_heat_flux_reads_the_names_of_freecad_1_x(fc: Any, kind: str) -> None:
+    # FreeCAD 1.1 (measured, 09/12/2026): type "DFlux", property DFlux; 26.3: "Flux",
+    # DistributedHeatFlux.
     box = fc.Part()
     flux = fc.fem(
         "Fem::ConstraintHeatflux",
         "ConstraintHeatflux",
         References=[(box, ("Face2",))],
-        ConstraintType="Flux",
+        ConstraintType=kind,
         DFlux=fc.Quantity(10.0, "W/m^2"),
     )
     assert _physics(_plate(fc, flux))["boundary_conditions"][1]["heat_flux"] == "10 W/m^2"

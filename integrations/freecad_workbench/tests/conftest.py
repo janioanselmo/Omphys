@@ -9,6 +9,7 @@ translator asks for a different unit than the one FreeCAD documents.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -25,14 +26,41 @@ class Quantity:
         return SimpleNamespace(Value=self.value)
 
 
+class Shape:
+    """A Part shape: solids, volume, and ``exportBrep`` (copies ``brep`` or writes a marker)."""
+
+    def __init__(self, count: int, volume: float, brep: Path | None = None) -> None:
+        self.Solids = [object()] * count
+        self.Volume = volume
+        self.brep = brep
+        self.Placement: Any = None
+        self.exported: list[str] = []
+
+    def copy(self) -> Shape:
+        twin = Shape(len(self.Solids), self.Volume, self.brep)
+        twin.exported = self.exported
+        return twin
+
+    def exportBrep(self, path: str) -> None:  # noqa: N802 - FreeCAD's name
+        self.exported.append(path)
+        content = self.brep.read_bytes() if self.brep else b"fake BREP\n"
+        Path(path).write_bytes(content)
+
+
 class Part:
     """A Part feature with ``count`` solids of ``solid_volume`` mm^3 each."""
 
-    def __init__(self, name: str = "Box", count: int = 1, solid_volume: float = 1000.0) -> None:
+    def __init__(
+        self,
+        name: str = "Box",
+        count: int = 1,
+        solid_volume: float = 1000.0,
+        brep: Path | None = None,
+    ) -> None:
         self.Name = name
         self.Label = name
         self.TypeId = "Part::Feature"
-        self.Shape = SimpleNamespace(Solids=[object()] * count, Volume=count * solid_volume)
+        self.Shape = Shape(count, count * solid_volume, brep)
         self._solid_volume = solid_volume
 
     def getSubObject(self, sub: str) -> SimpleNamespace:  # noqa: N802 - FreeCAD's name

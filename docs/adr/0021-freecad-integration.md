@@ -435,3 +435,58 @@ there, open to the author's review:
   (`BaseApp/Preferences/Mod/Omphys`); a preferences page comes later.
 - **Versions.** The FreeCAD and add-on versions are written in the model
   `description` until the manifest records them.
+
+**Second PR (2026-12-09): run, mesh, results, analytic cases.** Choices made
+there, open to the author's review:
+
+- **Running the engine.** `omphys_freecad.process.run_process` starts every
+  external program (Gmsh, `omphys validate`, `omphys run`): output streamed line
+  by line to the task panel (`PYTHONUNBUFFERED=1`), *Abort* through the task's
+  `signalAbort` (terminate, then kill after 5 s), a `Timeout` preference
+  (seconds, 0 = none), the exit code reported. FreeCAD's `PYTHONHOME` and
+  `PYTHONPATH` are not passed on. Measured: ending `wsl.exe` ends the Linux
+  processes it started; with Docker, *Abort* ends the client, not necessarily
+  the container (not handled yet).
+- **Mesh (answer 4).** Prepare exports the mesh object's shape as BREP (at its
+  global placement, as FEM's `gmshtools` does) and writes `mesh.geo`: FreeCAD's
+  `SolidN`/`FaceN` numbers as Gmsh entity tags (the convention `gmshtools`
+  relies on), one physical group per region and boundary, and the Gmsh mesh
+  object's sizes, 2D/3D algorithms and optimisers; first order only (the
+  solver's `ElementDegree` raises the degree). Mesh regions, boundary layers
+  and recombination are warned about and not carried over. **Gmsh runs in the
+  engine's environment** (WSL2, Docker or native; preference `Gmsh`), not
+  FreeCAD's: one installation to keep, and the Gmsh that writes the mesh is the
+  one Omphys reads it with.
+- **Results.** The translator always asks for `output: {formats: [xdmf, vtk]}`.
+  Omphys writes metres and FreeCAD draws millimetres, and a pipeline has no
+  scale (its `Placement` only moves), so Results copies each `<stem>.pvd` with
+  its `.pvtu`/`.vtu` files to `results/freecad/` with the coordinates × 1000
+  (dolfinx writes ASCII VTK; field values untouched) and loads that copy into a
+  `Fem::FemPostPipeline` `<solver>_<stem>`; the manifest summary (field ranges,
+  boundary and interface heat flows, probes, warnings) goes into an
+  `App::TextDocument` `<solver>_Output`. A new run reuses both unless FEM's
+  *Keep results on rerun* is set, as Elmer does. The Results task runs in the
+  machine's thread, as Mystran's does; whether the GUI accepts that is part of
+  the author's test.
+- **FreeCAD 1.x names.** Measured in FreeCAD 1.1.4: the heat flux type is
+  `DFlux` (property `DFlux`), where 26.3 has `Flux` (`DistributedHeatFlux`); the
+  translator accepts both, which costs one line and lets the add-on be tried in
+  1.1. The supported range stays 26.3 and later (answer 3).
+- **Analytic cases (Consequences).** `tests/test_analytic_cases.py` (marked
+  `integration`) runs the add-on's own tasks on a 100 × 20 × 20 mm bar built
+  from fake FEM objects and compares the temperature read back from
+  `results/freecad/` with the closed form at every node: imposed temperatures,
+  heat flux (sign: 5000 W/m² in gives 310 K, not 290 K), convection, radiation,
+  body heat source (*Total Power* and *Dissipation Rate*, P2), and a transient
+  that reaches the steady state (every frame comes back). Largest nodal errors
+  (2026-12-09, through WSL2 and natively): 6e-13 to 5e-12 K for the linear and
+  quadratic cases, 6e-8 K for radiation (Newton tolerance), 3e-9 K for the
+  transient; heat flows within 1e-6. Run natively where `omphys` and `gmsh` are
+  on the `PATH` (the FEM CI job) or from Windows with
+  `OMPHYS_TEST_WSL=<distribution>`; skipped under `mpirun`.
+- **A real FreeCAD.** `tests/freecad_smoke.py`, run with `FreeCADCmd`, builds a
+  Part box, a FEM analysis with real FEM objects (`ObjectsFem`), a Gmsh mesh
+  object and the Omphys solver, runs FEM's solver machine (Check → Results) and
+  checks the pipeline. On 2026-12-09, in **FreeCAD 1.1.4 on Windows with the
+  engine in WSL2**: 400 to 410 K, bounds 0 to 100 mm, `SMOKE OK`. FreeCAD 26.3
+  with its GUI remains the author's test.
