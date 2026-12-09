@@ -21,6 +21,12 @@ All notable changes to this project are documented here. The format follows
   runs (one-sided interfaces are outer faces of its continuity groups); exact in 1D.
   Two physics on two different parts of the regions that read each other's field are
   refused with a message.
+- Warning for `coupling:` settings with the monolithic strategy (Jânio, 09/12/2026).
+  `omphys validate` and `omphys run` print a warning, with file, line and field, when a
+  step solved by `coupling_strategy: monolithic` (set by the step or its study) gives
+  `coupling:` settings (`tolerance`, `max_iterations`, `relaxation`), which only the
+  segregated loop uses; the model still runs. Documented in the how-to
+  `choose-a-coupling-strategy.md` and the model-file reference.
 - Exact Jacobian for surface-to-surface radiation (ADR 0022 PR 6, option C; ticket
   `SURFACE_TO_SURFACE_RADIATION`). `irradiation: exact` (the default) now gives Newton's
   method the derivative of the irradiation too, a low-rank correction (one rank per
