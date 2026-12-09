@@ -4,21 +4,28 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys"
-version = "0.0.1"
+version = "0.1.0"
 description = "Open, modular multiphysics simulation for STEM: physics-agnostic core."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
+license-files = ["LICENSE"]
 authors = [{ name = "Jânio Anselmo" }]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "STEM"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-# Phase 1 adds: pydantic>=2 (ADR 0004) and pyyaml. pint: ADR 0005 and ADR 0010.
+# pydantic and pyyaml: the model file (ADR 0004); pint: units (ADR 0005, ADR 0010).
 # dolfinx, petsc4py, mpi4py and gmsh come from conda-forge or Docker (see environment.yml).
 dependencies = [
     "packaging>=24",
@@ -32,9 +39,11 @@ dependencies = [
 omphys = "omphys.interfaces.cli.main:app"
 
 [project.urls]
-Documentation = "https://github.com/janioanselmo/Omphys/tree/main/docs"
+Homepage = "https://github.com/janioanselmo/Omphys"
+Documentation = "https://janioanselmo.github.io/Omphys/"
 Source = "https://github.com/janioanselmo/Omphys"
 Issues = "https://github.com/janioanselmo/Omphys/issues"
+Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omphys"]

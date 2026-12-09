@@ -1068,7 +1068,7 @@ wheels = [
 
 [[package]]
 name = "omphys"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "core" }
 dependencies = [
     { name = "packaging" },
@@ -1089,7 +1089,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-electric"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/electric" }
 dependencies = [
     { name = "omphys" },
@@ -1105,7 +1105,7 @@ source = { editable = "integrations/freecad_workbench" }
 
 [[package]]
 name = "omphys-heat"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/heat" }
 dependencies = [
     { name = "numpy" },
@@ -1120,7 +1120,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-multiphysics"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/multiphysics" }
 dependencies = [
     { name = "omphys" },
@@ -1137,7 +1137,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-solid"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/solid" }
 dependencies = [
     { name = "omphys" },
@@ -1148,7 +1148,7 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-species"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "modules/species" }
 dependencies = [
     { name = "omphys" },

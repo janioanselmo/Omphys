@@ -154,7 +154,7 @@ electric.current through ground_end: 298 A
 
 which is Ohm's law, $I = U / R$ with
 $R = L / (\sigma A) = 0.1 / (5.96 \times 10^7 \times 5 \times 10^{-5}) = 33.56\ \mu\Omega$.
-The probe line along the axis (`busbar_probes.csv`) shows the potential falling
+The probe line along the axis (`steady_electric_probes.csv`) shows the potential falling
 linearly from 10 mV to 0, and the XDMF file opens in ParaView.
 
 To drive the bar with a current instead, replace the fixed potential by a

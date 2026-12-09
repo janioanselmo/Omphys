@@ -5,6 +5,7 @@
 [Leia em português](README.pt-BR.md)
 
 ![status](https://img.shields.io/badge/status-pre--alpha-orange)
+[![PyPI](https://img.shields.io/pypi/v/omphys)](https://pypi.org/project/omphys/)
 ![python](https://img.shields.io/badge/python-3.12%2B-blue)
 ![license](https://img.shields.io/badge/license-BSD--3--Clause-green)
 ![CI](https://github.com/janioanselmo/Omphys/actions/workflows/ci.yml/badge.svg)
@@ -67,6 +68,27 @@ Domain-Driven Design with hexagonal architecture; the dependency rules are
 **enforced in CI** by [import-linter](https://import-linter.readthedocs.io/).
 Full design: [`docs/explanation/architecture.md`](docs/explanation/architecture.md)
 and the [ADRs](docs/adr/).
+
+## Install
+
+Each part is its own package on PyPI, all released together with one version:
+
+| Package | What it adds |
+| --- | --- |
+| [`omphys`](https://pypi.org/project/omphys/) | Core: model file, CLI (`omphys`), Gmsh and FEniCSx adapters |
+| [`omphys-heat`](https://pypi.org/project/omphys-heat/) | Heat transfer |
+| [`omphys-electric`](https://pypi.org/project/omphys-electric/) | Electric currents in conductors |
+| [`omphys-solid`](https://pypi.org/project/omphys-solid/) | Solid mechanics (linear elasticity) |
+| [`omphys-species`](https://pypi.org/project/omphys-species/) | Transport of a diluted species |
+| [`omphys-multiphysics`](https://pypi.org/project/omphys-multiphysics/) | Couplings (Joule heating) |
+
+```bash
+pip install omphys-heat          # brings the core; or: uv add omphys-heat
+omphys modules
+```
+
+`omphys validate` works with that alone; `omphys run` also needs the FEM stack (dolfinx,
+PETSc, MPI, Gmsh) from conda-forge or Docker, as below. On Windows, use WSL2 or Docker.
 
 ## Getting started (development)
 
@@ -178,7 +200,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## Citing
 
-See [CITATION.cff](CITATION.cff). A DOI will be issued through Zenodo at the first release.
+See [CITATION.cff](CITATION.cff). Each release is archived on Zenodo with a DOI (from the
+first release, 0.1.0, on).
 
 ## License
 
