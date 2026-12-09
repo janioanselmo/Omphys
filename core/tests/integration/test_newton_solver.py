@@ -54,3 +54,58 @@ def test_solver_with_continuation_is_freed_without_the_cycle_collector() -> None
     finally:
         if collecting:
             gc.enable()
+
+
+def test_exact_jacobian_operator_is_destroyed_by_close() -> None:
+    """The ``python`` matrix of the exact Jacobian (ADR 0022 option C) goes at ``close``.
+
+    Measured (09/12/2026, ``mpirun -n 2``): without ``close`` the matrix's
+    context (and its vectors) of every solve stayed alive to the end of the
+    program, even after ``gc.collect()``.
+    """
+    import numpy as np
+    import ufl
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx.context import LowRankJacobian
+    from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
+
+    domain = mesh.create_unit_square(MPI.COMM_WORLD, 6, 6)
+    space = fem.functionspace(domain, ("Lagrange", 1))
+    u, v = fem.Function(space), ufl.TestFunction(space)
+    residual = ufl.inner(ufl.grad(u), ufl.grad(v)) * ufl.dx + u**3 * v * ufl.dx - v * ufl.dx
+    boundary = mesh.locate_entities_boundary(domain, 1, lambda x: x[0] < 1e-12)
+    dofs = fem.locate_dofs_topological(space, 1, boundary)
+    bc = fem.dirichletbc(fem.Constant(domain, 0.0), dofs, space)
+    mean = fem.form(v * ufl.dx)
+
+    def jacobian() -> LowRankJacobian:  # a zero low-rank part: J is the local Jacobian
+        return LowRankJacobian(left=(mean,), coupling=np.zeros((1, 1)), right=(mean,))
+
+    options = {
+        "snes_type": "newtonls",
+        "snes_linesearch_type": "bt",
+        "snes_rtol": 1e-10,
+        "snes_atol": 1e-12,
+        "snes_max_it": 20,
+        "ksp_type": "preonly",
+        "pc_type": "lu",
+    }
+    operators = []
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        for k in range(6):
+            u.x.array[:] = 0.0
+            solver = NewtonSolver(residual, u, [bc], options, f"closed_{k}_", jacobians=[jacobian])
+            assert solver.solve() >= 1
+            operators.append(weakref.ref(solver.problem.exact_jacobian[1]))
+            solver.close()
+            solver.close()  # twice is harmless
+            del solver
+            alive = sum(ref() is not None for ref in operators)
+            assert MPI.COMM_WORLD.allreduce(alive, op=MPI.MAX) == 0
+    finally:
+        if collecting:
+            gc.enable()
