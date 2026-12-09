@@ -7,6 +7,7 @@ A transient step marches with a fixed step or adaptively (:class:`AdaptiveSteppi
 
 from omphys.domain.study.adaptive import AdaptiveStepping, StepController, StepStatistics
 from omphys.domain.study.settings import (
+    CouplingSettings,
     CouplingStrategy,
     LinearSolver,
     SolverSettings,
@@ -17,6 +18,7 @@ from omphys.domain.study.study import Stationary, Step, Study, Transient
 
 __all__ = [
     "AdaptiveStepping",
+    "CouplingSettings",
     "CouplingStrategy",
     "LinearSolver",
     "SolverSettings",

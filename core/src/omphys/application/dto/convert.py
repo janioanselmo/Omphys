@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from omphys.application.dto.schema import (
     AdaptiveDoc,
     BoundaryConditionDoc,
+    CouplingDoc,
+    CouplingSettingsDoc,
     DiscretizationDoc,
     ExpressionDoc,
     GeometryDoc,
@@ -37,8 +39,13 @@ from omphys.application.dto.schema import (
     TableDoc,
     TransientDoc,
 )
-from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
+from omphys.application.ports.catalogs import (
+    CouplingCatalog,
+    MaterialRepository,
+    PhysicsCatalog,
+)
 from omphys.application.ports.documents import DocumentError, Location
+from omphys.domain.coupling import CouplingInterface, CouplingSetup
 from omphys.domain.expressions import (
     COORDINATES,
     Expression,
@@ -65,6 +72,7 @@ from omphys.domain.model import MaterialAssignment, ModelValidationError, Simula
 from omphys.domain.physics import (
     BoundaryCondition,
     Discretization,
+    FieldVariable,
     InitialCondition,
     ParameterInput,
     Parameters,
@@ -91,9 +99,11 @@ from omphys.domain.shared import (
     InvariantViolationError,
     Quantity,
     UnitError,
+    UnknownEntityError,
 )
 from omphys.domain.study import (
     AdaptiveStepping,
+    CouplingSettings,
     CouplingStrategy,
     LinearSolver,
     SolverSettings,
@@ -340,16 +350,60 @@ def to_library_material(doc: MaterialFileDoc) -> Material:
 # --------------------------------------------------------------------------- model
 
 
+class _NoCouplings:
+    """The coupling catalog of an installation without coupling modules."""
+
+    def names(self) -> tuple[str, ...]:
+        return ()
+
+    def get(self, name: str) -> CouplingInterface:
+        msg = f"unknown coupling type {name!r}; installed: (none installed)"
+        raise UnknownEntityError(msg)
+
+
 class _Converter:
     """Converts one model document, collecting problems instead of stopping at the first."""
 
-    def __init__(self, catalog: PhysicsCatalog, materials: MaterialRepository) -> None:
+    def __init__(
+        self,
+        catalog: PhysicsCatalog,
+        materials: MaterialRepository,
+        couplings: CouplingCatalog | None = None,
+    ) -> None:
         self.catalog = catalog
         self.materials = materials
+        self.couplings: CouplingCatalog = couplings or _NoCouplings()
         self.problems: list[Problem] = []
         self.warnings: list[Problem] = []
         self.notes: list[Problem] = []
         self.coordinates: tuple[str, ...] = COORDINATES
+        self.interfaces: dict[str, PhysicsInterface] = {}
+        """Interface of each physics label whose type is known (for the fields of the others)."""
+
+    def other_fields(self, label: str) -> tuple[FieldVariable, ...]:
+        """Fields of the other physics of the model, which expressions may read (ADR 0018).
+
+        The first physics that solves a name gives its unit; names of the
+        physics' own fields are left out.
+        """
+        own = self.interfaces.get(label)
+        names = {v.name for v in own.variables} if own else set()
+        found: dict[Identifier, FieldVariable] = {}
+        for other, interface in self.interfaces.items():
+            if other == label:
+                continue
+            for variable in interface.variables:
+                if variable.name not in names:
+                    found.setdefault(variable.name, variable)
+        return tuple(found.values())
+
+    def scope_of(self, interface: PhysicsInterface | None, label: str) -> Scope:
+        """Variables the expressions of a physics may use: its fields and the others'."""
+        if interface is None:
+            return Scope(self.coordinates)
+        fields = {str(f.name): f.dimension for f in self.other_fields(label)}
+        fields.update({str(v.name): v.dimension for v in interface.variables})
+        return Scope.of(fields, self.coordinates)
 
     def attempt(self, location: Location, build: Callable[..., T], *args: Any) -> T | None:
         try:
@@ -376,7 +430,13 @@ class _Converter:
         geometry = self.geometry(doc.geometry)
         mesh = self.mesh(doc.mesh)
         assignments = [self.material(label, m, doc.name) for label, m in doc.materials.items()]
+        for label, p in doc.physics.items():
+            try:
+                self.interfaces[label] = self.catalog.get(p.type)
+            except DomainError:
+                continue  # reported by :meth:`physics`
         physics = [self.physics(label, p) for label, p in doc.physics.items()]
+        couplings = [self.coupling(label, c) for label, c in doc.couplings.items()]
         studies = [self.study(label, s) for label, s in doc.studies.items()]
         probes = [self.probe(label, p) for label, p in doc.probes.items()]
         output = self.attempt(("output", "formats"), _output, doc.output)
@@ -395,6 +455,7 @@ class _Converter:
                 description=doc.description,
                 probes=tuple(p for p in probes if p is not None),
                 output=output,
+                couplings=tuple(c for c in couplings if c is not None),
             )
         except ModelValidationError as error:
             self.problems.extend(
@@ -407,6 +468,7 @@ class _Converter:
                 self.warnings.append(Problem(finding.message, finding.path))
             elif finding.severity is Severity.NOTE:
                 self.notes.append(Problem(finding.message, finding.path))
+        self.notes.extend(solve_order_notes(model))
         return model
 
     def geometry(self, doc: GeometryDoc) -> Geometry | None:
@@ -528,6 +590,7 @@ class _Converter:
         specs_of: Callable[[Identifier], tuple[ParameterSpec, ...] | None],
         build: Callable[..., T],
         interface: PhysicsInterface | None,
+        label: str = "",
     ) -> T | None:
         """Build a condition or source, reporting a bad parameter at the parameter's own key.
 
@@ -541,7 +604,7 @@ class _Converter:
             specs = None  # an unknown type is reported by ``build``, at ``where``
         by_name = {str(spec.name): spec for spec in specs or ()}
         context = str(doc.type)
-        scope = interface.scope(self.coordinates) if interface else Scope(self.coordinates)
+        scope = self.scope_of(interface, label)
         if specs is None and interface is not None:  # unknown type: say that, not more
             return self.attempt(where, partial(build, scope=scope), doc, interface)
         good = True
@@ -568,6 +631,7 @@ class _Converter:
                 ),
                 _boundary_condition,
                 interface,
+                label,
             )
             for index, bc in enumerate(doc.boundary_conditions)
         ]
@@ -578,10 +642,11 @@ class _Converter:
                 lambda kind: interface.source_type(kind).parameters if interface else None,
                 _source,
                 interface,
+                label,
             )
             for index, src in enumerate(doc.sources)
         ]
-        scope = interface.scope(self.coordinates) if interface else Scope(self.coordinates)
+        scope = self.scope_of(interface, label)
         initial = [
             self.attempt(
                 (*where, "initial", variable), _initial, variable, value, interface, scope
@@ -611,8 +676,36 @@ class _Converter:
                 tuple(s for s in sources if s is not None),
                 tuple(i for i in initial if i is not None),
                 discretization,
+                self.other_fields(label),
             ),
         )
+
+    def coupling(self, label: str, doc: CouplingDoc) -> CouplingSetup | None:
+        """Convert a coupling (ADR 0018): its type from the coupling catalog, roles and values."""
+        where: Location = ("couplings", label)
+        interface = self.attempt((*where, "type"), lambda: self.couplings.get(doc.type))
+        if interface is None:
+            return None
+        specs = {str(spec.name): spec for spec in interface.parameters}
+        values = [
+            self.attempt(
+                (*where, name), _parameter, name, value, specs, f"coupling {label}", Scope(())
+            )
+            for name, value in (doc.model_extra or {}).items()
+        ]
+        if any(value is None for value in values):
+            return None
+
+        def build() -> CouplingSetup:
+            return CouplingSetup(
+                Identifier(label),
+                interface,
+                tuple((Identifier(role), Identifier(p)) for role, p in doc.physics.items()),
+                tuple(Identifier(r) for r in doc.regions),
+                _parameters(doc.model_extra, interface.parameters),
+            )
+
+        return self.attempt(where, build)
 
     def discretization(
         self,
@@ -803,10 +896,18 @@ def _adaptive(doc: AdaptiveDoc | None) -> AdaptiveStepping | None:
     return AdaptiveStepping(**given)
 
 
+def _coupling_settings(doc: CouplingSettingsDoc | None) -> CouplingSettings:
+    if doc is None:
+        return CouplingSettings()
+    return CouplingSettings(**doc.model_dump(exclude_none=True))
+
+
 def _step(doc: StationaryDoc | TransientDoc) -> Step:
     physics = tuple(Identifier(p) for p in doc.physics)
+    strategy = None if doc.coupling_strategy is None else CouplingStrategy(doc.coupling_strategy)
+    coupling = _coupling_settings(doc.coupling)
     if isinstance(doc, StationaryDoc):
-        return Stationary(physics, _solver(doc.solver))
+        return Stationary(physics, _solver(doc.solver), strategy, coupling)
     start = {"start": quantity(doc.span.start)} if doc.span.start is not None else {}
     span = TimeSpan(end=quantity(doc.span.end), step=quantity(doc.span.step), **start)
     return Transient(
@@ -816,7 +917,58 @@ def _step(doc: StationaryDoc | TransientDoc) -> Step:
         _solver(doc.solver),
         doc.output_every,
         _adaptive(doc.adaptive),
+        strategy,
+        coupling,
     )
+
+
+def solve_order_notes(model: SimulationModel) -> list[Problem]:
+    """Return notes saying how each step solves physics that read each other (ADR 0018).
+
+    For every step with a dependence between physics: the solve order, with
+    the coupled groups and their strategy, then one line per field read from
+    another physics, saying through what (coupling, material table,
+    expression). Steps whose physics are independent get no note.
+    """
+    notes: list[Problem] = []
+    needs = model.field_needs()
+    for study in model.studies:
+        for number, step in enumerate(study.steps, start=1):
+            plan = model.solve_plan(study, step)
+            in_step = {label for group in plan.groups for label in group}
+            linked = [n for n in needs if n.physics in in_step]
+            if not linked:
+                continue
+            path: Location = ("studies", str(study.name), "steps", number - 1)
+            order = ", then ".join(
+                " + ".join(str(label) for label in group) for group in plan.groups
+            )
+            text = f"study {study.name}, step {number}: solves {order}"
+            if plan.coupled:
+                settings = plan.settings
+                groups = "; ".join(" + ".join(str(x) for x in group) for group in plan.coupled)
+                text += (
+                    f"; coupled: {groups}, {plan.strategy.value} (tolerance "
+                    f"{settings.tolerance:g}, at most {settings.max_iterations} iterations, "
+                    f"relaxation {settings.relaxation:g})"
+                )
+            notes.append(Problem(text, path))
+            seen: set[tuple[Identifier, Identifier, str]] = set()
+            for need in linked:
+                solvers = [s for s in model.solvers_of(need.field) if s != need.physics]
+                key = (need.physics, need.field, need.via)
+                if len(solvers) != 1 or key in seen:
+                    continue
+                seen.add(key)
+                held = "" if solvers[0] in in_step else ", held at its result of an earlier step"
+                notes.append(
+                    Problem(
+                        f"  {need.physics} reads {need.field} from {solvers[0]} "
+                        f"({need.via}){held}",
+                        need.path,
+                    )
+                )
+    return notes
 
 
 def to_model(
@@ -825,6 +977,7 @@ def to_model(
     materials: MaterialRepository,
     warnings: list[Problem] | None = None,
     notes: list[Problem] | None = None,
+    couplings: CouplingCatalog | None = None,
 ) -> tuple[SimulationModel | None, tuple[Problem, ...]]:
     """Convert a model document into a :class:`SimulationModel`.
 
@@ -841,14 +994,18 @@ def to_model(
         ``temperature + 5[degC]``), when given.
     notes : list of Problem, optional
         Receives the notes of the physics' rules for the validation summary
-        (e.g. the radiation enclosures and their surfaces), when given.
+        (e.g. the radiation enclosures and their surfaces) and the solve order
+        of physics that read each other (ADR 0018), when given.
+    couplings : CouplingCatalog, optional
+        Where to find the couplings named by ``type`` (ADR 0018); none
+        installed when omitted.
 
     Returns
     -------
     tuple
         The model (``None`` if anything is wrong) and every problem found.
     """
-    converter = _Converter(catalog, materials)
+    converter = _Converter(catalog, materials, couplings)
     model = converter.model(doc)
     if warnings is not None:
         warnings.extend(converter.warnings)

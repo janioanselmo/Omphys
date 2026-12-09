@@ -109,6 +109,11 @@ CAPACITY = ("density", "heat_capacity")
 """Material properties whose product is the heat capacity per unit volume, in J/(m^3*K)."""
 
 
+def _own(tables: Iterable[TabulatedModel]) -> tuple[TabulatedModel, ...]:
+    """Return the tables in the temperature itself (one in another field is linear in T)."""
+    return tuple(table for table in tables if str(table.variable) == FIELD)
+
+
 def _on_field(*values: ParameterValue) -> bool:
     """Whether any of the values depends on the temperature."""
     return any(Dependence.FIELD in FenicsxContext.depends_on(v) for v in values)
@@ -171,10 +176,15 @@ class HeatFenicsxFormulation:
         t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
-        if context.material_tables("thermal_conductivity"):
+        tables = context.material_tables("thermal_conductivity")
+        if _own(tables):
             a: Any = zero * t * v * dx  # conduction with k(T) is in :meth:`nonlinear`
-        else:
-            k = context.material_field("thermal_conductivity")
+        else:  # constant, or tabulated in another physics' field (k(V), ADR 0018)
+            k = (
+                context.material_expression("thermal_conductivity", {})
+                if tables
+                else context.material_field("thermal_conductivity")
+            )
             a = k * ufl.inner(ufl.grad(t), ufl.grad(v)) * dx
         rhs: Any = zero * v * dx
         bcs = []
@@ -308,7 +318,7 @@ class HeatFenicsxFormulation:
         v = ufl.TestFunction(u.function_space)
         fields = {FIELD: u}
         terms: list[Any] = []
-        tables = context.material_tables("thermal_conductivity")
+        tables = _own(context.material_tables("thermal_conductivity"))
         if tables:
             k = context.material_expression("thermal_conductivity", fields)
             terms.append(k * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx())

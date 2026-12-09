@@ -11,6 +11,7 @@ evaluated once, at the final time. dolfinx is imported lazily.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ def write_derived_fields(
     stem: str,
     summary: FieldSummary,
     now: float,
+    fields: Mapping[str, Any] | None = None,
 ) -> DerivedOutput:
     """Write the derived fields of one physics in one step, if its formulation has any.
 
@@ -59,6 +61,9 @@ def write_derived_fields(
         Summary of the solved field (its time is that of the derived fields).
     now : float
         Time of a stationary step, in s.
+    fields : mapping of str to Any, optional
+        Fields of the other physics the formulation may read
+        (``FenicsxContext.fields``, ADR 0018).
 
     Raises
     ------
@@ -75,6 +80,7 @@ def write_derived_fields(
     if derive is None:
         return result
     context = FenicsxContext(model, mesh, setup, step)
+    context.fields = dict(fields or {})
     context.time.value = summary.time if summary.time is not None else now
     try:
         items: list[DerivedField] = derive(context, setup, states[str(setup.label)])

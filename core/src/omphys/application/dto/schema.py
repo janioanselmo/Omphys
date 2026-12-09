@@ -256,6 +256,27 @@ class PhysicsDoc(_Strict):
     discretization: DiscretizationDoc | None = None
 
 
+# --------------------------------------------------------------------------- couplings
+
+
+class CouplingDoc(BaseModel):
+    """A coupling between physics (ADR 0018): its ``type``, role bindings and parameters.
+
+    ``physics`` maps each role of the coupling type to a physics label, e.g.
+    ``{type: joule_heating, physics: {electric: electric, heat: heat}}``;
+    ``regions`` (optional) restricts it, by default to where every bound
+    physics applies. Every other key is a parameter of the coupling type.
+    """
+
+    model_config = ConfigDict(
+        extra="allow", frozen=True, json_schema_extra={"additionalProperties": VALUE_JSON_SCHEMA}
+    )
+
+    type: str
+    physics: dict[str, str] = Field(min_length=1)
+    regions: NameList = Field(default_factory=list)
+
+
 # --------------------------------------------------------------------------- studies
 
 
@@ -276,12 +297,26 @@ class SpanDoc(_Strict):
     step: QuantityText
 
 
+class CouplingSettingsDoc(_Strict):
+    """Settings of the segregated loop over a coupled group (ADR 0018); omitted keep defaults."""
+
+    tolerance: float | None = None
+    max_iterations: int | None = Field(default=None, strict=True)
+    relaxation: float | None = None
+
+
+CouplingStrategyName = Literal["monolithic", "segregated"]
+"""How the coupled groups of a step are solved (ADR 0018)."""
+
+
 class StationaryDoc(_Strict):
     """Steady-state step."""
 
     type: Literal["stationary"]
     physics: NameList = Field(default_factory=list)
     solver: SolverDoc | None = None
+    coupling_strategy: CouplingStrategyName | None = None
+    coupling: CouplingSettingsDoc | None = None
 
 
 class AdaptiveDoc(_Strict):
@@ -304,6 +339,8 @@ class TransientDoc(_Strict):
     solver: SolverDoc | None = None
     output_every: int = 1
     adaptive: AdaptiveDoc | None = None
+    coupling_strategy: CouplingStrategyName | None = None
+    coupling: CouplingSettingsDoc | None = None
 
 
 StepDoc = Annotated[StationaryDoc | TransientDoc, Field(discriminator="type")]
@@ -313,7 +350,7 @@ class StudyDoc(_Strict):
     """A study: steps solved in order."""
 
     steps: list[StepDoc] = Field(min_length=1)
-    coupling_strategy: Literal["monolithic", "segregated"] = "segregated"
+    coupling_strategy: CouplingStrategyName = "segregated"
 
 
 # --------------------------------------------------------------------------- probes
@@ -385,6 +422,7 @@ class ModelDoc(_Strict):
     mesh: MeshDoc = Field(default_factory=MeshDoc)
     materials: dict[str, MaterialDoc] = Field(default_factory=dict)
     physics: dict[str, PhysicsDoc] = Field(min_length=1)
+    couplings: dict[str, CouplingDoc] = Field(default_factory=dict)
     studies: dict[str, StudyDoc] = Field(min_length=1)
     probes: dict[str, ProbeDoc] = Field(default_factory=dict)
     output: OutputDoc = Field(default_factory=OutputDoc)

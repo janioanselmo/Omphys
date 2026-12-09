@@ -10,7 +10,11 @@ from pydantic import ValidationError
 
 from omphys.application.dto.convert import Problem, to_model
 from omphys.application.dto.schema import ModelDoc
-from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
+from omphys.application.ports.catalogs import (
+    CouplingCatalog,
+    MaterialRepository,
+    PhysicsCatalog,
+)
 from omphys.application.ports.documents import DocumentError, DocumentReader, SourceDocument
 from omphys.domain.model import SimulationModel
 
@@ -71,6 +75,7 @@ def validate_model(
     reader: DocumentReader,
     catalog: PhysicsCatalog,
     materials: MaterialRepository,
+    couplings: CouplingCatalog | None = None,
 ) -> ValidationReport:
     """Read a model file, check its shape, convert it and check the whole model.
 
@@ -84,6 +89,8 @@ def validate_model(
         Installed physics interfaces.
     materials : MaterialRepository
         Material library for ``library:`` references.
+    couplings : CouplingCatalog, optional
+        Installed coupling interfaces (ADR 0018); none when omitted.
 
     Returns
     -------
@@ -101,7 +108,7 @@ def validate_model(
         return ValidationReport(origin, None, schema_problems(error, document))
     warnings: list[Problem] = []
     notes: list[Problem] = []
-    model, problems = to_model(doc, catalog, materials, warnings, notes)
+    model, problems = to_model(doc, catalog, materials, warnings, notes, couplings)
 
     def locate(problem: Problem) -> Problem:
         line = document.line_of(problem.location) if problem.location else None

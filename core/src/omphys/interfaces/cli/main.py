@@ -164,6 +164,8 @@ def run_command(
         typer.echo(f"    {line}")
     for line in _probe_lines(report.result.probes):
         typer.echo(f"    {line}")
+    for line in _coupling_lines(report.result.info.get("coupling", ())):
+        typer.echo(f"    {line}")
     for note in report.result.info.get("notes", ()):
         typer.echo(f"    note: {note}")
     for line in _range_lines(report.result.warnings):
@@ -191,6 +193,29 @@ def _boundary_lines(quantities: Iterable[BoundaryQuantity]) -> list[str]:
             f"{q.physics}.{q.name} through {q.boundary}{_sides(q)}: "
             f"{q.value:.6g} {q.unit}{at}{where}"
         )
+    return lines
+
+
+def _coupling_lines(entries: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Lines on each coupled solve (ADR 0018): groups, settings, iterations and quantities."""
+    lines = []
+    for e in entries:
+        groups = ", then ".join(" + ".join(group) for group in e["groups"])
+        settings = (
+            f"tolerance {e['tolerance']:g}, at most {e['max_iterations']} iterations, "
+            f"relaxation {e['relaxation']:g}"
+        )
+        line = f"coupling ({e['study']}, step {e['step']}): {groups}; {e['strategy']} ({settings})"
+        if e.get("iterations"):
+            residuals = ", ".join(f"{k} {v:.3g}" for k, v in e.get("residuals", {}).items())
+            line += (
+                f": {e['iterations']} iteration(s) in {e['solves']} solve(s), at most "
+                f"{e['max_iterations_per_solve']} per solve; last residuals {residuals}"
+            )
+        lines.append(line)
+        for q in e.get("quantities", ()):
+            where = "total" if q["region"] is None else f"region {q['region']}"
+            lines.append(f"{q['coupling']}.{q['name']} ({where}): {q['value']:.6g} {q['unit']}")
     return lines
 
 

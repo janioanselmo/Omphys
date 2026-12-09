@@ -1,0 +1,167 @@
+"""What a coupling module's FEniCSx terms receive and return (ADR 0018, section 4).
+
+A coupling module publishes, in the entry-point group ``omphys.fenicsx.couplings``
+and under the name of its coupling type, an object satisfying
+:class:`FenicsxCoupling`. The backend gives it a :class:`CoupledGroup` (by role:
+the physics' context, its unknown, test function and space) and adds the
+:class:`CouplingTerm` items it returns to the residuals ``a(u) - L + N(u)`` of
+the physics they belong to; the module never builds a solver. dolfinx and ufl
+are imported by the modules, inside their methods.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from importlib.metadata import entry_points
+from typing import Any, Protocol
+
+from omphys.application.ports.simulation import SimulationError
+from omphys.domain.coupling import CouplingSetup
+from omphys.infrastructure.fenicsx.context import FenicsxContext
+
+COUPLING_ENTRY_POINT_GROUP = "omphys.fenicsx.couplings"
+"""Entry-point group where coupling modules publish their FEniCSx terms, by coupling type."""
+
+
+@dataclass(slots=True)
+class RolePart:
+    """What a coupling sees of the physics bound to one of its roles.
+
+    Parameters
+    ----------
+    label : str
+        Label of the physics in the model.
+    context : FenicsxContext
+        Its context (measures, material properties, the fields of the others).
+    u : Any
+        dolfinx function of its field: the unknown of its solve for a physics
+        solved with the coupling, its result for one solved earlier.
+    test : Any
+        Test function of its space (terms written into it are linear in it).
+    space : Any
+        dolfinx function space of its field.
+    """
+
+    label: str
+    context: FenicsxContext
+    u: Any
+    test: Any
+    space: Any
+
+
+@dataclass(slots=True)
+class CoupledGroup:
+    """The physics a coupling binds, by role, and every field they can see.
+
+    Parameters
+    ----------
+    roles : dict of str to RolePart
+        The bound physics, by role name.
+    fields : dict of str to Any
+        dolfinx functions of every field of the bound physics, by field name
+        (what material tables in another physics' field need).
+    """
+
+    roles: dict[str, RolePart]
+    fields: dict[str, Any] = field(default_factory=dict)
+
+    def __getitem__(self, role: str) -> RolePart:
+        """Return the part of a role.
+
+        Raises
+        ------
+        SimulationError
+            If the coupling has no such role.
+        """
+        try:
+            return self.roles[role]
+        except KeyError:
+            msg = f"no role {role!r}; roles: {', '.join(self.roles)}"
+            raise SimulationError(msg) from None
+
+
+@dataclass(slots=True)
+class CouplingTerm:
+    """A contribution of a coupling to the residual of one physics.
+
+    Parameters
+    ----------
+    role : str
+        The role whose physics receives it (one the coupling ``writes``).
+    form : Any
+        UFL form linear in that physics' test function, *added* to its residual
+        ``a(u) - L + N(u)``: a source enters with a minus sign, e.g.
+        ``-sigma |grad V|^2 v dx`` for the Joule heat. It may contain the
+        unknowns of any bound physics; the backend solves the receiving
+        physics with Newton's method, so it need not be linear in them.
+    """
+
+    role: str
+    form: Any
+
+
+@dataclass(slots=True)
+class RegionIntegrand:
+    """A quantity a coupling reports for each of its regions: the integral of a UFL expression.
+
+    The backend integrates it with the receiving physics' ``dx`` over each
+    region of the coupling (so with ``2 pi r`` on axisymmetric models), sums
+    over the processes and records it in the manifest, with the total.
+
+    Parameters
+    ----------
+    name : str
+        Quantity name, e.g. ``joule_power``.
+    unit : str
+        SI unit of the integral, e.g. ``W`` (``W/m`` on plane 2D models).
+    integrand : Any
+        Scalar UFL expression, e.g. ``sigma |grad V|^2``.
+    """
+
+    name: str
+    unit: str
+    integrand: Any
+
+
+class FenicsxCoupling(Protocol):
+    """FEniCSx terms of one coupling type, published by a coupling module.
+
+    A coupling may also define ``region_quantities(group, setup)``, returning
+    a list of :class:`RegionIntegrand` evaluated after the solve (at the end of
+    a transient step), e.g. the Joule power, for the energy check ``P = V I``.
+    """
+
+    def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:
+        """Return the terms the coupling adds to the residuals of the physics it writes into.
+
+        Parameters
+        ----------
+        group : CoupledGroup
+            The bound physics, by role.
+        setup : CouplingSetup
+            The coupling as the model configures it (regions: see
+            ``SimulationModel.coupling_regions``, given here through the
+            contexts' ``dx``).
+
+        Raises
+        ------
+        SimulationError
+            If the setup uses a feature the coupling does not support yet.
+        """
+        ...
+
+
+def load_coupling(name: str, group: str = COUPLING_ENTRY_POINT_GROUP) -> FenicsxCoupling:
+    """Load the FEniCSx terms of a coupling type.
+
+    Raises
+    ------
+    SimulationError
+        If no installed module provides them.
+    """
+    matches = [ep for ep in entry_points(group=group) if ep.name == name]
+    if not matches:
+        msg = f"no FEniCSx terms are installed for coupling {name!r}"
+        raise SimulationError(msg)
+    coupling: FenicsxCoupling = matches[0].load()
+    return coupling

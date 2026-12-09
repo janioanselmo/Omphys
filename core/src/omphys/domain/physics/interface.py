@@ -387,6 +387,11 @@ class PhysicsSetup:
     discretization : Discretization, optional
         Finite elements of the fields (ADR 0017); P1 by default. The degree
         must be one the physics offers.
+    other_fields : tuple of FieldVariable, optional
+        Fields solved by the other physics of the model, which the
+        expressions of this setup may also read (ADR 0018, section 5); unique
+        names, none of them a field of this physics. The model checks that
+        another physics solves each one.
 
     Raises
     ------
@@ -406,18 +411,50 @@ class PhysicsSetup:
     sources: tuple[Source, ...] = ()
     initial_conditions: tuple[InitialCondition, ...] = ()
     discretization: Discretization = field(default_factory=Discretization)
+    other_fields: tuple[FieldVariable, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
-        for attr in ("regions", "boundary_conditions", "sources", "initial_conditions"):
+        for attr in (
+            "regions",
+            "boundary_conditions",
+            "sources",
+            "initial_conditions",
+            "other_fields",
+        ):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         if repeated := _repeated(self.regions):
             msg = f"physics {self.label} lists regions more than once: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        if repeated := _repeated(f.name for f in self.other_fields):
+            msg = f"physics {self.label} lists other fields more than once: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        own = {v.name for v in self.interface.variables}
+        if clashing := sorted(str(f.name) for f in self.other_fields if f.name in own):
+            msg = (
+                f"physics {self.label}: {', '.join(clashing)} is a field of the physics itself, "
+                "not of another one"
+            )
             raise InvariantViolationError(msg)
         self.interface.check_discretization(self.discretization, context=f"physics {self.label}")
         self._check_boundary_conditions()
         self._check_sources()
         self._check_initial_conditions()
+
+    def scope(self, coordinates: Iterable[str] = COORDINATES) -> Scope:
+        """Variables an expression of this setup may use (ADR 0015, ADR 0018 section 5).
+
+        The physics' own fields, the fields of the other physics of the model
+        (:attr:`other_fields`), the coordinates and time.
+
+        Parameters
+        ----------
+        coordinates : iterable of str, optional
+            Coordinate names of the model's space; all by default.
+        """
+        fields = {str(f.name): f.dimension for f in self.other_fields}
+        fields.update({str(v.name): v.dimension for v in self.interface.variables})
+        return Scope.of(fields, coordinates)
 
     def _check_boundary_conditions(self) -> None:
         applied: defaultdict[Identifier, list[BoundaryConditionType]] = defaultdict(list)
@@ -425,7 +462,7 @@ class PhysicsSetup:
             bc_type = self.interface.boundary_condition_type(bc.type)
             context = f"physics {self.label}, boundary condition {bc.type}"
             check_parameters(
-                bc.parameters, bc_type.parameters, context=context, scope=self.interface.scope()
+                bc.parameters, bc_type.parameters, context=context, scope=self.scope()
             )
             for boundary in bc.boundaries:
                 applied[boundary].append(bc_type)
@@ -477,7 +514,7 @@ class PhysicsSetup:
                 source.parameters,
                 source_type.parameters,
                 context=context,
-                scope=self.interface.scope(),
+                scope=self.scope(),
             )
             outside = [r for r in source.regions if self.regions and r not in self.regions]
             if outside:
@@ -494,7 +531,7 @@ class PhysicsSetup:
         for ic in self.initial_conditions:
             variable = self.interface.variable(ic.variable)
             check_initial_value(
-                variable, ic.value, context=f"physics {self.label}", scope=self.interface.scope()
+                variable, ic.value, context=f"physics {self.label}", scope=self.scope()
             )
 
     def values(self) -> Iterator[SetupValue]:
