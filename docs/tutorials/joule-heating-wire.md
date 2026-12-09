@@ -317,6 +317,11 @@ The full table is in
 
 ## Try next
 
-- Solve the same model with `coupling_strategy: monolithic` under `steady:`:
-  the same temperature and current, with Newton's iterations instead of
-  fixed-point ones.
+- Solve the same model with `coupling_strategy: monolithic` under `steady:`
+  (and drop the step's `coupling:` line, which applies only to the segregated
+  loop): the same temperature, current and Joule power, now from one Newton's
+  method on both fields,
+
+  ```text
+  coupling (steady, step 1): electric + heat; monolithic (tolerance 1e-08, at most 25 iterations): 3 iteration(s) in 1 solve(s), at most 3 per solve; last residuals electric 3.47e-15, heat 8.93e-11
+  ```
