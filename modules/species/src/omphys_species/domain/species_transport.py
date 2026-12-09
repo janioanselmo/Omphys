@@ -37,8 +37,13 @@ The weak form lives in ``omphys_species.infrastructure.fenicsx``. This module
 is pure Python.
 
 ``varies_in`` states which parameters may be expressions or tables and what
-they may depend on (ADR 0015): space and time, never the concentration (the
-problem stays linear). A model chooses Lagrange elements of degree 1 or 2
+they may depend on (ADR 0015): space and time. The diffusivity alone may also
+depend on solved fields: the material ``diffusivity`` may be tabulated in the
+concentration (:math:`D(c)`, then the problem is nonlinear and solved by
+Newton's method) or in a field of another physics (:math:`D(T)` read from a
+heat transfer physics, ADR 0018), and the source ``diffusion`` gives it as an
+expression or table in space, the concentration or another physics' field,
+replacing the material value in its regions. A model chooses Lagrange elements of degree 1 or 2
 (``discretization: {degree: 2}``, ADR 0017); each is verified by MMS.
 """
 
@@ -68,6 +73,7 @@ Off (0) instead in a transient step whose velocity depends on time.
 """
 
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
+SPACE_FIELD = frozenset({Dependence.SPACE, Dependence.FIELD})
 VELOCITY_COMPONENTS = ("velocity_x", "velocity_y", "velocity_z", "velocity_r")
 """Names of the velocity components a model may give (those of its space's coordinates)."""
 
@@ -195,6 +201,24 @@ SPECIES_TRANSPORT = PhysicsInterface(
             description="First-order consumption k c (decay, a first-order reaction).",
         ),
         SourceType(
+            Identifier("diffusion"),
+            (
+                _spec(
+                    "diffusivity",
+                    "m**2/s",
+                    "Diffusivity D (> 0): an expression or table in space, the concentration "
+                    "or a field of another physics (e.g. temperature).",
+                    minimum=Quantity.of(0, "m**2/s"),
+                    exclusive_minimum=True,
+                    varies_in=SPACE_FIELD,
+                ),
+            ),
+            description=(
+                "Diffusivity given by the model, replacing the material's in the source's "
+                "regions: D(x), D(c) (nonlinear, Newton's method) or D(T)."
+            ),
+        ),
+        SourceType(
             Identifier("species_source"),
             (
                 _spec(
@@ -211,7 +235,8 @@ SPECIES_TRANSPORT = PhysicsInterface(
         _spec(
             "diffusivity",
             "m**2/s",
-            "Diffusivity D of the species in the medium (> 0).",
+            "Diffusivity D of the species in the medium (> 0); constant, or tabulated in "
+            "the concentration or in a field of another physics (e.g. temperature).",
             minimum=Quantity.of(0, "m**2/s"),
             exclusive_minimum=True,
         ),

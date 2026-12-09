@@ -11,6 +11,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Variable diffusivity in `species_transport` (ticket `SPECIES_VARIABLE_DIFFUSIVITY`). The
+  material `diffusivity` may be tabulated in the concentration, D(c), or in another
+  physics' field, D(T) read through `FenicsxContext.fields` (ADR 0018); the new source
+  `diffusion` gives it as an expression or table in space and solved fields, replacing the
+  material value in its regions. D(c) is solved with Newton's method (exact Jacobian; SUPG
+  keeps the full residual, τ from D at Newton's start). Verified: Kirchhoff 1D (P1 nodal
+  error 2e-11), D(T) from a heat physics (4e-9), MMS 2D P1 2.00 and P2 3.02, with and
+  without SUPG, serial and `mpirun -n 2`.
 - Adaptive time step for second-order fields (ADR 0028 PR 6): the ADR 0023 controller
   (order 2) with the Zienkiewicz–Xie local error estimate, one solve per attempt; same
   `adaptive` keys. Verified: the error at the end falls as tol^0.62–0.63 (2/3 expected),
