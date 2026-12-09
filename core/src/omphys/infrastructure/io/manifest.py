@@ -1,9 +1,10 @@
-"""``ManifestWriter`` adapter: JSON file, written by MPI rank 0 only."""
+"""Manifest adapters: JSON manifests and CSV tables, written by MPI rank 0 only."""
 
 from __future__ import annotations
 
+import csv
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -37,4 +38,32 @@ class JsonManifestWriter:
             path.parent.mkdir(parents=True, exist_ok=True)
             text = json.dumps(manifest, indent=2, default=str) + "\n"
             path.write_text(text, encoding="utf-8")
+        _barrier()
+
+
+class JsonManifestReader:
+    """Read a manifest written by :class:`JsonManifestWriter` (every process reads it)."""
+
+    def read(self, path: Path) -> Mapping[str, Any] | None:
+        """Return the manifest, or ``None`` if the file is missing or not a JSON object."""
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+
+class CsvTableWriter:
+    """Write a table as CSV, comma-separated, with a header line (only on MPI rank 0)."""
+
+    def write(self, path: Path, header: Sequence[str], rows: Sequence[Sequence[Any]]) -> None:
+        """Write ``header`` and ``rows`` to ``path``; floats keep their full precision."""
+        if _rank() == 0:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(header)
+                writer.writerows(
+                    [repr(v) if isinstance(v, float) else v for v in row] for row in rows
+                )
         _barrier()

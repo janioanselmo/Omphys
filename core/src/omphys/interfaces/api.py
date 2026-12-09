@@ -6,10 +6,12 @@ scripts, the CLI and future GUIs rely on.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 from omphys import __version__
+from omphys.application.dto.convert import Problem, quantity
+from omphys.application.ports.sweep import PointOutcome, PointRunner, PointTask
 from omphys.application.use_cases.list_modules import (
     InterfaceReport,
     ModuleReport,
@@ -17,8 +19,10 @@ from omphys.application.use_cases.list_modules import (
     list_modules,
 )
 from omphys.application.use_cases.run_model import RunReport, run_model
+from omphys.application.use_cases.sweep_model import SerialPointRunner, SweepReport, sweep_model
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.application.use_cases.verify_model import VerificationReport, verify_model
+from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
@@ -26,7 +30,12 @@ from omphys.infrastructure.gmsh.mesher import GmshMesher
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
 from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
 from omphys.infrastructure.gmsh.stl import STL_SUFFIX, stl_inventory
-from omphys.infrastructure.io.manifest import JsonManifestWriter
+from omphys.infrastructure.io.manifest import (
+    CsvTableWriter,
+    JsonManifestReader,
+    JsonManifestWriter,
+)
+from omphys.infrastructure.io.processes import ProcessPointRunner
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
 from omphys.infrastructure.plugins.coupling_catalog import EntryPointCouplingCatalog
@@ -63,7 +72,16 @@ def installed_interfaces() -> InterfaceReport:
     return list_interfaces(EntryPointPhysicsCatalog(), EntryPointCouplingCatalog())
 
 
-def validate(path: str | Path, material_folders: Iterable[str | Path] = ()) -> ValidationReport:
+ParameterValues = Mapping[str, Quantity | str | float]
+"""Values of model parameters: a ``Quantity``, text with a unit (``"20 W/(m*K)"``) or a number."""
+
+
+def validate(
+    path: str | Path,
+    material_folders: Iterable[str | Path] = (),
+    *,
+    parameters: ParameterValues | None = None,
+) -> ValidationReport:
     """Check a model file completely, without solving it.
 
     Parameters
@@ -73,11 +91,19 @@ def validate(path: str | Path, material_folders: Iterable[str | Path] = ()) -> V
     material_folders : iterable of str or Path, optional
         Material library folders, searched first. Then ``materials/`` and
         ``data/materials/`` next to the model file and in the current folder.
+    parameters : mapping, optional
+        Values that replace those of the model's ``parameters`` block (ADR 0031).
 
     Returns
     -------
     ValidationReport
-        ``report.ok``, ``report.model`` and ``report.problems``.
+        ``report.ok``, ``report.model``, ``report.problems``, ``report.parameters``
+        and ``report.sweep``.
+
+    Raises
+    ------
+    DomainError
+        If a value of ``parameters`` cannot be read.
     """
     model_file = Path(path)
     return validate_model(
@@ -86,13 +112,30 @@ def validate(path: str | Path, material_folders: Iterable[str | Path] = ()) -> V
         EntryPointPhysicsCatalog(),
         _material_library(model_file, material_folders),
         EntryPointCouplingCatalog(),
+        parameter_overrides(parameters),
     )
+
+
+def parameter_overrides(parameters: ParameterValues | None) -> dict[str, Quantity]:
+    """Read parameter values given as quantities, texts with units or numbers.
+
+    Raises
+    ------
+    DomainError
+        If a text is not a value with a unit.
+    """
+    return {
+        str(name): value if isinstance(value, Quantity) else quantity(value)
+        for name, value in (parameters or {}).items()
+    }
 
 
 def run(
     path: str | Path,
     output_dir: str | Path | None = None,
     material_folders: Iterable[str | Path] = (),
+    *,
+    parameters: ParameterValues | None = None,
 ) -> RunReport:
     """Validate, mesh and solve a model file, writing the fields and a run manifest.
 
@@ -108,6 +151,8 @@ def run(
         model file.
     material_folders : iterable of str or Path, optional
         As in :func:`validate`.
+    parameters : mapping, optional
+        As in :func:`validate`; the manifest records the values used.
 
     Returns
     -------
@@ -127,7 +172,109 @@ def run(
         manifest_writer=JsonManifestWriter(),
         core_version=__version__,
         couplings=EntryPointCouplingCatalog(),
+        overrides=parameter_overrides(parameters),
     )
+
+
+def sweep(
+    path: str | Path,
+    output_dir: str | Path | None = None,
+    material_folders: Iterable[str | Path] = (),
+    *,
+    jobs: int = 1,
+    restart: bool = False,
+    on_point: Callable[[PointOutcome], None] | None = None,
+) -> SweepReport:
+    """Solve a model at every point of its ``sweep`` block and tabulate the results (ADR 0031).
+
+    Every point is first validated; then each is solved as :func:`run` with
+    the point's parameter values, in ``<output_dir>/point_<i>``, and the
+    scalar results (probes, boundary quantities, field ranges, modes) go to
+    ``sweep.json`` and ``sweep.csv``. Points finished by an earlier sweep of
+    the same model are not solved again unless ``restart``. Needs the FEM engine.
+
+    Parameters
+    ----------
+    path : str or Path
+        The model file (YAML), with ``parameters`` and ``sweep`` blocks.
+    output_dir : str or Path, optional
+        The sweep's folder. Default: ``results/<model name>`` next to the file.
+    material_folders : iterable of str or Path, optional
+        As in :func:`validate`.
+    jobs : int, optional
+        Points solved at once, each in its own serial process (default 1: one
+        after another, in this process). Each process takes a core: keep it
+        below the free cores. Not with ``mpirun``, where every point is
+        solved in parallel by all processes instead.
+    restart : bool, optional
+        Solve every point again, even those finished earlier.
+    on_point : callable, optional
+        Called with each point's outcome as it ends (progress).
+
+    Returns
+    -------
+    SweepReport
+        ``report.ok``, ``report.points``, ``report.summary`` and ``report.problems``.
+    """
+    model_file = Path(path)
+    library = _material_library(model_file, material_folders)
+    folder = Path(output_dir) if output_dir is not None else None
+    reader = YamlDocumentReader()
+    catalog = EntryPointPhysicsCatalog()
+    couplings = EntryPointCouplingCatalog()
+    runner: PointRunner
+    if jobs > 1:
+        if _mpi_size() > 1:
+            msg = "--jobs cannot be used under mpirun: every point already runs on all processes"
+            return SweepReport(
+                validate(model_file, material_folders), folder, problems=(Problem(msg),)
+            )
+        runner = ProcessPointRunner(model_file, jobs, [Path(f) for f in material_folders])
+    else:
+
+        def solve(task: PointTask) -> PointOutcome:
+            report = run_model(
+                model_file,
+                task.folder,
+                reader=reader,
+                catalog=catalog,
+                materials=library,
+                mesher=GmshMesher(),
+                solver=FenicsxSolverBackend(),
+                manifest_writer=JsonManifestWriter(),
+                core_version=__version__,
+                couplings=couplings,
+                overrides=task.point.overrides,
+            )
+            if report.ok:
+                return PointOutcome(task, report.manifest)
+            return PointOutcome(task, None, tuple(str(p) for p in report.problems))
+
+        runner = SerialPointRunner(solve)
+    return sweep_model(
+        model_file,
+        folder,
+        reader=reader,
+        catalog=catalog,
+        materials=library,
+        runner=runner,
+        manifests=JsonManifestReader(),
+        manifest_writer=JsonManifestWriter(),
+        table_writer=CsvTableWriter(),
+        core_version=__version__,
+        couplings=couplings,
+        restart=restart,
+        on_point=on_point,
+    )
+
+
+def _mpi_size() -> int:
+    """Return the number of MPI processes; 1 without MPI."""
+    try:
+        from mpi4py import MPI
+    except ImportError:
+        return 1
+    return int(MPI.COMM_WORLD.size)
 
 
 def verify(

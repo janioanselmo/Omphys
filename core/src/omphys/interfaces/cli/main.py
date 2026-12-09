@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -18,6 +18,7 @@ from omphys.application.ports.simulation import (
     RangeWarning,
     SimulationError,
 )
+from omphys.application.ports.sweep import PointOutcome
 from omphys.application.use_cases.list_modules import InterfaceReport, ModuleStatus
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.physics import (
@@ -27,6 +28,7 @@ from omphys.domain.physics import (
     FieldVariable,
     PhysicsInterface,
 )
+from omphys.domain.shared import DomainError
 from omphys.infrastructure.io import engine_file
 from omphys.interfaces.api import (
     cad_entities,
@@ -35,6 +37,7 @@ from omphys.interfaces.api import (
     mesh_groups,
     model_schema,
     run,
+    sweep,
     validate,
     verify,
 )
@@ -143,6 +146,37 @@ def modules() -> None:
         raise typer.Exit(code=1)
 
 
+SetOption = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--set",
+        "-s",
+        help="Give a model parameter another value, e.g. --set 'k=20 W/(m*K)'; repeat for more.",
+    ),
+]
+
+
+def _settings(options: list[str] | None) -> dict[str, str]:
+    """Read ``--set name=value`` options."""
+    settings = {}
+    for option in options or ():
+        name, sep, value = option.partition("=")
+        if not sep or not name.strip() or not value.strip():
+            typer.echo(f"ERR --set {option!r}: write name=value, e.g. --set 'L=12 cm'", err=True)
+            raise typer.Exit(code=1)
+        settings[name.strip()] = value.strip()
+    return settings
+
+
+def _guarded[T](call: Callable[[], T]) -> T:
+    """Run ``call``; a --set value that cannot be read ends the command with its message."""
+    try:
+        return call()
+    except DomainError as error:
+        typer.echo(f"ERR --set: {error}", err=True)
+        raise typer.Exit(code=1) from error
+
+
 @app.command(name="validate")
 def validate_command(
     model: Annotated[Path, typer.Argument(help="Model file (YAML).")],
@@ -150,15 +184,21 @@ def validate_command(
         list[Path] | None,
         typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
     ] = None,
+    settings: SetOption = None,
 ) -> None:
     """Check a model file completely (shape, units, names, materials) without solving it."""
-    report = validate(model, materials or ())
+    report = _guarded(lambda: validate(model, materials or (), parameters=_settings(settings)))
     if report.ok and report.model is not None:
         m = report.model
         typer.echo(
             f"ok  {report.origin}: model {m.name} with {len(m.geometry.regions)} region(s), "
             f"{len(m.physics)} physics, {len(m.studies)} study(ies)"
         )
+        if report.parameters:
+            values = ", ".join(f"{p.name} = {p.value}" for p in report.parameters)
+            typer.echo(f"    parameters: {values}")
+        if report.sweep is not None:
+            typer.echo(f"    sweep: {report.sweep.describe()}")
         for note in report.notes:  # e.g. radiation enclosures (ADR 0022)
             typer.echo(f"    {note.message}")
         _echo_warnings(report.warnings)
@@ -194,12 +234,14 @@ def run_command(
         list[Path] | None,
         typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
     ] = None,
+    settings: SetOption = None,
 ) -> None:
     """Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json.
 
     In parallel (``mpirun -n 4 omphys run ...``) only the first process prints.
+    A sweep block is ignored here (omphys sweep runs it); --set changes a parameter.
     """
-    report = run(model, output, materials or ())
+    report = _guarded(lambda: run(model, output, materials or (), parameters=_settings(settings)))
     quiet = _mpi_rank() != 0
     origin = report.validation.origin
     if not report.ok or report.result is None or report.mesh is None:
@@ -238,6 +280,74 @@ def run_command(
     for line in _range_lines(report.result.warnings):
         typer.echo(f"    warning: {line}")
     typer.echo(f"    results in {report.output_dir}")
+
+
+@app.command(name="sweep")
+def sweep_command(
+    model: Annotated[Path, typer.Argument(help="Model file (YAML) with a sweep block.")],
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output", "-o", help="Sweep folder (default: results/<model name> by the file)."
+        ),
+    ] = None,
+    materials: Annotated[
+        list[Path] | None,
+        typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
+    ] = None,
+    jobs: Annotated[
+        int,
+        typer.Option(
+            "--jobs",
+            "-j",
+            min=1,
+            help="Points solved at once, each a serial process with one core: keep it below "
+            "the free cores (default 1: one after another).",
+        ),
+    ] = 1,
+    restart: Annotated[
+        bool, typer.Option("--restart", help="Solve every point again, even finished ones.")
+    ] = False,
+) -> None:
+    """Solve a model at every point of its sweep block (ADR 0031).
+
+    Every point is validated first, then solved as omphys run with the point's
+    parameter values, in <output>/point_<i>; the scalar results (probes, boundary
+    quantities, field ranges, modes) go to sweep.csv and sweep.json. Points
+    finished by an earlier sweep of the same model are skipped, so an
+    interrupted sweep resumes where it stopped. Under mpirun every point runs
+    on all processes, one after another.
+    """
+    quiet = _mpi_rank() != 0
+
+    def progress(outcome: PointOutcome) -> None:
+        if quiet:
+            return
+        values = ", ".join(f"{name} = {value}" for name, value in outcome.task.point.values)
+        flag = "ok " if outcome.ok else "ERR"
+        typer.echo(f"{flag} {outcome.task.folder.name} ({values}): {outcome.status}")
+        for problem in outcome.problems:
+            typer.echo("  " + problem.replace("\n", "\n  "), err=True)
+
+    report = sweep(model, output, materials or (), jobs=jobs, restart=restart, on_point=progress)
+    if quiet:
+        raise typer.Exit(code=0 if report.ok else 1)
+    if report.problems:
+        typer.echo(f"ERR {report.validation.origin}: {len(report.problems)} problem(s)", err=True)
+        for problem in report.problems:
+            typer.echo(_indented(problem), err=True)
+        raise typer.Exit(code=1)
+    counts = report.summary.get("counts", {})
+    typer.echo(
+        f"{'ok ' if report.ok else 'ERR'} {report.validation.origin}: {len(report.points)} "
+        f"point(s): {counts.get('done', 0)} solved, {counts.get('skipped', 0)} finished "
+        f"earlier, {counts.get('failed', 0)} failed"
+    )
+    for pattern in report.unmatched:
+        typer.echo(f"    warning: results pattern {pattern!r} matched no result")
+    typer.echo(f"    summary in {report.output_dir}: sweep.csv, sweep.json")
+    if not report.ok:
+        raise typer.Exit(code=1)
 
 
 @app.command(name="verify")

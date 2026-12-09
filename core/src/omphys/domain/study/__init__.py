@@ -4,7 +4,7 @@ A :class:`Study` is a sequence of steps (:class:`Stationary`, :class:`Transient`
 :class:`Eigenfrequency`, :class:`Eigenvalue`). A transient step marches with a fixed
 step or adaptively (:class:`AdaptiveStepping`, :class:`StepController`); the
 eigenvalue steps give natural frequencies or decay rates and their modes (ADR 0028).
-Parametric sweeps come later.
+Parametric sweeps live in :mod:`omphys.domain.sweep` (ADR 0031).
 """
 
 from omphys.domain.study.adaptive import AdaptiveStepping, StepController, StepStatistics

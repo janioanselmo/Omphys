@@ -501,15 +501,83 @@ class VerificationDoc(_Strict):
     levels: int = 3
 
 
+# --------------------------------------------------------------------------- parameters and sweep
+
+
+class RangeDoc(_Strict):
+    """Values of a swept parameter as a range (ADR 0031).
+
+    ``{start, stop, num}`` gives ``num`` values, both ends included (``scale:
+    log`` spaces them geometrically); ``{start, stop, step}`` steps from
+    ``start`` up to ``stop`` (included when on the grid). ``step`` is a
+    difference: for temperatures write ``5 K``.
+    """
+
+    start: QuantityText
+    stop: QuantityText
+    num: int | None = Field(default=None, strict=True)
+    step: QuantityText | None = None
+    scale: Literal["linear", "log"] = "linear"
+
+    @model_validator(mode="after")
+    def _num_or_step(self) -> RangeDoc:
+        if (self.num is None) == (self.step is None):
+            msg = "give either 'num' or 'step'"
+            raise ValueError(msg)
+        if self.scale == "log" and self.num is None:
+            msg = "a log scale takes 'num', not 'step'"
+            raise ValueError(msg)
+        return self
+
+
+class SweepDoc(_Strict):
+    """A parametric sweep (RF-22, ADR 0031), run by ``omphys sweep``; ``omphys run`` ignores it.
+
+    ``parameters`` gives each swept parameter (declared under the model's
+    ``parameters``) a list of values or a range; ``combine`` is ``product``
+    (every combination, the default) or ``zip`` (the i-th values together);
+    ``results`` are patterns (``*``, ``?``) of the scalar results tabulated in
+    ``sweep.csv`` and ``sweep.json``, every one when omitted.
+    """
+
+    parameters: dict[str, list[QuantityText] | RangeDoc] = Field(min_length=1)
+    combine: Literal["product", "zip"] = "product"
+    results: NameList = Field(default_factory=list)
+
+
+PARAMETERS_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "Named constants of the model (ADR 0031), e.g. {k: 14.9 W/(m*K), L: 10 cm}; values "
+        "refer to them as $k or $(L/10), expressions by their bare names."
+    ),
+    "additionalProperties": {
+        "anyOf": [
+            {"type": "string", "description": "A value with its unit, or $(expression)."},
+            {"type": "number", "description": "A dimensionless value."},
+        ]
+    },
+}
+"""JSON Schema of the ``parameters`` block."""
+
+
 # --------------------------------------------------------------------------- model
 
 
 class ModelDoc(_Strict):
-    """A model file."""
+    """A model file.
+
+    ``parameters`` and ``sweep`` (ADR 0031) were added to ``schema_version: 1``
+    as optional blocks: every file written before them keeps its meaning.
+    """
 
     schema_version: Literal[1]
     name: str
     description: str = ""
+    parameters: Annotated[dict[str, QuantityText], WithJsonSchema(PARAMETERS_JSON_SCHEMA)] = Field(
+        default_factory=dict
+    )
+    sweep: SweepDoc | None = None
     geometry: GeometryDoc
     mesh: MeshDoc = Field(default_factory=MeshDoc)
     materials: dict[str, MaterialDoc] = Field(default_factory=dict)
