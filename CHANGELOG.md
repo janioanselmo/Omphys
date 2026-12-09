@@ -29,6 +29,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `FenicsxContext.interpolate(..., follow_time=True)` re-interpolates a time-dependent value
   at each change of time, like `dirichlet` (for essential conditions a formulation builds on
   one component of a vector field).
+- The FreeCAD add-on finds the engine through an **engine file** (ADR 0030, §3, item 1 of
+  its order of work): `%APPDATA%\Omphys\engine.json`, `~/.config/omphys/engine.json` or
+  `~/Library/Application Support/Omphys/engine.json`, schema version 1 (`mode`, `version`,
+  `omphys`, `gmsh`, `wsl_distribution`, `docker_image`), read when FreeCAD's `Mode`
+  preference is empty (preferences win); clear errors name the file and the key. Installers
+  write it with the new `omphys engine-file write` (`path` prints the place); in `native` mode
+  it records absolute paths, by default this `omphys` and the `gmsh` next to it. A `wsl` mode
+  without micromamba (`wsl.exe -d Omphys --cd <folder> -- env PYTHONUNBUFFERED=1 omphys …`;
+  preference `Micromamba` = `none`), the developer command unchanged. New FEM menu command
+  *Check Omphys engine*: runs `omphys --version` and `omphys modules` and warns when the
+  add-on's and the engine's major.minor differ; *Check* reports a broken engine file.
 - Dynamic steps, continued (ADR 0028, ticket `DYNAMICS_STUDIES`): initial values by
   component and initial velocity (`initial: {displacement_y: ..., velocity_x: ...}`,
   constants or expressions in space; components left out start at zero;
@@ -539,6 +550,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- Newton's method no longer stops too early when the residual is small (ticket
+  `NEWTON_ABSOLUTE_TOLERANCE`, ADR 0029). The default absolute tolerance, 1e-10 in the
+  residual's units, accepted wrong solutions silently for small data: a 1 cm species slab
+  with D = 1e-9 m^2/s gave c(L) = 0.05 (no iteration) for 0.048459, or 0.009809 for 0.010766.
+  `solver.absolute_tolerance` now has no default: Newton stops by the relative residual or
+  by a step below 1e-8 of the solution (PETSc `stol`), both scale-free; an explicit value
+  still applies and warns (`RuntimeWarning`) when Newton stops by it with the residual down
+  by less than 1e-4. The iterative linear solver and the coupled row checks keep 1e-10.
 - The exact Jacobian of non-local terms (ADR 0022 option C): under MPI its PETSc `python`
   matrix and the vectors of its context were never freed, not even by Python's cycle collector,
   so every solve left them behind until the end of the program. `NewtonSolver.close()`

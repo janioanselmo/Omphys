@@ -176,6 +176,14 @@ class CouplingSettings:
             raise InvariantViolationError(msg)
 
 
+DEFAULT_ABSOLUTE_TOLERANCE = 1e-10
+"""Absolute floor, in the residual's units, where a number is needed and none was given.
+
+Newton's method does not use it (ADR 0029); the linear iterative solver's
+``ksp_atol`` and the per-physics checks of coupled groups do.
+"""
+
+
 @dataclass(frozen=True, slots=True)
 class SolverSettings:
     """Settings of the nonlinear (Newton) and linear solvers.
@@ -187,7 +195,12 @@ class SolverSettings:
     relative_tolerance : float, optional
         Newton stops when the residual drops by this factor; in (0, 1).
     absolute_tolerance : float, optional
-        Newton stops when the residual norm falls below this value; positive.
+        Newton stops when the residual norm falls below this value, in the
+        residual's own units; positive. ``None`` (the default) means no
+        absolute test: Newton stops by the relative residual or by a Newton
+        step small against the solution, both scale-free (ADR 0029). The
+        linear iterative solver and the coupling checks then use
+        :data:`DEFAULT_ABSOLUTE_TOLERANCE`.
     max_iterations : int, optional
         Newton iteration limit; at least 1.
 
@@ -199,15 +212,23 @@ class SolverSettings:
 
     linear_solver: LinearSolver = LinearSolver.DIRECT
     relative_tolerance: float = 1e-8
-    absolute_tolerance: float = 1e-10
+    absolute_tolerance: float | None = None
     max_iterations: int = 25
+
+    @property
+    def absolute_floor(self) -> float:
+        """The given absolute tolerance, else :data:`DEFAULT_ABSOLUTE_TOLERANCE`."""
+        if self.absolute_tolerance is None:
+            return DEFAULT_ABSOLUTE_TOLERANCE
+        return self.absolute_tolerance
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         if not 0 < self.relative_tolerance < 1:
             msg = f"relative_tolerance must be in (0, 1), got {self.relative_tolerance!r}"
             raise InvariantViolationError(msg)
-        if not (math.isfinite(self.absolute_tolerance) and self.absolute_tolerance > 0):
+        atol = self.absolute_tolerance
+        if atol is not None and not (math.isfinite(atol) and atol > 0):
             msg = f"absolute_tolerance must be positive, got {self.absolute_tolerance!r}"
             raise InvariantViolationError(msg)
         if type(self.max_iterations) is not int or self.max_iterations < 1:

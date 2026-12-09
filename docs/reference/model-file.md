@@ -564,6 +564,28 @@ level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest
 accepted steps, `time_step_min_s` and `time_step_max_s`.
 
+## Solver settings
+
+Each step may set `solver:`; omitted keys keep their defaults.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `linear_solver` | `direct` | `direct` (MUMPS LU) or `iterative` (CG with GAMG; GMRES for the block system of a monolithic group) |
+| `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
+| `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
+| `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
+
+Without `absolute_tolerance`, Newton's method has no absolute test (ADR 0029):
+it stops when the residual has fallen by `relative_tolerance` or when its step
+is below 1e-8 of the solution (PETSc `stol`), two tests that do not depend on
+the units or the size of the data. An absolute value suits one scale only:
+1e-10 is round-off for a heat residual of order 1e3 W and loose for a species
+slab with `D = 1e-9 m^2/s`, whose residual starts near 1e-11 mol/s and which
+it accepted without iterating (until 09/12/2026 the default was `1e-10`). Set
+it only knowing the residual's scale; if Newton stops by it after iterating
+while the residual fell by less than 1e-4, the run warns (`RuntimeWarning`)
+that it is loose for the problem.
+
 ## Eigenvalue steps
 
 Two step types solve `K φ = λ M φ` with the stiffness of the stationary problem
