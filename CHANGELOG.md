@@ -11,6 +11,24 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Parametric sweeps (RF-22, ADR 0031): model parameters (`parameters: {k: 14.9 W/(m*K),
+  L: 10 cm, h: $(L/10)}`), referred to anywhere in the model file as `$name` or
+  `$(expression)` (geometry primitives, mesh sizes, materials, conditions, probes, study
+  spans, `pde` equation blocks) and by bare name inside expressions; the `sweep` block
+  (lists, `{start, stop, num}` with `scale: log`, `{start, stop, step}`; `combine:
+  product | zip`; `results` patterns); `omphys sweep` (`api.sweep`): every point validated
+  first, then solved as `omphys run` in `point_<i>/`, the scalar results (probes, boundary
+  quantities, field ranges, modes, mesh size) tabulated in `sweep.csv` and `sweep.json`;
+  finished points of the same model are skipped (an interrupted sweep resumes;
+  `--restart`); `--jobs N` runs N points at once, each a serial process (refused under
+  `mpirun`, where each point runs on all processes). `omphys validate|run --set
+  'name=value'` (`parameters=` in the API); `omphys validate` prints the parameters and
+  the sweep's size; `manifest.json` records `parameters` and `model.source_sha256`.
+  `schema_version` stays 1 (additive). Domain context `omphys.domain.sweep`; example
+  `examples/thermal/wall_sweep` (12 points against the closed form, largest relative
+  difference 4e-12); how-to *Run a parameter sweep*. Verified: a 1D wall swept over k
+  and L (4 points) and a 2D plate swept over its width (re-meshed, heat flow
+  proportional to the width), serial and `mpirun -n 2`.
 - User-written PDE, remaining items (ADR 0026, ticket `PDE_MODULE`): the equation as solved
   in `manifest.json` (`physics.<label>.equation`: every coefficient as written with its
   symbol, SI unit and the form its term went to, `a`, `L`, `m`, `N` or `none`; the

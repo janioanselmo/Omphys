@@ -162,6 +162,7 @@ referências entre eles fecharem.
 | Physics | Abstrações de equações de campo | `PhysicsInterface` (descrição declarativa publicada pelos módulos), `PhysicsSetup` (a física configurada no modelo) | `BoundaryCondition`, `Source`, `FieldVariable`, `InitialCondition`, `ParameterSpec`, `Parameters` |
 | Coupling | Abstrações de acoplamento | `Coupling` (concretos nos módulos) | `CouplingDirection` |
 | Study | O que resolver e como avançar no tempo | `Study`, `Step` (`Stationary`, `Transient`) | `TimeSpan`, `TimeScheme`, `AdaptiveStepping`, `SolverSettings`, `CouplingStrategy` |
+| Sweep | Parâmetros do modelo e varreduras paramétricas (RF-22, ADR 0031) | `Sweep` | `ModelParameter`, `SweepAxis`, `SweepPoint`, `Combination` |
 | Results | O que medir e exportar | `ResultSet`, `Probe`, `DerivedQuantity` | `FieldSnapshot`, `ExportFormat` |
 | Verification | Provar que o código está certo | `Benchmark`, `ConvergenceStudy` | `ReferenceSolution`, `ErrorNorm`, `ExpectedRate` |
 | Modules | Descobrir, registrar e checar módulos | `ModuleRegistry` | `ModuleManifest`, `ModuleKind` |

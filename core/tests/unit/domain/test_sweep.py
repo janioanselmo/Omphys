@@ -221,3 +221,10 @@ def test_check_against_declared_parameters() -> None:
         check_against(sweep, {"k": q("15 W/(m*K)")})
     with pytest.raises(InvariantViolationError, match="declared in"):
         check_against(sweep, {"k": q("15 W/(m*K)"), "L": q("10 s")})
+
+
+def test_grid_values_read_as_written() -> None:
+    linear = SweepAxis.linspace("L", q("5 cm"), q("20 cm"), 4)
+    assert [v.si_value for v in linear.values] == [0.05, 0.1, 0.15, 0.2]
+    stepped = SweepAxis.stepped("L", q("0 m"), q("0.3 m"), q("0.1 m"))
+    assert [v.si_value for v in stepped.values] == [0.0, 0.1, 0.2, 0.3]

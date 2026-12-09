@@ -264,5 +264,9 @@ def _same_dimension(parameter: str, first: Quantity, second: Quantity) -> None:
 
 
 def _like(reference: Quantity, si_value: float) -> Quantity:
-    """Return a quantity of the unit of ``reference`` with another SI value."""
-    return Quantity(si_value, reference.si_unit)
+    """Return a quantity of the unit of ``reference`` with another SI value.
+
+    The value is rounded to 15 significant digits, so that a computed grid
+    point reads as written (``0.15`` rather than ``0.15000000000000002``).
+    """
+    return Quantity(float(f"{si_value:.15g}"), reference.si_unit)
