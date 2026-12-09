@@ -326,14 +326,15 @@ def test_thick_cylinder_radial_temperature(
     )
     _run(write_model(name, text), shared_dir / name)
     rows = probe_rows(shared_dir / name / "main_solid_probes.csv")
-    worst = 0.0
+    worst = axial = 0.0
     for row in rows:
         r = RADII[int(row["probe"].removeprefix("p"))]
         exact = _cylinder_displacement(r)
         value = float(row["displacement[0] [m]"])
         worst = max(worst, abs(value / exact - 1))
-        assert float(row["displacement[1] [m]"]) == pytest.approx(0.0, abs=1e-12)
-    print(f"cylinder {strategy}: u_r largest relative error {worst:.2e}")
+        axial = max(axial, abs(float(row["displacement[1] [m]"])))
+    print(f"cylinder {strategy}: u_r largest relative error {worst:.2e}, |u_z| {axial:.1e} m")
+    assert axial < 1e-9  # zero by symmetry; u_r is about 1e-4 m
     assert worst < 1e-5
 
 
