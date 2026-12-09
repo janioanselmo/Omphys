@@ -19,6 +19,20 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   keeps the full residual, τ from D at Newton's start). Verified: Kirchhoff 1D (P1 nodal
   error 2e-11), D(T) from a heat physics (4e-9), MMS 2D P1 2.00 and P2 3.02, with and
   without SUPG, serial and `mpirun -n 2`.
+- Thermal expansion coupling `thermal_expansion` (heat → solid, thermal stress; ADR 0018
+  note of 2026-12-09, module `omphys-multiphysics`). The temperature of a physics that
+  solves `temperature` gives the strain α(T − T_ref)**I** in a physics that solves
+  `displacement`: material property `thermal_expansion_coefficient` (1/K, constant or
+  a table in temperature), coupling parameter `reference_temperature` (K). 3D, plane
+  strain, plane stress and 2D axisymmetric; stationary and transient; segregated and
+  monolithic. Solid: an eigenstrain extension point in its context's `store` (the von
+  Mises stress and the reactions include the thermal strain), and both solid
+  interfaces are now quasi-static (solved at each instant of a transient step). Core:
+  a coupled member's `store` reaches its derived fields. Verified by free expansion,
+  the clamped bar, the thick cylinder with a radial temperature (Timoshenko and
+  Goodier; u_r within 1.3e-6) and a coupled MMS (P1 1.96, P2 3.09), serial and
+  `mpirun -n 2`. Example
+  `examples/multiphysics/thermal_stress_pipe`; how-to "Compute thermal stress".
 - A PDE written in the model file (ADR 0026, first PR): new physics
   module `omphys-pde`, physics type `pde`, coefficient form
   `d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f` with descriptive keys (`damping`,

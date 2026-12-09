@@ -7,9 +7,11 @@ Recipes for a specific goal.
 
 run-a-model
 sample-fields-with-probes
+model-radiation-between-surfaces
 solve-a-physics-on-part-of-the-regions
 write-your-own-equation
 choose-a-coupling-strategy
+compute-thermal-stress
 mesh-an-stl-file
 create-a-module
 use-on-windows

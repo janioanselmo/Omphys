@@ -8,5 +8,14 @@ from omphys_multiphysics.infrastructure.fenicsx.joule import (
     JOULE_HEATING_FENICSX,
     JouleHeatingFenicsx,
 )
+from omphys_multiphysics.infrastructure.fenicsx.thermal import (
+    THERMAL_EXPANSION_FENICSX,
+    ThermalExpansionFenicsx,
+)
 
-__all__ = ["JOULE_HEATING_FENICSX", "JouleHeatingFenicsx"]
+__all__ = [
+    "JOULE_HEATING_FENICSX",
+    "THERMAL_EXPANSION_FENICSX",
+    "JouleHeatingFenicsx",
+    "ThermalExpansionFenicsx",
+]

@@ -37,6 +37,7 @@ __all__ = [
     "Contact",
     "DerivedField",
     "DerivedFields",
+    "FactoredJacobian",
     "FenicsxContext",
     "FenicsxFormulation",
     "LinearForms",
@@ -130,6 +131,41 @@ class LowRankJacobian:
     right: tuple[Any, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class FactoredJacobian:
+    r"""A low-rank derivative whose factors are matrices (ADR 0022, PR 5).
+
+    The form of :class:`LowRankJacobian` for a rank that grows with the mesh
+    (one patch per boundary facet): with :math:`L` and :math:`R` the matrices
+    of the bilinear forms ``left`` and ``right`` (rows: the field's degrees of
+    freedom; columns: an auxiliary space :math:`W`, typically piecewise
+    constants on a boundary sub-mesh) and :math:`C` the linear map ``coupling``
+    on :math:`W`,
+
+    .. math::
+
+        J = J_\mathrm{local} + L\, C\, R^\mathsf{T}.
+
+    :math:`C` is applied without forming it (e.g. a radiosity solve), so
+    neither a dense matrix nor one vector per column is stored.
+
+    Parameters
+    ----------
+    left, right : Any
+        Compiled dolfinx bilinear forms (``fem.Form``), test function on the
+        field's space, trial function on :math:`W`; ``right`` evaluated at the
+        current field. Their entity maps are compiled in.
+    coupling : callable
+        ``coupling(values, transpose)``: :math:`C y` (or :math:`C^\mathsf{T} y`)
+        for the values of :math:`y` this process owns in :math:`W`, returning
+        the owned values of the result. Collective: every process calls it.
+    """
+
+    left: Any
+    coupling: Callable[[Any, bool], Any]
+    right: Any
+
+
 @dataclass(slots=True)
 class NonlocalTerm:
     """Data of a residual term that is not a local UFL form of the field (ADR 0022, §3).
@@ -166,7 +202,8 @@ class NonlocalTerm:
         function given to :meth:`Nonlocal.nonlocal_terms`, which already holds
         the values to use). Collective under MPI: every process calls it.
     jacobian : callable, optional
-        ``jacobian()``: the term's derivative as a :class:`LowRankJacobian`, at
+        ``jacobian()``: the term's derivative as a :class:`LowRankJacobian` (or a
+        :class:`FactoredJacobian`), at
         the field the function given to :meth:`Nonlocal.nonlocal_terms` holds
         (the backend calls it after an ``update`` at that field). With it,
         Newton's method uses the exact Jacobian and converges quadratically
@@ -182,7 +219,7 @@ class NonlocalTerm:
     name: str
     coefficients: tuple[Any, ...]
     update: Callable[[Any], None]
-    jacobian: Callable[[], LowRankJacobian] | None = None
+    jacobian: Callable[[], LowRankJacobian | FactoredJacobian] | None = None
     lagged: bool = False
     report: Callable[[], Mapping[str, Any]] | None = None
 

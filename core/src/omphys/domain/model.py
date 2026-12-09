@@ -1461,7 +1461,10 @@ def _eigen_physics(where: str, step: EigenStep, in_step: list[PhysicsSetup]) -> 
     )
     problems = []
     for setup in in_step:
-        if setup.interface.quasi_static:
+        # A quasi-static physics has no mass form, unless its field is second order: its
+        # inertia exists for eigenfrequency steps even when transients ignore it (ADR 0028).
+        second_order = any(v.time_order == 2 for v in setup.interface.variables)
+        if setup.interface.quasi_static and not second_order:
             problems.append(
                 f"{where}: physics {setup.label} has no time derivative (quasi-static), so it "
                 f"has no {kind}s"
