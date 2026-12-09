@@ -397,8 +397,9 @@ What has to be true, and who makes it true:
 ## Author's answers (Jânio, 2026-12-09)
 
 *"Aceito as sugestões da ADR 0030, pode seguir"*. Where the questions below carried no
-explicit suggestion, the main session took the cheapest option that keeps v1.0 compliant;
-the author may revise any of them in a later ADR.
+explicit suggestion (2, 5, 6 and 7), the main session proposed the cheapest option that keeps
+v1.0 compliant, and the author confirmed them (Jânio, 2026-12-09: *"Concordo com as
+escolhas, pode seguir"*).
 
 1. **Windows default:** yes, the `.wsl` distribution with `Install-Omphys.ps1`; Docker the
    alternative; `setup-wsl.sh` for developers.
