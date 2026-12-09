@@ -34,6 +34,9 @@ class ValidationReport:
     warnings : tuple of Problem, optional
         Legal but suspicious values (ADR 0015, e.g. ``temperature + 5[degC]``);
         they do not make the model invalid.
+    notes : tuple of Problem, optional
+        Summary lines from the physics' rules (e.g. each radiation enclosure
+        with its surfaces, closed or open, ADR 0022), located like problems.
     """
 
     origin: str
@@ -42,6 +45,7 @@ class ValidationReport:
     document: ModelDoc | None = None
     data: Any = None
     warnings: tuple[Problem, ...] = ()
+    notes: tuple[Problem, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -96,7 +100,8 @@ def validate_model(
     except ValidationError as error:
         return ValidationReport(origin, None, schema_problems(error, document))
     warnings: list[Problem] = []
-    model, problems = to_model(doc, catalog, materials, warnings)
+    notes: list[Problem] = []
+    model, problems = to_model(doc, catalog, materials, warnings, notes)
 
     def locate(problem: Problem) -> Problem:
         line = document.line_of(problem.location) if problem.location else None
@@ -104,5 +109,11 @@ def validate_model(
 
     located = tuple(locate(p) for p in problems)
     return ValidationReport(
-        origin, model, located, doc, document.data, tuple(locate(w) for w in warnings)
+        origin,
+        model,
+        located,
+        doc,
+        document.data,
+        tuple(locate(w) for w in warnings),
+        tuple(locate(n) for n in notes),
     )

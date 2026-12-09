@@ -184,6 +184,102 @@ physics:
   `R_c = d/k`; modelling it as a meshed region instead converges to the
   contact solution as `d` goes to 0 (at order 2).
 
+## Surface-to-surface radiation
+
+```{note}
+`omphys validate` checks these models; `omphys run` refuses them for now
+("not yet solved", ADR 0022 PR 4). Radiation to the surroundings only
+(`type: radiation`) is solved as before.
+```
+
+A `surface_to_surface` condition makes its boundaries grey, diffuse, opaque
+surfaces that exchange radiation with the other surfaces of their
+**enclosure** they see (view factors, net-radiation method; ADR 0022), and, if
+the condition gives `ambient_temperature`, with a black ambient at that
+temperature through the part of the hemisphere they do not see.
+
+```yaml
+physics:
+  heat:
+    type: heat_transfer
+    discretization:
+      degree: 2
+      surface_to_surface:             # optional; these are the defaults
+        view_factors: auto            # auto | unobstructed | hybrid
+        rays: 16                      # per patch pair, for the visibility
+        patches: facets               # facets | boundaries | {size: 5 mm}
+        max_patches: 20000            # per enclosure; the run stops above it
+        closure_tolerance: 0.02       # a closed surface must see at least 98 %
+        cache: true                   # true | false | {directory: ../view-factor-cache}
+    boundary_conditions:
+      - type: surface_to_surface
+        boundaries: [heater]
+        emissivity: 0.9
+        enclosure: oven               # optional; default: one enclosure per physics
+      - type: surface_to_surface
+        boundaries: [walls, load]
+        emissivity: 0.6
+        enclosure: oven
+      - type: surface_to_surface
+        boundaries: [door]
+        emissivity: 0.1
+        enclosure: oven
+        ambient_temperature: 20 degC  # this surface also sees the outside
+      - {type: temperature, boundaries: heater, temperature: 800 degC}   # allowed
+      - {type: convection, boundaries: [walls], heat_transfer_coefficient: 5 W/(m^2*K),
+         external_temperature: 20 degC}                                  # allowed
+```
+
+- **`emissivity`**, dimensionless, from 0 to 1; a constant for now.
+- **`ambient_temperature`** (optional), a temperature (constant). With it the
+  surface is **open**: what it does not see of the enclosure goes to the
+  ambient. Without it the surface is **closed**: its view factors are rescaled
+  to sum to one, and `omphys run` stops if they sum to less than
+  `1 - closure_tolerance` (98 % by default), naming the surface and how much
+  of the outside it sees. Closing an open enclosure silently gives plausible
+  wrong answers, so the choice is explicit.
+- **`enclosure`** (optional), a name (letters, digits, `_ - .`, starting with a
+  letter), not a value: surfaces see each other only inside their enclosure,
+  and pairs across enclosures are never computed. Conditions without it share
+  the enclosure `default`.
+- **Rules** (`omphys validate`). A boundary is in at most one
+  `surface_to_surface` condition, and never also in `radiation` (that would
+  count its radiation twice; give `ambient_temperature` instead). A fixed
+  `temperature`, `convection` and `heat_flux` may share the boundary (a
+  surface at a fixed temperature still radiates to the others). Outer
+  boundaries only (the gap between two surfaces must not be meshed). Refused
+  in 1D models. An enclosure with a single surface (a concave surface that
+  sees itself) is allowed, with a warning. `discretization.surface_to_surface`
+  without any such condition is ignored, with a warning.
+- **Summary.** `omphys validate` lists each enclosure with its surfaces, closed
+  or open, and the settings:
+
+  ```text
+  ok  oven.yaml: model oven with 1 region(s), 1 physics, 1 study(ies)
+      physics heat: enclosure oven, 4 surfaces: closed: heater, walls, load; open to the ambient: door
+      physics heat: surface_to_surface: one patch per facet (at most 20000 per enclosure), view factors auto with 16 rays, closed surfaces checked to 98%, cache next to the results
+  ```
+
+- **`patches`.** `facets` (default): one radiating patch per boundary facet of
+  the mesh; the irradiation varies along a surface as the mesh resolves it,
+  but the view factors cost `N²` (8 bytes each: 20 000 patches take 3.2 GB).
+  Above `max_patches` per enclosure the run stops with the memory estimate and
+  points to `patches: {size: ...}`, which groups the facets into patches of
+  about that size (a positive length). `boundaries`: one patch per named
+  boundary, the lumped enclosure of textbooks (exact when each surface is
+  isothermal). Emission stays local in every case; only the irradiation is
+  averaged on a patch.
+- **`view_factors`.** `auto` (default): closed form and quadrature, times a
+  visibility fraction from `rays` deterministic rays where something can block
+  the view (no rays on a convex enclosure); `unobstructed`: no occlusion test
+  (wrong where something blocks the view); `hybrid`: rays for every pair (a
+  check of `auto`). `hemicube` is planned, not available.
+- **`cache`.** View factors are stored next to the results
+  (`results/<name>/cache/`) and reused when the radiating geometry and the
+  settings are the same; `{directory: path}` shares one cache between runs
+  and models (a relative path is taken from the model file's folder);
+  `false` turns it off.
+
 ## Mesh size
 
 `mesh.max_size` and `mesh.min_size` apply when Omphys meshes the geometry with
@@ -314,6 +410,10 @@ physics:
 - Each physics lists the degrees it offers; `omphys validate` reports any other
   at `physics.<label>.discretization.degree`, with the degrees available.
   Heat transfer offers 1, 2 and 3.
+- Besides `degree`, a physics may take blocks of numerical settings of its own
+  methods here, such as `surface_to_surface` in heat transfer (see
+  [Surface-to-surface radiation](#surface-to-surface-radiation)); any other key
+  is reported with the ones available.
 - On the same mesh, a higher degree is more accurate for smooth solutions and
   costs more unknowns: about 4 times those of P1 for P2 and 9 times for P3 in
   2D (8 and 27 in 3D). A temperature that is a polynomial of the degree, or
@@ -744,8 +844,11 @@ reported. A parameter that accepts nothing takes constants only. For heat transf
 | `temperature` (Dirichlet) | yes | yes | no |
 | `heat_flux`, `power_density` | yes | yes | yes |
 | `heat_transfer_coefficient`, `external_temperature` | yes | yes | yes |
-| `emissivity`, `ambient_temperature` | yes | yes | yes |
+| `emissivity`, `ambient_temperature` (`radiation`) | yes | yes | yes |
+| `emissivity`, `ambient_temperature` (`surface_to_surface`) | no | no | no |
 | `initial.temperature` | yes | no | no |
+
+`enclosure` (`surface_to_surface`) is a name, not a value.
 
 A value that depends on time in a physics that no transient step solves is
 reported too.
@@ -765,7 +868,12 @@ model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: canno
 
 - Shape: required fields, allowed values, no unknown keys, no repeated keys.
 - Units and bounds of every parameter, against the physics interface.
-- The element degree (`discretization.degree`), against the degrees the physics offers.
+- The element degree (`discretization.degree`), against the degrees the physics offers;
+  the other keys of `discretization` are blocks of the physics' own settings
+  (`surface_to_surface` in heat transfer), each checked by the physics at its own key.
+- Rules of each physics that involve several conditions or the space, such as
+  [surface-to-surface radiation](#surface-to-surface-radiation): never also
+  `radiation` on the same boundary, not in 1D; its enclosures are listed in the summary.
 - Expressions and tables: syntax, units, variables (coordinates of the model's
   space, fields of the physics, time), what each parameter may depend on, table
   points and coverage; warnings for absolute `[degC]` literals added to

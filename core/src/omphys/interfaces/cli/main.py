@@ -97,6 +97,8 @@ def validate_command(
             f"ok  {report.origin}: model {m.name} with {len(m.geometry.regions)} region(s), "
             f"{len(m.physics)} physics, {len(m.studies)} study(ies)"
         )
+        for note in report.notes:  # e.g. radiation enclosures (ADR 0022)
+            typer.echo(f"    {note.message}")
         _echo_warnings(report.warnings)
         return
     typer.echo(f"ERR {report.origin}: {len(report.problems)} problem(s)", err=True)

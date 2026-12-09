@@ -1,13 +1,47 @@
-"""How a physics is discretised: the finite-element degree of its fields (ADR 0017)."""
+"""How a physics is discretised: the finite-element degree of its fields (ADR 0017).
+
+Besides the degree, a physics may accept named blocks of numerical settings of
+its own methods under ``discretization`` (for instance the view factor and
+patch settings of surface-to-surface radiation, ADR 0022): it declares each
+block with a :class:`DiscretizationSection`, whose ``read`` turns the block
+written in the model file into a settings object. The core stores the object
+without knowing what is in it.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from omphys.domain.shared import InvariantViolationError
+from omphys.domain.shared import Identifier, InvariantViolationError
 
 DEFAULT_DEGREE = 1
 """Degree of a physics whose model gives no ``discretization`` (P1)."""
+
+
+class SettingsError(InvariantViolationError):
+    """A block of settings is wrong, at ``path`` inside the block.
+
+    Parameters
+    ----------
+    message : str
+        What is wrong.
+    path : tuple of str or int, optional
+        Keys and indices inside the block (e.g. ``("patches", "size")``), so the
+        problem is reported at its own field; empty for the block as a whole.
+    """
+
+    def __init__(self, message: str, path: tuple[str | int, ...] = ()) -> None:
+        self.path = tuple(path)
+        super().__init__(message)
+
+
+SettingsReader = Callable[[object], object]
+"""Turns a block of settings, as written in the model file, into a settings object.
+
+It receives the raw value (a mapping of plain YAML values, normally) and raises
+:class:`SettingsError` with the path of the offending key.
+"""
 
 
 def check_degree(degree: object, *, what: str = "element degree") -> int:
@@ -28,6 +62,25 @@ def check_degree(degree: object, *, what: str = "element degree") -> int:
 
 
 @dataclass(frozen=True, slots=True)
+class DiscretizationSection:
+    """A block of numerical settings a physics accepts under ``discretization``.
+
+    Parameters
+    ----------
+    name : Identifier
+        Key of the block in the model file (e.g. ``surface_to_surface``).
+    read : SettingsReader
+        Builds the settings object from the block; raises :class:`SettingsError`.
+    description : str, optional
+        One line.
+    """
+
+    name: Identifier
+    read: SettingsReader
+    description: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Discretization:
     """Finite elements of a physics' fields: Lagrange (continuous) elements of ``degree``.
 
@@ -35,24 +88,38 @@ class Discretization:
     Lagrange family is implied for now; a ``family`` field can be added with
     that default when a physics needs another one. Which degrees a physics
     accepts is stated by its :class:`~omphys.domain.physics.PhysicsInterface`
-    (``degrees``) and checked by the setup.
+    (``degrees``) and checked by the setup, as are the names of the sections.
 
     Parameters
     ----------
     degree : int, optional
         Polynomial degree of the fields, at least 1; 1 (P1) by default.
+    sections : tuple of (Identifier, object), optional
+        Settings blocks of the physics' own methods, already read by their
+        :class:`DiscretizationSection`; unique names, sorted.
 
     Raises
     ------
     InvariantViolationError
-        If the degree is not a whole number of at least 1.
+        If the degree is not a whole number of at least 1, or a section repeats.
     """
 
     degree: int = DEFAULT_DEGREE
+    sections: tuple[tuple[Identifier, object], ...] = ()
 
     def __post_init__(self) -> None:
-        """Validate the degree."""
+        """Validate the degree and the section names."""
         check_degree(self.degree)
+        names = [name for name, _ in self.sections]
+        if len(set(names)) != len(names):
+            msg = "a discretization section is given more than once"
+            raise InvariantViolationError(msg)
+        object.__setattr__(self, "sections", tuple(sorted(self.sections, key=lambda s: s[0])))
+
+    def section(self, name: Identifier | str) -> object | None:
+        """Return the settings of a section, or ``None`` if the model did not give it."""
+        wanted = Identifier(str(name))
+        return next((value for key, value in self.sections if key == wanted), None)
 
     def __str__(self) -> str:
         """Return the usual short name, e.g. ``P2``."""

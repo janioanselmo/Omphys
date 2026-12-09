@@ -618,7 +618,10 @@ def test_discretization_rejects_unknown_keys() -> None:
     data = base()
     data["physics"]["heat"]["discretization"] = {"degree": 2, "family": "nedelec"}
     text = messages(run(data))
-    assert "physics.heat.discretization.family: Extra inputs are not permitted" in text
+    assert (
+        "physics.heat.discretization.family: physics toy_heat has no discretization "
+        "setting 'family'; available: degree" in text
+    )
 
 
 def test_json_schema_documents_the_discretization() -> None:
