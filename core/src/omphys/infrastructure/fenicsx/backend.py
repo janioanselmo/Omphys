@@ -194,6 +194,12 @@ class FenicsxSolverBackend:
     coupled group, nor with a field broken on interfaces, nor in transient
     steps yet).
 
+    A physics on part of the regions is formulated on the sub-mesh of its
+    regions (ADR 0025, :class:`_Subdomains`). When physics solved together, or
+    the fields they read, live on different meshes (a sub-mesh and the whole
+    mesh), they go through the coupled path, even a physics alone, and every
+    form is compiled with the entity maps of the sub-meshes (ADR 0025, PR 3).
+
     A physics with a condition that breaks its field on an interface (kind
     ``CONTACT``, e.g. a thermal contact resistance; ADR 0020, J2) is solved with
     one space per continuity group, on sub-meshes, as a block system (see
@@ -266,13 +272,18 @@ class FenicsxSolverBackend:
                 for cluster in clusters(plan):
                     labels = [label for group in cluster for label in group]
                     frozen = known_fields(model, states, labels)
-                    coupled = len(labels) > 1 or bool(model.couplings_into(labels[0]))
-                    meshed, sampled_on = subdomains.mesh_for(labels)
+                    crossing = subdomains.crosses(labels)
+                    coupled = len(labels) > 1 or bool(model.couplings_into(labels[0])) or crossing
+                    meshed = subdomains.mesh_of(labels[0])
+                    sampled_on = subdomains.points_of(labels[0])
                     if coupled:
                         with single_threaded():
                             result = solve_cluster(
                                 model,
-                                meshed,
+                                {
+                                    str(s.label): subdomains.mesh_of(str(s.label))
+                                    for s in model.physics
+                                },
                                 step,
                                 cluster,
                                 plan.settings,
@@ -282,15 +293,16 @@ class FenicsxSolverBackend:
                                 states,
                                 frozen,
                                 now,
-                                sampled_on,
+                                {label: subdomains.points_of(label) for label in labels},
                                 nonlinear_storage,
+                                subdomains.entity_maps if crossing else [],
                             )
                             for member in result.members:
                                 stem = f"{where}_{member.setup.label}"
                                 subdomains.solved(member.setup, member.dofs)
                                 derived = write_derived_fields(
                                     model,
-                                    meshed,
+                                    subdomains.mesh_of(str(member.setup.label)),
                                     member.setup,
                                     step,
                                     states,
@@ -508,13 +520,6 @@ class FenicsxSolverBackend:
 
         own = str(setup.interface.variables[0].name)
         reads = {name: f for name, f in (fields or {}).items() if name != own}
-        if contact_interfaces(setup) and getattr(mesh.handle, "view", None) is not None:
-            msg = (
-                f"physics {setup.label}: a physics on part of the regions with a condition that "
-                "breaks its field on an interface (contact) is not solved yet (ADR 0025, "
-                "ADR 0020)"
-            )
-            raise SimulationError(msg)
         if contact_interfaces(setup):
             if any(need.physics == setup.label for need in model.field_needs()):
                 msg = (
@@ -1062,48 +1067,66 @@ class _Subdomains:
             return "m^2"
         return "m" if space.dimension == 2 else FACE_COUNT_UNIT
 
-    def mesh_for(self, labels: list[str]) -> tuple[MeshedGeometry, ProbePoints | None]:
-        """Return the mesh some physics solved together are formulated on, and its probes.
+    def _key(self, label: str) -> frozenset[str] | None:
+        """Return the set of regions of a physics' mesh: ``None`` for the whole mesh."""
+        setup = self.model.physics_setup(label)
+        if self.model.is_whole_domain(setup):
+            return None
+        return frozenset(str(r) for r in self.model.regions_of(setup))
 
-        The whole mesh when they, and the physics whose fields they read, apply
-        everywhere; the sub-mesh of their regions when all of them share the
-        same regions.
+    def mesh_of(self, label: str) -> MeshedGeometry:
+        """Return the mesh a physics is formulated on: the whole mesh or its regions' view."""
+        setup = self.model.physics_setup(label)
+        return self.mesh if self.model.is_whole_domain(setup) else self._view(setup).meshed
+
+    def points_of(self, label: str) -> ProbePoints | None:
+        """Return the probe points located on a physics' mesh (``None`` without probes)."""
+        setup = self.model.physics_setup(label)
+        if self.model.is_whole_domain(setup):
+            return self.points
+        return self._points(self._view(setup), [setup])
+
+    @property
+    def entity_maps(self) -> list[Any]:
+        """Cell entity maps of every view built: forms that mix meshes compile with them."""
+        return [view.cell_map for view in self.views.values()]
+
+    def crosses(self, labels: list[str]) -> bool:
+        """Whether physics solved together, or the fields they read, live on different meshes.
+
+        The pairs that meet in a form are a physics and the solver of a field it
+        reads (coupling terms, tables, expressions; ADR 0018). Each pair must be
+        on the same mesh or one of them on the whole mesh: dolfinx relates a
+        sub-mesh to its parent, not two sub-meshes to each other (ADR 0025,
+        PR 3).
 
         Raises
         ------
         SimulationError
-            When a physics on part of the regions would be coupled with, or read
-            the field of, a physics on other regions (a coupling across meshes,
-            ADR 0025 PR 3).
+            When a physics reads the field of a physics on another part of the
+            regions, neither of them on every region.
         """
         model = self.model
-        involved = list(labels)
+        crossing = len({self._key(label) for label in labels}) > 1
         for need in model.field_needs():
-            if str(need.physics) not in labels:
+            reader = str(need.physics)
+            if reader not in labels:
                 continue
-            solvers = [str(s) for s in model.solvers_of(need.field) if s != need.physics]
-            if len(solvers) == 1 and solvers[0] not in involved:
-                involved.append(solvers[0])
-        setups = [model.physics_setup(label) for label in involved]
-        restricted = [s for s in setups if not model.is_whole_domain(s)]
-        if not restricted:
-            return self.mesh, self.points
-        regions = {frozenset(str(r) for r in model.regions_of(s)) for s in setups}
-        if len(regions) > 1:
-            parts = "; ".join(
-                f"{s.label} on {', '.join(map(str, model.regions_of(s)))}"
-                if not model.is_whole_domain(s)
-                else f"{s.label} on every region"
-                for s in setups
-            )
-            msg = (
-                f"physics {', '.join(labels)}: a physics on part of the regions cannot yet be "
-                f"coupled with, or read the field of, a physics on other regions ({parts}); "
-                "coupling across meshes is ADR 0025 PR 3"
-            )
-            raise SimulationError(msg)
-        view = self._view(restricted[0])
-        return view.meshed, self._points(view, [s for s in setups if s in restricted])
+            for solver in (str(s) for s in model.solvers_of(need.field) if s != need.physics):
+                mine, theirs = self._key(reader), self._key(solver)
+                if mine == theirs:
+                    continue
+                crossing = True
+                if mine is not None and theirs is not None:
+                    msg = (
+                        f"physics {reader} (on {', '.join(sorted(mine))}) reads "
+                        f"{need.field} of physics {solver} (on {', '.join(sorted(theirs))}) "
+                        f"through {need.via}: physics on two different parts of the regions "
+                        "cannot read each other's fields yet; put one of them on every "
+                        "region (ADR 0025)"
+                    )
+                    raise SimulationError(msg)
+        return crossing
 
     def _points(self, view: SubMeshView, setups: list[PhysicsSetup]) -> ProbePoints | None:
         """Locate the probe points on a view, with a note per probe outside it and field."""

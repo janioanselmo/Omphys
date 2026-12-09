@@ -20,7 +20,8 @@ The verification plan of ADR 0025, for one physics alone:
    interface in the manifest; the XDMF file holds the middle layer's cells only;
    probes outside it have empty values and one note each.
 5. **Run-time checks and refusals:** a condition on a boundary partly or wholly
-   off the regions (with the fraction found); contact on a sub-domain.
+   off the regions (with the fraction found); contact resistance inside a
+   physics on part of the regions (PR 3: groups of the sub-mesh), exact.
 """
 
 from __future__ import annotations
@@ -642,10 +643,12 @@ geometry:
   boundaries: [start, end]
   interfaces:
     ab: {between: [a, b]}
+    bc: {between: [b, c]}
   source:
     primitive: interval
     layers: {a: 10 mm, b: 20 mm, c: 30 mm}
     sides: {start: xmin, end: xmax}
+mesh: {max_size: 2 mm}
 materials:
   m: {regions: [a, b, c], properties: {thermal_conductivity: 1 W/(m*K)}}
 physics:
@@ -654,18 +657,44 @@ physics:
     regions: [a, b]
     boundary_conditions:
       - {type: temperature, boundaries: start, temperature: 300 K}
+      - {type: temperature, boundaries: bc, temperature: 310 K}
       - {type: thermal_contact, boundaries: ab, contact_resistance: 1e-3 m^2*K/W}
 studies:
   main: {steps: [{type: stationary}]}
+probes:
+  in_a: {point: [5 mm]}
+  in_b: {point: [20 mm]}
+  in_c: {point: [45 mm]}
 """
 
 
-def test_contact_on_a_sub_domain_is_refused(
+def test_contact_on_a_sub_domain(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
-    report = run(write_model("contact_sub", CONTACT), shared_dir / "contact_sub")
-    assert not report.ok
-    assert any(
-        "a physics on part of the regions with a condition that breaks its field" in str(p)
-        for p in report.problems
-    ), [str(p) for p in report.problems]
+    """Contact resistance inside a physics on part of the regions (ADR 0025, PR 3).
+
+    Layers a | b | c, heat on a and b only, a contact resistance R on ``ab`` and
+    the temperature on the one-sided interface ``bc``: the flux is
+    ``q = (310 - 300) / (L_a / k + R + L_b / k)``, linear in each layer, with the
+    jump ``q R`` on ``ab``; exact with P1. The continuity groups are sub-meshes
+    of the physics' own sub-mesh.
+    """
+    out = shared_dir / "contact_sub"
+    report = run(write_model("contact_sub", CONTACT), out)
+    assert report.ok, [str(p) for p in report.problems]
+    q = 10.0 / (0.010 + 1e-3 + 0.020)
+    rows = {r["probe"]: r for r in _rows(out / "main_heat_probes.csv")}
+    assert float(rows["in_a"]["temperature [K]"]) == pytest.approx(300 + q * 0.005, abs=1e-9)
+    assert float(rows["in_b"]["temperature [K]"]) == pytest.approx(
+        300 + q * (0.010 + 1e-3 + 0.010), abs=1e-9
+    )
+    assert rows["in_c"]["temperature [K]"] == ""
+    assert report.result is not None
+    flows = {
+        (b.boundary, b.sides): b.value
+        for b in report.result.boundary_quantities
+        if b.name == "heat_flow"
+    }
+    # Heat flows from the hot face bc to start: it enters through bc and leaves b into a.
+    assert flows[("ab", ("a", "b"))] == pytest.approx(-q, rel=1e-9)
+    assert flows[("bc", None)] == pytest.approx(-q, rel=1e-9)

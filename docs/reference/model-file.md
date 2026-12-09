@@ -144,11 +144,13 @@ the one-sided interfaces with their side and area. Boundary quantities (heat
 flow, current, reactions) are reported on its outer boundaries and one-sided
 interfaces.
 
-Not yet (ADR 0025 PR 3): physics on *different* regions that are coupled or
-read each other's field (Joule heating with the current in the electrodes and
-heat everywhere); contact resistance on a physics on part of the regions. Both
-are refused with a message. Physics on the *same* regions share one sub-mesh
-and couple as on the whole mesh. See
+Physics on the *same* regions share one sub-mesh and couple as on the whole
+mesh. A physics on part of the regions may be coupled with, or read the field
+of, a physics on every region (Joule heating with the current in the
+electrodes and heat everywhere; ADR 0025 PR 3), with either coupling strategy;
+contact resistance works inside a physics on part of the regions. Two physics
+on two different parts of the regions, neither on every region, cannot read
+each other's field yet (refused with a message). See
 [Solve a physics on part of the regions](../how-to/solve-a-physics-on-part-of-the-regions.md).
 
 ## Interfaces between regions

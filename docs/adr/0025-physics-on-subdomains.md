@@ -658,3 +658,57 @@ geometry of the first benchmark, not the design.
   P1 rate 2, P2 rate 3, each rank owning sub-domain cells), 4 (1D layers, exact), 7
   (outputs and probes), V1 and the refusals; one analytic case each for electric,
   species, solid and Joule heating on the same regions, and the refusal across meshes.
+
+### Note (2026-12-09): PR 3 implemented (coupling across meshes, contact on a sub-domain)
+
+Design choices taken under the author's pre-approval (Jânio, 2026-12-09: the
+recommended option until the first release):
+
+- **Every physics on its own mesh.** In a coupled group each member's context is
+  built on its own mesh (the whole mesh or the view of its regions); so is the
+  context of a coupling role bound to a physics solved earlier. A physics alone
+  whose read fields live on another mesh is solved by the coupled path too (a
+  group of one, Newton's method), which carries the entity maps.
+- **Entity maps.** Measured on dolfinx 0.11 (serial and 2 processes):
+  `fem.form` accepts entity maps a form does not need, and a `fem.Constant` of
+  the parent mesh may appear in a form on a sub-mesh when the maps are given.
+  So the backend passes the cell maps of **every** view of the run to every
+  form of a group whose members (or the fields they read) live on different
+  meshes (`FenicsxContext.entity_maps`, then `context.form`, the member's and
+  the block's `NewtonSolver`, the consistent reactions and the couplings'
+  region quantities); groups on one mesh keep no maps, as before. The group's
+  time, rate and θ constants stay single objects.
+- **Pairs of meshes.** dolfinx relates a sub-mesh to its parent, not two
+  sub-meshes to each other. A physics may read the field of a physics on the
+  same mesh or on the whole mesh (either direction); two physics on two
+  different parts of the regions, neither on every region, reading each other
+  are refused with the reader, the field and both region lists (a composed map
+  would lift this; no case needs it yet).
+- **Contact on a restricted physics.** The continuity groups are built inside
+  the physics' own sub-mesh (sub-meshes of the view, with entity maps to it),
+  not as views of the parent as section 4 sketched: the block machinery of
+  ADR 0020 sees the view as its whole mesh and needs no change apart from the
+  one-sided interfaces, which join the outer boundaries as exterior faces of
+  each group (`ds`, reactions). Coupling a broken field to other physics stays
+  refused, as on the whole mesh.
+
+Tests (serial and `mpirun -n 2`, same values):
+
+- 1D layers, V on the middle layer, T on all three, both ends at T_s: the
+  piecewise quadratic profile to 1e-9 K (P2), P = U j to 1e-9
+  (`modules/multiphysics/tests/integration/test_joule_subdomain.py`).
+- Test 5, wire in an insulating sleeve (`test_joule_across_meshes.py`):
+  axisymmetric P2, T − T_s within 1e-7 relative in the wire and 1.1e-5 in the
+  sleeve (the logarithm between nodes), terminal current and Joule power = U I
+  to 1e-12, cut area 2π R₁ L; 3D on a Gmsh mesh, meshed section 0.22 % short of
+  π R₁², T − T_s within 0.25 %, P = U I to 1e-8.
+- Test 6, σ(T) two-way on a square of two halves (V on the left half, heat on
+  both): segregated = monolithic to 1e-9 of the rise; the S1 workaround (V on
+  both halves, σ = ε σ₀ on the right) differs by 2.1e-3, 2.2e-5, 2.2e-7 K for
+  ε = 1e-2, 1e-4, 1e-6 (like ε). This is test 2 for the coupled case; test 2
+  for heat alone is in PR 2.
+- Contact resistance inside heat on layers a | b of a | b | c, the temperature
+  on the one-sided interface b | c: probes and both flows exact to 1e-9
+  (`modules/heat/tests/integration/test_heat_subdomain.py`).
+
+The Petri dish benchmark (test 9) is a separate PR.
