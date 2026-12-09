@@ -526,6 +526,15 @@ With `irradiation: lagged` (option A) the constants are held during each
 Newton solve and updated between solves until they change by less than the
 study's relative tolerance.
 
+**Transient steps.** The radiation term is part of the nonlinear terms $N$ of the
+θ scheme, $\theta N(u^{n+1}) + (1 - \theta) N(u^n)$: $N(u^{n+1})$ uses the irradiation
+updated from the iterate (as above) and $N(u^n)$ a copy of the irradiation computed
+from $u^n$ at the start of the step, so both time levels are exact; the
+non-local Jacobian is weighted by θ (ADR 0022 PR 7). A rod cooling by radiation
+in a shell (Crank–Nicolson) follows the lumped ODE at order 1.98, with about
+two Newton iterations per step. A lag of the irradiation over a time step would
+lose stability and order, so `irradiation: lagged` is refused there.
+
 **Heat flow.** `net_radiation` is $\int_{\Gamma_i} \varepsilon_i (\sigma T^4 - G_i)\, ds$;
 `heat_flow` is, on every boundary, the consistent flow *conducted* out of the
 solid. On a radiating surface that is not at a fixed temperature the two are
@@ -690,8 +699,8 @@ Confirmed by the code, as of this version:
   enclosure at $T_{amb}$. `surface_to_surface`: grey, diffuse, opaque surfaces
   with a constant emissivity exchange heat through view factors, with uniform
   irradiation on each patch (a facet, a group of facets or a named boundary), in
-  stationary steps of a physics solved on its own (transient steps are ADR 0022
-  PR 7). No participating medium, no spectral or
+  stationary and transient steps of a physics solved on its own. No
+  participating medium, no spectral or
   specular surfaces.
 - **Pure conduction in a solid.** No advection by a moving medium, no phase
   change, no contact resistance between regions.

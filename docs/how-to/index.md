@@ -7,6 +7,7 @@ Recipes for a specific goal.
 
 run-a-model
 sample-fields-with-probes
+model-radiation-between-surfaces
 solve-a-physics-on-part-of-the-regions
 choose-a-coupling-strategy
 mesh-an-stl-file

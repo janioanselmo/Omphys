@@ -96,11 +96,17 @@ _REVERSED = {2: [1, 0], 3: [0, 2, 1], 4: [0, 3, 2, 1]}
 def radiation_enclosures(
     context: FenicsxContext, setup: PhysicsSetup, u: Any
 ) -> list[RadiationEnclosure]:
-    """Return the enclosures of the setup, built once per context and unknown."""
+    """Return the enclosures of the setup, built once per context.
+
+    They are built on the first ``u`` given (the unknown of Newton's method, which
+    their update and Jacobian forms use) and returned for any later ``u`` too: after
+    a transient step the backend asks for the boundary quantities with the state
+    function, a copy of the unknown, and they must use the irradiation of that solve.
+    """
     if not any(bc.type == CONDITION for bc in setup.boundary_conditions):
         return []
     stored = context.store.get(STORE_KEY)
-    if stored is not None and stored[0] is u:
+    if stored is not None:
         return list(stored[1])
     settings = setup.discretization.section(CONDITION)
     if not isinstance(settings, SurfaceToSurfaceSettings):
