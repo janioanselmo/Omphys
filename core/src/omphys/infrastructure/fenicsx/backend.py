@@ -699,10 +699,6 @@ class FenicsxSolverBackend:
                             _nonlocal_report(label, term, outer, exact) for term in extra
                         )
                 elif isinstance(step, Transient):
-                    if extra:
-                        names = ", ".join(term.name for term in extra)
-                        msg = f"{names} cannot be solved in a transient step yet"
-                        raise SimulationError(msg)
                     uh = fem.Function(forms.space, name=forms.field_name)
                     quasi_static = setup.interface.quasi_static  # no time derivative
                     start = (terms.guess if terms is not None else 0.0) if quasi_static else None
@@ -744,8 +740,14 @@ class FenicsxSolverBackend:
                         stepping,
                         storage,
                         lambda _, state: monitor.observe(state),
+                        extra,
                     )
                     instant = step.span.end.si_value
+                    if extra and nonlocal_reports is not None:
+                        exact = all(term.jacobian is not None for term in extra)
+                        nonlocal_reports.extend(
+                            _nonlocal_report(label, term, None, exact) for term in extra
+                        )
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             if instant is None:

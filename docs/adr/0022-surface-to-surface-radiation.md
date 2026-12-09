@@ -944,6 +944,49 @@ no longer formed per Jacobian, each radiosity solve is a product by `H`, and GMR
 needs 6 iterations per Newton step independently of `p`; the matrix-free radiosity
 solve is used above 4 000 patches.
 
+### Note (2026-12-09): PR 7, transient steps (partial: the COMSOL case and the tutorial remain)
+
+`omphys run` solves `surface_to_surface` in transient steps (fixed and adaptive θ
+steps). Code: `NewtonThetaStepper(nonlocal_terms=..., entity_maps=...)` and
+`integrate(..., nonlocal_terms=...)` in `core/.../fenicsx/transient.py`, `scaled` in
+`nonlocal_terms.py`; the backend passes the terms and reports them. How-to:
+`docs/how-to/model-radiation-between-surfaces.md`. Tests: the PR 7 section of
+`modules/heat/tests/integration/test_heat_surface_to_surface.py`.
+
+- **Both time levels exact**, as § 3 asks: the stepper keeps a copy of every
+  coefficient of the non-local terms (here the irradiation function) for the old level;
+  at the start of each step it updates the terms from `uⁿ` and copies the values, and
+  `N(uⁿ)` is the nonlinear form with `u → uⁿ` *and* `G → G(uⁿ)`. `N(uⁿ⁺¹)` uses `G`
+  updated before every residual evaluation, as in a stationary step.
+- **Exact Jacobian weighted by θ**: the new level enters the residual times θ, so the
+  terms' `jacobian` is scaled by the θ of the step (Rannacher half-steps: 1).
+- **`irradiation: lagged` is refused** in transient steps (a lag over a step loses
+  stability and order, § 3); the message points to `exact`.
+- **Bug found and fixed:** after a transient step the backend evaluates the boundary
+  quantities on the state function, not on Newton's unknown; the enclosures were cached
+  per unknown, so `net_radiation` was taken with a fresh, zero irradiation. They are
+  now cached per context.
+
+Measured (serial): a rod (R = 0.5 m, k = 1e7 W/(m·K), so isothermal; ρc = 4e6
+J/(m³·K)) at 1 000 K in a shell held at 300 K (2D, ε 0.7 / 0.4), cooling for 2 000 s,
+against the lumped ODE solved with RK4 (rod volume of the inscribed polygon):
+Crank–Nicolson with 4 / 8 / 16 steps, errors 5.5e-3 / 1.4e-3 / 3.6e-4 of the drop,
+observed order 1.98 and 1.97, the same with `boundaries` and `facets` patches; about
+two Newton iterations per step. Adaptive (step doubling, tolerance 1e-4): 5 steps, no
+rejection, error 6.7e-4, net radiation at the end equal to the ODE's rate to 1.3e-4.
+With a tolerance of 1e-6 the adaptive step fell to `min_step` at t = 0 (the estimate
+stays at 1.4e-5): the initial state is not compatible with the shell's fixed face
+(1 000 K inside, 300 K on the face), an error that does not shrink with the step; not
+investigated further (question for the author).
+
+COMSOL 6.4 cross-check (test 13, stationary part): `benchmarks/validation/radiant_oven_comsol`,
+the radiant oven example against COMSOL's surface-to-surface radiation (hemicube), three
+meshes each. On 2.5 mm, P2, facet patches: temperatures within 0.02 K of COMSOL's finest
+mesh, boundary heat flows within 0.07 W/m (0.01 %), both inside COMSOL's own mesh spread
+(0.04 K, 0.23 W/m).
+
+Still to do for PR 7: the tutorial and the transient part of the COMSOL case.
+
 ## References
 
 - COMSOL AB, *Heat Transfer Module User's Guide*, COMSOL 6.4:

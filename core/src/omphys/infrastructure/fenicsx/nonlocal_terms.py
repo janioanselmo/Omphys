@@ -92,6 +92,28 @@ def install_update(problem: Any, u: Any, update: Callable[[Any], None]) -> None:
     snes.setFunction(residual, vector, args=args, kargs=kargs)
 
 
+def scaled(
+    jacobian: Callable[[], LowRankJacobian | FactoredJacobian], factor: Callable[[], float]
+) -> Callable[[], LowRankJacobian | FactoredJacobian]:
+    """Return ``jacobian`` times ``factor()`` (read at each call), e.g. θ in a θ-scheme step.
+
+    The θ scheme weights the new time level's terms by θ, so their derivative is
+    θ times the term's own.
+    """
+
+    def weighted() -> LowRankJacobian | FactoredJacobian:
+        import numpy as np
+
+        d = jacobian()
+        w = float(factor())
+        if isinstance(d, FactoredJacobian):
+            coupling = d.coupling
+            return FactoredJacobian(d.left, lambda y, t: w * coupling(y, t), d.right)
+        return LowRankJacobian(d.left, w * np.asarray(d.coupling, dtype=float), d.right)
+
+    return weighted
+
+
 def exact_jacobian_options(options: Mapping[str, Any]) -> dict[str, Any]:
     """Return the SNES options for the exact Jacobian of non-local terms (module docstring).
 

@@ -6,6 +6,7 @@ How to set up a comparison: `docs/how-to/compare-with-another-code.md`.
 | --- | --- | --- |
 | [`heat_plate_comsol`](heat_plate_comsol/README.md) | COMSOL 6.4 | Temperatures and boundary heat flows of a steel plate with a heated copper block, stationary and transient |
 | [`heat_interface_comsol`](heat_interface_comsol/README.md) | COMSOL 6.4 | The same problem: heat flow through the copper/steel interface (ADR 0020), on both sides |
+| [`radiant_oven_comsol`](radiant_oven_comsol/README.md) | COMSOL 6.4 | Temperatures and heat flows of a closed radiant cavity (surface-to-surface radiation, ADR 0022 test 13), stationary |
 | [`petri_electrodes_comsol`](petri_electrodes_comsol/README.md) | COMSOL 6.4 (author's model, not in the repository) | Case description only (no comparison yet): two electrodes in saline in a Petri dish, DC current, Joule heating, EIS |
 
 Each case is a folder `<name>/` with `model.yaml`, `reference/` (original files and

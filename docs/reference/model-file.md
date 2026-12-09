@@ -277,9 +277,10 @@ physics:
 
 ```{note}
 `omphys run` solves every kind of patch (`facets`, the default; `{size: ...}`;
-`boundaries`) in stationary steps (ADR 0022 PRs 4 to 6). Transient steps (PR 7),
-a physics in a coupled group and a field broken by a contact resistance are
-refused at the start of the solve. Radiation to the surroundings only (`type: radiation`) is
+`boundaries`) in stationary and transient steps (ADR 0022 PRs 4 to 7; in a
+transient step only with `irradiation: exact`). A physics in a coupled group and
+a field broken by a contact resistance are refused at the start of the solve.
+How-to: [Model radiation between surfaces](../how-to/model-radiation-between-surfaces.md). Radiation to the surroundings only (`type: radiation`) is
 solved as before.
 ```
 
