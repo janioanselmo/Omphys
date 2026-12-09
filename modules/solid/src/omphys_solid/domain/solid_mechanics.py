@@ -43,6 +43,11 @@ come later.
 A model chooses Lagrange elements of degree 1 or 2 for the displacement
 (``discretization: {degree: 2}``, ADR 0017); each is verified by MMS. P1
 elements are stiff in bending (shear locking): use P2 for beams and plates.
+
+Both interfaces are quasi-static (no inertia, ADR 0018): in a transient step
+the displacement is the stationary solution at each instant, with that
+instant's loads and the fields it reads (a thermal stress follows the
+temperature). Elastodynamics (ADR 0028) will make the dynamic response a choice.
 """
 
 from __future__ import annotations
@@ -259,6 +264,7 @@ SOLID_MECHANICS = PhysicsInterface(
     source_types=SOURCES,
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
+    quasi_static=True,
     rules=(solid_rules,),
 )
 
@@ -272,5 +278,6 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     source_types=SOURCES,
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
+    quasi_static=True,
     rules=(solid_rules,),
 )

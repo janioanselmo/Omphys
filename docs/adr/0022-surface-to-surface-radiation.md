@@ -858,6 +858,135 @@ small against the factorisation for `patches: boundaries`.
    temperature is solved the two are equal. Documented in the model-file reference
    (`surface_to_surface`, Results) and the theory page (heat transfer, Heat flow).
 
+### Note (2026-12-09): PR 5 implemented (facet and agglomerated patches)
+
+`omphys run` solves `patches: facets` (the default) and `patches: {size: ...}`, and
+`patches: boundaries` now goes through the same code. Code: `FactoredJacobian` in
+`core/.../fenicsx/context.py` and its operator in `nonlocal_terms.py`; the stationary
+Newton solve and the boundary integrals now pass `context.entity_maps`;
+`omphys_heat/infrastructure/radiation/patches.py` (agglomeration) and
+`RadiositySolver` in `radiation/radiosity.py`; `enclosure.py` rewritten. Tests:
+`modules/heat/tests/test_radiation_patches.py`, the PR 5 section of
+`modules/heat/tests/integration/test_heat_surface_to_surface.py` (serial and
+`mpirun -n 2`), `core/tests/unit/infrastructure/test_fenicsx_nonlocal_terms.py`.
+Example: `examples/thermal/radiant_oven` (a heater radiating to a load in a closed
+cavity, 2D, from a STEP file; `examples/thermal`, as § Implementation plan says).
+
+Choices within the decision (pre-approved by the author until the first release):
+
+- **The irradiation is a DG0 function on a sub-mesh of the radiating facets** (one
+  sub-mesh and entity map per enclosure, appended to `context.entity_maps`), used in
+  the `ds` integrals of the parent mesh; dolfinx 0.11 assembles these mixed forms
+  (checked in a spike, serial and two processes: owned sub-mesh cells are owned parent
+  facets). The `{size}` and `boundaries` patches set the same value on the facets of a
+  patch, so one code path serves the three kinds; the PR 4 and PR 6 tests pass
+  unchanged on it.
+- **Emission and areas per facet by one vector assembly** on the DG0 space
+  (`∫ ε σ T⁴ w ds`, `∫ w ds`), gathered in the order of the processes and summed into
+  patches; the view factor library keeps its canonical order, so the factors stay
+  bitwise the same on any number of processes.
+- **The Jacobian with many patches (the PR 6 warning).** `LowRankJacobian` stores one
+  vector per patch and a dense `p × p` coupling: with `p` growing with the mesh that is
+  `p` assemblies and `p²` memory per Jacobian. The new `FactoredJacobian` keeps two
+  sparse matrices, `L` (`∫ ε v w ds`) and `R` (`∫ 4 ε σ T³ v w ds`), and a map `C`
+  applied without forming it (`C = P K Pᵀ`, `P` the facet-to-patch sum); the shell
+  operator is `J_local + L C Rᵀ`, Dirichlet rows and columns masked as before.
+- **The radiosity balance with many patches.** `RadiositySolver` computes
+  `H = M⁻¹ F` once (dense LU, `O(p³)`) up to `DIRECT_LIMIT` = 4 000 patches and then
+  applies `G = H E + h` and `K y = −H (y/A)` with one product each; above, every
+  solve is GMRES on `M` (restart 100, relative tolerance 1e-13, a small deterministic
+  numpy implementation so every process does the same operations), with no second
+  `p²` matrix. Measured on one thread (numpy, OpenBLAS), set-up and one solve:
+
+  | p | dense: set-up / solve | GMRES: solve (iterations) |
+  |---|---|---|
+  | 1 000 | 0.35 s / 1.0 ms | 11 ms (7) |
+  | 2 000 | 2.6 s / 3.4 ms | 40 ms (7) |
+  | 4 000 | 18 s / 21 ms | 184 ms (6) |
+
+  A Newton solve needs a few hundred solves (residuals, line search and one per
+  GMRES iteration of each step), so the dense set-up pays for itself up to about
+  4 000 patches; above, its `p³` cost (minutes) and second `p²` matrix do not. The
+  view factors themselves (`O(N²)` facet pairs, ~13 µs each) dominate in both cases.
+- **GMRES restart of the Newton step.** Kept at PETSc's default (30): the
+  preconditioned operator is the identity plus a smoothing (radiative) correction
+  whose eigenvalues cluster, so the iteration count does not grow with `p`
+  (measured below).
+- **Agglomeration** (`patches.py`): within each named boundary, recursive bisection at
+  the median of the facet centroids along the longest extent, until a group spans at
+  most `size` in every coordinate direction and its normals stay within 30° of their
+  mean; ties broken by a quantised geometric order, patches numbered in that order, so
+  the grouping depends on the geometry only. View factors are still summed from facet
+  pairs (no saving in their time; a far-field patch-level quadrature is a later
+  optimisation).
+- **Closure check per boundary, worst patch**: `check_closure` gets the smallest row
+  sum among the patches of a closed boundary (so the message names the boundary, and
+  no patch is rescaled from below 98 %).
+- **Manifest:** `patch_count`, `patches` per surface, `radiosity` (`direct` or
+  `gmres`, GMRES iterations), `radiosity_set_up_seconds`; the boundary-to-boundary
+  `view_factors` of each surface are the area-weighted sums of the patch factors (equal
+  to the PR 4 values with `boundaries`).
+
+Measured (serial; the same assertions pass with `mpirun -n 2`):
+
+| Test | Case | Result |
+|------|------|--------|
+| 6–9, 11 | Every PR 4 and PR 6 case on the new code path (`patches: boundaries`) | unchanged: same tolerances, same Newton counts (quadratic) |
+| 7 | Concentric cylinders (2D), 189 facet patches, fixed temperatures | net radiation equals the lumped closed form to 1.2e-7 (rotational symmetry: the radiosity is nearly uniform); closed enclosure conserved to 1e-9; 1 Newton iteration |
+| 7 | Cube in a box (3D), 480 facet patches | conserved to 1e-9; 1.1 % below the lumped answer (the cube's corners see the box differently from its face centres: what facets resolve) |
+| 5 | Facet factors, second run | cache hit, same answer |
+| 8 | Duct, `{size: 10 m}` | 3 patches, equal to `boundaries` to 1e-10; `{size: 0.26 m}`: 4 patches per wall, conserved |
+| 8 | Duct, facets, P1, h = 0.1 / 0.05 / 0.025 (30 / 60 / 120 patches) | net radiation of the hot wall 10 745.40 / 10 741.98 / 10 741.05 W/m: differences fall 3.7 times per halving (order ~1.9); re-radiating wall's net radiation below 1e-6; GMRES iterations per Newton step 6 at every size (restart 30 not reached) |
+| — | `examples/thermal/radiant_oven` (248 facet patches, P2) | heater 2000.0 W/m out, load net radiation 2e-8 W/m, cavity sum 4e-12 W/m, outer walls carry the 2 kW/m to the air; 7 Newton iterations, 15 radiosity solves; view factors 9 s with rays |
+
+The answer to the PR 6 warning: for the sizes measured the dense `p × p` coupling is
+no longer formed per Jacobian, each radiosity solve is a product by `H`, and GMRES
+needs 6 iterations per Newton step independently of `p`; the matrix-free radiosity
+solve is used above 4 000 patches.
+
+### Note (2026-12-09): PR 7, transient steps (partial: the COMSOL case and the tutorial remain)
+
+`omphys run` solves `surface_to_surface` in transient steps (fixed and adaptive θ
+steps). Code: `NewtonThetaStepper(nonlocal_terms=..., entity_maps=...)` and
+`integrate(..., nonlocal_terms=...)` in `core/.../fenicsx/transient.py`, `scaled` in
+`nonlocal_terms.py`; the backend passes the terms and reports them. How-to:
+`docs/how-to/model-radiation-between-surfaces.md`. Tests: the PR 7 section of
+`modules/heat/tests/integration/test_heat_surface_to_surface.py`.
+
+- **Both time levels exact**, as § 3 asks: the stepper keeps a copy of every
+  coefficient of the non-local terms (here the irradiation function) for the old level;
+  at the start of each step it updates the terms from `uⁿ` and copies the values, and
+  `N(uⁿ)` is the nonlinear form with `u → uⁿ` *and* `G → G(uⁿ)`. `N(uⁿ⁺¹)` uses `G`
+  updated before every residual evaluation, as in a stationary step.
+- **Exact Jacobian weighted by θ**: the new level enters the residual times θ, so the
+  terms' `jacobian` is scaled by the θ of the step (Rannacher half-steps: 1).
+- **`irradiation: lagged` is refused** in transient steps (a lag over a step loses
+  stability and order, § 3); the message points to `exact`.
+- **Bug found and fixed:** after a transient step the backend evaluates the boundary
+  quantities on the state function, not on Newton's unknown; the enclosures were cached
+  per unknown, so `net_radiation` was taken with a fresh, zero irradiation. They are
+  now cached per context.
+
+Measured (serial): a rod (R = 0.5 m, k = 1e7 W/(m·K), so isothermal; ρc = 4e6
+J/(m³·K)) at 1 000 K in a shell held at 300 K (2D, ε 0.7 / 0.4), cooling for 2 000 s,
+against the lumped ODE solved with RK4 (rod volume of the inscribed polygon):
+Crank–Nicolson with 4 / 8 / 16 steps, errors 5.5e-3 / 1.4e-3 / 3.6e-4 of the drop,
+observed order 1.98 and 1.97, the same with `boundaries` and `facets` patches; about
+two Newton iterations per step. Adaptive (step doubling, tolerance 1e-4): 5 steps, no
+rejection, error 6.7e-4, net radiation at the end equal to the ODE's rate to 1.3e-4.
+With a tolerance of 1e-6 the adaptive step fell to `min_step` at t = 0 (the estimate
+stays at 1.4e-5): the initial state is not compatible with the shell's fixed face
+(1 000 K inside, 300 K on the face), an error that does not shrink with the step; not
+investigated further (question for the author).
+
+COMSOL 6.4 cross-check (test 13, stationary part): `benchmarks/validation/radiant_oven_comsol`,
+the radiant oven example against COMSOL's surface-to-surface radiation (hemicube), three
+meshes each. On 2.5 mm, P2, facet patches: temperatures within 0.02 K of COMSOL's finest
+mesh, boundary heat flows within 0.07 W/m (0.01 %), both inside COMSOL's own mesh spread
+(0.04 K, 0.23 W/m).
+
+Still to do for PR 7: the tutorial and the transient part of the COMSOL case.
+
 ## References
 
 - COMSOL AB, *Heat Transfer Module User's Guide*, COMSOL 6.4:

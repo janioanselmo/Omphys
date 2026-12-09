@@ -245,7 +245,10 @@ class PhysicsInterface:
                 msg = f"physics {self.name} repeats {what}: {', '.join(repeated)}"
                 raise InvariantViolationError(msg)
         stored = [str(p.name) for p in self.material_properties if p.needed_by_transient]
-        if self.quasi_static and stored:
+        # A second-order field keeps its inertia properties for eigenvalue steps (ADR 0028)
+        # even when transient steps solve it quasi-statically.
+        first_order = all(v.time_order == 1 for v in self.variables)
+        if self.quasi_static and stored and first_order:
             msg = (
                 f"physics {self.name} is quasi-static, so no property is needed by "
                 f"transient steps: {', '.join(stored)}"

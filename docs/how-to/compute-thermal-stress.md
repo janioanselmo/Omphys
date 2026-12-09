@@ -1,0 +1,69 @@
+# Compute thermal stress
+
+Goal: the displacement and stresses a temperature field causes in a solid, by
+coupling heat transfer and solid mechanics with `thermal_expansion` (module
+`omphys-multiphysics`; theory in
+[Coupled physics: Joule heating and thermal stress](../theory/multiphysics.md)).
+
+## 1. Give the material its expansion coefficient
+
+Next to the elastic and thermal properties, the coefficient of linear thermal
+expansion α in 1/K (a constant, or a table in `temperature` for a secant
+coefficient about the reference temperature):
+
+```yaml
+materials:
+  steel:
+    regions: wall
+    properties:
+      youngs_modulus: 200 GPa
+      poissons_ratio: 0.3
+      thermal_conductivity: 50 W/(m*K)
+      thermal_expansion_coefficient: 12e-6 1/K
+```
+
+## 2. Solve the temperature and the displacement
+
+Two physics on the same regions: a `heat_transfer` and a `solid_mechanics`
+(3D, 2D axisymmetric or plane strain) or `solid_mechanics_plane_stress`. Hold
+the solid enough to stop rigid motion; a body free to expand has no thermal
+stress.
+
+## 3. Couple them
+
+```yaml
+couplings:
+  expansion:
+    type: thermal_expansion
+    physics: {heat: heat, solid: solid}     # role: physics label
+    reference_temperature: 20 degC          # no thermal strain at this temperature
+    regions: [wall]                         # optional; default: where both physics apply
+```
+
+`omphys validate` checks that every coupled region's material has
+`thermal_expansion_coefficient` and prints the solve order (heat, then solid).
+
+## 4. Run and read the results
+
+```bash
+omphys run model.yaml
+```
+
+The solid's results include the thermal strain: the `von_mises_stress`
+derived field and the `reaction_force_*` of each boundary (the force a support
+needs to hold the expansion back).
+
+## Transient heating
+
+In a `transient` step the solid is quasi-static: it is solved at every instant
+with that instant's temperature. Give the heat physics its initial value (the
+solid needs none).
+
+## Notes
+
+- Plane strain (`solid_mechanics` on a `2d` model) holds ε_zz = 0, so a
+  uniform heating already makes σ_zz = −EαΔT; use plane stress for a thin
+  plate.
+- An axisymmetric slice of a long pipe is in plane strain when its ends are
+  held axially (`prescribed_displacement` with `displacement_z: 0 m`).
+- Example: [`examples/multiphysics/thermal_stress_pipe`](https://github.com/janioanselmo/Omphys/tree/main/examples/multiphysics/thermal_stress_pipe).

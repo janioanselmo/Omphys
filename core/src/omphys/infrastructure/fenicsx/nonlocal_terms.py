@@ -20,7 +20,10 @@ functions) that ``update(u)`` computes from the whole field. Three ways to solve
   :func:`exact_jacobian_options` turns ``preonly`` (and ``cg``, since :math:`J`
   is not symmetric) into ``gmres``, with a relative tolerance of
   :data:`DIRECT_KSP_RTOL` for the direct solver. Newton's method then converges
-  quadratically. Dense assembly of the coupling into the sparse matrix was not
+  quadratically. A :class:`~omphys.infrastructure.fenicsx.context.FactoredJacobian`
+  (rank growing with the mesh, ADR 0022 PR 5) gives sparse matrices :math:`L`, :math:`R`
+  and a map :math:`C` applied without forming it: the correction is
+  :math:`L C R^\mathsf{T}`. Dense assembly of the coupling into the sparse matrix was not
   chosen: it would couple every degree of freedom of each radiating boundary
   with every other one (fill-in of :math:`O(n_\Gamma^2)`).
 - **Exact residual, local Jacobian** (option B, for a term without
@@ -42,7 +45,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.infrastructure.fenicsx.context import LowRankJacobian, NonlocalTerm
+from omphys.infrastructure.fenicsx.context import FactoredJacobian, LowRankJacobian, NonlocalTerm
 
 DIRECT_KSP_RTOL = 1.0e-12
 """Relative tolerance of GMRES in a Newton step with the exact Jacobian and the direct
@@ -89,6 +92,28 @@ def install_update(problem: Any, u: Any, update: Callable[[Any], None]) -> None:
     snes.setFunction(residual, vector, args=args, kargs=kargs)
 
 
+def scaled(
+    jacobian: Callable[[], LowRankJacobian | FactoredJacobian], factor: Callable[[], float]
+) -> Callable[[], LowRankJacobian | FactoredJacobian]:
+    """Return ``jacobian`` times ``factor()`` (read at each call), e.g. θ in a θ-scheme step.
+
+    The θ scheme weights the new time level's terms by θ, so their derivative is
+    θ times the term's own.
+    """
+
+    def weighted() -> LowRankJacobian | FactoredJacobian:
+        import numpy as np
+
+        d = jacobian()
+        w = float(factor())
+        if isinstance(d, FactoredJacobian):
+            coupling = d.coupling
+            return FactoredJacobian(d.left, lambda y, t: w * coupling(y, t), d.right)
+        return LowRankJacobian(d.left, w * np.asarray(d.coupling, dtype=float), d.right)
+
+    return weighted
+
+
 def exact_jacobian_options(options: Mapping[str, Any]) -> dict[str, Any]:
     """Return the SNES options for the exact Jacobian of non-local terms (module docstring).
 
@@ -107,17 +132,52 @@ def exact_jacobian_options(options: Mapping[str, Any]) -> dict[str, Any]:
     return settings
 
 
+class _Factored:
+    """Assembled factors of a :class:`FactoredJacobian` and the work vectors to apply it."""
+
+    def __init__(self, left: Any, coupling: Any, right: Any) -> None:
+        self.left = left
+        self.coupling = coupling
+        self.right = right
+        self.column = right.createVecRight()  # in W
+        self.image = right.createVecRight()
+        self.row = left.createVecLeft()  # in the field's space
+
+    def destroy(self) -> None:
+        for item in (self.left, self.right, self.column, self.image, self.row):
+            item.destroy()
+
+    def add(self, x: Any, y: Any, free: Any, transpose: bool) -> None:
+        """``y += L C R^T x`` (or ``R C^T L^T x``), leaving out the fixed rows and columns."""
+        import numpy as np
+
+        first, last = (self.left, self.right) if transpose else (self.right, self.left)
+        masked = x.copy()
+        masked.getArray()[:] *= free
+        first.multTranspose(masked, self.column)
+        values = np.asarray(self.coupling(self.column.getArray(readonly=True), transpose))
+        self.image.getArray()[:] = values
+        last.mult(self.image, self.row)
+        self.row.getArray()[:] *= free
+        y.axpy(1.0, self.row)
+        masked.destroy()
+
+
 class _LowRankOperator:
     """Context of the PETSc ``python`` matrix ``J_local + sum_i l_i (K r^T)_i`` (option C)."""
 
     def __init__(self, local: Any) -> None:
         self.local = local
         self.blocks: list[tuple[list[Any], Any, list[Any]]] = []
+        self.factored: list[_Factored] = []
+        self.free_mask: Any = None
 
-    def refresh(self, derivatives: Sequence[LowRankJacobian], bcs: Sequence[Any]) -> None:
-        """Assemble the vectors of every derivative at the current field (collective)."""
+    def refresh(
+        self, derivatives: Sequence[LowRankJacobian | FactoredJacobian], bcs: Sequence[Any]
+    ) -> None:
+        """Assemble the vectors (or matrices) of every derivative at the current field."""
         import numpy as np
-        from dolfinx.fem.petsc import assemble_vector, set_bc
+        from dolfinx.fem.petsc import assemble_matrix, assemble_vector, set_bc
         from petsc4py import PETSc
 
         def vector(form: Any) -> Any:
@@ -126,8 +186,22 @@ class _LowRankOperator:
             set_bc(b, bcs, alpha=0.0)  # no coupling through rows or columns of fixed values
             return b
 
+        def matrix(form: Any) -> Any:
+            a = assemble_matrix(form)
+            a.assemble()
+            return a
+
         self.free()
         for d in derivatives:
+            if isinstance(d, FactoredJacobian):
+                if self.free_mask is None:
+                    ones = self.local.createVecLeft()
+                    ones.set(1.0)
+                    set_bc(ones, bcs, alpha=0.0)
+                    self.free_mask = np.array(ones.getArray(readonly=True), copy=True)
+                    ones.destroy()
+                self.factored.append(_Factored(matrix(d.left), d.coupling, matrix(d.right)))
+                continue
             coupling = np.asarray(d.coupling, dtype=float)
             self.blocks.append(
                 ([vector(f) for f in d.left], coupling, [vector(f) for f in d.right])
@@ -139,6 +213,9 @@ class _LowRankOperator:
             for v in (*left, *right):
                 v.destroy()
         self.blocks = []
+        for f in self.factored:
+            f.destroy()
+        self.factored = []
 
     def destroy(self, mat: Any) -> None:
         """Free the vectors when PETSc destroys the matrix."""
@@ -153,6 +230,8 @@ class _LowRankOperator:
         self.local.mult(x, y)
         for left, coupling, right in self.blocks:
             y.maxpy(coupling @ np.array([r.dot(x) for r in right]), left)
+        for f in self.factored:
+            f.add(x, y, self.free_mask, transpose=False)
 
     def multTranspose(self, mat: Any, x: Any, y: Any) -> None:  # noqa: N802 - PETSc's name
         """``y = J^T x``."""
@@ -162,10 +241,14 @@ class _LowRankOperator:
         self.local.multTranspose(x, y)
         for left, coupling, right in self.blocks:
             y.maxpy(coupling.T @ np.array([v.dot(x) for v in left]), right)
+        for f in self.factored:
+            f.add(x, y, self.free_mask, transpose=True)
 
 
 def install_jacobian(
-    problem: Any, jacobians: Sequence[Callable[[], LowRankJacobian]], bcs: Sequence[Any]
+    problem: Any,
+    jacobians: Sequence[Callable[[], LowRankJacobian | FactoredJacobian]],
+    bcs: Sequence[Any],
 ) -> None:
     """Make the SNES operator of ``problem`` the exact Jacobian of its non-local terms.
 
