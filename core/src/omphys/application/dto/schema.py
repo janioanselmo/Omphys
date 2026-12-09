@@ -246,7 +246,15 @@ class DiscretizationDoc(BaseModel):
 
 
 class PhysicsDoc(_Strict):
-    """A physics setup."""
+    """A physics setup.
+
+    ``regions`` lists where the physics' equation, unknowns and conditions
+    exist (default: every region). A physics on part of the regions is solved
+    on a sub-mesh of them (ADR 0025); its boundary is the outer boundary that
+    touches them, the interfaces with one side in them (outer faces for the
+    physics) and the faces between them and the other regions, which get the
+    natural condition (zero normal flux) unless an interface there has one.
+    """
 
     type: str
     regions: NameList = Field(default_factory=list)
