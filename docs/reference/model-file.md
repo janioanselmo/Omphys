@@ -200,9 +200,12 @@ physics:
 ## Surface-to-surface radiation
 
 ```{note}
-`omphys validate` checks these models; `omphys run` refuses them for now
-("not yet solved", ADR 0022 PR 4). Radiation to the surroundings only
-(`type: radiation`) is solved as before.
+`omphys run` solves `patches: boundaries` (one patch per named boundary) in
+stationary steps (ADR 0022 PR 4). `patches: facets` (the default) and
+`{size: ...}` are validated but refused at the start of the solve (PR 5), as are
+transient steps (PR 7), a physics in a coupled group and a field broken by a
+contact resistance. Radiation to the surroundings only (`type: radiation`) is
+solved as before.
 ```
 
 A `surface_to_surface` condition makes its boundaries grey, diffuse, opaque
@@ -224,6 +227,7 @@ physics:
         max_patches: 20000            # per enclosure; the run stops above it
         closure_tolerance: 0.02       # a closed surface must see at least 98 %
         cache: true                   # true | false | {directory: ../view-factor-cache}
+        irradiation: exact            # exact | lagged
     boundary_conditions:
       - type: surface_to_surface
         boundaries: [heater]
@@ -292,6 +296,36 @@ physics:
   settings are the same; `{directory: path}` shares one cache between runs
   and models (a relative path is taken from the model file's folder);
   `false` turns it off.
+- **`irradiation`.** How the non-local part enters Newton's method. `exact`
+  (default): the irradiation of every patch is recomputed from the current
+  temperature before every residual evaluation, so the residual is exact and
+  the Jacobian keeps only the local term `4 ε σ T³` (a quasi-Newton method:
+  linear convergence, one Newton loop, allowed 4 × `solver.max_iterations`).
+  `lagged`: the irradiation is held during each Newton solve, then updated,
+  until it changes by less than the study's relative tolerance (a fixed point;
+  a fallback when `exact` struggles).
+- **Results.** `omphys run` reports `net_radiation` on each radiating boundary:
+  the net radiation leaving it, `∫ ε (σ T⁴ − G) ds`, in W (W/m on plane 2D
+  models). On a boundary whose only condition it is, it equals `heat_flow`
+  (the flow conducted out of the solid); on a surface at a fixed temperature
+  the two differ by what the fixed temperature supplies. One line per enclosure summarises it, and `manifest.json` has
+  `engine.nonlocal`: per surface its area, view factors, ambient factor,
+  irradiation and net radiation; the view factor method, facets, time, cache key
+  and hit, the reciprocity and summation corrections and the row sums before
+  them; and the radiosity solves. Two isothermal strips (fixed temperatures)
+  open to a 0 K ambient, which takes the 2.88 kW/m the sum leaves:
+
+  ```text
+      heat.heat_flow through face1: 0 W/m
+      heat.heat_flow through face2: -4.18368e-11 W/m
+      heat.net_radiation through face1: 11378.3 W/m
+      heat.net_radiation through face2: -8496.6 W/m
+      heat: enclosure default, 2 surfaces (open, one patch per boundary): view factors auto with 16 rays over 40 facets in 0.007 s (cache miss); corrections reciprocity 0, summation 0; 6 radiosity solves; net radiation sums to 2.88e+03
+  ```
+
+  The view factors are computed with the radiating facets gathered on every
+  process and their rows shared among the processes, and give the same numbers on
+  any number of processes.
 
 ## Mesh size
 

@@ -1,4 +1,4 @@
-"""Surface-to-surface radiation: domain, model file and ``omphys validate`` (ADR 0022, PR 3).
+"""Surface-to-surface radiation: domain, model file and ``omphys validate`` (ADR 0022, PRs 3, 4).
 
 Unit tests (no FEM engine): the YAML files are read by the real reader, so every
 problem is checked with its file, line and field.
@@ -18,6 +18,7 @@ from omphys.interfaces.api import validate
 from omphys_heat.domain import HEAT_TRANSFER
 from omphys_heat.domain.surface_to_surface import (
     DEFAULT_ENCLOSURE,
+    SOLVED_PATCHES,
     VIEW_FACTOR_METHODS,
     PatchKind,
     SurfaceToSurfaceSettings,
@@ -155,6 +156,7 @@ def test_settings_default_and_are_read(tmp_path: Path) -> None:
           max_patches: 5000
           closure_tolerance: 0.01
           cache: {directory: ../shared-cache}
+          irradiation: lagged
         """,
     )
     report = validate(path)
@@ -170,10 +172,12 @@ def test_settings_default_and_are_read(tmp_path: Path) -> None:
         closure_tolerance=0.01,
         cache=True,
         cache_directory="../shared-cache",
+        irradiation="lagged",
     )
     assert report.model.physics[0].discretization.degree == 2
     assert "cache in ../shared-cache" in report.notes[-1].message
     assert "checked to 99%" in report.notes[-1].message
+    assert report.notes[-1].message.endswith("irradiation lagged")
 
 
 def test_an_empty_block_keeps_the_defaults() -> None:
@@ -182,6 +186,7 @@ def test_an_empty_block_keeps_the_defaults() -> None:
     lumped = read_settings({"patches": "boundaries", "cache": False})
     assert lumped.patches is PatchKind.BOUNDARIES
     assert not lumped.cache
+    assert lumped.irradiation == "exact"
 
 
 @pytest.mark.parametrize(
@@ -201,6 +206,8 @@ def test_an_empty_block_keeps_the_defaults() -> None:
         ("cache: {directory: 5}", "cache.directory", "cache directory must be a path"),
         ("cache: maybe", "cache", "cache must be true, false or {directory: path}"),
         ("method: auto", "method", "unknown setting 'method'; accepted: view_factors"),
+        ("irradiation: picard", "irradiation", "irradiation must be exact or lagged"),
+        ("irradiation: 1", "irradiation", "irradiation must be a name"),
     ],
 )
 def test_bad_settings_are_located(tmp_path: Path, setting: str, key: str, message: str) -> None:
@@ -414,25 +421,13 @@ def test_the_cli_prints_the_enclosures(tmp_path: Path) -> None:
     assert lines[2].startswith("    physics heat: surface_to_surface: one patch per facet")
 
 
-def test_run_refuses_it_until_pr_4(tmp_path: Path) -> None:
+def test_run_no_longer_refuses_the_condition(tmp_path: Path) -> None:
+    # ADR 0022 PR 4 solves patches: boundaries; facets and {size} are refused by the
+    # formulation at the start of the solve (integration tests), not before meshing.
     report = validate(write(tmp_path))
     assert report.model is not None
-    [refused] = _unsolved_conditions(report.model)  # once, at the first condition
-    assert refused.field == "physics.heat.boundary_conditions[0]"
-    assert refused.message == (
-        "physics heat: boundary condition surface_to_surface cannot be solved yet: "
-        "surface-to-surface radiation is validated but not yet solved (ADR 0022 PR 4)"
-    )
-
-
-def test_run_reports_the_refusal_before_meshing(tmp_path: Path) -> None:
-    from omphys.interfaces.api import run
-
-    report = run(write(tmp_path), tmp_path / "out")
-    assert not report.ok
-    assert report.mesh is None
-    assert "ADR 0022 PR 4" in report.problems[0].message
-    assert not (tmp_path / "out").exists()
+    assert _unsolved_conditions(report.model) == ()
+    assert (PatchKind.BOUNDARIES.value,) == SOLVED_PATCHES
 
 
 # ----------------------------------------------------------------- run-time checks
@@ -482,4 +477,4 @@ def test_the_interface_declares_the_section_and_the_rule() -> None:
     enclosure = next(p for p in s2s.parameters if str(p.name) == "enclosure")
     assert enclosure.is_identifier
     assert not enclosure.required
-    assert s2s.unsolved
+    assert not s2s.unsolved

@@ -41,6 +41,9 @@ class MeshedGeometry:
     interface_tags : Mapping of str to int, optional
         Tag of each interface between two regions (ADR 0020), in the same facet
         tags as the outer boundaries of ``boundary_tags``. Empty by default.
+    base_dir : Path or None, optional
+        Folder of the model file, for relative paths in physics settings (a
+        shared cache directory, ADR 0022), as the mesher got it; ``None`` if unknown.
     """
 
     handle: Any
@@ -50,6 +53,7 @@ class MeshedGeometry:
     vertices: int
     report: Mapping[str, Any] = field(default_factory=dict)
     interface_tags: Mapping[str, int] = field(default_factory=dict)
+    base_dir: Path | None = None
 
 
 class GeometryMesher(Protocol):

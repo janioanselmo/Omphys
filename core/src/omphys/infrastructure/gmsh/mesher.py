@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,8 @@ class GmshMesher:
     """Mesh a primitive (``source.primitive``) or a CAD file (``source.cad``), or read a mesh.
 
     ``source.cad`` naming STL files (``.stl``) goes to the STL mesher; a
-    ready-made Gmsh mesh (``source.mesh``) is read as it is.
+    ready-made Gmsh mesh (``source.mesh``) is read as it is. The mesh carries
+    ``base_dir`` (the model file's folder), for relative paths in physics settings.
     """
 
     def mesh(
@@ -31,6 +33,12 @@ class GmshMesher:
         SimulationError
             If the source is missing, names neither kind, or cannot be built.
         """
+        return replace(self._mesh(model, source, base_dir), base_dir=base_dir)
+
+    def _mesh(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> MeshedGeometry:
+        """Pick the builder and mesh."""
         if source is not None and "cad" in source and is_stl(source["cad"]):
             return GmshStlMesher().mesh(model, source, base_dir)
         if source is not None and "cad" in source:

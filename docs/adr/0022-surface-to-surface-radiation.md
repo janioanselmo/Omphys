@@ -703,6 +703,70 @@ Choices within the decision, for the author to confirm:
   pointer to `patches: {size: ...}`; the 98 % closure check) are written now
   (`check_patch_count`, `check_closure`) for PR 4 to call.
 
+### Note (2026-12-09): PR 4 implemented (lumped coupling, `patches: boundaries`)
+
+`omphys run` solves `surface_to_surface` with `patches: boundaries` in stationary
+steps. Code: the hook in `core/.../fenicsx/context.py` and `nonlocal_terms.py`, the
+backend wiring in `backend.py` and `nonlinear.py`, the heat side in
+`omphys_heat/infrastructure/fenicsx/enclosure.py` and `radiation/radiosity.py`. Tests:
+`modules/heat/tests/test_radiation_radiosity.py` (radiosity against textbook cases;
+distributed view factors bitwise equal for 1, 2 and 3 fake processes, 2D, 3D and
+axisymmetric) and `modules/heat/tests/integration/test_heat_surface_to_surface.py`
+(tests 6 to 9 below, serial and `mpirun -n 2`). Contract details: ADR 0013, note of
+2026-12-09 (non-local terms).
+
+How the plan was realised, and where it departs from the text above:
+
+- **The hook is `nonlocal_terms`**, not `nonlocal` (a Python keyword). A
+  `NonlocalTerm` has `name`, `coefficients`, `update(u)`, `lagged` and an optional
+  `report()`; `jacobian_action` comes with PR 6. One term per enclosure, one dolfinx
+  constant (the irradiation `G_i`) per boundary.
+- **Option B by default, A as a setting** (answer 4): the new key
+  `discretization.surface_to_surface.irradiation: exact | lagged`. `exact` wraps the
+  SNES residual callback, so `update` runs before every residual evaluation (line
+  search included); with the local Jacobian the convergence is linear, so Newton is
+  allowed 4 × `solver.max_iterations` in that case (`NONLOCAL_ITERATION_FACTOR`).
+  `lagged` holds `G` during each Newton solve and repeats until `G` changes by less
+  than `relative_tolerance`.
+- **Emission as patch means of `ε σ T⁴`** (not `ε σ T̄⁴`), and the view factors
+  corrected in the **finite element areas** of the boundaries: the net radiation of a
+  closed enclosure then sums to zero to round-off, also on axisymmetric models, where
+  the revolved facets (64 sectors) are a little smaller than the surface of revolution
+  (reported as `facet_area_difference` in the manifest).
+- **View factors under MPI:** the radiating facets are gathered on every process
+  (owned exterior facets, oriented away from the solid), each process computes the
+  rows of a share of whole, globally aligned blocks of pairs and the partial rows are
+  summed in canonical order after an `allgather`, so the factors are bitwise the same
+  on any number of processes (a first version that split rows freely differed in the
+  last bits in 3D). Rank 0 reads and writes the cache.
+- **Run-time checks:** `check_patch_count` and `check_closure` (98 %) run at the first
+  update, inside the solve, with the physics named in the message. `patches: facets`
+  (the default) and `{size}` are refused there too, pointing to
+  `patches: boundaries` and PR 5; so are transient steps (PR 7), a physics in a
+  coupled group (ADR 0018) and a field broken by a contact resistance (ADR 0020).
+- **`heat_flow` and `net_radiation`:** `net_radiation` (W, or W/m in plane 2D) is
+  `∫ ε (σ T⁴ − G) ds` on each radiating boundary; `heat_flow` stays the consistent
+  flow conducted out of the solid. On a boundary at a fixed temperature the two differ
+  by what the fixed temperature supplies (zero `heat_flow` on an isothermal body), so
+  test 9 checks the balance on boundaries whose temperature is solved.
+- **Core additions** for this (ADR 0013 note): `context.store`, `context.output_dir`,
+  `context.base_dir` (from `MeshedGeometry.base_dir`, set by `GmshMesher`), and a
+  `BoundaryIntegrand` may map boundaries to integrands.
+
+Measured (serial; the same assertions pass with `mpirun -n 2`, 19 tests in 126 s):
+
+| Test | Case | Result |
+|------|------|--------|
+| 6 | Parallel strips, width 1, gap 0.1, ε 0.8 / 0.5, 800 / 400 K, gap ends open to 0 K | net radiation equals the net-radiation equations with Hottel's `F₁₂` to 1e-10; 1 Newton iteration |
+| 6 | Same, gap/width 0.01 | within `3·gap/width` of the infinite-plate formula |
+| 5 | Second run of the same model | cache hit |
+| 7 | Concentric cylinders (2D), spheres (axisymmetric), cube in a box (3D), fixed temperatures | the closed form with the model's areas to 1e-9; closed enclosure conserved to 1e-9; 2D within 5 % of the true circles |
+| 7, 9 | Heated rod (q = 2e5 W/m³, k = 20, P2) in a shell cooled at 300 K | hottest temperature against the 1D nonlinear reference: 4.0e-3, 9.9e-4 of the rise (h = 0.1, 0.05; second order, the polygonal rod); `heat_flow` at the cold face equals the net radiation to 1e-6; Newton 23 and 34 iterations (exact), 20 outer and 49 Newton iterations (lagged) |
+| 8 | Three-plate duct, one re-radiating, `exact` and `lagged` | net radiation equal to the equations solved in the test to 1e-6 (Newton's tolerance; the re-radiating plate's temperature is solved); 8 Newton iterations (exact), 11 outer (lagged) |
+
+Timing (serial, shared machine): the axisymmetric spheres (64 sectors) take about
+100 s, the 3D boxes 16 s, every other case below 2 s.
+
 ## References
 
 - COMSOL AB, *Heat Transfer Module User's Guide*, COMSOL 6.4:

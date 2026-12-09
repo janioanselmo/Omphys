@@ -60,6 +60,21 @@ exactly, and through a fixed-temperature face they converge faster than the
 gradient. :meth:`HeatFenicsxFormulation.gradient_heat_flow` gives the flow from
 the gradient, for comparison.
 
+Surface-to-surface radiation (ADR 0022) adds, on each surface :math:`\Gamma_i` of an
+enclosure,
+
+.. math::
+
+    \int_{\Gamma_i} \varepsilon_i \sigma T^4 v \, ds - \int_{\Gamma_i} \varepsilon_i G_i v \, ds
+
+to :math:`N`, with the irradiation :math:`G_i` of the patch (one per named boundary,
+``patches: boundaries``) a constant that the radiosity balance computes from the
+temperature of every surface: a non-local term
+(:meth:`HeatFenicsxFormulation.nonlocal_terms`, see
+:mod:`~omphys_heat.infrastructure.fenicsx.enclosure`), which the backend updates before
+every residual evaluation of Newton's method. Its net radiation per surface is
+reported as ``net_radiation``.
+
 A thermal contact resistance :math:`R_c` on an interface :math:`\Gamma` between a
 first region :math:`a` and a second :math:`b` (ADR 0020, class 2) breaks the
 temperature there: the backend solves one temperature per continuity group
@@ -94,11 +109,11 @@ from omphys.infrastructure.fenicsx import (
     FenicsxContext,
     LinearForms,
     NonlinearTerms,
+    NonlocalTerm,
 )
+from omphys_heat.infrastructure.fenicsx.enclosure import STEFAN_BOLTZMANN, radiation_enclosures
 
 FIELD = "temperature"
-STEFAN_BOLTZMANN = 5.670374419e-8
-"""Stefan-Boltzmann constant, in W/(m^2*K^4) (exact in the 2019 SI)."""
 TEMPERATURE_PARAMETERS = ("temperature", "external_temperature", "ambient_temperature")
 """Condition parameters that are temperatures, for Newton's starting value."""
 HEAT_FLOW_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
@@ -206,7 +221,7 @@ class HeatFenicsxFormulation:
                 ds = context.ds(condition.boundaries)
                 a += h_ufl * t * v * ds
                 rhs += h_ufl * context.value(t_ext) * v * ds
-            elif kind in ("radiation", "thermal_contact"):
+            elif kind in ("radiation", "surface_to_surface", "thermal_contact"):
                 continue  # in :meth:`nonlinear` and :meth:`contact`
             elif kind == "surface_heat_source":
                 # Heat deposited on an interface (ADR 0020): T is continuous, so v('+') = v('-').
@@ -299,7 +314,9 @@ class HeatFenicsxFormulation:
     ) -> NonlinearTerms | None:
         """Build the nonlinear terms; ``None`` when the problem is linear.
 
-        Radiation gives ``eps sigma (T^4 - T_amb^4) v ds``; a conductivity
+        Radiation gives ``eps sigma (T^4 - T_amb^4) v ds``; surface-to-surface
+        radiation gives ``eps (sigma T^4 - G) v ds`` on each surface of an enclosure,
+        ``G`` set by :meth:`nonlocal_terms`; a conductivity
         tabulated in temperature gives ``k(T) grad T . grad v dx``; a heat
         flux or source that depends on the temperature gives ``-q(T) v ds``
         or ``-Q(T) v dx``; a convection whose coefficient depends on the
@@ -344,12 +361,34 @@ class HeatFenicsxFormulation:
             power = source.parameters.value("power_density")
             if _on_field(power):
                 terms.append(-context.value(power, fields) * v * context.dx(source.regions))
+        terms.extend(e.residual(u, v) for e in radiation_enclosures(context, setup, u))
         if not terms:
             return None
         form = terms[0]
         for term in terms[1:]:
             form = form + term
         return NonlinearTerms(form, self._guess(context, setup, tables))
+
+    def nonlocal_terms(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[NonlocalTerm]:
+        """Return one term per radiation enclosure: its irradiation constants and update.
+
+        Cheap: the geometry and the view factors wait for the first update (see
+        :mod:`~omphys_heat.infrastructure.fenicsx.enclosure`). ``irradiation: lagged``
+        in ``discretization.surface_to_surface`` makes the terms lagged (ADR 0022
+        option A).
+        """
+        return [
+            NonlocalTerm(
+                e.name,
+                tuple(e.irradiation),
+                e.update,
+                lagged=e.settings.irradiation == "lagged",
+                report=e.report,
+            )
+            for e in radiation_enclosures(context, setup, u)
+        ]
 
     @staticmethod
     def _guess(
@@ -381,8 +420,19 @@ class HeatFenicsxFormulation:
         domain: the backend derives it from the residual of the weak form, whose
         boundary terms are outflows (``h (T - T_inf)``, ``-q``, radiation), so its
         sign and unit are those of ``-k grad(T) . n`` integrated over the boundary.
+
+        With surface-to-surface radiation, also ``net_radiation`` on each radiating
+        boundary: the net radiation leaving it, ``eps (sigma T^4 - G)`` integrated, in
+        the same unit (it is part of ``heat_flow``).
         """
-        return [BoundaryReaction("heat_flow", HEAT_FLOW_UNITS[context.boundary_measure_unit])]
+        unit = HEAT_FLOW_UNITS[context.boundary_measure_unit]
+        items: list[BoundaryIntegrand | BoundaryReaction] = [BoundaryReaction("heat_flow", unit)]
+        net: dict[str, Any] = {}
+        for enclosure in radiation_enclosures(context, setup, u):
+            net.update(enclosure.net_radiation(u))
+        if net:
+            items.append(BoundaryIntegrand("net_radiation", unit, net))
+        return items
 
     @staticmethod
     def gradient_heat_flow(

@@ -112,7 +112,7 @@ above: 25 pseudo-steps, 229 iterations (241 in the transient warm-up).
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -233,6 +233,11 @@ class NewtonSolver:
     mesh : Any, optional
         The mesh the residual is integrated on (the parent mesh of block
         residuals); by default the unknown's.
+    update : callable, optional
+        ``update(u)``, called with the iterate before every residual
+        evaluation, also those of the continuation: the coefficients of
+        non-local terms (ADR 0022, see
+        :mod:`~omphys.infrastructure.fenicsx.nonlocal_terms`).
     """
 
     def __init__(
@@ -245,9 +250,12 @@ class NewtonSolver:
         entity_maps: Sequence[Any] = (),
         measures: Sequence[Any] = (),
         mesh: Any = None,
+        update: Callable[[Any], None] | None = None,
     ) -> None:
         """Compile the residual and its Jacobian; the continuation is compiled on first need."""
         from dolfinx.fem.petsc import NonlinearProblem
+
+        from omphys.infrastructure.fenicsx.nonlocal_terms import install_update
 
         self.u = u
         self.residual = residual
@@ -267,6 +275,9 @@ class NewtonSolver:
             kind="mpi" if self.blocked else None,
             entity_maps=self.entity_maps or None,
         )
+        self.update = update
+        if update is not None:
+            install_update(self.problem, u, update)
         self.rtol = float(self.problem.solver.getTolerances()[0])
         """The study's relative tolerance (see :func:`_guess_free_rtol`)."""
         self.statistics = NewtonStatistics()
@@ -419,6 +430,10 @@ class _PseudoTransient:
             kind="mpi" if newton.blocked else None,
             entity_maps=maps,
         )
+        if newton.update is not None:
+            from omphys.infrastructure.fenicsx.nonlocal_terms import install_update
+
+            install_update(self.problem, newton.u, newton.update)
 
     def march(self, newton: NewtonSolver, done: NewtonStatistics) -> bool:
         """March in pseudo-time from ``newton.u``, then finish with Newton; return if converged."""

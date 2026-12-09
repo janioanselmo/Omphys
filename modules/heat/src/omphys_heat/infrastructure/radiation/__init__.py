@@ -1,8 +1,8 @@
-"""Surface-to-surface radiation: view factors between patches (ADR 0022, PRs 1 and 2).
+"""Surface-to-surface radiation: view factors and the radiosity balance (ADR 0022).
 
-Pure numpy, no FEM engine: the package installs and is tested without dolfinx. Numpy is
-imported at module level here; nothing else in ``omphys_heat`` imports this package yet
-(the wiring into the heat formulation is ADR 0022's PR 4).
+Pure numpy, no FEM engine: the package installs and is tested without dolfinx. The heat
+formulation (``omphys_heat.infrastructure.fenicsx.enclosure``) uses it for the
+enclosures of ``surface_to_surface`` conditions.
 
 Typical use::
 
@@ -10,6 +10,7 @@ Typical use::
     raw = compute_view_factors(mesh, ViewFactorSettings(method="auto"))
     vf = correct_view_factors(raw, closed=True)  # reciprocity and summation
     vf.factors  # F_ab, dimensionless; vf.ambient_factors for open patches
+    g = irradiation(vf.factors, vf.ambient_factors, eps, emitted, ambient_power)
 """
 
 from omphys_heat.infrastructure.radiation.cache import (
@@ -22,17 +23,23 @@ from omphys_heat.infrastructure.radiation.correction import (
     OpenEnclosureError,
     correct_view_factors,
 )
+from omphys_heat.infrastructure.radiation.radiosity import irradiation, radiosity
 from omphys_heat.infrastructure.radiation.surfaces import RevolvedSurface, SurfaceMesh, revolve
 from omphys_heat.infrastructure.radiation.view_factors import (
+    AXISYMMETRIC_SECTORS,
     METHODS,
+    Communicator,
     ViewFactors,
     ViewFactorSettings,
     compute_axisymmetric_view_factors,
     compute_view_factors,
+    view_factor_key,
 )
 
 __all__ = [
+    "AXISYMMETRIC_SECTORS",
     "METHODS",
+    "Communicator",
     "CorrectedViewFactors",
     "OpenEnclosureError",
     "RevolvedSurface",
@@ -43,7 +50,10 @@ __all__ = [
     "compute_axisymmetric_view_factors",
     "compute_view_factors",
     "correct_view_factors",
+    "irradiation",
     "load_view_factors",
+    "radiosity",
     "revolve",
     "save_view_factors",
+    "view_factor_key",
 ]

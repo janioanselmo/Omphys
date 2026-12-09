@@ -21,6 +21,8 @@ from omphys.infrastructure.fenicsx.context import (
     FenicsxFormulation,
     LinearForms,
     NonlinearTerms,
+    Nonlocal,
+    NonlocalTerm,
     Storage,
 )
 from omphys.infrastructure.fenicsx.transient import (
@@ -45,6 +47,8 @@ __all__ = [
     "LinearForms",
     "NewtonThetaStepper",
     "NonlinearTerms",
+    "Nonlocal",
+    "NonlocalTerm",
     "Storage",
     "ThetaStepper",
     "integrate",

@@ -91,6 +91,7 @@ from omphys.infrastructure.fenicsx.coupling import (
     load_coupling,
 )
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
+from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
@@ -227,6 +228,9 @@ class _Member:
         self.previous = fem.Function(forms.space)
         self.iterate = fem.Function(forms.space)
         self.terms = self.formulation.nonlinear(self.context, self.setup, self.u)
+        refuse_nonlocal(
+            self.formulation, self.context, self.setup, self.u, "in a coupled group (ADR 0018)"
+        )
         if not self.quasi_static:
             storage_of = getattr(self.formulation, "storage", None)
             if storage_of is not None:

@@ -1108,11 +1108,15 @@ name = "omphys-heat"
 version = "0.0.1"
 source = { editable = "modules/heat" }
 dependencies = [
+    { name = "numpy" },
     { name = "omphys" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "omphys", editable = "core" }]
+requires-dist = [
+    { name = "numpy", specifier = ">=2.1" },
+    { name = "omphys", editable = "core" },
+]
 
 [[package]]
 name = "omphys-multiphysics"

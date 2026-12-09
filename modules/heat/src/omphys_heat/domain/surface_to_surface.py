@@ -46,12 +46,17 @@ VIEW_FACTOR_METHODS = ("auto", "unobstructed", "hybrid")
 PLANNED_METHODS = ("hemicube",)
 """``view_factors`` named by ADR 0022 for later; refused with a clear message."""
 
+IRRADIATION_STRATEGIES = ("exact", "lagged")
+"""``irradiation``: ``exact`` updates the irradiation before every residual evaluation of
+Newton's method (ADR 0022 option B, the default); ``lagged`` holds it during each Newton
+solve and iterates (option A, a fallback)."""
+
 DEFAULT_RAYS = 16
 DEFAULT_MAX_PATCHES = 20_000
 DEFAULT_CLOSURE_TOLERANCE = 0.02
 
-UNSOLVED = "surface-to-surface radiation is validated but not yet solved (ADR 0022 PR 4)"
-"""Why ``omphys run`` refuses a model with the condition, until the solver exists."""
+SOLVED_PATCHES = ("boundaries",)
+"""Patch kinds ``omphys run`` solves; the others are validated but refused (ADR 0022 PR 5)."""
 
 
 class PatchKind(Enum):
@@ -101,6 +106,8 @@ class SurfaceToSurfaceSettings:
         Where the cache goes: ``None`` (default) for ``cache/`` in the results
         folder; otherwise a directory shared between runs and models
         (relative paths are taken from the model file's folder).
+    irradiation : str, optional
+        One of :data:`IRRADIATION_STRATEGIES`; ``exact`` by default.
 
     Raises
     ------
@@ -116,9 +123,15 @@ class SurfaceToSurfaceSettings:
     closure_tolerance: float = DEFAULT_CLOSURE_TOLERANCE
     cache: bool = True
     cache_directory: str | None = None
+    irradiation: str = "exact"
 
     def __post_init__(self) -> None:
         """Check the settings."""
+        if self.irradiation not in IRRADIATION_STRATEGIES:
+            msg = (
+                f"irradiation must be {_choices(IRRADIATION_STRATEGIES)}, got {self.irradiation!r}"
+            )
+            raise SettingsError(msg, ("irradiation",))
         if self.view_factors in PLANNED_METHODS:
             msg = (
                 f"view_factors: {self.view_factors} is not available yet (ADR 0022); use "
@@ -168,10 +181,11 @@ class SurfaceToSurfaceSettings:
             cache = "cache next to the results"
         else:
             cache = f"cache in {self.cache_directory}"
+        lagged = ", irradiation lagged" if self.irradiation == "lagged" else ""
         return (
             f"surface_to_surface: {patches} (at most {self.max_patches} per enclosure), "
             f"view factors {self.view_factors}{rays}, closed surfaces checked to "
-            f"{1 - self.closure_tolerance:.0%}, {cache}"
+            f"{1 - self.closure_tolerance:.0%}, {cache}{lagged}"
         )
 
 
@@ -182,6 +196,7 @@ SETTING_NAMES = (
     "max_patches",
     "closure_tolerance",
     "cache",
+    "irradiation",
 )
 """Keys of ``discretization.surface_to_surface``."""
 
@@ -207,8 +222,9 @@ def read_settings(raw: object) -> SurfaceToSurfaceSettings:
         msg = f"unknown setting {unknown[0]!r}; accepted: {', '.join(SETTING_NAMES)}"
         raise SettingsError(msg, (unknown[0],))
     given: dict[str, object] = {}
-    if "view_factors" in raw:
-        given["view_factors"] = _text(raw["view_factors"], "view_factors")
+    for name in ("view_factors", "irradiation"):
+        if name in raw:
+            given[name] = _text(raw[name], name)
     for name in ("rays", "max_patches", "closure_tolerance"):
         if name in raw:
             given[name] = raw[name]

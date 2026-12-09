@@ -7,9 +7,10 @@ lookups themselves. dolfinx and ufl are imported inside the methods.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
+from pathlib import Path
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
@@ -40,6 +41,8 @@ __all__ = [
     "FenicsxFormulation",
     "LinearForms",
     "NonlinearTerms",
+    "Nonlocal",
+    "NonlocalTerm",
     "Storage",
     "WeightedMeasure",
     "interpolate_table",
@@ -90,6 +93,53 @@ class NonlinearTerms:
 
 
 @dataclass(slots=True)
+class NonlocalTerm:
+    """Data of a residual term that is not a local UFL form of the field (ADR 0022, §3).
+
+    Some terms depend on the field everywhere at once, such as the irradiation
+    of a surface in a radiation enclosure, which depends on the temperature of
+    every surface it sees. The formulation writes them in its
+    :meth:`~FenicsxFormulation.nonlinear` forms with ``coefficients`` (dolfinx
+    constants or functions) that it computes from the field in ``update``. The
+    backend calls ``update`` with the current field before every evaluation of
+    the residual of Newton's method (so the residual is exact) and before the
+    consistent boundary flow is taken from it; the Jacobian is UFL's derivative
+    of the forms with the coefficients held fixed (a *local* Jacobian, so the
+    convergence is that of a quasi-Newton method: linear).
+
+    With ``lagged`` the backend instead keeps the coefficients fixed during each
+    Newton solve and iterates: update, solve, until the coefficients change by
+    less than the study's relative tolerance (a fixed point, or Picard,
+    iteration; ADR 0022 option A, a fallback).
+
+    Parameters
+    ----------
+    name : str
+        What the term is, for messages (e.g. ``surface-to-surface radiation in
+        enclosure oven``).
+    coefficients : tuple
+        The dolfinx constants or functions the forms of ``nonlinear`` use and
+        ``update`` sets.
+    update : callable
+        ``update(u)``: compute the coefficients from the field ``u`` (the
+        function given to :meth:`Nonlocal.nonlocal_terms`, which already holds
+        the values to use). Collective under MPI: every process calls it.
+    lagged : bool, optional
+        Iterate the coefficients outside Newton's method (see above).
+    report : callable, optional
+        ``report()``: a JSON-serialisable mapping for the run manifest (sizes,
+        settings, corrections, counts), with an optional ``summary`` line that
+        ``omphys run`` prints.
+    """
+
+    name: str
+    coefficients: tuple[Any, ...]
+    update: Callable[[Any], None]
+    lagged: bool = False
+    report: Callable[[], Mapping[str, Any]] | None = None
+
+
+@dataclass(slots=True)
 class BoundaryIntegrand:
     """A quantity a physics reports for each named boundary: the integral of a UFL expression.
 
@@ -104,7 +154,10 @@ class BoundaryIntegrand:
     unit : str
         SI unit of the integral (see :attr:`FenicsxContext.boundary_measure_unit`).
     integrand : Any
-        Scalar UFL expression on the solved field, e.g. ``-k grad(T) . n``.
+        Scalar UFL expression on the solved field, e.g. ``-k grad(T) . n``;
+        or a mapping from boundary names to such expressions, to report the
+        quantity on those boundaries only, each with its own integrand (e.g. the
+        net radiation of the surfaces of an enclosure, ADR 0022).
     """
 
     name: str
@@ -288,6 +341,35 @@ class Storage(Protocol):
         ...
 
 
+class Nonlocal(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: non-local residual terms (ADR 0022, §3).
+
+    The method is not called ``nonlocal`` (the ADR's name), which is a Python keyword.
+    """
+
+    def nonlocal_terms(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[NonlocalTerm]:
+        """Return the non-local terms whose coefficients the forms of ``nonlinear`` use.
+
+        Called by the backend after :meth:`FenicsxFormulation.nonlinear`, with the
+        same context and function; it should be cheap (the expensive set-up, such
+        as view factors, can wait for the first ``update``, which the backend
+        calls once at the start of the solve, outside Newton's method). An empty
+        list when the setup has none.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`FenicsxFormulation.nonlinear`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        u : Any
+            The same function given to :meth:`FenicsxFormulation.nonlinear`.
+        """
+        ...
+
+
 class FenicsxFormulation(Protocol):
     """Weak form of one physics for FEniCSx, published by a module (``omphys.fenicsx``).
 
@@ -318,6 +400,11 @@ class FenicsxFormulation(Protocol):
 
     A formulation may also define ``derived_fields`` (see :class:`DerivedFields`):
     fields computed from the solution (a stress), written next to it.
+
+    A formulation may also define ``nonlocal_terms`` (see :class:`Nonlocal`): terms of
+    the residual computed from the field everywhere at once (the irradiation of a
+    radiation enclosure, ADR 0022), updated by the backend before every residual
+    evaluation.
 
     A formulation may also define ``storage`` (see :class:`Storage`): a stored
     quantity that is nonlinear in the field (a heat capacity tabulated in
@@ -439,6 +526,16 @@ class FenicsxContext:
         Empty unless the field is broken along contact interfaces (see
         :mod:`~omphys.infrastructure.fenicsx.blocks`); :meth:`form` passes them on.
         """
+        self.store: dict[str, Any] = {}
+        """Objects a formulation shares between its methods for this context.
+
+        For example the constants its ``nonlinear`` forms use and its
+        ``nonlocal_terms`` update (ADR 0022); the backend never reads it.
+        """
+        self.output_dir: Path | None = None
+        """Results folder of the run, set by the backend (e.g. for a cache next to the results)."""
+        self.base_dir: Path | None = getattr(mesh, "base_dir", None)
+        """Folder of the model file (relative paths in settings are taken from it), if known."""
         self.fields: dict[str, Any] = {}
         """dolfinx functions of the fields of *other* physics this one may read, by name.
 

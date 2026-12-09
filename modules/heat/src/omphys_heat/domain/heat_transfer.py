@@ -21,8 +21,8 @@ A model chooses Lagrange elements of degree 1, 2 or 3 for the temperature
 (``discretization: {degree: 2}``, ADR 0017); each is verified by MMS.
 
 Surface-to-surface radiation (``surface_to_surface``, ADR 0022) is validated
-here (:mod:`omphys_heat.domain.surface_to_surface`) but not solved yet:
-``omphys run`` refuses it until ADR 0022 PR 4.
+here (:mod:`omphys_heat.domain.surface_to_surface`) and solved by the heat formulation
+with one patch per named boundary (ADR 0022 PR 4; facets and agglomerated patches: PR 5).
 """
 
 from __future__ import annotations
@@ -42,7 +42,6 @@ from omphys.domain.physics import (
 from omphys.domain.shared import Identifier, Quantity
 from omphys_heat.domain.surface_to_surface import (
     CONDITION,
-    UNSOLVED,
     read_settings,
     surface_to_surface_rules,
 )
@@ -169,7 +168,6 @@ HEAT_TRANSFER = PhysicsInterface(
                 "net-radiation method), and with the ambient for open surfaces (ADR 0022)."
             ),
             placement=Placement.OUTER,
-            unsolved=UNSOLVED,
             with_essential=True,  # a surface at a fixed temperature still radiates
         ),
         BoundaryConditionType(
