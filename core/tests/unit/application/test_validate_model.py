@@ -40,7 +40,14 @@ from omphys.domain.shared import (
     UnitError,
     UnknownEntityError,
 )
-from omphys.domain.study import LinearSolver, Stationary, TimeScheme, Transient
+from omphys.domain.study import (
+    Eigenvalue,
+    LinearSolver,
+    Normalization,
+    Stationary,
+    TimeScheme,
+    Transient,
+)
 
 
 def i(name: str) -> Identifier:
@@ -302,6 +309,54 @@ def test_schema_error_inside_a_transient_step_has_a_clean_location() -> None:
     data = base()
     data["studies"]["main"]["steps"] = [{"type": "transient", "span": {"end": "1 s"}}]
     assert "studies.main.steps[0].span.step: Field required" in messages(run(data))
+
+
+def _eigen(step: dict[str, Any]) -> dict[str, Any]:
+    data = base()
+    data["materials"]["copper"]["properties"] = {"density": "8960 kg/m^3"}
+    data["studies"]["main"]["steps"] = [step]
+    return data
+
+
+def test_eigenvalue_step() -> None:
+    step = {"type": "eigenvalue", "modes": 3, "around": "2 1/min", "normalization": "max"}
+    report = run(_eigen(step))
+    assert report.ok, messages(report)
+    assert report.model is not None
+    [built] = report.model.studies[0].steps
+    assert isinstance(built, Eigenvalue)
+    assert (built.modes, built.normalization) == (3, Normalization.MAX)
+    assert built.target == pytest.approx(2 / 60)
+    defaults = run(_eigen({"type": "eigenvalue"}))
+    assert defaults.model is not None
+    assert defaults.model.studies[0].steps[0] == Eigenvalue()
+
+
+@pytest.mark.parametrize(
+    ("step", "message"),
+    [
+        ({"type": "eigenvalue", "modes": 0}, "modes must be a positive integer"),
+        ({"type": "eigenvalue", "modes": "3"}, "studies.main.steps[0].eigenvalue.modes"),
+        ({"type": "eigenvalue", "around": "1 m"}, "eigenvalue around"),
+        ({"type": "eigenvalue", "normalization": "l2"}, "normalization"),
+        ({"type": "eigenfrequency"}, "use an eigenvalue step for it"),
+        ({"type": "eigenfrequency", "around": "-1 Hz"}, "must not be negative"),
+        (
+            {"type": "eigenvalue", "solver": {"linear_solver": "iterative"}},
+            "direct solver",
+        ),
+    ],
+)
+def test_eigen_step_problems(step: dict[str, Any], message: str) -> None:
+    report = run(_eigen(step))
+    assert not report.ok
+    assert message in messages(report), messages(report)
+
+
+def test_eigenvalue_step_needs_the_mass_properties() -> None:
+    data = _eigen({"type": "eigenvalue"})
+    del data["materials"]["copper"]["properties"]
+    assert "lacks density (needed by eigenvalue steps)" in messages(run(data))
 
 
 def test_coupling_settings_with_the_monolithic_strategy_are_a_located_warning() -> None:

@@ -11,6 +11,10 @@ Parameter values are constants or, where a parameter allows it
 take a name (ADR 0022). Rules that need several conditions or the model's
 space are :data:`SetupRule` functions of the interface, returning
 :class:`Finding` items.
+A physics whose field, units and conditions come from the model file (a
+user-written PDE, ADR 0026) publishes a :class:`ConfigurablePhysics`, whose
+``configure`` turns the model's :class:`EquationBlock` into a
+:class:`ConfiguredPhysics` (an interface and an opaque specification).
 Concrete physics (heat transfer, electric currents, solid mechanics, ...) live
 in modules, never here, and their weak forms live in each module's
 infrastructure (ADR 0008).
@@ -23,6 +27,13 @@ from omphys.domain.physics.conditions import (
     Placement,
     Source,
     SourceType,
+)
+from omphys.domain.physics.configurable import (
+    ConfigurablePhysics,
+    Configure,
+    ConfiguredPhysics,
+    EquationBlock,
+    EquationValue,
 )
 from omphys.domain.physics.discretization import (
     DEFAULT_DEGREE,
@@ -37,6 +48,7 @@ from omphys.domain.physics.interface import (
     SetupRule,
     SetupValue,
     Severity,
+    ValuePath,
     check_initial_value,
 )
 from omphys.domain.physics.parameters import (
@@ -55,8 +67,13 @@ __all__ = [
     "BoundaryCondition",
     "BoundaryConditionKind",
     "BoundaryConditionType",
+    "ConfigurablePhysics",
+    "Configure",
+    "ConfiguredPhysics",
     "Discretization",
     "DiscretizationSection",
+    "EquationBlock",
+    "EquationValue",
     "FieldRank",
     "FieldVariable",
     "Finding",
@@ -75,6 +92,7 @@ __all__ = [
     "Severity",
     "Source",
     "SourceType",
+    "ValuePath",
     "check_initial_value",
     "check_parameters",
     "dependence_listing",

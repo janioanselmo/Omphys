@@ -588,3 +588,44 @@ Zienkiewicz–Xie estimate for the adaptive step; `slepc4py` listed in
 PRs; modes first (PRs 2–3), then dynamics (PRs 4–6), PR 7 after ADR 0026 PR 4.
 The COMSOL and Code_Aster comparisons in this ADR were written from memory and are
 to be checked against COMSOL 6.4 in the verification PRs.
+
+## Notes
+
+- 2026-12-09 (PR 1, foundations): PR 1 of the plan was split. This PR adds only
+  `FieldVariable.time_order` and lists `slepc4py` in `environment.yml`; the
+  eigenvalue step types and their schema go with PR 2 (where they are used), the
+  generalized-α scheme, `spectral_radius`, Rayleigh `damping` and `velocity`
+  initial values with PRs 4–5. The lock was not re-solved: `slepc4py 3.25.2` was
+  already pinned as a dependency of `fenics-dolfinx`, so only `content_hash` of
+  `conda-lock.yml` changed (computed with conda-lock 4.1.0, which reproduces the
+  previous hash from the previous `environment.yml`). Until PR 4, the model
+  validation refuses a transient step on a second-order field.
+- 2026-12-09 (PR 2, eigenvalue steps; choices taken under the author's
+  pre-approval): `Eigenfrequency` and `Eigenvalue` carry `modes`, `around`,
+  `normalization`, `physics`, `solver` and, for the shape every step shares,
+  `coupling_strategy`/`coupling`; only the direct solver is accepted (an
+  iterative one is refused with a message naming LOBPCG). `around: 0` (the
+  default) uses the shift `-1e-6 max_i(K_ii/M_ii)`; any other value is used as
+  given (`(2π f)²` or the rate). A zero eigenvalue is one below
+  `max(1e-8 max|λ|, 1e-14 max_i(K_ii/M_ii))`. `max` normalisation divides by the
+  largest absolute nodal value over every component. Each physics of the step is
+  solved alone (the model refuses physics of the same step that read each other
+  or are coupled); fields of earlier steps are read at their result; a mode is not
+  a state (the next step starts before it, and the step does not count as solving
+  the physics for initial values). Probes are not sampled and no field summary is
+  given for modes (their scale is arbitrary); the manifest gets a `modes` list and
+  `omphys run` one line per physics and step. The port is `EigenSolver`
+  (`application/ports/eigen.py`, opaque engine matrices); the residual is computed
+  explicitly. Measured (heat slab, fixed ends, 10/20/40 cells): rates 2.00 (P1)
+  and 3.99–4.00 (P2); the same under `mpirun -n 2`.
+- 2026-12-09 (PR 3, solid natural modes): `DISPLACEMENT` has `time_order=2`;
+  `mass` is `ρ u·v dx` (it refuses transient steps until PR 4); `density` is
+  flagged as needed by transient (and so eigenvalue) steps, still optional for
+  stationary ones. The fixed–free and free–free bars are plane-stress strips
+  with rollers on the long sides and ν = 0 (the module has no 1D model), whose
+  low modes are exactly the 1D ones. Measured: cantilever (3D, P2 tetrahedra of
+  25 mm) 40.814/40.815 Hz (+0.11 % from Euler–Bernoulli) and 252.94/252.95 Hz
+  (−1.0 %); first bar mode against `sin(πx/2L)`, relative L2 error 2.7e-6 (P2).
+  Bar rates 2.01, 2.05 (P1) and 4.05, 4.09 (P2); the cantilever frequencies are
+  the same under `mpirun -n 2` to 1e-10 Hz. The bar tests all pass under `mpirun
+  -n 2`.

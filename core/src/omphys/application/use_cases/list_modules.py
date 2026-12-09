@@ -9,7 +9,7 @@ from omphys.application.ports.module_source import ModuleSource
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.modules.manifest import ModuleManifest
 from omphys.domain.modules.registry import ModuleRegistry
-from omphys.domain.physics import PhysicsInterface
+from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface
 from omphys.domain.shared.errors import InvariantViolationError, UnknownEntityError
 
 
@@ -98,15 +98,16 @@ class InterfaceReport:
 
     Parameters
     ----------
-    physics : tuple of PhysicsInterface
-        The physics interfaces that loaded, sorted by name.
+    physics : tuple of PhysicsInterface or ConfigurablePhysics
+        The physics interfaces that loaded, sorted by name; a physics
+        configured by the model (ADR 0026) has no fixed interface.
     couplings : tuple of CouplingInterface
         The coupling interfaces that loaded, sorted by name (ADR 0018).
     problems : tuple of str
         One message per entry point that failed to load.
     """
 
-    physics: tuple[PhysicsInterface, ...]
+    physics: tuple[PhysicsInterface | ConfigurablePhysics, ...]
     couplings: tuple[CouplingInterface, ...]
     problems: tuple[str, ...]
 
@@ -132,7 +133,7 @@ def list_interfaces(physics: PhysicsCatalog, couplings: CouplingCatalog) -> Inte
         The interfaces that loaded and a problem for each one that did not.
     """
     problems: list[str] = []
-    loaded_physics: list[PhysicsInterface] = []
+    loaded_physics: list[PhysicsInterface | ConfigurablePhysics] = []
     for name in physics.names():
         try:
             loaded_physics.append(physics.get(name))

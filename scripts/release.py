@@ -39,6 +39,7 @@ PACKAGES: tuple[str, ...] = (
     "modules/electric",
     "modules/solid",
     "modules/species",
+    "modules/pde",
     "modules/multiphysics",
 )
 

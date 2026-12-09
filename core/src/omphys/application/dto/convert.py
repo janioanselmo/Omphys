@@ -19,6 +19,8 @@ from omphys.application.dto.schema import (
     CouplingDoc,
     CouplingSettingsDoc,
     DiscretizationDoc,
+    EigenfrequencyDoc,
+    EigenvalueDoc,
     ExpressionDoc,
     GeometryDoc,
     InterfaceDoc,
@@ -71,7 +73,11 @@ from omphys.domain.materials import (
 from omphys.domain.model import MaterialAssignment, ModelValidationError, SimulationModel
 from omphys.domain.physics import (
     BoundaryCondition,
+    ConfigurablePhysics,
+    ConfiguredPhysics,
     Discretization,
+    EquationBlock,
+    EquationValue,
     FieldVariable,
     InitialCondition,
     ParameterInput,
@@ -105,7 +111,10 @@ from omphys.domain.study import (
     AdaptiveStepping,
     CouplingSettings,
     CouplingStrategy,
+    Eigenfrequency,
+    Eigenvalue,
     LinearSolver,
+    Normalization,
     SolverSettings,
     Stationary,
     Step,
@@ -377,8 +386,11 @@ class _Converter:
         self.warnings: list[Problem] = []
         self.notes: list[Problem] = []
         self.coordinates: tuple[str, ...] = COORDINATES
+        self.space: Space | None = None
         self.interfaces: dict[str, PhysicsInterface] = {}
         """Interface of each physics label whose type is known (for the fields of the others)."""
+        self.configured: dict[str, ConfiguredPhysics] = {}
+        """What each configurable physics made of its ``equation`` block (ADR 0026)."""
 
     def other_fields(self, label: str) -> tuple[FieldVariable, ...]:
         """Fields of the other physics of the model, which expressions may read (ADR 0018).
@@ -425,16 +437,24 @@ class _Converter:
             self.warnings.extend(Problem.warning(w, location) for w in checked.warnings)
 
     def model(self, doc: ModelDoc) -> SimulationModel | None:
-        self.coordinates = Space(doc.geometry.space).coordinates
+        self.space = Space(doc.geometry.space)
+        self.coordinates = self.space.coordinates
         name = self.attempt(("name",), lambda: Identifier(doc.name))
         geometry = self.geometry(doc.geometry)
         mesh = self.mesh(doc.mesh)
         assignments = [self.material(label, m, doc.name) for label, m in doc.materials.items()]
         for label, p in doc.physics.items():
             try:
-                self.interfaces[label] = self.catalog.get(p.type)
+                found = self.catalog.get(p.type)
             except DomainError:
                 continue  # reported by :meth:`physics`
+            if isinstance(found, ConfigurablePhysics):
+                configured = self.configure(label, p, found)
+                if configured is not None:
+                    self.configured[label] = configured
+                    self.interfaces[label] = configured.interface
+            else:
+                self.interfaces[label] = found
         physics = [self.physics(label, p) for label, p in doc.physics.items()]
         couplings = [self.coupling(label, c) for label, c in doc.couplings.items()]
         studies = [self.study(label, s) for label, s in doc.studies.items()]
@@ -620,9 +640,81 @@ class _Converter:
             return None
         return self.attempt(where, partial(build, scope=scope), doc, interface)
 
+    def configure(
+        self, label: str, doc: PhysicsDoc, physics: ConfigurablePhysics
+    ) -> ConfiguredPhysics | None:
+        """Read the ``equation`` block of a configurable physics and configure it (ADR 0026).
+
+        Problems point inside the block: the values it cannot read, then those
+        ``configure`` finds (a :class:`SettingsError` carries its path).
+        """
+        where: Location = ("physics", label, "equation")
+        if doc.equation is None:
+            msg = (
+                f"physics {label}: type {physics.name} is configured by the model and needs "
+                "an 'equation' block"
+            )
+            self.problems.append(Problem(msg, ("physics", label)))
+            return None
+        block = self.equation_block(where, doc.equation)
+        if block is None:
+            return None
+        assert self.space is not None
+        return self.attempt(where, physics.configured, block, self.space)
+
+    def equation_block(self, where: Location, raw: dict[Any, Any]) -> EquationBlock | None:
+        """Turn a block of the model file into an :class:`EquationBlock`, locating problems."""
+        entries: dict[str, EquationValue] = {}
+        good = True
+        for key, value in raw.items():
+            if not isinstance(key, str):
+                self.problems.append(Problem(f"a key must be a name, got {key!r}", where))
+                good = False
+                continue
+            node = self.equation_value((*where, key), key, value)
+            if node is None:
+                good = False
+            else:
+                entries[key] = node
+        return EquationBlock.of(entries) if good else None
+
+    def equation_value(self, where: Location, name: str, raw: Any) -> EquationValue | None:
+        """Read one node of an equation block: expressions and tables are parsed here."""
+        if isinstance(raw, dict):
+            if "expression" in raw or "table" in raw:  # never a constant: an Expression
+                return self.attempt(where, _varying, name, raw)
+            return self.equation_block(where, raw)
+        if isinstance(raw, list):
+            items = [
+                self.equation_value((*where, index), name, item) for index, item in enumerate(raw)
+            ]
+            if any(item is None for item in items):
+                return None
+            return tuple(item for item in items if item is not None)
+        if isinstance(raw, bool) or not isinstance(raw, str | int | float):
+            msg = (
+                f"{name}: expected a name, a value with a unit such as '5 mm', a number, a list, "
+                f"a block, {{expression: ...}} or {{table: ...}}, got {raw!r}"
+            )
+            self.problems.append(Problem(msg, where))
+            return None
+        return raw
+
     def physics(self, label: str, doc: PhysicsDoc) -> PhysicsSetup | None:
         where: Location = ("physics", label)
-        interface = self.attempt((*where, "type"), lambda: self.catalog.get(doc.type))
+        found = self.attempt((*where, "type"), lambda: self.catalog.get(doc.type))
+        interface: PhysicsInterface | None = None
+        configured = self.configured.get(label)
+        if isinstance(found, ConfigurablePhysics):
+            interface = None if configured is None else configured.interface
+        elif found is not None:
+            interface = found
+            if doc.equation is not None:
+                msg = (
+                    f"physics {label}: type {doc.type} takes no 'equation' block; only physics "
+                    "configured by the model do (e.g. pde)"
+                )
+                self.problems.append(Problem(msg, (*where, "equation")))
         conditions = [
             self.with_parameters(
                 (*where, "boundary_conditions", index),
@@ -678,6 +770,8 @@ class _Converter:
                 tuple(i for i in initial if i is not None),
                 discretization,
                 self.other_fields(label),
+                specification=None if configured is None else configured.specification,
+                equation_regions=() if configured is None else configured.regions,
             ),
         )
 
@@ -759,6 +853,8 @@ class _Converter:
         ignores them. A warning, not an error: the model still runs.
         """
         for index, step in enumerate(doc.steps):
+            if isinstance(step, EigenfrequencyDoc | EigenvalueDoc):
+                continue  # no coupling settings: physics are solved on their own
             given = [] if step.coupling is None else list(step.coupling.model_fields_set)
             strategy = step.coupling_strategy or doc.coupling_strategy
             if not given or strategy != "monolithic":
@@ -861,6 +957,13 @@ def _section(interface: PhysicsInterface, name: str, raw: Any) -> tuple[Identifi
     return section.name, section.read(raw)
 
 
+def _varying(name: str, raw: dict[str, Any]) -> Expression:
+    """Read ``{expression: ...}`` or ``{table: ...}`` (ADR 0015) as an expression."""
+    value = parameter_value(name, raw)
+    assert isinstance(value, Expression)
+    return value
+
+
 def _initial(
     variable: str, value: Any, interface: PhysicsInterface | None, scope: Scope
 ) -> InitialCondition:
@@ -925,8 +1028,19 @@ def _coupling_settings(doc: CouplingSettingsDoc | None) -> CouplingSettings:
     return CouplingSettings(**doc.model_dump(exclude_none=True))
 
 
-def _step(doc: StationaryDoc | TransientDoc) -> Step:
+def _step(doc: StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc) -> Step:
     physics = tuple(Identifier(p) for p in doc.physics)
+    if isinstance(doc, EigenfrequencyDoc | EigenvalueDoc):
+        kind = Eigenfrequency if isinstance(doc, EigenfrequencyDoc) else Eigenvalue
+        unit = "Hz" if kind is Eigenfrequency else "1/s"
+        around = Quantity.of(0, unit) if doc.around is None else quantity(doc.around)
+        return kind(
+            doc.modes,
+            around,
+            Normalization(doc.normalization),
+            physics,
+            _solver(doc.solver),
+        )
     strategy = None if doc.coupling_strategy is None else CouplingStrategy(doc.coupling_strategy)
     coupling = _coupling_settings(doc.coupling)
     if isinstance(doc, StationaryDoc):
