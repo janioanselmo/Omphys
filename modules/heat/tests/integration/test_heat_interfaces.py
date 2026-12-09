@@ -9,6 +9,10 @@
 - Orientation: ``∫ n('+') . e_x dS`` over the interface between two
   rectangles is +L with ``between: [left, right]`` and -L reversed (UFL's own
   side is arbitrary); on an axisymmetric model ``∫ 1 dS`` is 2 pi r h.
+- Interface flows (PR 4): on the wall, the heat leaving copper into the
+  junction and leaving steel into it equal the analytic values and add up to
+  -q_s; the outer flows add up to q_s. On the MMS, the flows leaving each side
+  converge to -20/pi and -30/pi W/m.
 - MMS, 2D: T = 300 K + 10 K sin(pi y) phi(x), phi = x on the left square,
   1.5 - 0.5 x on the right one (k = 1 and 3 W/(m K)): the flux jumps by
   q_s = 25 sin(pi y) W/m^2 at x = 1 m. The largest error on a line converges
@@ -115,6 +119,32 @@ def test_surface_source_on_a_wall_junction(
     assert len(line) == 31
     for x, value in line:
         assert value == pytest.approx(exact(x), abs=1e-8)
+
+
+@pytest.mark.parametrize("between", ["copper, steel", "steel, copper"])
+def test_interface_flows_close_the_balance(
+    between: str, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    joint = "{type: surface_heat_source, boundaries: joint, heat_flux: 50 kW/m^2}"
+    name = f"flow_{between.split(',')[0]}"
+    report = run(
+        write_model(name, WALL.format(name=name, between=between, joint=joint)),
+        shared_dir / name,
+    )
+    assert report.ok, [str(p) for p in report.problems]
+    g1, g2 = K_COPPER / L_COPPER, K_STEEL / L_STEEL
+    t_joint = (Q_S + g1 * T_HOT + g2 * T_COLD) / (g1 + g2)
+    entries = report.manifest["boundary_quantities"]
+    outer = {e["boundary"]: e["value"] for e in entries if "from" not in e}
+    sides = {(e["from"], e["to"]): e["value"] for e in entries if "from" in e}
+    first = between.split(",")[0].strip()
+    assert next(iter(sides))[0] == first  # the first region of between comes first
+    assert all(e["boundary"] == "joint" for e in entries if "from" in e)
+    # Leaving copper towards steel: the heat conducted from the hot end, minus nothing.
+    assert sides[("copper", "steel")] == pytest.approx(-g1 * (t_joint - T_HOT), rel=1e-9)
+    assert sides[("steel", "copper")] == pytest.approx(-g2 * (t_joint - T_COLD), rel=1e-9)
+    assert sum(sides.values()) == pytest.approx(-Q_S, rel=1e-9)
+    assert outer["hot"] + outer["cold"] == pytest.approx(Q_S, rel=1e-9)
 
 
 def test_fixed_temperature_on_an_interface(
@@ -353,3 +383,28 @@ def test_mms_runs_end_to_end(write_model: Callable[[str, str], Path], shared_dir
     assert report.ok, [str(p) for p in report.problems]
     probes = {entry["probe"]: entry for entry in report.manifest["probes"]}
     assert probes["centre"]["value"] == pytest.approx(310.0, abs=0.05)
+
+
+def _interface_flows(report: Any) -> dict[tuple[str, str], float]:
+    entries = report.manifest["boundary_quantities"]
+    return {(e["from"], e["to"]): e["value"] for e in entries if "from" in e}
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_interface_flows_converge(
+    degree: int, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """-k dT/dn leaving each side: -20/pi (left, k = 1) and -30/pi W/m (right, k = 3)."""
+    exact = {("left", "right"): -20 / math.pi, ("right", "left"): -30 / math.pi}
+    errors = []
+    for cells in (8, 16):
+        name = f"flow_p{degree}_{cells}"
+        mesh = _squares_file(shared_dir, name, 1.0 / cells)
+        text = MMS.format(name=name, mesh=mesh.name, degree=degree, exact=EXACT)
+        report = run(write_model(name, text), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        flows = _interface_flows(report)
+        assert sum(flows.values()) == pytest.approx(-50 / math.pi, rel=0.05)
+        errors.append(max(abs(flows[k] - v) for k, v in exact.items()))
+    assert errors[-1] < errors[0] / 2 ** (degree + 0.5), errors
+    assert errors[-1] < (0.1 if degree == 1 else 1e-3), errors

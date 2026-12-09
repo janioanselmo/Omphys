@@ -131,6 +131,10 @@ class BoundaryQuantity:
         for a flow from the residual of the θ scheme, ``t_n + θ dt``
         of the last time step (the final time with backward Euler, the middle
         of the last step with Crank-Nicolson); ``None`` for a stationary step.
+    sides : tuple of (str, str) or None, optional
+        On an interface between regions (ADR 0020): the region the flow leaves
+        and the region it enters (``value`` is the flow leaving the first of the
+        two); ``None`` on an outer boundary.
     """
 
     study: str
@@ -141,6 +145,7 @@ class BoundaryQuantity:
     unit: str
     value: float
     time: float | None = None
+    sides: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
