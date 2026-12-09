@@ -1,0 +1,206 @@
+r"""Declarative description of the transport of one diluted species.
+
+Strong form, for the molar concentration :math:`c` in mol/m³, written as a
+conservation law with the total molar flux
+:math:`\mathbf{N} = -D \nabla c + \mathbf{u} c` in mol/(m²·s):
+
+.. math::
+
+    \frac{\partial c}{\partial t} + \nabla \cdot (-D \nabla c + \mathbf{u} c) + k c = R
+
+with :math:`D` the diffusivity (m²/s, a material property), :math:`\mathbf{u}`
+a given velocity (m/s, source ``advection``), :math:`k` a first-order rate
+constant (1/s, source ``reaction``: the species is consumed at the rate
+:math:`k c`) and :math:`R` a production rate (mol/(m³·s), source
+``species_source``). For a divergence-free velocity the advective term is the
+usual :math:`\mathbf{u} \cdot \nabla c`.
+
+Boundary conditions: a fixed concentration (also on interfaces), an inward
+normal molar flux :math:`-\mathbf{N} \cdot \mathbf{n} = N_0`, mass transfer to
+a surrounding fluid :math:`-\mathbf{N} \cdot \mathbf{n} = k_m (c_\infty - c)`,
+and ``outflow`` (:math:`-D \nabla c \cdot \mathbf{n} = 0`: the species leaves
+with the flow). Boundaries without a condition are impermeable,
+:math:`\mathbf{N} \cdot \mathbf{n} = 0` (which is :math:`-D \nabla c \cdot
+\mathbf{n} = 0` where the velocity is tangent to the boundary); an outlet of
+the flow needs ``outflow``.
+
+The velocity components are named after the coordinates of the model's space
+(``velocity_x``, ``velocity_y``, ``velocity_z``; ``velocity_r`` and
+``velocity_z`` on ``2d_axisymmetric`` models); components not given are zero.
+The advection source also switches on the streamline-upwind Petrov-Galerkin
+stabilisation (``streamline_stabilization: 1``) for high cell Péclet numbers.
+The weak form lives in ``omphys_species.infrastructure.fenicsx``. This module
+is pure Python.
+
+``varies_in`` states which parameters may be expressions or tables and what
+they may depend on (ADR 0015): space and time, never the concentration (the
+problem stays linear). A model chooses Lagrange elements of degree 1 or 2
+(``discretization: {degree: 2}``, ADR 0017); each is verified by MMS.
+"""
+
+from __future__ import annotations
+
+from omphys.domain.expressions import Dependence
+from omphys.domain.physics import (
+    BoundaryConditionKind,
+    BoundaryConditionType,
+    FieldVariable,
+    ParameterSpec,
+    PhysicsInterface,
+    Placement,
+    SourceType,
+)
+from omphys.domain.shared import Identifier, Quantity
+
+
+def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec:
+    return ParameterSpec(Identifier(name), unit, description=description, **kw)  # type: ignore[arg-type]
+
+
+SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
+VELOCITY_COMPONENTS = ("velocity_x", "velocity_y", "velocity_z", "velocity_r")
+"""Names of the velocity components a model may give (those of its space's coordinates)."""
+
+
+def _velocity(name: str) -> ParameterSpec:
+    axis = name.removeprefix("velocity_")
+    return _spec(
+        name,
+        "m/s",
+        f"Velocity component along {axis}; zero when not given.",
+        required=False,
+        varies_in=SPACE_TIME,
+    )
+
+
+SPECIES_TRANSPORT = PhysicsInterface(
+    name=Identifier("species_transport"),
+    description="Transport of a diluted species by diffusion, advection and reaction.",
+    variables=(
+        FieldVariable(
+            Identifier("concentration"),
+            "mol/m**3",
+            description="Molar concentration.",
+            initial_varies_in=frozenset({Dependence.SPACE}),
+        ),
+    ),
+    boundary_condition_types=(
+        BoundaryConditionType(
+            Identifier("concentration"),
+            BoundaryConditionKind.DIRICHLET,
+            (
+                _spec(
+                    "concentration",
+                    "mol/m**3",
+                    "Prescribed concentration.",
+                    varies_in=SPACE_TIME,
+                ),
+            ),
+            description="Fixed concentration, on outer boundaries or interfaces.",
+            placement=Placement.ANY,
+        ),
+        BoundaryConditionType(
+            Identifier("molar_flux"),
+            BoundaryConditionKind.NEUMANN,
+            (
+                _spec(
+                    "molar_flux",
+                    "mol/(m**2*s)",
+                    "Inward total normal molar flux; negative leaves the body.",
+                    varies_in=SPACE_TIME,
+                ),
+            ),
+            description=(
+                "Prescribed total molar flux through the boundary, -N . n. "
+                "Boundaries without a condition are impermeable."
+            ),
+            placement=Placement.OUTER,
+        ),
+        BoundaryConditionType(
+            Identifier("mass_transfer"),
+            BoundaryConditionKind.ROBIN,
+            (
+                _spec(
+                    "mass_transfer_coefficient",
+                    "m/s",
+                    "Mass transfer coefficient k_m.",
+                    minimum=Quantity.of(0, "m/s"),
+                    varies_in=SPACE_TIME,
+                ),
+                _spec(
+                    "external_concentration",
+                    "mol/m**3",
+                    "Concentration in the surrounding fluid.",
+                    varies_in=SPACE_TIME,
+                ),
+            ),
+            description="Mass transfer to a surrounding fluid: -N . n = k_m (c_ext - c).",
+            placement=Placement.OUTER,
+        ),
+        BoundaryConditionType(
+            Identifier("outflow"),
+            BoundaryConditionKind.ROBIN,
+            (),
+            description=(
+                "Outlet of the flow: no diffusive flux, -D grad(c) . n = 0, so the species "
+                "leaves with the velocity (N . n = c u . n)."
+            ),
+            placement=Placement.OUTER,
+        ),
+    ),
+    source_types=(
+        SourceType(
+            Identifier("advection"),
+            (
+                *(_velocity(name) for name in VELOCITY_COMPONENTS),
+                _spec(
+                    "streamline_stabilization",
+                    "",
+                    "Factor on the SUPG parameter: 0 switches it off (default), 1 is optimal.",
+                    required=False,
+                    minimum=Quantity.dimensionless(0),
+                    maximum=Quantity.dimensionless(2),
+                ),
+            ),
+            description=(
+                "Transport by a given velocity u (at most one per physics); optionally "
+                "stabilised by SUPG."
+            ),
+        ),
+        SourceType(
+            Identifier("reaction"),
+            (
+                _spec(
+                    "rate_constant",
+                    "1/s",
+                    "First-order rate constant k: the species is consumed at k c.",
+                    minimum=Quantity.of(0, "1/s"),
+                    varies_in=SPACE_TIME,
+                ),
+            ),
+            description="First-order consumption k c (decay, a first-order reaction).",
+        ),
+        SourceType(
+            Identifier("species_source"),
+            (
+                _spec(
+                    "production_rate",
+                    "mol/(m**3*s)",
+                    "Moles produced per unit volume and time; negative consumes.",
+                    varies_in=SPACE_TIME,
+                ),
+            ),
+            description="Volumetric production R.",
+        ),
+    ),
+    material_properties=(
+        _spec(
+            "diffusivity",
+            "m**2/s",
+            "Diffusivity D of the species in the medium (> 0).",
+            minimum=Quantity.of(0, "m**2/s"),
+            exclusive_minimum=True,
+        ),
+    ),
+    degrees=(1, 2),
+)

@@ -1,6 +1,46 @@
-# omphys-species (planned, phase 3)
+# omphys-species
 
-Physics module: transport of species, with diffusion, convection and reaction.
+Physics module: **transport of species** by diffusion, advection and reaction.
+Type `PHYSICS`; depends on no module.
 
-Planned verification: MMS; 1D diffusion into a semi-infinite medium
-(error-function solution); steady diffusion-reaction in a slab.
+Status (first piece): `species_transport`, one diluted species, field
+`concentration` (mol/m³), material property `diffusivity` (m²/s, constant per
+region). Sources: `advection` by a given velocity (`velocity_x`, `velocity_y`,
+`velocity_z`, or `velocity_r` and `velocity_z` axisymmetric; m/s, constants or
+expressions), with optional SUPG (`streamline_stabilization: 1`); `reaction`, first
+order (`rate_constant`, 1/s); `species_source` (`production_rate`, mol/(m³·s)).
+Conditions: `concentration` (also on interfaces), `molar_flux` (inward,
+mol/(m²·s)), `mass_transfer` (`mass_transfer_coefficient` m/s and
+`external_concentration`), `outflow`, and natural impermeability. Boundary
+quantity `molar_flow` (mol/s, the consistent total flow, positive leaving).
+Stationary and transient (θ scheme, fixed or adaptive step); plane 1D/2D/3D and
+`2d_axisymmetric`; Lagrange P1 (default) or P2. Values may be expressions or tables
+in space and time (ADR 0015).
+
+Not yet: several species and reactions between them, kinetics nonlinear in the
+concentration, diffusivity depending on the concentration or the temperature,
+porous media (porosity, retardation), coupling with a computed flow or with heat.
+
+## Layout (ADR 0008)
+
+| Item | Where |
+| --- | --- |
+| Manifest | `src/omphys_species/manifest.py` |
+| Declarative physics description (domain) | `src/omphys_species/domain/species_transport.py` |
+| Weak form and SUPG (FEniCSx) | `src/omphys_species/infrastructure/fenicsx/formulation.py` |
+| Theory page and tutorial | `docs/theory/species-transport.md` (main docs) |
+| Example | `examples/species/reactive_channel/` |
+| Tests | `tests/` (unit), `tests/integration/` (FEM) |
+| Entry points | `pyproject.toml`: `omphys.modules`, `omphys.physics`, `omphys.fenicsx` |
+
+## Verification (`tests/integration/`, serial and `mpirun -n 2`)
+
+- MMS, L2 rates against h (without / with SUPG): plane 2D P1 2.01 / 2.00, P2 3.02 /
+  3.02; 3D P1 2.04 / 1.94, P2 2.95 / 2.94; axisymmetric P1 2.01 / 2.01, P2 2.98 / 2.98.
+  In time: backward Euler 0.98, Crank-Nicolson 2.05 (with and without SUPG).
+- erfc into a semi-infinite medium (probes to 1e-3 backward Euler, 5e-5 adaptive
+  Crank-Nicolson); diffusion-reaction slab, cosh (4e-5 P1, 1e-9 P2); 1D
+  advection-diffusion, exponential in Pe (Galerkin at Pe 20; SUPG at Pe 200, exact at
+  the nodes, where Galerkin overshoots by 67 %); Danckwerts outflow with reaction;
+  mass transfer slab 1D/2D/3D (exact); molar flux slab; uniform production; radial
+  shell, axisymmetric (1.8e-4 P1, 4e-8 P2); the example against its plug-flow solution.

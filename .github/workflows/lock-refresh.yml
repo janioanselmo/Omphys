@@ -53,7 +53,7 @@ jobs:
         if: steps.diff.outputs.changed == 'true'
         run: |
           micromamba create -y -n omphys -f conda-lock.yml
-          micromamba run -n omphys pip install -e ./core -e ./modules/heat -e ./modules/electric -e ./modules/solid
+          micromamba run -n omphys pip install -e ./core -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species
       - name: Integration tests (1 process)
         if: steps.diff.outputs.changed == 'true'
         run: micromamba run -n omphys python -m pytest -m integration -q

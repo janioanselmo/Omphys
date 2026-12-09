@@ -14,6 +14,7 @@ members = [
     "omphys-freecad",
     "omphys-heat",
     "omphys-solid",
+    "omphys-species",
     "omphys-workspace",
 ]
 
@@ -1124,6 +1125,17 @@ dependencies = [
 requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
+name = "omphys-species"
+version = "0.0.1"
+source = { editable = "modules/species" }
+dependencies = [
+    { name = "omphys" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "omphys", editable = "core" }]
+
+[[package]]
 name = "omphys-workspace"
 version = "0.0.0"
 source = { virtual = "." }
@@ -1133,6 +1145,7 @@ dependencies = [
     { name = "omphys-freecad" },
     { name = "omphys-heat" },
     { name = "omphys-solid" },
+    { name = "omphys-species" },
 ]
 
 [package.dev-dependencies]
@@ -1161,6 +1174,7 @@ requires-dist = [
     { name = "omphys-freecad", editable = "integrations/freecad_workbench" },
     { name = "omphys-heat", editable = "modules/heat" },
     { name = "omphys-solid", editable = "modules/solid" },
+    { name = "omphys-species", editable = "modules/species" },
 ]
 
 [package.metadata.requires-dev]

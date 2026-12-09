@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-species"
+version = "0.0.1"
+description = "omphys physics module: transport of a diluted species (diffusion, advection, reaction)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-3-Clause"
+authors = [{ name = "Jânio Anselmo" }]
+dependencies = ["omphys>=0.0.1,<0.1"]
+
+# This line is what makes the module visible to the core (ADR 0008).
+[project.entry-points."omphys.modules"]
+species = "omphys_species.manifest:MANIFEST"
+
+# One entry per physics interface (ADR 0012); the name must match the interface name.
+[project.entry-points."omphys.physics"]
+species_transport = "omphys_species.domain.species_transport:SPECIES_TRANSPORT"
+
+# FEniCSx weak form of each physics, by physics name (ADR 0013).
+[project.entry-points."omphys.fenicsx"]
+species_transport = "omphys_species.infrastructure.fenicsx:SPECIES_FENICSX"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_species"]

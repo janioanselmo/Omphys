@@ -12,11 +12,13 @@ and a short README explaining what it shows.
 
 | [`electric/busbar`](electric/busbar/README.md) | Stationary electric currents in a copper busbar with 10 mV between its ends: the boundary `current` against Ohm's law (R = L/(σA)). |
 | [`solid/cantilever`](solid/cantilever/README.md) | Linear elastic steel cantilever in plane stress (P2): tip deflection against Euler-Bernoulli, reaction force at the clamp, von Mises stress. |
+| [`species/reactive_channel`](species/reactive_channel/README.md) | Steady transport along a channel with plug flow, dispersion and first-order decay, SUPG on: outlet concentration and molar flows against the closed form. |
 
 ```bash
 uv run omphys validate examples/thermal/copper_slab/model.yaml
 omphys run examples/electric/busbar/model.yaml        # electric currents: 298 A for 10 mV
 omphys run examples/solid/cantilever/model.yaml       # linear elasticity: 0.160 mm at the tip
+omphys run examples/species/reactive_channel/model.yaml  # species: c = 0.3686 mol/m^3 at the outlet
 omphys run examples/thermal/steel_wall/model.yaml   # needs the FEM engine (conda, Docker or WSL2)
 omphys run examples/thermal/copper_slab/model.yaml  # transient: an XDMF time series
 omphys run examples/thermal/layered_plate/model.yaml  # geometry from a STEP file
