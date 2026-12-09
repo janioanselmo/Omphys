@@ -30,7 +30,6 @@ from omphys.domain.physics import (
 )
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnknownEntityError
 from omphys.domain.study import (
-    AdaptiveStepping,
     Eigenfrequency,
     Eigenvalue,
     Stationary,
@@ -305,19 +304,6 @@ def test_second_order_field_starts_at_rest() -> None:
         physics=(heat(interface=inertial),), studies=(Study(i("main"), (Transient(span),)),)
     )
     assert built.physics[0].interface.variables[0].time_order == 2
-
-
-def test_second_order_field_refuses_the_adaptive_step_for_now() -> None:
-    span = TimeSpan(end=q("60 s"), step=q("1 s"))
-    inertial = replace(TOY, variables=(FieldVariable(i("temperature"), "K", time_order=2),))
-    step = Transient(span, adaptive=AdaptiveStepping(tolerance=1e-3))
-    problems = problems_of(
-        physics=(heat(interface=inertial),), studies=(Study(i("main"), (step,)),)
-    )
-    assert problems == (
-        "study main, step 1: physics heat has a second time derivative; the adaptive "
-        "step for it comes with ADR 0028 PR 6 (use a fixed step)",
-    )
 
 
 def test_dynamics_setting_chooses_the_inertia_of_a_second_order_field() -> None:

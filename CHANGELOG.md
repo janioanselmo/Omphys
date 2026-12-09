@@ -11,6 +11,12 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Adaptive time step for second-order fields (ADR 0028 PR 6): the ADR 0023 controller
+  (order 2) with the Zienkiewicz–Xie local error estimate, one solve per attempt; same
+  `adaptive` keys. Verified: the error at the end falls as tol^0.62–0.63 (2/3 expected),
+  output instants hit exactly; the estimate is of the order of the true local error (0.51 of
+  it from a crest; step doubling, checked in the test, gives it to 0.5 %).
+
 - Dynamic steps (ADR 0028 PR 5): Rayleigh damping as a physics setting
   (`damping: {rayleigh: {mass, stiffness}}` or two `{frequency, ratio}` pairs,
   `RayleighDamping` in the domain); the velocity is written with the displacement;

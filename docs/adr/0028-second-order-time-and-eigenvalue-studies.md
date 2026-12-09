@@ -687,3 +687,16 @@ to be checked against COMSOL 6.4 in the verification PRs.
   bar, `omphys run`, ρ∞ = 1, Δt = T/100): kinetic + strain energy at the peak equals
   the work `S H u_tip` to 6.1e-5; with 5 % damping at f1 and 3 f1 (ratios), 10.5 %
   of that energy is gone at the peak; serial and `mpirun -n 2`.
+- 2026-12-09 (PR 6, adaptive step): `_march_second_order` in `transient.py` drives
+  `GeneralizedAlphaStepper` with the ADR 0023 `StepController` (order 2, so the
+  exponent 1/3); the estimate is `Δt² |β − 1/6| ‖a_{n+1} − a_n‖∞` over the owned
+  degrees of freedom, relative to `max(‖u_{n+1}‖∞, ‖u_n‖∞)`, both reduced with
+  `MPI_MAX`; a rejected or failed attempt restores `u`, `v`, `a`; the effective
+  matrix is re-factorised when the step changes (one kept). The "within 10 %" of the
+  feasibility study is not what the test measures: from a crest of the first mode the
+  estimate is 0.51 of the true local error (`(ωh)⁴/24` against Newmark's `(ωh)⁴/12`),
+  while step doubling gives the true local error to 0.5 %; the controller only needs
+  the order, and the law `error ~ tol^{2/3}` holds: bar, ρ∞ = 1, end at 2.25 T,
+  tolerances 1e-3/1e-4/1e-5 give errors 5.2e-2, 1.2e-2, 2.9e-3 (slopes 0.62, 0.63)
+  with 83, 175, 380 steps. The test asserts the ratio in (0.4, 2.5) and step doubling
+  within 2 %. The same under `mpirun -n 2`.

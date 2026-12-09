@@ -1184,8 +1184,9 @@ def integrate_second_order(
     write: Callable[[float, GeneralizedAlphaStepper], None] | None = None,
     rayleigh: tuple[float, float] = (0.0, 0.0),
     observe: Callable[[float, Any], None] | None = None,
+    steps: StepStatistics | None = None,
 ) -> GeneralizedAlphaStepper:
-    """Integrate a linear second-order physics over a fixed-step transient step (ADR 0028).
+    """Integrate a linear second-order physics over a transient step (ADR 0028).
 
     Parameters
     ----------
@@ -1205,7 +1206,9 @@ def integrate_second_order(
         steps and at the end; the stepper holds the state, velocity,
         acceleration and energies.
     observe : callable, optional
-        Called with ``(time, state)`` at the start and after every step.
+        Called with ``(time, state)`` at the start and after every accepted step.
+    steps : StepStatistics, optional
+        Receives the counts of adaptive time stepping (see :func:`_march_second_order`).
 
     Returns
     -------
@@ -1216,11 +1219,8 @@ def integrate_second_order(
     Raises
     ------
     SimulationError
-        If a solve fails, or the step is adaptive (ADR 0028 PR 6).
+        If a solve fails, or the adaptive step falls below ``min_step``.
     """
-    if step.adaptive is not None:
-        msg = "the adaptive step of second-order fields comes with ADR 0028 PR 6"
-        raise SimulationError(msg)
     times = step.span.times
     last = len(times) - 1
     update = context.update if context.time_dependent_conditions else None
@@ -1242,6 +1242,11 @@ def integrate_second_order(
             observe(times[0], state)
         if write is not None:
             write(times[0], stepper)
+        if step.adaptive is not None:
+            counts = _march_second_order(stepper, step, write, observe)
+            if steps is not None:
+                steps.add(counts)
+            return stepper
         for number, (old, new) in enumerate(pairwise(times), start=1):
             stepper.advance(new, new - old)
             if observe is not None:
@@ -1249,3 +1254,89 @@ def integrate_second_order(
             if write is not None and (number % step.output_every == 0 or number == last):
                 write(new, stepper)
     return stepper
+
+
+def _march_second_order(
+    stepper: GeneralizedAlphaStepper,
+    step: Transient,
+    write: Callable[[float, GeneralizedAlphaStepper], None] | None,
+    observe: Callable[[float, Any], None] | None,
+) -> StepStatistics:
+    r"""Integrate over ``step.span`` with adaptive steps and the Zienkiewicz-Xie estimate.
+
+    The local error of a step :math:`h` is estimated from the change of the
+    acceleration, :math:`h^2 |\beta - 1/6| \|a_{n+1} - a_n\|_\infty`
+    (Zienkiewicz and Xie, 1991; ADR 0028), one solve per attempt, divided by the
+    size of the displacement :math:`\max(\|u_{n+1}\|_\infty, \|u_n\|_\infty)` with
+    the controller of ADR 0023 (order 2, so the step follows the local error to the
+    power 1/3). A rejected attempt, or one whose solve failed, restores the
+    displacement, velocity and acceleration and retries smaller. The instants of
+    the span are hit exactly and written as with a fixed step.
+
+    Raises
+    ------
+    SimulationError
+        If the step falls below the smallest allowed (``min_step``).
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    assert step.adaptive is not None
+    span = step.span
+    controller = StepController(step.adaptive, span.step.si_value, span.duration)
+    functions = (stepper.state, stepper.velocity, stepper.acceleration)
+    space = stepper.state.function_space
+    owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+    factor = abs(stepper.beta - 1 / 6)
+    times = span.times
+    last = len(times) - 1
+    now = times[0]
+    for number, target in enumerate(times[1:], start=1):
+        while now < target:
+            new = controller.propose(now, target)
+            dt = new - now
+            start = [f.x.array.copy() for f in functions]
+            try:
+                stepper.advance(new, dt)
+            except SimulationError as error:
+                for f, values in zip(functions, start, strict=True):
+                    f.x.array[:] = values
+                controller.fail(dt)
+                if controller.exhausted:
+                    msg = (
+                        f"adaptive time step fell below min_step ({controller.min_step:g} s) "
+                        f"at t = {now:g} s after a failed solve: {error}"
+                    )
+                    raise SimulationError(msg) from error
+                continue
+            change = stepper.acceleration.x.array[:owned] - start[2][:owned]
+            local = np.array(
+                [
+                    np.max(np.abs(change), initial=0.0),
+                    max(
+                        np.max(np.abs(stepper.state.x.array[:owned]), initial=0.0),
+                        np.max(np.abs(start[0][:owned]), initial=0.0),
+                    ),
+                ]
+            )
+            norms = np.empty_like(local)
+            stepper.comm.Allreduce(local, norms, op=MPI.MAX)
+            difference, size = (float(v) for v in norms)
+            estimate = controller.relative_error(dt**2 * factor * difference, size)
+            if controller.judge(dt, estimate, 2):
+                now = new
+                if observe is not None:
+                    observe(now, stepper.state)
+                continue
+            for f, values in zip(functions, start, strict=True):
+                f.x.array[:] = values
+            if controller.exhausted:
+                msg = (
+                    f"adaptive time step fell below min_step ({controller.min_step:g} s) "
+                    f"at t = {now:g} s: the error estimate {estimate:.3g} stays above "
+                    f"the tolerance {controller.tolerance:g}"
+                )
+                raise SimulationError(msg)
+        if write is not None and (number % step.output_every == 0 or number == last):
+            write(target, stepper)
+    return controller.statistics
