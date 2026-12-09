@@ -423,6 +423,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- Coupled groups (ADR 0018): the segregated loop with `linear_solver: iterative` stalled
+  (Kohlrausch bar: the potential's residual stuck at 2.7e-11 of its zero-field value against a
+  coupling tolerance of 1e-11), because the conjugate gradient stopped by the preconditioned
+  residual, at 0 iterations once `ksp_atol` was met; each member's Krylov solve now stops by the
+  true residual. The monolithic row check measures a row whose zero-field residual is zero
+  against its residual at the start, as the segregated loop does (it was measured absolutely),
+  and its extra Newton runs start from the accepted state without the continuation: one that
+  cannot improve ends the retries with the rows' error.
 - A Dirichlet value given as an expression in time on a contact model (sub-mesh spaces,
   ADR 0020) was frozen at the time it was compiled; it now follows the time scheme.
 

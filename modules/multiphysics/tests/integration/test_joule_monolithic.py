@@ -161,6 +161,43 @@ def test_monolithic_equals_segregated_with_fewer_iterations(
     assert max(residuals.values()) <= 1e-12
 
 
+def test_segregated_converges_with_an_iterative_linear_solver(
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """The Kohlrausch bar, segregated with ``linear_solver: iterative``, as with a direct one.
+
+    Regression: the conjugate gradient stopped by the preconditioned residual,
+    at 0 iterations once ``ksp_atol`` was met, so the potential's residual
+    stalled at 2.7e-11 of its zero-field value against a tolerance of 1e-11.
+    """
+    beta, u = -0.004, 0.15
+    direct = _solve(
+        "bar_1d_segregated_direct",
+        _bar("1d", "segregated", beta, u),
+        write_model,
+        shared_dir,
+        probe_rows,
+    )[0]
+    text = _bar("1d", "segregated", beta, u).replace(
+        "solver: {relative_tolerance: 1e-12}",
+        "solver: {relative_tolerance: 1e-12, linear_solver: iterative}",
+    )
+    assert "linear_solver: iterative" in text
+    iterative, entry = _solve(
+        "bar_1d_segregated_iterative", text, write_model, shared_dir, probe_rows
+    )
+    print(f"segregated, iterative linear solver: {entry}")
+    for probe, (v, t) in iterative.items():
+        v_direct, t_direct = direct[probe]
+        assert v == pytest.approx(v_direct, rel=1e-9)
+        assert t - T0 == pytest.approx(t_direct - T0, rel=1e-8)
+    residuals = entry["residuals"]
+    assert isinstance(residuals, dict)
+    assert max(residuals.values()) <= 1e-11
+
+
 def test_newton_converges_quadratically(
     write_model: Callable[[str, str], Path],
     shared_dir: Path,
