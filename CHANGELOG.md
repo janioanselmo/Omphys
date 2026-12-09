@@ -11,6 +11,20 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Thermal expansion coupling `thermal_expansion` (heat → solid, thermal stress; ADR 0018
+  note of 2026-12-09, module `omphys-multiphysics`). The temperature of a physics that
+  solves `temperature` gives the strain α(T − T_ref)**I** in a physics that solves
+  `displacement`: material property `thermal_expansion_coefficient` (1/K, constant or
+  a table in temperature), coupling parameter `reference_temperature` (K). 3D, plane
+  strain, plane stress and 2D axisymmetric; stationary and transient; segregated and
+  monolithic. Solid: an eigenstrain extension point in its context's `store` (the von
+  Mises stress and the reactions include the thermal strain), and both solid
+  interfaces are now quasi-static (solved at each instant of a transient step). Core:
+  a coupled member's `store` reaches its derived fields. Verified by free expansion,
+  the clamped bar, the thick cylinder with a radial temperature (Timoshenko and
+  Goodier; u_r within 1.3e-6) and a coupled MMS (P1 1.96, P2 3.09), serial and
+  `mpirun -n 2`. Example
+  `examples/multiphysics/thermal_stress_pipe`; how-to "Compute thermal stress".
 - A PDE written in the model file (ADR 0026, first PR): new physics
   module `omphys-pde`, physics type `pde`, coefficient form
   `d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f` with descriptive keys (`damping`,
@@ -445,6 +459,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   so every solve left them behind until the end of the program. `NewtonSolver.close()`
   (`release_jacobian`) now destroys them at the end of each solve, at the same point on every
   process.
+- Coupled groups (ADR 0018): the segregated loop with `linear_solver: iterative` stalled
+  (Kohlrausch bar: the potential's residual stuck at 2.7e-11 of its zero-field value against a
+  coupling tolerance of 1e-11), because the conjugate gradient stopped by the preconditioned
+  residual, at 0 iterations once `ksp_atol` was met; each member's Krylov solve now stops by the
+  true residual. The monolithic row check measures a row whose zero-field residual is zero
+  against its residual at the start, as the segregated loop does (it was measured absolutely),
+  and its extra Newton runs start from the accepted state without the continuation: one that
+  cannot improve ends the retries with the rows' error.
 - `coupling_strategy: monolithic` with `linear_solver: iterative` used conjugate gradients
   on the block Jacobian, which is not symmetric: the Joule bar failed (linear solve
   diverged) in 1D and did not finish in 3D. The block system now uses GMRES with the same

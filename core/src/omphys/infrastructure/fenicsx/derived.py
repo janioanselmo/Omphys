@@ -43,6 +43,7 @@ def write_derived_fields(
     summary: FieldSummary,
     now: float,
     fields: Mapping[str, Any] | None = None,
+    store: Mapping[str, Any] | None = None,
 ) -> DerivedOutput:
     """Write the derived fields of one physics in one step, if its formulation has any.
 
@@ -64,6 +65,10 @@ def write_derived_fields(
     fields : mapping of str to Any, optional
         Fields of the other physics the formulation may read
         (``FenicsxContext.fields``, ADR 0018).
+    store : mapping of str to Any, optional
+        The ``store`` of the context the physics was solved with (a coupled
+        member's), copied into the derived fields' context: what couplings
+        left there for the formulation, e.g. a solid's eigenstrains.
 
     Raises
     ------
@@ -81,6 +86,7 @@ def write_derived_fields(
         return result
     context = FenicsxContext(model, mesh, setup, step)
     context.fields = dict(fields or {})
+    context.store.update(store or {})
     context.time.value = summary.time if summary.time is not None else now
     try:
         items: list[DerivedField] = derive(context, setup, states[str(setup.label)])

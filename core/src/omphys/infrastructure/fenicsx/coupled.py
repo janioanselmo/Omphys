@@ -52,8 +52,11 @@ u_i^{prev}`. After each sweep the loop has converged when, for every member,
 the relative change of its field over the sweep,
 :math:`\|u_i - u_i^{prev}\|_{L^2} / \|u_i\|_{L^2}`, and its residual relative to
 the residual at the zero field, :math:`\|R_i(u)\| / \|R_i(0)\|`, are both below
-the tolerance. The zero-field residual carries the data of the problem
-(sources, Dirichlet values, the previous time level) in the residual's own
+the tolerance (a row with no data of its own, :math:`\|R_i(0)\| = 0`, is
+measured against its residual at the start). With an iterative linear solver
+each member's Krylov solve stops by the true residual, the norm the loop
+measures (:func:`_member_options`). The zero-field residual carries the data of
+the problem (sources, Dirichlet values, the previous time level) in the residual's own
 units, so the test is scale-free and does not loosen with a poor start, as in
 :mod:`~omphys.infrastructure.fenicsx.nonlinear`. Every norm is reduced over
 the processes, so every rank takes the same decision. Not converging within
@@ -81,9 +84,12 @@ is not symmetric, so the iterative solver's conjugate gradients become GMRES
 physics have different units (ampere and watt for Joule heating), so after
 Newton's method has stopped by the norm of the whole residual, each row is also
 checked against its own data: :math:`\|R_i(u)\| \le \mathrm{rtol}\,
-\|R_i(0)\|` (or below ``absolute_tolerance``), measured with
+\|R_i(0)\|` (its residual at the start when :math:`\|R_i(0)\|` is zero,
+as in the segregated loop; or below ``absolute_tolerance``), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
-converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs).
+converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
+from the accepted state and without the continuation; a run that cannot
+improve ends them).
 At the first instant of a transient step the quasi-static members are solved
 together the same way, the others held at their initial values. Newton's
 iterations are reported as the group's iterations.
@@ -201,6 +207,8 @@ class MemberResult:
     sampler: ProbeOutput | None
     departures: list[TableDeparture]
     solution: Any
+    store: dict[str, Any] = field(default_factory=dict)
+    """The member context's ``store``, for its derived fields (e.g. a solid's eigenstrains)."""
 
 
 @dataclass(slots=True)
@@ -471,43 +479,82 @@ class _Block:
     def solve(self, rtol: float, atol: float, statistics: CouplingStatistics) -> None:
         """Solve the group from its current fields; every row converged on its own scale.
 
+        A row's scale is its zero-field residual or, when that is zero or not
+        finite, its residual at the start, as in the segregated loop
+        (:func:`_row_scales`). The extra runs start from a state Newton's method
+        has already accepted, so they run without the continuation: one that
+        fails (a line search that cannot reduce a residual at round-off) leaves
+        the fields as they were and ends the retries.
+
         Raises
         ------
         SimulationError
             If Newton's method fails, or a row is still not converged after
             :data:`ROW_RETRIES` more runs.
         """
-        scales = []
-        for zero in self.row_norms(at_zero=True):
-            scales.append(zero if math.isfinite(zero) and zero > 0 else 1.0)
+        scales = _row_scales(self.row_norms(at_zero=True), self.row_norms)
         iterations = 0
         relative: list[float] = []
-        for _ in range(ROW_RETRIES + 1):
-            try:
-                iterations += self.newton.solve()
-            except SimulationError as error:
-                msg = f"physics {self.labels} (monolithic): {error}"
-                raise SimulationError(msg) from error
-            norms = self.row_norms()
-            relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
-            if all(r <= rtol or n <= atol for r, n in zip(relative, norms, strict=True)):
-                break
-        else:
-            listing = ", ".join(
-                f"{m.label} {r:.3g}" for m, r in zip(self.members, relative, strict=True)
-            )
-            msg = (
-                f"physics {self.labels} (monolithic): Newton's method stopped by the whole "
-                f"residual, but not every physics' rows converged (relative residuals "
-                f"{listing}; solver.relative_tolerance {rtol:g}); try a smaller "
-                "solver.absolute_tolerance or coupling_strategy: segregated"
-            )
-            raise SimulationError(msg)
+        continuation = self.newton.continuation
+        try:
+            for retry in range(ROW_RETRIES + 1):
+                if retry:
+                    self.newton.continuation = False
+                stuck = False
+                try:
+                    iterations += self.newton.solve()
+                except SimulationError as error:
+                    if not retry:
+                        msg = f"physics {self.labels} (monolithic): {error}"
+                        raise SimulationError(msg) from error
+                    stuck = True  # the accepted fields are left as they were
+                norms = self.row_norms()
+                relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
+                if all(r <= rtol or n <= atol for r, n in zip(relative, norms, strict=True)):
+                    break
+                if stuck:
+                    self._not_converged(relative, rtol)
+            else:
+                self._not_converged(relative, rtol)
+        finally:
+            self.newton.continuation = continuation
         statistics.iterations += iterations
         statistics.largest = max(statistics.largest, iterations)
         statistics.residuals.update(
             {m.label: r for m, r in zip(self.members, relative, strict=True)}
         )
+
+    def _not_converged(self, relative: Sequence[float], rtol: float) -> None:
+        """Raise the error of rows that do not converge on their own scale."""
+        listing = ", ".join(
+            f"{m.label} {r:.3g}" for m, r in zip(self.members, relative, strict=True)
+        )
+        msg = (
+            f"physics {self.labels} (monolithic): Newton's method stopped by the whole "
+            f"residual, but not every physics' rows converged (relative residuals "
+            f"{listing}; solver.relative_tolerance {rtol:g}); try a smaller "
+            "solver.absolute_tolerance or coupling_strategy: segregated"
+        )
+        raise SimulationError(msg)
+
+
+def _row_scales(zero: Sequence[float], current: Callable[[], Sequence[float]]) -> list[float]:
+    """Scale of each row's residual: its zero-field norm, else its current one, else 1.
+
+    A row whose zero-field residual is zero or not finite (no data of its own)
+    is measured against its residual at the start, as the segregated loop
+    does; ``current`` is evaluated only if some row needs it.
+    """
+    scales = list(zero)
+    now: Sequence[float] | None = None
+    for i, value in enumerate(scales):
+        if math.isfinite(value) and value > 0:
+            continue
+        if now is None:
+            now = current()
+        value = now[i]
+        scales[i] = value if math.isfinite(value) and value > 0 else 1.0
+    return scales
 
 
 def _placeholder(context: FenicsxContext, rank: FieldRank) -> Any:
@@ -636,7 +683,7 @@ def solve_cluster(
     theta = fem.Constant(mesh.handle.mesh, default_scalar_type(scheme)) if scheme != 1 else None
     old = {m.u: m.previous for m in members.values()}
     for member in members.values():
-        member.compile(old, rate, old_time, theta, options)
+        member.compile(old, rate, old_time, theta, _member_options(options))
     statistics = CouplingStatistics()
     member_groups = [[members[label] for label in group] for group in groups]
     monolithic = strategy == CouplingStrategy.MONOLITHIC.value
@@ -817,6 +864,7 @@ def solve_cluster(
                 samplers.get(label),
                 monitors[label].departures(),
                 u,
+                member.context.store,
             )
         )
     report_entry: dict[str, Any] = {
@@ -855,6 +903,25 @@ def _with_block(own: NewtonStatistics, block: NewtonStatistics | None) -> Newton
     return total
 
 
+def _member_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    r"""PETSc options of a member's own Newton solver: a Krylov solve stops by the true residual.
+
+    By default PETSc's conjugate gradient stops by the *preconditioned*
+    residual, whose ``ksp_atol`` is reached long before the true residual
+    meets the segregated loop's tolerance relative to :math:`\|R_i(0)\|` (a
+    Kohlrausch bar whose zero-field residual is 4e8 A stalled at a relative
+    residual of 2.7e-11 against a tolerance of 1e-11: every sweep's linear
+    solve stopped at 0 iterations and changed nothing). Stopping by the
+    unpreconditioned norm, the norm Newton's method and the loop measure,
+    makes each solve reduce the residual the loop checks. A direct solve
+    (``preonly``) is left as it is.
+    """
+    member = dict(options)
+    if member.get("ksp_type", "preonly") != "preonly":
+        member["ksp_norm_type"] = "unpreconditioned"
+    return member
+
+
 def _solve_member(member: _Member, relaxation: float) -> None:
     """Solve one member, naming it in the error."""
     try:
@@ -876,12 +943,9 @@ def _iterate(
     SimulationError
         If it does not converge within ``settings.max_iterations`` sweeps.
     """
-    scales = {}
-    for member in group:
-        zero = member.residual_norm(at_zero=True)
-        if not (math.isfinite(zero) and zero > 0):
-            zero = member.residual_norm()
-        scales[member.label] = zero if math.isfinite(zero) and zero > 0 else 1.0
+    zero = [m.residual_norm(at_zero=True) for m in group]
+    start = _row_scales(zero, lambda: [m.residual_norm() for m in group])
+    scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
     residuals: dict[str, float] = {}
     changes: dict[str, float] = {}
     for sweep in range(1, settings.max_iterations + 1):

@@ -22,7 +22,8 @@ A model chooses Lagrange elements of degree 1, 2 or 3 for the temperature
 
 Surface-to-surface radiation (``surface_to_surface``, ADR 0022) is validated
 here (:mod:`omphys_heat.domain.surface_to_surface`) and solved by the heat formulation
-with one patch per named boundary (ADR 0022 PR 4; facets and agglomerated patches: PR 5).
+with one patch per facet, per agglomerated group of facets or per named boundary
+(ADR 0022 PRs 4 to 6).
 """
 
 from __future__ import annotations

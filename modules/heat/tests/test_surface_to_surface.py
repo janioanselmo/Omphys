@@ -422,12 +422,11 @@ def test_the_cli_prints_the_enclosures(tmp_path: Path) -> None:
 
 
 def test_run_no_longer_refuses_the_condition(tmp_path: Path) -> None:
-    # ADR 0022 PR 4 solves patches: boundaries; facets and {size} are refused by the
-    # formulation at the start of the solve (integration tests), not before meshing.
+    # ADR 0022 PR 5 solves every kind of patch.
     report = validate(write(tmp_path))
     assert report.model is not None
     assert _unsolved_conditions(report.model) == ()
-    assert (PatchKind.BOUNDARIES.value,) == SOLVED_PATCHES
+    assert set(SOLVED_PATCHES) == {kind.value for kind in PatchKind}
 
 
 # ----------------------------------------------------------------- run-time checks

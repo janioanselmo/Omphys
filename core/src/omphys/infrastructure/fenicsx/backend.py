@@ -325,6 +325,7 @@ class FenicsxSolverBackend:
                                     member.summary,
                                     now,
                                     known_fields(model, states, [str(member.setup.label)]),
+                                    member.store,
                                 )
                                 solved.append(
                                     (
@@ -677,6 +678,7 @@ class FenicsxSolverBackend:
                         prefix,
                         update=update if extra and not lagged else None,
                         jacobians=jacobians if exact else (),
+                        entity_maps=context.entity_maps,
                     )
                     outer = None
                     try:
@@ -700,10 +702,6 @@ class FenicsxSolverBackend:
                             _nonlocal_report(label, term, outer, exact) for term in extra
                         )
                 elif isinstance(step, Transient):
-                    if extra:
-                        names = ", ".join(term.name for term in extra)
-                        msg = f"{names} cannot be solved in a transient step yet"
-                        raise SimulationError(msg)
                     uh = fem.Function(forms.space, name=forms.field_name)
                     quasi_static = setup.interface.quasi_static  # no time derivative
                     start = (terms.guess if terms is not None else 0.0) if quasi_static else None
@@ -745,8 +743,14 @@ class FenicsxSolverBackend:
                         stepping,
                         storage,
                         lambda _, state: monitor.observe(state),
+                        extra,
                     )
                     instant = step.span.end.si_value
+                    if extra and nonlocal_reports is not None:
+                        exact = all(term.jacobian is not None for term in extra)
+                        nonlocal_reports.extend(
+                            _nonlocal_report(label, term, None, exact) for term in extra
+                        )
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             if instant is None:
@@ -1455,10 +1459,10 @@ def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[t
         if isinstance(integrand, Mapping):  # one integrand per boundary, on those only
             if str(name) not in integrand:
                 continue
-            local = fem.assemble_scalar(fem.form(integrand[str(name)] * context.ds([name])))
+            local = fem.assemble_scalar(context.form(integrand[str(name)] * context.ds([name])))
             values.append((str(name), float(comm.allreduce(float(local), op=MPI.SUM))))
             continue
-        local = fem.assemble_scalar(fem.form(integrand * context.ds([name])))
+        local = fem.assemble_scalar(context.form(integrand * context.ds([name])))
         values.append((str(name), float(comm.allreduce(float(local), op=MPI.SUM))))
     return values
 

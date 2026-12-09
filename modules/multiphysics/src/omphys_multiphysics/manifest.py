@@ -7,7 +7,7 @@ MANIFEST = ModuleManifest(
     version="0.1.0",
     kind=ModuleKind.COUPLING,
     core_compatibility=">=0.1,<0.2",
-    summary="Couplings between physics: Joule heating",
-    couplings=("joule_heating",),
-    depends_on=("electric", "heat"),
+    summary="Couplings between physics: Joule heating, thermal expansion",
+    couplings=("joule_heating", "thermal_expansion"),
+    depends_on=("electric", "heat", "solid"),
 )
