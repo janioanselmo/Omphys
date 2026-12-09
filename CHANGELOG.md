@@ -600,6 +600,13 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- An expression that folds to a constant through a zero factor (`473.15[K] + 0[K/m]*x` on a
+  temperature condition or an initial value) no longer stops `omphys run` with
+  `RuntimeError: Could not extract MPI communicator for Expression` (ticket
+  `EXPRESSION_CONSTANT_FOLD`). UFL simplifies `0 * x` to zero, leaving a number with no mesh;
+  `FenicsxContext` now interpolates such a value as the constant it is. Test: a slab with
+  folded conditions and initial value gives the same fields as the plain constants (serial
+  and `mpirun -n 2`).
 - Newton's method no longer stops too early when the residual is small (ticket
   `NEWTON_ABSOLUTE_TOLERANCE`, ADR 0029). The default absolute tolerance, 1e-10 in the
   residual's units, accepted wrong solutions silently for small data: a 1 cm species slab
