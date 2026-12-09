@@ -449,8 +449,10 @@ whatever `scheme` says (`scheme` is for the first-order fields;
 1 conserves the energy (Newmark's average acceleration), smaller values damp the
 high, mesh-dependent frequencies and hardly the low ones. Displacement and
 velocity start at zero (rest) unless a previous step solves the field or an
-`initial` value gives the displacement. Fixed step only for now (the adaptive
-step comes with ADR 0028 PR 6); linear physics only, uncoupled.
+`initial` value gives the displacement. With `adaptive` (same keys as below) the
+local error of each step is the Zienkiewicz–Xie estimate `Δt² |β − 1/6| max|a_{n+1} −
+a_n|` relative to the largest displacement (`absolute_tolerance` in metres for a
+displacement); one solve per attempt. Linear physics only, uncoupled.
 
 A physics with such a field may say how transient steps treat its inertia with
 `dynamics: quasi_static` (no inertia: solved as a stationary problem at each

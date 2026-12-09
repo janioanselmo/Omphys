@@ -762,6 +762,7 @@ class FenicsxSolverBackend:
                             write_dynamic,
                             rayleigh,
                             observe=lambda _, state: monitor.observe(state),
+                            steps=stepping,
                         )
                     states[label + VELOCITY_KEY] = velocity
                     if dynamics_reports is not None:
