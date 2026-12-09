@@ -11,6 +11,30 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Adaptive time step for second-order fields (ADR 0028 PR 6): the ADR 0023 controller
+  (order 2) with the Zienkiewicz–Xie local error estimate, one solve per attempt; same
+  `adaptive` keys. Verified: the error at the end falls as tol^0.62–0.63 (2/3 expected),
+  output instants hit exactly; the estimate is of the order of the true local error (0.51 of
+  it from a crest; step doubling, checked in the test, gives it to 0.5 %).
+
+- Dynamic steps (ADR 0028 PR 5): Rayleigh damping as a physics setting
+  (`damping: {rayleigh: {mass, stiffness}}` or two `{frequency, ratio}` pairs,
+  `RayleighDamping` in the domain); the velocity is written with the displacement;
+  `manifest.json` lists per dynamic physics the scheme, ρ∞, the damping and the kinetic
+  and strain energies at the output instants; a later dynamic step continues from the
+  displacement and velocity. Verified: with ρ∞ = 1 and a constant load, kinetic plus
+  strain energy equals the work of the load to 6e-5 (`omphys run`, bar).
+
+- Elastodynamics: transient steps integrate fields with a second time derivative
+  (`FieldVariable.time_order == 2`, the displacement of `omphys-solid`) by
+  generalized-alpha (Chung–Hulbert), with `spectral_radius` (ρ∞, default 0.8) on the
+  transient step and `scheme: generalized_alpha`; displacement and velocity start at rest
+  unless given; physics setting `dynamics: quasi_static | dynamic` (ADR 0028 PR 4).
+  Fixed step, linear, uncoupled physics; the stepper already takes Rayleigh coefficients.
+  Verified: order 2.0 in time for ρ∞ = 1, 0.8, 0.5; energy kept to 6e-14 over 10 periods at
+  ρ∞ = 1; never above the start at ρ∞ = 0.8; Rayleigh decay against the closed form; a
+  suddenly loaded bar against the 1D wave solution.
+
 - Coupling across meshes (ADR 0025, PR 3; ticket `SUBDOMAIN_PHYSICS`). A physics on
   part of the regions may be coupled with, or read the field of, a physics on every
   region: each physics is formulated on its own mesh (the whole mesh or the sub-mesh of

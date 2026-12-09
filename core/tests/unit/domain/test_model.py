@@ -18,6 +18,7 @@ from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
+    Dynamics,
     FieldVariable,
     InitialCondition,
     Parameters,
@@ -33,6 +34,7 @@ from omphys.domain.study import (
     Eigenvalue,
     Stationary,
     Study,
+    TimeScheme,
     TimeSpan,
     Transient,
 )
@@ -295,16 +297,37 @@ def test_transient_without_initial_value() -> None:
     )
 
 
-def test_transient_refuses_a_second_order_field() -> None:
+def test_second_order_field_starts_at_rest() -> None:
     span = TimeSpan(end=q("60 s"), step=q("1 s"))
     inertial = replace(TOY, variables=(FieldVariable(i("temperature"), "K", time_order=2),))
-    problems = problems_of(
-        physics=(heat(interface=inertial),),
-        studies=(Study(i("main"), (Stationary(), Transient(span))),),
+    built = model(
+        physics=(heat(interface=inertial),), studies=(Study(i("main"), (Transient(span),)),)
     )
+    assert built.physics[0].interface.variables[0].time_order == 2
+
+
+def test_dynamics_setting_chooses_the_inertia_of_a_second_order_field() -> None:
+    inertial = replace(TOY, variables=(FieldVariable(i("temperature"), "K", time_order=2),))
+    assert not heat(interface=inertial).quasi_static
+    assert heat(interface=inertial, dynamics=Dynamics.QUASI_STATIC).quasi_static
+    static = replace(inertial, quasi_static=True)
+    assert heat(interface=static).quasi_static
+    assert not heat(interface=static, dynamics=Dynamics.DYNAMIC).quasi_static
+
+
+def test_dynamics_setting_needs_a_second_order_field() -> None:
+    with pytest.raises(InvariantViolationError, match="dynamics applies to fields with a second"):
+        heat(dynamics=Dynamics.DYNAMIC)
+
+
+def test_generalized_alpha_is_refused_for_first_order_fields() -> None:
+    span = TimeSpan(end=q("60 s"), step=q("1 s"))
+    step = Transient(span, scheme=TimeScheme.GENERALIZED_ALPHA)
+    problems = problems_of(studies=(Study(i("main"), (Stationary(), step)),))
     assert problems == (
-        "study main, step 2: physics heat has a second time derivative (temperature); "
-        "transient steps for it come with the generalized-alpha scheme (ADR 0028, PR 4)",
+        "study main, step 2: scheme generalized_alpha is for second-order fields; physics "
+        "heat has first-order fields: choose backward_euler or crank_nicolson "
+        "(second-order fields always use generalized-alpha)",
     )
 
 
