@@ -4,7 +4,61 @@ FEniCSx does not run natively on Windows, so the solver runs inside WSL2
 (Windows Subsystem for Linux). The core (`omphys validate`, `omphys modules`)
 also runs natively on Windows with `uv`.
 
-## 1. Install WSL2 with Ubuntu (once)
+There are two ways to get the engine:
+
+- **Install (one step)**, for users: the `Omphys` WSL distribution from a
+  release, with the FreeCAD add-on set up to find it (ADR 0030).
+- **Developer setup** (sections 1 to 3 below): your own Ubuntu in WSL with an
+  editable install from a checkout, to change Omphys and run its tests.
+
+## Install (one step)
+
+Needs Windows 11, or Windows 10 build 19041 or later, on a 64-bit x86 PC with
+virtualization enabled in the firmware. Download `Install-Omphys.ps1` from the
+[latest release](https://github.com/janioanselmo/Omphys/releases/latest), check
+its SHA-256 against the one in the release notes (the script is not signed yet),
+and run it from the download folder in PowerShell (not as administrator):
+
+```powershell
+Get-FileHash .\Install-Omphys.ps1 -Algorithm SHA256   # compare with the release notes
+powershell -ExecutionPolicy Bypass -File .\Install-Omphys.ps1
+```
+
+It checks Windows and WSL, downloads `Omphys-<version>.wsl` (about 1 GB, *to
+measure*) and checks its SHA-256, installs it as the WSL distribution `Omphys`,
+runs `omphys --version` inside it, and writes `%APPDATA%\Omphys\engine.json`,
+through which the [FreeCAD add-on](use-omphys-in-freecad.md) finds the engine.
+
+- **WSL missing:** the script runs `wsl --install --no-distribution`, which asks
+  for administrator rights once. If Windows then needs a restart, the script says
+  so (exit code 4): restart and run the same command again; it continues.
+- **WSL older than 2.4.4** (no `wsl --install --from-file`): it runs
+  `wsl --update`.
+- **Updating:** run the script again. It replaces the `Omphys` distribution after
+  asking, and **everything stored inside the distribution is lost**: keep models
+  and results on Windows drives (`C:\`, `D:\`..., `/mnt/c`, `/mnt/d` inside WSL).
+- **Options:** `-Version 0.1.0` (default: the latest release), `-Force` (replace
+  without asking), `-WhatIf` (dry run: check and resolve, change nothing),
+  `-InstallLocation D:\WSL\Omphys` (where the virtual disk goes),
+  `-KeepDownload`, `-WslFile <file>` with `-Sha256 <hex>` (a `.wsl` already on
+  disk, e.g. the `engine-assets` artifact of the *Engine image* workflow; the
+  `SHA256SUMS` file next to it is used if present), `-Uninstall` (removes the
+  distribution after asking, and the engine file if it points to it).
+- **A shell in the engine:** `wsl -d Omphys`; the first time it asks for a Linux
+  user name. Administrator tasks: `wsl -d Omphys -u root`.
+
+Exit codes: 0 done; 2 unsupported Windows; 3 WSL missing or too old; 4 restart
+Windows and run again; 5 release or download failed; 6 SHA-256 mismatch or no
+checksum; 7 cancelled; 8 the WSL import failed; 9 `omphys --version` failed
+inside the distribution; 10 the engine file was not written; 11 `-Uninstall`
+failed; 1 anything else.
+
+Docker is the alternative ([Use Omphys in FreeCAD](use-omphys-in-freecad.md),
+section 1).
+
+## Developer setup
+
+### 1. Install WSL2 with Ubuntu (once)
 
 In PowerShell as administrator:
 
@@ -14,7 +68,7 @@ wsl --install -d Ubuntu
 
 Restart if asked and create a Linux user. Check with `wsl -l -v` (version 2).
 
-## 2. Create the FEM environment
+### 2. Create the FEM environment
 
 Open Ubuntu (or run `wsl` in a terminal), go to the repository, which Windows
 drives expose under `/mnt` (e.g. `F:\Projects\Omphys` is `/mnt/f/Projects/Omphys`),
@@ -29,7 +83,7 @@ the conda-forge environment `omphys` (FEniCSx, PETSc, MPICH, Gmsh, PyVista;
 about 1 GB) in `~/micromamba`, installs Omphys in editable mode and runs the
 integration tests. Running it again updates the environment.
 
-## 3. Use it
+### 3. Use it
 
 ```bash
 export MAMBA_ROOT_PREFIX=~/micromamba
