@@ -573,9 +573,10 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   integration tests inside it (1 and 2 MPI processes) and exports the same tree as the WSL
   distribution `Omphys-<version>.wsl` (`/etc/wsl.conf`, `/etc/wsl-distribution.conf`,
   first-run script); it runs on pull requests that touch the image and by hand. On a release
-  tag, `release.yml` calls it after the PyPI upload with the released wheels, pushes
-  `ghcr.io/janioanselmo/omphys:<version>` and `:latest`, and attaches the `.wsl`, its
-  SHA-256 and the licence inventory to the GitHub release. Dependabot updates the base
+  tag, `release.yml` calls it **before** the PyPI upload with the release's wheels, so a
+  failing image test blocks the release (Jânio, 09/12/2026); after PyPI succeeds it pushes
+  that tested image to `ghcr.io/janioanselmo/omphys:<version>` and `:latest` and attaches
+  the `.wsl`, its SHA-256 and the licence inventory to the GitHub release. Dependabot updates the base
   images (pinned by digest).
 
 - **SUPG on by default in species transport** (Jânio, 09/12/2026; ticket

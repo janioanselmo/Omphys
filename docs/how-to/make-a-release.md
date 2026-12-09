@@ -3,9 +3,10 @@
 The policy is ADR 0016, section 6: a tag `vX.Y.Z` on `main` builds `omphys` and the
 official modules, publishes them to PyPI with Trusted Publishing (no stored token;
 attestations on), creates the GitHub release with the distributions attached, and Zenodo
-mints a DOI from that release. After the PyPI upload, the same workflow builds the engine
-image from `conda-lock.yml` and the released wheels, tests it, pushes it to GHCR and attaches
-the WSL distribution to the release (ADR 0030, Decision 1).
+mints a DOI from that release. Before the PyPI upload, the same workflow builds the engine
+image from `conda-lock.yml` and the wheels about to be released and tests it; after PyPI it
+pushes that image to GHCR and attaches the WSL distribution to the release (ADR 0030,
+Decision 1).
 
 ## What is released
 
@@ -33,11 +34,13 @@ Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`
 | `Omphys-X.Y.Z-licences.md` | release asset | licence inventory: conda packages, pip packages, Debian packages (ADR 0030, section 5) |
 | `Omphys-X.Y.Z-SHA256SUMS.txt` | release asset | SHA-256 of the two files above |
 
-The integration tests (1 and 2 MPI processes) run inside the image before it is pushed.
-The image job runs **after** the PyPI upload: if it fails, the PyPI packages and the
-GitHub release exist already; fix on `main` and run *Actions → Engine image → Run
-workflow* to check, then publish the image with a patch release (or push it by hand from
-that run's image).
+Order (Jânio, 09/12/2026): `build` → `image` (build the image from the release's wheels,
+integration tests inside it with 1 and 2 MPI processes, export the `.wsl`) → `pypi` →
+`github-release`, `ghcr` and `release-assets`. A failing image test blocks the PyPI upload,
+so nothing is published; the `ghcr` job pushes the very image that was tested (saved as a
+run artifact, not rebuilt), and nothing reaches GHCR or the release before PyPI succeeds.
+If the image fails, fix on `main`, delete and recreate the tag (below), as for any failure
+before publishing.
 
 The FreeCAD add-on (`integrations/freecad_workbench`) is never published to PyPI (ADR 0021);
 it is distributed through FreeCAD's Addon Manager and versioned in `package.xml`.
@@ -134,11 +137,11 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    ```
 
 5. In *Actions → Release*, approve the `pypi` deployment when it asks. The workflow checks
-   that the tag matches the versions, builds and checks the distributions, publishes them to
-   PyPI and creates the GitHub release with the files attached; then it builds and tests the
-   engine image, pushes it to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256 and the
-   licence inventory to the release (measured on a pull request, 09/12/2026: about 25 minutes more, most of it the
-   integration tests inside the image).
+   that the tag matches the versions, builds and checks the distributions, builds and tests
+   the engine image (measured on a pull request, 09/12/2026: about 25 minutes, most of it the
+   integration tests inside the image; the `pypi` approval is asked after that), publishes the
+   distributions to PyPI, creates the GitHub release with the files attached, pushes the
+   image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256 and the licence inventory.
 6. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
    the latest version), and check `pip install omphys-heat` in a clean environment and
