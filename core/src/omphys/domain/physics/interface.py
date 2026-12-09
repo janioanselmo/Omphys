@@ -23,7 +23,12 @@ from omphys.domain.physics.discretization import (
     check_degree,
 )
 from omphys.domain.physics.parameters import ParameterSpec, ParameterValue, check_parameters
-from omphys.domain.physics.variables import FieldVariable, InitialCondition
+from omphys.domain.physics.variables import (
+    FieldVariable,
+    InitialCondition,
+    InitialTarget,
+    initial_target,
+)
 from omphys.domain.shared import (
     Identifier,
     InvariantViolationError,
@@ -123,7 +128,7 @@ class SetupValue:
 
 
 def check_initial_value(
-    variable: FieldVariable,
+    variable: FieldVariable | InitialTarget,
     value: ParameterValue,
     *,
     context: str = "",
@@ -287,6 +292,18 @@ class PhysicsInterface:
         names = _listing(v.name for v in self.variables)
         msg = f"physics {self.name} has no field {str(wanted)!r}; fields: {names}"
         raise UnknownEntityError(msg)
+
+    def initial_target(self, name: Identifier | str) -> InitialTarget:
+        """Resolve the name of an initial value: a field, a component or a rate (ADR 0028).
+
+        See :func:`~omphys.domain.physics.variables.initial_target`.
+
+        Raises
+        ------
+        UnknownEntityError
+            If no field, component or rate of the physics has that name.
+        """
+        return initial_target(self.variables, name)
 
     def check_discretization(self, discretization: Discretization, *, context: str = "") -> None:
         """Check that the physics offers the element degree and the sections a model chose.
@@ -598,10 +615,17 @@ class PhysicsSetup:
         if repeated := _repeated(ic.variable for ic in self.initial_conditions):
             msg = f"physics {self.label}: more than one initial value for {', '.join(repeated)}"
             raise InvariantViolationError(msg)
-        for ic in self.initial_conditions:
-            variable = self.interface.variable(ic.variable)
+        targets = [self.interface.initial_target(ic.variable) for ic in self.initial_conditions]
+        wholes = {t.quantity for t in targets if t.component is None}
+        if mixed := sorted(str(t.name) for t in targets if t.component and t.quantity in wholes):
+            msg = (
+                f"physics {self.label}: initial values {', '.join(mixed)} repeat a component "
+                "of a vector given whole"
+            )
+            raise InvariantViolationError(msg)
+        for ic, target in zip(self.initial_conditions, targets, strict=True):
             check_initial_value(
-                variable, ic.value, context=f"physics {self.label}", scope=self.scope()
+                target, ic.value, context=f"physics {self.label}", scope=self.scope()
             )
 
     def values(self) -> Iterator[SetupValue]:
@@ -626,7 +650,20 @@ class PhysicsSetup:
         space : Space
             The space of the model's geometry.
         """
-        return tuple(finding for rule in self.interface.rules for finding in rule(self, space))
+        axes = space.coordinates
+        components = tuple(
+            Finding(
+                f"initial value {ic.variable} names the component {target.component}, but the "
+                f"components of a {space.value} model are {', '.join(axes)}",
+                ("initial", str(ic.variable)),
+            )
+            for ic in self.initial_conditions
+            if (target := self.interface.initial_target(ic.variable)).component is not None
+            and target.component not in axes
+        )
+        return components + tuple(
+            finding for rule in self.interface.rules for finding in rule(self, space)
+        )
 
     @property
     def varying_values(self) -> tuple[SetupValue, ...]:

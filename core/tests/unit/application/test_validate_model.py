@@ -1026,6 +1026,16 @@ def test_output_formats_are_converted(formats: Any, expected: tuple[OutputFormat
     assert report.model.output.formats == expected
 
 
+def test_output_acceleration_on_request() -> None:
+    data = base()
+    data["output"] = {"acceleration": True}
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.output == OutputSettings((OutputFormat.XDMF,), acceleration=True)
+    assert not OutputSettings().acceleration
+
+
 def test_output_problems_point_to_the_formats() -> None:
     data = base()
     data["output"] = {"formats": ["vtk", "vtk"]}

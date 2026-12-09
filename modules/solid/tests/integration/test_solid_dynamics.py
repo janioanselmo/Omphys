@@ -7,7 +7,10 @@ the ends: the tip moves as a triangle wave of period ``4 L / c`` between 0 and
 ``2 S L / E``, so its mean over a period is the static displacement ``S L / E``
 and it comes back to rest at ``4 L / c``. With a constant load and rho_inf = 1
 the scheme keeps ``kinetic + strain = work of the load`` (``S H u_tip`` per metre
-of depth); Rayleigh damping takes energy out. Also under ``mpirun -n 2``.
+of depth); Rayleigh damping takes energy out. The manifest's ``work_J`` and
+``dissipated_J`` close the balance ``kinetic + strain + dissipated = work`` to
+round-off with rho_inf = 1, damped or not; below 1 the scheme's own dissipation
+keeps the left side under the work. Also under ``mpirun -n 2``.
 """
 
 from __future__ import annotations
@@ -143,3 +146,43 @@ def test_energy_balance_and_rayleigh_damping(
     _, tip = _tip(probe_rows, shared_dir / "damped")
     lost = 1 - _energies(damped)[peak] / (S * H * tip[peak])
     assert 0.05 < lost < 0.5, lost
+
+
+def _balance(report: Any) -> tuple[list[float], list[float]]:
+    """Work of the load, and kinetic + strain + dissipated energy, at the output instants."""
+    [entry] = report.manifest["engine"]["dynamics"]
+    rows = entry["energies"]
+    return [e["work_J"] for e in rows], [
+        e["kinetic_J"] + e["strain_J"] + e["dissipated_J"] for e in rows
+    ]
+
+
+def test_manifest_closes_the_energy_balance(
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    f1 = C / (4 * L)
+    damping = f"damping: {{rayleigh: {{mass: {0.1 * f1} 1/s, stiffness: {0.02 / f1} s}}}}"
+    gaps = {}
+    for name, radius, extra in (
+        ("balance", 1.0, ""),
+        ("balance_damped", 1.0, damping),
+        ("balance_dissipative", 0.8, ""),
+    ):
+        report = _run(write_model, shared_dir, name, radius=radius, damping=extra)
+        work, held = _balance(report)
+        top = max(work)
+        gaps[name] = [(w - e) / top for w, e in zip(work, held, strict=True)]
+        if name == "balance":
+            _, tip = _tip(probe_rows, shared_dir / name)
+            peak = max(range(len(work)), key=lambda n: work[n])
+            assert work[peak] == pytest.approx(S * H * tip[peak], rel=1e-3)  # uniform pull
+        if name == "balance_damped":
+            [entry] = report.manifest["engine"]["dynamics"]
+            assert entry["energies"][-1]["dissipated_J"] > 0.05 * top
+    print({k: (min(v), max(v)) for k, v in gaps.items()})
+    assert max(abs(g) for g in gaps["balance"]) < 1e-10
+    assert max(abs(g) for g in gaps["balance_damped"]) < 1e-10
+    assert min(gaps["balance_dissipative"]) > -1e-10  # numerical dissipation only takes
+    assert max(gaps["balance_dissipative"]) > 1e-3
