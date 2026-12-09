@@ -1445,15 +1445,9 @@ def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> l
     Fields with a second time derivative (a displacement with inertia) use the
     generalized-alpha scheme whatever the step's ``scheme``; the step's scheme is
     for the first-order fields, so ``generalized_alpha`` is refused on a step that
-    solves one. The adaptive step of second-order fields comes later (ADR 0028,
-    PR 6).
+    solves one.
     """
     problems = []
-    dynamic = [
-        setup
-        for setup in in_step
-        if not setup.quasi_static and any(v.time_order == 2 for v in setup.interface.variables)
-    ]
     first = [
         setup
         for setup in in_step
@@ -1465,11 +1459,6 @@ def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> l
             f"{_listing(s.label for s in first)} has first-order fields: choose "
             "backward_euler or crank_nicolson (second-order fields always use "
             "generalized-alpha)"
-        )
-    if step.adaptive is not None and dynamic:
-        problems.append(
-            f"{where}: physics {_listing(s.label for s in dynamic)} has a second time "
-            "derivative; the adaptive step for it comes with ADR 0028 PR 6 (use a fixed step)"
         )
     return problems
 

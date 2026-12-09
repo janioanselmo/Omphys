@@ -144,3 +144,95 @@ def test_rayleigh_damping_of_the_first_mode(mass: float, stiffness: float) -> No
     )
     stepper, _ = _run(160, 2.25, 1.0, _mode, (mass, stiffness))
     assert _error(stepper.state, exact) < 2e-3  # the period error of the undamped case
+
+
+def _adaptive(tolerance: float) -> tuple[float, list[float], int]:
+    """Integrate the first mode to 2.25 T with adaptive steps; return error, instants, steps."""
+    from types import SimpleNamespace
+
+    from dolfinx import default_scalar_type, fem
+
+    from omphys.domain.shared import Quantity
+    from omphys.domain.study import AdaptiveStepping, StepStatistics, TimeSpan, Transient
+    from omphys.infrastructure.fenicsx.transient import integrate_second_order
+
+    forms, mass, space = _bar()
+    state = fem.Function(space)
+    state.interpolate(_mode)
+    velocity = fem.Function(space)
+    time = fem.Constant(space.mesh, default_scalar_type(0.0))
+    context = SimpleNamespace(time=time, time_dependent_conditions=False, update=None)
+    end = 2.25 * PERIOD
+    span = TimeSpan(end=Quantity.of(end, "s"), step=Quantity.of(end / 3, "s"))
+    step = Transient(span, adaptive=AdaptiveStepping(tolerance=tolerance), spectral_radius=1.0)
+    written: list[float] = []
+    counts = StepStatistics()
+    integrate_second_order(
+        context,  # type: ignore[arg-type]
+        forms,
+        mass,
+        state,
+        velocity,
+        step,
+        LINEAR,
+        "galpha_adaptive_",
+        lambda at, _: written.append(at),
+        steps=counts,
+    )
+    return _error(state, math.cos(math.pi * end)), written, counts.accepted
+
+
+def test_adaptive_step_error_follows_the_tolerance_to_the_two_thirds() -> None:
+    # ADR 0023's law for a scheme of order 2: global error ~ tol^(2/3).
+    errors, steps = [], []
+    for tolerance in (1e-3, 1e-4, 1e-5):
+        error, written, accepted = _adaptive(tolerance)
+        assert written == pytest.approx([0.0, 1.5, 3.0, 4.5], abs=1e-12)  # instants hit exactly
+        errors.append(error)
+        steps.append(accepted)
+    slopes = [math.log10(a / b) for a, b in itertools.pairwise(errors)]
+    assert all(0.5 < s < 0.85 for s in slopes), (errors, slopes, steps)
+    assert steps[0] < steps[1] < steps[2]
+
+
+def test_zienkiewicz_xie_estimate_against_step_doubling() -> None:
+    # One step h of the first mode from rest at its crest: the estimate
+    # h^2 |beta - 1/6| max|a1 - a0| against the true local error and step doubling.
+    from dolfinx import default_scalar_type, fem
+
+    from omphys.infrastructure.fenicsx.transient import GeneralizedAlphaStepper
+
+    forms, mass, space = _bar()
+    h = PERIOD / 20
+    results = []
+    for substeps in (1, 2):
+        state = fem.Function(space)
+        state.interpolate(_mode)
+        velocity = fem.Function(space)
+        time = fem.Constant(space.mesh, default_scalar_type(0.0))
+        with GeneralizedAlphaStepper(
+            forms, mass, time, state, velocity, 1.0, LINEAR, "galpha_zx_"
+        ) as stepper:
+            stepper.start(0.0)
+            start = stepper.acceleration.x.array.copy()
+            for n in range(1, substeps + 1):
+                stepper.advance(n * h / substeps, h / substeps)
+            if substeps == 1:
+                change = _largest(stepper.acceleration.x.array - start)
+                estimate = h**2 * abs(stepper.beta - 1 / 6) * change
+            if substeps == 1:
+                true = _error(state, math.cos(math.pi * h))
+        results.append(state.x.array.copy())
+    richardson = _largest(results[0] - results[1]) * 4 / 3  # local error of the h step
+    assert richardson == pytest.approx(true, rel=0.02)  # step doubling: the true local error
+    # From a crest the estimate is half the true error ((w h)^4 / 24 against / 12): the
+    # same order, which is what the controller needs; measured 0.51.
+    assert 0.4 < estimate / true < 2.5, (estimate, true)
+
+
+def _largest(values: Any) -> float:
+    """Largest absolute value over every process."""
+    import numpy as np
+    from mpi4py import MPI
+
+    return float(MPI.COMM_WORLD.allreduce(np.max(np.abs(values), initial=0.0), op=MPI.MAX))

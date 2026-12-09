@@ -16,6 +16,7 @@ from omphys.domain.physics.conditions import (
     Source,
     SourceType,
 )
+from omphys.domain.physics.damping import RayleighDamping
 from omphys.domain.physics.discretization import (
     Discretization,
     DiscretizationSection,
@@ -424,6 +425,9 @@ class PhysicsSetup:
         For a physics with a second-order field (``FieldVariable.time_order``
         2): whether transient steps solve it with inertia; ``None`` (the
         default) keeps the physics' own choice (:attr:`PhysicsInterface.quasi_static`).
+    damping : RayleighDamping or None, optional
+        Rayleigh damping of a physics with a second-order field, used when a
+        transient step solves it with inertia; none by default.
 
     Raises
     ------
@@ -432,7 +436,8 @@ class PhysicsSetup:
     InvariantViolationError
         If parameters are missing, unknown or out of bounds, conditions
         conflict, the physics does not offer the element degree, or
-        ``dynamics`` is given for a physics without a second-order field.
+        ``dynamics`` or ``damping`` is given for a physics without a
+        second-order field.
     UnitError
         If a value has the wrong dimension.
     """
@@ -448,17 +453,18 @@ class PhysicsSetup:
     specification: object = None
     equation_regions: tuple[tuple[Identifier, ValuePath], ...] = ()
     dynamics: Dynamics | None = None
+    damping: RayleighDamping | None = None
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
-        if self.dynamics is not None and not any(
-            v.time_order == 2 for v in self.interface.variables
-        ):
-            msg = (
-                f"physics {self.label}: dynamics applies to fields with a second time "
-                f"derivative; {self.interface.name} has none"
-            )
-            raise InvariantViolationError(msg)
+        second = any(v.time_order == 2 for v in self.interface.variables)
+        for name in ("dynamics", "damping"):
+            if getattr(self, name) is not None and not second:
+                msg = (
+                    f"physics {self.label}: {name} applies to fields with a second time "
+                    f"derivative; {self.interface.name} has none"
+                )
+                raise InvariantViolationError(msg)
         for attr in (
             "regions",
             "boundary_conditions",

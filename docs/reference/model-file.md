@@ -449,8 +449,10 @@ whatever `scheme` says (`scheme` is for the first-order fields;
 1 conserves the energy (Newmark's average acceleration), smaller values damp the
 high, mesh-dependent frequencies and hardly the low ones. Displacement and
 velocity start at zero (rest) unless a previous step solves the field or an
-`initial` value gives the displacement. Fixed step only for now (the adaptive
-step comes with ADR 0028 PR 6); linear physics only, uncoupled.
+`initial` value gives the displacement. With `adaptive` (same keys as below) the
+local error of each step is the Zienkiewicz–Xie estimate `Δt² |β − 1/6| max|a_{n+1} −
+a_n|` relative to the largest displacement (`absolute_tolerance` in metres for a
+displacement); one solve per attempt. Linear physics only, uncoupled.
 
 A physics with such a field may say how transient steps treat its inertia with
 `dynamics: quasi_static` (no inertia: solved as a stationary problem at each
@@ -458,6 +460,25 @@ instant, e.g. thermal stress) or `dynamics: dynamic` (generalized-alpha with the
 mass of the density). Without the key, the physics' own default applies: the solid
 mechanics interfaces are quasi-static by default (thermal stress follows the
 temperature), so elastodynamics needs `dynamics: dynamic`.
+
+Rayleigh damping of such a physics, `C = a_M M + b_K K` (modal ratio
+`ζ(ω) = a_M/(2ω) + b_K ω/2`), is a physics setting, by coefficients or by two
+(frequency, ratio) pairs:
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    dynamics: dynamic
+    damping: {rayleigh: {mass: 1.2 1/s, stiffness: 2e-5 s}}   # either a coefficient may be left out
+    # damping: {rayleigh: {ratios: [{frequency: 10 Hz, ratio: 0.02}, {frequency: 100 Hz, ratio: 0.02}]}}
+```
+
+A dynamic step writes the velocity next to the field (`<study>_<step>_<physics>_velocity.*`)
+and lists in `manifest.json` (`engine.dynamics`) per physics the scheme, ρ∞, the Rayleigh
+coefficients and, at each output instant, the kinetic and strain energies (J; J/m in plane
+2D). A later dynamic step of the same physics starts from both the displacement and the
+velocity; any other step in between starts it at rest.
 
 **Fixed step** (no `adaptive` key): every step is `span.step`, the last one
 shorter if needed to end at `span.end`. Results are written at the start, every
