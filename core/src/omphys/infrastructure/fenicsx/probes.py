@@ -60,9 +60,12 @@ class ProbeSummaryValues:
     points : int
         Number of points of the probe.
     minimum, maximum : float
-        Range of the (first component of the) field on the probe's points.
+        Range of the field on the probe's points, over all its components.
     time : float
         Instant written last, in s.
+    components : tuple of (str, float, float), optional
+        For a vector field, each component's name (``x``, ``y``, ``z``; ``r``,
+        ``z`` on axisymmetric models) and range; empty for a scalar field.
     """
 
     probe: str
@@ -71,6 +74,7 @@ class ProbeSummaryValues:
     minimum: float
     maximum: float
     time: float
+    components: tuple[tuple[str, float, float], ...] = ()
 
 
 class ProbePoints:
@@ -273,7 +277,7 @@ class ProbeOutput:
             )
 
     def summaries(self) -> list[ProbeSummaryValues]:
-        """Each probe's range at the last instant written (first component of the field).
+        """Each probe's range at the last instant written, per component of a vector field.
 
         Over the points where the field has a value; a probe with none (all
         outside the field's regions, ADR 0025) has no summary.
@@ -282,15 +286,20 @@ class ProbeOutput:
 
         if self._last is None:
             return []
+        names = component_names(self._last.shape[1], self._points.space.coordinates)
         result = []
         start = 0
         for probe in self._points.probes:
             count = len(probe.points)
-            values = self._last[start : start + count, 0]
+            values = self._last[start : start + count, :]
             start += count
-            values = values[~np.isnan(values)]
+            values = values[~np.isnan(values).any(axis=1)]
             if not values.size:
                 continue
+            components = tuple(
+                (name, float(values[:, i].min()), float(values[:, i].max()))
+                for i, name in enumerate(names)
+            )
             result.append(
                 ProbeSummaryValues(
                     str(probe.name),
@@ -299,6 +308,28 @@ class ProbeOutput:
                     float(values.min()),
                     float(values.max()),
                     self._last_time,
+                    components if len(components) > 1 else (),
                 )
             )
         return result
+
+
+def component_names(count: int, coordinates: tuple[str, ...]) -> tuple[str, ...]:
+    """Names of a field's components: the coordinates of the space, else their numbers.
+
+    Parameters
+    ----------
+    count : int
+        Number of components (1 for a scalar field).
+    coordinates : tuple of str
+        Names of the space's coordinates (``x``, ``y``; ``r``, ``z``).
+
+    Returns
+    -------
+    tuple of str
+        ``("x", "y")`` for a vector field of a plane model; ``("0", "1", ...)``
+        when the count differs from the coordinates.
+    """
+    if count == len(coordinates):
+        return coordinates
+    return tuple(str(i) for i in range(count))

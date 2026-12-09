@@ -17,10 +17,12 @@ from omphys.application.ports.simulation import (
     RangeWarning,
     SimulationError,
 )
-from omphys.application.use_cases.list_modules import ModuleStatus
-from omphys.domain.physics import Discretization
+from omphys.application.use_cases.list_modules import InterfaceReport, ModuleStatus
+from omphys.domain.coupling import CouplingInterface
+from omphys.domain.physics import Discretization, FieldRank, FieldVariable, PhysicsInterface
 from omphys.interfaces.api import (
     cad_entities,
+    installed_interfaces,
     installed_modules,
     mesh_groups,
     model_schema,
@@ -66,9 +68,56 @@ def _format_status(status: ModuleStatus) -> str:
     return f"{flag} {columns} {manifest.summary}"
 
 
+def _format_field(field: FieldVariable) -> str:
+    """Return ``temperature [K]``, with ``vector`` for a vector field."""
+    rank = ", vector" if field.rank is FieldRank.VECTOR else ""
+    return f"{field.name} [{field.unit}{rank}]"
+
+
+def _format_physics(physics: PhysicsInterface) -> str:
+    """One line per physics interface: its type and the fields it solves."""
+    fields = ", ".join(_format_field(v) for v in physics.variables)
+    return f"    {physics.name!s:<30} solves {fields}"
+
+
+def _format_coupling(coupling: CouplingInterface) -> list[str]:
+    """Lines of a coupling interface: its type, then one line per role it binds."""
+    lines = [f"    {coupling.name!s:<30} {coupling.description}".rstrip()]
+    writes = {str(r) for r in coupling.writes}
+    for role in coupling.roles:
+        fields = ", ".join(_format_field(f) for f in role.fields)
+        bound = "a physics that solves " + fields
+        if role.physics_types:
+            bound = f"{' or '.join(map(str, role.physics_types))} ({fields})"
+        reads = [str(r.field) for r in coupling.reads if r.role == role.name]
+        does = []
+        if reads:
+            does.append(f"read: {', '.join(reads)}")
+        if str(role.name) in writes:
+            does.append(f"written: terms in {role.residual_unit}")
+        suffix = f"; {'; '.join(does)}" if does else ""
+        lines.append(f"      role {role.name}: {bound}{suffix}")
+    return lines
+
+
+def _echo_interfaces(report: InterfaceReport) -> None:
+    """Print the physics and coupling interfaces of the installed modules."""
+    if report.physics:
+        typer.echo("Physics interfaces:")
+        for physics in report.physics:
+            typer.echo(_format_physics(physics))
+    if report.couplings:
+        typer.echo("Coupling interfaces:")
+        for coupling in report.couplings:
+            for line in _format_coupling(coupling):
+                typer.echo(line)
+    for problem in report.problems:
+        typer.echo(f"ERR {problem}")
+
+
 @app.command()
 def modules() -> None:
-    """List installed modules and check their dependencies and compatibility."""
+    """List installed modules, their physics and coupling interfaces, and check them."""
     report = installed_modules()
     if not report.statuses:
         typer.echo("No modules installed. Install one, e.g. `uv sync` in the repository root.")
@@ -77,7 +126,9 @@ def modules() -> None:
         typer.echo(_format_status(status))
         for problem in status.problems:
             typer.echo(f"      - {problem}")
-    if not report.ok:
+    interfaces = installed_interfaces()
+    _echo_interfaces(interfaces)
+    if not report.ok or not interfaces.ok:
         raise typer.Exit(code=1)
 
 
@@ -241,14 +292,25 @@ def _range_lines(warnings: Iterable[RangeWarning]) -> list[str]:
 
 
 def _probe_lines(probes: Iterable[ProbeSummary]) -> list[str]:
-    """Lines with each field on each probe at the last instant; the step named when it matters."""
+    """Lines with each field on each probe at the last instant; the step named when it matters.
+
+    A vector field shows every component by name (``x 0.1, y -0.2 m``).
+    """
     probes = tuple(probes)
     steps = {(p.study, p.step) for p in probes}
     lines = []
     for p in probes:
         where = f" ({p.study}, step {p.step})" if len(steps) > 1 else ""
         at = "" if p.time is None else f" at t = {p.time:g} s"
-        if p.kind == "point":
+        if p.components and p.kind == "point":
+            value = ", ".join(f"{name} {low:.6g}" for name, low, _ in p.components)
+            value += f" {p.unit}"
+        elif p.components:
+            value = ", ".join(
+                f"{name} {low:.6g} to {high:.6g}" for name, low, high in p.components
+            )
+            value += f" {p.unit} ({p.points} points)"
+        elif p.kind == "point":
             value = f"{p.minimum:.6g} {p.unit}"
         else:
             value = f"{p.minimum:.6g} to {p.maximum:.6g} {p.unit} ({p.points} points)"

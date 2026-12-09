@@ -488,7 +488,7 @@ def test_source_in_the_middle_layer_only(
     [entry] = engine["subdomains"]
     assert entry["cells"] == 10
     assert entry["cut_area"] == pytest.approx(1.0)  # the point between b and c, undeclared
-    assert entry["area_unit"] == "1"
+    assert entry["area_unit"] == "faces"
     assert entry["one_sided_interfaces"] == {"ab": {"side": "b", "area": pytest.approx(1.0)}}
     notes = engine["notes"]
     assert (
@@ -496,7 +496,11 @@ def test_source_in_the_middle_layer_only(
         "left empty there"
     ) in notes
     assert any("probe across: 40 of 61 point(s) outside" in note for note in notes)
-    assert any("physics heat on regions b only (10 cells); cut faces 1 1" in n for n in notes)
+    assert any(
+        "physics heat on regions b only (10 cells); cut faces 1 face, insulated; "
+        "one-sided interfaces ab 1 face (side b)" in n
+        for n in notes
+    )
     assert [p.probe for p in report.result.probes] == ["across"]  # in_c has no value
     with XDMFFile(MPI.COMM_WORLD, str(shared_dir / "lay" / "main_heat.xdmf"), "r") as xdmf:
         written = xdmf.read_mesh(name="mesh")

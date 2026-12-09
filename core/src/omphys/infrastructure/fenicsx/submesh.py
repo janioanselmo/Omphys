@@ -39,10 +39,34 @@ from omphys.domain.model import FaceRole, SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier
 
-__all__ = ["SubMeshData", "SubMeshView", "check_condition_boundaries"]
+__all__ = ["SubMeshData", "SubMeshView", "check_condition_boundaries", "format_area"]
 
 #: Relative area below which a boundary counts as entirely on (or off) the regions.
 AREA_TOLERANCE = 1e-9
+
+#: Unit of an "area" in 1D, where faces are points and the area counts them.
+FACE_COUNT_UNIT = "faces"
+
+
+def format_area(value: float, unit: str) -> str:
+    """Write an area with its unit, or a face count in 1D.
+
+    Parameters
+    ----------
+    value : float
+        The area (m^2 or m per metre of depth), or the number of faces in 1D.
+    unit : str
+        Its unit; :data:`FACE_COUNT_UNIT` for a count.
+
+    Returns
+    -------
+    str
+        ``"0.25 m^2"``, or ``"1 face"`` / ``"0 faces"`` for a count.
+    """
+    if unit == FACE_COUNT_UNIT:
+        count = round(value)
+        return f"{count} face" if count == 1 else f"{count} faces"
+    return f"{value:.6g} {unit}"
 
 
 @dataclass(slots=True)
@@ -201,7 +225,8 @@ class SubMeshView:
         unknowns : int
             Its degrees of freedom (all processes).
         unit : str
-            Unit of the areas (``m^2``, ``m`` per metre of depth in 2D, ``1`` in 1D).
+            Unit of the areas (``m^2``, ``m`` per metre of depth in 2D, ``faces`` in
+            1D, where an "area" is a count of point faces).
         """
         return {
             "physics": str(setup.label),
@@ -220,11 +245,11 @@ class SubMeshView:
         regions = ", ".join(map(str, self.regions))
         text = (
             f"physics {setup.label} on regions {regions} only ({self.cells} cells); cut faces "
-            f"{self.cut_area:.6g} {unit}, insulated"
+            f"{format_area(self.cut_area, unit)}, insulated"
         )
         if self.one_sided:
             text += "; one-sided interfaces " + ", ".join(
-                f"{name} {area:.6g} {unit} (side {side})"
+                f"{name} {format_area(area, unit)} (side {side})"
                 for name, (side, area) in self.one_sided.items()
             )
         return text

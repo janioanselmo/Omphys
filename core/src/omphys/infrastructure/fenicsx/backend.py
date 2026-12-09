@@ -64,7 +64,11 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
-from omphys.infrastructure.fenicsx.submesh import SubMeshView, check_condition_boundaries
+from omphys.infrastructure.fenicsx.submesh import (
+    FACE_COUNT_UNIT,
+    SubMeshView,
+    check_condition_boundaries,
+)
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import integrate
 
@@ -407,6 +411,7 @@ class FenicsxSolverBackend:
                                 s.points,
                                 summary.time,
                                 sampled.file,
+                                s.components,
                             )
                             for s in sampled.summaries()
                         )
@@ -1051,11 +1056,11 @@ class _Subdomains:
 
     @property
     def unit(self) -> str:
-        """Unit of the reported areas: m^2 (3D, axisymmetric), m (2D, per depth), 1 (1D)."""
+        """Unit of the reported areas: m^2 (3D, axisymmetric), m (2D, per depth), faces (1D)."""
         space = self.model.geometry.space
         if space is Space.AXISYMMETRIC or space.dimension == 3:
             return "m^2"
-        return "m" if space.dimension == 2 else "1"
+        return "m" if space.dimension == 2 else FACE_COUNT_UNIT
 
     def mesh_for(self, labels: list[str]) -> tuple[MeshedGeometry, ProbePoints | None]:
         """Return the mesh some physics solved together are formulated on, and its probes.

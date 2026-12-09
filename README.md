@@ -77,7 +77,7 @@ git clone https://github.com/janioanselmo/Omphys.git
 cd Omphys
 uv sync                       # core + official modules + dev tools
 uv run omphys --version
-uv run omphys modules         # lists installed modules and checks them
+uv run omphys modules         # lists installed modules, their physics and couplings, and checks them
 uv run pytest                 # unit tests (no FEM engine needed)
 ```
 

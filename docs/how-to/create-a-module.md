@@ -119,7 +119,7 @@ mypy, the package to `[tool.importlinter] root_packages`, and copy the
 
 ```bash
 uv sync
-uv run omphys modules        # the new module must appear with "ok"
+uv run omphys modules        # the new module must appear with "ok", and its interfaces below
 uv run lint-imports
 ```
 

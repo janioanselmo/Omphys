@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from omphys.application.ports.catalogs import CouplingCatalog, PhysicsCatalog
 from omphys.application.ports.module_source import ModuleSource
+from omphys.domain.coupling import CouplingInterface
 from omphys.domain.modules.manifest import ModuleManifest
 from omphys.domain.modules.registry import ModuleRegistry
-from omphys.domain.shared.errors import InvariantViolationError
+from omphys.domain.physics import PhysicsInterface
+from omphys.domain.shared.errors import InvariantViolationError, UnknownEntityError
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,3 +90,58 @@ def list_modules(source: ModuleSource) -> ModuleReport:
         for manifest in registry.modules
     ]
     return ModuleReport((*statuses, *failed))
+
+
+@dataclass(frozen=True, slots=True)
+class InterfaceReport:
+    """Result of :func:`list_interfaces`: what the installed modules publish.
+
+    Parameters
+    ----------
+    physics : tuple of PhysicsInterface
+        The physics interfaces that loaded, sorted by name.
+    couplings : tuple of CouplingInterface
+        The coupling interfaces that loaded, sorted by name (ADR 0018).
+    problems : tuple of str
+        One message per entry point that failed to load.
+    """
+
+    physics: tuple[PhysicsInterface, ...]
+    couplings: tuple[CouplingInterface, ...]
+    problems: tuple[str, ...]
+
+    @property
+    def ok(self) -> bool:
+        """Whether every published interface loaded."""
+        return not self.problems
+
+
+def list_interfaces(physics: PhysicsCatalog, couplings: CouplingCatalog) -> InterfaceReport:
+    """Load every physics and coupling interface the installed modules publish.
+
+    Parameters
+    ----------
+    physics : PhysicsCatalog
+        Where the physics interfaces are published.
+    couplings : CouplingCatalog
+        Where the coupling interfaces are published.
+
+    Returns
+    -------
+    InterfaceReport
+        The interfaces that loaded and a problem for each one that did not.
+    """
+    problems: list[str] = []
+    loaded_physics: list[PhysicsInterface] = []
+    for name in physics.names():
+        try:
+            loaded_physics.append(physics.get(name))
+        except UnknownEntityError as error:
+            problems.append(str(error))
+    loaded_couplings: list[CouplingInterface] = []
+    for name in couplings.names():
+        try:
+            loaded_couplings.append(couplings.get(name))
+        except UnknownEntityError as error:
+            problems.append(str(error))
+    return InterfaceReport(tuple(loaded_physics), tuple(loaded_couplings), tuple(problems))

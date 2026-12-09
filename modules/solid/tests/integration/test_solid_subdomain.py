@@ -97,6 +97,16 @@ def test_plate_pulled_through_a_one_sided_interface(
     assert float(corner["displacement[0] [m]"]) == pytest.approx(S * W / E, rel=1e-9)
     assert float(corner["displacement[1] [m]"]) == pytest.approx(-NU * S * H / E, rel=1e-9)
     assert rows["fluid"]["displacement[0] [m]"] == ""
+    [summary] = report.result.probes  # the point in the fluid has no value
+    assert [name for name, _, _ in summary.components] == ["x", "y"]
+    assert summary.components[0][1] == pytest.approx(S * W / E, rel=1e-9)
+    assert summary.components[1][1] == pytest.approx(-NU * S * H / E, rel=1e-9)
+    [probe] = report.manifest["probes"]
+    assert probe["components"] == ["x", "y"]
+    assert probe["value"] == [
+        pytest.approx(S * W / E, rel=1e-9),
+        pytest.approx(-NU * S * H / E, rel=1e-9),
+    ]
     [entry] = report.manifest["engine"]["subdomains"]
     assert entry["regions"] == ["plate"]
     assert entry["one_sided_interfaces"]["wall"]["side"] == "plate"
