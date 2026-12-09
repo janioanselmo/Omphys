@@ -99,6 +99,17 @@ electric = "omphys_electric.manifest:MANIFEST"
 electric_currents = "omphys_electric.domain.electric:ELECTRIC_CURRENTS"
 ```
 
+A `COUPLING` module publishes its coupling interfaces and their FEniCSx terms
+instead (ADR 0018; `modules/multiphysics` is the example):
+
+```toml
+[project.entry-points."omphys.couplings"]
+joule_heating = "omphys_multiphysics.domain.joule_heating:JOULE_HEATING"
+
+[project.entry-points."omphys.fenicsx.couplings"]
+joule_heating = "omphys_multiphysics.infrastructure.fenicsx:JOULE_HEATING_FENICSX"
+```
+
 ## 5. Register it in the workspace
 
 Add the folder to `[tool.uv.workspace] members`, the package to

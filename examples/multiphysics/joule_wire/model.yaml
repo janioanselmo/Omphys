@@ -1,0 +1,71 @@
+# A copper wire heated by its own current (Joule heating), cooled by the air around it.
+# Run it with:  omphys run examples/multiphysics/joule_wire/model.yaml
+# The conductivity falls with the temperature, so the electric and heat physics form one
+# coupled group, solved segregated to a fixed point (see README.md): about 14 K of rise
+# and 17.7 A for 10 mV over 10 cm.
+schema_version: 1
+name: joule_wire
+description: Copper wire, 2 mm in diameter and 10 cm long, 10 mV between its ends.
+
+geometry:
+  space: 2d_axisymmetric
+  regions: [wire]
+  boundaries: [terminal, ground_end, surface]
+  # r from the axis (xmin) to the surface (xmax); z along the wire.
+  source:
+    primitive: rectangle
+    size: [1 mm, 10 cm]
+    sides: {terminal: ymin, ground_end: ymax, surface: xmax}
+
+mesh:
+  max_size: 0.25 mm
+
+materials:
+  copper:
+    regions: wire
+    properties:
+      thermal_conductivity: {value: 400 W/(m*K), reference: crc}
+      # rho(T) = rho0 (1 + alpha (T - 293 K)), alpha = 3.93e-3 1/K: sigma = 1 / rho.
+      electrical_conductivity:
+        table:
+          temperature: [293 K, 313 K, 333 K, 353 K]
+          value: [5.96e7 S/m, 5.52e7 S/m, 5.14e7 S/m, 4.81e7 S/m]
+        reference: crc
+    references:
+      crc:
+        citation: >-
+          W. M. Haynes (ed.), CRC Handbook of Chemistry and Physics, 97th ed., CRC Press,
+          2016 (copper at 293 K: resistivity 1.68e-8 ohm m, temperature coefficient
+          3.93e-3 1/K, thermal conductivity about 400 W/(m K)).
+
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: terminal, electric_potential: 10 mV}
+      - {type: ground, boundaries: ground_end}
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    # The ends are insulated (a long wire); the surface loses heat to still air.
+    boundary_conditions:
+      - type: convection
+        boundaries: surface
+        heat_transfer_coefficient: 20 W/(m^2*K)
+        external_temperature: 293 K
+
+couplings:
+  joule:
+    type: joule_heating
+    physics: {electric: electric, heat: heat}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+        coupling: {tolerance: 1e-8}
+
+probes:
+  axis: {point: [0 mm, 5 cm]}
+  surface: {point: [1 mm, 5 cm]}

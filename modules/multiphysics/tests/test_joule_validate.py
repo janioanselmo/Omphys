@@ -1,0 +1,165 @@
+"""Joule heating through ``omphys validate`` (ADR 0018): plan notes and located problems."""
+
+from __future__ import annotations
+
+from importlib.metadata import entry_points
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from omphys.domain.modules import ModuleKind
+from omphys.interfaces.api import installed_modules, validate
+from omphys.interfaces.cli.main import app
+from omphys_multiphysics import MANIFEST
+from omphys_multiphysics.domain import JOULE_HEATING
+
+MODEL = """\
+schema_version: 1
+name: wire
+geometry:
+  space: 1d
+  regions: [wire, air]
+  boundaries: [terminal, ground_end]
+  source: {{primitive: interval, size: [10 cm], sides: {{terminal: xmin, ground_end: xmax}}}}
+materials:
+  m:
+    regions: [wire, air]
+    properties:
+      thermal_conductivity: 50 W/(m*K)
+      electrical_conductivity: {sigma}
+physics:
+  electric:
+    type: electric_currents
+    boundary_conditions:
+      - {{type: electric_potential, boundaries: terminal, electric_potential: 1 V}}
+      - {{type: ground, boundaries: ground_end}}
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {{type: temperature, boundaries: [terminal, ground_end], temperature: 300 K}}
+couplings:
+{couplings}
+studies:
+  main:
+    steps:
+{steps}
+"""
+
+JOULE = "  joule: {type: joule_heating, physics: {electric: electric, heat: heat}}"
+SIGMA_T = "{table: {temperature: [300 K, 400 K], value: [1e6 S/m, 6e5 S/m]}}"
+
+
+def _validate(tmp_path: Path, **values: str) -> tuple[bool, list[str], list[str]]:
+    fields = {"sigma": "1e6 S/m", "couplings": JOULE, "steps": "      - {type: stationary}"}
+    fields.update(values)
+    path = tmp_path / "model.yaml"
+    path.write_text(MODEL.format(**fields), encoding="utf-8")
+    report = validate(path)
+    return (
+        report.ok,
+        [str(p) for p in report.problems],
+        [n.message for n in report.notes],
+    )
+
+
+def test_manifest_and_entry_points() -> None:
+    assert MANIFEST.kind is ModuleKind.COUPLING
+    assert set(MANIFEST.depends_on) == {"electric", "heat"}
+    assert MANIFEST.couplings == ("joule_heating",)
+    names = {ep.name for ep in entry_points(group="omphys.couplings")}
+    assert "joule_heating" in names
+    assert "joule_heating" in {ep.name for ep in entry_points(group="omphys.fenicsx.couplings")}
+    statuses = {s.manifest.name: s for s in installed_modules().statuses if s.manifest}
+    assert statuses["multiphysics"].ok, statuses["multiphysics"].problems
+
+
+def test_interface_reads_the_potential_and_writes_heat() -> None:
+    assert [str(r) for r in JOULE_HEATING.writes] == ["heat"]
+    assert [str(r) for r in JOULE_HEATING.reads] == ["electric.electric_potential"]
+    assert JOULE_HEATING.role("heat").residual_unit == "W/m^3"
+
+
+def test_one_way_plan_is_noted(tmp_path: Path) -> None:
+    ok, problems, notes = _validate(tmp_path)
+    assert ok, problems
+    text = "\n".join(notes)
+    assert "solves electric, then heat" in text
+    assert "heat reads electric_potential from electric (coupling joule)" in text
+
+
+def test_two_way_group_is_noted_with_its_settings(tmp_path: Path) -> None:
+    steps = (
+        "      - type: stationary\n"
+        "        coupling: {tolerance: 1e-8, max_iterations: 12, relaxation: 0.8}"
+    )
+    ok, problems, notes = _validate(tmp_path, sigma=SIGMA_T, steps=steps)
+    assert ok, problems
+    text = "\n".join(notes)
+    assert "coupled: electric + heat" in text
+    assert "segregated (tolerance 1e-08, at most 12 iterations, relaxation 0.8)" in text
+
+
+def test_monolithic_is_refused(tmp_path: Path) -> None:
+    steps = "      - {type: stationary, coupling_strategy: monolithic}"
+    ok, problems, _ = _validate(tmp_path, sigma=SIGMA_T, steps=steps)
+    assert not ok
+    assert any("monolithic, which is not available yet" in p for p in problems), problems
+
+
+def test_adaptive_steps_are_refused_for_coupled_physics(tmp_path: Path) -> None:
+    steps = (
+        "      - type: transient\n"
+        "        span: {end: 1 s, step: 0.1 s}\n"
+        "        adaptive: {tolerance: 1e-3}"
+    )
+    ok, problems, _ = _validate(tmp_path, steps=steps)
+    assert not ok
+    assert any("adaptive time steps are not offered for coupled physics" in p for p in problems)
+
+
+@pytest.mark.parametrize(
+    ("couplings", "message"),
+    [
+        (
+            "  joule: {type: joule_heating, physics: {electric: heat, heat: electric}}",
+            "role electric needs a physics that solves electric_potential",
+        ),
+        (
+            "  joule: {type: joule_heating, physics: {electric: electric, heat: flow}}",
+            "role heat is bound to unknown physics flow",
+        ),
+        (
+            "  joule: {type: joule_heating, physics: {electric: electric, heat: heat}, "
+            "regions: [void]}",
+            "unknown region void",
+        ),
+        (
+            "  joule: {type: magnetism, physics: {electric: electric}}",
+            "magnetism",
+        ),
+    ],
+)
+def test_coupling_problems_are_located(tmp_path: Path, couplings: str, message: str) -> None:
+    ok, problems, _ = _validate(tmp_path, couplings=couplings)
+    assert not ok
+    assert any(message in p for p in problems), problems
+    assert any("couplings" in p for p in problems), problems
+
+
+def test_step_without_the_upstream_physics_is_refused(tmp_path: Path) -> None:
+    steps = "      - {type: stationary, physics: [heat]}"
+    ok, problems, _ = _validate(tmp_path, steps=steps)
+    assert not ok
+    assert any("add electric to this step or to an earlier one" in p for p in problems)
+
+
+def test_cli_validate_prints_the_groups(tmp_path: Path) -> None:
+    path = tmp_path / "model.yaml"
+    path.write_text(
+        MODEL.format(sigma=SIGMA_T, couplings=JOULE, steps="      - {type: stationary}"),
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(app, ["validate", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "coupled: electric + heat" in result.output

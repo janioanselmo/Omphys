@@ -13,8 +13,9 @@ each instant, no initial value. Plane 1D/2D/3D and `2d_axisymmetric`; Lagrange
 P1 (default), P2 or P3 (`discretization: {degree: 2}`, ADR 0017). Values of the
 conditions and sources may be expressions or tables in space and time (ADR 0015).
 
-Not yet: σ(T) and Joule heating (ADR 0018, item 2, module `omphys-multiphysics`),
-floating potential / current-driven terminal, electrostatics.
+σ(T) (a table in `temperature`) and Joule heating come with `omphys-multiphysics`
+(ADR 0018, item 2). Not yet: floating potential / current-driven terminal,
+electrostatics.
 
 ## Layout (ADR 0008)
 

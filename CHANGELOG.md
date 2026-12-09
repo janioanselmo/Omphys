@@ -8,6 +8,24 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Coupled physics, segregated (ADR 0018, implementation plan item 2; ticket
+  `COUPLING_SEGREGATED_JOULE`). A material table or an expression may read the field
+  of another physics (σ(T)); `couplings:` in the model file binds the roles of a
+  coupling interface to physics by their fields. The core builds the dependence graph
+  of each step, solves the coupled groups in order and iterates each group to a fixed
+  point (block Gauss-Seidel, Newton per member), stationary and transient (θ scheme,
+  quasi-static electric inside each heat step); `coupling: {tolerance, max_iterations,
+  relaxation}` per step; `monolithic` and adaptive steps are refused with a located
+  message. `omphys validate` prints the groups and what each physics reads;
+  `omphys run` and `manifest.json` report the iterations, residuals and the couplings'
+  region quantities. New contract: `omphys.couplings` and `omphys.fenicsx.couplings`
+  entry points, `FenicsxCoupling`, `FenicsxContext.fields`.
+- Module `omphys-multiphysics` (COUPLING, depends on heat and electric) with
+  `joule_heating`: σ|∇V|² into the heat equation, `joule_power` per region. Verified:
+  wire T(r) exact (P2) and Joule power = U I; Kohlrausch relation with σ(T), 1D and 3D
+  (10 fixed-point iterations to 1e-10); coupled MMS P1 1.99, P2 3.11, backward Euler
+  0.98, Crank-Nicolson 2.08; serial and `mpirun -n 2`. Example
+  `examples/multiphysics/joule_wire`, theory page `docs/theory/multiphysics.md`.
 - Contact resistance in transient and nonlinear problems (ADR 0020, PR 7): the θ scheme
   (backward Euler, Crank-Nicolson, adaptive steps) and Newton's method (radiation, k(T),
   q(T), tabulated heat capacity; same settings and continuation) on the block system of a

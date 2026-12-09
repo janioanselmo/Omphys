@@ -10,7 +10,7 @@ name = "omphys-workspace"
 version = "0.0.0"
 description = "Workspace root for omphys and its official modules (not published)."
 requires-python = ">=3.12"
-dependencies = ["omphys", "omphys-heat", "omphys-electric", "omphys-solid", "omphys-species", "omphys-freecad"]
+dependencies = ["omphys", "omphys-heat", "omphys-electric", "omphys-solid", "omphys-species", "omphys-multiphysics", "omphys-freecad"]
 
 [dependency-groups]
 dev = [
@@ -37,7 +37,7 @@ default-groups = ["dev"]
 [tool.uv.workspace]
 members = [
     "core", "modules/heat", "modules/electric", "modules/solid", "modules/species",
-    "integrations/freecad_workbench",
+    "modules/multiphysics", "integrations/freecad_workbench",
 ]
 
 [tool.uv.sources]
@@ -46,6 +46,7 @@ omphys-heat = { workspace = true }
 omphys-electric = { workspace = true }
 omphys-solid = { workspace = true }
 omphys-species = { workspace = true }
+omphys-multiphysics = { workspace = true }
 omphys-freecad = { workspace = true }
 
 # --------------------------------------------------------------------- Ruff (PEP 8)
@@ -54,7 +55,7 @@ line-length = 99
 target-version = "py312"
 src = [
     "core/src", "modules/heat/src", "modules/electric/src", "modules/solid/src", "modules/species/src",
-    "integrations/freecad_workbench",
+    "modules/multiphysics/src", "integrations/freecad_workbench",
 ]
 extend-exclude = ["docs/conf.py", ".claude"]
 
@@ -89,9 +90,9 @@ docstring-code-format = true
 python_version = "3.12"
 mypy_path = [
     "core/src", "modules/heat/src", "modules/electric/src", "modules/solid/src", "modules/species/src",
-    "integrations/freecad_workbench",
+    "modules/multiphysics/src", "integrations/freecad_workbench",
 ]
-packages = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_freecad"]
+packages = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_multiphysics", "omphys_freecad"]
 strict = true
 warn_unreachable = true
 
@@ -117,7 +118,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_freecad"]
+source = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_multiphysics", "omphys_freecad"]
 branch = true
 
 [tool.coverage.report]
@@ -128,7 +129,7 @@ exclude_also = ["if TYPE_CHECKING:", "\\.\\.\\."]
 # --------------------------------------------------------------------- Architecture (DDD)
 # Run with: uv run lint-imports
 [tool.importlinter]
-root_packages = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_freecad"]
+root_packages = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_multiphysics", "omphys_freecad"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -146,6 +147,7 @@ name = "Domain is pure: no FEM engine, mesher, CAD, I/O or CLI"
 type = "forbidden"
 source_modules = [
     "omphys.domain", "omphys_heat.domain", "omphys_electric.domain", "omphys_solid.domain", "omphys_species.domain",
+    "omphys_multiphysics.domain",
 ]
 forbidden_modules = [
     "dolfinx", "ufl", "basix", "petsc4py", "mpi4py",
@@ -162,6 +164,7 @@ source_modules = [
     "omphys.domain.study", "omphys.domain.verification",
     "omphys.application",
     "omphys_heat.domain", "omphys_electric.domain", "omphys_solid.domain", "omphys_species.domain",
+    "omphys_multiphysics.domain",
 ]
 forbidden_modules = ["pint"]
 # Using Quantity (which imports pint) is the point; only direct imports are forbidden.
@@ -177,6 +180,14 @@ forbidden_modules = ["dolfinx", "ufl", "petsc4py", "gmsh", "FreeCAD", "typer", "
 name = "Core never imports modules"
 type = "forbidden"
 source_modules = ["omphys"]
+forbidden_modules = [
+    "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_multiphysics",
+]
+
+[[tool.importlinter.contracts]]
+name = "Coupling modules never import physics modules (roles bind by fields, ADR 0018)"
+type = "forbidden"
+source_modules = ["omphys_multiphysics"]
 forbidden_modules = ["omphys_heat", "omphys_electric", "omphys_solid", "omphys_species"]
 
 [[tool.importlinter.contracts]]
@@ -200,6 +211,11 @@ type = "layers"
 layers = ["omphys_species.infrastructure", "omphys_species.domain"]
 
 [[tool.importlinter.contracts]]
+name = "Multiphysics module layers"
+type = "layers"
+layers = ["omphys_multiphysics.infrastructure", "omphys_multiphysics.domain"]
+
+[[tool.importlinter.contracts]]
 name = "PHYSICS modules depend on no module (ADR 0008)"
 type = "independence"
 modules = ["omphys_heat", "omphys_electric", "omphys_solid", "omphys_species"]
@@ -210,12 +226,12 @@ type = "forbidden"
 source_modules = ["omphys_freecad"]
 # FreeCAD's Python is older than Omphys's and may lack these; the model file is the contract.
 forbidden_modules = [
-    "omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species",
+    "omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_multiphysics",
     "yaml", "pydantic", "pint", "typer",
 ]
 
 [[tool.importlinter.contracts]]
 name = "Omphys never imports the FreeCAD add-on"
 type = "forbidden"
-source_modules = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species"]
+source_modules = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_multiphysics"]
 forbidden_modules = ["omphys_freecad"]

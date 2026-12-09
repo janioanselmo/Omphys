@@ -1,0 +1,68 @@
+r"""Joule heating for FEniCSx: the source :math:`\sigma |\nabla V|^2` in the heat equation.
+
+With :math:`V` the potential of the physics bound to the role ``electric`` and
+:math:`v` the test function of the physics bound to ``heat``, the coupling adds
+to the heat residual
+
+.. math::
+
+    -\int_{\Omega_c} \sigma \, \nabla V \cdot \nabla V \; v \, dx
+
+over the coupling's regions :math:`\Omega_c` (by default where both physics
+apply), a source of power per unit volume in W/m³. :math:`\sigma` is the
+electric physics' conductivity, read with its context: a constant, a table in
+the potential, or a table in the temperature (then the term depends on the
+unknown of the heat physics, and Newton's method has its derivative). On
+``2d_axisymmetric`` models the heat context's measure carries the weight
+:math:`2 \pi r`.
+
+After the solve the coupling reports, per region and in total, the Joule
+power :math:`P = \int \sigma |\nabla V|^2 dx` (``joule_power``: W, or W per
+metre of depth on plane 2D models): with insulated sides it equals the
+electric power :math:`\sum V I` of the terminals. dolfinx and ufl are imported
+inside the methods.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from omphys.domain.coupling import CouplingSetup
+from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingTerm, RegionIntegrand
+
+POWER_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
+"""Unit of a volume integral of W/m^3, by the unit of the boundary measure."""
+
+
+class JouleHeatingFenicsx:
+    """FEniCSx terms of ``joule_heating``, published in ``omphys.fenicsx.couplings``."""
+
+    @staticmethod
+    def power_density(group: CoupledGroup) -> Any:
+        r"""Return :math:`\sigma |\nabla V|^2`, in W/m^3, as a UFL expression."""
+        import ufl
+
+        electric = group["electric"]
+        potential = electric.u
+        sigma = electric.context.material_expression(
+            "electrical_conductivity", {"electric_potential": potential}
+        )
+        return sigma * ufl.inner(ufl.grad(potential), ufl.grad(potential))
+
+    def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:
+        """Return the Joule source on the heat role, with the minus sign of a source."""
+        heat = group["heat"]
+        regions = heat.context.model.coupling_regions(setup)
+        source = self.power_density(group)
+        return [CouplingTerm("heat", -source * heat.test * heat.context.dx(regions))]
+
+    def region_quantities(
+        self, group: CoupledGroup, setup: CouplingSetup
+    ) -> list[RegionIntegrand]:
+        """Return the Joule power, integrated by the backend over each region of the coupling."""
+        unit = POWER_UNITS[group["heat"].context.boundary_measure_unit]
+        return [RegionIntegrand("joule_power", unit, self.power_density(group))]
+
+
+JOULE_HEATING_FENICSX = JouleHeatingFenicsx()
+"""Published in the ``omphys.fenicsx.couplings`` entry-point group."""
