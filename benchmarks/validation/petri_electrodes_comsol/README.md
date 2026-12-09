@@ -1,10 +1,13 @@
 # Two electrodes in a saline-filled Petri dish (case description, COMSOL)
 
 - **Reference:** the author's COMSOL Multiphysics 6.4 model "Petri Electrode EIS Model"
-  v17 (not in the repository). This folder holds only the description of the case; no
-  `.mph`, no exported fields, nothing binary.
-- **Status:** case description for a future benchmark (ADR 0018 phase 4, ADR 0025 test 9).
-  There is no `model.yaml` and no comparison yet.
+  v17 (not in the repository). This folder holds the description of the case, a script
+  that rebuilds the geometry and the Omphys model; no `.mph`, no exported fields, nothing
+  binary.
+- **Status:** first Omphys version (2026-12-09, see "First Omphys version"): the model runs
+  (ADR 0025 test 9) and the temperature rise at the gap centre agrees with COMSOL, but the
+  Joule power is not mesh-converged in either code (the electrode edges touch the
+  electrolyte); question 6 decides how to make it comparable.
 - **Question it will answer:** on a 3D electrothermal problem with many materials, an
   electric physics on all domains and a Joule source on part of them, does Omphys give the
   same current, Joule power and temperature rise as COMSOL?
@@ -212,6 +215,63 @@ compute it as P / U or as a flux through a cut plane in the electrolyte.
 The geometry would be rebuilt by a script (Gmsh/OCC: cylinders, boxes, spheres, union),
 following the dimensions above; the bubbles could be left out in a first version.
 
+## First Omphys version (2026-12-09)
+
+Decisions (Jânio, 2026-12-09, suggestions accepted): no lid, insulated free surface; no
+bubbles; one-way Joule heating (σ constant); electric physics only on the electrolyte and
+the films, with the potential on the film faces towards the metal (ADR 0025, one-sided
+interfaces), heat on every domain, Joule heat on the electrolyte and the films; compare
+the Joule power, the transient temperature rise and the energy balance; current as P / U.
+
+Files:
+
+- `make_mesh.py`: the geometry rebuilt with Gmsh/OCC from the dimensions above (union by
+  `fragment`, the material of the last object winning where objects overlap, as in
+  COMSOL) and meshed with a size field around the films (`--near`, mm) growing to
+  `--far` (mm). `--liquid-height` is the z of the liquid surface (mm); 5 mm, the
+  COMSOL model's value, by default [assumption, question 2 below]. Tape boxes as in the
+  COMSOL blocks (`W_e × L_e × t_tape` on top, `t_tape × L_e × t_e` outside,
+  `W_e × t_tape × t_e` on ±y) [assumption: their exact corners].
+- `model.yaml`: the model (P2 for V and T, as in COMSOL), transient 0 to 20 s with
+  steps of 0.5 s (backward Euler, the default), quasi-static electric currents.
+
+Commands (`petri.msh` is not in git):
+
+```bash
+python make_mesh.py petri.msh --near 0.5 --far 6
+omphys run model.yaml -o out          # or: mpirun -n 2 omphys run model.yaml -o out
+```
+
+Results, Vdc = 8 V, case 9 (run with `mpirun -n 2`):
+
+| Quantity | Omphys, near 0.5 mm (52 899 tets) | COMSOL, its mesh (164 666 tets, with bubbles, V on all domains) |
+| --- | --- | --- |
+| Joule power, total | 0.5780 W | 1.0715 W |
+| electrolyte / films | 0.5021 W / 0.0760 W | 1.0180 W / 0.0535 W |
+| Current P / U (= electrode current) | 0.07226 A (U I = P to 1e-6) | 0.13393 A |
+| V at the gap centre, (0, 0, 4) mm, (30, 0, 2.5) mm | 4.005, 4.005, 3.741 V | 3.971, 3.981, 1.711 V |
+| ΔT at the gap centre, t = 0.5, 1, 2, 5, 10, 15, 20 s | 0.046, 0.089, 0.172, 0.444, 0.926, 1.364, 1.751 K | 0.050, 0.095, 0.183, 0.459, 0.930, 1.364, 1.749 K |
+| ΔT at (0, 0, 4) mm, same times | 0.019, 0.038, 0.078, 0.215, 0.507, 0.838, 1.177 K | 0.032, 0.063, 0.128, 0.334, 0.714, 1.113, 1.503 K |
+| Stored heat at 20 s | P · t = 11.56 J (insulated: the balance holds by construction) | 21.43 J = P · t |
+
+
+### Why the Joule power differs: the electrode edges touch the electrolyte
+
+The film alone would limit the current far more than either code finds: through its
+thickness one film has `t / (σ A) = 5e-5 m / (0.0116 S/m · 2.5e-5 m²) = 172 Ω`, so two films
+in series would give at least 345 Ω (P ≤ 0.19 W at 8 V), against 111 Ω (Omphys) and
+59.7 Ω (COMSOL). The current bypasses the film. The potential is fixed on the whole metal |
+film face, **including its edges**; along the top edge (x = ∓2.5 mm, z = 2 mm) the
+electrolyte above the film (the top tape covers the metal, not the film) touches that edge,
+and at the ±y ends the electrolyte touches the film's edges. So the electrode touches the
+electrolyte along lines, and the current crowds there. A line electrode has a spreading
+resistance that falls as the mesh is refined (logarithmically, in theory), so the total
+current depends on the mesh, in COMSOL as here. The films get 13 % of the Joule heat in
+Omphys and 5 % in COMSOL, also mesh-dependent. The temperature rise at the gap centre,
+fed by the field in the middle of the gap, agrees within 8 % at 0.5 s and 0.1 % at 20 s,
+which supports that reading [assumption]. Until the geometry is changed (question 6), the
+power is not a mesh-converged quantity and cannot be compared to better than this.
+
 ## Questions for the author
 
 1. Is the missing lid / air above the liquid intended (insulated free surface), or should
@@ -225,3 +285,11 @@ following the dimensions above; the bubbles could be left out in a first version
 5. The terminal-current inconsistency above: is the reported current of the experiments
    compared with `ec.I0_1`? A terminal on the outer metal faces (or a cut-plane flux) would
    avoid it.
+6. (2026-12-09, from the first Omphys run.) The electrode edges touch the electrolyte
+   (the film covers only the gap face, the top tape only the metal), so the current crowds
+   on those lines and the total current depends on the mesh. Is that contact real in the
+   experiment? Suggestion: for the benchmark, let the top tape (and the ±y tapes) also
+   cover the film's edges (extend them by `t_film` over the gap), so that the current
+   must cross the film; then the power converges with the mesh in both codes and can be
+   compared closely. Otherwise, compare the temperature rise in the gap and report the
+   power with its mesh dependence.
