@@ -98,7 +98,7 @@ warn_unreachable = true
 
 # The FEM stack is installed with conda (WSL2/Linux), not with uv; it has no type stubs.
 [[tool.mypy.overrides]]
-module = ["dolfinx.*", "ufl.*", "basix.*", "petsc4py.*", "mpi4py.*", "gmsh.*", "numpy.*", "threadpoolctl.*"]
+module = ["dolfinx.*", "ufl.*", "basix.*", "petsc4py.*", "slepc4py.*", "mpi4py.*", "gmsh.*", "numpy.*", "threadpoolctl.*"]
 ignore_missing_imports = true
 
 # FreeCAD is not installed with uv either; the add-on imports it lazily (ADR 0021).
@@ -150,7 +150,7 @@ source_modules = [
     "omphys_multiphysics.domain",
 ]
 forbidden_modules = [
-    "dolfinx", "ufl", "basix", "petsc4py", "mpi4py",
+    "dolfinx", "ufl", "basix", "petsc4py", "slepc4py", "mpi4py",
     "gmsh", "FreeCAD",
     "yaml", "pydantic", "typer",
 ]
@@ -174,7 +174,7 @@ allow_indirect_imports = true
 name = "Application does not touch the engine or I/O libraries"
 type = "forbidden"
 source_modules = ["omphys.application"]
-forbidden_modules = ["dolfinx", "ufl", "petsc4py", "gmsh", "FreeCAD", "typer", "yaml"]
+forbidden_modules = ["dolfinx", "ufl", "petsc4py", "slepc4py", "gmsh", "FreeCAD", "typer", "yaml"]
 
 [[tool.importlinter.contracts]]
 name = "Core never imports modules"

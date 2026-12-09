@@ -28,7 +28,14 @@ from omphys.domain.physics import (
     SourceType,
 )
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnknownEntityError
-from omphys.domain.study import Stationary, Study, TimeSpan, Transient
+from omphys.domain.study import (
+    Eigenfrequency,
+    Eigenvalue,
+    Stationary,
+    Study,
+    TimeSpan,
+    Transient,
+)
 
 
 def i(name: str) -> Identifier:
@@ -288,6 +295,19 @@ def test_transient_without_initial_value() -> None:
     )
 
 
+def test_transient_refuses_a_second_order_field() -> None:
+    span = TimeSpan(end=q("60 s"), step=q("1 s"))
+    inertial = replace(TOY, variables=(FieldVariable(i("temperature"), "K", time_order=2),))
+    problems = problems_of(
+        physics=(heat(interface=inertial),),
+        studies=(Study(i("main"), (Stationary(), Transient(span))),),
+    )
+    assert problems == (
+        "study main, step 2: physics heat has a second time derivative (temperature); "
+        "transient steps for it come with the generalized-alpha scheme (ADR 0028, PR 4)",
+    )
+
+
 def test_quasi_static_physics_needs_no_initial_value() -> None:
     span = TimeSpan(end=q("60 s"), step=q("1 s"))
     static = heat(interface=replace(TOY, quasi_static=True))
@@ -446,3 +466,67 @@ def test_table_points_must_have_the_dimension_of_the_solved_variable() -> None:
 def test_table_in_kelvin_or_celsius_is_accepted() -> None:
     model(materials=everywhere(_tabulated(("250 K", "600 K"))))
     model(materials=everywhere(_tabulated(("0 degC", "100 degC"))))
+
+
+# ----------------------------------------------------------------- eigenvalue steps (ADR 0028)
+
+
+def test_eigenvalue_step_on_a_first_order_physics() -> None:
+    dense = material("x/dense", thermal_conductivity="1 W/(m*K)", density="1000 kg/m**3")
+    # an eigenvalue step needs the mass properties, and its modes are no initial state
+    problems = problems_of(
+        materials=everywhere(dense),
+        physics=(heat(interface=TRANSIENT_TOY),),
+        studies=(Study(i("main"), (Eigenvalue(), Transient(SPAN))),),
+    )
+    assert problems == (
+        "study main, step 2: physics heat needs an initial value for temperature "
+        "(or a previous step that solves it)",
+    )
+    assert model(
+        materials=everywhere(dense),
+        physics=(heat(interface=TRANSIENT_TOY),),
+        studies=(Study(i("main"), (Eigenvalue(),)),),
+    )
+
+
+def test_eigenvalue_step_needs_the_mass_properties() -> None:
+    problems = problems_of(
+        materials=everywhere(LIVER),
+        physics=(heat(interface=TRANSIENT_TOY),),
+        studies=(Study(i("main"), (Eigenvalue(),)),),
+    )
+    assert problems == (
+        "study main, step 1: physics heat: material bio/liver in region tissue lacks density "
+        "(needed by eigenvalue steps)",
+        "study main, step 1: physics heat: material bio/liver in region electrode lacks "
+        "density (needed by eigenvalue steps)",
+    )
+
+
+def test_eigen_step_types_follow_the_time_order() -> None:
+    problems = problems_of(studies=(Study(i("main"), (Eigenfrequency(),)),))
+    assert problems == (
+        "study main, step 1: physics heat has a first-order time derivative of temperature; "
+        "use an eigenvalue step for it",
+    )
+    inertial = replace(TOY, variables=(FieldVariable(i("temperature"), "K", time_order=2),))
+    problems = problems_of(
+        physics=(heat(interface=inertial),), studies=(Study(i("main"), (Eigenvalue(),)),)
+    )
+    assert problems == (
+        "study main, step 1: physics heat has a second-order time derivative of temperature; "
+        "use an eigenfrequency step for it",
+    )
+    assert model(
+        physics=(heat(interface=inertial),), studies=(Study(i("main"), (Eigenfrequency(),)),)
+    )
+
+
+def test_eigen_step_refuses_a_quasi_static_physics() -> None:
+    static = heat(interface=replace(TOY, quasi_static=True))
+    problems = problems_of(physics=(static,), studies=(Study(i("main"), (Eigenvalue(),)),))
+    assert problems == (
+        "study main, step 1: physics heat has no time derivative (quasi-static), so it has no "
+        "eigenvalues",
+    )

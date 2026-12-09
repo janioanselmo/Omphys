@@ -35,6 +35,11 @@ long body) and ``solid_mechanics_plane_stress`` (plane 2D only, in plane stress,
 depth. The weak form lives in ``omphys_solid.infrastructure.fenicsx``. This
 module is pure Python.
 
+Natural frequencies and mode shapes come from ``eigenfrequency`` steps (ADR 0028):
+:math:`\mathbf{K} \boldsymbol{\phi} = \omega^2 \mathbf{M} \boldsymbol{\phi}` with the
+mass of the density, which the material then needs. Transient (elastodynamic) steps
+come later.
+
 A model chooses Lagrange elements of degree 1 or 2 for the displacement
 (``discretization: {degree: 2}``, ADR 0017); each is verified by MMS. P1
 elements are stiff in bending (shear locking): use P2 for beams and plates.
@@ -176,7 +181,13 @@ MATERIAL_PROPERTIES = (
         maximum=Quantity.of(0.5, ""),
         exclusive_minimum=True,
     ),
-    _spec("density", "kg/m**3", "Density rho, for gravity.", required=False),
+    _spec(
+        "density",
+        "kg/m**3",
+        "Density rho, for gravity and inertia (eigenfrequency steps).",
+        required=False,
+        needed_by_transient=True,
+    ),
 )
 
 VECTOR_PREFIXES = {
@@ -234,13 +245,19 @@ def solid_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
 
 DISPLACEMENT = FieldVariable(
-    Identifier("displacement"), "m", rank=FieldRank.VECTOR, description="Displacement."
+    Identifier("displacement"),
+    "m",
+    rank=FieldRank.VECTOR,
+    description="Displacement.",
+    time_order=2,
 )
+"""Second order in time: the mass form is the inertia ``rho u . v`` (ADR 0028)."""
 
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
     description=(
-        "Linear elastic solid, stationary: 3D, 2D axisymmetric, and plane 2D in plane strain."
+        "Linear elastic solid, stationary and natural modes: 3D, 2D axisymmetric, and plane 2D "
+        "in plane strain."
     ),
     variables=(DISPLACEMENT,),
     boundary_condition_types=BOUNDARY_CONDITIONS,
@@ -253,7 +270,9 @@ SOLID_MECHANICS = PhysicsInterface(
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     name=Identifier("solid_mechanics_plane_stress"),
-    description="Linear elastic thin plate, stationary: plane 2D in plane stress.",
+    description=(
+        "Linear elastic thin plate, stationary and natural modes: plane 2D in plane stress."
+    ),
     variables=(DISPLACEMENT,),
     boundary_condition_types=BOUNDARY_CONDITIONS,
     source_types=SOURCES,

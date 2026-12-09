@@ -351,7 +351,31 @@ class TransientDoc(_Strict):
     coupling: CouplingSettingsDoc | None = None
 
 
-StepDoc = Annotated[StationaryDoc | TransientDoc, Field(discriminator="type")]
+class EigenfrequencyDoc(_Strict):
+    """Natural frequencies and modes of second-order physics (ADR 0028)."""
+
+    type: Literal["eigenfrequency"]
+    modes: int = Field(default=6, strict=True)
+    around: QuantityText | None = None
+    normalization: Literal["mass", "max"] = "mass"
+    physics: NameList = Field(default_factory=list)
+    solver: SolverDoc | None = None
+
+
+class EigenvalueDoc(_Strict):
+    """Decay rates and modes of first-order physics (ADR 0028)."""
+
+    type: Literal["eigenvalue"]
+    modes: int = Field(default=6, strict=True)
+    around: QuantityText | None = None
+    normalization: Literal["mass", "max"] = "mass"
+    physics: NameList = Field(default_factory=list)
+    solver: SolverDoc | None = None
+
+
+StepDoc = Annotated[
+    StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc, Field(discriminator="type")
+]
 
 
 class StudyDoc(_Strict):

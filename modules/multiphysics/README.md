@@ -1,5 +1,11 @@
 # omphys-multiphysics
 
+[![PyPI](https://img.shields.io/pypi/v/omphys-multiphysics)](https://pypi.org/project/omphys-multiphysics/)
+
+Install: `pip install omphys-multiphysics` (it brings `omphys`, `omphys-heat` and
+`omphys-electric`); the FEM stack that `omphys run` needs (dolfinx, PETSc, MPI,
+Gmsh) comes from conda-forge, see the [Omphys README](https://github.com/janioanselmo/Omphys#readme).
+
 Coupling module (`ModuleKind.COUPLING`, ADR 0018): terms that link physics
 modules, so that physics modules never depend on each other. Depends on
 `omphys-heat`, `omphys-electric` and `omphys-solid` (in the manifest); its code imports neither:

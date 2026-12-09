@@ -48,6 +48,8 @@ from omphys.domain.shared import (
 from omphys.domain.study import (
     CouplingSettings,
     CouplingStrategy,
+    Eigenfrequency,
+    EigenStep,
     Step,
     Study,
     Transient,
@@ -698,11 +700,21 @@ class SimulationModel:
                         (message, path)
                         for message in _check_initial_values(where, in_step, solved)
                     )
+                    problems.extend((message, path) for message in _second_order(where, in_step))
                     problems.extend(self._check_transient_properties(where, in_step, reported))
                     problems.extend(_check_absolute_tolerance(where, step, in_step, path))
+                if isinstance(step, EigenStep):
+                    problems.extend(
+                        (message, path) for message in _eigen_physics(where, step, in_step)
+                    )
+                    kind = "eigenfrequency" if isinstance(step, Eigenfrequency) else "eigenvalue"
+                    problems.extend(
+                        self._check_transient_properties(where, in_step, reported, f"{kind} steps")
+                    )
                 if not unknown:
                     problems.extend(self._check_step_plan(study, step, number, solved))
-                solved.update(p.label for p in in_step)
+                if not isinstance(step, EigenStep):  # a mode shape is not a state
+                    solved.update(p.label for p in in_step)
         return problems
 
     def _check_couplings(self) -> list[Located]:
@@ -942,6 +954,24 @@ class SimulationModel:
         plan = self.solve_plan(study, step)
         coupled = plan.coupled
         receivers = [label for label in in_step if self.couplings_into(label)]
+        if isinstance(step, EigenStep):
+            readers = [
+                need.physics
+                for need in self.field_needs()
+                if need.physics in in_step
+                and any(s in in_step and s != need.physics for s in self.solvers_of(need.field))
+            ]
+            joined = sorted({*receivers, *readers, *(p for g in coupled for p in g)})
+            if joined:
+                problems.append(
+                    (
+                        f"{where}: an eigenvalue step solves each physics on its own; "
+                        f"{_listing(joined)} read fields of, or are coupled with, physics of the "
+                        "same step (coupled eigenproblems wait for monolithic blocks, ADR 0028); "
+                        "solve the other physics in an earlier step",
+                        (*path, "physics"),
+                    )
+                )
         if isinstance(step, Transient) and step.adaptive is not None and (coupled or receivers):
             problems.append(
                 (
@@ -1277,12 +1307,15 @@ class SimulationModel:
         where: str,
         in_step: list[PhysicsSetup],
         reported: set[tuple[Identifier, Identifier, Identifier]],
+        needed_by: str = "transient steps",
     ) -> list[Located]:
         """Report properties needed by transient steps that a material lacks.
 
         Each (physics, region, property) is reported once, at the first
         transient step that needs it. Regions that are unknown or have no
         material were already reported by ``_check_material_properties``.
+        Eigenvalue steps need the same properties (those of the mass form,
+        ADR 0028); ``needed_by`` names the step in the message.
         """
         problems: list[Located] = []
         for setup in in_step:
@@ -1300,7 +1333,7 @@ class SimulationModel:
                     problems.append(
                         (
                             f"{where}: physics {setup.label}: material {material.id} in region "
-                            f"{region} lacks {spec.name} (needed by transient steps)",
+                            f"{region} lacks {spec.name} (needed by {needed_by})",
                             ("materials", str(label)) if label else (),
                         )
                     )
@@ -1392,5 +1425,54 @@ def _check_initial_values(
             problems.append(
                 f"{where}: physics {setup.label} needs an initial value for "
                 f"{_listing(missing)} (or a previous step that solves it)"
+            )
+    return problems
+
+
+def _second_order(where: str, in_step: list[PhysicsSetup]) -> list[str]:
+    """Refuse a transient step on a field with a second time derivative (not solved yet).
+
+    The θ scheme of transient steps is for first-order fields; second-order ones
+    (a displacement with inertia) wait for the generalized-alpha stepper (ADR 0028, PR 4).
+    """
+    return [
+        f"{where}: physics {setup.label} has a second time derivative "
+        f"({_listing(v.name for v in setup.interface.variables if v.time_order == 2)}); "
+        "transient steps for it come with the generalized-alpha scheme (ADR 0028, PR 4)"
+        for setup in in_step
+        if not setup.interface.quasi_static
+        and any(v.time_order == 2 for v in setup.interface.variables)
+    ]
+
+
+def _eigen_physics(where: str, step: EigenStep, in_step: list[PhysicsSetup]) -> list[str]:
+    """Physics an eigenvalue step cannot solve: no time derivative, or the other time order.
+
+    ``eigenfrequency`` is for second-order fields (natural frequencies),
+    ``eigenvalue`` for first-order ones (decay rates); the message names the
+    other type (ADR 0028).
+    """
+    kind, other = (
+        ("eigenfrequency", "eigenvalue")
+        if isinstance(step, Eigenfrequency)
+        else ("eigenvalue", "eigenfrequency")
+    )
+    problems = []
+    for setup in in_step:
+        # A quasi-static physics has no mass form, unless its field is second order: its
+        # inertia exists for eigenfrequency steps even when transients ignore it (ADR 0028).
+        second_order = any(v.time_order == 2 for v in setup.interface.variables)
+        if setup.interface.quasi_static and not second_order:
+            problems.append(
+                f"{where}: physics {setup.label} has no time derivative (quasi-static), so it "
+                f"has no {kind}s"
+            )
+            continue
+        wrong = [v.name for v in setup.interface.variables if v.time_order != step.time_order]
+        if wrong:
+            what = "first" if step.time_order == 2 else "second"
+            problems.append(
+                f"{where}: physics {setup.label} has a {what}-order time derivative of "
+                f"{_listing(wrong)}; use an {other} step for it"
             )
     return problems

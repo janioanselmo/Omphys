@@ -1,8 +1,37 @@
 # omphys (core)
 
-Physics-agnostic core of **omphys**: geometry, mesh, materials, studies,
-solvers, results, verification and the module registry.
+[![PyPI](https://img.shields.io/pypi/v/omphys)](https://pypi.org/project/omphys/)
+[![Python](https://img.shields.io/pypi/pyversions/omphys)](https://pypi.org/project/omphys/)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-green)](https://github.com/janioanselmo/Omphys/blob/main/LICENSE)
 
-It does not implement any physics. Install a module (for example
-`omphys-heat`) to get one. See the [repository README](../README.md) and
-[`docs/explanation/architecture.md`](../docs/explanation/architecture.md).
+Physics-agnostic core of **Omphys**, open and modular multiphysics simulation for
+STEM: geometry, mesh, materials, studies, solvers, results, verification and the
+module registry. The problem is described in a YAML model file; the core checks it,
+meshes it with Gmsh and solves it with FEniCSx.
+
+It does not implement any physics. Install a module to get one:
+
+| Package | What it adds |
+| --- | --- |
+| [`omphys-heat`](https://pypi.org/project/omphys-heat/) | Heat transfer |
+| [`omphys-electric`](https://pypi.org/project/omphys-electric/) | Electric currents in conductors |
+| [`omphys-solid`](https://pypi.org/project/omphys-solid/) | Solid mechanics (linear elasticity) |
+| [`omphys-species`](https://pypi.org/project/omphys-species/) | Transport of a diluted species |
+| [`omphys-multiphysics`](https://pypi.org/project/omphys-multiphysics/) | Couplings (Joule heating) |
+
+## Install
+
+```bash
+pip install omphys omphys-heat     # or: uv add omphys omphys-heat
+omphys modules                     # lists the installed modules and checks them
+omphys validate model.yaml         # checks a model file (no FEM engine needed)
+```
+
+`omphys run` also needs the FEM stack (dolfinx, PETSc, MPI, Gmsh), which comes from
+conda-forge, not from PyPI; on Windows, use WSL2 or Docker. See the
+[installation and first-run guide](https://janioanselmo.github.io/Omphys/) and the
+[repository README](https://github.com/janioanselmo/Omphys#readme).
+
+Design: [architecture](https://github.com/janioanselmo/Omphys/blob/main/docs/explanation/architecture.md)
+and [ADRs](https://github.com/janioanselmo/Omphys/tree/main/docs/adr). License:
+BSD-3-Clause.

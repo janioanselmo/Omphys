@@ -2,8 +2,8 @@
 
 Module `omphys-solid`, physics types `solid_mechanics` and
 `solid_mechanics_plane_stress`. This first piece is linear elasticity,
-stationary. This page states the equations the module solves, how they are
-discretised, what has been done to verify them, and walks through a first model.
+stationary, with natural frequencies (eigenfrequency steps). This page states the
+equations the module solves, how they are discretised, what has been done to verify them, and walks through a first model.
 Everything here follows the code:
 
 - declarative interfaces (unknown, conditions, properties, units):
@@ -129,6 +129,30 @@ the run report and `manifest.json`. The projection smooths the jumps of the
 stress between cells, so peaks at re-entrant corners and supports depend on the
 mesh.
 
+## Natural frequencies and mode shapes
+
+An `eigenfrequency` step (ADR 0028) solves the free vibration problem
+$\mathbf{K} \boldsymbol{\phi} = \omega^2 \mathbf{M} \boldsymbol{\phi}$, where
+$\mathbf{K}$ is the stiffness of the weak form above and $\mathbf{M}$ the
+inertia,
+
+$$
+m(\mathbf{u}, \mathbf{v}) = \int_\Omega \rho \, \mathbf{u} \cdot \mathbf{v} \, dx ,
+$$
+
+so the material needs `density`. The displacement is a field of time order 2
+(`FieldVariable.time_order`); the natural frequency is $f = \omega / (2 \pi)$ in
+Hz. Loads and the values of prescribed displacements are ignored (the supports
+stay, as zero displacements). SLEPc finds the modes closest to `around` (default:
+the lowest) by shift-and-invert. Without supports, the rigid-body motions come
+out at 0 Hz, flagged `rigid` in the manifest. With the mass normalisation (the
+default) $\boldsymbol{\phi}^T \mathbf{M} \boldsymbol{\phi} = 1$ and a mode is
+in 1/√kg (per metre of depth on plane 2D models); `normalization: max` scales the
+largest displacement component to 1. On `2d_axisymmetric` models only the
+axisymmetric modes exist, and plane 2D models have in-plane modes only. Equal
+frequencies (symmetric sections) have modes that are any basis of their
+eigenspace. Transient (elastodynamic) steps come later (generalized-α).
+
 ## Verification
 
 The tests are in `modules/solid/tests/integration/`; all of them also run with
@@ -168,6 +192,18 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     a Gmsh mesh with a faceted bore), $1.1 \times 10^{-3}$ and
     $7.9 \times 10^{-3}$, and the pressure resultant $p r_1 H$ along x and y
     exact.
+
+- **Natural frequencies** (`test_solid_modes.py`), through `omphys run`:
+  - axial bar, 1 m, fixed–free, in plane stress with rollers on its long sides and
+    $\nu = 0$, against $f_j = (2j - 1) \sqrt{E/\rho} / (4 L)$: the error of the
+    first frequency falls at rates 2 (P1) and 4 (P2), as $h^{2p}$;
+  - the same bar free at both ends: a rigid mode at 0 Hz, then
+    $\sqrt{E/\rho} / (2 L)$ within $10^{-5}$;
+  - cantilever 1 m × 50 mm × 50 mm, 3D, P2 tetrahedra of 25 mm: 40.814 and
+    40.815 Hz against 40.769 Hz (Euler-Bernoulli, +0.11 %), 252.94 and 252.95 Hz
+    against 255.50 Hz (−1.0 %, shear and rotary inertia at L/h = 20);
+  - the first mode of the bar is $\sin(\pi x / (2 L))$ to $2.7 \times 10^{-6}$
+    (relative L2, P2), with $\boldsymbol{\phi}^T \mathbf{M} \boldsymbol{\phi} = 1$.
 
 ## Tutorial: a steel cantilever
 

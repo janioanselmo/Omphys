@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from dataclasses import dataclass, field
+from enum import Enum
 
-from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
 from omphys.domain.study.adaptive import AdaptiveStepping
 from omphys.domain.study.settings import (
     CouplingSettings,
     CouplingStrategy,
+    LinearSolver,
     SolverSettings,
     TimeScheme,
     TimeSpan,
@@ -56,8 +59,6 @@ class Stationary:
 @dataclass(frozen=True, slots=True)
 class Transient:
     """Time-dependent step, with a fixed or an adaptive time step.
-
-    Eigenvalue steps (RF-21) come later.
 
     Parameters
     ----------
@@ -115,7 +116,166 @@ class Transient:
                 raise InvariantViolationError(msg)
 
 
-Step = Stationary | Transient
+class Normalization(Enum):
+    """How the mode shapes of an eigenvalue step are scaled (ADR 0028).
+
+    Attributes
+    ----------
+    MASS
+        ``phi^T M phi = 1`` with the formulation's mass matrix (the default):
+        the scaling modal masses and participation factors need. A
+        displacement mode is then in 1/sqrt(kg).
+    MAX
+        The largest nodal value (over every component) is 1: easy to read.
+    """
+
+    MASS = "mass"
+    MAX = "max"
+
+
+def _check_modes(step: Eigenfrequency | Eigenvalue, kind: str) -> None:
+    """Validate what both eigenvalue steps share."""
+    object.__setattr__(step, "physics", tuple(step.physics))
+    _check_unique_physics(step.physics, kind)
+    if type(step.modes) is not int or step.modes < 1:
+        msg = f"{kind} modes must be a positive integer, got {step.modes!r}"
+        raise InvariantViolationError(msg)
+    if step.solver.linear_solver is not LinearSolver.DIRECT:
+        msg = (
+            f"{kind} steps use shift-and-invert with a direct solver (MUMPS); an iterative "
+            "eigensolver (LOBPCG) comes later (ADR 0028)"
+        )
+        raise InvariantViolationError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class Eigenfrequency:
+    """Natural frequencies and mode shapes of second-order physics (ADR 0028).
+
+    Solves ``K phi = omega^2 M phi`` for the ``modes`` eigenvalues closest to
+    ``(2 pi around)^2`` with the stiffness ``K`` of the stationary forms and the
+    mass ``M`` of the formulation (inertia). Loads, sources and the values of
+    Dirichlet conditions are ignored (a homogeneous problem); Robin terms stay
+    in ``K``. A mode shape is not a state: the next step starts from the fields
+    of the steps before this one.
+
+    Parameters
+    ----------
+    modes : int, optional
+        Number of modes wanted; 6 by default.
+    around : Quantity, optional
+        Frequency the modes are sought around (the shift of shift-and-invert),
+        in Hz; 0 Hz (the lowest modes) by default.
+    normalization : Normalization, optional
+        Scaling of the mode shapes; mass by default.
+    physics : tuple of Identifier, optional
+        Labels of the physics setups; empty means all of them. Each must have
+        second-order fields (``FieldVariable.time_order == 2``).
+    solver : SolverSettings, optional
+        Only the direct solver is offered.
+    coupling_strategy : CouplingStrategy or None, optional
+        Kept for the shape every step shares; coupled groups are refused.
+    coupling : CouplingSettings, optional
+        As ``coupling_strategy``.
+
+    Raises
+    ------
+    InvariantViolationError
+        If ``modes`` is not a positive integer, a physics repeats, the solver
+        is iterative or ``around`` is negative.
+    UnitError
+        If ``around`` is not a frequency.
+    """
+
+    modes: int = 6
+    around: Quantity = field(default_factory=lambda: Quantity.of(0, "Hz"))
+    normalization: Normalization = Normalization.MASS
+    physics: tuple[Identifier, ...] = ()
+    solver: SolverSettings = field(default_factory=SolverSettings)
+    coupling_strategy: CouplingStrategy | None = None
+    coupling: CouplingSettings = field(default_factory=CouplingSettings)
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        _check_modes(self, "eigenfrequency")
+        self.around.require_dimension("Hz", name="eigenfrequency around")
+        if self.around.si_value < 0:
+            msg = f"eigenfrequency around must not be negative, got {self.around}"
+            raise InvariantViolationError(msg)
+
+    @property
+    def time_order(self) -> int:
+        """Time order of the fields this step accepts: 2."""
+        return 2
+
+    @property
+    def target(self) -> float:
+        """The shift as an eigenvalue, ``(2 pi f)^2``, in 1/s^2."""
+        return (2 * math.pi * self.around.si_value) ** 2
+
+
+@dataclass(frozen=True, slots=True)
+class Eigenvalue:
+    """Decay rates and modes of first-order physics (ADR 0028).
+
+    Solves ``K phi = lambda M phi`` for the ``modes`` eigenvalues closest to
+    ``around``, where ``M`` multiplies ``du/dt``: the field decays as
+    ``phi exp(-lambda t)``, with the time constant ``1/lambda``. Loads,
+    sources and the values of Dirichlet conditions are ignored; Robin terms
+    (convection) stay in ``K``. A mode is not a state, as in
+    :class:`Eigenfrequency`.
+
+    Parameters
+    ----------
+    modes : int, optional
+        Number of modes wanted; 6 by default.
+    around : Quantity, optional
+        Decay rate the modes are sought around, in 1/s; 0 1/s by default.
+    normalization : Normalization, optional
+        Scaling of the modes; mass by default.
+    physics : tuple of Identifier, optional
+        Labels of the physics setups; empty means all of them. Each must have
+        first-order fields and a time derivative (not quasi-static).
+    solver, coupling_strategy, coupling
+        As in :class:`Eigenfrequency`.
+
+    Raises
+    ------
+    InvariantViolationError
+        If ``modes`` is not a positive integer, a physics repeats or the solver
+        is iterative.
+    UnitError
+        If ``around`` is not a rate (1/s).
+    """
+
+    modes: int = 6
+    around: Quantity = field(default_factory=lambda: Quantity.of(0, "1/s"))
+    normalization: Normalization = Normalization.MASS
+    physics: tuple[Identifier, ...] = ()
+    solver: SolverSettings = field(default_factory=SolverSettings)
+    coupling_strategy: CouplingStrategy | None = None
+    coupling: CouplingSettings = field(default_factory=CouplingSettings)
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        _check_modes(self, "eigenvalue")
+        self.around.require_dimension("1/s", name="eigenvalue around")
+
+    @property
+    def time_order(self) -> int:
+        """Time order of the fields this step accepts: 1."""
+        return 1
+
+    @property
+    def target(self) -> float:
+        """The shift as an eigenvalue, in 1/s."""
+        return self.around.si_value
+
+
+EigenStep = Eigenfrequency | Eigenvalue
+"""A step that solves an eigenvalue problem instead of marching (ADR 0028)."""
+
+Step = Stationary | Transient | Eigenfrequency | Eigenvalue
 """One step of a study."""
 
 

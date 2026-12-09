@@ -13,6 +13,7 @@ from omphys.application.ports.simulation import (
     BoundaryQuantity,
     FieldSummary,
     MeshedGeometry,
+    ModeSummary,
     ProbeSummary,
     RangeWarning,
     SimulationError,
@@ -22,6 +23,7 @@ from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.study import (
+    EigenStep,
     LinearSolver,
     SolverSettings,
     Stationary,
@@ -51,6 +53,7 @@ from omphys.infrastructure.fenicsx.context import (
 )
 from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
 from omphys.infrastructure.fenicsx.derived import write_derived_fields
+from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
     NewtonStatistics,
@@ -260,6 +263,7 @@ class FenicsxSolverBackend:
         started = time.perf_counter()
         couplings: list[dict[str, Any]] = []
         nonlocal_entries: list[dict[str, Any]] = []
+        modes: list[ModeSummary] = []
         for study in model.studies:
             states: dict[str, Any] = {}
             numbered = len(study.steps) > 1
@@ -271,6 +275,23 @@ class FenicsxSolverBackend:
                 for cluster in clusters(plan):
                     labels = [label for group in cluster for label in group]
                     frozen = known_fields(model, states, labels)
+                    if isinstance(step, EigenStep):  # ADR 0028: each physics on its own
+                        found = self._solve_modes(
+                            model,
+                            subdomains,
+                            labels,
+                            step,
+                            output_dir,
+                            (str(study.name), number),
+                            where,
+                            now,
+                            frozen,
+                        )
+                        files.extend(found.files)
+                        modes.extend(found.modes)
+                        notes.extend(note for note in found.notes if note not in notes)
+                        unknowns += found.dofs
+                        continue
                     coupled = len(labels) > 1 or bool(model.couplings_into(labels[0]))
                     meshed, sampled_on = subdomains.mesh_for(labels)
                     if coupled:
@@ -466,8 +487,61 @@ class FenicsxSolverBackend:
         if notes:
             info["notes"] = notes
         return SolveResult(
-            tuple(files), tuple(fields), info, tuple(boundary), tuple(probes), tuple(warnings)
+            tuple(files),
+            tuple(fields),
+            info,
+            tuple(boundary),
+            tuple(probes),
+            tuple(warnings),
+            tuple(modes),
         )
+
+    def _solve_modes(
+        self,
+        model: SimulationModel,
+        subdomains: _Subdomains,
+        labels: list[str],
+        step: EigenStep,
+        output_dir: Path,
+        place: tuple[str, int],
+        where: str,
+        now: float,
+        frozen: dict[str, Any],
+    ) -> ModeResult:
+        """Solve one physics in an eigenvalue step (see :mod:`.eigen`) and write its modes.
+
+        Raises
+        ------
+        SimulationError
+            For physics the step cannot solve yet (coupled, broken by contact
+            interfaces, nonlinear) or a failed solve.
+        """
+        if len(labels) > 1 or model.couplings_into(labels[0]):  # the model refuses it too
+            msg = f"physics {', '.join(labels)}: coupled physics in an eigenvalue step (ADR 0028)"
+            raise SimulationError(msg)
+        setup = model.physics_setup(labels[0])
+        if contact_interfaces(setup):
+            msg = (
+                f"physics {setup.label}: a field broken on contact interfaces cannot be solved "
+                "in an eigenvalue step yet (ADR 0028, ADR 0020)"
+            )
+            raise SimulationError(msg)
+        meshed, _ = subdomains.mesh_for(labels)
+        with single_threaded():
+            found = solve_modes(
+                load_formulation(str(setup.interface.name)),
+                model,
+                meshed,
+                setup,
+                step,
+                output_dir,
+                f"{where}_{setup.label}",
+                place,
+                now,
+                frozen,
+            )
+        subdomains.solved(setup, found.dofs)
+        return found
 
     def _solve_one(
         self,
