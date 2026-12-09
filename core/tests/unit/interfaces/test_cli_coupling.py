@@ -1,0 +1,64 @@
+"""Lines that ``omphys run`` prints about coupled solves (ADR 0018)."""
+
+from omphys.interfaces.cli.main import _coupling_lines
+
+
+def test_coupled_group_lines() -> None:
+    entry = {
+        "study": "main",
+        "step": 1,
+        "groups": [["electric", "heat"]],
+        "strategy": "segregated",
+        "tolerance": 1e-8,
+        "max_iterations": 30,
+        "relaxation": 1.0,
+        "solves": 1,
+        "iterations": 10,
+        "max_iterations_per_solve": 10,
+        "residuals": {"electric": 2.1e-14, "heat": 1.4e-15},
+        "quantities": [
+            {
+                "coupling": "joule",
+                "name": "joule_power",
+                "region": "bar",
+                "unit": "W",
+                "value": 2.5,
+            },
+            {
+                "coupling": "joule",
+                "name": "joule_power",
+                "region": None,
+                "unit": "W",
+                "value": 2.5,
+            },
+        ],
+    }
+    lines = _coupling_lines([entry])
+    assert lines[0] == (
+        "coupling (main, step 1): electric + heat; segregated (tolerance 1e-08, at most 30 "
+        "iterations, relaxation 1): 10 iteration(s) in 1 solve(s), at most 10 per solve; last "
+        "residuals electric 2.1e-14, heat 1.4e-15"
+    )
+    assert lines[1:] == [
+        "joule.joule_power (region bar): 2.5 W",
+        "joule.joule_power (total): 2.5 W",
+    ]
+
+
+def test_one_way_chain_has_no_iterations() -> None:
+    entry = {
+        "study": "main",
+        "step": 2,
+        "groups": [["electric"], ["heat"]],
+        "strategy": "segregated",
+        "tolerance": 1e-6,
+        "max_iterations": 30,
+        "relaxation": 1.0,
+        "solves": 1,
+        "iterations": 0,
+        "max_iterations_per_solve": 0,
+    }
+    assert _coupling_lines([entry]) == [
+        "coupling (main, step 2): electric, then heat; segregated (tolerance 1e-06, at most 30 "
+        "iterations, relaxation 1)"
+    ]

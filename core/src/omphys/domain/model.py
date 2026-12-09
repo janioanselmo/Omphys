@@ -9,9 +9,10 @@ fit together and reports every problem at once (RNF-11).
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 
+from omphys.domain.coupling import CouplingSetup, coupled_groups
 from omphys.domain.expressions import (
     TABLE_TIME,
     Dependence,
@@ -27,7 +28,14 @@ from omphys.domain.materials import (
     Property,
     TabulatedModel,
 )
-from omphys.domain.physics import Finding, ParameterSpec, PhysicsSetup, Placement, Severity
+from omphys.domain.physics import (
+    FieldVariable,
+    Finding,
+    ParameterSpec,
+    PhysicsSetup,
+    Placement,
+    Severity,
+)
 from omphys.domain.results import OutputSettings, Probe
 from omphys.domain.shared import (
     DomainError,
@@ -36,7 +44,13 @@ from omphys.domain.shared import (
     Quantity,
     UnknownEntityError,
 )
-from omphys.domain.study import Study, Transient
+from omphys.domain.study import (
+    CouplingSettings,
+    CouplingStrategy,
+    Step,
+    Study,
+    Transient,
+)
 
 ProblemPath = tuple[str | int, ...]
 """Where a problem is in the model, as keys and indices, e.g. ``("physics", "heat")``.
@@ -117,6 +131,69 @@ class MaterialAssignment:
 
 
 @dataclass(frozen=True, slots=True)
+class FieldNeed:
+    """A physics that reads a field of another physics: an edge of the dependence graph.
+
+    Parameters
+    ----------
+    physics : Identifier
+        Label of the physics that reads the field.
+    field : Identifier
+        The field read.
+    via : str
+        What reads it, for messages (``"coupling joule"``, ``"material copper:
+        electrical_conductivity"``, ``"boundary condition convection:
+        heat_transfer_coefficient"``).
+    path : ProblemPath
+        Where the reader is in the model file.
+    """
+
+    physics: Identifier
+    field: Identifier
+    via: str
+    path: ProblemPath
+
+
+@dataclass(frozen=True, slots=True)
+class SolvePlan:
+    """How the physics of one study step are solved together (ADR 0018).
+
+    Parameters
+    ----------
+    groups : tuple of tuple of Identifier
+        The coupled groups, in solve order (see
+        :func:`~omphys.domain.coupling.coupled_groups`); a physics that needs no
+        other one and that no other one needs is a group of its own.
+    needs : tuple of (Identifier, tuple of Identifier)
+        For each physics of the step, the physics *of the step* whose fields it
+        reads (coupling terms, material tables, expressions).
+    frozen : tuple of Identifier
+        Physics outside the step whose fields the step reads: their results of
+        an earlier step of the study, held fixed.
+    strategy : CouplingStrategy
+        How the coupled groups are solved (the step's, or the study's).
+    settings : CouplingSettings
+        Settings of the segregated loop.
+    """
+
+    groups: tuple[tuple[Identifier, ...], ...]
+    needs: tuple[tuple[Identifier, tuple[Identifier, ...]], ...]
+    frozen: tuple[Identifier, ...]
+    strategy: CouplingStrategy
+    settings: CouplingSettings
+
+    @property
+    def coupled(self) -> tuple[tuple[Identifier, ...], ...]:
+        """The groups of more than one physics, solved by the coupling strategy."""
+        return tuple(group for group in self.groups if len(group) > 1)
+
+    def needs_of(self, label: Identifier | str) -> tuple[Identifier, ...]:
+        """Physics of the step whose fields a physics reads."""
+        wanted = Identifier(str(label))
+        return next((needed for name, needed in self.needs if name == wanted), ())
+
+
+@dataclass(frozen=True, slots=True)
 class SimulationModel:
     """Everything needed to run one simulation; the aggregate root of the domain.
 
@@ -142,6 +219,9 @@ class SimulationModel:
         axisymmetric models.
     output : OutputSettings, optional
         File formats of the solved fields; XDMF alone if omitted.
+    couplings : tuple of CouplingSetup, optional
+        Coupling terms between physics (ADR 0018); unique labels. Dependences
+        through material tables and expressions need no entry here.
 
     Raises
     ------
@@ -160,7 +240,16 @@ class SimulationModel:
         condition on an interface with a side outside the physics' regions,
         or an interface value that depends on a solved field; and the errors
         of each physics' own rules (:attr:`PhysicsInterface.rules`, see
-        :meth:`findings`).
+        :meth:`findings`). For couplings (ADR 0018, section 2): a role bound to
+        an unknown physics or to a physics of a type it refuses, a bound physics
+        that lacks a field of its role (or solves it with another dimension),
+        coupling regions outside a bound physics or without the material
+        properties the coupling reads, the same coupling twice between the
+        same physics; a field read by a coupling, a material table or an
+        expression that no other physics solves, or that two solve; a study
+        step whose physics read a field that neither the step nor an earlier
+        step of the study solves; ``monolithic`` for a step with a coupled
+        group (phase 3) and adaptive time steps for coupled physics (not yet).
     """
 
     name: Identifier
@@ -172,16 +261,19 @@ class SimulationModel:
     description: str = ""
     probes: tuple[Probe, ...] = ()
     output: OutputSettings = field(default_factory=OutputSettings)
+    couplings: tuple[CouplingSetup, ...] = ()
 
     def __post_init__(self) -> None:
         """Check that the parts fit together."""
-        for attr in ("materials", "physics", "studies", "probes"):
+        for attr in ("materials", "physics", "studies", "probes", "couplings"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         problems = [
             *self._check_labels(),
             *self._check_material_regions(),
             *self._check_physics_references(),
             *self._check_material_properties(),
+            *self._check_couplings(),
+            *self._check_field_needs(),
             *self._check_studies(),
             *self._check_varying_values(),
             *self._check_probes(),
@@ -243,6 +335,95 @@ class SimulationModel:
         """Regions where a physics applies: its own list, or every region if empty."""
         return setup.regions or self.geometry.region_names
 
+    def solvers_of(self, name: Identifier | str) -> tuple[Identifier, ...]:
+        """Labels of the physics that solve a field, in model order."""
+        wanted = str(name)
+        return tuple(
+            p.label
+            for p in self.physics
+            if any(str(v.name) == wanted for v in p.interface.variables)
+        )
+
+    def coupling_regions(self, coupling: CouplingSetup) -> tuple[Identifier, ...]:
+        """Regions where a coupling acts: its own list, or where every bound physics applies."""
+        if coupling.regions:
+            return coupling.regions
+        labels = {p.label: p for p in self.physics}
+        regions = list(self.geometry.region_names)
+        for label in coupling.physics:
+            if label in labels:
+                covered = set(self.regions_of(labels[label]))
+                regions = [r for r in regions if r in covered]
+        return tuple(regions)
+
+    def couplings_into(self, label: Identifier | str) -> tuple[CouplingSetup, ...]:
+        """Couplings that write terms into the equations of a physics."""
+        wanted = Identifier(str(label))
+        return tuple(c for c in self.couplings if wanted in c.targets)
+
+    def field_needs(self) -> tuple[FieldNeed, ...]:
+        """Every field of another physics that a physics reads (ADR 0018, section 2).
+
+        From the coupling terms written into it (the fields their roles read
+        and the tables of the material properties the coupling reads), the
+        tables of the material properties it reads, and its expressions and
+        tables (ADR 0015). A field of the physics itself is not a need.
+        """
+        needs: list[FieldNeed] = []
+        for setup in self.physics:
+            own = {v.name for v in setup.interface.variables}
+            base: ProblemPath = ("physics", str(setup.label))
+            for item in setup.varying_values:
+                assert isinstance(item.value, Expression)
+                via = f"{item.owner}: {item.name}"
+                needs.extend(
+                    FieldNeed(setup.label, Identifier(name), via, (*base, *item.path))
+                    for name in item.value.fields
+                    if Identifier(name) not in own
+                )
+            specs = [s.name for s in setup.interface.material_properties]
+            needs.extend(
+                need
+                for need in self._table_needs(setup.label, specs, self.regions_of(setup))
+                if need.field not in own
+            )
+        for coupling in self.couplings:
+            needs.extend(self._coupling_needs(coupling))
+        return tuple(needs)
+
+    def solve_plan(self, study: Study, step: Step) -> SolvePlan:
+        """Return the coupled groups of a study step and their solve order (ADR 0018).
+
+        A field read by a physics of the step is taken from the physics of the
+        step that solves it (an edge of the graph) or, when no physics of the
+        step solves it, from an earlier step (``frozen``). Fields that no physics
+        or two physics solve are left out (the model reports them).
+        """
+        labels = [p.label for p in self.physics]
+        nodes = [label for label in step.physics if label in labels] if step.physics else labels
+        in_step = set(nodes)
+        needed: dict[Identifier, set[Identifier]] = {label: set() for label in nodes}
+        frozen: list[Identifier] = []
+        for need in self.field_needs():
+            if need.physics not in in_step:
+                continue
+            solvers = [s for s in self.solvers_of(need.field) if s != need.physics]
+            if len(solvers) != 1:
+                continue
+            solver = solvers[0]
+            if solver in in_step:
+                needed[need.physics].add(solver)
+            elif solver not in frozen:
+                frozen.append(solver)
+        order = {label: index for index, label in enumerate(nodes)}
+        return SolvePlan(
+            coupled_groups(nodes, needed),
+            tuple((label, tuple(sorted(needed[label], key=order.__getitem__))) for label in nodes),
+            tuple(frozen),
+            study.strategy_of(step),
+            step.coupling,
+        )
+
     # ------------------------------------------------------------ checks
 
     def _assignment_of(self, region: Identifier) -> Identifier | None:
@@ -251,6 +432,61 @@ class SimulationModel:
             if region in assignment.regions:
                 return assignment.label
         return None
+
+    def _table_needs(
+        self, label: Identifier, properties: Iterable[Identifier], regions: Iterable[Identifier]
+    ) -> list[FieldNeed]:
+        """Fields that the tables of some material properties are in, over some regions."""
+        needs: list[FieldNeed] = []
+        seen: set[tuple[str, Identifier, Identifier]] = set()
+        names = tuple(properties)
+        for region in regions:
+            material = self.material_of(region)
+            if material is None:
+                continue
+            assignment = self._assignment_of(region)
+            for name in names:
+                if not material.has_property(name):
+                    continue
+                model = material.get_property(name).model
+                if not isinstance(model, TabulatedModel):
+                    continue
+                key = (str(material.id), name, model.variable)
+                if key in seen:
+                    continue
+                seen.add(key)
+                needs.append(
+                    FieldNeed(
+                        label,
+                        model.variable,
+                        f"material {material.id}: {name}",
+                        ("materials", str(assignment)) if assignment else (),
+                    )
+                )
+        return needs
+
+    def _coupling_needs(self, coupling: CouplingSetup) -> list[FieldNeed]:
+        """Fields of other physics that the terms of a coupling make its targets read."""
+        needs: list[FieldNeed] = []
+        path: ProblemPath = ("couplings", str(coupling.label))
+        interface = coupling.interface
+        regions = self.coupling_regions(coupling)
+        properties = [p.name for role in interface.roles for p in role.material_properties]
+        labels = {p.label: p for p in self.physics}
+        for target in coupling.targets:
+            setup = labels.get(target)
+            own = {v.name for v in setup.interface.variables} if setup else set()
+            needs.extend(
+                FieldNeed(target, read.field, f"coupling {coupling.label}", path)
+                for read in interface.reads
+                if read.field not in own
+            )
+            needs.extend(
+                replace(need, via=f"coupling {coupling.label} ({need.via})", path=path)
+                for need in self._table_needs(target, properties, regions)
+                if need.field not in own
+            )
+        return needs
 
     def _check_labels(self) -> list[Located]:
         problems: list[Located] = []
@@ -262,6 +498,7 @@ class SimulationModel:
             ("material assignment labels", [m.label for m in self.materials]),
             ("physics labels", [p.label for p in self.physics]),
             ("study names", [s.name for s in self.studies]),
+            ("coupling labels", [c.label for c in self.couplings]),
         ]
         for what, names in groups:
             if repeated := _repeated(names):
@@ -354,7 +591,9 @@ class SimulationModel:
                 for spec in specs:
                     problems.extend(
                         (message, where)
-                        for message in _check_property(setup, region, material, spec)
+                        for message in _check_property(
+                            setup, region, material, spec, self._field_units()
+                        )
                     )
         return problems
 
@@ -384,7 +623,276 @@ class SimulationModel:
                     )
                     problems.extend(self._check_transient_properties(where, in_step, reported))
                     problems.extend(_check_absolute_tolerance(where, step, in_step, path))
+                if not unknown:
+                    problems.extend(self._check_step_plan(study, step, number, solved))
                 solved.update(p.label for p in in_step)
+        return problems
+
+    def _check_couplings(self) -> list[Located]:
+        """Check couplings against physics, regions and materials (ADR 0018, rules 1-3, 6)."""
+        problems: list[Located] = []
+        labels = {p.label: p for p in self.physics}
+        seen: dict[tuple[Identifier, frozenset[Identifier]], Identifier] = {}
+        for coupling in self.couplings:
+            where = f"coupling {coupling.label}"
+            base: ProblemPath = ("couplings", str(coupling.label))
+            interface = coupling.interface
+            bound = True
+            for role in interface.roles:
+                label = coupling.physics_of(role.name)
+                path: ProblemPath = (*base, "physics", str(role.name))
+                setup = labels.get(label)
+                if setup is None:
+                    problems.append(
+                        (
+                            f"{where}: role {role.name} is bound to unknown physics {label}; "
+                            f"physics: {_listing(labels)}",
+                            path,
+                        )
+                    )
+                    bound = False
+                    continue
+                if role.physics_types and setup.interface.name not in role.physics_types:
+                    problems.append(
+                        (
+                            f"{where}: role {role.name} takes physics of type "
+                            f"{_listing(role.physics_types)}, but {label} is "
+                            f"{setup.interface.name}",
+                            path,
+                        )
+                    )
+                solved = {v.name: v for v in setup.interface.variables}
+                for variable in role.fields:
+                    own = solved.get(variable.name)
+                    if own is None:
+                        problems.append(
+                            (
+                                f"{where}: role {role.name} needs a physics that solves "
+                                f"{variable.name} ({variable.unit}), but {label} solves "
+                                f"{_listing(solved)}",
+                                path,
+                            )
+                        )
+                        bound = False
+                    elif own.dimension != variable.dimension:
+                        problems.append(
+                            (
+                                f"{where}: role {role.name} needs {variable.name} with the "
+                                f"dimension of {variable.unit!r}, but {label} solves it in "
+                                f"{own.unit!r}",
+                                path,
+                            )
+                        )
+                        bound = False
+            key = (interface.name, frozenset(coupling.physics))
+            if key in seen:
+                problems.append(
+                    (
+                        f"{where}: {interface.name} between {_listing(coupling.physics)} is "
+                        f"already given as coupling {seen[key]}",
+                        base,
+                    )
+                )
+            seen.setdefault(key, coupling.label)
+            if bound:
+                problems.extend(self._check_coupling_regions(coupling))
+        return problems
+
+    def _check_coupling_regions(self, coupling: CouplingSetup) -> list[Located]:
+        """Coupling regions inside every bound physics, not empty, with the properties read."""
+        where = f"coupling {coupling.label}"
+        path: ProblemPath = ("couplings", str(coupling.label), "regions")
+        labels = {p.label: p for p in self.physics}
+        problems: list[Located] = []
+        for region in coupling.regions:
+            if not self.geometry.has_region(region):
+                problems.append(
+                    (
+                        f"{where}: unknown region {region}; "
+                        f"regions: {_listing(self.geometry.region_names)}",
+                        path,
+                    )
+                )
+                continue
+            outside = [
+                str(label)
+                for label in coupling.physics
+                if region not in self.regions_of(labels[label])
+            ]
+            if outside:
+                problems.append(
+                    (f"{where}: region {region} is outside physics {_listing(outside)}", path)
+                )
+        regions = self.coupling_regions(coupling)
+        if not regions:
+            problems.append(
+                (
+                    f"{where}: the physics {_listing(coupling.physics)} share no region, so the "
+                    "coupling acts nowhere",
+                    ("couplings", str(coupling.label)),
+                )
+            )
+        if problems:
+            return problems
+        for role in coupling.interface.roles:
+            setup = labels[coupling.physics_of(role.name)]
+            for region in regions:
+                material = self.material_of(region)
+                if material is None:
+                    if role.material_properties:
+                        problems.append(
+                            (
+                                f"{where}: region {region} has no material (the coupling reads "
+                                f"{_listing(p.name for p in role.material_properties)})",
+                                path,
+                            )
+                        )
+                    continue
+                label = self._assignment_of(region)
+                at: ProblemPath = ("materials", str(label)) if label else ()
+                for spec in role.material_properties:
+                    problems.extend(
+                        (f"coupling {coupling.label}, role {role.name}: {message}", at)
+                        for message in _check_property(
+                            setup, region, material, spec, self._field_units()
+                        )
+                    )
+        return problems
+
+    def _field_units(self) -> dict[Identifier, FieldVariable]:
+        """Every field solved in the model, by name (the first physics that solves it)."""
+        units: dict[Identifier, FieldVariable] = {}
+        for setup in self.physics:
+            for variable in setup.interface.variables:
+                units.setdefault(variable.name, variable)
+        return units
+
+    def _check_field_needs(self) -> list[Located]:
+        """Each field read from another physics is solved by exactly one (ADR 0018, rule 4)."""
+        problems: list[Located] = []
+        units = self._field_units()
+        reported: set[tuple[Identifier, Identifier, str]] = set()
+        for need in self.field_needs():
+            key = (need.physics, need.field, need.via)
+            if key in reported:
+                continue
+            reported.add(key)
+            solvers = [s for s in self.solvers_of(need.field) if s != need.physics]
+            where = f"physics {need.physics}: {need.via}"
+            if not solvers and need.via.startswith("material "):
+                problems.append(
+                    (
+                        f"{where} is tabulated in {need.field}, which the physics "
+                        f"{need.physics} does not solve, nor any other physics of the model; "
+                        f"fields: {_listing(units)}",
+                        need.path,
+                    )
+                )
+            elif not solvers:
+                problems.append(
+                    (
+                        f"{where} reads {need.field}, which no other physics of the model "
+                        f"solves; fields: {_listing(units)}",
+                        need.path,
+                    )
+                )
+            elif len(solvers) > 1:
+                problems.append(
+                    (
+                        f"{where} reads {need.field}, which is solved by more than one "
+                        f"physics ({_listing(solvers)}); which one is meant is ambiguous",
+                        need.path,
+                    )
+                )
+        for setup in self.physics:
+            for variable in setup.other_fields:
+                solvers = [s for s in self.solvers_of(variable.name) if s != setup.label]
+                given = units.get(variable.name)
+                if not solvers or given is None:
+                    problems.append(
+                        (
+                            f"physics {setup.label}: no other physics solves {variable.name}",
+                            ("physics", str(setup.label)),
+                        )
+                    )
+                elif given.dimension != variable.dimension:
+                    problems.append(
+                        (
+                            f"physics {setup.label}: {variable.name} is solved in "
+                            f"{given.unit!r}, not {variable.unit!r}",
+                            ("physics", str(setup.label)),
+                        )
+                    )
+        return problems
+
+    def _check_step_plan(
+        self,
+        study: Study,
+        step: Step,
+        number: int,
+        solved: set[Identifier],
+    ) -> list[Located]:
+        """Fields read by the step are solved by it or before it; strategy and steps allowed.
+
+        ADR 0018, rules 5 and 8: a field a physics of the step reads must be
+        solved in the step or by an earlier step of the study (it is then held
+        at that result); ``monolithic`` waits for phase 3; adaptive time steps
+        are not offered for coupled physics yet.
+        """
+        where = f"study {study.name}, step {number}"
+        path: ProblemPath = ("studies", str(study.name), "steps", number - 1)
+        labels = {p.label for p in self.physics}
+        in_step = [label for label in (step.physics or tuple(labels)) if label in labels]
+        problems: list[Located] = []
+        reported: set[tuple[Identifier, Identifier]] = set()
+        for need in self.field_needs():
+            if need.physics not in in_step or (need.physics, need.field) in reported:
+                continue
+            solvers = [s for s in self.solvers_of(need.field) if s != need.physics]
+            if len(solvers) != 1:
+                continue  # reported by _check_field_needs
+            if solvers[0] in in_step or solvers[0] in solved:
+                continue
+            reported.add((need.physics, need.field))
+            problems.append(
+                (
+                    f"{where} solves {need.physics}, but {need.via} needs {need.field} "
+                    f"(solved by {solvers[0]}), which no step up to it solves; add "
+                    f"{solvers[0]} to this step or to an earlier one",
+                    (*path, "physics"),
+                )
+            )
+        plan = self.solve_plan(study, step)
+        coupled = plan.coupled
+        receivers = [label for label in in_step if self.couplings_into(label)]
+        if coupled and plan.strategy is CouplingStrategy.MONOLITHIC:
+            groups = "; ".join(_listing(group) for group in coupled)
+            at = (
+                (*path, "coupling_strategy")
+                if step.coupling_strategy
+                else (
+                    "studies",
+                    str(study.name),
+                    "coupling_strategy",
+                )
+            )
+            problems.append(
+                (
+                    f"{where}: the coupled group {groups} would be solved monolithic, which "
+                    "is not available yet (ADR 0018, phase 3); use coupling_strategy: "
+                    "segregated",
+                    at,
+                )
+            )
+        if isinstance(step, Transient) and step.adaptive is not None and (coupled or receivers):
+            problems.append(
+                (
+                    f"{where}: adaptive time steps are not offered for coupled physics yet "
+                    f"({_listing(sorted({*receivers, *(p for g in coupled for p in g)}))}); "
+                    "use a fixed step",
+                    (*path, "adaptive"),
+                )
+            )
         return problems
 
     def _check_varying_values(self) -> list[Located]:
@@ -399,7 +907,7 @@ class SimulationModel:
             if not step.physics or p.label in step.physics
         }
         for setup in self.physics:
-            scope = setup.interface.scope(self.geometry.space.coordinates)
+            scope = setup.scope(self.geometry.space.coordinates)
             for item in setup.varying_values:
                 assert isinstance(item.value, Expression)
                 where = f"physics {setup.label}, {item.owner}: {item.name}"
@@ -496,7 +1004,7 @@ class SimulationModel:
         self, setup: PhysicsSetup, index: int, where: str, path: ProblemPath
     ) -> list[Located]:
         """Report interface values that depend on a solved field (ADR 0020, rule 6)."""
-        scope = setup.interface.scope(self.geometry.space.coordinates)
+        scope = setup.scope(self.geometry.space.coordinates)
         problems: list[Located] = []
         for name, value in setup.boundary_conditions[index].parameters.items:
             if not isinstance(value, Expression):
@@ -589,14 +1097,24 @@ def _misplaced(where: str, boundary: Identifier, placement: Placement) -> str:
 
 
 def _check_property(
-    setup: PhysicsSetup, region: Identifier, material: Material, spec: ParameterSpec
+    setup: PhysicsSetup,
+    region: Identifier,
+    material: Material,
+    spec: ParameterSpec,
+    fields: Mapping[Identifier, FieldVariable] | None = None,
 ) -> list[str]:
+    """Check a material property a physics reads: present if required, table points, bounds.
+
+    The points of a table must have the dimension of the field it is in: a
+    field of the physics or, through ``fields``, of another physics of the
+    model (ADR 0018, section 5).
+    """
     where = f"physics {setup.label}: material {material.id} in region {region}"
     if not material.has_property(spec.name):
         return [f"{where} lacks {spec.name}"] if spec.required else []
     prop: Property = material.get_property(spec.name)
     if isinstance(prop.model, TabulatedModel):
-        solved = {v.name: v for v in setup.interface.variables}
+        solved = {**(fields or {}), **{v.name: v for v in setup.interface.variables}}
         variable = solved.get(prop.model.variable)
         if variable is not None and not prop.model.points[0].has_dimension_of(variable.unit):
             return [

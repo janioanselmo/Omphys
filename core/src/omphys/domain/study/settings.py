@@ -110,13 +110,60 @@ class CouplingStrategy(Enum):
     Attributes
     ----------
     MONOLITHIC
-        All fields in one system. Robust for strong coupling.
+        All fields in one system. Robust for strong coupling. Not available
+        yet (ADR 0018, phase 3): a model that needs it is refused.
     SEGREGATED
-        One physics at a time, iterating until they agree. Cheaper per iteration.
+        One physics at a time, iterating until they agree. Cheaper per
+        iteration. The default (ADR 0018).
     """
 
     MONOLITHIC = "monolithic"
     SEGREGATED = "segregated"
+
+
+@dataclass(frozen=True, slots=True)
+class CouplingSettings:
+    """Settings of the segregated (fixed-point) loop over a coupled group (ADR 0018).
+
+    In each stationary solve, or each time step, the physics of a coupled group
+    are solved one after the other, the others frozen at their latest values,
+    and the sweep is repeated until the fields agree.
+
+    Parameters
+    ----------
+    tolerance : float, optional
+        The loop stops when, for every physics of the group, the relative change
+        of its field over a sweep (L2 norm) and its residual relative to the start
+        of the solve are both below this value; in (0, 1). ``1e-6`` by default.
+    max_iterations : int, optional
+        Sweeps allowed per solve; at least 1. 30 by default.
+    relaxation : float, optional
+        Under-relaxation factor ``omega`` in (0, 1]: each new field is
+        ``omega * solved + (1 - omega) * previous``. 1 (none) by default.
+
+    Raises
+    ------
+    InvariantViolationError
+        If a value is out of range.
+    """
+
+    tolerance: float = 1e-6
+    max_iterations: int = 30
+    relaxation: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        if not (isinstance(self.tolerance, int | float) and 0 < self.tolerance < 1):
+            msg = f"coupling tolerance must be in (0, 1), got {self.tolerance!r}"
+            raise InvariantViolationError(msg)
+        if type(self.max_iterations) is not int or self.max_iterations < 1:
+            msg = (
+                f"coupling max_iterations must be a positive integer, got {self.max_iterations!r}"
+            )
+            raise InvariantViolationError(msg)
+        if not (isinstance(self.relaxation, int | float) and 0 < self.relaxation <= 1):
+            msg = f"coupling relaxation must be in (0, 1], got {self.relaxation!r}"
+            raise InvariantViolationError(msg)
 
 
 @dataclass(frozen=True, slots=True)

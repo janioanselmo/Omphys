@@ -11,6 +11,7 @@ heat-transfer
 electric-currents
 solid-mechanics
 species-transport
+multiphysics
 ```
 
 [Heat transfer](heat-transfer.md) (module `omphys-heat`) is the reference page:

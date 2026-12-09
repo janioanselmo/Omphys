@@ -22,6 +22,7 @@ from omphys.infrastructure.gmsh.stl import STL_SUFFIX, stl_inventory
 from omphys.infrastructure.io.manifest import JsonManifestWriter
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
+from omphys.infrastructure.plugins.coupling_catalog import EntryPointCouplingCatalog
 from omphys.infrastructure.plugins.entry_points import EntryPointModuleSource
 from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
 
@@ -64,6 +65,7 @@ def validate(path: str | Path, material_folders: Iterable[str | Path] = ()) -> V
         YamlDocumentReader(),
         EntryPointPhysicsCatalog(),
         _material_library(model_file, material_folders),
+        EntryPointCouplingCatalog(),
     )
 
 
@@ -104,6 +106,7 @@ def run(
         solver=FenicsxSolverBackend(),
         manifest_writer=JsonManifestWriter(),
         core_version=__version__,
+        couplings=EntryPointCouplingCatalog(),
     )
 
 

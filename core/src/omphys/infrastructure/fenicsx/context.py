@@ -439,6 +439,18 @@ class FenicsxContext:
         Empty unless the field is broken along contact interfaces (see
         :mod:`~omphys.infrastructure.fenicsx.blocks`); :meth:`form` passes them on.
         """
+        self.fields: dict[str, Any] = {}
+        """dolfinx functions of the fields of *other* physics this one may read, by name.
+
+        Set by the backend before the forms are built (ADR 0018, section 4):
+        the members of the physics' coupled group (their latest iterate, or
+        the unknown of the same solve) and the results of the groups and steps
+        solved before. :meth:`value`, :meth:`material_expression` and
+        :meth:`material_integral` add them to the fields a formulation passes,
+        so a conductivity tabulated in ``temperature`` works in a formulation
+        that only passes ``{"electric_potential": u}``; the formulation never
+        knows whether such a field is held fixed or iterated.
+        """
 
     @cached_property
     def time(self) -> Any:
@@ -667,7 +679,7 @@ class FenicsxContext:
         expression or a table becomes UFL: coordinates are components of the
         spatial coordinate (in m), ``t`` is :attr:`time` (so the time scheme
         evaluates it at the instants it needs) and fields are taken from
-        ``fields``.
+        ``fields``, then from the other physics' :attr:`fields`.
 
         Terms with a value that depends on a field belong in the formulation's
         ``nonlinear``; so do terms of the bilinear form ``a`` whose coefficient
@@ -691,7 +703,11 @@ class FenicsxContext:
         """
         if isinstance(value, Quantity):
             return self.constant(value)
-        return to_ufl(value, UflScope(self.coordinates, self.time, dict(fields or {})))
+        return to_ufl(value, UflScope(self.coordinates, self.time, self._merged(fields)))
+
+    def _merged(self, fields: Mapping[str, Any] | None) -> dict[str, Any]:
+        """Return the fields a formulation passes, over the other physics' (:attr:`fields`)."""
+        return {**self.fields, **dict(fields or {})}
 
     def _compiled(self, value: Expression, space: Any, what: str) -> Any:
         """Compile a value that does not depend on a field for interpolation into ``space``.
@@ -876,7 +892,8 @@ class FenicsxContext:
             The property, e.g. ``thermal_conductivity``.
         fields : Mapping[str, Any]
             UFL expressions of the fields the tables may depend on, by variable
-            name, e.g. ``{"temperature": u}``, in SI units.
+            name, e.g. ``{"temperature": u}``, in SI units. The fields of the
+            other physics (:attr:`fields`) are added (ADR 0018).
 
         Raises
         ------
@@ -886,6 +903,7 @@ class FenicsxContext:
         """
         from dolfinx import fem
 
+        fields = self._merged(fields)
         space = fem.functionspace(self.mesh, ("DG", 0))
         constant = fem.Function(space, name=name)
         expression: Any = constant
@@ -938,6 +956,8 @@ class FenicsxContext:
         from dolfinx import fem
 
         names = tuple(names)
+        given = dict(fields)  # constant regions use the first field the formulation gives
+        fields = self._merged(fields)
         models = [self._property_models(name) for name in names]
         space = fem.functionspace(self.mesh, ("DG", 0))
         constant = fem.Function(space, name="_".join(names))
@@ -969,7 +989,7 @@ class FenicsxContext:
                 raise SimulationError(msg)
             tabulated.setdefault(str(material.id), (factors, []))[1].append(cells)
         constant.x.scatter_forward()
-        expression: Any = constant * (next(iter(fields.values())) - reference)
+        expression: Any = constant * (next(iter(given.values())) - reference)
         for factors, cells in tabulated.values():
             [variable] = {str(f.variable) for f in factors if isinstance(f, TabulatedModel)}
             indicator = fem.Function(space)
@@ -989,7 +1009,8 @@ class FenicsxContext:
             solved = ", ".join(fields) or "nothing"
             msg = (
                 f"material {material.id}: {name} is tabulated in {variable}, which the "
-                f"physics {self.setup.label} does not solve (it solves {solved})"
+                f"physics {self.setup.label} neither solves nor reads from another physics "
+                f"(it has {solved})"
             )
             raise SimulationError(msg)
         if model.extrapolation is Extrapolation.ERROR:

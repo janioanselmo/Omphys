@@ -18,7 +18,11 @@ scalar operator needs in cylindrical coordinates :math:`(r, z)`.
 A conductivity tabulated in the potential, :math:`\sigma(V)`, moves the
 conduction term into the nonlinear residual,
 :math:`\int_\Omega \sigma(V) \nabla V \cdot \nabla v \, dx`, and the backend uses
-Newton's method.
+Newton's method. A conductivity tabulated in the field of another physics,
+such as :math:`\sigma(T)` with the temperature of a heat transfer physics
+(ADR 0018), stays in the bilinear form: it is linear in :math:`V`, and the
+backend takes the temperature from ``FenicsxContext.fields``, frozen or
+iterated with the heat physics.
 
 The physics has no time derivative (``ELECTRIC_CURRENTS.quasi_static``): a
 transient step solves it at each instant of its span with the data of that
@@ -38,10 +42,12 @@ methods.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Expression, constant_value
+from omphys.domain.materials import TabulatedModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx import (
@@ -105,10 +111,15 @@ class ElectricFenicsxFormulation:
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
-        if context.material_tables(CONDUCTIVITY):
+        tables = context.material_tables(CONDUCTIVITY)
+        if _on_potential(tables):
             a: Any = zero * u * v * dx  # conduction with sigma(V) is in :meth:`nonlinear`
-        else:
-            sigma = context.material_field(CONDUCTIVITY)
+        else:  # constant, or tabulated in another physics' field (sigma(T), ADR 0018)
+            sigma = (
+                context.material_expression(CONDUCTIVITY, {})
+                if tables
+                else context.material_field(CONDUCTIVITY)
+            )
             a = sigma * ufl.inner(ufl.grad(u), ufl.grad(v)) * dx
         rhs: Any = zero * v * dx
         bcs = []
@@ -147,13 +158,14 @@ class ElectricFenicsxFormulation:
     ) -> NonlinearTerms | None:
         """Build ``sigma(V) grad V . grad v dx`` for a conductivity tabulated in the potential.
 
-        ``None`` when every conductivity is constant (the problem is linear).
+        ``None`` when no conductivity is tabulated in the potential (the problem
+        is linear in it).
         Newton starts from the mean of the constant potentials given in the
         conditions (ground counts as 0 V), or else from 0 V.
         """
         import ufl
 
-        if not context.material_tables(CONDUCTIVITY):
+        if not _on_potential(context.material_tables(CONDUCTIVITY)):
             return None
         v = ufl.TestFunction(u.function_space)
         sigma = context.material_expression(CONDUCTIVITY, {FIELD: u})
@@ -191,6 +203,11 @@ class ElectricFenicsxFormulation:
         n = ufl.FacetNormal(context.mesh)
         density = -sigma * ufl.dot(ufl.grad(u), n)
         return BoundaryIntegrand(name, CURRENT_UNITS[context.boundary_measure_unit], density)
+
+
+def _on_potential(tables: Iterable[TabulatedModel]) -> bool:
+    """Whether a conductivity table is in the potential itself (then the problem is nonlinear)."""
+    return any(str(table.variable) == FIELD for table in tables)
 
 
 def _guess(setup: PhysicsSetup) -> float:

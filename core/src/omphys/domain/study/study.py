@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from omphys.domain.shared import Identifier, InvariantViolationError
 from omphys.domain.study.adaptive import AdaptiveStepping
 from omphys.domain.study.settings import (
+    CouplingSettings,
     CouplingStrategy,
     SolverSettings,
     TimeScheme,
@@ -29,13 +30,22 @@ class Stationary:
     Parameters
     ----------
     physics : tuple of Identifier, optional
-        Labels of the physics setups to solve; empty means all of them.
+        Labels of the physics setups to solve; empty means all of them. Their
+        order is the order in which the physics of a coupled group are swept
+        (ADR 0018).
     solver : SolverSettings, optional
         Solver settings.
+    coupling_strategy : CouplingStrategy or None, optional
+        How the coupled groups of this step are solved; ``None`` (the default)
+        takes the study's.
+    coupling : CouplingSettings, optional
+        Settings of the segregated loop (ADR 0018).
     """
 
     physics: tuple[Identifier, ...] = ()
     solver: SolverSettings = field(default_factory=SolverSettings)
+    coupling_strategy: CouplingStrategy | None = None
+    coupling: CouplingSettings = field(default_factory=CouplingSettings)
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -65,6 +75,12 @@ class Transient:
         Write results every this many instants of ``span.times``; at least 1.
     adaptive : AdaptiveStepping, optional
         Adaptive time stepping; ``None`` (the default) keeps the fixed step.
+    coupling_strategy : CouplingStrategy or None, optional
+        How the coupled groups of this step are solved; ``None`` (the default)
+        takes the study's.
+    coupling : CouplingSettings, optional
+        Settings of the segregated loop, which iterates inside each time step
+        (ADR 0018).
 
     Raises
     ------
@@ -79,6 +95,8 @@ class Transient:
     solver: SolverSettings = field(default_factory=SolverSettings)
     output_every: int = 1
     adaptive: AdaptiveStepping | None = None
+    coupling_strategy: CouplingStrategy | None = None
+    coupling: CouplingSettings = field(default_factory=CouplingSettings)
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -130,3 +148,7 @@ class Study:
         if not self.steps:
             msg = f"study {self.name} needs at least one step"
             raise InvariantViolationError(msg)
+
+    def strategy_of(self, step: Step) -> CouplingStrategy:
+        """Return how the coupled groups of a step are solved: its own strategy or the study's."""
+        return step.coupling_strategy or self.coupling_strategy

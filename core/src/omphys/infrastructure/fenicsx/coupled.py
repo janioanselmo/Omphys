@@ -1,0 +1,851 @@
+r"""Physics that read each other's fields, solved segregated (fixed point; ADR 0018).
+
+The backend hands this module a **cluster**: the physics of a study step that
+are linked by dependences (coupling terms, material tables or expressions that
+read another physics' field), as the coupled groups of the step's
+:class:`~omphys.domain.model.SolvePlan`, in solve order. Every physics keeps its
+own formulation, space, degree, output files and Dirichlet conditions.
+
+Building the forms
+------------------
+Each formulation builds its forms once per step with a context whose
+``fields`` hold the other members' fields. A member's space exists only after
+its ``stationary`` has run, so the forms are first built on placeholders
+(cell-wise constants of the right shape) and the placeholders are then
+replaced (``ufl.replace``) by the members' functions; the contexts then hold
+the functions themselves, for the coupling terms, the boundary quantities and
+the derived fields. All members share one time constant. A coupling term
+(:class:`~omphys.infrastructure.fenicsx.coupling.CouplingTerm`) is added to the
+residual of the physics it belongs to. Every member is solved with Newton's
+method (one iteration when its residual is affine in its field): the matrix of
+a physics whose coefficients depend on another field changes in every
+iteration anyway.
+
+Residuals
+---------
+With :math:`R_i(u_i; u_j, t) = a_i(u_i) - L_i(t) + N_i(u_i) + C_i(u)` the
+stationary residual of member :math:`i` and its coupling terms, a stationary
+step solves :math:`R_i = 0`; a transient step solves, for a physics with a time
+derivative,
+
+.. math::
+
+    \frac{m_i(u_i^{n+1} - u_i^n)}{\Delta t}
+    + \theta R_i(u^{n+1}, t_{n+1}) + (1 - \theta) R_i(u^n, t_n) = 0
+
+(the difference of the stored quantity :math:`S_i` in place of :math:`m_i` when
+it is nonlinear, ADR 0024), where the old level replaces *every* member's
+field by its value at :math:`t_n` (the old Joule source uses the old potential
+and temperature), and :math:`R_i(u^{n+1}, t_{n+1}) = 0` for a quasi-static
+physics (no time derivative). Crank-Nicolson starts with the Rannacher
+half-steps of backward Euler for the group as a whole. At the first instant
+of a transient step the quasi-static members are solved with the others held
+at their initial values.
+
+The segregated loop
+-------------------
+At each instant the groups are solved in order. A group of one physics is
+solved once. A larger group is swept, member after member in group order,
+each with the others frozen at their latest values; after member :math:`i` is
+solved its field is relaxed, :math:`u_i \leftarrow \omega u_i + (1 - \omega)
+u_i^{prev}`. After each sweep the loop has converged when, for every member,
+the relative change of its field over the sweep,
+:math:`\|u_i - u_i^{prev}\|_{L^2} / \|u_i\|_{L^2}`, and its residual relative to
+the residual at the zero field, :math:`\|R_i(u)\| / \|R_i(0)\|`, are both below
+the tolerance. The zero-field residual carries the data of the problem
+(sources, Dirichlet values, the previous time level) in the residual's own
+units, so the test is scale-free and does not loosen with a poor start, as in
+:mod:`~omphys.infrastructure.fenicsx.nonlinear`. Every norm is reduced over
+the processes, so every rank takes the same decision. Not converging within
+``max_iterations`` sweeps is an error that names the physics with the largest
+relative residual.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from itertools import pairwise
+from pathlib import Path
+from typing import Any
+
+from omphys.application.ports.simulation import FieldSummary, MeshedGeometry, SimulationError
+from omphys.domain.model import SimulationModel, SolvePlan
+from omphys.domain.physics import FieldRank, PhysicsSetup
+from omphys.domain.study import CouplingSettings, Step, Transient
+from omphys.infrastructure.fenicsx.blocks import contact_interfaces
+from omphys.infrastructure.fenicsx.context import (
+    BoundaryIntegrand,
+    BoundaryReaction,
+    FenicsxContext,
+    FenicsxFormulation,
+    LinearForms,
+    NonlinearTerms,
+)
+from omphys.infrastructure.fenicsx.coupling import (
+    CoupledGroup,
+    RegionIntegrand,
+    RolePart,
+    load_coupling,
+)
+from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
+from omphys.infrastructure.fenicsx.output import FieldOutput
+from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
+from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
+from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
+
+_TINY = 1e-300
+
+
+def clusters(plan: SolvePlan) -> list[list[tuple[str, ...]]]:
+    """Split the groups of a step into clusters: groups linked by a dependence, in solve order.
+
+    Two groups are in the same cluster when a physics of one reads a field of
+    the other, directly or through other groups. A cluster keeps the solve
+    order of its groups; clusters come in the order of their first group.
+    """
+    groups = [tuple(str(label) for label in group) for group in plan.groups]
+    owner = {label: index for index, group in enumerate(groups) for label in group}
+    parent = list(range(len(groups)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for label, needed in plan.needs:
+        for other in needed:
+            a, b = root(owner[str(label)]), root(owner[str(other)])
+            if a != b:
+                parent[max(a, b)] = min(a, b)
+    result: dict[int, list[tuple[str, ...]]] = {}
+    for index, group in enumerate(groups):
+        result.setdefault(root(index), []).append(group)
+    return list(result.values())
+
+
+@dataclass(slots=True)
+class CouplingStatistics:
+    """Work done by the segregated loop over the instants of one step.
+
+    Attributes
+    ----------
+    solves : int
+        Instants solved (one for a stationary step; every time level of a
+        transient step, the Crank-Nicolson half-steps included).
+    iterations : int
+        Sweeps over the coupled groups (groups of more than one physics), all
+        instants together; 0 when no group is coupled (one-way dependences).
+    largest : int
+        Most sweeps one coupled group needed at one instant.
+    residuals : dict of str to float
+        Relative residual of each member at the last convergence test.
+    changes : dict of str to float
+        Relative change of each member's field at the last convergence test.
+    """
+
+    solves: int = 0
+    iterations: int = 0
+    largest: int = 0
+    residuals: dict[str, float] = field(default_factory=dict)
+    changes: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class MemberResult:
+    """What the backend records of one member of a cluster: as ``_solve_one`` returns it."""
+
+    setup: PhysicsSetup
+    output: FieldOutput
+    summary: FieldSummary
+    dofs: int
+    statistics: NewtonStatistics
+    quantities: list[tuple[str, str, str, float, float | None, tuple[str, str] | None]]
+    sampler: ProbeOutput | None
+    departures: list[TableDeparture]
+    solution: Any
+
+
+@dataclass(slots=True)
+class ClusterResult:
+    """The members' results and the report of the coupling, for the manifest."""
+
+    members: list[MemberResult]
+    report: dict[str, Any]
+
+
+class _Member:
+    """One physics of a cluster: its forms, unknown, residual and Newton solver."""
+
+    def __init__(
+        self,
+        model: SimulationModel,
+        mesh: MeshedGeometry,
+        setup: PhysicsSetup,
+        step: Step,
+        formulation: FenicsxFormulation,
+        clock: Any,
+        stem: str,
+    ) -> None:
+        """Create the context; the forms come in :meth:`build`."""
+        self.setup = setup
+        self.label = str(setup.label)
+        self.formulation = formulation
+        self.step = step
+        self.stem = stem
+        self.context = FenicsxContext(model, mesh, setup, step)
+        self.context.time = clock  # one time constant for the whole cluster
+        self.variable = setup.interface.variables[0]
+        self.quasi_static = not isinstance(step, Transient) or setup.interface.quasi_static
+        self.placeholder = _placeholder(self.context, self.variable.rank)
+        self.forms: LinearForms | None = None
+        self.terms: NonlinearTerms | None = None
+        self.u: Any = None
+        self.mass: Any = None
+        self.storage: Any = None
+        self.couplings: list[Any] = []  # coupling terms written into this physics
+        self.residual: Any = None
+        self.newton: NewtonSolver | None = None
+        self.previous: Any = None  # u^n, the old time level
+        self.iterate: Any = None  # u before the last solve, for relaxation and change
+
+    @property
+    def field_name(self) -> str:
+        """Name of the solved field."""
+        return str(self.variable.name)
+
+    def build(self) -> None:
+        """Build the forms, on the placeholders of the other members (see the module docstring)."""
+        from dolfinx import fem
+
+        forms = self.formulation.stationary(self.context, self.setup)
+        self.forms = forms
+        self.u = fem.Function(forms.space, name=forms.field_name)
+        self.previous = fem.Function(forms.space)
+        self.iterate = fem.Function(forms.space)
+        self.terms = self.formulation.nonlinear(self.context, self.setup, self.u)
+        if not self.quasi_static:
+            storage_of = getattr(self.formulation, "storage", None)
+            if storage_of is not None:
+                self.storage = storage_of(self.context, self.setup, self.u)
+            if self.storage is None:
+                self.mass = self.formulation.mass(self.context, self.setup, forms.space)
+
+    def replace(self, mapping: Mapping[Any, Any]) -> None:
+        """Replace the placeholders by the members' functions in every form built."""
+        import ufl
+
+        assert self.forms is not None
+        self.forms.a = ufl.replace(self.forms.a, dict(mapping))
+        self.forms.L = ufl.replace(self.forms.L, dict(mapping))
+        if self.terms is not None:
+            self.terms.form = ufl.replace(self.terms.form, dict(mapping))
+        if self.mass is not None:
+            self.mass = ufl.replace(self.mass, dict(mapping))
+        if self.storage is not None:
+            self.storage = ufl.replace(self.storage, dict(mapping))
+
+    def compile(
+        self,
+        old: Mapping[Any, Any],
+        rate: Any,
+        old_time: Any,
+        theta: Any,
+        options: Mapping[str, Any],
+    ) -> None:
+        """Build the residual of the step (see the module docstring) and its Newton solver.
+
+        ``old`` maps every member's function to its old level; ``theta`` is a
+        constant for Crank-Nicolson, ``None`` for backward Euler (no old level).
+        """
+        import ufl
+
+        assert self.forms is not None
+        spatial = ufl.action(self.forms.a, self.u) - self.forms.L
+        if self.terms is not None:
+            spatial = spatial + self.terms.form
+        for term in self.couplings:
+            spatial = spatial + term
+        if self.quasi_static:
+            residual = spatial
+        else:
+            to_old = {**old, self.context.time: old_time}
+            if self.storage is not None:
+                change = rate * (self.storage - ufl.replace(self.storage, dict(old)))
+            else:
+                change = rate * (
+                    ufl.action(self.mass, self.u) - ufl.action(self.mass, self.previous)
+                )
+            if theta is None:
+                residual = change + spatial
+            else:
+                residual = change + theta * spatial + (1 - theta) * ufl.replace(spatial, to_old)
+        self.residual = residual
+        self.newton = NewtonSolver(
+            residual, self.u, self.forms.bcs, options, f"omphys_{self.stem}_"
+        )
+        self._diff = None
+        self._size = None
+
+    def start(self, previous: Any) -> None:
+        """Fill the unknown with the start of the step (see ``backend._set_start``)."""
+        from omphys.infrastructure.fenicsx.backend import _set_start
+
+        guess: float | None = None
+        if self.quasi_static:
+            guess = self.terms.guess if self.terms is not None else 0.0
+        _set_start(self.u, self.context, previous, guess)
+        self.u.x.scatter_forward()
+        self.fix()
+
+    def fix(self) -> None:
+        """Put the Dirichlet values (at the current time) into the unknown."""
+        assert self.forms is not None
+        for bc in self.forms.bcs:
+            bc.set(self.u.x.array)
+        self.u.x.scatter_forward()
+
+    def solve(self, relaxation: float) -> None:
+        """Solve the member from its current value, the others frozen; relax the result."""
+        assert self.newton is not None
+        self.iterate.x.array[:] = self.u.x.array
+        self.newton.solve()
+        if relaxation != 1.0:
+            self.u.x.array[:] = relaxation * self.u.x.array + (1 - relaxation) * (
+                self.iterate.x.array
+            )
+            self.u.x.scatter_forward()
+
+    def change(self) -> float:
+        """Relative L2 change of the field over the last solve, on every process."""
+        import ufl
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        if self._diff is None:
+            dx = ufl.dx(domain=self.context.mesh)
+            delta = self.u - self.iterate
+            self._diff = fem.form(ufl.inner(delta, delta) * dx)
+            self._size = fem.form(ufl.inner(self.u, self.u) * dx)
+        comm = self.context.mesh.comm
+        diff = comm.allreduce(float(fem.assemble_scalar(self._diff)), op=MPI.SUM)
+        size = comm.allreduce(float(fem.assemble_scalar(self._size)), op=MPI.SUM)
+        if diff <= 0.0:
+            return 0.0
+        return math.sqrt(diff) / max(math.sqrt(max(size, 0.0)), _TINY)
+
+    def residual_norm(self, at_zero: bool = False) -> float:
+        """Norm of the residual (Dirichlet rows ``u - g``) at the current fields, or at u = 0.
+
+        Global, so equal on every process. The unknown is left as it was.
+        """
+        from dolfinx.fem.petsc import assign
+
+        assert self.newton is not None
+        problem = self.newton.problem
+        saved = self.u.x.array.copy()
+        x = problem.x
+        residual = x.duplicate()
+        try:
+            assign(self.u, x)
+            if at_zero:
+                x.set(0.0)
+            problem.solver.computeFunction(x, residual)
+            norm = float(residual.norm())
+        finally:
+            residual.destroy()
+            self.u.x.array[:] = saved
+        return norm
+
+
+def _placeholder(context: FenicsxContext, rank: FieldRank) -> Any:
+    """Return a cell-wise constant standing for a member's field until its space exists."""
+    from dolfinx import fem
+
+    mesh = context.mesh
+    if rank is FieldRank.VECTOR:
+        return fem.Function(fem.functionspace(mesh, ("DG", 0, (mesh.geometry.dim,))))
+    return fem.Function(fem.functionspace(mesh, ("DG", 0)))
+
+
+def _others(
+    names: Mapping[str, Any], own: str, extra: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Fields a member reads: everything known but its own field."""
+    merged = {**(extra or {}), **names}
+    merged.pop(own, None)
+    return merged
+
+
+def solve_cluster(
+    model: SimulationModel,
+    mesh: MeshedGeometry,
+    step: Step,
+    groups: Sequence[tuple[str, ...]],
+    settings: CouplingSettings,
+    strategy: str,
+    output_dir: Path,
+    stems: Mapping[str, str],
+    states: dict[str, Any],
+    frozen: Mapping[str, Any],
+    now: float,
+    points: ProbePoints | None,
+    nonlinear_storage: list[str],
+) -> ClusterResult:
+    """Solve the physics of a cluster together over a step (see the module docstring).
+
+    Parameters
+    ----------
+    model, mesh, step
+        The model, its mesh and the study step.
+    groups : sequence of tuple of str
+        The coupled groups of the cluster, in solve order (physics labels).
+    settings : CouplingSettings
+        Tolerance, iterations and relaxation of the segregated loop.
+    strategy : str
+        The strategy's name, for the report (``segregated``).
+    output_dir : Path
+        Results folder.
+    stems : mapping of str to str
+        File stem of each physics.
+    states : dict
+        Solutions by label: the start of each physics, if an earlier step solved
+        it; receives the new solutions.
+    frozen : mapping of str to Any
+        Fields of physics outside the cluster (earlier groups and steps), by
+        field name.
+    now : float
+        Time of a stationary step, in s.
+    points : ProbePoints or None
+        The model's probes.
+    nonlinear_storage : list of str
+        Receives the labels of members whose stored quantity is nonlinear.
+
+    Raises
+    ------
+    SimulationError
+        If a member cannot be formulated or solved, or the loop does not converge.
+    """
+    from dolfinx import default_scalar_type, fem
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx.backend import (
+        integrate_over_boundaries,
+        load_formulation,
+        petsc_options,
+    )
+    from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
+
+    labels = [label for group in groups for label in group]
+    setups = {label: model.physics_setup(label) for label in labels}
+    for label, setup in setups.items():
+        if contact_interfaces(setup):
+            msg = (
+                f"physics {label}: a physics with a condition that breaks its field on an "
+                "interface cannot be coupled to other physics yet (ADR 0018, ADR 0020)"
+            )
+            raise SimulationError(msg)
+    transient = isinstance(step, Transient)
+    start_time = step.span.start.si_value if isinstance(step, Transient) else now
+    clock = fem.Constant(mesh.handle.mesh, default_scalar_type(start_time))
+    members = {
+        label: _Member(
+            model,
+            mesh,
+            setups[label],
+            step,
+            load_formulation(str(setups[label].interface.name)),
+            clock,
+            stems[label],
+        )
+        for label in labels
+    }
+    placeholders = {m.field_name: m.placeholder for m in members.values()}
+    for member in members.values():
+        member.context.fields = _others(placeholders, member.field_name, frozen)
+        try:
+            member.build()
+        except SimulationError as error:
+            raise SimulationError(f"physics {member.label}: {error}") from error
+    real = {m.field_name: m.u for m in members.values()}
+    mapping = {m.placeholder: m.u for m in members.values()}
+    for member in members.values():
+        member.replace(mapping)
+        member.context.fields = _others(real, member.field_name, frozen)
+        if member.storage is not None and member.label not in nonlinear_storage:
+            nonlinear_storage.append(member.label)
+    couplings = _add_coupling_terms(model, mesh, step, members, states, frozen)
+    # Residuals and solvers.
+    options = newton_options(step.solver, petsc_options(step.solver))
+    rate = fem.Constant(mesh.handle.mesh, default_scalar_type(1.0))
+    old_time = fem.Constant(mesh.handle.mesh, default_scalar_type(start_time))
+    scheme = THETA[step.scheme] if isinstance(step, Transient) else 1.0
+    theta = fem.Constant(mesh.handle.mesh, default_scalar_type(scheme)) if scheme != 1 else None
+    old = {m.u: m.previous for m in members.values()}
+    for member in members.values():
+        member.compile(old, rate, old_time, theta, options)
+    statistics = CouplingStatistics()
+    member_groups = [[members[label] for label in group] for group in groups]
+
+    def solve_instant(only: Callable[[_Member], bool] = lambda _: True) -> None:
+        statistics.solves += 1
+        for group in member_groups:
+            active = [m for m in group if only(m)]
+            if not active:
+                continue
+            if len(active) == 1:
+                _solve_member(active[0], 1.0)
+                continue
+            _iterate(active, settings, step.solver.absolute_tolerance, statistics)
+
+    def set_time(new: float) -> None:
+        clock.value = new
+        for member in members.values():
+            if member.context.time_dependent_conditions:
+                member.context.update()
+            member.fix()
+
+    outputs: dict[str, FieldOutput] = {}
+    samplers: dict[str, ProbeOutput] = {}
+    monitors = {
+        label: TableRangeMonitor(m.context, m.field_name, m.variable.si_unit)
+        for label, m in members.items()
+    }
+    instants: dict[str, float | None] = dict.fromkeys(labels)
+    flows_at: dict[str, float | None] = dict.fromkeys(labels)
+    with ExitStack() as stack:
+        for label, member in members.items():
+            assert member.forms is not None
+            outputs[label] = stack.enter_context(
+                FieldOutput(
+                    output_dir,
+                    stems[label],
+                    member.forms.space,
+                    member.field_name,
+                    model.output.formats,
+                )
+            )
+            if points is not None:
+                samplers[label] = stack.enter_context(
+                    ProbeOutput(
+                        output_dir,
+                        stems[label],
+                        points,
+                        member.field_name,
+                        member.variable.si_symbol,
+                    )
+                )
+
+        def write(at: float) -> None:
+            for label, member in members.items():
+                outputs[label].write(member.u, at)
+                if label in samplers:
+                    samplers[label].write(member.u, at)
+
+        def observe() -> None:
+            for label, member in members.items():
+                monitors[label].observe(member.u)
+
+        try:
+            for member in members.values():
+                member.start(states.get(member.label))
+            if not isinstance(step, Transient):
+                solve_instant()
+                observe()
+                for label, member in members.items():
+                    outputs[label].write(member.u)
+                    if label in samplers:
+                        samplers[label].write(member.u, now)
+            else:
+                times = step.span.times
+                last = len(times) - 1
+                set_time(times[0])
+                solve_instant(lambda m: m.quasi_static)  # the others hold their initial values
+                observe()
+                write(times[0])
+                startup = STARTUP_STEPS if theta is not None else 0
+
+                def advance(new: float, dt: float, weight: float) -> None:
+                    for member in members.values():
+                        member.previous.x.array[:] = member.u.x.array
+                    rate.value = 1.0 / dt
+                    old_time.value = new - dt
+                    if theta is not None:
+                        theta.value = weight
+                    set_time(new)
+                    try:
+                        solve_instant()
+                    except SimulationError as error:
+                        raise SimulationError(f"at t = {new:g} s: {error}") from error
+                    for label, member in members.items():
+                        flows_at[label] = new if member.quasi_static else new - (1 - weight) * dt
+
+                for number, (before, after) in enumerate(pairwise(times), start=1):
+                    if number <= startup:  # Rannacher: two backward Euler half-steps
+                        half = (after - before) / 2
+                        advance(before + half, half, 1.0)
+                        advance(after, half, 1.0)
+                    else:
+                        advance(after, after - before, scheme)
+                    observe()
+                    if number % step.output_every == 0 or number == last:
+                        write(after)
+                for label in labels:
+                    instants[label] = step.span.end.si_value
+        except SimulationError as error:
+            raise SimulationError(f"coupled physics {', '.join(labels)}: {error}") from error
+    results: list[MemberResult] = []
+    for label, member in members.items():
+        states[label] = member.u
+        u = member.u
+        space = u.function_space
+        comm = space.mesh.comm
+        owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+        local = u.x.array[:owned]
+        low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
+        high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
+        summary = FieldSummary(
+            label, member.field_name, member.variable.si_symbol, low, high, instants[label]
+        )
+        assert member.forms is not None and member.newton is not None
+        report = getattr(member.formulation, "boundary_quantities", None)
+        items: list[BoundaryIntegrand | BoundaryReaction] = (
+            [] if report is None else report(member.context, member.setup, u)
+        )
+        quantities: list[tuple[str, str, str, float, float | None, tuple[str, str] | None]] = []
+        for item in items:
+            if isinstance(item, BoundaryReaction):
+                sign = -1.0 if item.inward else 1.0
+                try:
+                    flows = boundary_reactions(
+                        member.context, member.residual, member.forms.bcs, item.component
+                    )
+                    inner = interface_reactions(
+                        member.context, member.residual, member.forms.bcs, item.component
+                    )
+                except SimulationError as error:
+                    raise SimulationError(f"physics {label}: {error}") from error
+                at = flows_at[label] if transient else None
+                quantities.extend(
+                    (item.name, b, item.unit, sign * v + 0.0, at, None) for b, v in flows
+                )
+                quantities.extend(
+                    (item.name, b, item.unit, sign * v + 0.0, at, (leaves, enters))
+                    for b, leaves, enters, v in inner
+                )
+            else:
+                values = integrate_over_boundaries(member.context, item.integrand)
+                quantities.extend(
+                    (item.name, b, item.unit, v, instants[label], None) for b, v in values
+                )
+        results.append(
+            MemberResult(
+                member.setup,
+                outputs[label],
+                summary,
+                space.dofmap.index_map.size_global * space.dofmap.index_map_bs,
+                member.newton.statistics,
+                quantities,
+                samplers.get(label),
+                monitors[label].departures(),
+                u,
+            )
+        )
+    report_entry: dict[str, Any] = {
+        "groups": [list(group) for group in groups],
+        "strategy": strategy,
+        "tolerance": settings.tolerance,
+        "max_iterations": settings.max_iterations,
+        "relaxation": settings.relaxation,
+        "solves": statistics.solves,
+        "iterations": statistics.iterations,
+        "max_iterations_per_solve": statistics.largest,
+    }
+    if statistics.residuals:
+        report_entry["residuals"] = dict(statistics.residuals)
+        report_entry["changes"] = dict(statistics.changes)
+    if couplings:
+        report_entry["couplings"] = [str(c.label) for c, _ in couplings]
+        quantities_of = _region_quantities(model, couplings)
+        if quantities_of:
+            report_entry["quantities"] = quantities_of
+    return ClusterResult(results, report_entry)
+
+
+def _solve_member(member: _Member, relaxation: float) -> None:
+    """Solve one member, naming it in the error."""
+    try:
+        member.solve(relaxation)
+    except SimulationError as error:
+        raise SimulationError(f"physics {member.label}: {error}") from error
+
+
+def _iterate(
+    group: list[_Member],
+    settings: CouplingSettings,
+    floor: float,
+    statistics: CouplingStatistics,
+) -> None:
+    """Sweep a coupled group until its fields and residuals agree (see the module docstring).
+
+    Raises
+    ------
+    SimulationError
+        If it does not converge within ``settings.max_iterations`` sweeps.
+    """
+    scales = {}
+    for member in group:
+        zero = member.residual_norm(at_zero=True)
+        if not (math.isfinite(zero) and zero > 0):
+            zero = member.residual_norm()
+        scales[member.label] = zero if math.isfinite(zero) and zero > 0 else 1.0
+    residuals: dict[str, float] = {}
+    changes: dict[str, float] = {}
+    for sweep in range(1, settings.max_iterations + 1):
+        for member in group:
+            _solve_member(member, settings.relaxation)
+        changes = {m.label: m.change() for m in group}
+        norms = {m.label: m.residual_norm() for m in group}
+        residuals = {label: norms[label] / scales[label] for label in norms}
+        statistics.iterations += 1
+        statistics.residuals.update(residuals)
+        statistics.changes.update(changes)
+        converged = all(
+            changes[m.label] <= settings.tolerance
+            and (residuals[m.label] <= settings.tolerance or norms[m.label] <= floor)
+            for m in group
+        )
+        if converged:
+            statistics.largest = max(statistics.largest, sweep)
+            return
+    worst = max(group, key=lambda m: residuals.get(m.label, 0.0))
+    listing = ", ".join(
+        f"{m.label}: residual {residuals[m.label]:.3g}, change {changes[m.label]:.3g}"
+        for m in group
+    )
+    msg = (
+        f"the segregated loop did not converge in {settings.max_iterations} iterations "
+        f"(tolerance {settings.tolerance:g}; {listing}); the largest residual is that of "
+        f"{worst.label}; try coupling.relaxation below 1, more coupling.max_iterations or, "
+        "in a transient step, a smaller time step"
+    )
+    raise SimulationError(msg)
+
+
+def _add_coupling_terms(
+    model: SimulationModel,
+    mesh: MeshedGeometry,
+    step: Step,
+    members: Mapping[str, _Member],
+    states: Mapping[str, Any],
+    frozen: Mapping[str, Any],
+) -> list[tuple[Any, CoupledGroup]]:
+    """Ask each coupling that writes into a member for its terms; add them to the residuals.
+
+    A role bound to a physics outside the cluster (solved by an earlier group
+    or step) gets a context of its own and its result.
+    """
+    import ufl
+
+    done: list[tuple[Any, CoupledGroup]] = []
+    seen: set[str] = set()
+    fields = {**frozen, **{m.field_name: m.u for m in members.values()}}
+    for member in members.values():
+        for coupling in model.couplings_into(member.label):
+            if str(coupling.label) in seen:
+                continue
+            seen.add(str(coupling.label))
+            roles: dict[str, RolePart] = {}
+            for role, bound in coupling.bindings:
+                label = str(bound)
+                if label in members:
+                    part = members[label]
+                    assert part.forms is not None
+                    roles[str(role)] = RolePart(
+                        label,
+                        part.context,
+                        part.u,
+                        ufl.TestFunction(part.forms.space),
+                        part.forms.space,
+                    )
+                    continue
+                result = states.get(label)
+                if result is None:  # pragma: no cover - the model checks the steps
+                    msg = f"coupling {coupling.label}: physics {label} has not been solved"
+                    raise SimulationError(msg)
+                setup = model.physics_setup(label)
+                context = FenicsxContext(model, mesh, setup, step)
+                context.time = members[member.label].context.time
+                own = str(setup.interface.variables[0].name)
+                context.fields = _others(fields, own)
+                roles[str(role)] = RolePart(
+                    label,
+                    context,
+                    result,
+                    ufl.TestFunction(result.function_space),
+                    result.function_space,
+                )
+            group = CoupledGroup(roles, dict(fields))
+            terms_of = load_coupling(str(coupling.interface.name))
+            try:
+                terms = terms_of.terms(group, coupling)
+            except SimulationError as error:
+                raise SimulationError(f"coupling {coupling.label}: {error}") from error
+            for term in terms:
+                label = str(coupling.physics_of(term.role))
+                if label not in members:
+                    msg = (
+                        f"coupling {coupling.label}: a term for role {term.role} goes to "
+                        f"physics {label}, which is not solved in this step"
+                    )
+                    raise SimulationError(msg)
+                members[label].couplings.append(term.form)
+            done.append((coupling, group))
+    return done
+
+
+def _region_quantities(
+    model: SimulationModel, couplings: list[tuple[Any, CoupledGroup]]
+) -> list[dict[str, Any]]:
+    """Evaluate the couplings' ``region_quantities`` over each of their regions, and the total."""
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    entries: list[dict[str, Any]] = []
+    for coupling, group in couplings:
+        terms_of = load_coupling(str(coupling.interface.name))
+        report = getattr(terms_of, "region_quantities", None)
+        if report is None:
+            continue
+        target = group[str(coupling.interface.writes[0])]
+        context = target.context
+        comm = context.mesh.comm
+        items: list[RegionIntegrand] = report(group, coupling)
+        for item in items:
+            total = 0.0
+            for region in model.coupling_regions(coupling):
+                form = fem.form(item.integrand * context.dx([region]))
+                value = comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM)
+                total += value
+                entries.append(
+                    {
+                        "coupling": str(coupling.label),
+                        "name": item.name,
+                        "region": str(region),
+                        "unit": item.unit,
+                        "value": value,
+                    }
+                )
+            entries.append(
+                {
+                    "coupling": str(coupling.label),
+                    "name": item.name,
+                    "region": None,
+                    "unit": item.unit,
+                    "value": total,
+                }
+            )
+    return entries

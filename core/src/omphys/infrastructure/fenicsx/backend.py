@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from contextlib import nullcontext
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -47,6 +48,7 @@ from omphys.infrastructure.fenicsx.context import (
     LinearForms,
     NonlinearTerms,
 )
+from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
 from omphys.infrastructure.fenicsx.derived import write_derived_fields
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
@@ -96,7 +98,17 @@ def petsc_options(settings: SolverSettings) -> dict[str, Any]:
 class FenicsxSolverBackend:
     """Solve the steps of a model with FEniCSx and write one XDMF file per physics and step.
 
-    Physics are solved one after the other (no coupling yet). Within a study,
+    Physics are solved by the coupled groups of each step (ADR 0018, see
+    :meth:`~omphys.domain.model.SimulationModel.solve_plan`). A physics that
+    reads no field of another physics of the step, receives no coupling term
+    and is read by none is solved on its own, as below; the others are solved
+    together, segregated, by
+    :func:`~omphys.infrastructure.fenicsx.coupled.solve_cluster`, which iterates
+    each coupled group to a fixed point at every instant; the manifest then
+    gets a ``coupling`` entry per step and cluster (groups, strategy,
+    settings, iterations, final residuals and changes, and the couplings'
+    region quantities). A field of a physics solved earlier (an earlier group
+    or step) is held at that result (``FenicsxContext.fields``). Within a study,
     each step starts from the fields of the previous steps; a transient step
     whose physics has not been solved yet starts from its initial condition.
     A formulation with nonlinear terms is solved with Newton's method (PETSc
@@ -104,8 +116,7 @@ class FenicsxSolverBackend:
     continuation (see :mod:`omphys.infrastructure.fenicsx.nonlinear`). The
     manifest then reports ``newton_iterations`` (failed attempts included)
     and ``newton_strategy``; if a solve needed the continuation, also
-    ``newton_continued`` (solves) and ``newton_pseudo_steps``. Coupling comes
-    in phase 2.
+    ``newton_continued`` (solves) and ``newton_pseudo_steps``.
 
     ``time_steps`` counts the time steps of every transient solve; with
     adaptive steps (ADR 0023) these are the accepted ones, and the manifest
@@ -211,15 +222,68 @@ class FenicsxSolverBackend:
         nonlinear_storage: list[str] = []
         warnings: list[RangeWarning] = []
         started = time.perf_counter()
+        couplings: list[dict[str, Any]] = []
         for study in model.studies:
             states: dict[str, Any] = {}
             numbered = len(study.steps) > 1
             now = 0.0  # t of a stationary step: end of the previous step (ADR 0015, answer 6)
             for number, step in enumerate(study.steps, start=1):
-                for setup in model.physics:
-                    if step.physics and setup.label not in step.physics:
+                where = f"{study.name}_step{number}" if numbered else str(study.name)
+                plan = model.solve_plan(study, step)
+                solved: list[tuple[PhysicsSetup, Any, Any, int, Any, Any, Any, Any, Any]] = []
+                for cluster in clusters(plan):
+                    labels = [label for group in cluster for label in group]
+                    frozen = known_fields(model, states, labels)
+                    coupled = len(labels) > 1 or bool(model.couplings_into(labels[0]))
+                    if coupled:
+                        with single_threaded():
+                            result = solve_cluster(
+                                model,
+                                mesh,
+                                step,
+                                cluster,
+                                plan.settings,
+                                plan.strategy.value,
+                                output_dir,
+                                {label: f"{where}_{label}" for label in labels},
+                                states,
+                                frozen,
+                                now,
+                                points,
+                                nonlinear_storage,
+                            )
+                            for member in result.members:
+                                stem = f"{where}_{member.setup.label}"
+                                derived = write_derived_fields(
+                                    model,
+                                    mesh,
+                                    member.setup,
+                                    step,
+                                    states,
+                                    output_dir,
+                                    stem,
+                                    member.summary,
+                                    now,
+                                    known_fields(model, states, [str(member.setup.label)]),
+                                )
+                                solved.append(
+                                    (
+                                        member.setup,
+                                        member.output,
+                                        member.summary,
+                                        member.dofs,
+                                        member.statistics,
+                                        member.quantities,
+                                        member.sampler,
+                                        derived,
+                                        member.departures,
+                                    )
+                                )
+                        couplings.append(
+                            {"study": str(study.name), "step": number, **result.report}
+                        )
                         continue
-                    where = f"{study.name}_step{number}" if numbered else str(study.name)
+                    setup = model.physics_setup(labels[0])
                     stem = f"{where}_{setup.label}"
                     departures: list[TableDeparture] = []
                     with single_threaded():
@@ -236,10 +300,44 @@ class FenicsxSolverBackend:
                             stepping,
                             nonlinear_storage,
                             departures,
+                            frozen,
                         )
                         derived = write_derived_fields(
-                            model, mesh, setup, step, states, output_dir, stem, summary, now
+                            model,
+                            mesh,
+                            setup,
+                            step,
+                            states,
+                            output_dir,
+                            stem,
+                            summary,
+                            now,
+                            frozen,
                         )
+                    solved.append(
+                        (
+                            setup,
+                            written,
+                            summary,
+                            dofs,
+                            statistics,
+                            quantities,
+                            sampled,
+                            derived,
+                            departures,
+                        )
+                    )
+                for (
+                    _,
+                    written,
+                    summary,
+                    dofs,
+                    statistics,
+                    quantities,
+                    sampled,
+                    derived,
+                    departures,
+                ) in solved:
                     warnings.extend(
                         _range_warning(str(study.name), number, summary, d) for d in departures
                     )
@@ -309,6 +407,8 @@ class FenicsxSolverBackend:
             info["newton_strategy"] = newton.strategy
         if nonlinear_storage:
             info["nonlinear_storage"] = nonlinear_storage
+        if couplings:
+            info["coupling"] = couplings
         if newton.continued:
             info["newton_continued"] = newton.continued
             info["newton_pseudo_steps"] = newton.pseudo_steps
@@ -332,6 +432,7 @@ class FenicsxSolverBackend:
         stepping: StepStatistics | None = None,
         nonlinear_storage: list[str] | None = None,
         departures: list[TableDeparture] | None = None,
+        fields: Mapping[str, Any] | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -351,12 +452,23 @@ class FenicsxSolverBackend:
         adaptive transient step; ``nonlinear_storage`` receives the label of the
         physics if its transient step used a nonlinear stored quantity (ADR 0024);
         ``departures`` the material tables and validity ranges the field left.
+        ``fields`` are the fields of physics solved before, by name, which the
+        forms may read (``FenicsxContext.fields``, ADR 0018); they are held fixed.
         """
         import ufl
         from dolfinx import fem
         from mpi4py import MPI
 
+        own = str(setup.interface.variables[0].name)
+        reads = {name: f for name, f in (fields or {}).items() if name != own}
         if contact_interfaces(setup):
+            if any(need.physics == setup.label for need in model.field_needs()):
+                msg = (
+                    f"physics {setup.label}: a physics with a condition that breaks its field on "
+                    "an interface cannot read the fields of other physics yet (ADR 0018, "
+                    "ADR 0020)"
+                )
+                raise SimulationError(msg)
             return self._solve_broken(
                 model,
                 mesh,
@@ -373,6 +485,7 @@ class FenicsxSolverBackend:
             )
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
+        context.fields = reads
         context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
         forms = formulation.stationary(context, setup)
         unknown = fem.Function(forms.space, name=forms.field_name)
@@ -781,6 +894,29 @@ class FenicsxSolverBackend:
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
         return output, summary, dofs, statistics, quantities, sampler
+
+
+def known_fields(
+    model: SimulationModel, states: Mapping[str, Any], exclude: list[str]
+) -> dict[str, Any]:
+    """Fields of the physics solved so far, by field name, but those of ``exclude``.
+
+    What a physics solved now may read of the others (``FenicsxContext.fields``):
+    results of earlier groups of the step and of earlier steps, held fixed. A
+    name solved by two physics is left out (the model refuses to read it).
+    """
+    found: dict[str, Any] = {}
+    repeated: set[str] = set()
+    for label, function in states.items():
+        if label in exclude:
+            continue
+        name = str(model.physics_setup(label).interface.variables[0].name)
+        if name in found:
+            repeated.add(name)
+        found[name] = function
+    for name in repeated:
+        del found[name]
+    return found
 
 
 def _uses_time(context: FenicsxContext, form: Any) -> bool:

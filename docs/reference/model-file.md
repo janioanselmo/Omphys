@@ -889,6 +889,59 @@ model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: canno
              ^
 ```
 
+## Couplings between physics
+
+Physics are coupled in two ways (ADR 0018; theory in
+[Coupled physics and Joule heating](../theory/multiphysics.md)):
+
+- **By the data.** A material table or an expression of one physics may be
+  written in a field another physics solves (`electrical_conductivity`
+  tabulated in `temperature`). Nothing else is needed.
+- **By a coupling entry**, from a `COUPLING` module (`omphys modules` lists
+  them), which adds terms to some physics:
+
+```yaml
+couplings:
+  joule:                                   # label
+    type: joule_heating                    # module omphys-multiphysics
+    physics: {electric: electric, heat: heat}   # role: physics label
+    regions: [wire]                        # optional; default: regions shared by the physics
+```
+
+| Coupling | Roles (field) | Reads | Writes | Reports |
+| --- | --- | --- | --- | --- |
+| `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total |
+
+Each step solves its physics by **coupled groups** (physics that read each
+other, directly or through a chain); `omphys validate` prints the order and
+what each physics reads. A step or a study chooses the strategy and its
+settings:
+
+```yaml
+studies:
+  main:
+    coupling_strategy: segregated          # default; monolithic is not available yet
+    steps:
+      - type: stationary
+        coupling_strategy: segregated      # optional; overrides the study's
+        coupling: {tolerance: 1e-6, max_iterations: 30, relaxation: 1.0}   # the defaults
+```
+
+| Key | Meaning |
+| --- | --- |
+| `tolerance` | relative change (L2) and relative residual of every member, in (0, 1) |
+| `max_iterations` | fixed-point iterations per solve (per instant in a transient step), at least 1 |
+| `relaxation` | under-relaxation ω in (0, 1] of each update |
+
+Checked by `omphys validate`: the coupling type exists; every role is bound
+to exactly one physics, which solves the role's fields with the right units;
+a physics takes at most one role; the regions exist and lie in every bound
+physics; the materials there have the properties a role reads; the same
+coupling is not given twice between the same physics; a field read from
+another physics is solved by exactly one physics, in the step or in an
+earlier one (then held at that result); `monolithic` is refused for a step
+with a coupled group, and adaptive time steps for coupled physics.
+
 ## What `omphys validate` checks
 
 - Shape: required fields, allowed values, no unknown keys, no repeated keys.
@@ -912,6 +965,8 @@ model.yaml:24: physics.heat.boundary_conditions[1].temperature: column 10: canno
   physics' regions.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics.
+- Couplings and fields read from other physics: see
+  [Couplings between physics](#couplings-between-physics).
 - Probes: either `point` or `line`; coordinates are lengths, as many as the
   space has, `r >= 0` on axisymmetric models; a line has at least 2 points and
   distinct ends. Whether a point is inside the mesh is checked by `omphys run`.

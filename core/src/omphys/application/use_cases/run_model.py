@@ -12,7 +12,11 @@ from pathlib import Path
 from typing import Any
 
 from omphys.application.dto.convert import Problem
-from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
+from omphys.application.ports.catalogs import (
+    CouplingCatalog,
+    MaterialRepository,
+    PhysicsCatalog,
+)
 from omphys.application.ports.documents import DocumentReader
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
@@ -181,6 +185,7 @@ def run_model(
     manifest_writer: ManifestWriter,
     core_version: str,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    couplings: CouplingCatalog | None = None,
 ) -> RunReport:
     """Validate, mesh and solve a model, then write a manifest of the run (RNF-02).
 
@@ -203,13 +208,15 @@ def run_model(
         Version of the core, recorded in the manifest.
     clock : callable, optional
         Source of the run time (tests pass a fixed one).
+    couplings : CouplingCatalog, optional
+        As in :func:`validate_model`.
 
     Returns
     -------
     RunReport
         The outcome; ``report.ok`` tells whether it succeeded.
     """
-    validation = validate_model(path, reader, catalog, materials)
+    validation = validate_model(path, reader, catalog, materials, couplings)
     if not validation.ok or validation.model is None or validation.document is None:
         return RunReport(validation, output_dir, problems=validation.problems)
     model = validation.model

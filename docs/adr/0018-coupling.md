@@ -528,6 +528,30 @@ transfer between meshes).
 4. **Validation against the COMSOL model** of the electrodes in a Petri dish
    (needs the case files and, if required, physics on sub-domains).
 
+### Item 2 done (2026-12-09)
+
+Segregated strategy and `joule_heating` (module `omphys-multiphysics`), as
+decided above, with these measured numbers (serial and `mpirun -n 2`, same
+values and iterations):
+
+- Wire, 2D axisymmetric, P2: T(0) and T(R/2) exact to 1e-9 K; Joule power
+  equals U I to 1e-9.
+- Kohlrausch relation with σ(T) as a linear two-point table (exact, so the
+  table is σ₀(1 + β(T − T₀)) rather than σ₀/(1 + β(T − T₀)), which a table
+  would only approximate): T − T₀ within 2e-10 (1D, P2) and 1e-8 (3D block,
+  P2) relative; 10 fixed-point iterations to a tolerance of 1e-10.
+- Coupled MMS (σ(T) and Joule, sources written as expressions, pointwise
+  error off the nodes): P1 1.99, P2 3.11 in 2D; in time (1D, P2), backward
+  Euler 0.98 and Crank-Nicolson 2.08, 4 to 5 iterations per step.
+- The 3D wire was not run (the axisymmetric one covers the formula); the
+  transient energy balance is not checked yet.
+
+Implementation notes: groups linked by needs march together in time (one
+cluster); a physics that reads nothing, receives no term and is read by none
+keeps the former path, unchanged; members are solved with Newton (a linear
+member converges in one iteration); a physics whose field is broken on an
+interface (contact, ADR 0020) cannot be coupled yet.
+
 ## Answers to the questions left open
 
 Jânio (2026-12-08) accepted every recommendation below, as written. The default
