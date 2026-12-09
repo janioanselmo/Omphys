@@ -1,0 +1,62 @@
+# A heater radiating to a load inside a small oven (2D cross-section, per metre of depth).
+# The geometry is a STEP file with three named faces (make it with make_step.py).
+# Run it with:  omphys run examples/thermal/radiant_oven/model.yaml   (needs the FEM engine)
+# The cavity is a closed radiation enclosure: every inner surface sees the others, with one
+# patch per boundary facet (the default), so the irradiation varies along each surface.
+schema_version: 1
+name: radiant_oven
+description: Heater plate radiating to a load in a closed cavity; walls cooled by air outside.
+
+geometry:
+  space: 2d
+  regions: [walls, heater, load]
+  boundaries: [heater_surface, load_surface, wall_top, wall_bottom, wall_left, wall_right,
+               outside_top, outside_bottom, outside_left, outside_right]
+  source:
+    cad: oven.step                # millimetres in the file; Omphys converts to metres
+    regions: {walls: Walls, heater: Heater, load: Load}
+    boundaries:
+      heater_surface: {box: [[-100 mm, 120 mm], [100 mm, 140 mm]]}
+      load_surface: {box: [[-80 mm, -150 mm], [80 mm, -90 mm]]}
+      wall_top: {line: {y: 200 mm}}
+      wall_bottom: {line: {y: -200 mm}}
+      wall_left: {line: {x: -200 mm}}
+      wall_right: {line: {x: 200 mm}}
+      outside_top: {line: {y: 220 mm}}
+      outside_bottom: {line: {y: -220 mm}}
+      outside_left: {line: {x: -220 mm}}
+      outside_right: {line: {x: 220 mm}}
+
+mesh:
+  max_size: 10 mm
+
+materials:
+  # Illustrative values.
+  firebrick: {regions: walls, properties: {thermal_conductivity: 0.5 W/(m*K)}}
+  steel: {regions: heater, properties: {thermal_conductivity: 20 W/(m*K)}}
+  ceramic: {regions: load, properties: {thermal_conductivity: 1.5 W/(m*K)}}
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization:
+      degree: 2
+      # One patch per facet is the default; for large meshes group the facets:
+      # surface_to_surface: {patches: {size: 50 mm}}
+    sources:
+      - {type: heat_source, regions: heater, power_density: 5e5 W/m^3}   # 2 kW per metre
+    boundary_conditions:
+      - {type: surface_to_surface, boundaries: heater_surface, emissivity: 0.85}
+      - {type: surface_to_surface, boundaries: load_surface, emissivity: 0.7}
+      - type: surface_to_surface
+        boundaries: [wall_top, wall_bottom, wall_left, wall_right]
+        emissivity: 0.6
+      - type: convection
+        boundaries: [outside_top, outside_bottom, outside_left, outside_right]
+        heat_transfer_coefficient: 10 W/(m^2*K)
+        external_temperature: 20 degC
+
+studies:
+  steady:
+    steps:
+      - type: stationary

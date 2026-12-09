@@ -48,15 +48,15 @@ PLANNED_METHODS = ("hemicube",)
 
 IRRADIATION_STRATEGIES = ("exact", "lagged")
 """``irradiation``: ``exact`` updates the irradiation before every residual evaluation of
-Newton's method (ADR 0022 option B, the default); ``lagged`` holds it during each Newton
-solve and iterates (option A, a fallback)."""
+Newton's method, with the exact Jacobian (ADR 0022 option C, the default); ``lagged``
+holds it during each Newton solve and iterates (option A, a fallback)."""
 
 DEFAULT_RAYS = 16
 DEFAULT_MAX_PATCHES = 20_000
 DEFAULT_CLOSURE_TOLERANCE = 0.02
 
-SOLVED_PATCHES = ("boundaries",)
-"""Patch kinds ``omphys run`` solves; the others are validated but refused (ADR 0022 PR 5)."""
+SOLVED_PATCHES = ("facets", "boundaries", "size")
+"""Patch kinds ``omphys run`` solves: all of them since ADR 0022 PR 5."""
 
 
 class PatchKind(Enum):

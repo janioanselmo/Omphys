@@ -59,7 +59,7 @@ time-marching", J. Comput. Finance 9 (2006) 89-112.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
 from types import TracebackType
 from typing import Any
@@ -72,7 +72,12 @@ from omphys.infrastructure.fenicsx.blocks import (
     bcs_by_block,
     block_action,
 )
-from omphys.infrastructure.fenicsx.context import FenicsxContext, LinearForms, NonlinearTerms
+from omphys.infrastructure.fenicsx.context import (
+    FenicsxContext,
+    LinearForms,
+    NonlinearTerms,
+    NonlocalTerm,
+)
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
     NewtonStatistics,
@@ -354,6 +359,16 @@ class NewtonThetaStepper:
         UFL form ``S(u; v)`` of the stored quantity, built on ``unknown``; its old
         level is ``ufl.replace(S, {unknown: previous})``. For a broken field, a
         list with one form per group, ``None`` where ``mass`` applies.
+    nonlocal_terms : sequence of NonlocalTerm, optional
+        Non-local terms of ``nonlinear`` (ADR 0022, §3; single field only). Their
+        coefficients are updated from the iterate before every residual
+        evaluation and, with a θ < 1 step, copied at the start of each step from
+        an update at :math:`u^n`, so that :math:`N(u^n)` uses the coefficients of
+        :math:`u^n`; their ``jacobian``, weighted by θ, makes the Jacobian exact.
+        ``lagged`` terms are refused (a lag over a time step loses stability and
+        order, ADR 0022 §3).
+    entity_maps : sequence, optional
+        Entity maps the forms need (e.g. the sub-mesh of the radiating facets).
     """
 
     def __init__(
@@ -369,12 +384,37 @@ class NewtonThetaStepper:
         prefix: str,
         update: Callable[[], None] | None = None,
         storage: Any = None,
+        nonlocal_terms: Sequence[NonlocalTerm] = (),
+        entity_maps: Sequence[Any] = (),
     ) -> None:
         """Build the residual of one step and the Newton solver."""
         import ufl
         from dolfinx import default_scalar_type, fem
 
+        from omphys.infrastructure.fenicsx.nonlocal_terms import combined_update, scaled
+
         system = _System(forms)
+        if nonlocal_terms and system.blocked:
+            msg = "non-local terms are not solved with a field broken on interfaces"
+            raise SimulationError(msg)
+        lagged = [t.name for t in nonlocal_terms if t.lagged]
+        if lagged:
+            msg = (
+                f"{', '.join(lagged)}: the lagged irradiation is not available in transient "
+                "steps (a lag over a time step loses stability and order); use the exact one "
+                "(the default)"
+            )
+            raise SimulationError(msg)
+        self.nonlocal_terms = list(nonlocal_terms)
+        self.coefficients: list[tuple[Any, Any]] = []
+        """(coefficient, its copy at the old time level) of every non-local term."""
+        for term in self.nonlocal_terms:
+            for c in term.coefficients:
+                if hasattr(c, "x"):
+                    old_c = fem.Function(c.function_space)
+                else:
+                    old_c = fem.Constant(system.mesh, default_scalar_type(0.0))
+                self.coefficients.append((c, old_c))
         mesh = system.mesh
         self.time = time
         self.state = state
@@ -418,20 +458,31 @@ class NewtonThetaStepper:
                 else:
                     old_part = acted_old[i] - ufl.replace(system.L[i], old)
                     if terms[i] is not None:
-                        old_part = old_part + ufl.replace(terms[i], {**old, u: old_u})
+                        at_old = {**old, u: old_u, **dict(self.coefficients)}
+                        old_part = old_part + ufl.replace(terms[i], at_old)
                 row = change + weight * new_part + (1 - weight) * old_part
             residual.append(row)
         self.residual = system.unwrap(residual)
         """UFL residual of the last step at its solution (see :class:`ThetaStepper`)."""
+        self._update_nonlocal = combined_update(self.nonlocal_terms)
+        theta_constant = self.theta.constant if self.theta.variable else None
+
+        def theta_now() -> float:
+            return 1.0 if theta_constant is None else float(theta_constant.value)
+
+        jacobians = [t.jacobian for t in self.nonlocal_terms if t.jacobian is not None]
+        exact = bool(jacobians) and len(jacobians) == len(self.nonlocal_terms)
         self.newton = NewtonSolver(
             self.residual,
             unknown,
             system.bcs,
             options,
             prefix,
-            system.entity_maps,
+            list(system.entity_maps) or list(entity_maps),
             system.measures,
             mesh,
+            update=self._update_nonlocal if self.nonlocal_terms else None,
+            jacobians=[scaled(j, theta_now) for j in jacobians] if exact else (),
         )
         self._bcs = system.bcs_by_block()
 
@@ -468,6 +519,13 @@ class NewtonThetaStepper:
         if self.update is not None:  # Dirichlet data at the new time level
             self.update()
         copy_field(self.unknown, self.state)
+        if self.coefficients:  # the non-local coefficients of u^n, for N(u^n)
+            self._update_nonlocal(self.unknown)
+            for c, old_c in self.coefficients:
+                if hasattr(c, "x"):
+                    old_c.x.array[:] = c.x.array
+                else:
+                    old_c.value = c.value
         for function, bcs in zip(parts(self.unknown), self._bcs, strict=True):
             for bc in bcs:  # start Newton from the new Dirichlet values
                 bc.set(function.x.array)
@@ -495,6 +553,7 @@ def integrate(
     steps: StepStatistics | None = None,
     storage: Any = None,
     observe: Callable[[float, Any], None] | None = None,
+    nonlocal_terms: Sequence[NonlocalTerm] = (),
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -547,6 +606,9 @@ def integrate(
         (every step of the span with a fixed step; Crank-Nicolson's start-up
         half-steps count as one), whether or not it is written. It must not
         change ``state``.
+    nonlocal_terms : sequence of NonlocalTerm, optional
+        Non-local terms of ``nonlinear`` (ADR 0022): see :class:`NewtonThetaStepper`;
+        the forms are compiled with the context's entity maps.
 
     Returns
     -------
@@ -613,6 +675,8 @@ def integrate(
             prefix,
             update,
             storage,
+            nonlocal_terms,
+            context.entity_maps,
         )
     startup = STARTUP_STEPS if theta != 1 else 0
     with stepper:

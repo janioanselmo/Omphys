@@ -1,0 +1,126 @@
+"""Row checks of a monolithic coupled group (``coupled._Block.solve``), without FEniCSx.
+
+The block's Newton solver and row norms are replaced by stand-ins that play
+back given residuals, so the scale of each row and the retries are checked on
+their own.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from omphys.application.ports.simulation import SimulationError
+from omphys.infrastructure.fenicsx.coupled import (
+    ROW_RETRIES,
+    CouplingStatistics,
+    _Block,
+    _row_scales,
+)
+
+
+class _Newton:
+    """Stand-in for ``NewtonSolver``: each call moves the block to the next row norms."""
+
+    def __init__(self, block: _FakeBlock, states: Sequence[Sequence[float] | None]) -> None:
+        self.block = block
+        self.states = list(states)
+        self.continuation = True
+        self.calls: list[bool] = []  # the continuation flag of every call
+
+    def solve(self) -> int:
+        self.calls.append(self.continuation)
+        state = self.states.pop(0)
+        if state is None:  # a failed run, which leaves the fields as they were
+            if self.continuation:
+                msg = "the continuation did not converge either"
+            else:
+                msg = "Newton's method did not converge (PETSc reason -6)"
+            raise SimulationError(msg)
+        self.block.now = list(state)
+        return 2
+
+
+class _FakeBlock(_Block):
+    """A two-row block whose norms are given."""
+
+    def __init__(
+        self, zero: Sequence[float], start: Sequence[float], states: Sequence[Any]
+    ) -> None:
+        self.members = [SimpleNamespace(label="electric"), SimpleNamespace(label="heat")]  # type: ignore[misc]
+        self.zero = list(zero)
+        self.now = list(start)
+        self.newton = _Newton(self, states)  # type: ignore[assignment]
+
+    def row_norms(self, at_zero: bool = False) -> list[float]:
+        return list(self.zero if at_zero else self.now)
+
+
+def test_row_scales_fall_back_to_the_current_residual() -> None:
+    calls = []
+
+    def current() -> list[float]:
+        calls.append(1)
+        return [7.0, 0.0, 3.0, 5.0]
+
+    scales = _row_scales([2.0, 0.0, float("nan"), 0.0], current)
+    assert scales == [2.0, 1.0, 3.0, 5.0]
+    assert len(calls) == 1
+    assert _row_scales([1.0, 4.0], lambda: pytest.fail("not needed")) == [1.0, 4.0]
+
+
+def test_a_row_without_data_is_measured_against_its_start() -> None:
+    """R_i(0) = 0: the row's scale is its starting residual, as in the segregated loop.
+
+    The heat row has no data of its own (zero-field residual 0) and starts at
+    100; Newton's method brings it to 1e-7, 1e-9 of its start. Measured
+    absolutely (scale 1) it was "not converged" and the group failed.
+    """
+    block = _FakeBlock(zero=[5.0, 0.0], start=[5.0, 100.0], states=[[1e-12, 1e-7]])
+    statistics = CouplingStatistics()
+    block.solve(rtol=1e-8, atol=1e-10, statistics=statistics)
+    assert statistics.residuals["heat"] == pytest.approx(1e-9)
+    assert statistics.residuals["electric"] == pytest.approx(2e-13)
+    assert block.newton.calls == [True]
+
+
+def test_a_retry_that_cannot_improve_does_not_run_the_continuation() -> None:
+    """Retries start from an accepted state: no continuation, and a failure ends them.
+
+    The first run converges the heat row only; the retry's Newton's method
+    fails (its line search cannot reduce a residual at round-off). The block
+    must neither march the continuation from the accepted state nor report
+    the retry's failure as the group's: it reports the rows instead.
+    """
+    block = _FakeBlock(zero=[1.0, 1.0], start=[1.0, 1.0], states=[[1e-6, 1e-12], None])
+    with pytest.raises(SimulationError, match="not every physics' rows converged") as error:
+        block.solve(rtol=1e-8, atol=1e-10, statistics=CouplingStatistics())
+    assert "electric 1e-06" in str(error.value)
+    assert block.newton.calls == [True, False]
+    assert block.newton.continuation is True  # restored for the next solve
+
+
+def test_a_retry_converges_the_remaining_row() -> None:
+    block = _FakeBlock(zero=[1.0, 1.0], start=[1.0, 1.0], states=[[1e-6, 1e-12], [1e-9, 1e-12]])
+    statistics = CouplingStatistics()
+    block.solve(rtol=1e-8, atol=1e-10, statistics=statistics)
+    assert block.newton.calls == [True, False]
+    assert block.newton.continuation is True
+    assert statistics.iterations == 4
+
+
+def test_the_first_run_keeps_the_continuation_and_its_error() -> None:
+    block = _FakeBlock(zero=[1.0, 1.0], start=[1.0, 1.0], states=[None])
+    with pytest.raises(SimulationError, match=r"\(monolithic\): the continuation"):
+        block.solve(rtol=1e-8, atol=1e-10, statistics=CouplingStatistics())
+
+
+def test_rows_never_converging_name_the_rows() -> None:
+    states = [[1e-6, 1e-12]] * (ROW_RETRIES + 1)
+    block = _FakeBlock(zero=[1.0, 1.0], start=[1.0, 1.0], states=states)
+    with pytest.raises(SimulationError, match="electric 1e-06, heat 1e-12"):
+        block.solve(rtol=1e-8, atol=1e-10, statistics=CouplingStatistics())
+    assert block.newton.calls == [True] + [False] * ROW_RETRIES
