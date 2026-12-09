@@ -19,6 +19,19 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   keeps the full residual, τ from D at Newton's start). Verified: Kirchhoff 1D (P1 nodal
   error 2e-11), D(T) from a heat physics (4e-9), MMS 2D P1 2.00 and P2 3.02, with and
   without SUPG, serial and `mpirun -n 2`.
+- Coupling across meshes (ADR 0025, PR 3; ticket `SUBDOMAIN_PHYSICS`). A physics on
+  part of the regions may be coupled with, or read the field of, a physics on every
+  region: each physics is formulated on its own mesh (the whole mesh or the sub-mesh of
+  its regions) and every form of the coupled group is compiled with the sub-meshes'
+  entity maps, segregated and monolithic. Joule heating with the current only in a wire
+  and heat in the wire and its sleeve: exact in 1D layers (P2), wire in a sleeve
+  axisymmetric (T within 1e-7 in the wire, 1.1e-5 in the sleeve, I and P = U I to 1e-12)
+  and 3D (0.2 % from the facetted section); σ(T) two-way, segregated = monolithic, and
+  the low-conductivity workaround converges to it like ε (×100 per factor 100); serial
+  and `mpirun -n 2`. Contact resistance inside a physics on part of the regions now
+  runs (one-sided interfaces are outer faces of its continuity groups); exact in 1D.
+  Two physics on two different parts of the regions that read each other's field are
+  refused with a message.
 - Thermal expansion coupling `thermal_expansion` (heat → solid, thermal stress; ADR 0018
   note of 2026-12-09, module `omphys-multiphysics`). The temperature of a physics that
   solves `temperature` gives the strain α(T − T_ref)**I** in a physics that solves
@@ -462,6 +475,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- Coupled groups (ADR 0018): the segregated loop with `linear_solver: iterative` stalled
+  (Kohlrausch bar: the potential's residual stuck at 2.7e-11 of its zero-field value against a
+  coupling tolerance of 1e-11), because the conjugate gradient stopped by the preconditioned
+  residual, at 0 iterations once `ksp_atol` was met; each member's Krylov solve now stops by the
+  true residual. The monolithic row check measures a row whose zero-field residual is zero
+  against its residual at the start, as the segregated loop does (it was measured absolutely),
+  and its extra Newton runs start from the accepted state without the continuation: one that
+  cannot improve ends the retries with the rows' error.
 - `coupling_strategy: monolithic` with `linear_solver: iterative` used conjugate gradients
   on the block Jacobian, which is not symmetric: the Joule bar failed (linear solve
   diverged) in 1D and did not finish in 3D. The block system now uses GMRES with the same
