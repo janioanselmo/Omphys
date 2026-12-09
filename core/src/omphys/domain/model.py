@@ -1426,7 +1426,11 @@ def _check_initial_values(
     for setup in in_step:
         if setup.label in solved or setup.quasi_static:
             continue  # starts from the previous step's result, or has no time derivative
-        given = {ic.variable for ic in setup.initial_conditions}
+        given = {
+            target.variable.name
+            for ic in setup.initial_conditions
+            if not (target := setup.interface.initial_target(ic.variable)).rate
+        }
         # A second-order field starts at rest (zero) unless given (ADR 0028).
         missing = [
             v.name for v in setup.interface.variables if v.name not in given and v.time_order == 1

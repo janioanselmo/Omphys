@@ -41,6 +41,10 @@ class OutputSettings:
     formats : tuple of OutputFormat, optional
         File formats, in the order given; at least one, no repeats. XDMF
         alone by default.
+    acceleration : bool, optional
+        Also write the acceleration of fields solved with inertia (second order
+        in time, ADR 0028), in ``<stem>_acceleration`` files next to the field
+        and its velocity; off by default.
 
     Raises
     ------
@@ -49,6 +53,7 @@ class OutputSettings:
     """
 
     formats: tuple[OutputFormat, ...] = (OutputFormat.XDMF,)
+    acceleration: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

@@ -462,10 +462,31 @@ whatever `scheme` says (`scheme` is for the first-order fields;
 1 conserves the energy (Newmark's average acceleration), smaller values damp the
 high, mesh-dependent frequencies and hardly the low ones. Displacement and
 velocity start at zero (rest) unless a previous step solves the field or an
-`initial` value gives the displacement. With `adaptive` (same keys as below) the
+`initial` value gives them. With `adaptive` (same keys as below) the
 local error of each step is the Zienkiewicz–Xie estimate `Δt² |β − 1/6| max|a_{n+1} −
 a_n|` relative to the largest displacement (`absolute_tolerance` in metres for a
-displacement); one solve per attempt. Linear physics only, uncoupled.
+displacement); one solve per attempt (the estimate is of the order of the true local
+error, 0.5–1 times it). Linear physics only. In a coupled group (thermal stress through
+`thermal_expansion`, ADR 0018) the dynamic member is solved with the others at each
+instant, its residual and coupling terms weighted `1 − α_f` at the new level and `α_f` at
+the old one; the adaptive step is not available there.
+
+Initial values of a second-order field are given whole or by component, as constants or
+expressions in space; the field's rate (`velocity` for a displacement) is an initial-only
+value in the field's unit per second. Components left out start at zero:
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics_plane_stress
+    dynamics: dynamic
+    initial:
+      displacement_y: {expression: "1[mm] * sin(pi * x / 2[m])"}   # or displacement: 0 m (every component)
+      velocity_x: 0.1 m/s                                           # velocity, velocity_<axis>
+```
+
+A component must be one of the model's coordinates (`x`, `y`, `z`; `r`, `z` when
+axisymmetric); a value for the whole vector and one of its components may not both be given.
 
 A physics with such a field may say how transient steps treat its inertia with
 `dynamics: quasi_static` (no inertia: solved as a stationary problem at each
@@ -487,11 +508,19 @@ physics:
     # damping: {rayleigh: {ratios: [{frequency: 10 Hz, ratio: 0.02}, {frequency: 100 Hz, ratio: 0.02}]}}
 ```
 
-A dynamic step writes the velocity next to the field (`<study>_<step>_<physics>_velocity.*`)
-and lists in `manifest.json` (`engine.dynamics`) per physics the scheme, ρ∞, the Rayleigh
-coefficients and, at each output instant, the kinetic and strain energies (J; J/m in plane
-2D). A later dynamic step of the same physics starts from both the displacement and the
-velocity; any other step in between starts it at rest.
+A dynamic step writes the velocity next to the field (`<study>_<step>_<physics>_velocity.*`),
+and the acceleration (`..._acceleration.*`) when `output: {acceleration: true}`, and lists
+in `manifest.json` (`engine.dynamics`) per physics the scheme, ρ∞, the Rayleigh
+coefficients and, at each output instant, the kinetic and strain energies, the work of the
+loads since the start of the step and the energy the Rayleigh damping took out (`kinetic_J`,
+`strain_J`, `work_J`, `dissipated_J`; J, J/m in plane 2D). They close the balance
+`kinetic + strain + dissipated = kinetic₀ + strain₀ + work`, to round-off with ρ∞ = 1;
+below 1 the difference is the scheme's numerical dissipation. The work counts the loads
+(tractions, pressures, body forces), not the reactions of a moving prescribed
+displacement. In a coupled group only the kinetic and `½ uᵀKu` energies are listed (with a
+thermal strain the latter is not the stored elastic energy). A later dynamic step of the
+same physics starts from both the displacement and the velocity; any other step in between
+starts it at rest.
 
 **Fixed step** (no `adaptive` key): every step is `span.step`, the last one
 shorter if needed to end at `span.end`. Results are written at the start, every
@@ -599,6 +628,7 @@ stationary step):
 ```yaml
 output:
   formats: [xdmf, vtk]            # or a single one: formats: vtk
+  acceleration: true              # optional: also the acceleration of dynamic fields
 ```
 
 | Format | Files, per study step and physics | Read by |
@@ -1084,8 +1114,8 @@ reported too.
 
 For solid mechanics (`solid_mechanics`, `solid_mechanics_plane_stress`), the
 components of `prescribed_displacement`, `traction` and the sources, and
-`pressure`, may vary in space; nothing in time or in the field (the physics is
-stationary for now). Vector values are given by component, named after the
+`pressure`, may vary in space; nothing in time or in the field. So may the initial
+`displacement` and `velocity` (whole or by component) of a dynamic step. Vector values are given by component, named after the
 model's coordinates (`traction_x`, `displacement_r`, ...); see the
 [theory page](../theory/solid-mechanics.md).
 
