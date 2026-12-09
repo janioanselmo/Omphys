@@ -13,6 +13,7 @@ from omphys import __version__
 from omphys.application.dto.convert import Problem
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
+    ModeSummary,
     ProbeSummary,
     RangeWarning,
     SimulationError,
@@ -211,6 +212,8 @@ def run_command(
     for f in report.result.fields:
         at = "" if f.time is None else f" at t = {f.time:g} s"
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")
+    for line in _mode_lines(report.result.modes):
+        typer.echo(f"    {line}")
     for line in _boundary_lines(report.result.boundary_quantities):
         typer.echo(f"    {line}")
     for line in _probe_lines(report.result.probes):
@@ -225,6 +228,24 @@ def run_command(
     for line in _range_lines(report.result.warnings):
         typer.echo(f"    warning: {line}")
     typer.echo(f"    results in {report.output_dir}")
+
+
+def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
+    """One line per eigenvalue step and physics, with its frequencies or decay rates (ADR 0028)."""
+    groups: dict[tuple[str, int, str, str], list[ModeSummary]] = {}
+    for mode in modes:
+        groups.setdefault((mode.study, mode.step, mode.physics, mode.kind), []).append(mode)
+    lines = []
+    for (study, step, physics, kind), found in groups.items():
+        if kind == "eigenfrequency":
+            values = ", ".join("0 (rigid)" if m.zero else f"{m.frequency:.6g}" for m in found)
+            lines.append(
+                f"{physics}: natural frequencies (study {study}, step {step}): {values} Hz"
+            )
+        else:
+            values = ", ".join("0" if m.zero else f"{m.eigenvalue:.6g}" for m in found)
+            lines.append(f"{physics}: decay rates (study {study}, step {step}): {values} 1/s")
+    return lines
 
 
 def _sides(quantity: BoundaryQuantity) -> str:
