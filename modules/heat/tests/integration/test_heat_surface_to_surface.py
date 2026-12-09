@@ -723,12 +723,13 @@ def test_the_exact_jacobian_converges_quadratically_to_the_same_answer(
 
 FACETS_2D_LUMPED = 1e-6
 """Facets against the lumped answer on concentric circles (measured 1.2e-7, 189 patches)."""
-FACETS_3D_LUMPED = 0.05
-"""Facets against the lumped answer for a cube in a box (measured: see the test)."""
+FACETS_3D_LUMPED = 0.03
+"""Facets against the lumped answer for a cube in a box (measured -1.1 %, 480 patches)."""
 FACET_NEWTON_ITERATIONS = 8
-"""Most Newton iterations with facet patches on the duct (measured: see the test)."""
+"""Most Newton iterations with facet patches on the duct."""
 FACET_GMRES_PER_STEP = 30
-"""Most GMRES iterations per Newton step with facet patches (PETSc's restart)."""
+"""Most GMRES iterations per Newton step with facet patches (PETSc's restart; measured 6
+at 30, 60 and 120 patches)."""
 
 
 @pytest.mark.parametrize("space", ["2d", "3d"])

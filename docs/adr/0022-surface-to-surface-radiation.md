@@ -927,9 +927,22 @@ Choices within the decision (pre-approved by the author until the first release)
   `view_factors` of each surface are the area-weighted sums of the patch factors (equal
   to the PR 4 values with `boundaries`).
 
-Measured: see the table below.
+Measured (serial; the same assertions pass with `mpirun -n 2`):
 
-PR5_MEASUREMENTS
+| Test | Case | Result |
+|------|------|--------|
+| 6–9, 11 | Every PR 4 and PR 6 case on the new code path (`patches: boundaries`) | unchanged: same tolerances, same Newton counts (quadratic) |
+| 7 | Concentric cylinders (2D), 189 facet patches, fixed temperatures | net radiation equals the lumped closed form to 1.2e-7 (rotational symmetry: the radiosity is nearly uniform); closed enclosure conserved to 1e-9; 1 Newton iteration |
+| 7 | Cube in a box (3D), 480 facet patches | conserved to 1e-9; 1.1 % below the lumped answer (the cube's corners see the box differently from its face centres: what facets resolve) |
+| 5 | Facet factors, second run | cache hit, same answer |
+| 8 | Duct, `{size: 10 m}` | 3 patches, equal to `boundaries` to 1e-10; `{size: 0.26 m}`: 4 patches per wall, conserved |
+| 8 | Duct, facets, P1, h = 0.1 / 0.05 / 0.025 (30 / 60 / 120 patches) | net radiation of the hot wall 10 745.40 / 10 741.98 / 10 741.05 W/m: differences fall 3.7 times per halving (order ~1.9); re-radiating wall's net radiation below 1e-6; GMRES iterations per Newton step 6 at every size (restart 30 not reached) |
+| — | `examples/thermal/radiant_oven` (248 facet patches, P2) | heater 2000.0 W/m out, load net radiation 2e-8 W/m, cavity sum 4e-12 W/m, outer walls carry the 2 kW/m to the air; 7 Newton iterations, 15 radiosity solves; view factors 9 s with rays |
+
+The answer to the PR 6 warning: for the sizes measured the dense `p × p` coupling is
+no longer formed per Jacobian, each radiosity solve is a product by `H`, and GMRES
+needs 6 iterations per Newton step independently of `p`; the matrix-free radiosity
+solve is used above 4 000 patches.
 
 ## References
 
