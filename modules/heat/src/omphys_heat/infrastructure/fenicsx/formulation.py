@@ -182,6 +182,10 @@ class HeatFenicsxFormulation:
                 rhs += h_ufl * context.value(t_ext) * v * ds
             elif kind == "radiation":
                 continue
+            elif kind == "surface_heat_source":
+                # Heat deposited on an interface (ADR 0020): T is continuous, so v('+') = v('-').
+                q_s = context.value(p.value("heat_flux"))
+                rhs += q_s * v("+") * context.dS(condition.boundaries)
             else:
                 msg = (
                     f"physics {setup.label}: boundary condition {kind} is not supported by "
@@ -267,6 +271,8 @@ class HeatFenicsxFormulation:
         for condition in setup.boundary_conditions:
             kind = str(condition.type)
             p = condition.parameters
+            if kind not in ("radiation", "heat_flux", "convection"):
+                continue  # linear, or on an interface (temperature, surface_heat_source)
             ds = context.ds(condition.boundaries)
             if kind == "radiation":
                 eps = context.value(p.value("emissivity"), fields)
