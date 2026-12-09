@@ -36,3 +36,13 @@ def test_heat_flow_unit_follows_the_boundary_measure() -> None:
 
     assert callable(HEAT_FENICSX.boundary_quantities)
     assert HEAT_FLOW_UNITS == {"m^2": "W", "m": "W/m", "1": "W/m^2"}
+
+
+def test_outputs_use_named_si_units() -> None:
+    from omphys.domain.shared import si_symbol
+    from omphys_heat.domain import HEAT_TRANSFER
+    from omphys_heat.infrastructure.fenicsx.formulation import HEAT_FLOW_UNITS
+
+    [temperature] = HEAT_TRANSFER.variables
+    assert temperature.si_symbol == "K"
+    assert all(si_symbol(unit) == unit for unit in HEAT_FLOW_UNITS.values())

@@ -63,7 +63,7 @@ def test_ramped_terminal_is_followed_at_every_instant(
     times = [float(r["time [s]"]) for r in rows]
     assert times == pytest.approx([0.0, 0.25, 0.5, 0.75, 1.0])
     for row, t in zip(rows, times, strict=True):
-        middle = float(row["electric_potential [kg*m**2/A/s**3]"])
+        middle = float(row["electric_potential [V]"])
         assert middle == pytest.approx((1 + 2 * t) / 2, rel=1e-12)
     currents = {q.boundary: q for q in report.result.boundary_quantities}
     expected = 3.0 * SIGMA / L  # U(1 s) = 3 V, per m^2
