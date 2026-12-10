@@ -36,20 +36,38 @@ reported as ``current``: in A, or A per metre of depth on plane 2D models. It is
 consistent (residual-based) current that the backend derives from the weak form
 (``BoundaryReaction``): the currents through all boundaries add up to the injected
 current exactly. :meth:`ElectricFenicsxFormulation.gradient_current` gives the
-current from the gradient, for comparison. dolfinx and ufl are imported inside the
-methods.
+current from the gradient, for comparison.
+
+An electrical contact resistance :math:`R_c` (Ω·m²) on an interface :math:`\Gamma`
+between a first region :math:`a` and a second :math:`b` (ADR 0020, PR 8) breaks the
+potential there: the backend solves one potential per continuity group
+(:math:`V_a`, :math:`V_b`, on sub-meshes) and :meth:`ElectricFenicsxFormulation.contact`
+couples them with
+
+.. math::
+
+    \int_\Gamma g_c (V_a - V_b)(v_a - v_b) \, dS, \qquad g_c = 1/R_c,
+
+which makes the normal current density continuous and equal to
+:math:`g_c (V_a - V_b)` from :math:`a` into :math:`b`. A thin resistive layer
+(``thin_resistive_layer``) takes :math:`g_c = \sigma_l / d`. The current through
+the contact is the consistent one (each side's residual), reported as ``current``
+with its orientation, and the power the contact dissipates,
+:math:`\int_\Gamma g_c (V_a - V_b)^2 \, dS = \int_\Gamma R_c J_n^2 \, dS`, as
+``contact_power`` (W, or W/m on plane 2D models). dolfinx and ufl are imported inside
+the methods.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Expression, constant_value
 from omphys.domain.materials import TabulatedModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.domain.shared import Quantity
+from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -62,6 +80,10 @@ FIELD = "electric_potential"
 CONDUCTIVITY = "electrical_conductivity"
 CURRENT_UNITS = {"m^2": "A", "m": "A/m", "1": "A/m^2"}
 """Unit of the boundary current, by the unit of the boundary measure."""
+POWER_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
+"""Unit of the power dissipated in a contact, by the unit of the boundary measure."""
+CONTACTS = ("electrical_contact", "thin_resistive_layer")
+"""Conditions that break the potential on an interface (ADR 0020)."""
 
 
 class ElectricFenicsxFormulation:
@@ -96,7 +118,8 @@ class ElectricFenicsxFormulation:
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
         """Build ``a(V, v) = L(v)`` and the fixed-potential conditions.
 
-        A conductivity tabulated in the potential is left to :meth:`nonlinear`.
+        A conductivity tabulated in the potential is left to :meth:`nonlinear`,
+        the contact conditions to :meth:`contact`.
 
         Raises
         ------
@@ -106,7 +129,7 @@ class ElectricFenicsxFormulation:
         import ufl
         from dolfinx import default_scalar_type, fem
 
-        space = fem.functionspace(context.mesh, ("Lagrange", self.element_degree(context)))
+        space = context.function_space(("Lagrange", self.element_degree(context)))
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
@@ -133,6 +156,8 @@ class ElectricFenicsxFormulation:
             elif kind == "normal_current_density":
                 j_n = context.value(p.value("current_density"))
                 rhs += j_n * v * context.ds(condition.boundaries)
+            elif kind in CONTACTS:
+                continue  # in :meth:`contact`
             else:
                 msg = (
                     f"physics {setup.label}: boundary condition {kind} is not supported by "
@@ -143,6 +168,29 @@ class ElectricFenicsxFormulation:
             q_j = context.value(source.parameters.value("current_source"))
             rhs += q_j * v * context.dx(source.regions)
         return LinearForms(FIELD, space, a, rhs, bcs)
+
+    def contact(
+        self, context: FenicsxContext, setup: PhysicsSetup, spaces: Mapping[Identifier, Any]
+    ) -> Any:
+        """Build ``g_c (V_a - V_b)(v_a - v_b) dS`` over every contact interface.
+
+        ``V_a``, ``v_a`` live in the space of the interface's first region (its
+        ``'+'`` side in :meth:`FenicsxContext.dS`), ``V_b``, ``v_b`` in that of the
+        second; ``g_c`` in S/m^2 is ``1/R_c`` (``electrical_contact``) or
+        ``sigma_l/d`` (``thin_resistive_layer``). ``None`` without contact.
+        """
+        import ufl
+
+        form: Any = None
+        for condition, g_c in _conductances(context, setup):
+            for name in condition.boundaries:
+                first, second = context.interface_sides(name)
+                v_a, w_a = ufl.TrialFunction(spaces[first]), ufl.TestFunction(spaces[first])
+                v_b, w_b = ufl.TrialFunction(spaces[second]), ufl.TestFunction(spaces[second])
+                jump = (v_a("+") - v_b("-")) * (w_a("+") - w_b("-"))
+                term = g_c * jump * context.dS([name])
+                form = term if form is None else form + term
+        return form
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> None:
         """Return ``None``: the physics has no time derivative (quasi-static).
@@ -179,9 +227,25 @@ class ElectricFenicsxFormulation:
         The consistent current, positive when current leaves the domain: the
         backend derives it from the residual of the weak form, whose boundary
         terms are outflows (``-J_n``), so its sign and unit are those of
-        ``-sigma grad(V) . n`` integrated over the boundary.
+        ``-sigma grad(V) . n`` integrated over the boundary. Through a contact
+        interface, the current from one side into the other (both orientations).
+
+        With contact conditions, also ``contact_power`` on each contact interface:
+        the Joule power dissipated in the contact, ``g_c (V_a - V_b)^2`` integrated
+        (``u`` is then the broken potential on the whole mesh, whose ``'+'`` side is
+        the first region).
         """
-        return [BoundaryReaction("current", CURRENT_UNITS[context.boundary_measure_unit])]
+        unit = context.boundary_measure_unit
+        items: list[BoundaryIntegrand | BoundaryReaction] = [
+            BoundaryReaction("current", CURRENT_UNITS[unit])
+        ]
+        power: dict[str, Any] = {}
+        for condition, g_c in _conductances(context, setup):
+            for name in condition.boundaries:
+                power[str(name)] = g_c * (u("+") - u("-")) ** 2
+        if power:
+            items.append(BoundaryIntegrand("contact_power", POWER_UNITS[unit], power))
+        return items
 
     @staticmethod
     def gradient_current(
@@ -202,6 +266,20 @@ class ElectricFenicsxFormulation:
         n = ufl.FacetNormal(context.mesh)
         density = -sigma * ufl.dot(ufl.grad(u), n)
         return BoundaryIntegrand(name, CURRENT_UNITS[context.boundary_measure_unit], density)
+
+
+def _conductances(context: FenicsxContext, setup: PhysicsSetup) -> list[tuple[Any, Any]]:
+    """Each contact condition with its conductance per unit area ``g_c``, in S/m^2 (UFL)."""
+    found: list[tuple[Any, Any]] = []
+    for condition in setup.boundary_conditions:
+        kind = str(condition.type)
+        p = condition.parameters
+        if kind == "electrical_contact":
+            found.append((condition, 1.0 / context.value(p.value("contact_resistance"))))
+        elif kind == "thin_resistive_layer":
+            sigma = context.value(p.value("electrical_conductivity"))
+            found.append((condition, sigma / context.value(p.value("thickness"))))
+    return found
 
 
 def _on_potential(tables: Iterable[TabulatedModel]) -> bool:
