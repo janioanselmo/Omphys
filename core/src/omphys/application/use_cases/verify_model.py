@@ -6,6 +6,13 @@ solution. The physics is solved, stationary, on ``levels`` meshes, the model's
 the manufactured solution exact (built by the physics' formulation from its
 *strong* operator, so a sign or a missing term in the weak form is caught). The
 L2 and H1 errors must fall at the rates of the elements: ``p + 1`` and ``p``.
+
+With ``per_term`` the study is repeated so that a failure names its cause:
+once for each term of the equation (beside what keeps it well posed), with the
+boundaries of the natural conditions (flux, Robin) held at the manufactured
+solution instead, so a wrong boundary term cannot fail them; then once for each
+natural condition alone, with the base term of the equation, the Dirichlet
+conditions and the other natural conditions' boundaries held.
 """
 
 from __future__ import annotations
@@ -29,8 +36,12 @@ from omphys.application.ports.simulation import (
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.domain.geometry import MeshSize
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import SeparableSpecification
-from omphys.domain.shared import DomainError, Quantity
+from omphys.domain.physics import (
+    BoundaryCondition,
+    BoundaryConditionKind,
+    SeparableSpecification,
+)
+from omphys.domain.shared import DomainError, Identifier, Quantity
 from omphys.domain.verification import (
     RATE_TOLERANCE,
     ConvergenceLevel,
@@ -57,7 +68,12 @@ class VerificationReport:
         Validation, meshing or solving problems.
     terms : tuple of (str, VerificationReport), optional
         With ``per_term``: the same study for each term of the equation
-        alone (plus what keeps it well posed), by the term's name.
+        alone (plus what keeps it well posed), by the term's name, with the
+        natural conditions' boundaries held at the manufactured solution.
+    conditions : tuple of (str, VerificationReport), optional
+        With ``per_term``: the same study for each natural condition alone
+        (with the base term of the equation), named by the condition's type,
+        boundaries and index, e.g. ``flux on fed (boundary_conditions[1])``.
     """
 
     validation: ValidationReport
@@ -66,6 +82,7 @@ class VerificationReport:
     dimension: int = 0
     problems: tuple[Problem, ...] = ()
     terms: tuple[tuple[str, VerificationReport], ...] = ()
+    conditions: tuple[tuple[str, VerificationReport], ...] = ()
 
     @property
     def expected(self) -> tuple[int, int]:
@@ -95,8 +112,12 @@ class VerificationReport:
 
     @property
     def ok(self) -> bool:
-        """Whether every mesh was solved and both rates reach the expected ones, term by term."""
-        if not self.solved or not all(report.ok for _, report in self.terms):
+        """Whether every mesh was solved and both rates reach the expected ones.
+
+        Term by term and condition by condition too, with ``per_term``.
+        """
+        parts = (*self.terms, *self.conditions)
+        if not self.solved or not all(report.ok for _, report in parts):
             return False
         l2, h1 = self.expected
         return self.l2_rate >= l2 - RATE_TOLERANCE and self.h1_rate >= h1 - RATE_TOLERANCE
@@ -126,8 +147,9 @@ def verify_model(
     solver : ManufacturedSolver
         Solves the physics with the manufactured solution and measures the error.
     per_term : bool, optional
-        Also run the study for each term of the equation separately, so a
-        failure names the term; the physics' specification must offer
+        Also run the study for each term of the equation separately, and for
+        each natural boundary condition separately, so a failure names the
+        term or the condition; the physics' specification must offer
         :class:`~omphys.domain.physics.SeparableSpecification` (``pde``).
 
     Returns
@@ -167,16 +189,42 @@ def verify_model(
             "by_region)"
         )
         return replace(report, problems=(problem,))
-    terms = []
-    for name, variant in variants:
-        physics = tuple(
-            replace(p, specification=variant) if p.label == setup.label else p
-            for p in model.physics
+    dirichlet = BoundaryConditionKind.DIRICHLET
+    kinds = [
+        setup.interface.boundary_condition_type(bc.type).kind for bc in setup.boundary_conditions
+    ]
+    held = tuple(
+        bc for bc, kind in zip(setup.boundary_conditions, kinds, strict=True) if kind is dirichlet
+    )
+    natural = [
+        (index, bc)
+        for index, (bc, kind) in enumerate(zip(setup.boundary_conditions, kinds, strict=True))
+        if kind is not dirichlet
+    ]
+
+    def run(
+        variant: object, conditions: tuple[BoundaryCondition, ...], fixed: list[Identifier]
+    ) -> VerificationReport:
+        changed = replace(setup, specification=variant, boundary_conditions=conditions)
+        physics = tuple(changed if p.label == setup.label else p for p in model.physics)
+        holding = replace(verification, fixed=tuple(dict.fromkeys(fixed)))
+        return _study(
+            replace(validation, verification=holding),
+            replace(model, physics=physics),
+            path,
+            mesher,
+            solver,
         )
-        terms.append(
-            (name, _study(validation, replace(model, physics=physics), path, mesher, solver))
-        )
-    return replace(report, terms=tuple(terms))
+
+    every = [b for _, bc in natural for b in bc.boundaries]
+    terms = tuple((name, run(variant, held, every)) for name, variant in variants)
+    base = variants[0][1]
+    conditions = []
+    for index, bc in natural:
+        others = [b for i, other in natural if i != index for b in other.boundaries]
+        name = f"{bc.type} on {', '.join(map(str, bc.boundaries))} (boundary_conditions[{index}])"
+        conditions.append((name, run(base, (*held, bc), others)))
+    return replace(report, terms=terms, conditions=tuple(conditions))
 
 
 def _study(

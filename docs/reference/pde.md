@@ -95,6 +95,12 @@ metre of depth on plane 2D models, [f]·m in 1D).
 - A coefficient that reads the field of another physics makes the physics
   need it (ADR 0018): the solve order and coupled groups take it into account,
   and `omphys validate` lists the read (`u reads w from w (equation: source)`).
+  The field must be solved wherever the coefficient acts (ADR 0025, rule 3):
+  in the physics' regions for a coefficient of the equation (except the
+  regions whose `by_region` entry replaces it), in the entry's regions for a
+  `by_region` one. Otherwise `omphys validate` reports, at the coefficient's
+  key, `physics u, equation: source reads w in gel, but w is solved by physics
+  w only in tissue`.
 
 ## In the run manifest
 
@@ -121,8 +127,9 @@ and `linear`:
 
 `omphys verify model.yaml` solves the equation with a manufactured solution on
 meshes refined by halves and prints the L2 and H1 rates (expected p + 1 and p);
-`--per-term` repeats it for each term with the diffusion, so a failure names the
-term. See [Verify your own equation](../how-to/verify-your-own-equation.md).
+`--per-term` repeats it for each term with the diffusion (the `flux` boundaries
+held at the manufactured solution) and for each `flux` condition with the
+diffusion alone, so a failure names the term or the condition. See [Verify your own equation](../how-to/verify-your-own-equation.md).
 
 ## Validation rules
 

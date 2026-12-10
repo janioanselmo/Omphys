@@ -354,6 +354,23 @@ class CoefficientForm:
         """Return :meth:`values`, from which the model orders the solves (ADR 0018)."""
         return self.values()
 
+    def value_regions(
+        self, path: ValuePath, regions: tuple[Identifier, ...]
+    ) -> tuple[Identifier, ...]:
+        """Return the regions where the value at ``path`` (from :meth:`values`) acts.
+
+        A ``by_region`` entry's value acts in the entry's regions; an
+        equation's coefficient in the physics' ``regions`` except those whose
+        ``by_region`` entry replaces it. The model checks that a field read by
+        the value is solved there (ADR 0025, rule 3).
+        """
+        if len(path) > 2 and path[1] == "by_region":
+            entry = self.by_region[int(path[2])]
+            return tuple(r for r in regions if r in entry.regions)
+        name = str(path[2]) if len(path) > 2 else ""
+        replaced = {r for e in self.by_region if name in e.coefficients for r in e.regions}
+        return tuple(r for r in regions if r not in replaced)
+
 
 def _flat(value: object) -> list[object]:
     if isinstance(value, tuple):

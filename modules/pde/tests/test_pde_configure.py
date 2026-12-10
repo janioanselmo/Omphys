@@ -339,3 +339,72 @@ def test_coefficients_reading_another_field_order_the_solves(tmp_path: Path) -> 
         "w reads u from u (equation: source)",
     ]
     assert reads[0].location == ("physics", "u", "equation", "coefficients", "source")
+
+
+PARTS = """\
+schema_version: 1
+name: parts
+geometry:
+  space: 2d
+  regions: [gel, tissue]
+  boundaries: [left, right]
+  source: {{primitive: rectangle, size: [1 m, 1 m], sides: {{left: xmin, right: xmax}}}}
+physics:
+  u:
+    type: pde
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/s
+      coefficients: {{diffusion: 1 m^2/s, source: {source}}}
+{by_region}
+    boundary_conditions: [{{type: dirichlet, boundaries: [left, right], u: 0}}]
+  w:
+    type: pde
+    regions: [tissue]
+    equation:
+      form: coefficient
+      field: w
+      unit: 1
+      source_unit: 1/s
+      coefficients: {{diffusion: 1 m^2/s, absorption: 1 1/s}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+READS_W = '{expression: "0.1[1/s]*w"}'
+
+
+def parts(tmp_path: Path, source: str, by_region: str = ""):  # type: ignore[no-untyped-def]
+    path = tmp_path / "parts.yaml"
+    path.write_text(PARTS.format(source=source, by_region=by_region), encoding="utf-8")
+    return validate(path)
+
+
+def test_a_coefficient_reading_a_field_outside_its_physics_is_located(tmp_path: Path) -> None:
+    report = parts(tmp_path, READS_W)
+    assert not report.ok
+    [problem] = [p for p in report.problems if "reads w" in p.message]
+    assert problem.message == (
+        "physics u, equation: source reads w in gel, but w is solved by physics w only in tissue"
+    )
+    assert problem.location == ("physics", "u", "equation", "coefficients", "source")
+
+
+def test_a_coefficient_by_region_reads_only_in_its_regions(tmp_path: Path) -> None:
+    inside = f"      by_region: [{{regions: [tissue], coefficients: {{source: {READS_W}}}}}]"
+    report = parts(tmp_path, "0 1/s", inside)
+    assert report.ok, messages(report)
+    outside = inside.replace("[tissue]", "[gel]")
+    report = parts(tmp_path, "0 1/s", outside)
+    [problem] = [p for p in report.problems if "reads w" in p.message]
+    assert "source reads w in gel" in problem.message
+    location = ("physics", "u", "equation", "by_region", 0, "coefficients", "source")
+    assert problem.location == location
+
+
+def test_a_coefficient_replaced_where_the_field_is_missing_is_accepted(tmp_path: Path) -> None:
+    replaced = "      by_region: [{regions: [gel], coefficients: {source: 0 1/s}}]"
+    report = parts(tmp_path, READS_W, replaced)
+    assert report.ok, messages(report)
