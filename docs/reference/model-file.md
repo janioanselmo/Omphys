@@ -167,6 +167,45 @@ on two different parts of the regions, neither on every region, cannot read
 each other's field yet (refused with a message). See
 [Solve a physics on part of the regions](../how-to/solve-a-physics-on-part-of-the-regions.md).
 
+## Several setups of one physics (several species)
+
+A model may hold several setups of the same physics under different labels. Their
+fields then share the physics' name, so no expression can read one of them (the
+name is ambiguous). A physics that allows it (`species_transport`) takes `field:`, the name of the field this setup
+solves (ADR 0035): each species gets its own concentration, written in the
+outputs, probes and manifest under that name, and read by the expressions of the
+others.
+
+```yaml
+physics:
+  a:
+    type: species_transport
+    field: c_a                        # the concentration of A
+    boundary_conditions:
+      - {type: concentration, boundaries: surface, concentration: 2 mol/m^3}
+    sources:
+      - {type: reaction, rate_constant: 4e-3 1/s}          # A -> B consumes A
+  b:
+    type: species_transport
+    field: c_b
+    initial: {c_b: 0 mol/m^3}         # initial values use the setup's name
+    sources:
+      - {type: diffusion, diffusivity: 5e-10 m^2/s}        # B's own diffusivity
+      - {type: species_source, production_rate: {expression: "4e-3[1/s]*c_a"}}   # ...into B
+```
+
+The name follows the rules of an expression variable: letters, digits and `_`,
+not starting with a digit, and none of `x`, `y`, `z`, `r`, `t`, `time`, `pi`,
+`diff` or a function name. Conditions and parameters keep their names (the
+`concentration` condition of `b` still has the parameter `concentration`). A
+physics that does not allow it (`heat_transfer`, `electric_currents`, the solids)
+refuses `field:`; a `pde` names its field in its `equation` block. The setups
+are ordered and coupled like any physics that read each other's fields
+([Couplings between physics](#couplings-between-physics)): A then B for
+`A → B`, a coupled group for a reversible reaction. Example:
+`examples/species/consecutive_reactions`; theory in
+[Species transport](../theory/species-transport.md#several-species).
+
 ## Interfaces between regions
 
 `geometry.interfaces` names internal faces: the faces two regions share
@@ -1353,6 +1392,7 @@ solved for the same model and values are skipped (`--restart` solves them again)
   physics (see [Physics on part of the regions](#physics-on-part-of-the-regions)).
 - Fields read across physics: a material table, an expression or a coupling that
   reads the field of another physics lies inside the regions of that physics.
+- Field names given by `field:`: allowed by the physics, a valid expression variable.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics; an eigenvalue step matches the time
   order of its physics (`eigenfrequency` or `eigenvalue`) and solves each on its own;
