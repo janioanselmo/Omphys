@@ -162,7 +162,7 @@ type = "forbidden"
 source_modules = [
     "omphys.domain.coupling", "omphys.domain.geometry", "omphys.domain.materials",
     "omphys.domain.modules", "omphys.domain.physics", "omphys.domain.results",
-    "omphys.domain.study", "omphys.domain.verification",
+    "omphys.domain.study", "omphys.domain.sweep", "omphys.domain.verification",
     "omphys.application",
     "omphys_heat.domain", "omphys_electric.domain", "omphys_solid.domain", "omphys_species.domain",
     "omphys_pde.domain", "omphys_multiphysics.domain",
