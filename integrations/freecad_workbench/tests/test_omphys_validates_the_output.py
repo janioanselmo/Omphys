@@ -128,3 +128,86 @@ def test_a_transient_model_with_amplitudes_and_two_materials_is_valid(
     ]
     report = _validate(tmp_path, translate(members, solver, name="two blocks"))
     assert report.ok, report.problems
+
+
+_COPPER = {
+    "Name": "Copper",
+    "ThermalConductivity": "398.0 W/m/K",
+    "Density": "8960 kg/m^3",
+    "SpecificHeat": "385.0 J/kg/K",
+    "YoungsModulus": "119 GPa",
+    "PoissonRatio": "0.343",
+    "ThermalExpansionCoefficient": "16.5 µm/m/K",  # FreeCAD's Copper-Generic card
+    "ElectricalConductivity": "59.59 MS/m",
+}
+
+
+def _mechanical(fc: Any, box: Any) -> list[Any]:
+    return [
+        fc.fixed("ConstraintFixed", [(box, ("Face1",))]),
+        fc.displacement("ConstraintDisplacement", [(box, ("Face3",))], y=0.0, z=0.1),
+        fc.force("ConstraintForce", [(box, ("Face2",))], 1000.0, (0.0, 0.0, -1.0)),
+        fc.pressure("ConstraintPressure", [(box, ("Face4",))], 1.0e5),
+        fc.self_weight(),
+    ]
+
+
+def _electric(fc: Any, box: Any) -> list[Any]:
+    return [
+        fc.potential("ConstraintElectrostaticPotential", [(box, ("Face5",))], 0.01),
+        fc.potential("ConstraintElectrostaticPotential001", [(box, ("Face6",))], 0.0),
+    ]
+
+
+@pytest.mark.parametrize("analysis", ["Stationary", "Eigenfrequency"])
+def test_a_solid_model_with_every_mechanical_constraint_is_valid(
+    fc: Any, tmp_path: Path, analysis: str
+) -> None:
+    box = fc.Part()
+    members = [fc.mesh(box), fc.material(card=dict(_COPPER)), *_mechanical(fc, box)]
+    solver = fc.solver(AnalysisType=analysis, ElementDegree="2")
+    report = _validate(tmp_path, translate(members, solver, name="block"))
+    assert report.ok, report.problems
+
+
+def test_an_electric_model_with_a_current_density_is_valid(fc: Any, tmp_path: Path) -> None:
+    box = fc.Part()
+    feed = fc.current_density("ConstraintCurrentDensity", [(box, ("Face1",))], 1.0e6)
+    members = [fc.mesh(box), fc.material(card=dict(_COPPER)), *_electric(fc, box), feed]
+    report = _validate(tmp_path, translate(members, fc.solver(), name="bar"))
+    assert report.ok, report.problems
+
+
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+def test_heat_solid_and_electric_coupled_are_valid(fc: Any, tmp_path: Path, strategy: str) -> None:
+    box = fc.Part()
+    members = [
+        fc.mesh(box),
+        fc.material(card=dict(_COPPER)),
+        *_mechanical(fc, box)[:1],
+        *_electric(fc, box),
+        fc.temperature("ConstraintTemperature", [(box, ("Face2",))], 300.0),
+        fc.initial(300.0),
+    ]
+    translation = translate(members, fc.solver(CouplingStrategy=strategy), name="busbar")
+    assert translation.couplings == ("thermal_expansion", "joule_heating")
+    report = _validate(tmp_path, translation)
+    assert report.ok, report.problems
+
+
+def test_a_transient_thermal_stress_model_is_valid(fc: Any, tmp_path: Path) -> None:
+    box = fc.Part()
+    members = [
+        fc.mesh(box),
+        fc.material(card=dict(_COPPER)),
+        fc.fixed("ConstraintFixed", [(box, ("Face1",))]),
+        fc.temperature("ConstraintTemperature", [(box, ("Face2",))], 400.0),
+        fc.initial(300.0),
+    ]
+    solver = fc.solver(
+        AnalysisType="Transient",
+        EndTime=fc.Quantity(10.0, "s"),
+        TimeStep=fc.Quantity(1.0, "s"),
+    )
+    report = _validate(tmp_path, translate(members, solver, name="heated block"))
+    assert report.ok, report.problems

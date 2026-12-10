@@ -21,6 +21,34 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `physics.<label>.parameters`. Documented in the model-file reference and in "Create a
   module". No core physics uses them yet; the species velocity and rate stay per-region
   sources (their migration is a later PR).
+- FreeCAD add-on: **solid mechanics, electric currents and their couplings** (ticket
+  `FREECAD_FEM_SOLVER`; decision of Jânio, 09/12/2026: FreeCAD is the GUI of Omphys v1.0). The
+  physics come from the constraints of the analysis: `ConstraintFixed`,
+  `ConstraintDisplacement` (by component, the free ones left out), `ConstraintForce` (total
+  force / area of its faces along `DirectionVector`, as CalculiX spreads it), `ConstraintPressure`
+  (same sign: positive pushes; `Reversed` flips), `ConstraintSelfWeight` (gravity) →
+  `solid_mechanics` with `YoungsModulus`, `PoissonRatio`, `Density`;
+  `ConstraintElectrostaticPotential` (`ConstraintElectromagnetic` in FreeCAD 26.3) and
+  `ConstraintCurrentDensity` in *Normal* mode → `electric_currents` with
+  `ElectricalConductivity`; thermal + mechanical → `thermal_expansion` (reference: the initial
+  temperature, as for CalculiX; `ThermalExpansionCoefficient`), thermal + electric →
+  `joule_heating`. New solver properties: `AnalysisType` Eigenfrequency (the solid,
+  `EigenmodesCount`), `Physics` (`auto`/`heat`/`solid`/`electric`), `Coupling`
+  (`auto`/`none`), `CouplingStrategy` (`segregated`/`monolithic`); the defaults reproduce the
+  heat-only model of a thermal analysis, and older documents get the new choices on load.
+  Check names the physics and couplings; what is not representable (forces on edges, contact,
+  springs, ties, plane rotations, electrostatics, a Custom current density, displacement
+  formulas, amplitudes outside heat) is a warning or an error. The run summary explains the
+  sign of reactions and currents and lists natural frequencies. The initial temperature of
+  FreeCAD 1.x (`initialTemperature`) is read too. Verified through the add-on's own tasks and
+  the engine (`test_analytic_cases.py`): bar pulled by a force and pushed by a pressure,
+  displacement to 4.5e-19 m and von Mises to 1.6e-14 relative, reactions to 1e-6; self weight
+  held by the support; free thermal expansion to 3e-19 m; Joule-heated bar, temperature to
+  4.3e-12 K, potential to 3.4e-15 V, current and heat flow to 1e-6. `freecad_smoke.py` runs the
+  cases `heat`, `solid` and `joule` in a real FreeCAD 1.1.4 without GUI (u_x 0.05 mm and
+  100 MPa von Mises; 300 to 400 K); the weekly FreeCAD job installs the solid, electric and
+  multiphysics modules. Not yet: the current density field (the engine writes none), the GUI
+  test (author).
 - Three tutorials, each on an example compared with a closed form (numbers from recorded runs):
   `docs/tutorials/thermal-stress.md` (new example `examples/multiphysics/thermal_stress_bar`:
   a steel bar heated by 100 K between two walls, heat and solid coupled by `thermal_expansion`;
@@ -815,6 +843,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- FreeCAD add-on: FreeCAD froze ("Not responding") at the **Results** step when the solver
+  ran from the GUI (FEM's *Run solver*, `machine.start()` then `machine.join()` on the GUI
+  thread; found by Jânio on 10/12/2026 in FreeCAD 1.1.4). Results made the result pipelines
+  and the text document in the machine's worker thread, which needs the GUI thread, blocked
+  in `join()`, while holding Python's lock. Results now reads and converts the files in the
+  worker thread and posts the object creation to the GUI thread
+  (`omphys_freecad.gui_thread`); without the GUI (`FreeCADCmd`) nothing changes. New
+  `tests/freecad_gui_smoke.py` runs the heat case in FreeCAD **with its GUI** both ways
+  (*Run solver* and the task panel's *Write* + *Run*) under a watchdog: before the fix both
+  ways froze (killed by `timeout` after 300 s), after it both pass in under a minute
+  (FreeCAD 1.1.4, Windows, engine in WSL2); the weekly FreeCAD CI job runs it under `xvfb`.
 - A field broken on contact interfaces with `output: {formats: [vtk]}` only (no XDMF) failed
   when writing (`zip` of no XDMF outputs with the groups' functions); it now writes the VTK
   file alone.

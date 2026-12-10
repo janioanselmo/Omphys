@@ -16,8 +16,8 @@ import pytest
 import yaml
 
 import omphys_freecad
+from omphys_freecad import gui_thread, tasks
 from omphys_freecad import solver as solver_module
-from omphys_freecad import tasks
 from omphys_freecad.results import read_point_values
 from omphys_freecad.runner import RunnerConfig
 
@@ -59,6 +59,30 @@ def test_restoring_a_document_adds_only_missing_properties() -> None:
     proxy.onDocumentRestored(obj)
     assert obj.AnalysisType == "Transient"
     assert obj.PropertiesList.count("OutputEvery") == 1
+
+
+def test_physics_and_coupling_properties_default_to_todays_behaviour() -> None:
+    obj: Any = _FakeObject()
+    solver_module.Proxy(obj)
+    assert obj.Physics == "auto"
+    assert obj.Coupling == "auto"
+    assert obj.CouplingStrategy == "segregated"
+    assert obj.EigenmodesCount == 6
+
+
+def test_restoring_an_older_document_updates_the_enumeration_choices() -> None:
+    obj: Any = _FakeObject()
+    solver_module.Proxy(obj)
+    choices = {"AnalysisType": ["Stationary", "Transient"]}
+    obj.getEnumerationsOfProperty = lambda name: choices.get(name, [])
+    obj.AnalysisType = "Transient"
+    solver_module.add_properties(obj)
+    assert obj.AnalysisType == "Transient"  # kept, with the new choice list set before it
+    # Enumerations already up to date are left alone.
+    choices["Physics"] = list(solver_module.PHYSICS_CHOICES)
+    obj.Physics = "solid"
+    solver_module.add_properties(obj)
+    assert obj.Physics == "solid"
 
 
 def test_element_degree_from_an_enumeration_is_translated(fc: Any) -> None:
@@ -133,12 +157,13 @@ def popen(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 def test_check_reports_warnings_and_passes(fc: Any, tmp_path: Path) -> None:
-    fixed = fc.fem("Fem::ConstraintFixed", "ConstraintFixed")
-    _, solver = _analysis(fc, fixed)
+    rotation = fc.fem("Fem::ConstraintPlaneRotation", "ConstraintPlaneRotation")
+    _, solver = _analysis(fc, rotation)
     task = _task(tasks.Check, solver, tmp_path)
     task.run()
     assert not task.failed
-    assert any("Warning: ConstraintFixed" in line for line in task.status)
+    assert any("Warning: ConstraintPlaneRotation" in line for line in task.status)
+    assert any("Omphys physics: heat (heat_transfer)" in line for line in task.status)
 
 
 def test_check_fails_on_errors(fc: Any, tmp_path: Path) -> None:
@@ -447,6 +472,38 @@ def test_results_go_into_a_pipeline_and_a_text_document(
     task.run()
     assert len(document.added) == 2
     assert len(pipeline.read_files) == 2
+
+
+def test_without_the_gui_the_call_runs_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_freecad(monkeypatch)
+    calls: list[int] = []
+    assert gui_thread.call_in_gui_thread(lambda: calls.append(1)) is False
+    assert calls == [1]
+
+
+def test_results_make_the_objects_in_the_gui_thread(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With the GUI, the worker thread must not make document objects: FEM's *Run solver*
+    # blocks the GUI thread in machine.join(), and FreeCAD froze (10/12/2026).
+    _fake_freecad(monkeypatch)
+    _write_results(tmp_path)
+    _, solver, document = _analysis_in_a_document(fc)
+    posted: list[Any] = []
+
+    def post(function: Any) -> bool:
+        posted.append(function)
+        return True
+
+    monkeypatch.setattr(gui_thread, "call_in_gui_thread", post)
+    task = _task(tasks.Results, solver, tmp_path)
+    task.run()
+    assert not task.failed, task.status
+    assert document.added == []  # nothing made in the worker thread
+    assert any(line.startswith("Loading ") for line in task.status)
+    (load,) = posted
+    load()  # what the GUI thread runs once it is free
+    assert [obj.TypeId for obj in document.added] == ["Fem::FemPostPipeline", "App::TextDocument"]
 
 
 def test_keep_results_on_rerun_makes_new_objects(

@@ -7,14 +7,17 @@ tests, documentation) they subclass a small stand-in with the same attributes
 (``solver``, ``directory``, ``testmode``, ``analysis``, ``pushStatus``,
 ``fail``, ``signalAbort``), so that their logic is tested without FreeCAD.
 
-- **Check** translates the analysis and lists warnings and errors.
+- **Check** translates the analysis, names the physics and couplings it found,
+  and lists warnings and errors.
 - **Prepare** writes ``model.yaml``, exports the shape (``shape.brep``) and
   ``mesh.geo``, meshes with the engine's Gmsh into ``mesh.msh`` and runs
   ``omphys validate``.
 - **Solve** runs ``omphys run model.yaml -o results``.
 - **Results** loads each ``results/<stem>.pvd`` (copied to millimetres in
   ``results/freecad/``) into a ``Fem::FemPostPipeline`` and the run manifest
-  into a text document.
+  into a text document. It reads the files in the worker thread and makes the
+  objects in FreeCAD's GUI thread (:mod:`omphys_freecad.gui_thread`): with the
+  GUI, they appear once the machine has ended.
 
 Every external program goes through :func:`omphys_freecad.process.run_process`:
 its output streams to the task panel, *Abort* stops it, and the runner's
@@ -26,7 +29,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from omphys_freecad import __version__, engine_file, meshing, results
+from omphys_freecad import __version__, engine_file, gui_thread, meshing, results
 from omphys_freecad.engine_file import EngineFile
 from omphys_freecad.process import Cancellation, ProcessResult, run_process
 from omphys_freecad.runner import (
@@ -236,6 +239,7 @@ class Check(_CheckBase):  # type: ignore[misc,valid-type]
         source = f" (engine file {engine.path})" if engine is not None else ""
         self.pushStatus(f"Omphys runs in {config.mode} mode{source}.\n")
         translation = translate_analysis(self)
+        self.pushStatus(translation.describe() + ".\n")
         report(self, translation)
         if not translation.ok:
             self.fail()
@@ -333,13 +337,20 @@ class Results(_ResultsBase):  # type: ignore[misc,valid-type]
             manifest, [f"Results folder: {output}", f"Model file: {folder / MODEL_FILE}"]
         )
         self.pushStatus(summary)
+        analysis, solver = self.analysis, self.solver
         try:
-            load_into_document(self.analysis, self.solver, loaded, summary)
+            # This runs in the machine's worker thread; the objects are made in the GUI
+            # thread, which FEM's *Run solver* blocks in ``machine.join()`` until the
+            # machine ends: wait for it there and FreeCAD freezes (10/12/2026).
+            posted = gui_thread.call_in_gui_thread(
+                lambda: load_into_document(analysis, solver, loaded, summary)
+            )
         except ImportError:
             self.pushStatus("FreeCAD is not running: results left in the results folder.\n")
             return
+        verb = "Loading" if posted else "Loaded"
         for pvd in loaded:
-            self.pushStatus(f"Loaded {pvd}\n")
+            self.pushStatus(f"{verb} {pvd}\n")
 
 
 def _member(analysis: Any, name: str, type_id: str) -> Any:
