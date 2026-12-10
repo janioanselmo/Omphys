@@ -5,7 +5,8 @@
   tables in `reference/comsol/results/`.
 - **Question:** does Omphys's surface-to-surface radiation (ADR 0022, one patch per
   facet) give the same temperatures and boundary heat flows as COMSOL on a small closed
-  cavity with constant emissivities? (ADR 0022, test 13.)
+  cavity with constant emissivities, at steady state and while it warms up? (ADR 0022,
+  test 13.)
 
 ## Problem
 
@@ -34,8 +35,11 @@ The model of `examples/thermal/radiant_oven` (2D planar, per metre of depth):
 # COMSOL (Windows, from reference/comsol, which must hold results/)
 comsolcompile RadiantOven.java
 comsolbatch -inputfile RadiantOven.class -nosave
+comsolcompile RadiantOvenTransient.java
+comsolbatch -inputfile RadiantOvenTransient.class -nosave
 # Omphys (FEM environment, from the repository root)
 python benchmarks/validation/radiant_oven_comsol/compare.py
+python benchmarks/validation/radiant_oven_comsol/compare_transient.py   # about 12 min
 ```
 
 ## Result
@@ -52,4 +56,39 @@ Table: `comparison.md` (written by `compare.py`, measured 09/12/2026).
   `heat_plate_comsol`. Hemicube factors (COMSOL) against exact 2D factors (Omphys) leave no
   visible bias at this resolution.
 
-The transient part of ADR 0022 test 13 is not in this case yet (time to follow).
+## Transient: warming up
+
+The model of `examples/thermal/radiant_oven/warm_up.yaml`: the same oven with density
+and heat capacity (firebrick 2000 kg/m³ and 1000 J/(kg·K), steel 7850 and 475, ceramic
+2400 and 900), everything at 20 °C when the heater is switched on, followed for 2 h. In
+that time the heater goes from 293 to 617 K and the load's centre to 372 K (still far
+from the 510 K of the steady state).
+
+| | COMSOL 6.4 | Omphys |
+|---|---|---|
+| Meshes | as above: 10 / 5 / 2.5 mm | as above: 10 / 5 / 2.5 mm |
+| Time scheme | BDF, steps forced to the outputs; relative tolerance 1e-6 (and 1e-4 on 2.5 mm, for the time error) | Crank-Nicolson, Δt = 30 s (and 15 s on 2.5 mm), exact irradiation at both time levels |
+| Outputs | every 900 s, and 7185 s, 7192.5 s | every 900 s; boundary flows as the mean over the last step, at its middle (7185 or 7192.5 s) |
+
+Table: `comparison_transient.md` (written by `compare_transient.py`, measured 09/12/2026;
+temperatures at the six points every 15 min, boundary flows at the end, net radiation at
+7200 s). The reference is COMSOL's 2.5 mm mesh with tolerance 1e-6.
+
+- **Temperatures:** Omphys on 2.5 mm (30 or 15 s steps) is within 0.012 K of COMSOL at
+  every point and time (for instance, at 7200 s heater 616.515 / 616.511 K, load centre
+  371.643 / 371.637 K, wall top 459.401 / 459.398 K). COMSOL's own spread: up to
+  0.033 K between its meshes and 0.19 K between tolerances 1e-6 and 1e-4.
+- **Heat flows:** every boundary within 0.06 W/m (heater 1928.22 / 1928.28 W/m at 7185 s,
+  load −322.57 / −322.57 W/m); net radiation at 7200 s within 0.06 W/m. COMSOL's own
+  spread: 0.14 W/m between meshes, 1.3 W/m between tolerances.
+- **Omphys on 10 mm** (the integration test): within 0.06 K except the middle of the top
+  wall, 0.23 K low at 7200 s (Omphys moves by the same 0.23 K from 10 to 5 mm there;
+  COMSOL's 10 mm mesh is within 0.02 K everywhere: the difference is Omphys's own
+  discretisation error on that mesh, as in the stationary case, 0.21 K at the same
+  point); flows within 0.14 W/m.
+- **Accepted:** on 2.5 mm the difference is well inside COMSOL's own spread.
+
+The integration test `modules/heat/tests/integration/test_heat_surface_to_surface_comsol.py`
+runs `warm_up.yaml` (10 mm, 30 s; about 35 s serial) against `transient.csv`, with about
+twice the differences measured on that mesh as tolerances; it passes serial and with
+`mpirun -n 2`.

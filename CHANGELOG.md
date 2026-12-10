@@ -25,6 +25,35 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   is solved by physics w only in tissue` at the coefficient's key. A `by_region` value acts
   only in its entry's regions, and an equation coefficient not in the regions whose entry
   replaces it (new domain protocol `PlacedSpecification`).
+- Hyperelasticity in `omphys-solid` (ADR 0034, ticket `SOLID_MECHANICS_MODULE`):
+  `options: {material_model: neo_hookean}` (compressible) or `saint_venant_kirchhoff` on
+  `solid_mechanics` (3D, plane strain, axisymmetric), from the material's `E` and `ν`; total
+  Lagrangian form, the whole residual as nonlinear terms so the backend's Newton's method
+  runs with the exact Jacobian; dead tractions and body forces per reference area/volume,
+  follower pressure; outputs the Cauchy `von_mises_stress` and `cauchy_stress_<ij>`, and the
+  reactions from the residual. Loads and prescribed displacements of the solid may now vary
+  in time, so a transient step applies load increments (the quasi-static solid is solved at
+  each instant from the previous one). Refused with a message: hyperelastic plane stress,
+  thermal expansion, inertia and modes with a hyperelastic model; incompressible materials
+  (what the mixed form needs is in ADR 0034). Verified: MMS with large displacements (4 load increments), neo-Hookean plane strain P1 2.00 / P2 2.97, 3D 1.96 / 2.94, axisymmetric 2.03 / 3.07, Saint Venant-Kirchhoff plane strain 1.98 / 2.97; uniaxial stretch (3D, plane strain, axisymmetric; 1.5 and 0.7 or 0.85 in increments; by displacement, dead traction or follower pressure) matches the closed-form nominal stress, lateral stretch and Cauchy stress to 1e-9; small strains reproduce linear elasticity (1.4e-5 on the von Mises peak); serial and `mpirun -n 2`.
+- Physics options (ADR 0034): a physics may offer choices among named alternatives
+  (`PhysicsOption`, `PhysicsInterface.options`), made once per setup under the physics'
+  `options` block of the model file and read with `PhysicsSetup.option(name)`; `omphys
+  validate` reports an unknown option or choice at `physics.<label>.options.<key>`.
+  `FenicsxContext.interpolate(..., follow_time=True)` re-interpolates a time-dependent value
+  at each change of time, like `dirichlet` (for essential conditions a formulation builds on
+  one component of a vector field).
+- Surface-to-surface radiation in time against COMSOL 6.4 (ticket
+  `SURFACE_TO_SURFACE_RADIATION`): `examples/thermal/radiant_oven/warm_up.yaml` (the
+  radiant oven switched on cold and followed for 2 h, Crank-Nicolson, probes every
+  15 min); `benchmarks/validation/radiant_oven_comsol` gains `RadiantOvenTransient.java`,
+  `reference/comsol/results/transient.csv`, `compare_transient.py` and
+  `comparison_transient.md`: on the 2.5 mm mesh Omphys is within 0.012 K of COMSOL at
+  six points every 15 min and within 0.06 W/m on every boundary flow, inside COMSOL's
+  own spread (0.033 K between meshes, 0.19 K and 1.3 W/m between time tolerances);
+  integration test `modules/heat/tests/integration/test_heat_surface_to_surface_comsol.py`
+  (10 mm, serial and `mpirun -n 2`). The tutorial *Radiation between surfaces* gains a
+  warm-up section and the transient comparison.
 - Initial material library in `data/materials/` (ticket `MATERIALS_LIBRARY`): 14 materials,
   one YAML each, read by the core reader: `metals/` copper, aluminium 6061-T6, stainless steel
   AISI 304, Ti-6Al-4V; `ceramics/` borosilicate glass (BOROFLOAT 33), alumina 99.5 %
