@@ -87,9 +87,40 @@ the Cauchy components are written as ``cauchy_stress_<ij>`` (``xx``, ``yy``,
 ``zz``, ``xy``, ``xz``, ``yz`` in 3D; ``xx``, ``yy``, ``xy`` and the out-of-plane
 ``zz`` in plane strain; ``rr``, ``zz``, ``rz`` and the hoop ``hoop`` when
 axisymmetric). The reaction forces are those of the residual: the force on the
-deformed body, in N (or N/m). Plane stress and eigenstrains (thermal expansion)
-are refused with a hyperelastic model, as are inertia and natural modes (the
-backend refuses nonlinear terms there).
+deformed body, in N (or N/m). Eigenstrains (thermal expansion) are refused with a
+hyperelastic model, as are inertia and natural modes (the backend refuses
+nonlinear terms there).
+
+Hyperelastic plane stress (``solid_mechanics_plane_stress``): the thin plate's
+deformation gradient is :math:`\mathbf{F} = \operatorname{diag}(\mathbf{F}_2,
+\lambda_3)`, with the in-plane :math:`\mathbf{F}_2 = \mathbf{I} + \nabla \mathbf{u}`
+and the out-of-plane stretch :math:`\lambda_3` (the thickness ratio) eliminated,
+point by point, by :math:`S_{33} = 0`; the forms keep the 2D unknowns and the
+in-plane block :math:`\mathbf{P}_2` of the stress (:math:`P_{33} = 0`). With
+:math:`\mathbf{C}_2 = \mathbf{F}_2^T \mathbf{F}_2`, :math:`J_2 = \det \mathbf{F}_2`
+and the Lamé parameters of the 3D material:
+
+- Saint Venant-Kirchhoff, in closed form: :math:`E_{33} = -\tfrac{\lambda}{\lambda +
+  2 \mu} \operatorname{tr} \mathbf{E}_2`, so :math:`\lambda_3^2 = 1 - \tfrac{\lambda}
+  {\lambda + 2 \mu} (\operatorname{tr} \mathbf{C}_2 - 2)` and :math:`\mathbf{P}_2 =
+  \mathbf{F}_2 (\lambda^* \operatorname{tr} \mathbf{E}_2 \mathbf{I} + 2 \mu
+  \mathbf{E}_2)`, the 2D law with :math:`\lambda^* = 2 \lambda \mu / (\lambda + 2 \mu)`
+  of linear plane stress;
+- neo-Hookean: :math:`S_{33} = 0` is :math:`\mu (\lambda_3^2 - 1) + \lambda \ln (J_2
+  \lambda_3) = 0`, solved for :math:`y = \ln \lambda_3^2` by :data:`STRETCH_NEWTON_STEPS`
+  Newton steps written into the UFL expression, from the small-strain root
+  :math:`y_0 = -2 \lambda \ln J_2 / (\lambda + 2 \mu)` (the function :math:`\mu (e^y -
+  1) + \tfrac{\lambda}{2} y + \lambda \ln J_2` is convex and increasing, so the steps
+  converge monotonically; six reach round-off for :math:`0.2 \le J_2 \le 10`); then
+  :math:`\mathbf{P}_2 = \mu (\mathbf{F}_2 - \lambda_3^2 \mathbf{F}_2^{-T})`.
+
+Newton's Jacobian is UFL's derivative of that residual, the stretch included (the
+consistent tangent). The traction and the body force are per unit of reference
+area and volume (the reference thickness, 1 m); the follower pressure acts on the
+deformed edge, whose area :math:`J \mathbf{F}^{-T} \mathbf{N}` carries
+:math:`\lambda_3`. The stretch is written as the derived field
+``out_of_plane_stretch`` (dimensionless), next to the Cauchy stress (``xx``,
+``yy``, ``xy``; ``zz`` is zero).
 
 Mixed displacement-pressure formulation (``formulation: mixed``, ADR 0037), for
 nearly incompressible and incompressible materials: the unknowns are the
@@ -171,6 +202,10 @@ PRESSURE = "pressure"
 """Name of the pressure of the mixed form, a derived field."""
 QUADRATURE_EXTRA = 2
 """Quadrature degree of the hyperelastic forms: twice the element degree plus this."""
+STRETCH_NEWTON_STEPS = 6
+"""Newton steps for the out-of-plane stretch of neo-Hookean plane stress (module docstring)."""
+STRETCH = "out_of_plane_stretch"
+"""Name of the derived field of hyperelastic plane stress: the thickness ratio lambda_3."""
 
 
 class SolidFenicsxFormulation:
@@ -222,8 +257,11 @@ class SolidFenicsxFormulation:
             raise SimulationError(msg)
         return names
 
-    def lame(self, context: FenicsxContext) -> tuple[Any, Any]:
+    def lame(self, context: FenicsxContext, *, reduced: bool = True) -> tuple[Any, Any]:
         """Return the Lamé parameters (lambda, or lambda* in plane stress, and mu), in Pa.
+
+        ``reduced=False`` gives the 3D lambda in plane stress too (hyperelasticity
+        solves for the out-of-plane stretch with it).
 
         Raises
         ------
@@ -244,7 +282,7 @@ class SolidFenicsxFormulation:
                 raise SimulationError(msg)
         mu = young / (2 * (1 + nu))
         lam = young * nu / ((1 + nu) * (1 - 2 * nu))
-        if self.plane_stress:
+        if self.plane_stress and reduced:
             lam = 2 * lam * mu / (lam + 2 * mu)
         return lam, mu
 
@@ -252,7 +290,7 @@ class SolidFenicsxFormulation:
         """Return the setup's ``material_model`` (``linear_elastic`` where there is no option)."""
         try:
             return setup.option(MATERIAL_MODEL)
-        except UnknownEntityError:  # plane stress offers no choice
+        except UnknownEntityError:  # an interface without the option (scripts, tests)
             return LINEAR
 
     def mixed(self, setup: PhysicsSetup) -> bool:
@@ -353,12 +391,84 @@ class SolidFenicsxFormulation:
         msg = f"physics {setup.label}: material_model {model} is not hyperelastic"
         raise SimulationError(msg)
 
-    def cauchy(self, context: FenicsxContext, u: Any, lam: Any, mu: Any) -> Any:
-        """Cauchy stress J^-1 P F^T (3x3, deformed configuration) of a hyperelastic setup, Pa."""
+    def stretch_squared(self, setup: PhysicsSetup, F2: Any, lam: Any, mu: Any) -> Any:  # noqa: N803
+        """Square of the out-of-plane stretch of plane stress, from S33 = 0 (module docstring).
+
+        ``F2`` is the in-plane 2x2 deformation gradient; ``lam`` the 3D lambda.
+
+        Raises
+        ------
+        SimulationError
+            For a model that is not hyperelastic (or not offered in plane stress).
+        """
         import ufl
 
-        F = self.deformation_gradient(context, u)  # noqa: N806
-        return self.piola(context.setup, F, lam, mu) * F.T / ufl.det(F)
+        model = self.material_model(setup)
+        if model == "saint_venant_kirchhoff":
+            return 1 - lam / (lam + 2 * mu) * (ufl.tr(F2.T * F2) - 2)
+        if model == "neo_hookean":
+            log_area = ufl.ln(ufl.det(F2))
+            y = -2 * lam * log_area / (lam + 2 * mu)
+            for _ in range(STRETCH_NEWTON_STEPS):
+                value = mu * (ufl.exp(y) - 1) + lam * y / 2 + lam * log_area
+                y = y - value / (mu * ufl.exp(y) + lam / 2)
+            return ufl.exp(y)
+        msg = f"physics {setup.label}: material_model {model} is not solved in plane stress"
+        raise SimulationError(msg)
+
+    def plane_stress_piola(
+        self,
+        setup: PhysicsSetup,
+        F2: Any,  # noqa: N803
+        stretch_squared: Any,
+        lam: Any,
+        mu: Any,
+    ) -> Any:
+        """In-plane 2x2 block of the first Piola-Kirchhoff stress of plane stress, in Pa.
+
+        ``lam`` is the 3D lambda; ``stretch_squared`` is that of
+        :meth:`stretch_squared` (the neo-Hookean stress uses it).
+        """
+        import ufl
+
+        if self.material_model(setup) == "neo_hookean":
+            return mu * (F2 - stretch_squared * ufl.inv(F2).T)
+        green = (F2.T * F2 - ufl.Identity(2)) / 2
+        reduced = 2 * lam * mu / (lam + 2 * mu)
+        return F2 * (reduced * ufl.tr(green) * ufl.Identity(2) + 2 * mu * green)
+
+    def kinematics(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any, lam: Any, mu: Any
+    ) -> tuple[Any, Any, Any]:
+        """Return F, P (3x3) and the out-of-plane stretch of a hyperelastic displacement setup.
+
+        ``lam`` is the 3D lambda. The stretch is ``None`` outside plane stress;
+        in plane stress ``F`` carries it and ``P`` has ``P33 = 0`` (module docstring).
+        """
+        import ufl
+
+        if not self.plane_stress:
+            F = self.deformation_gradient(context, u)  # noqa: N806
+            return F, self.piola(setup, F, lam, mu), None
+        F2 = ufl.Identity(2) + ufl.grad(u)  # noqa: N806
+        squared = self.stretch_squared(setup, F2, lam, mu)
+        stretch = ufl.sqrt(squared)
+        P2 = self.plane_stress_piola(setup, F2, squared, lam, mu)  # noqa: N806
+        F = ufl.as_matrix(  # noqa: N806
+            [[F2[0, 0], F2[0, 1], 0], [F2[1, 0], F2[1, 1], 0], [0, 0, stretch]]
+        )
+        P = ufl.as_matrix([[P2[0, 0], P2[0, 1], 0], [P2[1, 0], P2[1, 1], 0], [0, 0, 0]])  # noqa: N806
+        return F, P, stretch
+
+    def cauchy(self, context: FenicsxContext, u: Any, lam: Any, mu: Any) -> Any:
+        """Cauchy stress J^-1 P F^T (3x3, deformed configuration) of a hyperelastic setup, Pa.
+
+        ``lam`` is the 3D lambda (``lame(context, reduced=False)``).
+        """
+        import ufl
+
+        F, P, _ = self.kinematics(context, context.setup, u, lam, mu)  # noqa: N806
+        return P * F.T / ufl.det(F)
 
     def strain(self, context: FenicsxContext, u: Any) -> Any:
         """Small strain tensor: 2x2 or 3x3, and 3x3 with the hoop term when axisymmetric."""
@@ -460,7 +570,7 @@ class SolidFenicsxFormulation:
         import ufl
 
         if self.hyperelastic(context.setup):
-            sigma = self.cauchy(context, u, lam, mu)
+            sigma = self.cauchy(context, u, *self.lame(context, reduced=False))
         else:
             sigma = self.stress_3d(context, u, lam, mu)
         s = ufl.dev(sigma)
@@ -648,10 +758,10 @@ class SolidFenicsxFormulation:
             return NonlinearTerms(form + self._follower(context, setup, F, v, quadrature), 0.0)
         v = ufl.TestFunction(u.function_space)
         quadrature = 2 * u.function_space.ufl_element().embedded_superdegree + QUADRATURE_EXTRA
-        lam, mu = self.lame(context)
-        F = self.deformation_gradient(context, u)  # noqa: N806
+        lam, mu = self.lame(context, reduced=False)
+        F, P, _ = self.kinematics(context, setup, u, lam, mu)  # noqa: N806
         dx = with_degree(context.dx(), quadrature)
-        form = ufl.inner(self.piola(setup, F, lam, mu), self.gradient_3d(context, v)) * dx
+        form = ufl.inner(P, self.gradient_3d(context, v)) * dx
         return NonlinearTerms(form + self._follower(context, setup, F, v, quadrature), 0.0)
 
     def _follower(
@@ -662,7 +772,11 @@ class SolidFenicsxFormulation:
         v: Any,
         quadrature: int,
     ) -> Any:
-        """Return the follower pressures ``p J F^-T N . v`` on the setup's boundaries (or 0)."""
+        """Return the follower pressures ``p J F^-T N . v`` on the setup's boundaries (or 0).
+
+        ``F`` is 3x3; in plane stress its ``F33`` is the out-of-plane stretch, so
+        ``J`` counts the thinner (or thicker) edge.
+        """
         import ufl
 
         form: Any = 0
@@ -697,7 +811,8 @@ class SolidFenicsxFormulation:
         """Return the von Mises stress, projected onto the displacement's Lagrange degree.
 
         A hyperelastic setup also gets the components of the Cauchy stress
-        (``cauchy_stress_<ij>``, module docstring); a mixed one (ADR 0037) its
+        (``cauchy_stress_<ij>``, module docstring), and in plane stress the
+        ``out_of_plane_stretch``; a mixed one (ADR 0037) its
         pressure (``pressure``, the P1 unknown itself), and ``u`` is then the
         mixed function of the displacement and the pressure.
         """
@@ -705,6 +820,7 @@ class SolidFenicsxFormulation:
 
         hyperelastic = self.hyperelastic(setup)
         derived: list[DerivedField] = []
+        stretch = None
         if self.mixed(setup):
             displacement, p = ufl.split(u)
             degree = u.function_space.sub(0).ufl_element().embedded_superdegree
@@ -718,10 +834,11 @@ class SolidFenicsxFormulation:
                 sigma = 2 * mu * ufl.dev(strain) - p * ufl.Identity(3)
             pressure = DerivedField(PRESSURE, "Pa", u.sub(1).collapse())
         else:
-            lam, mu = self.lame(context)
+            lam, mu = self.lame(context, reduced=not hyperelastic)
             degree = u.function_space.ufl_element().embedded_superdegree
             if hyperelastic:
-                sigma = self.cauchy(context, u, lam, mu)
+                F, P, stretch = self.kinematics(context, setup, u, lam, mu)  # noqa: N806
+                sigma = P * F.T / ufl.det(F)
             else:
                 sigma = self.stress_3d(context, u, lam, mu)
             pressure = None
@@ -737,8 +854,16 @@ class SolidFenicsxFormulation:
         derived.append(DerivedField("von_mises_stress", "Pa", stress))
         if pressure is not None:
             derived.append(pressure)
+        if stretch is not None:
+            field = project(
+                context, stretch, ("Lagrange", degree), f"omphys_l3_{setup.label}_", quadrature
+            )
+            derived.append(DerivedField(STRETCH, "", field))
         if hyperelastic:
-            for name, (i, j) in cauchy_components(context).items():
+            written = cauchy_components(context)
+            if self.plane_stress:  # sigma_zz = 0 by construction
+                written.pop("zz")
+            for name, (i, j) in written.items():
                 derived.append(
                     DerivedField(
                         f"cauchy_stress_{name}",

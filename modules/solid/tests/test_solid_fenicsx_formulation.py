@@ -124,6 +124,15 @@ def test_material_model_of_a_setup(choice: str | None, hyperelastic: bool) -> No
     assert SOLID_PLANE_STRESS_FENICSX.material_model(plate) == "linear_elastic"
 
 
+@pytest.mark.parametrize("choice", ["saint_venant_kirchhoff", "neo_hookean"])
+def test_plane_stress_offers_the_compressible_hyperelastic_models(choice: str) -> None:
+    options = ((Identifier("material_model"), choice),)
+    plate = PhysicsSetup(Identifier("plate"), SOLID_MECHANICS_PLANE_STRESS, options=options)
+    assert SOLID_PLANE_STRESS_FENICSX.material_model(plate) == choice
+    assert SOLID_PLANE_STRESS_FENICSX.hyperelastic(plate)
+    assert not SOLID_PLANE_STRESS_FENICSX.mixed(plate)
+
+
 def test_cauchy_components_by_space() -> None:
     names = {
         space: list(cauchy_components(_context(space)))  # type: ignore[arg-type]
