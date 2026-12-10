@@ -1,6 +1,7 @@
 # Documento de arquitetura (v0.1)
 
-*Simulador multifísico open source para STEM. Autor: Jânio Anselmo. Versão de 6 dez. 2026.*
+*Simulador multifísico open source para STEM. Autor: Jânio Anselmo. Versão de 6 dez. 2026;
+atualizado em 09/12/2026 com a situação do repositório.*
 *Documento vivo: mudanças estruturais entram como ADR em `docs/adr/`.*
 
 ## Resumo
@@ -140,6 +141,31 @@ Resumo; detalhes em `docs/adr/`.
 | 0009 | Porta `GeometrySource` com adaptadores Gmsh, arquivos CAD e FreeCAD; workbench do FreeCAD como primeira GUI |
 | 0010 | pint permitido no domínio, só no núcleo compartilhado (`domain/shared`) |
 | 0011 | Nome do projeto: Omphys (pacotes `omphys`) |
+| 0012 | Módulos publicam interfaces de física pelos entry points `omphys.physics` |
+| 0013 | Módulos publicam formulações FEniCSx por `omphys.fenicsx`, montadas a partir de um `FenicsxContext` |
+| 0014 | Fontes CAD mapeiam sólidos pelo nome e faces pela posição, com relatório do mapeamento |
+| 0015 | Valores que variam no espaço e no tempo são expressões e tabelas com unidades checadas, interpretadas no domínio e traduzidas para UFL |
+| 0016 | Política de dependências, ferramentas, segurança e releases |
+| 0017 | O arquivo do modelo escolhe o grau do elemento finito por física (`discretization`) |
+| 0018 | Físicas acopladas por campos compartilhados e termos de acoplamento, resolvidas de forma segregada ou monolítica pelo núcleo |
+| 0019 | Sondas declaradas no nível de cima do modelo e amostradas em todo campo resolvido |
+| 0020 | Condições em faces internas declaradas como interfaces orientadas entre duas regiões |
+| 0021 | Integração com o FreeCAD: primeiro um solver na bancada FEM, workbench próprio depois (emenda a 0009) |
+| 0022 | Radiação superfície a superfície pelo método da radiação líquida em grupos de facetas |
+| 0023 | Passo de tempo adaptativo por duplicação de passo, com o intervalo como grade de saída |
+| 0024 | Densidade e calor específico tabelados em temperatura entram no esquema θ na forma de entalpia |
+| 0025 | Uma física pode valer em parte das regiões, resolvida numa submalha |
+| 0026 | PDE escrita pelo usuário (`omphys-pde`) em forma de coeficientes ou geral, com unidades checadas |
+| 0027 | Pontos de extensão da interface de física |
+| 0028 | Passos de segunda ordem no tempo (α generalizado) e estudos de autovalores (SLEPc, shift-and-invert) |
+| 0029 | O método de Newton não tem tolerância absoluta por padrão |
+| 0030 | Instalação em um passo para a v1.0 (distribuição WSL no Windows, instalador conda no Linux e no macOS) |
+| 0031 | Varreduras paramétricas: parâmetros do modelo como `$nome`, bloco `sweep`, uma execução por ponto |
+| 0032 | Módulo biomédico (`omphys-bio`): física `bioheat` = calor + termos de Pennes (proposta) |
+| 0033 | Módulo de escoamento (`omphys-flow`): Stokes e Navier–Stokes incompressíveis laminares, Taylor–Hood (proposta) |
+
+As ADRs 0012–0033 entraram nesta tabela em 09/12/2026; a lista completa, com a situação de
+cada uma, está no [índice das ADRs](../adr/index.md).
 
 **Tensão entre DDD e FEM:** uma forma fraca é escrita na linguagem do motor
 (UFL) e não pode morar no domínio puro. O domínio descreve a física de forma
@@ -155,16 +181,19 @@ referências entre eles fecharem.
 
 ### Contextos delimitados
 
+Nomes como estão no código em 09/12/2026.
+
 | Contexto | Responsabilidade | Entidades e agregados | Objetos de valor |
 | --- | --- | --- | --- |
 | Geometry | Forma, regiões e contornos nomeados | `Geometry`, `Region`, `Boundary`, `MeshSpec` | `RegionTag`, `BoundaryTag`, `MeshSize` |
 | Materials | Materiais de qualquer área e suas propriedades | `Material`, `MaterialLibrary` | `Property`, `PropertyModel`, `Reference` |
 | Physics | Abstrações de equações de campo | `PhysicsInterface` (descrição declarativa publicada pelos módulos), `PhysicsSetup` (a física configurada no modelo) | `BoundaryCondition`, `Source`, `FieldVariable`, `InitialCondition`, `ParameterSpec`, `Parameters` |
-| Coupling | Abstrações de acoplamento | `Coupling` (concretos nos módulos) | `CouplingDirection` |
-| Study | O que resolver e como avançar no tempo | `Study`, `Step` (`Stationary`, `Transient`) | `TimeSpan`, `TimeScheme`, `AdaptiveStepping`, `SolverSettings`, `CouplingStrategy` |
+| Coupling | Abstrações de acoplamento | `CouplingInterface` (publicada pelos módulos `COUPLING`), `CouplingSetup` (o acoplamento configurado no modelo) | `CouplingRole`, `RoleField` |
+| Expressions | Valores que variam no espaço, no tempo ou com um campo resolvido (ADR 0015) | `Expression`, `Table` | `Checked`, `Scope`, `Dependence` |
+| Study | O que resolver e como avançar no tempo | `Study`, `Step` (`Stationary`, `Transient`, `Eigenvalue`, `Eigenfrequency`) | `TimeSpan`, `TimeScheme`, `AdaptiveStepping`, `SolverSettings`, `CouplingStrategy`, `CouplingSettings` |
 | Sweep | Parâmetros do modelo e varreduras paramétricas (RF-22, ADR 0031) | `Sweep` | `ModelParameter`, `SweepAxis`, `SweepPoint`, `Combination` |
-| Results | O que medir e exportar | `ResultSet`, `Probe`, `DerivedQuantity` | `FieldSnapshot`, `ExportFormat` |
-| Verification | Provar que o código está certo | `Benchmark`, `ConvergenceStudy` | `ReferenceSolution`, `ErrorNorm`, `ExpectedRate` |
+| Results | O que medir e exportar | `PointProbe`, `LineProbe` | `OutputSettings`, `OutputFormat` |
+| Verification | Provar que o código está certo | `ManufacturedSolution` | `ConvergenceLevel` |
 | Modules | Descobrir, registrar e checar módulos | `ModuleRegistry` | `ModuleManifest`, `ModuleKind` |
 
 O contexto compartilhado (`shared/`) guarda `Quantity`, identificadores, erros e eventos.
@@ -181,7 +210,7 @@ flowchart LR
     end
     subgraph application["application/"]
         UC["casos de uso"]
-        P["portas: GeometrySource, MeshGenerator,<br/>SolverBackend, ModelRepository, ResultWriter"]
+        P["portas: GeometryMesher, SolverBackend, EigenSolver,<br/>DocumentReader, PhysicsCatalog, CouplingCatalog,<br/>MaterialRepository, ManifestWriter"]
     end
     subgraph domain["domain/ (Python puro)"]
         D["SimulationModel + contextos"]
@@ -190,7 +219,7 @@ flowchart LR
         FX["FEniCSx + PETSc"]
         GM["Gmsh / arquivos CAD"]
         FC["FreeCAD (opcional)"]
-        IO["YAML / XDMF"]
+        IO["YAML / XDMF / VTK"]
     end
     interfaces --> application --> domain
     interfaces --> infrastructure
@@ -243,16 +272,19 @@ omphys/
 
 ### Exemplo de modelo YAML (`schema_version: 1`)
 
-O formato da fase 1 está em `docs/reference/model-file.md` e já é validado por
+O formato está em [Model file](../reference/model-file.md) e é validado por
 `omphys validate`. Exemplo pretendido para a fase 3, com os módulos `heat`,
-`electric`, `multiphysics` e `bio` (acoplamentos e saídas ainda não existem no schema):
+`electric`, `multiphysics` e `bio`. Em 09/12/2026 já existem a física `electric_currents` e o
+acoplamento `joule_heating` (escritos abaixo na sintaxe atual); `bioheat` e `thermal_damage`
+(módulo `bio`, ADR 0032 proposta) e as saídas derivadas, como o volume da lesão, ainda são
+planejados:
 
 ```yaml
 schema_version: 1
 name: ablacao-rf-figado
 geometry:
   space: 3d
-  source: {file: geometria/eletrodo_figado.step}
+  source: {cad: geometria/eletrodo_figado.step}
   regions: [tissue, electrode]
   boundaries: [active_tip, ground_plate]
 materials:
@@ -262,21 +294,26 @@ physics:
   electric:
     type: electric_currents
     boundary_conditions:
-      - {type: potential, boundaries: active_tip, potential: 20 V}
+      - {type: electric_potential, boundaries: active_tip, electric_potential: 20 V}
       - {type: ground, boundaries: ground_plate}
   heat:
-    type: bioheat
+    type: bioheat                  # planejado (módulo bio)
     initial: {temperature: 37 degC}
-couplings:                       # fase 2
-  - {type: joule_heating, from: electric, to: heat}
-  - {type: thermal_damage, on: heat, model: arrhenius}
+couplings:
+  joule:
+    type: joule_heating
+    physics: {electric: electric, heat: heat}
+  dano:                            # planejado (módulo bio)
+    type: thermal_damage
+    physics: {heat: heat}
+    model: arrhenius
 studies:
   main:
     coupling_strategy: segregated
     steps:
       - {type: transient, span: {end: 600 s, step: 1 s}}
-outputs:                         # fase 2
-  fields: [temperature, potential, damage]
+outputs:                         # planejado: grandezas derivadas
+  fields: [temperature, electric_potential, damage]
   derived: [lesion_volume, max_temperature]
 ```
 
@@ -319,19 +356,37 @@ teoria (equação forte, forma fraca, hipóteses, limites e referências de cada
 ```mermaid
 flowchart TB
     F0["Fase 0 · Fundação<br/>repositório, CI, regras de camada, ADRs"] -->|"CI verde e regras aplicadas ✅"| F1
-    F1["Fase 1 · Núcleo + módulo de calor<br/>domínio, YAML, Gmsh, calor, CLI, XDMF"] -->|"MMS + analítica + caso COMSOL"| F2
+    F1["Fase 1 · Núcleo + módulo de calor<br/>domínio, YAML, Gmsh, calor, CLI, XDMF"] -->|"MMS + analítica + caso COMSOL ✅"| F2
     F2["Fase 2 · Elétrico, mecânico, multifísico<br/>MPI, sondas, leitura de .FCStd"] -->|"caso de validação publicado"| F3
     F3["Fase 3 · Biomédico, transporte, PDE genérica<br/>varreduras, relatórios"] -->|"simulações da tese rodando"| F4
     F4["Fase 4 · v1.0<br/>docs, workbench FreeCAD, DOI, artigo"] -->|"artigo submetido"| F5
     F5["Fase 5 · Interface gráfica"]
 ```
 
+### Situação em 09/12/2026
+
+As fases se sobrepõem: partes das fases 2 e 3 ficaram prontas antes do portão da fase 2.
+Detalhes no [CHANGELOG](https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md).
+
+| Fase | Situação | Já no repositório | Ainda não |
+| --- | --- | --- | --- |
+| 0 | Concluída | Monorepo, CI, Ruff, mypy estrito, import-linter, pre-commit, docs Sphinx, sistema de módulos e `omphys modules` | — |
+| 1 | Concluída (08/12/2026) | Domínio, YAML (`schema_version: 1`), primitivas do Gmsh e importação CAD, `omphys-heat` (estacionário, transiente, radiação) com MMS e soluções analíticas, `omphys run`, XDMF e manifesto da execução; comparação com o COMSOL em `benchmarks/validation/heat_plate_comsol` | — |
+| 2 | Em andamento | `omphys-electric` (`electric_currents`), `omphys-solid` (elástica linear, estado plano de tensão), `omphys-multiphysics` (`joule_heating`, `thermal_expansion`; segregado e monolítico, ADR 0018), MPI (testes em série e com `mpirun -n 2`), sondas (ADR 0019), mapeamento de nomes do CAD (RF-31), propriedades tabeladas em temperatura, física em parte das regiões (ADR 0025) | Hiperelasticidade (RF-15), eletrostática (RF-14), propriedades anisotrópicas (RF-08), relatório de qualidade de malha (RF-04), refinamento local (RF-05), leitura de `.FCStd` (RF-32; baixa prioridade desde a ADR 0021) |
+| 3 | Em andamento | `omphys-species` (RF-16), `omphys-pde` em forma de coeficientes e geral (RF-17, ADR 0026) com `omphys verify`, varreduras paramétricas (RF-22, ADR 0031), passos de autovalores e de segunda ordem no tempo (ADR 0028) | Módulo biomédico `omphys-bio` (RF-20; só o plano, ADR 0032 proposta), gráficos e relatórios (RF-27), parâmetros da planilha do FreeCAD (RF-33) |
+| 4 | Iniciada | Primeira versão 0.1.0 em preparação (workflow de release, metadados do Zenodo, receitas conda-forge), solver do Omphys na bancada FEM do FreeCAD em desenvolvimento (ADR 0021, `integrations/freecad_workbench`), instalador em um passo (ADR 0030; script do Windows), rascunho do artigo em `paper/` | Release publicada com DOI, artigo submetido |
+| 5 | Não iniciada | — | Interface gráfica |
+
+A CLI da RF-28 tem, em 09/12/2026, `validate`, `run`, `sweep`, `verify`, `cad`, `schema`,
+`modules` e `engine-file` ([referência da linha de comando](../reference/cli.md)); `report` e
+`bench` ainda não existem.
+
 ## Decisões pendentes
 
-| Decisão | Recomendação |
-| --- | --- |
-| Conta do repositório | Organização no GitHub desde o início |
-| Idioma da documentação | Inglês nas docs públicas; tutoriais em português depois |
-| Malha a partir de imagens | Ferramenta externa (3D Slicer, ITK) com importador |
-| Repositório dos módulos | Monorepo até a v1.0 |
-| Integração com FreeCAD | Em degraus: STEP com nomes (fase 1), `.FCStd` (fase 2), workbench (fase 4) |
+| Decisão | Recomendação | Situação em 09/12/2026 |
+| --- | --- | --- |
+| Conta do repositório | Organização no GitHub desde o início | O repositório é público, na conta do autor: `janioanselmo/Omphys` |
+| Idioma da documentação | Inglês nas docs públicas; tutoriais em português depois | Decidido (Jânio, 09/12/2026, ticket `DOCS_LANGUAGE`): inglês nas docs públicas; este documento, `CLAUDE.md` e `governance/` ficam em português |
+| Malha a partir de imagens | Ferramenta externa (3D Slicer, ITK) com importador | Em aberto |
+| Repositório dos módulos | Monorepo até a v1.0 | Adotado: todos os módulos em `modules/` |
+| Integração com FreeCAD | Em degraus: STEP com nomes (fase 1), `.FCStd` (fase 2), workbench (fase 4) | Emendada pela ADR 0021 (Jânio, 08/12/2026): primeiro um solver na bancada FEM do FreeCAD, workbench próprio depois e só se precisar; a leitura de `.FCStd` passa a baixa prioridade |
