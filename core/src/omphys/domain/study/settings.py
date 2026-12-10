@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass, field
 from enum import Enum
 
-from omphys.domain.shared import InvariantViolationError, Quantity
+from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
 
 _RELATIVE_SLACK = 1e-9
 
@@ -104,10 +104,97 @@ class LinearSolver(Enum):
         LU factorisation (MUMPS). Robust; memory grows fast with problem size.
     ITERATIVE
         Krylov method with a preconditioner. Scales to large problems.
+    FIELDSPLIT
+        For the block system of a monolithic coupled group: GMRES preconditioned
+        by blocks, one per physics (PETSc ``PCFIELDSPLIT``, see
+        :class:`FieldSplitSettings`). A physics of the step solved on its own
+        uses the iterative solver.
     """
 
     DIRECT = "direct"
     ITERATIVE = "iterative"
+    FIELDSPLIT = "fieldsplit"
+
+
+class FieldSplitType(Enum):
+    """How the blocks of a field-split preconditioner are combined (PETSc ``PCFIELDSPLIT``).
+
+    Attributes
+    ----------
+    ADDITIVE
+        Block Jacobi: each physics' diagonal block solved on its own, the
+        cross terms left to the Krylov method.
+    MULTIPLICATIVE
+        Block Gauss-Seidel: the physics in solve order, each with the latest
+        values of the earlier ones (the lower cross terms). The default.
+    SCHUR
+        Block factorisation of a group of two physics: the first block, then
+        the Schur complement of the second, approximated with the diagonal of
+        the first (``selfp``).
+    """
+
+    ADDITIVE = "additive"
+    MULTIPLICATIVE = "multiplicative"
+    SCHUR = "schur"
+
+
+class BlockSolver(Enum):
+    """Approximate solver of one physics' diagonal block in a field-split preconditioner.
+
+    Attributes
+    ----------
+    AMG
+        Algebraic multigrid, chosen by the field: BoomerAMG (hypre) for a
+        scalar field, smoothed aggregation (GAMG) with the rigid-body modes
+        as near-null space for a vector field. The default.
+    HYPRE
+        One BoomerAMG V-cycle.
+    GAMG
+        One GAMG V-cycle (with the rigid-body modes for a vector field).
+    LU
+        Exact solve of the block by LU (MUMPS).
+    """
+
+    AMG = "amg"
+    HYPRE = "hypre"
+    GAMG = "gamg"
+    LU = "lu"
+
+
+@dataclass(frozen=True, slots=True)
+class FieldSplitSettings:
+    """Settings of the field-split preconditioner of a monolithic block system (ADR 0018).
+
+    Parameters
+    ----------
+    type : FieldSplitType, optional
+        How the blocks are combined; multiplicative by default.
+    blocks : tuple of (Identifier, BlockSolver), optional
+        Solver of some physics' blocks, by physics label; the others use
+        :attr:`BlockSolver.AMG`. Each label at most once.
+
+    Raises
+    ------
+    InvariantViolationError
+        If a physics is given twice.
+    """
+
+    type: FieldSplitType = FieldSplitType.MULTIPLICATIVE
+    blocks: tuple[tuple[Identifier, BlockSolver], ...] = ()
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        object.__setattr__(self, "blocks", tuple(self.blocks))
+        labels = [label for label, _ in self.blocks]
+        twice = sorted({str(label) for label in labels if labels.count(label) > 1})
+        if twice:
+            msg = f"fieldsplit blocks give physics {', '.join(twice)} more than once"
+            raise InvariantViolationError(msg)
+
+    def solver_of(self, label: Identifier | str) -> BlockSolver:
+        """Return the block solver of a physics (:attr:`BlockSolver.AMG` if not given)."""
+        wanted = Identifier(str(label))
+        return next((s for name, s in self.blocks if name == wanted), BlockSolver.AMG)
 
 
 class CouplingStrategy(Enum):
@@ -241,17 +328,27 @@ class SolverSettings:
         :data:`DEFAULT_ABSOLUTE_TOLERANCE`.
     max_iterations : int, optional
         Newton iteration limit; at least 1.
+    fieldsplit : FieldSplitSettings, optional
+        The field-split preconditioner, with ``linear_solver`` fieldsplit only;
+        its defaults when not given.
 
     Raises
     ------
     InvariantViolationError
-        If a tolerance or the iteration limit is out of range.
+        If a tolerance or the iteration limit is out of range, or ``fieldsplit``
+        is given with another linear solver.
     """
 
     linear_solver: LinearSolver = LinearSolver.DIRECT
     relative_tolerance: float = 1e-8
     absolute_tolerance: float | None = None
     max_iterations: int = 25
+    fieldsplit: FieldSplitSettings | None = None
+
+    @property
+    def split(self) -> FieldSplitSettings:
+        """The field-split settings: the given ones, else the defaults."""
+        return FieldSplitSettings() if self.fieldsplit is None else self.fieldsplit
 
     @property
     def absolute_floor(self) -> float:
@@ -271,4 +368,10 @@ class SolverSettings:
             raise InvariantViolationError(msg)
         if type(self.max_iterations) is not int or self.max_iterations < 1:
             msg = f"max_iterations must be a positive integer, got {self.max_iterations!r}"
+            raise InvariantViolationError(msg)
+        if self.fieldsplit is not None and self.linear_solver is not LinearSolver.FIELDSPLIT:
+            msg = (
+                "fieldsplit settings are read only with linear_solver: fieldsplit, "
+                f"not {self.linear_solver.value}"
+            )
             raise InvariantViolationError(msg)

@@ -467,6 +467,15 @@ def _coupling_lines(entries: Iterable[Mapping[str, Any]]) -> list[str]:
                 f": {e['iterations']} iteration(s) in {e['solves']} solve(s), at most "
                 f"{e['max_iterations_per_solve']} per solve; last residuals {residuals}"
             )
+        linear = e.get("linear_solver", {})
+        if linear.get("type", "direct") != "direct" and linear.get("newton_iterations"):
+            kind = linear["type"]
+            if "fieldsplit_type" in linear:
+                kind += f" {linear['fieldsplit_type']}"
+            line += (
+                f"; linear solver {kind}: {linear['linear_iterations']} iteration(s), "
+                f"{linear['linear_iterations_per_newton']:g} per Newton iteration"
+            )
         lines.append(line)
         for q in e.get("quantities", ()):
             where = "total" if q["region"] is None else f"region {q['region']}"
