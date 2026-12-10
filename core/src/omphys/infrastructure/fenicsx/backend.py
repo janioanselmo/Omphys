@@ -224,8 +224,9 @@ class FenicsxSolverBackend:
     :mod:`~omphys.infrastructure.fenicsx.blocks`); the formulation must define
     ``contact`` (see :class:`~omphys.infrastructure.fenicsx.context.Contact`).
     Stationary and transient steps, linear or nonlinear (Newton's method and
-    the θ scheme on the block system, adaptive steps included); not for a
-    quasi-static physics. Its output is written per group
+    the θ scheme on the block system, adaptive steps included); a quasi-static
+    physics (an electrical contact resistance) in stationary steps only. Its
+    output is written per group
     (:class:`~omphys.infrastructure.fenicsx.output.BrokenFieldOutput`), at the
     same instants as a continuous field; its probes, table checks and field
     summary use the field on the whole mesh as a discontinuous Lagrange
@@ -973,13 +974,14 @@ class FenicsxSolverBackend:
                 "break the field on an interface"
             )
             raise SimulationError(msg)
-        if setup.quasi_static:
+        transient = isinstance(step, Transient)
+        if setup.quasi_static and transient:
             msg = (
                 f"physics {label}: a quasi-static physics with a condition that breaks the "
-                "field on an interface is not solved yet (ADR 0020)"
+                "field on an interface is solved in stationary steps only, not in a "
+                "transient step yet (ADR 0020)"
             )
             raise SimulationError(msg)
-        transient = isinstance(step, Transient)
         context = FenicsxContext(model, mesh, setup, step)
         context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
         try:
@@ -1193,6 +1195,10 @@ class FenicsxSolverBackend:
             if not isinstance(item, BoundaryReaction):
                 flows = integrate_over_boundaries(context, item.integrand)
                 quantities.extend((item.name, b, item.unit, v, instant, None) for b, v in flows)
+                quantities.extend(
+                    (item.name, b, item.unit, v, instant, sides)
+                    for b, sides, v in integrate_over_interfaces(context, item.integrand)
+                )
                 continue
             try:
                 quantities.extend(
@@ -1610,6 +1616,38 @@ def integrate_over_boundaries(context: FenicsxContext, integrand: Any) -> list[t
             continue
         local = fem.assemble_scalar(context.form(integrand * context.ds([name])))
         values.append((str(name), float(comm.allreduce(float(local), op=MPI.SUM))))
+    return values
+
+
+def integrate_over_interfaces(
+    context: FenicsxContext, integrand: Any
+) -> list[tuple[str, tuple[str, str], float]]:
+    """Integrate the interface entries of a mapping of integrands, summed over the processes.
+
+    ``integrand`` is a :class:`BoundaryIntegrand` value; only a mapping whose
+    keys name interfaces gives anything (each integrand restricted by the module,
+    integrated with :meth:`FenicsxContext.dS`, so with ``'+'`` on the first region
+    of ``between``). Each interior facet is owned by one process.
+
+    Returns
+    -------
+    list of (str, (str, str), float)
+        Interface name, its (first, second) regions and value, in model order.
+    """
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    if not isinstance(integrand, Mapping):
+        return []
+    comm = context.mesh.comm
+    values = []
+    for name in context.model.geometry.interface_names:
+        if str(name) not in integrand:
+            continue
+        local = fem.assemble_scalar(context.form(integrand[str(name)] * context.dS([name])))
+        first, second = context.interface_sides(name)
+        total = float(comm.allreduce(float(local), op=MPI.SUM))
+        values.append((str(name), (str(first), str(second)), total))
     return values
 
 

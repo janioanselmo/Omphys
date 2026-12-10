@@ -13,6 +13,7 @@ and a short README explaining what it shows.
 | [`thermal/wall_sweep`](thermal/wall_sweep/README.md) | A parametric sweep (`omphys sweep`): the steel wall for 3 conductivities x 4 thicknesses, the thickness driving geometry, mesh and probe; `sweep.csv` against the closed form at all 12 points. |
 | [`thermal/fin_sweep`](thermal/fin_sweep/README.md) | A sweep of the heat transfer coefficient on an aluminium fin (5 points): tip temperature and heat flow through the base against the fin formula with a convective tip. |
 | [`electric/busbar`](electric/busbar/README.md) | Stationary electric currents in a copper busbar with 10 mV between its ends: the boundary `current` against Ohm's law (R = L/(σA)). |
+| [`electric/busbar_joint`](electric/busbar_joint/README.md) | Two copper bars from a STEP file joined with an electrical contact resistance: the potential jumps at the joint; current and `contact_power` against resistances in series. |
 | [`solid/cantilever`](solid/cantilever/README.md) | Linear elastic steel cantilever in plane stress (P2): tip deflection against Euler-Bernoulli, reaction force at the clamp, von Mises stress. |
 | [`solid/cantilever_modes`](solid/cantilever_modes/README.md) | Natural frequencies of a 3D steel cantilever (P2, `eigenfrequency` step): the first bending pairs against Euler-Bernoulli, mode shapes as an XDMF series indexed by mode number. |
 | [`species/reactive_channel`](species/reactive_channel/README.md) | Steady transport along a channel with plug flow, dispersion and first-order decay, SUPG on (the default): outlet concentration and molar flows against the closed form. |
@@ -26,6 +27,7 @@ and a short README explaining what it shows.
 ```bash
 uv run omphys validate examples/thermal/copper_slab/model.yaml
 omphys run examples/electric/busbar/model.yaml        # electric currents: 298 A for 10 mV
+omphys run examples/electric/busbar_joint/model.yaml  # contact resistance: 186.7 A, 0.697 W in the joint
 omphys run examples/solid/cantilever/model.yaml       # linear elasticity: 0.160 mm at the tip
 omphys run examples/solid/cantilever_modes/model.yaml # natural frequencies: 40.8 Hz (twice)
 omphys run examples/species/reactive_channel/model.yaml  # species: c = 0.3686 mol/m^3 at the outlet

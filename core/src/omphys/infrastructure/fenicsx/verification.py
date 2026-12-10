@@ -12,7 +12,8 @@ ADR 0026, item 5 (verification plan, test 10). For a manufactured solution
 
 where :math:`R` is the strong residual of the equation and :math:`b` that of
 the natural boundary conditions (the outward flux of :math:`u_m` and the
-condition's own terms). Dirichlet boundaries take :math:`u_m`. Then
+condition's own terms). Dirichlet boundaries, and the boundaries the
+verification fixes (``ManufacturedSolution.fixed``), take :math:`u_m`. Then
 :math:`u_m` solves the discrete problem's continuous counterpart exactly, and
 the error must fall at the rates of the elements. Because :math:`M` comes from
 the strong operator, not from the weak form, a sign or a term missing in the
@@ -136,6 +137,8 @@ class FenicsxManufacturedSolver:
                 if setup.interface.boundary_condition_type(bc.type).kind
                 is BoundaryConditionKind.DIRICHLET
             ]
+            if verification.fixed:  # --per-term: natural conditions taken out
+                bcs.append(context.dirichlet(space, verification.fixed, verification.solution))
             settings = SolverSettings(relative_tolerance=1e-10, absolute_tolerance=1e-300)
             options = newton_options(settings, petsc_options(settings))
             NewtonSolver(residual, u, bcs, options, f"verify_{next(_SOLVES)}_").solve()

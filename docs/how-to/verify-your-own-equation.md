@@ -81,8 +81,9 @@ omphys verify examples/pde/manufactured/model.yaml --per-term
 
 repeats the study for `diffusion` alone and then for `diffusion` with each
 other coefficient of the equation (`mass` and `damping` stay out: the
-verification is stationary), after the study of the whole equation, and prints
-one line per term below the table above (measured on 2026-12-09):
+verification is stationary), after the study of the whole equation, then for
+each `flux` condition alone, and prints one line per run below the table above
+(measured on 2026-12-09):
 
 ```text
 ok  term diffusion: L2 rate 3.26, H1 rate 2.13
@@ -91,19 +92,27 @@ ok  term convection: L2 rate 3.26, H1 rate 2.13
 ok  term absorption: L2 rate 3.26, H1 rate 2.13
 ok  term conservative_source: L2 rate 3.26, H1 rate 2.13
 ok  term source: L2 rate 3.26, H1 rate 2.13
+ok  condition flux on fed (boundary_conditions[1]): L2 rate 3.26, H1 rate 2.13
 ```
 
-A failing term is named on its own line: with a convection term of the wrong
-sign in the weak form, only `ERR term convection: L2 rate -0.00, H1 rate 0.00`
-fails, so a wrong sign or unit is found without reading the weak form. The
-boundary conditions
-stay as written in every run. It needs a `diffusion` (it keeps each run well
+In the term runs the boundaries of the `flux` conditions are held at the
+manufactured solution instead (Dirichlet conditions stay), so a wrong boundary
+term cannot fail them; each `condition` run then solves `diffusion` alone with
+that one `flux` condition (the other flux boundaries held), so a wrong `g` or
+`q` is named there.
+
+A failing term or condition is named on its own line: with a convection term
+of the wrong sign in the weak form, only `ERR term convection: L2 rate -0.00,
+H1 rate 0.00` fails; with a flux `g` counted twice in the weak form, the whole
+equation and only `ERR condition flux on fed (boundary_conditions[1])` fail
+(P1: L2 rate −0.06; every term 2.13 to 2.14). A wrong sign or unit is found
+without reading the weak form. It needs a `diffusion` (it keeps each run well
 posed), and it is refused with `by_region`.
 
 ## 4. When it fails
 
 - **Rates near 0** (the error does not fall): the equation solved is not the
-  one written; `--per-term` says which term. Check the units of each coefficient (`omphys validate` already
+  one written; `--per-term` says which term or condition. Check the units of each coefficient (`omphys validate` already
   did), the sign convention of `flux` (an *inward* flux, `−n·Γ = g − q u`) and
   that `conservative_convection` (α, in the flux) and `convection` (β, outside
   it) are not swapped.

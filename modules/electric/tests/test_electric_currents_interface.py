@@ -10,6 +10,7 @@ from omphys_electric import MANIFEST
 from omphys_electric.domain import ELECTRIC_CURRENTS
 
 EXAMPLE = Path(__file__).parents[3] / "examples" / "electric" / "busbar" / "model.yaml"
+JOINT = EXAMPLE.parents[1] / "busbar_joint" / "model.yaml"
 
 
 def test_interface_matches_manifest_and_entry_point() -> None:
@@ -25,6 +26,8 @@ def test_variables_conditions_sources_and_properties() -> None:
         "electric_potential": BoundaryConditionKind.DIRICHLET,
         "ground": BoundaryConditionKind.DIRICHLET,
         "normal_current_density": BoundaryConditionKind.NEUMANN,
+        "electrical_contact": BoundaryConditionKind.CONTACT,
+        "thin_resistive_layer": BoundaryConditionKind.CONTACT,
     }
     placements = {str(b.name): b.placement for b in ELECTRIC_CURRENTS.boundary_condition_types}
     assert placements["normal_current_density"] is Placement.OUTER
@@ -70,13 +73,51 @@ def test_varies_in_follows_adr_0015() -> None:
         ("electric_potential", "electric_potential"): {space, time},
         ("normal_current_density", "current_density"): {space, time},
         ("current_source", "current_source"): {space, time},
+        # On an interface, a value may not depend on the potential (ADR 0020, rule 6).
+        ("electrical_contact", "contact_resistance"): {space, time},
+        ("thin_resistive_layer", "thickness"): {space, time},
+        ("thin_resistive_layer", "electrical_conductivity"): {space, time},
     }
 
 
-def test_example_validates_without_the_fem_engine() -> None:
+def test_contacts_go_on_interfaces_and_break_the_potential() -> None:
+    types = ELECTRIC_CURRENTS.boundary_condition_types
+    breaking = [str(b.name) for b in types if b.kind.breaks_field]
+    assert breaking == ["electrical_contact", "thin_resistive_layer"]
+    assert all(
+        ELECTRIC_CURRENTS.boundary_condition_type(name).placement is Placement.INTERFACE
+        for name in breaking
+    )
+
+
+def test_electrical_contact_takes_a_positive_resistance_per_area() -> None:
+    [resistance] = ELECTRIC_CURRENTS.boundary_condition_type("electrical_contact").parameters
+    assert str(resistance.name) == "contact_resistance"
+    resistance.check(Quantity.parse("1e-5 ohm*m**2"))
+    resistance.check(Quantity.parse("0.1 ohm*cm**2"))
+    with pytest.raises(InvariantViolationError, match="greater than 0"):
+        resistance.check(Quantity.parse("0 ohm*m**2"))
+    with pytest.raises(UnitError, match=r"got 2 ohm$"):
+        resistance.check(Quantity.parse("2 ohm"))
+
+
+def test_thin_resistive_layer_takes_a_thickness_and_a_conductivity() -> None:
+    layer = ELECTRIC_CURRENTS.boundary_condition_type("thin_resistive_layer")
+    thickness, sigma = layer.parameters
+    assert (str(thickness.name), str(sigma.name)) == ("thickness", "electrical_conductivity")
+    assert thickness.required and sigma.required
+    thickness.check(Quantity.parse("10 um"))
+    sigma.check(Quantity.parse("1 S/m"))
+    for spec, zero in ((thickness, "0 m"), (sigma, "0 S/m")):
+        with pytest.raises(InvariantViolationError, match="greater than 0"):
+            spec.check(Quantity.parse(zero))
+
+
+@pytest.mark.parametrize("example", [EXAMPLE, JOINT], ids=["busbar", "busbar_joint"])
+def test_example_validates_without_the_fem_engine(example: Path) -> None:
     from omphys.interfaces.api import validate
 
-    report = validate(EXAMPLE)
+    report = validate(example)
     assert report.ok, [str(p) for p in report.problems]
 
 

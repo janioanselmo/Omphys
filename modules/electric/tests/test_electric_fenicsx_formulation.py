@@ -10,7 +10,7 @@ from omphys.domain.physics import BoundaryCondition, Parameters, PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity, si_symbol
 from omphys_electric.domain import ELECTRIC_CURRENTS
 from omphys_electric.infrastructure.fenicsx import ELECTRIC_FENICSX, ElectricFenicsxFormulation
-from omphys_electric.infrastructure.fenicsx.formulation import CURRENT_UNITS, _guess
+from omphys_electric.infrastructure.fenicsx.formulation import CURRENT_UNITS, POWER_UNITS, _guess
 
 
 def test_published_formulation_follows_the_model_degree() -> None:
@@ -38,6 +38,8 @@ def test_no_mass_and_current_units() -> None:
     assert ELECTRIC_FENICSX.mass(None, None, None) is None  # type: ignore[arg-type,func-returns-value]
     assert ELECTRIC_FENICSX.supports_axisymmetric
     assert CURRENT_UNITS == {"m^2": "A", "m": "A/m", "1": "A/m^2"}
+    assert POWER_UNITS == {"m^2": "W", "m": "W/m", "1": "W/m^2"}
+    assert callable(ELECTRIC_FENICSX.contact)  # conditions that break the potential (ADR 0020)
 
 
 def test_outputs_use_named_si_units() -> None:
@@ -45,6 +47,7 @@ def test_outputs_use_named_si_units() -> None:
     assert potential.si_unit == "kg*m**2/A/s**3"
     assert potential.si_symbol == "V"
     assert all(si_symbol(unit) == unit for unit in CURRENT_UNITS.values())
+    assert all(si_symbol(unit) == unit for unit in POWER_UNITS.values())
 
 
 def test_newton_starts_from_the_mean_given_potential() -> None:

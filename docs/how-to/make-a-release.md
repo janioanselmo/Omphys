@@ -76,11 +76,14 @@ These steps need the author's accounts; nothing in the repository can do them.
    | Owner | `janioanselmo` |
    | Repository name | `Omphys` |
    | Workflow name | `release.yml` |
-   | Environment name | `pypi` |
+   | Environment name | `pypi` for `omphys`; `pypi-<name>` for the others (`pypi-omphys-heat`, ...) |
 
-   A pending publisher does not reserve the name: until the first upload, anyone can take
+   PyPI accepts a pending publisher for only one project per repository, workflow and
+   environment, so each package has its own environment (the `pypi` job of `release.yml`
+   runs one job per package). A pending publisher does not reserve the name: until the first upload, anyone can take
    it. Make the first release soon after.
-2. **GitHub environment `pypi`.** *Settings → Environments → New environment* `pypi`; under
+2. **GitHub environments `pypi` and `pypi-<name>`** (one per package, as in the matrix of
+   the `pypi` job). *Settings → Environments → New environment*; under
    *Deployment protection rules*, tick *Required reviewers* and add yourself; under
    *Deployment branches and tags*, allow only tags matching `v*.*.*`. A tag then publishes
    only after you approve the run.
