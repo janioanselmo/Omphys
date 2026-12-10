@@ -101,6 +101,33 @@ class CouplingTerm:
 
 
 @dataclass(slots=True)
+class CouplingEnergy:
+    r"""The energy a coupling's terms store in one physics when its field is zero (ADR 0028).
+
+    A term :math:`g(v)` linear in the test function and independent of the
+    receiving field :math:`u` (a thermal stress) is the derivative of the energy
+    :math:`E_c(u) = g(u) + c`, where :math:`c` does not depend on :math:`u`; the
+    stored energy of the physics is then :math:`\tfrac12 a(u, u) + E_c(u)`. The
+    backend forms :math:`g(u)` itself; the coupling gives :math:`c` (for a thermal
+    strain :math:`\tfrac12 \int \varepsilon_{th} : C : \varepsilon_{th}\,dx`, the
+    energy of the fully restrained strain). Used for the energies of a physics
+    solved with inertia; a term whose coupling gives no energy counts as a load
+    (its work is reported with the work of the loads).
+
+    Parameters
+    ----------
+    role : str
+        The role whose physics stores it (one the coupling ``writes``).
+    form : Any
+        UFL functional (a scalar integrand times a measure), in J (J/m on plane
+        2D models); it may contain the fields of every bound physics and the time.
+    """
+
+    role: str
+    form: Any
+
+
+@dataclass(slots=True)
 class RegionIntegrand:
     """A quantity a coupling reports for each of its regions: the integral of a UFL expression.
 
@@ -128,7 +155,10 @@ class FenicsxCoupling(Protocol):
 
     A coupling may also define ``region_quantities(group, setup)``, returning
     a list of :class:`RegionIntegrand` evaluated after the solve (at the end of
-    a transient step), e.g. the Joule power, for the energy check ``P = V I``.
+    a transient step), e.g. the Joule power, for the energy check ``P = V I``;
+    and ``zero_field_energy(group, setup)``, returning a list of
+    :class:`CouplingEnergy`, asked only when a physics it writes into is solved
+    with inertia (the energy balance of ADR 0028).
     """
 
     def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:

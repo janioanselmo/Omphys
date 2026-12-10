@@ -35,12 +35,14 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.coupling import CouplingSetup
 from omphys.domain.materials import ConstantModel
 from omphys.domain.shared import Identifier
-from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingTerm
+from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingEnergy, CouplingTerm
 from omphys.infrastructure.fenicsx.expressions import interpolate_table
 
 EIGENSTRAIN_KEY = "solid.eigenstrain"
 """Where the solid formulation publishes its eigenstrain function (``omphys_solid``)."""
 EXPANSION = "thermal_expansion_coefficient"
+PLANE_STRESS = "solid_mechanics_plane_stress"
+"""The solid interface in plane stress, whose restrained thermal strain stores less energy."""
 
 
 class ThermalExpansionFenicsx:
@@ -118,6 +120,30 @@ class ThermalExpansionFenicsx:
         regions = solid.context.model.coupling_regions(setup)
         integrand = add(self.thermal_strain(group, setup), solid.test)
         return [CouplingTerm("solid", -integrand * solid.context.dx(regions))]
+
+    def zero_field_energy(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingEnergy]:
+        r"""Return the elastic energy of the fully restrained thermal strain, in J (J/m in 2D).
+
+        With :math:`s = \alpha (T - T_{ref})` and the isotropic strain :math:`s
+        \mathbf{I}`, :math:`\tfrac12 \varepsilon_{th} : C : \varepsilon_{th} =
+        \tfrac32 E s^2 / (1 - 2\nu)` (3D, axisymmetric and plane strain, where
+        :math:`\varepsilon_{zz}` is restrained) and :math:`E s^2 / (1 - \nu)` in plane
+        stress (:math:`\sigma_{zz} = 0`). With the term :math:`g(\mathbf{u})` it makes
+        the solid's stored energy :math:`\tfrac12 a(\mathbf{u}, \mathbf{u}) + g(\mathbf{u})
+        + c = \tfrac12 \int (\varepsilon - \varepsilon_{th}) : C : (\varepsilon -
+        \varepsilon_{th})`, for the energy balance of a dynamic solid (ADR 0028).
+        """
+        solid = group["solid"]
+        context = solid.context
+        regions = context.model.coupling_regions(setup)
+        strain = self.thermal_strain(group, setup)[0, 0]
+        young = context.material_field("youngs_modulus")
+        nu = context.material_field("poissons_ratio")
+        if str(context.setup.interface.name) == PLANE_STRESS:
+            density = young * strain**2 / (1 - nu)
+        else:
+            density = 1.5 * young * strain**2 / (1 - 2 * nu)
+        return [CouplingEnergy("solid", density * context.dx(regions))]
 
 
 THERMAL_EXPANSION_FENICSX = ThermalExpansionFenicsx()

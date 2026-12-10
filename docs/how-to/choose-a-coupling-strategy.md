@@ -86,5 +86,7 @@ coupling (steady, step 1): electric + heat; monolithic (tolerance 1e-10, at most
   `max_iterations`), or delete them.
 - **Same answer.** Both strategies converge to the same discrete solution;
   running both on a coarse mesh is a quick check of a new coupled model.
-- **Not yet.** Adaptive time steps are refused for coupled physics with either
-  strategy.
+- **Adaptive steps.** Both strategies take `adaptive:`; a solid with inertia in the
+  group is measured by the Zienkiewicz–Xie estimate (ADR 0028). Give
+  `absolute_tolerance` in metres when the displacement starts at rest: it bounds the
+  displacement only.

@@ -263,3 +263,17 @@ def test_relative_error_without_absolute_tolerance_is_relative_to_the_field() ->
     assert c.relative_error(1e-9, 0.0) == math.inf
     with_absolute = StepController(AdaptiveStepping(absolute_tolerance=q("1 K")), 1.0, 10.0)
     assert with_absolute.relative_error(1e-9, 0.0) < math.inf  # a field at zero is fine
+
+
+def test_an_absolute_tolerance_bounds_only_the_fields_of_its_unit() -> None:
+    settings = AdaptiveStepping(1e-4, absolute_tolerance=q("1 nm"))
+    assert settings.for_unit("m") is settings
+    assert settings.for_unit("mm") is settings
+    temperature = settings.for_unit("K")
+    assert temperature.absolute_tolerance is None
+    assert temperature.tolerance == settings.tolerance
+    assert AdaptiveStepping().for_unit("K") == AdaptiveStepping()
+    c = StepController(settings, 1.0, 10.0)
+    assert c.relative_error(1e-9, 0.0) == pytest.approx(1e-4)  # 1 nm / (1 nm / 1e-4)
+    assert c.relative_error(1e-9, 0.0, 0.0) == math.inf  # the floor of a field in kelvin
+    assert c.relative_error(0.03, 300.0, 0.0) == pytest.approx(1e-4)

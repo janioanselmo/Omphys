@@ -132,11 +132,29 @@ temperature of 300 K) hide the error of the smaller (a potential of a few
 millivolts); the maximum asks every field to meet the tolerance on its own
 scale. The quasi-static members are measured too: their error at the new
 instant is what the error of the time-dependent fields makes of them.
-`absolute_tolerance` must have the unit of every solved field, so it is
-usually left out for coupled groups (`omphys validate` says so). A step whose
+`absolute_tolerance` bounds the fields of its unit (it must have the unit of at
+least one solved field, `omphys validate` says so); the others are measured
+relative to their size. A step whose
 coupled solve fails (Newton's method, the linear solver or the segregated loop
-not converging) is retried with a quarter of the step. Physics with inertia
-(second-order fields) in a coupled group keep a fixed step for now.
+not converging) is retried with a quarter of the step.
+
+A member with inertia (a solid with `dynamics: dynamic`, generalized-α, ADR
+0028) is measured by the Zienkiewicz–Xie estimate of the attempt with h,
+e_i = h² |β − 1/6| ‖a_{i,n+1} − a_{i,n}‖_∞ / (max(‖u_{i,n+1}‖_∞, ‖u_{i,n}‖_∞) + atol/tol),
+as for a lone dynamic physics. If the other members are quasi-static, that one
+solve is the attempt (order 2); if one has a first time derivative, the halves
+are solved for it as above and the inertial member's estimate (of a step h) is
+on the safe side. A rejected attempt also restores the velocity, acceleration,
+work and dissipation. A displacement starting at rest has no size of its own
+to be relative to, so give `absolute_tolerance` in metres (with a temperature in
+the group it bounds the displacement only). Measured on the bar of
+`test_thermal_expansion_adaptive.py` (ρ∞ = 1, end at 2.25 T): the solid alone in
+the step from its first mode shape (the heat solved before), errors 5.2e-2 and
+1.0e-2 of the amplitude at tol 1e-3 and 1e-4 in 84 and 189 steps (slope 0.70;
+1.6e-3 in 489 steps at 1e-5); heat (Crank–Nicolson, source sin²(πt/T)) and
+solid together, errors 2.0e-2 and 4.4e-3 of αΔT L against a fixed step of T/400
+in 39 and 81 steps (slope 0.67; 1.1e-3 in 167 steps at 1e-5, against T/2000); theory 2/3; the
+same under `mpirun -n 2`.
 
 Measured (serial and `mpirun -n 2`): on the coupled manufactured solution
 (1D, P2), the error at the end scales as tol^0.51 (backward Euler, theory 1/2)
@@ -303,6 +321,37 @@ Measured serial and with `mpirun -n 2` (same numbers),
 | Transient heat (T uniform, rising linearly), quasi-static plane-stress solid | u = αΔT(t) **x** to 1e-9 at every instant (t = 0 to 2 s, Δt = 0.5 s) |
 | Coupled MMS (plane strain, T and **u** manufactured, sources as expressions) | P1 rate 1.96, P2 rate 3.09 (pointwise, 16 points off the nodes); both strategies identical |
 
+**With inertia.** A solid with `dynamics: dynamic` is a generalized-α member of
+the coupled loop (ADR 0028): its rows are M a_{n+1−α_m} + C v_{n+1−α_f} +
+(1 − α_f) R(u_{n+1}, t_{n+1}) + α_f R(u_n, t_n), R the stationary residual with
+the thermal term, the old level of every member's field in the second. The
+energies in `engine.dynamics` then use the elastic energy of the strain left
+after the thermal one,
+
+```{math}
+S = \tfrac12 \int (\boldsymbol{\varepsilon} - \boldsymbol{\varepsilon}_{th}) : \mathbf{C} :
+(\boldsymbol{\varepsilon} - \boldsymbol{\varepsilon}_{th}) \, \mathrm{d}x
+= \tfrac12 a(\mathbf{u}, \mathbf{u}) + g(\mathbf{u}) + c ,
+```
+
+with g(**u**) the coupling term at the displacement (the backend forms it) and c
+the energy of the fully restrained thermal strain, which the coupling gives
+(`zero_field_energy`): (3/2) E s² / (1 − 2ν) per unit volume in 3D, axisymmetric
+and plane strain (ε_zz restrained), E s² / (1 − ν) in plane stress, s = αΔT. The
+work of a step is that of the loads of L and of coupling terms without such an
+energy, −Δu·((1 − α_f) ℓ_{n+1} + α_f ℓ_n), plus the work of the heating,
+E_c(T_{n+1}, ū) − E_c(T_n, ū) with E_c = g + c and ū = (u_n + u_{n+1})/2. With
+ρ∞ = 1, kinetic + S + dissipated − work is constant to round-off, whatever the
+time dependence of the temperature. Measured
+(`test_thermal_expansion_dynamic.py`, bar fixed at one end on rollers, plane
+stress, ν = 0, P2, Δt = T/100): heated at once by ΔT, S at rest = E s² A L
+(the rollers keep the y half for ever), balance drift 2.1e-13 of it, largest
+kinetic energy 0.488 of it (the x half, sampled every T/100), both strategies;
+heated by a ramp lasting one period, drift 1.4e-14, final work 0.500011 E s² A L
+(the y half; the bar ends at rest, kinetic 5.5e-6); with 10 % stiffness damping
+and a sudden 10 MPa end traction, drift 3.4e-14 of the work, 7.35 % of it
+dissipated.
+
 Example: [`examples/multiphysics/thermal_stress_pipe`](https://github.com/janioanselmo/Omphys/tree/main/examples/multiphysics/thermal_stress_pipe).
 
 ## Writing a coupling module
@@ -310,7 +359,9 @@ Example: [`examples/multiphysics/thermal_stress_pipe`](https://github.com/janioa
 A coupling interface (`omphys.domain.coupling.CouplingInterface`) is published
 in the entry-point group `omphys.couplings` and its FEniCSx terms
 (`omphys.infrastructure.fenicsx.coupling.FenicsxCoupling`: a `terms(group,
-setup)` method returning `CouplingTerm`s, optionally `region_quantities`) in
+setup)` method returning `CouplingTerm`s, optionally `region_quantities`, and
+`zero_field_energy` returning `CouplingEnergy`s for the energy balance of a physics
+with inertia; without it the coupling's terms count as loads there) in
 `omphys.fenicsx.couplings`, both under the coupling's name. A written role
 must declare the unit of its residual (W/m³ for heat), and a term is added to
 the residual, so a source enters with a minus sign. A coupling module imports
