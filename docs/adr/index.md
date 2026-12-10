@@ -42,5 +42,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0033-incompressible-flow-module
 0034-physics-options-and-hyperelasticity
 0035-setup-field-names
+0036-own-graphical-interface
 template
 ```

@@ -65,8 +65,9 @@ plus sources.
 | --- | --- |
 | Material property | `electrical_conductivity` (S/m), constant or tabulated |
 | Boundary conditions | `electric_potential`, `ground`, `normal_current_density` (A/m²); no condition = insulated |
+| Interfaces | fixed potential or ground, contact resistance (`electrical_contact`, Ω·m²), thin resistive layer |
 | Sources | `current_source` (A/m³) |
-| Boundary quantity | `current` (A, positive leaving) |
+| Boundary quantity | `current` (A, positive leaving); `contact_power` (W) on contact interfaces |
 | Time | quasi-static: in a transient step the potential is solved at each instant, with no time derivative |
 
 Tutorial: [Electric currents in a busbar](electric-busbar.md).

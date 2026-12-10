@@ -9,7 +9,8 @@
 # release.
 #
 # The packages released are the ones listed in scripts/release.py (PACKAGES): to release a new
-# module, add its folder there; every package needs its own pending trusted publisher on PyPI.
+# module, add its folder there; every package needs its own pending trusted publisher on PyPI and its own
+# environment in the pypi job's matrix.
 # One-time setup and the release steps: docs/how-to/make-a-release.md.
 name: Release
 
@@ -57,14 +58,28 @@ jobs:
       version: ${{ github.ref_name }}
       release: true
 
+  # One job per package, each in its own environment: PyPI accepts a pending trusted publisher
+  # for one project per (repository, workflow, environment), so the first upload of every new
+  # project needs its own environment (Jânio, 10/12/2026). Every environment has the same
+  # required reviewer and only allows v*.*.* tags; the review dialog approves them together.
   pypi:
-    name: Publish to PyPI
+    name: Publish ${{ matrix.package }} to PyPI
     needs: [build, image]
     runs-on: ubuntu-24.04
-    # Give this environment a required reviewer: a tag then publishes only after approval.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: omphys, prefix: omphys-, environment: pypi }
+          - { package: omphys-heat, prefix: omphys_heat-, environment: pypi-omphys-heat }
+          - { package: omphys-electric, prefix: omphys_electric-, environment: pypi-omphys-electric }
+          - { package: omphys-solid, prefix: omphys_solid-, environment: pypi-omphys-solid }
+          - { package: omphys-species, prefix: omphys_species-, environment: pypi-omphys-species }
+          - { package: omphys-pde, prefix: omphys_pde-, environment: pypi-omphys-pde }
+          - { package: omphys-multiphysics, prefix: omphys_multiphysics-, environment: pypi-omphys-multiphysics }
     environment:
-      name: pypi
-      url: https://pypi.org/project/omphys/
+      name: ${{ matrix.environment }}
+      url: https://pypi.org/project/${{ matrix.package }}/
     permissions:
       id-token: write # Trusted Publishing (OIDC) and attestations
     steps:
@@ -72,8 +87,17 @@ jobs:
         with:
           name: dist
           path: dist/
-      # Uploads every file in dist/ (all packages), each with its attestation.
+      - name: Keep only this package's files
+        env:
+          PREFIX: ${{ matrix.prefix }}
+        run: |
+          mkdir upload
+          mv dist/"$PREFIX"* upload/
+          ls upload
+          test "$(ls upload | wc -l)" -eq 2
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: upload/
 
   github-release:
     name: GitHub release

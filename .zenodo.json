@@ -4,7 +4,8 @@
   "description": "Omphys is an open-source multiphysics simulator for any STEM field. Users describe the problem in a YAML model file; a physics-agnostic core built on FEniCSx and Gmsh assembles and solves the weak forms, and physics, coupling and application modules plug into it as separate packages. Every physics is verified with manufactured solutions and analytical cases.",
   "creators": [
     {
-      "name": "Anselmo, Jânio"
+      "name": "Anselmo, Jânio",
+      "orcid": "0009-0000-3784-0204"
     }
   ],
   "license": "bsd-3-clause",

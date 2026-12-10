@@ -5,6 +5,7 @@ type: software
 authors:
   - family-names: "Anselmo"
     given-names: "Jânio"
+    orcid: "https://orcid.org/0009-0000-3784-0204"
 # Written by scripts/release.py bump; date-released and the Zenodo DOI are added at release.
 version: "0.1.0"
 license: BSD-3-Clause

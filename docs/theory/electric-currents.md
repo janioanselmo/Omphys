@@ -43,10 +43,13 @@ the temperature needs the coupling of ADR 0018 (Joule heating, a later module).
 | `ground` | Dirichlet | $V = 0$ |
 | `normal_current_density` | Neumann | $-\mathbf{J} \cdot \mathbf{n} = J_n$, positive into the body |
 | (none) | natural | insulation, $\mathbf{J} \cdot \mathbf{n} = 0$ |
+| `electrical_contact` | contact (interface) | $J_n = (V_a - V_b)/R_c$, the potential jumps |
+| `thin_resistive_layer` | contact (interface) | the same with $R_c = d/\sigma_l$ |
 
 `electric_potential` and `ground` may also be placed on an interface between
-regions (a thin electrode). A model needs at least one fixed potential for the
-problem to have a unique solution.
+regions (a thin electrode); the two contact conditions go only on interfaces
+(see [Contact resistance](#contact-resistance)). A model needs at least one fixed
+potential for the problem to have a unique solution.
 
 ## Weak form
 
@@ -79,6 +82,69 @@ positive when current leaves the body, is written to `manifest.json` as
 the weak form, not from the gradient of the discrete field: the currents of all
 boundaries add up to the injected current exactly, and through an electrode they
 converge faster than the gradient.
+
+## Contact resistance
+
+Two conductors pressed, bolted or clamped together touch only at asperities, and
+an oxide film may cover them: the joint adds a resistance that the bulk
+conductivities do not give. On an interface $\Gamma$ between a first region $a$
+and a second $b$ (`between: [a, b]`, ADR 0020) the condition `electrical_contact`
+models it as a jump of the potential proportional to the current crossing it:
+
+$$
+-\sigma_a \nabla V_a \cdot \mathbf{n} = -\sigma_b \nabla V_b \cdot \mathbf{n}
+= J_n = \frac{V_a - V_b}{R_c} \quad \text{on } \Gamma ,
+$$
+
+with $\mathbf{n}$ the normal from $a$ into $b$, $J_n$ the current density from $a$
+into $b$ and $R_c$ the contact resistance per unit area, in Ω·m² (`ohm*m^2`;
+`0.1 ohm*cm^2` is $10^{-5}$ Ω·m²). A joint of area $A$ has the resistance $R_c / A$.
+Charge is conserved across the joint (the current density is continuous); only
+the potential jumps. `thin_resistive_layer` is the same condition for a thin layer
+of thickness $d$ and conductivity $\sigma_l$ (an oxide, a coating, a conductive
+glue), $R_c = d / \sigma_l$: the layer is not meshed and the current along it is
+neglected (a thin *conductive* layer that carries current along the interface is a
+different model, not available yet). $R_c$, $d$ and $\sigma_l$ may vary in space
+and time, not with the potential.
+
+**Discretisation** (ADR 0020, J2). The regions are grouped into continuity groups
+(regions joined through faces without a contact condition); each group gets its own
+potential, on its part of the mesh, and the groups are coupled through the contact
+interfaces by
+
+$$
+\int_\Gamma g_c \, (V_a - V_b)(v_a - v_b) \, dS , \qquad g_c = \frac{1}{R_c}
+\ \text{or} \ \frac{\sigma_l}{d}
+$$
+
+in one system: the term is the weak form of the condition above, added to the
+weak form of each conductor. It is the same machinery as the thermal contact
+resistance of heat transfer ([theory](heat-transfer.md)), so continuity groups,
+the rules (one contact condition per interface, no fixed potential on it, regions
+not joined elsewhere) and the output (one XDMF file per group, one VTK file with
+the jump) are the same. A conductivity tabulated in the potential is solved by
+Newton's method on the coupled system. Keep $R_c$ above about
+$10^{-6} h / \sigma$ ($h$ the element size at the interface): below it the matrix is
+ill-conditioned and the contact is perfect anyway (the bound measured for heat,
+[model file reference](../reference/model-file.md#contact-resistance)).
+
+**Current and power through the contact.** The current crossing the contact is
+reported as `current` on the interface, once per side (`from`/`to`, opposite
+values), taken from the residual of each side: it equals the current through the
+electrodes to round-off. The power the contact dissipates,
+
+$$
+P_c = \int_\Gamma \frac{(V_a - V_b)^2}{R_c} \, dS = \int_\Gamma R_c J_n^2 \, dS ,
+$$
+
+is reported as `contact_power` (W in 3D and axisymmetric models, W/m in plane 2D,
+W/m² in 1D).
+
+**Not yet.** A contact in a transient step (the quasi-static solve at each instant
+does not take the block system yet) and in a coupled group: with `joule_heating`
+the contact's $P_c$ would be a surface heat source of the heat physics on the same
+interface (ADR 0018), which needs the coupled path to take a broken field. Both
+are refused with a message.
 
 ## Time: quasi-static
 
@@ -119,6 +185,33 @@ with `mpirun -n 2`.
     $1.8 \times 10^{-4}$ (P1) and $4 \times 10^{-8}$ (P2) with a 0.1 mm mesh;
   - $\sigma(V)$ linear (Kirchhoff transform): $j = \frac{1}{L} \int_0^U \sigma \, dV$,
     exact to $10^{-9}$ with P1 and P2.
+- **Contact resistance** (`test_electric_contact.py`), through `omphys run`:
+  - two conductors in series in 1D (5000 and 1000 S/m over 10 and 20 mm,
+    $R_c = 10^{-5}$ Ω·m², 1 V): $J = U / (L_1/\sigma_1 + R_c + L_2/\sigma_2)$, the
+    potential at the probes to $10^{-15}$ V (P1 and P2), the jump $J R_c$, the
+    currents through the electrodes and through the contact (both sides) to
+    $10^{-13}$ relative, $P_c = J^2 R_c$ to $10^{-14}$; the same with
+    `thin_resistive_layer` (10 µm at 1 S/m) and with `between` in either order;
+  - the same series with $\sigma(V)$ linear from 1000 to 3000 S/m over 0–1 V
+    (Newton's method on the coupled system): the current from the Kirchhoff
+    transform on each side, $\Phi(U) - \Phi(V_1) = J L_1$, $V_1 - V_2 = J R_c$,
+    $\Phi(V_2) = J L_2$, to $10^{-9}$ (P1 and P2);
+  - two conductors in series in 2D (1 m × 1 m each, 2 and 1 S/m, $R_c$ = 0.5 Ω·m²,
+    insulated above and below): $I = U / (L_1/(\sigma_1 A) + R_c/A + L_2/(\sigma_2 A))$
+    per metre of depth, the same on every cut (electrodes and contact) to $10^{-14}$;
+  - two copper bars from a STEP file in 3D (`examples/electric/busbar_joint`):
+    186.72 A, $P_c$ = 0.6973 W, to $10^{-13}$;
+  - manufactured solution with a jump (squares of $\sigma$ = 1 and 3 S/m,
+    $R_c$ = 0.5 Ω·m², $V_a - V_b = R_c J_n$ on $x$ = 1 m), L2 error and rate
+    ($h$ = 1/8, 1/16, 1/32 m):
+
+    | | L2 errors | rates | current through the contact | $P_c$ |
+    | --- | --- | --- | --- | --- |
+    | P1 | 1.39e-1, 3.39e-2, 8.44e-3 | 2.03, 2.00 | order 2.3–2.5 | order 2.3–2.6 |
+    | P2 | 2.79e-3, 3.54e-4, 4.10e-5 | 2.98, 3.11 | order 3.9–4.5 | order 4.0–4.3 |
+    | P3 | 4.87e-5, 3.15e-6, 1.85e-7 | 3.95, 4.09 | order 4.9 | order 5.6 |
+
+    (the current converges to $-20/\pi$ A/m, the power to 25 W/m).
 - **Quasi-static** (`test_electric_quasi_static.py`): a terminal ramped in time,
   followed exactly at every written instant, the first included, with backward
   Euler and Crank-Nicolson alike.
