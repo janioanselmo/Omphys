@@ -24,16 +24,16 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | Piece | State |
 | --- | --- |
 | Translator FEM → `model.yaml`: heat (ADR 0021 table), **solid mechanics, electric currents and their couplings** (`thermal_expansion`, `joule_heating`; 09/12/2026) | done, unit tests with fake FEM objects; output checked by `omphys validate` |
-| Solver object `Fem::SolverOmphys` and the four machine tasks | done; run headless in real FreeCADs (`tests/freecad_smoke.py`, 09/12/2026): **1.1.4** on Windows (engine in WSL2) and **26.3.0** from conda-forge on Linux; **26.3 with its GUI: to test (author)** |
+| Solver object `Fem::SolverOmphys` and the four machine tasks | done; run headless in real FreeCADs (`tests/freecad_smoke.py`, 09/12/2026): **1.1.4** on Windows (engine in WSL2) and **26.3.0** from conda-forge on Linux; **with the GUI** (`tests/freecad_gui_smoke.py`, 10/12/2026: *Run solver* and the task panel) in 1.1.4 on Windows, after fixing a freeze at the Results step; **26.3 with its GUI by hand: to test (author)** |
 | Command builder (native, WSL2, Docker) | done, tested |
 | Running the engine (`process.py`): output streamed line by line, *Abort*, exit code, timeout | done, tested with fake and real processes; run end to end from Windows through WSL2 |
 | Gmsh mesh (`shape.brep` + `mesh.geo` → `mesh.msh`, one physical group per material and constraint, settings of the user's Gmsh mesh object) | done; meshed by the **engine's** Gmsh (WSL2, Docker or native) |
-| Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 and 26.3.0 headless; display in the GUI: to test (author) |
+| Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 and 26.3.0 headless, and in 1.1.4 with its GUI (`freecad_gui_smoke.py`; the objects are made in the GUI thread); how it looks: to test (author) |
 | One analytic case per constraint (temperature, heat flux and its sign, convection, radiation, body heat source in both modes) | done, `tests/test_analytic_cases.py` (integration) |
 | Analytic cases of the solid and the couplings: bar pulled by a `ConstraintForce` and pushed by a `ConstraintPressure`, self weight, free thermal expansion, Joule-heated bar | done, `tests/test_analytic_cases.py` (integration, 09/12/2026): displacement to 4.5e-19 m, von Mises to 1.6e-14 (relative), reactions and current to 1e-6; Joule temperature to 4.3e-12 K, potential to 3.4e-15 V; also in a real FreeCAD 1.1.4 headless (`freecad_smoke.py`: cases `heat`, `solid`, `joule`); **with the GUI: to test (author)** |
 | Preferences page (runner mode, WSL distribution, Docker image) | later; read from FreeCAD parameters today |
 | Engine file (`engine.json`, written by the installers and `omphys engine-file write`; ADR 0030) and *Check Omphys engine* (`omphys --version`, `omphys modules`, version match) | done, unit tests; the GUI dialog: to test (author) |
-| CI job with a headless FreeCAD (`FreeCADCmd`) | done: workflow `FreeCAD` (`.github/workflows/freecad.yml`), conda-forge `freecad=26.3` cached, runs `tests/freecad_smoke.py`; weekly, by hand and on PRs touching the add-on; not a required check |
+| CI job with a headless FreeCAD (`FreeCADCmd`) | done: workflow `FreeCAD` (`.github/workflows/freecad.yml`), conda-forge `freecad=26.3` cached, runs `tests/freecad_smoke.py`, then `tests/freecad_gui_smoke.py` in FreeCAD with its GUI under `xvfb`; weekly, by hand and on PRs touching the add-on; not a required check |
 
 ## Mapping
 
@@ -194,11 +194,13 @@ integrations/freecad_workbench/
 │   ├── results.py        # .pvd/.vtu (to mm) and manifest.json, without FreeCAD
 │   ├── solver.py         # Fem::SolverOmphys (Proxy, ViewProxy, create)
 │   ├── tasks.py          # Check, Prepare, Solve, Results (femsolver.run)
+│   ├── gui_thread.py     # post work to FreeCAD's GUI thread (Results' objects)
 │   └── commands.py       # GUI command and FEM workbench manipulator
 └── tests/                # fake FEM objects; run with the repository's pytest
     ├── test_translator_physics.py  # solid, electric, couplings, the solver's choices
     ├── test_analytic_cases.py  # integration: one closed form per constraint, real runs
-    └── freecad_smoke.py        # run with FreeCADCmd: a real FreeCAD, end to end (heat, solid, joule)
+    ├── freecad_smoke.py        # run with FreeCADCmd: a real FreeCAD, end to end (heat, solid, joule)
+    └── freecad_gui_smoke.py    # run with FreeCAD's GUI: Run solver and the task panel (heat)
 ```
 
 ## Development
@@ -227,6 +229,27 @@ solver machine, as the task panel does) and checks the pipeline it loads:
 ```powershell
 & "C:\Program Files\FreeCAD 26.3\bin\freecadcmd.exe" integrations\freecad_workbench\tests\freecad_smoke.py
 ```
+
+The GUI smoke test opens FreeCAD **with its GUI** and runs the heat case the two
+ways a user does: FEM's *Run solver* (`machine.start()` then `machine.join()`
+on the GUI thread) and the solver task panel (*Write*, then *Run*). It writes
+`PASS` or `FAIL` and the details to `omphys_gui_smoke.txt` in the temporary
+folder (or `OMPHYS_GUI_SMOKE_RESULT`) and closes FreeCAD. A frozen FreeCAD can
+stop its own watchdog, so run it under `timeout`; a missing file is a failure.
+From Git Bash (a separate `FREECAD_USER_HOME` keeps your FreeCAD settings
+untouched):
+
+```bash
+export FREECAD_USER_HOME="$TEMP/fc_gui_smoke" OMPHYS_SMOKE_MODE=wsl OMPHYS_SMOKE_WSL=Ubuntu-26.04
+mkdir -p "$FREECAD_USER_HOME"
+timeout 300 "/c/Program Files/FreeCAD 1.1/bin/freecad.exe" \
+    integrations/freecad_workbench/tests/freecad_gui_smoke.py
+cat "$TEMP/omphys_gui_smoke.txt"        # PASS (or FAIL), then a timed log
+```
+
+On Linux without a display: `timeout 300 xvfb-run -a freecad
+integrations/freecad_workbench/tests/freecad_gui_smoke.py` (the `FreeCAD` CI
+job does this). `OMPHYS_GUI_SMOKE_PATHS=runsolver` (or `taskpanel`) runs one path.
 
 The Addon Manager metadata is `package.xml` at the **repository root**, whose
 `<subdirectory>` points to this folder (the Addon Manager reads only the root of

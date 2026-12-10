@@ -16,8 +16,8 @@ import pytest
 import yaml
 
 import omphys_freecad
+from omphys_freecad import gui_thread, tasks
 from omphys_freecad import solver as solver_module
-from omphys_freecad import tasks
 from omphys_freecad.results import read_point_values
 from omphys_freecad.runner import RunnerConfig
 
@@ -472,6 +472,38 @@ def test_results_go_into_a_pipeline_and_a_text_document(
     task.run()
     assert len(document.added) == 2
     assert len(pipeline.read_files) == 2
+
+
+def test_without_the_gui_the_call_runs_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_freecad(monkeypatch)
+    calls: list[int] = []
+    assert gui_thread.call_in_gui_thread(lambda: calls.append(1)) is False
+    assert calls == [1]
+
+
+def test_results_make_the_objects_in_the_gui_thread(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With the GUI, the worker thread must not make document objects: FEM's *Run solver*
+    # blocks the GUI thread in machine.join(), and FreeCAD froze (10/12/2026).
+    _fake_freecad(monkeypatch)
+    _write_results(tmp_path)
+    _, solver, document = _analysis_in_a_document(fc)
+    posted: list[Any] = []
+
+    def post(function: Any) -> bool:
+        posted.append(function)
+        return True
+
+    monkeypatch.setattr(gui_thread, "call_in_gui_thread", post)
+    task = _task(tasks.Results, solver, tmp_path)
+    task.run()
+    assert not task.failed, task.status
+    assert document.added == []  # nothing made in the worker thread
+    assert any(line.startswith("Loading ") for line in task.status)
+    (load,) = posted
+    load()  # what the GUI thread runs once it is free
+    assert [obj.TypeId for obj in document.added] == ["Fem::FemPostPipeline", "App::TextDocument"]
 
 
 def test_keep_results_on_rerun_makes_new_objects(

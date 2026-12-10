@@ -270,7 +270,9 @@ def main(names: list[str]) -> int:
 
 # FreeCADCmd runs the file under its own module name, so no ``if __name__`` guard; it may
 # exit without flushing standard output. Its own arguments come before the file name.
-_arguments = sys.argv[sys.argv.index(__file__) + 1 :] if __file__ in sys.argv else []
-_code = main([argument for argument in _arguments if argument in CASES])
-sys.stdout.flush()
-sys.exit(_code)
+# ``freecad_gui_smoke.py`` imports this file for its cases: then nothing runs here.
+if not any(Path(argument).name == "freecad_gui_smoke.py" for argument in sys.argv):
+    _arguments = sys.argv[sys.argv.index(__file__) + 1 :] if __file__ in sys.argv else []
+    _code = main([argument for argument in _arguments if argument in CASES])
+    sys.stdout.flush()
+    sys.exit(_code)
