@@ -11,6 +11,24 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Electrical contact resistance (ADR 0020, PR 8, first part): `electric_currents` takes
+  `electrical_contact` (`contact_resistance` R_c in Ω·m², > 0) and `thin_resistive_layer`
+  (`thickness` d and `electrical_conductivity` σ_l of an unmeshed layer, R_c = d/σ_l) on an
+  interface; the normal current density is continuous and equals `(V_first - V_second)/R_c`,
+  the potential jumps. Same block machinery as `thermal_contact` (one potential per
+  continuity group, `g_c (V_a - V_b)(v_a - v_b) dS`); σ(V) works (Newton on the blocks). The
+  manifest gets the `current` through the contact (each side, `from`/`to`) and the new
+  `contact_power`, `∫ (V_a - V_b)²/R_c` (W, W/m, W/m²). Measured (serial and `mpirun -n 2`):
+  1D conductors in series, probes to 1e-15 V, jump `J R_c`, currents to 1e-13, power to
+  1e-14, also as a thin layer and with `between` reversed; 2D series `I = U / (L1/(σ1 A) +
+  R_c/A + L2/(σ2 A))` on every cut to 1e-14; MMS with a jump, L2 rates P1 2.00, P2 3.11,
+  P3 4.09, current through the contact of order 2p; 3D example
+  `examples/electric/busbar_joint` (two copper bars from STEP: 186.72 A, 0.6973 W in the
+  joint) to 1e-13. A quasi-static physics with contact is solved in stationary steps; a
+  transient step and a coupled group (`joule_heating`, which would add the contact power as
+  a surface heat source) are refused with a message for now. Docs: theory (*Contact
+  resistance*) and model-file reference (*Electrical contact resistance*).
+
 - conda-forge recipes (ADR 0030, Decision 4 and answer 4: required before v1.0):
   `packaging/conda-forge/<name>/recipe.yaml` for `omphys` and the six modules, in the
   rattler-build v1 format, `noarch: python`, built from the PyPI sdists; run requirements
@@ -653,6 +671,10 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   it in the transient.
 
 ### Fixed
+
+- A field broken on contact interfaces with `output: {formats: [vtk]}` only (no XDMF) failed
+  when writing (`zip` of no XDMF outputs with the groups' functions); it now writes the VTK
+  file alone.
 
 - FreeCAD add-on, `docker` mode (follow-up of the non-root engine image, PR #135): on Linux
   and macOS the container now runs as the current user (`docker run --user <uid>:<gid>`), so

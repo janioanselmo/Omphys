@@ -1,0 +1,58 @@
+# Two copper busbars joined end to end, with an electrical contact resistance at the joint.
+# The geometry is a STEP file with two named solids (make it with make_step.py).
+# Run it with:  omphys run examples/electric/busbar_joint/model.yaml   (needs the FEM engine)
+# R = L1/(sigma A) + R_c/A + L2/(sigma A) = 16.78 + 20 + 16.78 = 53.56 micro-ohm:
+# 186.7 A for 10 mV, a jump of 3.73 mV at the joint and 0.697 W dissipated there (README.md).
+schema_version: 1
+name: busbar_joint
+description: Two copper bars, 50 mm x 10 mm x 5 mm each, joined with a contact resistance.
+
+geometry:
+  space: 3d
+  regions: [left_bar, right_bar]
+  boundaries: [terminal, ground_end]
+  interfaces:
+    joint: {between: [left_bar, right_bar]}   # current from left_bar into right_bar
+  source:
+    cad: bars.step                 # millimetres in the file; Omphys converts to metres
+    regions:
+      left_bar: LeftBar
+      right_bar: RightBar
+    boundaries:
+      terminal: {plane: {x: 0 mm}}
+      ground_end: {plane: {x: 100 mm}}
+    # The four sides of each bar are not selected: insulated.
+
+mesh:
+  max_size: 2.5 mm
+
+materials:
+  copper:
+    regions: [left_bar, right_bar]
+    properties:
+      electrical_conductivity: {value: 5.96e7 S/m, reference: crc}
+    references:
+      crc:
+        citation: >-
+          W. M. Haynes (ed.), CRC Handbook of Chemistry and Physics, 97th ed., CRC Press,
+          2016, "Electrical resistivity of pure metals" (copper, 293 K: 1.68e-8 ohm m).
+
+physics:
+  electric:
+    type: electric_currents
+    boundary_conditions:
+      - {type: electric_potential, boundaries: terminal, electric_potential: 10 mV}
+      - {type: ground, boundaries: ground_end}
+      # Illustrative: 20 micro-ohm over the 50 mm^2 of the joint.
+      - {type: electrical_contact, boundaries: joint, contact_resistance: 1e-9 ohm*m^2}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+output:
+  formats: [vtk]   # one file on the whole mesh, with the jump at the joint
+
+probes:
+  along: {line: {from: [0 mm, 5 mm, 2.5 mm], to: [100 mm, 5 mm, 2.5 mm], points: 21}}

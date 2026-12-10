@@ -211,7 +211,8 @@ physics:
 - **Conditions.** Each condition type says where it goes: most only on outer
   boundaries, some only on interfaces (`surface_heat_source` for heat, a power
   per unit area deposited on the interface; `thermal_contact`, a contact
-  resistance). An interface with no condition is perfect contact: the field and
+  resistance; `electrical_contact` and `thin_resistive_layer` for electric
+  currents). An interface with no condition is perfect contact: the field and
   its flux are continuous.
 - **Report.** The mapping report (`manifest.json`, under `geometry`) has
   `interfaces`: for each, `between`, the `selector` if any, the number of
@@ -282,6 +283,47 @@ physics:
 - **Thin layer.** A resistive layer of thickness `d` and conductivity `k` is
   `R_c = d/k`; modelling it as a meshed region instead converges to the
   contact solution as `d` goes to 0 (at order 2).
+
+### Electrical contact resistance
+
+For `electric_currents`, `electrical_contact` breaks the potential along an
+interface: the normal current density is continuous and equals
+`(V_first - V_second) / R_c`, from the first region of `between` into the second.
+`thin_resistive_layer` is the same for an unmeshed layer of thickness `d` and
+conductivity `sigma_l`, `R_c = d / sigma_l`.
+
+```yaml
+physics:
+  electric:
+    type: electric_currents
+    boundary_conditions:
+      - {type: electrical_contact, boundaries: joint, contact_resistance: 1e-9 ohm*m^2}
+      # or: {type: thin_resistive_layer, boundaries: joint, thickness: 10 um,
+      #      electrical_conductivity: 1 S/m}
+```
+
+- **`contact_resistance`** `R_c`, in Ω·m² (`ohm*m^2`, or `ohm*cm^2`, ...),
+  greater than 0; a joint of area `A` has the resistance `R_c / A`.
+  **`thickness`** (m) and **`electrical_conductivity`** (S/m) of a
+  `thin_resistive_layer`, each greater than 0. All may vary in space and time,
+  not with the potential.
+- **Rules, solution, output.** As for `thermal_contact` above: one contact
+  condition per interface, without a fixed potential on it; continuity groups,
+  one potential per group, one XDMF file per group and one VTK file with the
+  jump; a conductivity tabulated in the potential works (Newton's method). The
+  same practical lower bound, `R_c` above about `1e-6 h / sigma`.
+- **Current and power.** `current` through a contact interface is
+  `∫ (V_first - V_second) / R_c`, for each side (`from`/`to`, opposite values).
+  `contact_power` on the interface is the Joule power dissipated in the contact,
+  `∫ (V_first - V_second)² / R_c` (W in 3D and axisymmetric, W/m in plane 2D,
+  W/m² in 1D).
+- **Not yet** (refused with a message): a contact in a transient step (the
+  physics is quasi-static), and a contact in a physics coupled to others (for
+  example by `joule_heating`, which would also need the contact power as a surface
+  heat source).
+
+Example: `examples/electric/busbar_joint`. Theory:
+[electric currents](../theory/electric-currents.md#contact-resistance).
 
 ## Surface-to-surface radiation
 

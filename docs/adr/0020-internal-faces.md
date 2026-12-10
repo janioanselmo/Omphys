@@ -572,6 +572,39 @@ physics:
   the advice to leave the condition out below it. The Robin-Nitsche blend stays future
   work, at low priority, until a case needs a smaller `R_c`.
 
+- **PR 8, first part: electrical contact (2026-12-09).** `electric_currents` declares
+  `electrical_contact` (`CONTACT`, `INTERFACE`, `contact_resistance` in Ω·m², > 0) and
+  `thin_resistive_layer` (`thickness` in m and `electrical_conductivity` in S/m, both > 0;
+  `R_c = d/σ_l`, the J1 layer collapsed onto the interface, without in-plane conduction);
+  all may vary in space and time. The formulation gains `contact` with
+  `g_c (V_a('+') - V_b('-')) (v_a('+') - v_b('-')) dS`, builds its space through
+  `context.function_space` and skips the contact conditions in `stationary`; nothing else
+  in the J2 machinery changed. The backend now accepts a quasi-static physics with contact
+  in stationary steps (still refused in transient steps: `integrate` takes no block system
+  for a quasi-static physics yet). A `BoundaryIntegrand` mapping whose keys are interfaces
+  is integrated with `dS` (new `backend.integrate_over_interfaces`, broken fields only), so
+  electric reports `contact_power`, `∫ g_c (V_a - V_b)²` with `'+'` the first region of the
+  DG field on the parent mesh. Fixed on the way: `BrokenFieldOutput` with VTK only.
+  **Measured** (`test_electric_contact.py`, serial and `mpirun -n 2`): 1D series
+  (5000/1000 S/m, 10/20 mm, `R_c` = 1e-5 Ω·m², 1 V), probes to 1e-15 V, jump `J R_c`,
+  currents (outer and both sides of the contact) to 1e-13, `J² R_c` to 1e-14, P1 and P2,
+  `between` either way, and the same as a thin layer; σ(V) linear (Newton on the blocks):
+  the current of the Kirchhoff transform with the jump to 1e-9; 2D series on a `.msh`,
+  `I = U/(L1/(σ1 A) + R_c/A + L2/(σ2 A))` on every cut to 1e-14; MMS 2D with a jump (σ 1
+  and 3, `R_c` = 0.5): L2 P1 1.39e-1, 3.39e-2, 8.44e-3 (h = 1/8 to 1/32; rates 2.03,
+  2.00), P2 rates 2.98, 3.11, P3 3.95, 4.09; current through the contact of order 2.3-2.5
+  (P1), 3.9-4.5 (P2), 4.9 (P3), `contact_power` 2.3-2.6, 4.0-4.3, 5.6; 3D example from STEP
+  (two copper bars, `R_c` = 1e-9 Ω·m²): 186.72 A and 0.6973 W to 1e-13. **Left:** the
+  contact's Joule heat in `joule_heating` (a surface source `g_c (V_a - V_b)²` on the heat
+  side of the same interface) needs `coupled.py` to take a broken field, and a transient
+  step needs `integrate` to take a quasi-static block system; both are refused with a
+  message. Mechanical contact on vector fields is not started: `_solve_broken` refuses
+  `index_map_bs != 1`, and it would need block spaces of vector elements (bcs per
+  component on sub-meshes), a contact term on the displacement jump split in normal and
+  tangential stiffness (`k_n [u·n][v·n] + k_t [u_t]·[v_t]`, a linear spring layer; real
+  contact with separation is a nonlinear complementarity problem, out of scope), reactions
+  per component through the interface and the stress output per group.
+
 ## Verification plan
 
 Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut
