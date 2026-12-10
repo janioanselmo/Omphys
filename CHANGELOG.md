@@ -6,8 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Everything below goes into **0.1.0**, the first release (all packages at 0.1.0; on release
-this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.md`).
+## [0.1.0] - 2026-12-10
+
+The first release: `omphys` and the modules `heat`, `electric`, `solid`, `species`, `pde` and
+`multiphysics`, all at 0.1.0, plus the FreeCAD add-on and the engine image.
 
 ### Added
 
@@ -1045,4 +1047,5 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/commits/main
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/janioanselmo/Omphys/releases/tag/v0.1.0

@@ -21,6 +21,7 @@ authors:
     affiliation: "Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil"
 # Written by scripts/release.py bump; date-released and the Zenodo DOI are added at release.
 version: "0.1.0"
+date-released: "2026-12-10"
 license: BSD-3-Clause
 repository-code: "https://github.com/janioanselmo/Omphys"
 url: "https://janioanselmo.github.io/Omphys/"
