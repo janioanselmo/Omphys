@@ -287,6 +287,20 @@ def test_kohlrausch_relation_with_conductivity_in_temperature(
         exact = _kohlrausch_temperature(v)
         print(f"kohlrausch {space} {probe}: V {v:.9f} V, T {t:.9f} K, exact {exact:.9f} K")
         assert t - T0 == pytest.approx(exact - T0, rel=tolerance)
+    # The current density J = -sigma(T) grad V (derived field): uniform along the bar in
+    # 1D, where it equals the consistent current through either end.
+    fields = {f.name: f for f in report.result.fields if f.physics == "electric"}
+    density = fields["current_density"]
+    assert density.unit == "A/m^2"
+    if space == "1d":
+        [current] = [
+            q.value
+            for q in report.result.boundary_quantities
+            if (q.physics, q.name, q.boundary) == ("electric", "current", "ground_end")
+        ]
+        print(f"kohlrausch 1d: J {density.minimum!r} to {density.maximum!r}, I {current!r}")
+        assert density.minimum == pytest.approx(current, rel=1e-9)
+        assert density.maximum == pytest.approx(current, rel=1e-9)
     entry = report.result.info["coupling"][0]
     print(f"kohlrausch {space}: coupling report {entry}")
     assert entry["groups"] == [["electric", "heat"]]

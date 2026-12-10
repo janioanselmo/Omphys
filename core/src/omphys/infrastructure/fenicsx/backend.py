@@ -357,6 +357,7 @@ class FenicsxSolverBackend:
                                     now,
                                     known_fields(model, states, [str(member.setup.label)]),
                                     member.store,
+                                    subdomains.entity_maps,
                                 )
                                 solved.append(
                                     (
@@ -417,6 +418,7 @@ class FenicsxSolverBackend:
                             summary,
                             now,
                             frozen,
+                            entity_maps=subdomains.entity_maps,
                         )
                     nonlocal_entries.extend(
                         {"study": str(study.name), "step": number, **entry} for entry in reports

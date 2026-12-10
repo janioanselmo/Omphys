@@ -13,6 +13,9 @@
   I = 2 pi sigma H V1 / ln(r2 / r1).
 - Conductivity tabulated in the potential, linear (Kirchhoff): j = (1/L) times
   the integral of sigma(V) dV from 0 to U, exact at the nodes in 1D.
+- The derived field ``current_density`` (J = -sigma grad V, A/m^2): sigma U / L
+  along the bar and zero across, in 1D, 2D and 3D, P1 and P2 (to round-off), and
+  the Kirchhoff j with sigma(V) (to 1e-9).
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -102,7 +105,7 @@ def _currents(path: Path, out: Path) -> tuple[dict[str, BoundaryQuantity], float
     for q in report.result.boundary_quantities:
         assert (q.physics, q.name) == ("electric", "current")
         found[q.boundary] = q
-    [field] = report.result.fields
+    [field] = [f for f in report.result.fields if f.name == "electric_potential"]
     return found, field.minimum, field.maximum
 
 
@@ -124,6 +127,36 @@ def test_bar_resistance_gives_the_current(
     assert currents["terminal"].value == pytest.approx(-expected, rel=1e-10)
     assert currents["ground_end"].unit == UNITS[space]
     assert (low, high) == pytest.approx((0.0, voltage), abs=1e-14)
+
+
+@pytest.mark.parametrize("space", ["1d", "2d", "3d"])
+@pytest.mark.parametrize("degree", [1, 2])
+def test_bar_current_density_field(
+    space: str, degree: int, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    # J = -sigma grad V = sigma U / L along x, zero across: the derived field
+    # current_density (A/m^2 in every dimension, DG of degree p - 1) holds it to
+    # round-off, and is written to a file (P2: also the lossless VTX folder).
+    voltage = 0.02
+    conditions = [
+        f"{{type: electric_potential, boundaries: terminal, electric_potential: {voltage} V}}",
+        "{type: ground, boundaries: ground_end}",
+    ]
+    name = f"density_{space}_p{degree}"
+    out = shared_dir / name
+    report = run(write_model(name, _bar(name, space, conditions, degree=degree)), out)
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None
+    fields = {f.name: f for f in report.result.fields}
+    density = fields["current_density"]
+    expected = SIGMA * voltage / L
+    print(f"J {space} P{degree}: {density.minimum!r} to {density.maximum!r}, exact {expected!r}")
+    assert density.unit == "A/m^2"
+    assert density.maximum == pytest.approx(expected, rel=1e-12)
+    low = expected if space == "1d" else 0.0  # the cross components are zero
+    assert density.minimum == pytest.approx(low, abs=1e-12 * expected)
+    assert (out / "main_electric_current_density.xdmf").is_file()
+    assert (out / "main_electric_current_density.bp").exists() is (degree > 1)
 
 
 def test_bar_fed_with_a_current_density(
@@ -271,7 +304,15 @@ def test_conductivity_tabulated_in_the_potential(
     step = "{type: stationary, solver: {relative_tolerance: 1e-12}}"
     name = f"kirchhoff{degree}"
     text = _bar(name, "1d", conditions, degree=degree, sigma=sigma, step=step)
-    currents, _, _ = _currents(write_model(name, text), shared_dir)
+    report = run(write_model(name, text), shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    currents = {e["boundary"]: e["value"] for e in report.manifest["boundary_quantities"]}
     density = 20.0 / L
-    assert currents["ground_end"].value == pytest.approx(density, rel=1e-9)
-    assert currents["terminal"].value == pytest.approx(-density, rel=1e-9)
+    assert currents["ground_end"] == pytest.approx(density, rel=1e-9)
+    assert currents["terminal"] == pytest.approx(-density, rel=1e-9)
+    [field] = [f for f in report.manifest["fields"] if f["name"] == "current_density"]
+    print(f"kirchhoff P{degree}: J {field['min']!r} to {field['max']!r}, exact {density!r}")
+    # The projection of sigma(V_h) dV_h/dx = d G(V_h)/dx (G the Kirchhoff transform)
+    # holds the constant j (measured to 4e-15 with P1 and P2).
+    assert field["min"] == pytest.approx(density, rel=1e-9)
+    assert field["max"] == pytest.approx(density, rel=1e-9)

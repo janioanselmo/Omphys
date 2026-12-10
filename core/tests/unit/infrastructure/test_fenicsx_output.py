@@ -29,6 +29,20 @@ def test_only_high_order_lagrange_fields_are_written_without_loss(
     assert writes_lossless(family, degree, geometry_degree) is expected
 
 
+@pytest.mark.parametrize(
+    ("degree", "expected"),
+    [
+        (0, False),  # DG0: XDMF holds it exactly, as cell values
+        (1, True),  # DG1 on a linear mesh: XDMF keeps only the cell midpoints
+        (2, True),
+    ],
+)
+def test_discontinuous_fields_of_degree_one_or_more_are_written_without_loss(
+    degree: int, expected: bool
+) -> None:
+    assert writes_lossless("P", degree, 1, discontinuous=True) is expected
+
+
 def test_a_field_gets_xdmf_and_hdf5_files(tmp_path: Path) -> None:
     assert output_files(tmp_path, "main_heat", lossless=False) == (
         tmp_path / "main_heat.xdmf",

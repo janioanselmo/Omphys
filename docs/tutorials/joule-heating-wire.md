@@ -203,6 +203,7 @@ ok  examples/multiphysics/joule_wire/model.yaml: 4154 cells, 2482 vertices
     electric: Lagrange P2 elements
     heat: Lagrange P2 elements
     electric.electric_potential: 0 to 0.01 V
+    electric.current_density: -1.38241e-05 to 5.64929e+06 A/m^2
     heat.temperature: 307.123 to 307.124 K
     electric.current through terminal: -17.7478 A
     electric.current through ground_end: 17.7478 A
@@ -240,6 +241,7 @@ examples/multiphysics/joule_wire/results/joule_wire/
 ├── steady_electric.xdmf, steady_electric.h5   # potential
 ├── steady_heat.xdmf, steady_heat.h5           # temperature
 ├── steady_electric.bp, steady_heat.bp         # the P2 fields at full order (ADIOS2)
+├── steady_electric_current_density.xdmf, .h5, .bp   # J = -σ(T)∇V (A/m²): cell values, and DG1
 ├── steady_electric_probes.csv, steady_heat_probes.csv
 └── manifest.json
 ```

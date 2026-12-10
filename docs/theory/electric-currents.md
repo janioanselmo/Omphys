@@ -83,6 +83,35 @@ the weak form, not from the gradient of the discrete field: the currents of all
 boundaries add up to the injected current exactly, and through an electrode they
 converge faster than the gradient.
 
+### Current density field
+
+The current density
+
+$$
+\mathbf{J} = -\sigma \nabla V \quad (\text{A/m}^2)
+$$
+
+is written after the solve as the derived field `current_density`: a vector with
+one component per coordinate ($(J_x, J_y, J_z)$, $(J_r, J_z)$ on axisymmetric
+models), a scalar $J_x$ in 1D. It is the $L^2$ projection of $-\sigma \nabla V_h$
+onto *discontinuous* Lagrange elements of one degree less than the potential's
+(DG0 for P1, DG1 for P2), the space the gradient of the discrete potential lives
+in: with a conductivity constant in each cell the projection changes nothing,
+so the field is $-\sigma \nabla V_h$ itself, cell by cell. It keeps what a
+continuous field would smear: the jump of the tangential current between
+materials of different conductivity (the normal current is continuous, the
+tangential one jumps with $\sigma$) and the field on both sides of a contact. With
+$\sigma(V)$ or $\sigma(T)$ the conductivity of the solution is used. It converges
+in $L^2$ with order $p$ for P$p$ (one less than the potential).
+
+Files: `<stem>_current_density`, in the model's output formats. XDMF holds a
+discontinuous field only as cell values: DG0 is written as it is, a higher degree
+at each cell's midpoint, and then the field also goes, at its own degree, to the
+lossless `<stem>_current_density.bp` folder (with XDMF). VTK (for FreeCAD) gets it
+as a discontinuous field of the mesh's degree, each cell with its own nodal values,
+as point data. Its range is in the run report and `manifest.json`. The current
+through a boundary is `current` (consistent), not an integral of this field.
+
 ## Contact resistance
 
 Two conductors pressed, bolted or clamped together touch only at asperities, and

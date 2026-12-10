@@ -20,6 +20,12 @@
   the contact converges to -20/pi A/m and the contact power to 25 W/m.
 - 3D, the example ``examples/electric/busbar_joint`` (two copper bars from a STEP
   file): the currents and the contact power against resistances in series.
+- The derived field ``current_density`` (J = -sigma grad V on the broken potential,
+  discontinuous Lagrange): uniform ``J`` through the 1D series (to round-off); in
+  the 2D series, with and without the contact, ``(J_x, J_y) = (I/A, 0)`` in every
+  cell of the VTK file; two conductors side by side carrying current along y keep
+  their own ``J_y = sigma_i U / H`` up to the interface (the jump of the tangential
+  current, which a continuous field would smear); in the MMS, L2 rates p (P1 1, P2 2).
 - Refused with a message, for now: a transient step with a contact (quasi-static
   physics) and a ``joule_heating`` coupling with a contact.
 
@@ -142,12 +148,17 @@ def test_conductors_in_series_with_a_contact_are_exact(
     assert power["boundary"] == "joint" and power["unit"] == "W/m^2"
     assert power["from"] == between.split(",")[0].strip()
     assert power["value"] == pytest.approx(j**2 * R_C, rel=1e-9)
-    [field] = report.manifest["fields"]
-    assert field["max"] == pytest.approx(U, abs=1e-12)
-    assert field["min"] == pytest.approx(0.0, abs=1e-12)
+    fields = {f["name"]: f for f in report.manifest["fields"]}
+    assert fields["electric_potential"]["max"] == pytest.approx(U, abs=1e-12)
+    assert fields["electric_potential"]["min"] == pytest.approx(0.0, abs=1e-12)
+    density = fields["current_density"]
+    print(f"{name}: J {density['min']!r} to {density['max']!r}, exact {j!r}")
+    assert density["unit"] == "A/m^2"
+    assert (density["min"], density["max"]) == pytest.approx((j, j), rel=1e-12)
     files = {Path(f).name for f in report.manifest["files"]}
     assert {"main_electric_first.xdmf", "main_electric_second.xdmf"} <= files
     assert "main_electric.pvd" in files
+    assert {"main_electric_current_density.xdmf", "main_electric_current_density.pvd"} <= files
 
 
 @pytest.mark.parametrize("degree", [1, 2])
@@ -279,18 +290,41 @@ physics:
       - {type: electrical_contact, boundaries: joint, contact_resistance: 0.5 ohm*m^2}
 studies:
   main: {steps: [{type: stationary}]}
+output: {formats: [xdmf, vtk]}
 """
+
+
+def _vtk_cells(path: Path, name: str) -> tuple[Any, Any]:
+    """Cell centres and cell values (mean of each cell's own nodes) of a VTK collection.
+
+    Read on every process with PyVista, as ParaView and FreeCAD read it: the
+    last instant, every piece. A discontinuous field has its own values at each
+    cell's nodes, so the cell means are the cell's values.
+    """
+    pv = pytest.importorskip("pyvista")
+    from mpi4py import MPI
+
+    MPI.COMM_WORLD.barrier()
+    reader = pv.get_reader(str(path))
+    reader.set_active_time_value(reader.time_values[-1])
+    grid = reader.read()[0].point_data_to_cell_data()
+    return grid.cell_centers().points, grid.cell_data[name]
 
 
 def test_two_conductors_in_series_2d(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     _mesh_file(shared_dir, "series_2d", 0.1)
-    report = run(write_model("series_2d", SERIES), shared_dir / "series_out")
+    out = shared_dir / "series_out"
+    report = run(write_model("series_2d", SERIES), out)
     assert report.ok, [str(p) for p in report.problems]
     area = 1.0  # m^2 per metre of depth
     resistance = 1.0 / (2.0 * area) + 0.5 / area + 1.0 / (1.0 * area)  # ohm*m
     current = 2.0 / resistance  # A/m
+    # The current density crosses the contact unchanged: (I/A, 0) in every cell.
+    _, values = _vtk_cells(out / "main_electric_current_density.pvd", "current_density")
+    assert values[:, 0] == pytest.approx(current / area, rel=1e-12)
+    assert values[:, 1] == pytest.approx(0.0, abs=1e-12 * current)
     entries = report.manifest["boundary_quantities"]
     currents = [e for e in entries if e["name"] == "current"]
     outer = {e["boundary"]: e["value"] for e in currents if "from" not in e}
@@ -304,6 +338,71 @@ def test_two_conductors_in_series_2d(
     [power] = [e for e in entries if e["name"] == "contact_power"]
     assert power["unit"] == "W/m"
     assert power["value"] == pytest.approx(current**2 * 0.5 / area, rel=1e-9)
+
+
+def test_current_density_of_conductors_in_series_without_contact_2d(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """The same series joined perfectly: J_x continuous across materials, U / (L1/s1 + L2/s2)."""
+    _mesh_file(shared_dir, "series_2d", 0.1)
+    text = SERIES.replace(
+        "      - {type: electrical_contact, boundaries: joint, contact_resistance: 0.5 ohm*m^2}\n",
+        "",
+    )
+    out = shared_dir / "series_perfect_out"
+    report = run(write_model("series_2d_perfect", text), out)
+    assert report.ok, [str(p) for p in report.problems]
+    density = 2.0 / (1.0 / 2.0 + 1.0 / 1.0)  # A/m^2
+    _, values = _vtk_cells(out / "main_electric_current_density.pvd", "current_density")
+    assert values[:, 0] == pytest.approx(density, rel=1e-12)
+    assert values[:, 1] == pytest.approx(0.0, abs=1e-12 * density)
+    [field] = [f for f in report.manifest["fields"] if f["name"] == "current_density"]
+    assert field["max"] == pytest.approx(density, rel=1e-12)
+
+
+SIDE_BY_SIDE = """\
+schema_version: 1
+name: side_by_side
+geometry:
+  space: 2d
+  regions: [left, right]
+  boundaries: [west, east, south, north]
+  source: {mesh: side_by_side.msh}
+materials:
+  a: {regions: left, properties: {electrical_conductivity: 2 S/m}}
+  b: {regions: right, properties: {electrical_conductivity: 1 S/m}}
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: DEGREE}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: north, electric_potential: 3 V}
+      - {type: ground, boundaries: south}
+studies:
+  main: {steps: [{type: stationary}]}
+output: {formats: [xdmf, vtk]}
+"""
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_current_density_jumps_between_conductors_side_by_side(
+    degree: int, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """Current along y in both conductors: J_y = sigma_i U / H on each side of x = 1 m."""
+    import numpy as np
+
+    _mesh_file(shared_dir, "side_by_side", 0.1)
+    name = f"side_by_side_p{degree}"
+    text = SIDE_BY_SIDE.replace("DEGREE", str(degree))
+    out = shared_dir / name
+    report = run(write_model(name, text), out)
+    assert report.ok, [str(p) for p in report.problems]
+    centres, values = _vtk_cells(out / "main_electric_current_density.pvd", "current_density")
+    expected = np.where(centres[:, 0] < 1.0, -2.0 * 3.0, -1.0 * 3.0)  # from north to south
+    np.testing.assert_allclose(values[:, 1], expected, rtol=1e-12)
+    np.testing.assert_allclose(values[:, 0], 0.0, atol=1e-12)
+    [field] = [f for f in report.manifest["fields"] if f["name"] == "current_density"]
+    assert (field["min"], field["max"]) == pytest.approx((-6.0, 0.0), abs=1e-12)
 
 
 MMS = """\
@@ -342,13 +441,16 @@ EXACT = "sin(pi*y/1[m])*if(x < 1[m], 10[V]*x/1[m], 15[V] + 10/3*(x/1[m] - 1)*1[V
 RIGHT_SOURCE = "3*pi^2*(15 + 10/3*(x/1[m] - 1))*sin(pi*y/1[m])*1[A/m^3]"
 
 
-def _solve(path: Path) -> tuple[Any, Any]:
-    """Run the backend on a model; return the solved field (on the whole mesh) and the result."""
+def _solve(path: Path) -> tuple[Any, Any, Any]:
+    """Run the backend on a model; return the solved field (on the whole mesh), the result
+    and the derived ``current_density`` (a dolfinx function on the whole mesh)."""
     import yaml
 
     from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
+    from omphys.infrastructure.fenicsx.context import FenicsxContext
     from omphys.infrastructure.gmsh.mesher import GmshMesher
     from omphys.interfaces.api import validate
+    from omphys_electric.infrastructure.fenicsx import ElectricFenicsxFormulation
 
     report = validate(path)
     assert report.model is not None, [str(p) for p in report.problems]
@@ -365,10 +467,14 @@ def _solve(path: Path) -> tuple[Any, Any]:
         "main_electric",
         states,
     )
-    return states["electric"], result
+    setup, step = model.physics[0], model.studies[0].steps[0]
+    context = FenicsxContext(model, meshed, setup, step)
+    [density] = ElectricFenicsxFormulation().derived_fields(context, setup, states["electric"])
+    return states["electric"], result, density.function
 
 
-def _mms_error(field: Any, degree: int) -> float:
+def _mms_error(field: Any, degree: int, density: Any = None) -> float:
+    """L2 error of the broken potential or, given the derived ``density``, of J = -sigma grad V."""
     import numpy as np
     import ufl
     from dolfinx import fem
@@ -376,10 +482,16 @@ def _mms_error(field: Any, degree: int) -> float:
 
     mesh = field.function_space.mesh
     x = ufl.SpatialCoordinate(mesh)
+    left = ufl.lt(x[0], 1.0)
     right = 15.0 + 10.0 / 3.0 * (x[0] - 1.0)
-    exact = ufl.sin(ufl.pi * x[1]) * ufl.conditional(ufl.lt(x[0], 1.0), 10 * x[0], right)
+    exact = ufl.sin(ufl.pi * x[1]) * ufl.conditional(left, 10 * x[0], right)
     dx = ufl.dx(domain=mesh, metadata={"quadrature_degree": 2 * degree + 4})
-    local = fem.assemble_scalar(fem.form((field - exact) ** 2 * dx))
+    if density is None:
+        difference: Any = field - exact
+    else:  # sigma 1 on the left, 3 S/m on the right; exact is smooth inside each cell
+        sigma = ufl.conditional(left, 1.0, 3.0)
+        difference = density + sigma * ufl.grad(exact)
+    local = fem.assemble_scalar(fem.form(ufl.inner(difference, difference) * dx))
     return float(np.sqrt(mesh.comm.allreduce(local, op=MPI.SUM)))
 
 
@@ -387,15 +499,16 @@ def _mms_error(field: Any, degree: int) -> float:
 def test_mms_with_a_jump_in_potential_converges(
     degree: int, rate: float, write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
-    errors, currents, powers = [], [], []
+    errors, j_errors, currents, powers = [], [], [], []
     for cells in (4, 8, 16):
         name = f"econtact_mms_p{degree}_{cells}"
         mesh = _mesh_file(shared_dir, name, 1.0 / cells)
         text = MMS.format(
             name=name, mesh=mesh.name, degree=degree, exact=EXACT, right_source=RIGHT_SOURCE
         )
-        field, result = _solve(write_model(name, text))
+        field, result, density = _solve(write_model(name, text))
         errors.append(_mms_error(field, degree))
+        j_errors.append(_mms_error(field, degree, density))
         quantities = result[4]
         currents.append(
             next(v for n, _, _, v, _, s in quantities if n == "current" and s == ("left", "right"))
@@ -403,6 +516,9 @@ def test_mms_with_a_jump_in_potential_converges(
         powers.append(next(v for n, _, _, v, _, _ in quantities if n == "contact_power"))
     rates = [math.log(errors[i] / errors[i + 1], 2) for i in range(len(errors) - 1)]
     assert rates[-1] == pytest.approx(rate, abs=0.2), (errors, rates)
+    j_rates = [math.log(j_errors[i] / j_errors[i + 1], 2) for i in range(len(j_errors) - 1)]
+    print(f"contact MMS P{degree}: J L2 errors {j_errors}, rates {j_rates}")
+    assert j_rates[-1] == pytest.approx(rate - 1, abs=0.2), (j_errors, j_rates)
     exact_current = -20 / math.pi  # -sigma_a dV_a/dx through x = 1, per metre of depth
     current_errors = [abs(c - exact_current) for c in currents]
     assert current_errors[-1] < current_errors[0] / 4, (currents, exact_current)
