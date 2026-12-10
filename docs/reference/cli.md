@@ -134,6 +134,7 @@ Print the JSON Schema of model files, for editor autocompletion.
 | Parameter | Type | Default | Help |
 | --- | --- | --- | --- |
 | `-o, --output` | `<path>` | none | Write to this file instead of stdout. |
+| `--modules` | `<bool>` | off | Complete the schema with the installed modules: conditions, sources, options, parameters with units, couplings and geometry sources (ADR 0036). |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys engine-file`

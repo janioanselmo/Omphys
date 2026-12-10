@@ -34,6 +34,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 
 from omphys.application.dto.convert import quantity
+from omphys.application.dto.schema import OneOrList
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
@@ -56,7 +57,7 @@ def _as_list(value: Any) -> Any:
     return [value] if isinstance(value, str) else value
 
 
-GroupNames = Annotated[list[str], BeforeValidator(_as_list), Field(min_length=1)]
+GroupNames = Annotated[list[str], BeforeValidator(_as_list), OneOrList, Field(min_length=1)]
 
 
 class MeshFileSource(BaseModel):

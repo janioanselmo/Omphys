@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Complete model schema (ADR 0036, M0 PR 1): `api.model_schema(modules=True)` and
+  `omphys schema --modules` compose, in JSON Schema 2020-12, the plain schema with what the
+  installed modules declare: per physics type, its boundary conditions and sources (a `oneOf`
+  by `type`, each parameter with `x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`,
+  bounds and default), options as `enum`s, degrees, discretisation sections, physics
+  parameters and initial fields; the couplings' roles and parameters; the material
+  properties with the physics that read them (`x-omphys-needed-by`); and `geometry.source` as
+  the Gmsh adapters' models (CAD, STL, mesh file, primitives). Every example validates
+  against it.
 - Several materials in one solid (ticket `SOLID_MECHANICS_MODULE`, "material por região"):
   verified that each region of `solid_mechanics` / `solid_mechanics_plane_stress` takes its own
   material (E, ν, ρ are cell-wise fields), with `test_solid_multimaterial.py`, serially and with
@@ -16,6 +25,13 @@ All notable changes to this project are documented here. The format follows
   neo-Hookean, Saint Venant-Kirchhoff at a 30 % stretch) to 1e-9. Documented the limits: the
   projected stresses and the mixed form's pressure are continuous, so they smear a jump at an
   interface (1.4 % in the reaction of mixed layers in parallel). No code change was needed.
+
+### Fixed
+
+- The JSON Schema from `omphys schema` refused a lone name where a list of names is
+  expected (`regions: plate`), which the validation accepts; it now allows both, also in
+  `output.formats` and the geometry source models. Name lists carry `x-omphys-picks`
+  (`regions`, `boundaries`, `interfaces`, `physics`).
 
 ## [0.1.0] - 2026-12-10
 

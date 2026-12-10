@@ -53,6 +53,7 @@ from pydantic import (
 )
 
 from omphys.application.dto.convert import quantity
+from omphys.application.dto.schema import OneOrList
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
@@ -89,7 +90,7 @@ class PrimitiveSource(BaseModel):
     size: list[str | float] | None = Field(default=None, min_length=1, max_length=3)
     layers: dict[str, str | float] | None = Field(default=None, min_length=1)
     origin: list[str | float] | None = None
-    sides: dict[str, Annotated[list[Side], BeforeValidator(_as_list)]] = Field(
+    sides: dict[str, Annotated[list[Side], BeforeValidator(_as_list), OneOrList]] = Field(
         default_factory=dict
     )
 
