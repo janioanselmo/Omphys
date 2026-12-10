@@ -112,6 +112,7 @@ def test_linear_elasticity_has_no_nonlinear_terms() -> None:
         ("linear_elastic", False),
         ("saint_venant_kirchhoff", True),
         ("neo_hookean", True),
+        ("incompressible_neo_hookean", True),
     ],
 )
 def test_material_model_of_a_setup(choice: str | None, hyperelastic: bool) -> None:
@@ -131,3 +132,14 @@ def test_cauchy_components_by_space() -> None:
     assert names[Space.AXISYMMETRIC] == ["rr", "zz", "rz", "hoop"]
     assert names[Space.PLANE] == ["xx", "yy", "xy", "zz"]
     assert names[Space.SOLID] == ["xx", "yy", "zz", "xy", "xz", "yz"]
+
+
+@pytest.mark.parametrize(
+    ("choice", "mixed"), [(None, False), ("displacement", False), ("mixed", True)]
+)
+def test_formulation_option_of_a_setup(choice: str | None, mixed: bool) -> None:
+    options = () if choice is None else ((Identifier("formulation"), choice),)
+    setup = PhysicsSetup(Identifier("solid"), SOLID_MECHANICS, options=options)
+    assert SOLID_FENICSX.mixed(setup) is mixed
+    plate = PhysicsSetup(Identifier("plate"), SOLID_MECHANICS_PLANE_STRESS)
+    assert SOLID_PLANE_STRESS_FENICSX.mixed(plate) is False

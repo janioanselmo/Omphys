@@ -1,0 +1,124 @@
+# ADR 0037: A physics may solve its field with auxiliary unknowns in one mixed element; the backend sees the field through a view (incompressible solids, u–p)
+
+- **Status:** Accepted (pre-approved until the first version, Jânio, 2026-12-09)
+- **Date:** 2026-12-10
+- **Ticket:** `SOLID_MECHANICS_MODULE` (item "incompressível (forma mista u–p)")
+
+## Context
+
+Nearly incompressible solids (ν → 0.5, rubber, soft tissue) lock in the
+displacement-only form: the volumetric stiffness λ grows without bound and the
+discrete displacement cannot satisfy div u ≈ 0 without freezing. The cure is a
+mixed form with the pressure as a second unknown on an inf-sup stable pair
+(Taylor–Hood P2–P1). ADR 0034 listed what it needs: a two-field space, the
+energy split, MMS for both fields, the pressure output.
+
+The core solves one function per physics: `LinearForms` has one `field_name`
+and one `space`; the backend writes, samples, summarises, checks against tables
+and computes the consistent reactions of *that* function. ADR 0033 (proposed,
+flow module) discusses "two fields in one physics" and recommends a block system
+(one space per field, `blocks.py`), which changes the formulation contract,
+outputs, initial values and coupling bindings, and the backend's `variables[0]`
+assumptions. That is the right change for velocity and pressure of a flow, two
+*fields* with their own conditions, initial values and couplings. An
+incompressible solid's pressure is different: it has no boundary conditions, no
+initial value, no couplings and no time derivative; it is a Lagrange multiplier
+of the constraint, an auxiliary unknown, reported but never read by another
+physics. PR #166 (field-split preconditioner) is changing the block machinery.
+
+## Decision
+
+1. **Mixed element inside one physics (core, generic, small).**
+   `LinearForms.primary: int | None` (default `None`, unchanged behaviour). An
+   index means `space` is a mixed space and its sub-space `primary` holds the
+   field `field_name`; the other sub-spaces are auxiliary unknowns solved with
+   it. The backend solves the mixed problem as any other (one function, one
+   matrix, the same Newton's method, the same quasi-static load increments).
+2. **A view of the field** (`omphys.infrastructure.fenicsx.mixed.FieldView`):
+   wherever the backend reads "the field" of a physics solved alone, it reads the
+   primary part, collapsed onto its own space: the output files, the probes,
+   the field summary, the table-range monitor and the initial values (which fill
+   the primary part). For the consistent reactions the view replaces the mixed
+   test function `(v, q)` by `(v̂, 0)` (`ufl.replace`), the residual of the
+   field's own equations, and maps the Dirichlet conditions to the collapsed
+   degrees of freedom. For a space that is not mixed the view is the identity.
+   The state kept between steps is the whole mixed function (a restart keeps
+   the pressure); the formulation's `derived_fields` receives it and reports the
+   auxiliary unknowns (the solid's `pressure`).
+3. **Where it is refused, for now:** a formulation that may return a mixed space
+   says so with an optional `mixed(setup) -> bool`; the backend refuses such a
+   setup in coupled clusters (couplings, groups that read each other),
+   eigenvalue steps, fields broken on contact interfaces and transient steps
+   with inertia, with a message naming this ADR. `coupled.py`, `eigen.py` and
+   `blocks.py` are untouched.
+4. **Solid (module `omphys-solid`).** A second option of `solid_mechanics`,
+   `formulation: displacement | mixed` (ADR 0034 options), and a fourth
+   `material_model`, `incompressible_neo_hookean`:
+   - `formulation: mixed` uses Taylor–Hood (displacement P2, pressure P1; the
+     model must set `discretization: {degree: 2}`) and admits ν = 0.5;
+   - `linear_elastic` mixed: `σ = 2μ dev ε − p I`, `p = −K tr ε` (the same
+     material, `K = E / (3 (1 − 2ν))`), weak constraint `−q (tr ε + p/K)`;
+   - `incompressible_neo_hookean` (needs `mixed`): the uncoupled
+     `ψ = μ/2 (Ī₁ − 3) + K/2 (J − 1)²` in the perturbed Lagrangian form
+     `P = P_iso − p J F⁻ᵀ`, constraint `−q (J − 1 + p/K)`; `1/K = 0` at ν = 0.5
+     gives `J = 1` exactly. Total Lagrangian, Newton with the exact Jacobian;
+   - outputs: displacement, `pressure` (Pa, = −tr σ / 3), `von_mises_stress`,
+     the Cauchy components for the neo-Hookean, the reactions;
+   - the model rules refuse `mixed` with another material model or degree, and
+     with `dynamics: dynamic`; `incompressible_neo_hookean` without `mixed`.
+
+## Alternatives considered
+
+- **Block system (ADR 0033, option 2a)** for the solid now. Rejected *for the
+  solid*: the pressure has no conditions, initial values or couplings, so the
+  per-field machinery buys nothing here, while the change spans the formulation
+  contract, outputs, initial values, Newton norms per block and coupling
+  bindings, in the files PR #166 is changing. The flow module keeps ADR 0033's
+  recommendation; the user-facing contract (field names, `pressure` output) is
+  the same, so the solid can move to blocks later without changing models.
+- **Penalty / reduced integration (B-bar, selective).** Rejected: B-bar for P1
+  is not expressible per quadrature point in UFL without static condensation;
+  a penalty still locks for low-order elements; neither gives a pressure field
+  of its own with a verified rate.
+- **P1–P1 stabilised (PSPG/Brezzi–Pitkäranta).** Later, as an option for large
+  3D models; it needs a stabilisation parameter and is not inf-sup stable by
+  itself.
+- **Mixed form of the compressible `neo_hookean`** (`p = −λ ln J`). Rejected as
+  the default incompressible model: its multiplier is not the hydrostatic
+  pressure; the uncoupled form gives the pressure directly and is the usual
+  model for nearly incompressible rubber (COMSOL's "nearly incompressible").
+
+## Consequences
+
+- Nearly incompressible and incompressible solids, verified: MMS rates of P2–P1
+  (displacement 3, pressure 2) at ν = 0.4999 and 0.5, linear and neo-Hookean;
+  the P1 displacement form locks as a contrast; Lamé's cylinder and the uniaxial
+  incompressible neo-Hookean against closed forms; serial and `mpirun -n 2`.
+- Any physics can add auxiliary unknowns (Lagrange multipliers, a mixed Poisson
+  flux) without touching the backend again; ADR 0033's block system remains the
+  way for several *fields*.
+- **Later:** thermal expansion of a mixed solid (`F = F_e F_θ` and the
+  coupled path), inertia (Newton on generalized-α with an algebraic pressure),
+  natural modes (a saddle-point eigenproblem), P1–P1 stabilised, plane-stress
+  incompressible (closed-form out-of-plane stretch), other volumetric energies
+  `U(J)` and models (Mooney–Rivlin).
+- Large prescribed displacements still need load increments: Newton starts from
+  the prescribed end values, and a P2 cell next to a boundary moved by more than
+  about a third of its size starts inverted (J < 0).
+
+## References
+
+- C. Taylor, P. Hood, "A numerical solution of the Navier-Stokes equations using
+  the finite element technique", *Comput. Fluids* 1(1):73–100, 1973.
+  <https://doi.org/10.1016/0045-7930(73)90027-3>
+- L. R. Herrmann, "Elasticity equations for incompressible and nearly
+  incompressible materials by a variational theorem", *AIAA J.* 3(10):1896–1900,
+  1965. <https://doi.org/10.2514/3.3277>
+- J. C. Simo, R. L. Taylor, K. S. Pister, "Variational and projection methods for
+  the volume constraint in finite deformation elasto-plasticity", *Comput. Methods
+  Appl. Mech. Eng.* 51:177–208, 1985. <https://doi.org/10.1016/0045-7825(85)90033-7>
+- G. A. Holzapfel, *Nonlinear Solid Mechanics*, Wiley, 2000, §6.4 (uncoupled
+  strain energy, perturbed Lagrangian).
+- D. Boffi, F. Brezzi, M. Fortin, *Mixed Finite Element Methods and Applications*,
+  Springer, 2013, ch. 8 (Taylor–Hood, nearly incompressible elasticity).
+  <https://doi.org/10.1007/978-3-642-36519-5>

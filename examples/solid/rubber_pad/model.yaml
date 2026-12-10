@@ -1,0 +1,52 @@
+# Rubber pad bonded between two rigid plates and compressed by 10 % of its height.
+# Run it with:  omphys run examples/solid/rubber_pad/model.yaml
+# Incompressible neo-Hookean (nu = 0.5) in the mixed displacement-pressure form
+# (Taylor-Hood P2-P1, ADR 0037), 2D axisymmetric; the load in 5 increments.
+schema_version: 1
+name: rubber_pad
+description: Bonded rubber disc, 100 mm x 20 mm, compressed 2 mm; incompressible neo-Hookean.
+
+geometry:
+  space: 2d_axisymmetric          # x is the radius r, y the axis z
+  regions: [pad]
+  boundaries: [base, top, axis]
+  source:
+    primitive: rectangle
+    size: [50 mm, 20 mm]          # radius 50 mm, height 20 mm
+    sides: {base: ymin, top: ymax, axis: xmin}
+  # The outer rim (xmax) bulges freely.
+
+mesh:
+  max_size: 2.5 mm
+
+materials:
+  rubber:
+    regions: pad
+    properties:
+      youngs_modulus: 3 MPa         # soft natural rubber: shear modulus mu = E/3 = 1 MPa
+      poissons_ratio: 0.5           # incompressible (allowed with formulation: mixed)
+
+physics:
+  solid:
+    type: solid_mechanics
+    options: {material_model: incompressible_neo_hookean, formulation: mixed}
+    discretization: {degree: 2}     # Taylor-Hood: displacement P2, pressure P1
+    boundary_conditions:
+      - {type: fixed, boundaries: base}          # bonded to the lower plate
+      # Bonded to the upper plate, which moves down by 2 mm (10 %) over the step.
+      - type: prescribed_displacement
+        boundaries: top
+        displacement_r: 0 m
+        displacement_z: {expression: "-2[mm]*t/1[s]"}
+      - {type: prescribed_displacement, boundaries: axis, displacement_r: 0 m}
+
+studies:
+  squeeze:
+    steps:
+      # Load increments: a quasi-static transient step solves the pad at each instant.
+      - type: transient
+        span: {end: 1 s, step: 0.2 s}
+
+# The bulge of the rim and the pressure along the mid-plane.
+probes:
+  mid_plane: {line: {from: [0 m, 10 mm], to: [50 mm, 10 mm], points: 11}}

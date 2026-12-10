@@ -62,6 +62,19 @@ deformed surface. Loads are applied in increments with a transient step, solved
 quasi-statically at each instant from the previous one (loads that grow with
 ``t``). ``solid_mechanics_plane_stress`` offers no such option (plane stress
 with a hyperelastic law needs the out-of-plane stretch as an extra unknown).
+
+Nearly incompressible and incompressible materials (ADR 0037): the option
+``formulation: mixed`` solves the displacement together with the pressure
+:math:`p = -\tfrac13 \operatorname{tr} \boldsymbol{\sigma}` (Pa) on Taylor-Hood
+elements (displacement P2, pressure P1; ``discretization: {degree: 2}``), which
+do not lock as :math:`\nu \to 0.5`; :math:`\nu = 0.5` itself is then allowed
+(exact incompressibility). It applies to ``linear_elastic`` (the same material:
+:math:`\boldsymbol{\sigma} = 2 \mu \operatorname{dev} \boldsymbol{\varepsilon} - p
+\mathbf{I}`, :math:`p = -K \operatorname{tr} \boldsymbol{\varepsilon}`, with the bulk
+modulus :math:`K = E / (3 (1 - 2 \nu))`) and to ``incompressible_neo_hookean``, the
+uncoupled neo-Hookean :math:`\psi = \tfrac{\mu}{2} (\bar I_1 - 3) + \tfrac{K}{2}
+(J - 1)^2` for rubber-like materials, which needs it. The pressure is written as
+the derived field ``pressure``.
 """
 
 from __future__ import annotations
@@ -74,6 +87,7 @@ from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
+    Dynamics,
     FieldRank,
     FieldVariable,
     Finding,
@@ -193,7 +207,7 @@ MATERIAL_PROPERTIES = (
     _spec(
         "poissons_ratio",
         "",
-        "Poisson's ratio nu, below 0.5 (an incompressible material needs a mixed form).",
+        "Poisson's ratio nu; 0.5 (incompressible) only with formulation: mixed.",
         minimum=Quantity.of(-1, ""),
         maximum=Quantity.of(0.5, ""),
         exclusive_minimum=True,
@@ -277,14 +291,70 @@ space: ``displacement_x``, ``velocity_z``; components left out start at zero."""
 
 MATERIAL_MODEL = PhysicsOption(
     Identifier("material_model"),
-    ("linear_elastic", "saint_venant_kirchhoff", "neo_hookean"),
+    ("linear_elastic", "saint_venant_kirchhoff", "neo_hookean", "incompressible_neo_hookean"),
     "linear_elastic",
     description=(
         "Constitutive model: linear_elastic (small strains), or the hyperelastic "
-        "saint_venant_kirchhoff and neo_hookean (compressible), for large deformations."
+        "saint_venant_kirchhoff and neo_hookean (compressible), for large deformations, "
+        "and incompressible_neo_hookean (uncoupled, nearly incompressible to incompressible "
+        "rubber; needs formulation: mixed)."
     ),
 )
-"""The ``material_model`` option of ``solid_mechanics`` (ADR 0034)."""
+"""The ``material_model`` option of ``solid_mechanics`` (ADR 0034, ADR 0037)."""
+
+FORMULATION = PhysicsOption(
+    Identifier("formulation"),
+    ("displacement", "mixed"),
+    "displacement",
+    description=(
+        "Unknowns: displacement only, or mixed displacement and pressure (Taylor-Hood P2-P1, "
+        "discretization degree 2) for nearly incompressible and incompressible materials "
+        "(poissons_ratio up to 0.5), with linear_elastic or incompressible_neo_hookean."
+    ),
+)
+"""The ``formulation`` option of ``solid_mechanics`` (ADR 0037)."""
+
+MIXED_MODELS = ("linear_elastic", "incompressible_neo_hookean")
+"""Material models the mixed formulation solves."""
+
+
+def mixed_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Check the ``formulation`` option against the material model and the degree (ADR 0037).
+
+    ``incompressible_neo_hookean`` needs ``formulation: mixed``; the mixed form
+    takes ``linear_elastic`` or ``incompressible_neo_hookean``, displacement
+    elements of degree 2 (Taylor-Hood with P1 pressure) and no inertia.
+    """
+    if FORMULATION not in setup.interface.options:
+        return
+    model = setup.option("material_model")
+    mixed = setup.option("formulation") == "mixed"
+    if model == "incompressible_neo_hookean" and not mixed:
+        yield Finding(
+            "material_model incompressible_neo_hookean is solved with the pressure as an "
+            "unknown: add formulation: mixed (and discretization: {degree: 2})",
+            ("options", "formulation"),
+        )
+        return
+    if not mixed:
+        return
+    if model not in MIXED_MODELS:
+        yield Finding(
+            f"formulation mixed takes material_model {' or '.join(MIXED_MODELS)}, not {model}",
+            ("options", "material_model"),
+        )
+    if setup.discretization.degree != 2:
+        yield Finding(
+            "formulation mixed uses Taylor-Hood elements (displacement P2, pressure P1): "
+            f"set discretization: {{degree: 2}}, not {setup.discretization.degree}",
+            ("discretization", "degree"),
+        )
+    if setup.dynamics is Dynamics.DYNAMIC:
+        yield Finding(
+            "formulation mixed is not solved with inertia yet: use dynamics: quasi_static",
+            ("dynamics",),
+        )
+
 
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
@@ -298,8 +368,8 @@ SOLID_MECHANICS = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
     quasi_static=True,
-    rules=(solid_rules,),
-    options=(MATERIAL_MODEL,),
+    rules=(solid_rules, mixed_rules),
+    options=(MATERIAL_MODEL, FORMULATION),
 )
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
