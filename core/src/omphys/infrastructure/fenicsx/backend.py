@@ -114,7 +114,12 @@ def load_formulation(
 
 
 def petsc_options(settings: SolverSettings) -> dict[str, Any]:
-    """PETSc options for a linear solve."""
+    """PETSc options for a linear solve.
+
+    ``fieldsplit`` is for the block system of a monolithic coupled group
+    (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`); a physics solved on its
+    own gets the iterative solver's options.
+    """
     if settings.linear_solver is LinearSolver.DIRECT:
         return {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
     return {

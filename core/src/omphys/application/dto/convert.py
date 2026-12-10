@@ -113,11 +113,14 @@ from omphys.domain.shared import (
 )
 from omphys.domain.study import (
     AdaptiveStepping,
+    BlockSolver,
     CouplingAcceleration,
     CouplingSettings,
     CouplingStrategy,
     Eigenfrequency,
     Eigenvalue,
+    FieldSplitSettings,
+    FieldSplitType,
     LinearSolver,
     Normalization,
     SolverSettings,
@@ -1115,6 +1118,12 @@ def _solver(doc: SolverDoc | None) -> SolverSettings:
     given = doc.model_dump(exclude_none=True)
     if "linear_solver" in given:
         given["linear_solver"] = LinearSolver(given["linear_solver"])
+    if doc.fieldsplit is not None:
+        split = doc.fieldsplit
+        given["fieldsplit"] = FieldSplitSettings(
+            FieldSplitType(split.type or FieldSplitType.MULTIPLICATIVE.value),
+            tuple((Identifier(label), BlockSolver(name)) for label, name in split.blocks.items()),
+        )
     return SolverSettings(**given)
 
 
@@ -1238,8 +1247,11 @@ def solve_order_notes(model: SimulationModel) -> list[Problem]:
                 if plan.strategy is CouplingStrategy.MONOLITHIC:
                     text += (
                         f"; coupled: {groups}, monolithic (one Newton's method over the "
-                        "group, with the step's solver settings)"
+                        "group, with the step's solver settings"
                     )
+                    if step.solver.linear_solver is LinearSolver.FIELDSPLIT:
+                        text += f", {step.solver.split.type.value} field-split preconditioner"
+                    text += ")"
                 else:
                     text += (
                         f"; coupled: {groups}, {plan.strategy.value} (tolerance "

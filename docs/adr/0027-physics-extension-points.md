@@ -1,7 +1,7 @@
 # ADR 0027: Four extension points of the physics interface (settings blocks, rules, conditions beside an essential one, unsolved conditions) are recorded; physics-level parameters are proposed
 
 - **Status:** Accepted (Jânio, 2026-12-09) for the four mechanisms (section 1);
-  Proposed for physics-level parameters (section 2)
+  physics-level parameters (section 2) accepted on 2026-12-10 through ADR 0032, answer 2
 - **Date:** 2026-12-09
 
 ## Context
@@ -57,7 +57,7 @@ No code changes; this section records what PR #78 added.
 The decisions inside ADR 0022 PR 3 that rest on these mechanisms are answered
 in ADR 0022 ("Note (2026-12-09): answers to the PR 3 questions").
 
-### 2. Physics-level parameters (Proposed)
+### 2. Physics-level parameters (accepted 2026-12-10, ADR 0032 answer 2)
 
 Add to `PhysicsInterface` a tuple of `ParameterSpec` for parameters that
 belong to the physics as a whole, written once under the physics in the model

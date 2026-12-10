@@ -105,3 +105,36 @@ def test_an_accelerated_loop_names_its_acceleration() -> None:
         "iterations, relaxation 1, anderson acceleration): 25 iteration(s) in 1 solve(s), at "
         "most 25 per solve; last residuals electric 3e-12, heat 2e-16"
     ]
+
+
+def test_a_monolithic_group_with_an_iterative_solver_reports_its_linear_iterations() -> None:
+    linear = {
+        "type": "fieldsplit",
+        "krylov": "fgmres",
+        "fieldsplit_type": "multiplicative",
+        "blocks": {"electric": "hypre", "heat": "hypre"},
+        "newton_iterations": 3,
+        "linear_iterations": 24,
+        "linear_iterations_per_newton": 8.0,
+    }
+    entry = {
+        "study": "main",
+        "step": 1,
+        "groups": [["electric", "heat"]],
+        "strategy": "monolithic",
+        "tolerance": 1e-10,
+        "max_iterations": 25,
+        "linear_solver": linear,
+        "solves": 1,
+        "iterations": 3,
+        "max_iterations_per_solve": 3,
+        "residuals": {"electric": 3e-15, "heat": 2e-16},
+    }
+    assert _coupling_lines([entry]) == [
+        "coupling (main, step 1): electric + heat; monolithic (tolerance 1e-10, at most 25 "
+        "iterations): 3 iteration(s) in 1 solve(s), at most 3 per solve; last residuals "
+        "electric 3e-15, heat 2e-16; linear solver fieldsplit multiplicative: 24 "
+        "iteration(s), 8 per Newton iteration"
+    ]
+    entry["linear_solver"] = {"type": "direct", "newton_iterations": 3, "linear_iterations": 3}
+    assert "linear solver" not in _coupling_lines([entry])[0]
