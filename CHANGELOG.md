@@ -24,6 +24,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   to six digits). Integration tests `modules/heat/tests/integration/test_heat_fin_example.py`
   and `modules/multiphysics/tests/integration/test_thermal_stress_bar_example.py` run the two
   new examples (serial and `mpirun -n 2`); `examples/README.md` lists them.
+- Surface-to-surface radiation in time against COMSOL 6.4 (ticket
+  `SURFACE_TO_SURFACE_RADIATION`): `examples/thermal/radiant_oven/warm_up.yaml` (the
+  radiant oven switched on cold and followed for 2 h, Crank-Nicolson, probes every
+  15 min); `benchmarks/validation/radiant_oven_comsol` gains `RadiantOvenTransient.java`,
+  `reference/comsol/results/transient.csv`, `compare_transient.py` and
+  `comparison_transient.md`: on the 2.5 mm mesh Omphys is within 0.012 K of COMSOL at
+  six points every 15 min and within 0.06 W/m on every boundary flow, inside COMSOL's
+  own spread (0.033 K between meshes, 0.19 K and 1.3 W/m between time tolerances);
+  integration test `modules/heat/tests/integration/test_heat_surface_to_surface_comsol.py`
+  (10 mm, serial and `mpirun -n 2`). The tutorial *Radiation between surfaces* gains a
+  warm-up section and the transient comparison.
 - Initial material library in `data/materials/` (ticket `MATERIALS_LIBRARY`): 14 materials,
   one YAML each, read by the core reader: `metals/` copper, aluminium 6061-T6, stainless steel
   AISI 304, Ti-6Al-4V; `ceramics/` borosilicate glass (BOROFLOAT 33), alumina 99.5 %
