@@ -1,0 +1,63 @@
+# Copper, high-purity annealed (OFHC/ETP, UNS C10100-C11000), near room temperature.
+# Electrical conductivity: the International Annealed Copper Standard (100 % IACS) at 20 degC,
+# a commercial standard; 99.999 % copper conducts about 3 % more (Matula 1979,
+# doi:10.1063/1.555614: 16.78 nOhm*m at 293 K).
+schema_version: 1
+id: metals/copper
+name: Copper (annealed, high purity)
+description: Pure annealed copper near room temperature; electrical conductivity of the IACS standard.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K"]
+      value: ["403 W/(m*K)", "401 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "300 K"]}
+    reference: ho1972
+  density:
+    value: "8890 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nbs_hb100
+  heat_capacity:
+    value: "385 J/(kg*K)"
+    valid_for: {temperature: ["293 K", "300 K"]}
+    reference: nist_mono177
+  electrical_conductivity:
+    value: "5.8e7 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nbs_hb100
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["293 K", "300 K"]
+      value: ["16.7e-6 1/K", "16.8e-6 1/K"]
+    valid_for: {temperature: ["293 K", "300 K"]}
+    reference: nist_mono177
+  youngs_modulus:
+    value: "126 GPa"
+    valid_for: {temperature: ["295 K", "295 K"]}
+    reference: nist_mono177
+  poissons_ratio:
+    value: 0.345
+    valid_for: {temperature: ["295 K", "295 K"]}
+    reference: nist_mono177
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys.
+      Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity
+      copper, p. 332 (403 W/(m*K) at 273.2 K, 401 W/(m*K) at 300 K; about 2 % uncertainty).
+    doi: "10.1063/1.3253100"
+  nbs_hb100:
+    citation: >-
+      National Bureau of Standards, "Copper Wire Tables", NBS Handbook 100, 1966, section 1.2:
+      International Annealed Copper Standard (IEC Publication 28): resistivity 1/58 ohm*mm^2/m
+      (58 MS/m) and density 8.89 g/cm^3 at 20 degC.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook100.pdf"
+  nist_mono177:
+    citation: >-
+      N. J. Simon, E. S. Drexler, R. P. Reed, "Properties of Copper and Copper Alloys at
+      Cryogenic Temperatures", NIST Monograph 177, 1992: specific heat (Table 7.3, measured
+      385 J/(kg*K) at 293-300 K), linear thermal expansion coefficient (Table 7.6), Young's
+      modulus and Poisson's ratio of annealed polycrystalline copper at 295 K (Tables 6.1 and 6.9).
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nistmonograph177.pdf"

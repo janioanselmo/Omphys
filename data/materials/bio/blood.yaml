@@ -1,0 +1,57 @@
+# Blood: average values of the IT'IS tissue database (tissue "Blood"), read 09/12/2026.
+# Spread in the database (min-max): density 1025-1060 kg/m^3, heat capacity 3300-3900 J/(kg*K),
+# thermal conductivity 0.488-0.561 W/(m*K), low-frequency electrical conductivity 0.433-0.946 S/m.
+# Assumption (not stated by the database): the thermal values hold at body temperature, so the
+# validity range is the single point 37 degC; a model away from it is warned.
+schema_version: 1
+id: bio/blood
+name: Blood (human soft tissue)
+description: Average blood properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
+
+properties:
+  thermal_conductivity:
+    value: "0.52 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis_thermal
+  density:
+    value: "1050 kg/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis_density
+  heat_capacity:
+    value: "3617 J/(kg*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis_heat_capacity
+  electrical_conductivity:
+    value: "0.662 S/m"
+    valid_for: {frequency: ["0 Hz", "1 MHz"]}
+    reference: itis_low_frequency
+
+references:
+  itis_thermal:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "thermal conductivity", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity
+    doi: "10.13099/VIP21000-05-0"
+  itis_density:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "density", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density
+    doi: "10.13099/VIP21000-05-0"
+  itis_heat_capacity:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "heat capacity", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity
+    doi: "10.13099/VIP21000-05-0"
+  itis_low_frequency:
+    citation: >-
+      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
+      "low-frequency conductivity (up to 1 MHz)", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity
+    doi: "10.13099/VIP21000-05-0"
