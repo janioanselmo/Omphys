@@ -11,6 +11,34 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- FreeCAD add-on: **solid mechanics, electric currents and their couplings** (ticket
+  `FREECAD_FEM_SOLVER`; decision of Jânio, 09/12/2026: FreeCAD is the GUI of Omphys v1.0). The
+  physics come from the constraints of the analysis: `ConstraintFixed`,
+  `ConstraintDisplacement` (by component, the free ones left out), `ConstraintForce` (total
+  force / area of its faces along `DirectionVector`, as CalculiX spreads it), `ConstraintPressure`
+  (same sign: positive pushes; `Reversed` flips), `ConstraintSelfWeight` (gravity) →
+  `solid_mechanics` with `YoungsModulus`, `PoissonRatio`, `Density`;
+  `ConstraintElectrostaticPotential` (`ConstraintElectromagnetic` in FreeCAD 26.3) and
+  `ConstraintCurrentDensity` in *Normal* mode → `electric_currents` with
+  `ElectricalConductivity`; thermal + mechanical → `thermal_expansion` (reference: the initial
+  temperature, as for CalculiX; `ThermalExpansionCoefficient`), thermal + electric →
+  `joule_heating`. New solver properties: `AnalysisType` Eigenfrequency (the solid,
+  `EigenmodesCount`), `Physics` (`auto`/`heat`/`solid`/`electric`), `Coupling`
+  (`auto`/`none`), `CouplingStrategy` (`segregated`/`monolithic`); the defaults reproduce the
+  heat-only model of a thermal analysis, and older documents get the new choices on load.
+  Check names the physics and couplings; what is not representable (forces on edges, contact,
+  springs, ties, plane rotations, electrostatics, a Custom current density, displacement
+  formulas, amplitudes outside heat) is a warning or an error. The run summary explains the
+  sign of reactions and currents and lists natural frequencies. The initial temperature of
+  FreeCAD 1.x (`initialTemperature`) is read too. Verified through the add-on's own tasks and
+  the engine (`test_analytic_cases.py`): bar pulled by a force and pushed by a pressure,
+  displacement to 4.5e-19 m and von Mises to 1.6e-14 relative, reactions to 1e-6; self weight
+  held by the support; free thermal expansion to 3e-19 m; Joule-heated bar, temperature to
+  4.3e-12 K, potential to 3.4e-15 V, current and heat flow to 1e-6. `freecad_smoke.py` runs the
+  cases `heat`, `solid` and `joule` in a real FreeCAD 1.1.4 without GUI (u_x 0.05 mm and
+  100 MPa von Mises; 300 to 400 K); the weekly FreeCAD job installs the solid, electric and
+  multiphysics modules. Not yet: the current density field (the engine writes none), the GUI
+  test (author).
 - Documentation review for the first release (ticket `DOCS_V1`). A tutorial path, one lesson
   per physics family, ordered in the tutorials index: two new tutorials, *Vibrations of steel
   parts* (the `eigenfrequency` step on `examples/solid/cantilever_modes`, and a suddenly pulled

@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 from omphys_freecad.results import (
+    CURRENT_SIGN,
     HEAT_FLOW_SIGN,
+    REACTION_SIGN,
     Frame,
     ResultsError,
     collections,
@@ -302,3 +304,38 @@ def test_the_summary_warns_that_heat_flow_is_positive_leaving_the_body() -> None
     # Right after the quantities it explains, before the probes.
     assert lines.index(HEAT_FLOW_SIGN) == lines.index("Probes:") - 2
     assert HEAT_FLOW_SIGN not in manifest_summary({"fields": MANIFEST["fields"]})
+
+
+def test_reactions_currents_and_modes_are_explained_in_the_summary() -> None:
+    manifest = {
+        "boundary_quantities": [
+            {
+                "physics": "solid",
+                "name": "reaction_force_z",
+                "boundary": "ConstraintFixed",
+                "value": 1000.0,
+                "unit": "N",
+            },
+            {
+                "physics": "electric",
+                "name": "current",
+                "boundary": "ConstraintElectrostaticPotential",
+                "value": -17.7,
+                "unit": "A",
+            },
+        ],
+        "modes": [
+            {"physics": "solid", "mode": 1, "frequency": 0.0, "rigid": True},
+            {"physics": "solid", "mode": 2, "frequency": 40.77, "frequency_unit": "Hz"},
+            {"physics": "heat", "mode": 1, "decay_rate": 0.5},
+        ],
+    }
+    lines = manifest_summary(manifest).splitlines()
+    assert "  solid.reaction_force_z through ConstraintFixed: 1000 N" in lines
+    assert REACTION_SIGN in lines
+    assert CURRENT_SIGN in lines
+    assert HEAT_FLOW_SIGN not in lines
+    assert "Natural modes:" in lines
+    assert "  solid mode 1: 0 Hz (rigid-body motion)" in lines
+    assert "  solid mode 2: 40.77 Hz" in lines
+    assert "  heat mode 1: decay rate 0.5 1/s" in lines

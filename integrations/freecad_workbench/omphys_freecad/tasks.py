@@ -7,7 +7,8 @@ tests, documentation) they subclass a small stand-in with the same attributes
 (``solver``, ``directory``, ``testmode``, ``analysis``, ``pushStatus``,
 ``fail``, ``signalAbort``), so that their logic is tested without FreeCAD.
 
-- **Check** translates the analysis and lists warnings and errors.
+- **Check** translates the analysis, names the physics and couplings it found,
+  and lists warnings and errors.
 - **Prepare** writes ``model.yaml``, exports the shape (``shape.brep``) and
   ``mesh.geo``, meshes with the engine's Gmsh into ``mesh.msh`` and runs
   ``omphys validate``.
@@ -236,6 +237,7 @@ class Check(_CheckBase):  # type: ignore[misc,valid-type]
         source = f" (engine file {engine.path})" if engine is not None else ""
         self.pushStatus(f"Omphys runs in {config.mode} mode{source}.\n")
         translation = translate_analysis(self)
+        self.pushStatus(translation.describe() + ".\n")
         report(self, translation)
         if not translation.ok:
             self.fail()

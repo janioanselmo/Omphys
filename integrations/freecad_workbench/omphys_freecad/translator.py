@@ -1,10 +1,12 @@
-"""Translate a FreeCAD FEM analysis into an Omphys model (heat transfer), ADR 0021.
+"""Translate a FreeCAD FEM analysis into an Omphys model, ADR 0021.
 
 The translator is duck-typed: it reads FEM objects by the attribute names
-FreeCAD 26.3 gives them (``References``, ``Material``, ``ConstraintType``,
+FreeCAD gives them (``References``, ``Material``, ``ConstraintType``,
 ``DistributedHeatFlux``...), so it runs, and is tested, without FreeCAD.
 
-Mapping (the table "Mapping FEM objects to the Omphys model" of ADR 0021):
+It writes up to three physics, chosen by the constraints in the analysis
+(or by the solver's ``Physics`` property), and couples them when two meet
+(the solver's ``Coupling`` property):
 
 =================================  ==========================================
 FEM object                         Omphys model
@@ -12,6 +14,7 @@ FEM object                         Omphys model
 analysis                           one model file, ``name`` from its label
 mesh object (its ``Shape``)        ``geometry.source.mesh`` (``.msh``, mm)
 ``MaterialCommon``                 ``materials.<name>`` and region ``<name>``
+**heat** (``heat_transfer``)
 ``ConstraintTemperature``          ``{type: temperature}``
 ``ConstraintHeatflux`` Flux        ``{type: heat_flux}`` (same sign, see below)
 ``ConstraintHeatflux`` Convection  ``{type: convection}``
@@ -19,6 +22,18 @@ mesh object (its ``Shape``)        ``geometry.source.mesh`` (``.msh``, mm)
 ``ConstraintInitialTemperature``   ``physics.heat.initial.temperature``
 ``ConstraintBodyHeatSource``       ``{type: heat_source, power_density}``
 amplitude (``AmplitudeValues``)    a ``{table: {time, value}}`` (transient)
+**solid** (``solid_mechanics``)
+``ConstraintFixed``                ``{type: fixed}``
+``ConstraintDisplacement``         ``{type: prescribed_displacement}``, by component
+``ConstraintForce``                ``{type: traction}``, force / area of the faces
+``ConstraintPressure``             ``{type: pressure}`` (same sign; ``Reversed`` flips)
+``ConstraintSelfWeight``           ``{type: gravity}`` source
+**electric** (``electric_currents``)
+``ConstraintElectrostaticPotential``  ``{type: electric_potential}``
+``ConstraintCurrentDensity`` Normal   ``{type: normal_current_density}``
+**couplings**
+heat + solid                       ``thermal_expansion`` (reference: initial temperature)
+heat + electric                    ``joule_heating``
 Omphys solver object               ``studies`` and ``discretization``
 =================================  ==========================================
 
@@ -26,14 +41,18 @@ Every region and boundary is a Gmsh physical group named by
 :func:`omphys_freecad.naming.group_name`; :attr:`Translation.groups` tells the
 mesh writer which solids and faces go into each.
 
-Sign of the heat flux (*to verify* with an analytic case run through FreeCAD,
-ADR 0021 "Consequences"): FreeCAD gives the same ``DistributedHeatFlux`` to
-CalculiX (``*DFLUX``) and to Elmer (``Heat Flux``), where a positive value is
-heat entering the body. Omphys's ``heat_flux`` is also inward positive, so the
-value is copied unchanged.
+Signs. FreeCAD gives the same ``DistributedHeatFlux`` to CalculiX (``*DFLUX``)
+and Elmer (``Heat Flux``), where a positive value is heat entering the body;
+Omphys's ``heat_flux`` is also inward positive, so the value is copied
+unchanged (verified by an analytic case). A positive FreeCAD ``Pressure``
+pushes on the face (CalculiX ``*DLOAD P``; Elmer writes ``-p`` as its
+outward ``Normal Force``), as Omphys's ``pressure`` does; ``Reversed`` flips
+it. A ``Force`` is the total force on all its faces (CalculiX spreads it by
+area), so the traction is the force over their total area, along
+``DirectionVector`` (which already holds ``Reversed``).
 
-What Omphys cannot represent (concentrated heat flux, cavity radiation,
-mechanical and electromagnetic constraints...) is reported in
+What Omphys cannot represent (concentrated heat flux, cavity radiation, forces
+on edges, contact, electrostatics...) is reported in
 :attr:`Translation.warnings` and left out, as Elmer's writer does; what makes
 the model impossible (no mesh, no material, a solid without material...) is
 reported in :attr:`Translation.errors`.
@@ -41,6 +60,7 @@ reported in :attr:`Translation.errors`.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -58,6 +78,25 @@ from omphys_freecad.values import (
 PHYSICS_LABEL = "heat"
 """Label of the heat transfer setup in the model file."""
 
+PHYSICS_LABELS = {"heat": "heat", "solid": "solid", "electric": "electric"}
+"""Label in the model file of each physics the add-on writes."""
+
+PHYSICS_TYPES = {
+    "heat": "heat_transfer",
+    "solid": "solid_mechanics",
+    "electric": "electric_currents",
+}
+"""Omphys physics type of each physics the add-on writes."""
+
+PHYSICS_CHOICES = ("auto", "heat", "solid", "electric")
+"""Values of the solver object's ``Physics``: ``auto`` takes the physics of the constraints."""
+
+COUPLING_CHOICES = ("auto", "none")
+"""Values of the solver object's ``Coupling``: ``auto`` couples the physics that meet."""
+
+COUPLING_STRATEGIES = ("segregated", "monolithic")
+"""Values of the solver object's ``CouplingStrategy`` (ADR 0018)."""
+
 STUDY_NAME = "main"
 """Name of the study in the model file."""
 
@@ -67,21 +106,40 @@ OUTPUT_FORMATS = ("xdmf", "vtk")
 LENGTH_UNIT = "mm"
 """FreeCAD's length unit; the mesh file is written in it."""
 
-ANALYSIS_TYPES = ("Stationary", "Transient")
-"""Values of the solver object's ``AnalysisType``."""
+ANALYSIS_TYPES = ("Stationary", "Transient", "Eigenfrequency")
+"""Values of the solver object's ``AnalysisType``; eigenfrequency is for the solid only."""
 
 TIME_SCHEMES = {"Backward Euler": "backward_euler", "Crank-Nicolson": "crank_nicolson"}
 """Values of the solver object's ``TimeScheme`` and the Omphys scheme of each."""
 
 DEGREES = (1, 2, 3)
-"""Element degrees Omphys offers for heat transfer (ADR 0017)."""
+"""Element degrees Omphys offers for heat transfer and electric currents (ADR 0017)."""
+
+SOLID_DEGREES = (1, 2)
+"""Element degrees Omphys offers for solid mechanics."""
 
 MATERIAL_PROPERTIES = {
     "ThermalConductivity": "thermal_conductivity",
     "Density": "density",
     "SpecificHeat": "heat_capacity",
 }
-"""FreeCAD material card keys and the Omphys property of each."""
+"""FreeCAD material card keys of heat transfer and the Omphys property of each."""
+
+SOLID_PROPERTIES = {
+    "YoungsModulus": "youngs_modulus",
+    "PoissonRatio": "poissons_ratio",
+    "Density": "density",
+}
+"""FreeCAD material card keys of solid mechanics and the Omphys property of each."""
+
+ELECTRIC_PROPERTIES = {"ElectricalConductivity": "electrical_conductivity"}
+"""FreeCAD material card key of electric currents and the Omphys property."""
+
+EXPANSION_PROPERTIES = {"ThermalExpansionCoefficient": "thermal_expansion_coefficient"}
+"""FreeCAD material card key of thermal expansion and the Omphys property."""
+
+COUPLING_NAMES = {"thermal_expansion": "expansion", "joule_heating": "joule"}
+"""Name in the model file of each coupling the add-on writes."""
 
 # How many kg/m^3 one unit of density is, for the units FreeCAD material cards use.
 _DENSITY_UNITS = {
@@ -95,10 +153,25 @@ _DENSITY_UNITS = {
 }
 
 _MATERIAL = "Fem::MaterialCommon"
-_TEMPERATURE = "Fem::ConstraintTemperature"
-_HEAT_FLUX = "Fem::ConstraintHeatflux"
 _INITIAL = "Fem::ConstraintInitialTemperature"
-_BODY_HEAT = "Fem::ConstraintBodyHeatSource"
+# FEM type -> (kind, physics). The initial temperature belongs to heat but does
+# not, alone, make an analysis thermal.
+_KINDS: dict[str, tuple[str, str | None]] = {
+    _MATERIAL: ("material", None),
+    _INITIAL: ("initial", None),
+    "Fem::ConstraintTemperature": ("temperature", "heat"),
+    "Fem::ConstraintHeatflux": ("heat_flux", "heat"),
+    "Fem::ConstraintBodyHeatSource": ("body_heat", "heat"),
+    "Fem::ConstraintFixed": ("fixed", "solid"),
+    "Fem::ConstraintDisplacement": ("displacement", "solid"),
+    "Fem::ConstraintForce": ("force", "solid"),
+    "Fem::ConstraintPressure": ("pressure", "solid"),
+    "Fem::ConstraintSelfWeight": ("self_weight", "solid"),
+    # FreeCAD 1.x; 26.3 calls the same object ConstraintElectromagnetic.
+    "Fem::ConstraintElectrostaticPotential": ("potential", "electric"),
+    "Fem::ConstraintElectromagnetic": ("potential", "electric"),
+    "Fem::ConstraintCurrentDensity": ("current_density", "electric"),
+}
 # Members that are not part of the physics description: solvers and their
 # equations, results and post-processing, mesh refinements, documents.
 _IGNORED_PREFIXES = (
@@ -111,6 +184,16 @@ _IGNORED_PREFIXES = (
     "Fem::MeshRegion",
     "Fem::MeshBoundaryLayer",
     "App::",
+)
+_AXES = ("x", "y", "z")
+# Electric potential options with no Omphys equivalent (FreeCAD 1.x and 26.3 names).
+_POTENTIAL_OPTIONS = (
+    "ElectricInfinity",
+    "FarField",
+    "PotentialConstant",
+    "CapacitanceBodyEnabled",
+    "ElectricForcecalculation",
+    "EnableAV",
 )
 
 Reference = tuple[str, str]
@@ -154,17 +237,32 @@ class Translation:
         What was left out or changed; the model is still valid.
     errors : tuple of str
         What makes the model impossible; do not run it.
+    physics : tuple of str
+        The physics written (``heat``, ``solid``, ``electric``), in order.
+    couplings : tuple of str
+        The couplings written (``thermal_expansion``, ``joule_heating``).
     """
 
     model: dict[str, Any]
     groups: tuple[PhysicalGroup, ...]
     warnings: tuple[str, ...] = ()
     errors: tuple[str, ...] = ()
+    physics: tuple[str, ...] = ("heat",)
+    couplings: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
         """Whether the model can be written and run."""
         return not self.errors
+
+    def describe(self) -> str:
+        """One line for the task panel: the physics and couplings written."""
+        text = "Omphys physics: " + ", ".join(
+            f"{name} ({PHYSICS_TYPES[name]})" for name in self.physics
+        )
+        if self.couplings:
+            text += "; couplings: " + ", ".join(self.couplings)
+        return text
 
 
 def fem_type(obj: Any) -> str:
@@ -196,6 +294,17 @@ def _label(obj: Any) -> str:
     return str(getattr(obj, "Label", None) or getattr(obj, "Name", "?"))
 
 
+def _vector(value: Any) -> tuple[float, float, float] | None:
+    """Read a FreeCAD ``Vector`` (``x``, ``y``, ``z``) or a sequence of three numbers."""
+    try:
+        if hasattr(value, "x"):
+            return float(value.x), float(value.y), float(value.z)
+        x, y, z = (float(item) for item in value)
+    except (TypeError, ValueError):
+        return None
+    return x, y, z
+
+
 @dataclass(slots=True)
 class _Region:
     name: str
@@ -217,80 +326,142 @@ class _Translator:
     boundary_groups: list[PhysicalGroup] = field(default_factory=list)
     shape_object: Any = None
     transient: bool = False
+    eigen: bool = False
+    active: tuple[str, ...] = ("heat",)
+    couplings: tuple[str, ...] = ()
+    needs_density: list[str] = field(default_factory=list)
 
     # ------------------------------------------------------------------ entry
 
     def run(self) -> Translation:
         kinds = self.classify()
-        self.transient = self.analysis_type() == "Transient"
+        kind = self.analysis_type()
+        self.transient = kind == "Transient"
+        self.eigen = kind == "Eigenfrequency"
+        self.active = self.choose_physics(kinds)
+        self.couplings = self.choose_couplings()
         self.read_mesh(kinds["mesh"])
-        materials = self.read_materials(kinds["material"])
-        conditions: list[dict[str, Any]] = []
-        for obj in kinds["temperature"]:
-            conditions.extend(self.temperature(obj))
-        for obj in kinds["heat_flux"]:
-            conditions.extend(self.heat_flux(obj))
+        self.assign_regions(kinds["material"])
+        builders = {
+            "heat": self.heat_physics,
+            "solid": self.solid_physics,
+            "electric": self.electric_physics,
+        }
+        physics: dict[str, Any] = {}
+        for name in self.active:
+            physics[PHYSICS_LABELS[name]] = builders[name](kinds)
+        initial = kinds["initial"]
+        if "heat" not in self.active and initial:
+            self.warnings.append(
+                f"{_label(initial[0])}: an initial temperature needs heat transfer in the "
+                "analysis (a thermal constraint); ignored."
+            )
         self.warn_shared_faces()
-        sources: list[dict[str, Any]] = []
-        for obj in kinds["body_heat"]:
-            sources.extend(self.body_heat_source(obj))
-        physics: dict[str, Any] = {"type": "heat_transfer"}
-        if conditions:
-            physics["boundary_conditions"] = conditions
-        if sources:
-            physics["sources"] = sources
-        initial = self.initial(kinds["initial"])
-        if initial is not None:
-            physics["initial"] = {"temperature": initial}
+        # Material documents last: what they need depends on the constraints (gravity...).
+        materials = {
+            region.name: self.material_document(region.material, region.name)
+            for region in self.regions
+        }
         degree = self.degree()
         if degree != 1:
-            physics["discretization"] = {"degree": degree}
+            for document in physics.values():
+                document["discretization"] = {"degree": degree}
+        study: dict[str, Any] = {"steps": [self.step()]}
         model: dict[str, Any] = {
             "schema_version": 1,
             "name": identifier(self.name),
             "description": self.description(),
             "geometry": self.geometry(),
             "materials": materials,
-            "physics": {PHYSICS_LABEL: physics},
-            "studies": {STUDY_NAME: {"steps": [self.step()]}},
-            "output": {"formats": list(OUTPUT_FORMATS)},
+            "physics": physics,
         }
+        couplings = self.coupling_documents(kinds["initial"])
+        if couplings:
+            model["couplings"] = couplings
+            study["coupling_strategy"] = self.coupling_strategy()
+        model["studies"] = {STUDY_NAME: study}
+        model["output"] = {"formats": list(OUTPUT_FORMATS)}
         groups = tuple(
             PhysicalGroup(r.name, 3, tuple(sorted(r.solids)), r.remaining) for r in self.regions
         )
         return Translation(
-            model, groups + tuple(self.boundary_groups), tuple(self.warnings), tuple(self.errors)
+            model,
+            groups + tuple(self.boundary_groups),
+            tuple(self.warnings),
+            tuple(self.errors),
+            self.active,
+            self.couplings,
         )
 
     # ------------------------------------------------------------------ members
 
     def classify(self) -> dict[str, list[Any]]:
-        kinds: dict[str, list[Any]] = {
-            key: [] for key in ("mesh", "material", "temperature", "heat_flux", "initial")
-        }
-        kinds["body_heat"] = []
-        exact = {
-            _MATERIAL: "material",
-            _TEMPERATURE: "temperature",
-            _HEAT_FLUX: "heat_flux",
-            _INITIAL: "initial",
-            _BODY_HEAT: "body_heat",
-        }
+        kinds: dict[str, list[Any]] = {"mesh": []}
+        for kind, _ in _KINDS.values():
+            kinds[kind] = []
         for obj in self.members:
             if obj is self.solver or getattr(obj, "Suppressed", False):
                 continue
             kind = fem_type(obj)
-            if kind in exact:
-                kinds[exact[kind]].append(obj)
+            if kind in _KINDS:
+                kinds[_KINDS[kind][0]].append(obj)
             elif kind.startswith("Fem::FemMesh"):
                 kinds["mesh"].append(obj)
             elif kind.startswith(_IGNORED_PREFIXES):
                 continue
             elif kind.startswith(("Fem::Constraint", "Fem::Constant", "Fem::Material")):
                 self.warnings.append(
-                    f"{_label(obj)} ({kind}) is not supported by Omphys heat transfer; ignored."
+                    f"{_label(obj)} ({kind}) is not supported by Omphys; ignored."
                 )
         return kinds
+
+    def choose_physics(self, kinds: dict[str, list[Any]]) -> tuple[str, ...]:
+        """Choose the physics: those of the constraints, or the solver's ``Physics``."""
+        present: dict[str, list[Any]] = {name: [] for name in PHYSICS_TYPES}
+        for kind, physics in _KINDS.values():
+            if physics is not None:
+                present[physics].extend(kinds[kind])
+        choice = str(getattr(self.solver, "Physics", "auto"))
+        if choice not in PHYSICS_CHOICES:
+            self.errors.append(f"Solver Physics {choice!r} is not one of {PHYSICS_CHOICES}.")
+            choice = "auto"
+        if choice == "auto":
+            if self.eigen:
+                chosen: tuple[str, ...] = ("solid",)
+            else:
+                chosen = tuple(name for name in PHYSICS_TYPES if present[name]) or ("heat",)
+        else:
+            chosen = (choice,)
+        for name, objects in present.items():
+            if name in chosen:
+                continue
+            for obj in objects:
+                why = (
+                    "an Eigenfrequency analysis solves the solid only"
+                    if self.eigen and choice == "auto"
+                    else f"the solver's Physics is {choice}"
+                )
+                self.warnings.append(f"{_label(obj)} is a {name} constraint, but {why}; ignored.")
+        if self.eigen and chosen != ("solid",):
+            self.errors.append(
+                "An Eigenfrequency analysis is for solid mechanics: set the solver's Physics "
+                "to solid or auto."
+            )
+        return chosen
+
+    def choose_couplings(self) -> tuple[str, ...]:
+        choice = str(getattr(self.solver, "Coupling", "auto"))
+        if choice not in COUPLING_CHOICES:
+            self.errors.append(f"Solver Coupling {choice!r} is not one of {COUPLING_CHOICES}.")
+            return ()
+        if choice == "none" or "heat" not in self.active:
+            return ()
+        couplings = []
+        if "solid" in self.active:
+            couplings.append("thermal_expansion")
+        if "electric" in self.active:
+            couplings.append("joule_heating")
+        return tuple(couplings)
 
     def read_mesh(self, meshes: list[Any]) -> None:
         if len(meshes) != 1:
@@ -319,10 +490,10 @@ class _Translator:
 
     # ------------------------------------------------------------------ materials
 
-    def read_materials(self, materials: list[Any]) -> dict[str, Any]:
+    def assign_regions(self, materials: list[Any]) -> None:
+        """Give each material its region and solids; report solids with none or two."""
         if not materials:
             self.errors.append("The analysis needs at least one material.")
-        documents: dict[str, Any] = {}
         claimed: dict[Reference, str] = {}
         unreferenced = []
         for material in materials:
@@ -345,7 +516,6 @@ class _Translator:
             if not refs:
                 unreferenced.append(material)
             self.regions.append(_Region(name, material, solids, remaining=not refs))
-            documents[name] = self.material_document(material, name)
         if len(unreferenced) > 1:
             self.errors.append(
                 "Only one material may leave its References empty (it takes the remaining "
@@ -363,22 +533,39 @@ class _Translator:
                     + ", ".join(f"{owner}.{sub}" for owner, sub in free)
                     + "."
                 )
-        return documents
 
     def material_document(self, material: Any, name: str) -> dict[str, Any]:
         card = dict(getattr(material, "Material", None) or {})
         properties: dict[str, str] = {}
-        for key, omphys_key in MATERIAL_PROPERTIES.items():
-            if key in card and str(card[key]).strip():
-                properties[omphys_key] = str(card[key]).strip()
-        if "thermal_conductivity" not in properties:
-            self.errors.append(f"Material {_label(material)} has no ThermalConductivity.")
-        if self.transient:
-            for key, omphys_key in MATERIAL_PROPERTIES.items():
-                if omphys_key != "thermal_conductivity" and omphys_key not in properties:
-                    self.errors.append(
-                        f"Material {_label(material)} has no {key}; a transient analysis needs it."
-                    )
+
+        def take(keys: dict[str, str], required: Iterable[str] = (), why: str = "") -> None:
+            for key, omphys_key in keys.items():
+                if key in card and str(card[key]).strip():
+                    properties[omphys_key] = str(card[key]).strip()
+                elif key in required:
+                    self.errors.append(f"Material {_label(material)} has no {key}{why}.")
+
+        if "heat" in self.active:
+            take(MATERIAL_PROPERTIES, ("ThermalConductivity",))
+            if self.transient:
+                take(
+                    MATERIAL_PROPERTIES,
+                    ("Density", "SpecificHeat"),
+                    "; a transient analysis needs it",
+                )
+        if "solid" in self.active:
+            take(SOLID_PROPERTIES, ("YoungsModulus", "PoissonRatio"))
+            if self.needs_density:
+                why = " and ".join(self.needs_density)
+                take({"Density": "density"}, ("Density",), f"; {why} needs it")
+        if "electric" in self.active:
+            take(
+                ELECTRIC_PROPERTIES,
+                ("ElectricalConductivity",),
+                " (Omphys solves electric currents in conductors, not electrostatics)",
+            )
+        if "thermal_expansion" in self.couplings:
+            take(EXPANSION_PROPERTIES, ("ThermalExpansionCoefficient",), "; thermal expansion")
         document: dict[str, Any] = {"regions": [name]}
         display = str(card.get("Name") or _label(material))
         if display != name:
@@ -449,8 +636,30 @@ class _Translator:
     def no_amplitude(self, obj: Any) -> None:
         if getattr(obj, "EnableAmplitude", False):
             self.warnings.append(
-                f"{_label(obj)}: amplitudes are supported for heat flux only; ignored."
+                f"{_label(obj)}: amplitudes are supported for thermal loads only (heat flux, "
+                "temperature, body heat source); ignored."
             )
+
+    # ------------------------------------------------------------------ heat
+
+    def heat_physics(self, kinds: dict[str, list[Any]]) -> dict[str, Any]:
+        conditions: list[dict[str, Any]] = []
+        for obj in kinds["temperature"]:
+            conditions.extend(self.temperature(obj))
+        for obj in kinds["heat_flux"]:
+            conditions.extend(self.heat_flux(obj))
+        sources: list[dict[str, Any]] = []
+        for obj in kinds["body_heat"]:
+            sources.extend(self.body_heat_source(obj))
+        physics: dict[str, Any] = {"type": PHYSICS_TYPES["heat"]}
+        if conditions:
+            physics["boundary_conditions"] = conditions
+        if sources:
+            physics["sources"] = sources
+        initial = self.initial(kinds["initial"])
+        if initial is not None:
+            physics["initial"] = {"temperature": initial}
+        return physics
 
     def temperature(self, obj: Any) -> list[dict[str, Any]]:
         kind = str(getattr(obj, "ConstraintType", "Temperature"))
@@ -518,7 +727,10 @@ class _Translator:
             )
         return [condition]
 
-    # ------------------------------------------------------------------ volume
+    def initial_value(self, obj: Any) -> float | None:
+        # FreeCAD 26.3 calls it InitialTemperature; 1.x initialTemperature.
+        prop = "initialTemperature" if hasattr(obj, "initialTemperature") else "InitialTemperature"
+        return self.value(obj, prop, "K")
 
     def initial(self, objects: list[Any]) -> str | None:
         if not objects:
@@ -541,7 +753,7 @@ class _Translator:
             )
         if getattr(obj, "EnableFinalTemperature", False):
             self.warnings.append(f"{_label(obj)}: the final temperature is ignored.")
-        value = self.value(obj, "InitialTemperature", "K")
+        value = self.initial_value(obj)
         return None if value is None else quantity_text(value, "K")
 
     def regions_of(self, obj: Any) -> list[_Region] | None:
@@ -582,22 +794,30 @@ class _Translator:
         """Volume in mm^3 of the solids of ``regions``, or of the whole shape."""
         try:
             if references(obj):
-                return sum(self.solid_volume(ref) for region in regions for ref in region.solids)
+                return sum(
+                    float(self.element(ref, obj).Volume)
+                    for region in regions
+                    for ref in region.solids
+                )
             return float(self.shape_object.Shape.Volume)
         except (AttributeError, LookupError, TypeError, ValueError) as error:
             self.errors.append(f"{_label(obj)}: cannot measure the volume ({error}).")
             return None
 
-    def solid_volume(self, ref: Reference) -> float:
-        owner = self.find_object(ref[0])
+    def element(self, ref: Reference, obj: Any = None) -> Any:
+        """Return the sub-shape ``ref`` names (a solid or a face), among the known objects."""
+        owner = self.find_object(ref[0], obj)
         if hasattr(owner, "getSubObject"):
-            return float(owner.getSubObject(ref[1]).Volume)
-        return float(owner.Shape.getElement(ref[1]).Volume)
+            return owner.getSubObject(ref[1])
+        return owner.Shape.getElement(ref[1])
 
-    def find_object(self, name: str) -> Any:
+    def find_object(self, name: str, obj: Any = None) -> Any:
         candidates = [self.shape_object]
-        for region in self.regions:
-            pairs = getattr(region.material, "References", None) or ()
+        sources = [region.material for region in self.regions]
+        if obj is not None:
+            sources.insert(0, obj)
+        for source in sources:
+            pairs = getattr(source, "References", None) or ()
             candidates.extend(owner for owner, _ in pairs)
         for candidate in candidates:
             if candidate is not None and str(candidate.Name) == name:
@@ -648,6 +868,266 @@ class _Translator:
             )
         return sources
 
+    # ------------------------------------------------------------------ solid
+
+    def solid_physics(self, kinds: dict[str, list[Any]]) -> dict[str, Any]:
+        conditions: list[dict[str, Any]] = []
+        for obj in kinds["fixed"]:
+            conditions.extend(self.fixed(obj))
+        for obj in kinds["displacement"]:
+            conditions.extend(self.displacement(obj))
+        for obj in kinds["force"]:
+            conditions.extend(self.force(obj))
+        for obj in kinds["pressure"]:
+            conditions.extend(self.pressure(obj))
+        sources = self.self_weight(kinds["self_weight"])
+        if self.eigen:
+            self.needs_density.append("an Eigenfrequency analysis")
+        physics: dict[str, Any] = {"type": PHYSICS_TYPES["solid"]}
+        if conditions:
+            physics["boundary_conditions"] = conditions
+        if sources:
+            physics["sources"] = sources
+        if not any(c["type"] in {"fixed", "prescribed_displacement"} for c in conditions):
+            self.warnings.append(
+                "The solid has no fixed or prescribed displacement: it is free to move as a "
+                "rigid body, which a stationary solve cannot resolve."
+                if not self.eigen
+                else "The solid is free (no support): its first six modes are rigid-body "
+                "motions at 0 Hz."
+            )
+        return physics
+
+    def fixed(self, obj: Any) -> list[dict[str, Any]]:
+        name = self.boundary(obj)
+        return [] if name is None else [{"type": "fixed", "boundaries": [name]}]
+
+    def displacement(self, obj: Any) -> list[dict[str, Any]]:
+        self.no_amplitude(obj)
+        if getattr(obj, "useFlowSurfaceForce", False):
+            self.warnings.append(
+                f"{_label(obj)}: the flow surface force (fluid-structure) is not supported; "
+                "ignored."
+            )
+            return []
+        components: dict[str, str] = {}
+        for axis in _AXES:
+            if getattr(obj, f"{axis}Free", True):
+                continue
+            if getattr(obj, f"has{axis.upper()}Formula", False):
+                self.errors.append(
+                    f"{_label(obj)}: a displacement formula ({axis}) is not supported; give a "
+                    "value."
+                )
+                continue
+            value = self.value(obj, f"{axis}Displacement", "m", 1e-3)
+            if value is not None:
+                components[f"displacement_{axis}"] = quantity_text(value, "m")
+        if any(not getattr(obj, f"rot{axis}Free", True) for axis in _AXES):
+            self.warnings.append(
+                f"{_label(obj)}: rotations act on beams and shells; ignored on solids."
+            )
+        if not components:
+            self.warnings.append(f"{_label(obj)}: every component is free; ignored.")
+            return []
+        name = self.boundary(obj)
+        if name is None:
+            return []
+        return [{"type": "prescribed_displacement", "boundaries": [name], **components}]
+
+    def faces_only(self, obj: Any, what: str) -> bool:
+        refs = references(obj)
+        others = [f"{owner}.{sub}" for owner, sub in refs if not sub.startswith("Face")]
+        if others:
+            self.errors.append(
+                f"{_label(obj)}: Omphys applies {what} on faces only, not on "
+                + ", ".join(others)
+                + "."
+            )
+            return False
+        return True
+
+    def force(self, obj: Any) -> list[dict[str, Any]]:
+        self.no_amplitude(obj)
+        if not self.faces_only(obj, "forces"):
+            return []
+        force = self.value(obj, "Force", "N", 1e-3)
+        direction = _vector(getattr(obj, "DirectionVector", None))
+        if direction is None or math.hypot(*direction) == 0.0:
+            self.errors.append(f"{_label(obj)}: the force has no direction.")
+            return []
+        try:
+            area = sum(float(self.element(ref, obj).Area) for ref in references(obj))
+        except (AttributeError, LookupError, TypeError, ValueError) as error:
+            self.errors.append(f"{_label(obj)}: cannot measure the area ({error}).")
+            return []
+        if force is None:
+            return []
+        if area <= 0:
+            if references(obj):
+                self.errors.append(f"{_label(obj)}: the area is zero.")
+            else:
+                self.warnings.append(f"{_label(obj)} references no face; ignored.")
+            return []
+        name = self.boundary(obj)
+        if name is None:
+            return []
+        length = math.hypot(*direction)
+        # Total force over the total area (N/mm^2 -> Pa), along the unit direction.
+        traction = force / area * 1e6
+        components = {
+            f"traction_{axis}": quantity_text(traction * d / length, "Pa")
+            for axis, d in zip(_AXES, direction, strict=True)
+            if abs(d / length) > 1e-15
+        }
+        return [{"type": "traction", "boundaries": [name], **components}]
+
+    def pressure(self, obj: Any) -> list[dict[str, Any]]:
+        self.no_amplitude(obj)
+        if not self.faces_only(obj, "pressures"):
+            return []
+        # FreeCAD's internal pressure unit is kg/(mm*s^2) = kPa.
+        value = self.value(obj, "Pressure", "Pa", 1e3)
+        name = self.boundary(obj)
+        if name is None or value is None:
+            return []
+        # Same sign: a positive pressure pushes on the face; Reversed pulls.
+        if getattr(obj, "Reversed", False):
+            value = -value
+        return [{"type": "pressure", "boundaries": [name], "pressure": quantity_text(value, "Pa")}]
+
+    def self_weight(self, objects: list[Any]) -> list[dict[str, Any]]:
+        if not objects:
+            return []
+        obj = objects[0]
+        if len(objects) > 1:
+            self.warnings.append(f"Several self weights; Omphys takes {_label(obj)}.")
+        self.needs_density.append("self weight")
+        gravity = self.value(obj, "GravityAcceleration", "m/s^2", 1e-3)
+        direction = _vector(getattr(obj, "GravityDirection", (0.0, 0.0, -1.0)))
+        if direction is None or math.hypot(*direction) == 0.0:
+            self.errors.append(f"{_label(obj)}: the gravity has no direction.")
+            return []
+        if gravity is None:
+            return []
+        length = math.hypot(*direction)
+        components = {
+            f"acceleration_{axis}": quantity_text(gravity * d / length, "m/s^2")
+            for axis, d in zip(_AXES, direction, strict=True)
+            if abs(d / length) > 1e-15
+        }
+        return [{"type": "gravity", **components}]
+
+    # ------------------------------------------------------------------ electric
+
+    def electric_physics(self, kinds: dict[str, list[Any]]) -> dict[str, Any]:
+        conditions: list[dict[str, Any]] = []
+        for obj in kinds["potential"]:
+            conditions.extend(self.potential(obj))
+        for obj in kinds["current_density"]:
+            conditions.extend(self.current_density(obj))
+        physics: dict[str, Any] = {"type": PHYSICS_TYPES["electric"]}
+        if conditions:
+            physics["boundary_conditions"] = conditions
+        if not any(c["type"] == "electric_potential" for c in conditions):
+            self.errors.append(
+                "Electric currents need at least one electric potential (a Dirichlet "
+                "ConstraintElectrostaticPotential), else the potential is undefined."
+            )
+        return physics
+
+    def potential(self, obj: Any) -> list[dict[str, Any]]:
+        condition = str(getattr(obj, "BoundaryCondition", "Dirichlet"))
+        if condition != "Dirichlet":
+            self.warnings.append(
+                f"{_label(obj)}: a {condition} condition (electric flux density, "
+                "electrostatics) has no Omphys equivalent; ignored."
+            )
+            return []
+        if not getattr(obj, "PotentialEnabled", True):
+            self.warnings.append(f"{_label(obj)}: the potential is not enabled; ignored.")
+            return []
+        for option in _POTENTIAL_OPTIONS:
+            if getattr(obj, option, False):
+                self.warnings.append(f"{_label(obj)}: {option} is not supported; ignored.")
+        # FreeCAD's internal potential unit is kg*mm^2/(s^3*A) = 1e-6 V.
+        value = self.value(obj, "Potential", "V", 1e-6)
+        name = self.boundary(obj)
+        if name is None or value is None:
+            return []
+        return [
+            {
+                "type": "electric_potential",
+                "boundaries": [name],
+                "electric_potential": quantity_text(value, "V"),
+            }
+        ]
+
+    def current_density(self, obj: Any) -> list[dict[str, Any]]:
+        mode = str(getattr(obj, "Mode", "Custom"))
+        if mode != "Normal":
+            self.warnings.append(
+                f"{_label(obj)}: a current density vector (mode {mode}) is not supported; use "
+                "the Normal mode; ignored."
+            )
+            return []
+        imaginary = getattr(obj, "NormalCurrentDensity_im", None)
+        if imaginary is not None and self.value(obj, "NormalCurrentDensity_im", "A/m^2", 1e6):
+            self.warnings.append(
+                f"{_label(obj)}: the imaginary part (AC) is ignored; Omphys solves DC currents."
+            )
+        # FreeCAD's internal current density unit is A/mm^2.
+        value = self.value(obj, "NormalCurrentDensity_re", "A/m^2", 1e6)
+        name = self.boundary(obj)
+        if name is None or value is None:
+            return []
+        # Same sign as Elmer's Current Density: positive enters the body.
+        return [
+            {
+                "type": "normal_current_density",
+                "boundaries": [name],
+                "current_density": quantity_text(value, "A/m^2"),
+            }
+        ]
+
+    # ------------------------------------------------------------------ couplings
+
+    def coupling_documents(self, initial: list[Any]) -> dict[str, Any]:
+        documents: dict[str, Any] = {}
+        for coupling in self.couplings:
+            name = COUPLING_NAMES[coupling]
+            if coupling == "thermal_expansion":
+                document: dict[str, Any] = {
+                    "type": coupling,
+                    "physics": {"heat": PHYSICS_LABELS["heat"], "solid": PHYSICS_LABELS["solid"]},
+                }
+                reference = self.initial_value(initial[0]) if initial else None
+                if not initial:
+                    self.errors.append(
+                        "Thermal expansion needs a ConstraintInitialTemperature: its "
+                        "temperature is the stress-free reference temperature (as for CalculiX)."
+                    )
+                document["reference_temperature"] = quantity_text(reference or 293.15, "K")
+            else:
+                document = {
+                    "type": coupling,
+                    "physics": {
+                        "electric": PHYSICS_LABELS["electric"],
+                        "heat": PHYSICS_LABELS["heat"],
+                    },
+                }
+            documents[name] = document
+        return documents
+
+    def coupling_strategy(self) -> str:
+        strategy = str(getattr(self.solver, "CouplingStrategy", "segregated"))
+        if strategy not in COUPLING_STRATEGIES:
+            self.errors.append(
+                f"Solver CouplingStrategy {strategy!r} is not one of {COUPLING_STRATEGIES}."
+            )
+            return "segregated"
+        return strategy
+
     # ------------------------------------------------------------------ solver object
 
     def analysis_type(self) -> str:
@@ -663,9 +1143,19 @@ class _Translator:
         if number not in DEGREES:
             self.errors.append(f"Solver ElementDegree {degree!r} is not one of {DEGREES}.")
             return 1
+        if "solid" in self.active and number not in SOLID_DEGREES:
+            self.errors.append(
+                f"Solver ElementDegree {degree!r}: solid mechanics offers {SOLID_DEGREES}."
+            )
+            return 1
         return int(degree)
 
     def step(self) -> dict[str, Any]:
+        if self.eigen:
+            modes = int(getattr(self.solver, "EigenmodesCount", 6) or 6)
+            if modes < 1:
+                self.errors.append("Solver EigenmodesCount must be at least 1.")
+            return {"type": "eigenfrequency", "modes": max(modes, 1)}
         if not self.transient:
             return {"type": "stationary"}
         end = self.value(self.solver, "EndTime", "s")
@@ -724,7 +1214,7 @@ def translate(
     mesh_file: str = "mesh.msh",
     freecad_version: str = "",
 ) -> Translation:
-    """Translate the members of a FEM analysis into an Omphys heat transfer model.
+    """Translate the members of a FEM analysis into an Omphys model.
 
     Parameters
     ----------
@@ -733,8 +1223,10 @@ def translate(
         solvers, results and unknown objects are skipped.
     solver : Any
         The Omphys solver object, with ``AnalysisType``, ``EndTime``,
-        ``TimeStep``, ``TimeScheme``, ``OutputEvery`` and ``ElementDegree``;
-        missing properties take their defaults (stationary, degree 1).
+        ``TimeStep``, ``TimeScheme``, ``OutputEvery``, ``ElementDegree``,
+        ``EigenmodesCount``, ``Physics``, ``Coupling`` and
+        ``CouplingStrategy``; missing properties take their defaults
+        (stationary, degree 1, physics and couplings from the constraints).
     name : str, optional
         The analysis label; becomes the model ``name`` (made a valid name).
     mesh_file : str, optional
@@ -752,8 +1244,11 @@ def translate(
 
 __all__ = [
     "ANALYSIS_TYPES",
+    "COUPLING_CHOICES",
+    "COUPLING_STRATEGIES",
     "DEGREES",
     "OUTPUT_FORMATS",
+    "PHYSICS_CHOICES",
     "TIME_SCHEMES",
     "PhysicalGroup",
     "Translation",
