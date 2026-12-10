@@ -11,6 +11,18 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Contact resistance checks (ADR 0020, optional items of `INTERNAL_FACES_DS`). Validation
+  case `benchmarks/validation/heat_contact_comsol`: the copper block in the steel plate of
+  `heat_interface_comsol` with `R_c = 2e-4 m²·K/W` on the joint, against COMSOL 6.4
+  "Thermal Contact" (constriction conductance `h_c = 1/R_c`), built by
+  `reference/comsol/ContactComsol.java` (five meshes, stationary and 300 s transient,
+  tables exported by COMSOL); `model.yaml`, `run_variants.sh`, `compare.py`, README with
+  the results; test `test_heat_contact_comsol.py`. Per-step energy balance of a transient
+  contact case (`test_heat_contact_energy_balance.py`: each group, each step, backward
+  Euler and Crank–Nicolson, below 1e-9 W/m of 500 W/m). Graded meshes at the re-entrant
+  corner of a contact (`test_heat_contact_graded.py`): uniform meshes converge at order
+  4/3 in the limit, graded ones restore P1 order 2 and bring P2 to 3.2. Theory: contact
+  section of `docs/theory/heat-transfer.md`.
 - Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030, Decision 2, item 3 of
   §7, the script part; Windows PowerShell 5.1 and 7). It checks Windows (x86-64, build
   19041+) and WSL (`wsl --version` ≥ 2.4.4; if missing, `wsl --install --no-distribution`
