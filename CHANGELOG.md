@@ -11,6 +11,21 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Field-split preconditioner for the monolithic coupled block system (ADR 0018 note of
+  2026-12-10, ticket `COUPLING_SEGREGATED_JOULE`): `solver: {linear_solver: fieldsplit,
+  fieldsplit: {type: multiplicative | additive | schur, blocks: {<physics>: amg | hypre |
+  gamg | lu}}}` solves the linear systems by flexible GMRES with PETSc `PCFIELDSPLIT`, one
+  block per physics (BoomerAMG for scalar fields, GAMG with the rigid-body near-null space
+  for vector fields by default). Validated with located errors (monolithic step with a
+  coupled group, blocks that name coupled physics, `schur` for two physics). The manifest's
+  `coupling[].linear_solver` records the solver, Newton and linear iterations; `omphys run`
+  prints the linear iterations. Measured (`mpirun -n 2`): same answers as the direct solver
+  (1.3e-7 K over a 14 K rise); 8–9 linear iterations per Newton iteration from 8 880 to
+  110 232 unknowns on a 3D copper wire, 12–13 on a strongly coupled bar; faster than MUMPS
+  only at the largest size (14–17 s against 36.6 s), not below some 3·10⁴ unknowns. Tests
+  `core/tests/integration/test_fieldsplit_blocks.py`,
+  `modules/multiphysics/tests/integration/test_joule_fieldsplit.py`,
+  `modules/multiphysics/tests/test_fieldsplit_validate.py`.
 - Initial material library in `data/materials/` (ticket `MATERIALS_LIBRARY`): 14 materials,
   one YAML each, read by the core reader: `metals/` copper, aluminium 6061-T6, stainless steel
   AISI 304, Ti-6Al-4V; `ceramics/` borosilicate glass (BOROFLOAT 33), alumina 99.5 %
