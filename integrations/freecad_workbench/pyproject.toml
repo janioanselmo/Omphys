@@ -14,7 +14,13 @@ description = "FreeCAD add-on: Omphys as a solver of the FEM workbench (translat
 readme = "README.md"
 requires-python = ">=3.11"
 license = "BSD-3-Clause"
-authors = [{ name = "Jânio Anselmo" }]
+authors = [
+  { name = "Jânio Anselmo" },
+  { name = "Afrânio de Castro Antônio Júnior" },
+  { name = "Thiago Anselmo" },
+  { name = "Guilherme Brasil Pintarelli" },
+  { name = "Daniela Ota Hisayasu Suzuki" },
+]
 # No dependencies: the add-on uses FreeCAD and the standard library only, and never omphys.
 dependencies = []
 classifiers = ["Private :: Do Not Upload"]
