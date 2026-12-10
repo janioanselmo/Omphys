@@ -46,6 +46,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 
 from omphys.application.dto.convert import quantity
+from omphys.application.dto.schema import OneOrList
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
@@ -100,7 +101,7 @@ class StlSource(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    cad: Annotated[list[str], BeforeValidator(_as_list), Field(min_length=1)]
+    cad: Annotated[list[str], BeforeValidator(_as_list), OneOrList, Field(min_length=1)]
     unit: str | None = None
     feature_angle: float | str = DEFAULT_FEATURE_ANGLE
     regions: dict[str, BoxSelector | str | list[str]] = Field(default_factory=dict)

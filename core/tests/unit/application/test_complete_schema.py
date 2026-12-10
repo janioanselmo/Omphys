@@ -1,0 +1,231 @@
+"""The complete model schema is generated from what the modules declare (ADR 0036)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from pydantic import BaseModel, ConfigDict
+
+from omphys.application.dto.complete_schema import (
+    JSON_SCHEMA_DIALECT,
+    complete_model_schema,
+    parameter_schema,
+)
+from omphys.application.dto.schema import ModelDoc
+from omphys.domain.coupling import CouplingInterface, CouplingRole, RoleField
+from omphys.domain.expressions import Dependence
+from omphys.domain.physics import (
+    BoundaryConditionKind,
+    BoundaryConditionType,
+    FieldVariable,
+    ParameterKind,
+    ParameterSpec,
+    PhysicsInterface,
+    PhysicsOption,
+    Placement,
+    SourceType,
+)
+from omphys.domain.shared import Identifier, Quantity
+
+# The engine environment (conda, integration jobs) has no jsonschema; the unit job has.
+jsonschema = pytest.importorskip("jsonschema")
+
+
+def _spec(name: str, unit: str, **kwargs: Any) -> ParameterSpec:
+    return ParameterSpec(Identifier(name), unit, **kwargs)
+
+
+GLOW = PhysicsInterface(
+    Identifier("glow"),
+    (FieldVariable(Identifier("brightness"), "cd/m^2", description="How bright."),),
+    boundary_condition_types=(
+        BoundaryConditionType(
+            Identifier("lamp"),
+            BoundaryConditionKind.NEUMANN,
+            (
+                _spec(
+                    "power",
+                    "W/m^2",
+                    minimum=Quantity.of(0, "W/m^2"),
+                    exclusive_minimum=True,
+                    varies_in=frozenset({Dependence.TIME, Dependence.SPACE}),
+                    description="Light power per area.",
+                ),
+                _spec("group", "", kind=ParameterKind.IDENTIFIER, required=False),
+            ),
+            description="A lamp on a surface.",
+            placement=Placement.ANY,
+        ),
+    ),
+    source_types=(SourceType(Identifier("glowing"), (_spec("rate", "cd/(m^2*s)"),)),),
+    material_properties=(
+        _spec("opacity", ""),
+        _spec("density", "kg/m^3", required=False, needed_by_transient=True),
+    ),
+    degrees=(1, 2),
+    options=(PhysicsOption(Identifier("model"), ("linear", "saturating"), "linear"),),
+    parameters=(_spec("ambient", "cd/m^2", required=False, default=Quantity.of(1, "cd/m^2")),),
+)
+
+SHINE = CouplingInterface(
+    Identifier("shine"),
+    (
+        CouplingRole(
+            Identifier("source"),
+            (FieldVariable(Identifier("brightness"), "cd/m^2"),),
+            physics_types=(Identifier("glow"),),
+        ),
+        CouplingRole(
+            Identifier("target"),
+            (FieldVariable(Identifier("temperature"), "K"),),
+            residual_unit="W/m^3",
+            material_properties=(_spec("absorptivity", ""),),
+        ),
+    ),
+    writes=(Identifier("target"),),
+    reads=(RoleField(Identifier("source"), Identifier("brightness")),),
+    parameters=(_spec("efficiency", "", minimum=Quantity.of(0, ""), maximum=Quantity.of(1, "")),),
+)
+
+
+class FakeSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    blob: str
+
+
+def _model(**physics: Any) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "name": "m",
+        "geometry": {"space": "2d", "regions": "lit", "boundaries": ["edge"]},
+        "physics": {"g": {"type": "glow", **physics}},
+        "studies": {"s": {"steps": [{"type": "stationary"}]}},
+    }
+
+
+@pytest.fixture(scope="module")
+def schema() -> dict[str, Any]:
+    out = complete_model_schema([GLOW], [SHINE], [FakeSource], problems=["broken: failed"])
+    jsonschema.Draft202012Validator.check_schema(out)
+    return out
+
+
+def _errors(schema: dict[str, Any], instance: dict[str, Any]) -> list[str]:
+    validator = jsonschema.Draft202012Validator(schema)
+    return [e.message for e in validator.iter_errors(instance)]
+
+
+def test_dialect_and_problems_are_given(schema: dict[str, Any]) -> None:
+    assert schema["$schema"] == JSON_SCHEMA_DIALECT
+    assert schema["x-omphys-problems"] == ["broken: failed"]
+
+
+def test_without_modules_it_is_the_plain_schema() -> None:
+    plain = ModelDoc.model_json_schema()
+    out = complete_model_schema([], [])
+    assert {k: v for k, v in out.items() if k != "$schema"} == plain
+
+
+def test_a_fake_module_condition_appears(schema: dict[str, Any]) -> None:
+    lamp = schema["$defs"]["BoundaryCondition.glow.lamp"]
+    assert lamp["properties"]["type"] == {"const": "lamp"}
+    assert lamp["required"] == ["type", "boundaries", "power"]
+    assert lamp["x-omphys-placement"] == "any"
+    assert lamp["x-omphys-kind"] == "neumann"
+    assert lamp["properties"]["boundaries"]["x-omphys-picks"] == ["boundaries", "interfaces"]
+    power = lamp["properties"]["power"]
+    assert power["x-omphys-unit"] == "W/m^2"
+    assert power["x-omphys-dimension"] == "W/m^2"
+    assert power["x-omphys-varies-in"] == ["space", "time"]
+    assert power["x-omphys-minimum"] == "0 W/m^2"
+    assert power["x-omphys-exclusive-minimum"] is True
+    assert power["description"] == "Light power per area."
+    assert lamp["properties"]["group"]["x-omphys-kind"] == "identifier"
+
+
+def test_a_good_model_passes(schema: dict[str, Any]) -> None:
+    model = _model(
+        boundary_conditions=[{"type": "lamp", "boundaries": "edge", "power": "3 W/m^2"}],
+        sources=[{"type": "glowing", "rate": "1 cd/(m^2*s)"}],
+        options={"model": "saturating"},
+        discretization={"degree": 2},
+        parameters={"ambient": "2 cd/m^2"},
+    )
+    model["geometry"]["source"] = {"blob": "x"}
+    assert _errors(schema, model) == []
+
+
+@pytest.mark.parametrize(
+    "physics",
+    [
+        {"boundary_conditions": [{"type": "lamp", "boundaries": ["edge"]}]},  # no power
+        {"boundary_conditions": [{"type": "lens", "boundaries": ["edge"]}]},  # unknown type
+        {"boundary_conditions": [{"type": "lamp", "boundaries": [], "power": "1 W/m^2"}]},
+        {"sources": [{"type": "glowing", "rate": "1 cd/(m^2*s)", "extra": "2"}]},
+        {"options": {"model": "quadratic"}},
+        {"options": {"other": "linear"}},
+        {"discretization": {"degree": 3}},
+        {"discretization": {"degree": 1, "unknown_section": {}}},
+        {"parameters": {"unknown": "1 cd/m^2"}},
+    ],
+)
+def test_a_bad_physics_setup_fails(schema: dict[str, Any], physics: dict[str, Any]) -> None:
+    assert _errors(schema, _model(**physics))
+
+
+def test_physics_types_and_details(schema: dict[str, Any]) -> None:
+    doc = schema["$defs"]["PhysicsDoc"]
+    assert doc["properties"]["type"]["enum"] == ["glow"]
+    then = doc["allOf"][0]["then"]["properties"]
+    assert then["options"]["properties"]["model"] == {
+        "enum": ["linear", "saturating"],
+        "default": "linear",
+    }
+    assert then["parameters"]["properties"]["ambient"]["default"] == "1 cd/m^2"
+    assert then["initial"]["properties"]["brightness"]["x-omphys-unit"] == "cd/m^2"
+    assert _errors(schema, {**_model(), "physics": {"g": {"type": "dark"}}})
+
+
+def test_material_properties_say_who_reads_them(schema: dict[str, Any]) -> None:
+    named = schema["$defs"]["MaterialDoc"]["properties"]["properties"]["properties"]
+    assert named["opacity"]["x-omphys-needed-by"] == {"glow": "always"}
+    assert named["density"]["x-omphys-needed-by"] == {"glow": "transient"}
+    assert named["absorptivity"]["x-omphys-needed-by"] == {"shine": "always"}
+    assert named["density"]["x-omphys-dimension"] == "kg/m^3"
+
+
+def test_couplings_have_their_roles_and_parameters(schema: dict[str, Any]) -> None:
+    doc = schema["$defs"]["CouplingDoc"]
+    assert doc["properties"]["type"]["enum"] == ["shine"]
+    then = doc["allOf"][0]["then"]["properties"]
+    assert then["physics"]["required"] == ["source", "target"]
+    assert then["physics"]["properties"]["source"]["x-omphys-physics-types"] == ["glow"]
+    assert then["efficiency"]["x-omphys-maximum"] == "1"
+    good = {"type": "shine", "physics": {"source": "g", "target": "g"}, "efficiency": 0.5}
+    assert _errors(schema, {**_model(), "couplings": {"c": good}}) == []
+    bad = {"type": "shine", "physics": {"source": "g"}}
+    assert _errors(schema, {**_model(), "couplings": {"c": bad}})
+
+
+def test_geometry_source_lists_the_adapter_models(schema: dict[str, Any]) -> None:
+    source = schema["$defs"]["GeometryDoc"]["properties"]["source"]
+    assert source["anyOf"] == [{"$ref": "#/$defs/FakeSource"}, {"type": "null"}]
+    model = _model()
+    model["geometry"]["source"] = {"blob": "x", "other": 1}
+    assert _errors(schema, model)
+
+
+def test_conflicting_definitions_are_refused() -> None:
+    class PhysicsDoc(BaseModel):  # same name as a ModelDoc definition
+        x: int
+
+    with pytest.raises(ValueError, match="PhysicsDoc"):
+        complete_model_schema([], [], [PhysicsDoc])
+
+
+def test_a_dimensionless_parameter_takes_a_number() -> None:
+    forms = parameter_schema(_spec("ratio", ""))["anyOf"]
+    assert {"type": "number", "description": "A dimensionless value."} in forms
+    assert parameter_schema(_spec("ratio", ""))["x-omphys-dimension"] == "dimensionless"
