@@ -370,8 +370,40 @@ def _material_library(
     return YamlMaterialLibrary(dict.fromkeys(folders))
 
 
-def model_schema() -> dict[str, object]:
-    """Return the JSON Schema of the model file, for editor autocompletion (ADR 0004)."""
+def model_schema(*, modules: bool = False) -> dict[str, object]:
+    """Return the JSON Schema of the model file, for editor autocompletion (ADR 0004).
+
+    Parameters
+    ----------
+    modules : bool, optional
+        Complete the schema with what the installed modules declare (ADR 0036):
+        the boundary conditions, sources, options, degrees and parameters of
+        each physics, the couplings' roles, the material properties they read
+        and the shapes of ``geometry.source``, with the ``x-omphys-*``
+        keywords (units, dimensions, what values may vary in, name pickers).
+        ``False`` by default: the shape common to every model file.
+
+    Examples
+    --------
+    >>> from omphys.interfaces.api import model_schema
+    >>> schema = model_schema(modules=True)
+    >>> "GeometryDoc" in schema["$defs"]
+    True
+    """
     from omphys.application.dto.schema import ModelDoc
 
-    return ModelDoc.model_json_schema()
+    if not modules:
+        return ModelDoc.model_json_schema()
+    from omphys.application.dto.complete_schema import complete_model_schema
+    from omphys.infrastructure.gmsh.cad import CadSource
+    from omphys.infrastructure.gmsh.meshfile import MeshFileSource
+    from omphys.infrastructure.gmsh.primitives import PrimitiveSource
+    from omphys.infrastructure.gmsh.stl import StlSource
+
+    report = installed_interfaces()
+    return complete_model_schema(
+        report.physics,
+        report.couplings,
+        (CadSource, StlSource, MeshFileSource, PrimitiveSource),
+        problems=report.problems,
+    )
