@@ -194,7 +194,8 @@ version than the engine reports.
 
 ### Run it
 
-1. Double-click the solver and run it. **Check** names the physics and
+1. Double-click the solver and press *Write*, then *Run* in its task panel
+   (or select the solver and use FEM's *Run solver* command). **Check** names the physics and
    couplings it found, and lists what Omphys cannot represent (warnings) and
    what blocks the run (errors). **Prepare** writes
    `model.yaml`, exports the shape (`shape.brep`) and a Gmsh script
@@ -209,7 +210,11 @@ version than the engine reports.
    `SolverOmphys_Output` with the run summary: field ranges, heat flows,
    reactions and currents through each boundary (with their signs), natural
    frequencies, probes, warnings. Clip, cut, plot along a line and the
-   other FEM filters work on the pipeline as for CalculiX or Elmer.
+   other FEM filters work on the pipeline as for CalculiX or Elmer. The
+   objects appear once the run has ended: the Results step reads the files
+   while the solver runs and makes the objects in FreeCAD's GUI thread
+   (*Run solver* keeps that thread busy until the end; making them earlier
+   froze FreeCAD, fixed on 10/12/2026).
 
 The working folder keeps everything: `model.yaml` (run it again by hand with
 `omphys run model.yaml`), `mesh.geo`, `mesh.msh`, and `results/` (XDMF for
