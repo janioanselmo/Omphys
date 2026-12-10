@@ -623,7 +623,7 @@ step below the tolerance.
 | Key | Default | Meaning |
 |---|---|---|
 | `tolerance` | `1e-4` | Relative local error allowed per step, in (0, 1): the largest nodal change between the estimate and the step, divided by the largest absolute nodal value of the field |
-| `absolute_tolerance` | none | Absolute local error allowed per step, in the unit of the field (e.g. `10 mK`); a step passes when its error is at most `absolute_tolerance + tolerance * max abs(field)` |
+| `absolute_tolerance` | none | Absolute local error allowed per step, in the unit of the field (e.g. `10 mK`); a step passes when its error is at most `absolute_tolerance + tolerance * max abs(field)`; with fields of several units it bounds those of its unit only |
 | `initial_step` | 1 % of `span.step` | First step tried |
 | `min_step` | 1e-10 of the span | Smallest step: the run stops if the controller needs a smaller one |
 | `max_step` | none | Largest step; steps never cross an output instant anyway |
@@ -1350,9 +1350,9 @@ a physics takes at most one role; the regions exist and lie in every bound
 physics; the materials there have the properties a role reads; the same
 coupling is not given twice between the same physics; a field read from
 another physics is solved by exactly one physics, in the step or in an
-earlier one (then held at that result); adaptive time steps are refused for
-coupled physics with inertia (second-order fields); an adaptive
-`absolute_tolerance` must have the unit of every field of the step. A warning, not an error: `coupling:` settings in a step solved
+earlier one (then held at that result); an adaptive `absolute_tolerance` must
+have the unit of at least one field of the step (it bounds the fields of its
+unit, the others are measured relative to their size). A warning, not an error: `coupling:` settings in a step solved
 by `monolithic`, which ignores them.
 
 ## Parameters and sweeps
