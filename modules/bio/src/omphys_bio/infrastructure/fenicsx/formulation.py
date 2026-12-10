@@ -36,14 +36,23 @@ from dataclasses import replace
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.expressions import Dependence
 from omphys.domain.materials import ConstantModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms, StateVariable
+from omphys.infrastructure.fenicsx import (
+    DerivedField,
+    FenicsxContext,
+    LinearForms,
+    NonlinearTerms,
+    StateVariable,
+)
 from omphys_bio.infrastructure.fenicsx.damage import arrhenius_damage, check_damage
+from omphys_bio.infrastructure.fenicsx.sar import joule_sar, power_density, sar_sources
 from omphys_heat.infrastructure.fenicsx import HeatFenicsxFormulation
 
 PERFUSION = "blood_perfusion_rate"
 METABOLIC_HEAT = "metabolic_heat"
+FIELD = "temperature"
 BLOOD = ("blood_density", "blood_heat_capacity")
 ARTERIAL_TEMPERATURE = "arterial_temperature"
 THERMAL_DAMAGE = "thermal_damage"
@@ -74,7 +83,7 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         """
         import ufl
 
-        forms = super().stationary(context, setup)
+        forms = super().stationary(context, _heat_only(setup))
         t, v = ufl.TrialFunction(forms.space), ufl.TestFunction(forms.space)
         dx = context.dx()
         h_v = perfusion_coefficient(context, setup)
@@ -82,9 +91,42 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         q_met = metabolic_heat(context)
         a = forms.a + h_v * t * v * dx
         rhs = forms.L + (h_v * t_a + q_met) * v * dx
+        for source in sar_sources(setup):
+            if not _on_temperature(source):
+                rhs += power_density(context, source) * v * context.dx(source.regions)
         if setup.option(THERMAL_DAMAGE) == ARRHENIUS:
             check_damage(context, setup)  # fail before the solve, note undamaged regions
         return replace(forms, a=a, L=rhs)
+
+    def nonlinear(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> NonlinearTerms | None:
+        """Return heat's nonlinear terms plus ``-rho SAR v dx`` for a SAR that reads a field."""
+        import ufl
+
+        terms = super().nonlinear(context, _heat_only(setup), u)
+        v = ufl.TestFunction(u.function_space)
+        extra = [
+            -power_density(context, source, {FIELD: u}) * v * context.dx(source.regions)
+            for source in sar_sources(setup)
+            if _on_temperature(source)
+        ]
+        if not extra:
+            return terms
+        form = extra[0] if terms is None else terms.form + extra[0]
+        for term in extra[1:]:
+            form = form + term
+        guess = terms.guess if terms is not None else self._guess(context, setup, ())
+        return NonlinearTerms(form, guess)
+
+    def derived_fields(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[DerivedField]:
+        """Return ``specific_absorption_rate`` (W/kg) of a Joule heating into the physics, if any.
+
+        See :func:`~omphys_bio.infrastructure.fenicsx.sar.joule_sar`.
+        """
+        return joule_sar(context, setup, u)
 
     def state_variables(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -99,6 +141,20 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         if setup.option(THERMAL_DAMAGE) != ARRHENIUS:
             return []
         return [arrhenius_damage(context, setup, u)]
+
+
+def _heat_only(setup: PhysicsSetup) -> PhysicsSetup:
+    """Return the setup without its SAR sources: what the heat formulation understands."""
+    sar = sar_sources(setup)
+    if not sar:
+        return setup
+    return replace(setup, sources=tuple(s for s in setup.sources if s not in sar))
+
+
+def _on_temperature(source: Any) -> bool:
+    """Whether a SAR source reads a field (then it goes to Newton's residual, as in heat)."""
+    value = source.parameters.value("specific_absorption_rate")
+    return Dependence.FIELD in FenicsxContext.depends_on(value)
 
 
 def _parameter(setup: PhysicsSetup, name: str) -> Any:

@@ -32,6 +32,13 @@ damage integral :math:`\Omega = \int A e^{-E_a/(R T)} dt` from the material
 properties ``damage_frequency_factor`` :math:`A` (1/s) and
 ``damage_activation_energy`` :math:`E_a` (J/mol); see
 :mod:`omphys_bio.domain.damage`.
+
+Specific absorption rate (ADR 0032 item 5.3): the source
+``specific_absorption_rate`` gives a heat source per unit mass (W/kg), turned
+into :math:`Q = \rho \, SAR` with the density of each region's material; with
+a ``joule_heating`` coupling into the physics, the absorbed power
+:math:`\sigma |\nabla V|^2 / \rho` is written as the derived field
+``specific_absorption_rate``.
 """
 
 from __future__ import annotations
@@ -39,7 +46,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from omphys.domain.expressions import Dependence
-from omphys.domain.physics import ParameterSpec, PhysicsOption
+from omphys.domain.physics import ParameterSpec, PhysicsOption, SourceType
 from omphys.domain.shared import Identifier, Quantity
 from omphys_heat.domain import HEAT_TRANSFER
 
@@ -79,6 +86,22 @@ ARTERIAL_TEMPERATURE = ParameterSpec(
     exclusive_minimum=True,
     varies_in=frozenset({Dependence.SPACE, Dependence.TIME}),
     description="Temperature of the arterial blood entering the capillaries, T_a.",
+)
+
+SAR_SOURCE = SourceType(
+    Identifier("specific_absorption_rate"),
+    (
+        ParameterSpec(
+            Identifier("specific_absorption_rate"),
+            "W/kg",
+            varies_in=frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD}),
+            description="Power absorbed per unit mass of tissue (SAR).",
+        ),
+    ),
+    description=(
+        "Volumetric heat source given per unit mass, Q = rho SAR, with rho the density of "
+        "each region's material (W/kg times kg/m^3)."
+    ),
 )
 
 DAMAGE_FREQUENCY_FACTOR = ParameterSpec(
@@ -132,6 +155,7 @@ BIOHEAT = replace(
         DAMAGE_FREQUENCY_FACTOR,
         DAMAGE_ACTIVATION_ENERGY,
     ),
+    source_types=(*HEAT_TRANSFER.source_types, SAR_SOURCE),
     parameters=(BLOOD_DENSITY, BLOOD_HEAT_CAPACITY, ARTERIAL_TEMPERATURE),
     options=(*HEAT_TRANSFER.options, THERMAL_DAMAGE, DAMAGE_FIELD),
 )

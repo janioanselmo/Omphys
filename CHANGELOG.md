@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   material properties `damage_frequency_factor` (1/s) and `damage_activation_energy` (J/mol),
   field `thermal_damage` (nodal or `damage_field: cellwise`); exact at constant temperature,
   order 2 on a ramp.
+- `bioheat`: source `specific_absorption_rate` (W/kg, times each tissue's density) and, with a
+  `joule_heating` coupling into it, the derived field `specific_absorption_rate = σ|∇V|²/ρ`
+  (ADR 0032 item 5.3).
 
 ## [0.1.0] - 2026-12-10
 

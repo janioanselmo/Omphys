@@ -17,7 +17,11 @@ def test_bioheat_is_heat_transfer_plus_perfusion_metabolism_and_blood() -> None:
     assert str(BIOHEAT.name) == "bioheat"
     assert BIOHEAT.variables == HEAT_TRANSFER.variables
     assert BIOHEAT.boundary_condition_types == HEAT_TRANSFER.boundary_condition_types
-    assert BIOHEAT.source_types == HEAT_TRANSFER.source_types
+    assert BIOHEAT.source_types[:-1] == HEAT_TRANSFER.source_types
+    sar = BIOHEAT.source_types[-1]
+    assert str(sar.name) == "specific_absorption_rate"
+    [parameter] = sar.parameters
+    assert (str(parameter.name), parameter.unit) == ("specific_absorption_rate", "W/kg")
     assert BIOHEAT.degrees == HEAT_TRANSFER.degrees
     assert BIOHEAT.discretization_sections == HEAT_TRANSFER.discretization_sections
     properties = {str(p.name): p for p in BIOHEAT.material_properties}
