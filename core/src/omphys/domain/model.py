@@ -1303,8 +1303,8 @@ class SimulationModel:
         A source acts in its regions (or the physics'); a condition on an
         interface sits on both of its sides when they are in the physics, on its
         inner side when one-sided; a condition on an outer boundary is checked
-        after meshing (no region here); an initial value applies to the
-        physics' regions.
+        after meshing (no region here); a physics parameter and an initial value
+        apply to the physics' regions.
         """
         kind = path[0] if path else ""
         if kind == "sources":

@@ -11,6 +11,16 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Physics-level parameters (ADR 0027 section 2, accepted 2026-12-10 through ADR 0032 answer
+  2): a physics declares `PhysicsInterface.parameters` (a tuple of `ParameterSpec`; the new
+  `ParameterSpec.default` gives an optional one a value); a model writes them once under
+  `physics.<label>.parameters: {name: value with unit}`. `omphys validate` checks each at its
+  own key (unknown name, dimension, bounds, expressions only where `varies_in` allows), a
+  missing required one at the block; values are converted to SI, read by formulations with
+  `PhysicsSetup.parameter(name)` (given, else default) and recorded in `manifest.json` under
+  `physics.<label>.parameters`. Documented in the model-file reference and in "Create a
+  module". No core physics uses them yet; the species velocity and rate stay per-region
+  sources (their migration is a later PR).
 - Three tutorials, each on an example compared with a closed form (numbers from recorded runs):
   `docs/tutorials/thermal-stress.md` (new example `examples/multiphysics/thermal_stress_bar`:
   a steel bar heated by 100 K between two walls, heat and solid coupled by `thermal_expansion`;
