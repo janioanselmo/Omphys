@@ -664,6 +664,12 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Changed
 
+- `docs/explanation/architecture.md` translated to English (it was the last published page in
+  Portuguese; found by the DOCS_V1 review, PR #150) and brought up to date with the
+  repository as of 2026-12-09: ADRs 0012–0031 in the decisions table, bounded contexts and
+  ports named as in the code (Expressions context, eigenvalue steps, coupling setup), the
+  example model in the current syntax (`couplings` mapping, `electric_potential`), a roadmap
+  status table per phase and a status column for the pending decisions.
 - **Engine image built from the lock** (ADR 0030, Decision 1). `docker/Dockerfile` now
   builds, on Debian 13 slim, the exact environment of `conda-lock.yml` (micromamba) plus the
   Omphys wheels (not editable) and their PyPI dependencies pinned with hashes from `uv.lock`;
