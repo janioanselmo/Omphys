@@ -1,0 +1,45 @@
+# PMMA, cast acrylic sheet (Evonik PLEXIGLAS GS), typical values at 23 degC and 50 % RH
+# (technical information read 09/12/2026). Volume resistivity is given only as a bound
+# (> 1e15 ohm*cm), so the electrical conductivity is left out.
+schema_version: 1
+id: polymers/pmma
+name: PMMA (cast, PLEXIGLAS GS)
+description: Poly(methyl methacrylate) cast sheet; typical values of the maker at 23 degC.
+
+properties:
+  thermal_conductivity:
+    value: "0.19 W/(m*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: evonik_plexiglas_gs
+  density:
+    value: "1190 kg/m^3"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: evonik_plexiglas_gs
+  heat_capacity:
+    value: "1470 J/(kg*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: evonik_plexiglas_gs
+  thermal_expansion_coefficient:
+    value: "7e-5 1/K"
+    valid_for: {temperature: ["0 degC", "50 degC"]}
+    reference: evonik_plexiglas_gs
+  youngs_modulus:
+    value: "3.3 GPa"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: evonik_plexiglas_gs
+  poissons_ratio:
+    value: 0.37
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: evonik_plexiglas_gs
+
+references:
+  evonik_plexiglas_gs:
+    citation: >-
+      Evonik Industries AG, "Technical Information PLEXIGLAS GS/XT", Ref. No. 222-1, September
+      2011, typical property values at 23 degC and 50 % RH: density (ISO 1183); thermal
+      conductivity (DIN 52612); specific heat 1.47 J/(g*K); linear thermal expansion
+      0-50 degC (DIN 53752-A); short-term modulus of elasticity (ISO 527-2/1B/1); Poisson's
+      ratio (5 %/min, up to 2 % strain). Cross-check of the specific heat: amorphous PMMA
+      1.37 J/(g*K) at 298.15 K (Gaur et al., J. Phys. Chem. Ref. Data 11, 1065 (1982),
+      doi:10.1063/1.555671).
+    url: "https://igepa.ee/wp-content/uploads/2017/06/211-1-PLEXIGLAS-GS-XT-en.pdf"

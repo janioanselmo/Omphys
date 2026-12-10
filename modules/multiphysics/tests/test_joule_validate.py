@@ -125,17 +125,23 @@ def test_adaptive_steps_are_accepted_for_coupled_physics(
     assert ok, problems
 
 
-def test_an_absolute_tolerance_must_fit_every_coupled_field(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("bound", "accepted"), [("1 mK", True), ("1 m", False)])
+def test_an_absolute_tolerance_must_fit_a_coupled_field(
+    tmp_path: Path, bound: str, accepted: bool
+) -> None:
+    # It bounds the fields of its unit (the temperature here) and leaves the others
+    # relative (ADR 0028 note: a displacement and a temperature in one group).
     steps = (
         "      - {type: stationary}\n"
         "      - type: transient\n"
         "        span: {end: 1 s, step: 0.1 s}\n"
-        "        adaptive: {tolerance: 1e-3, absolute_tolerance: 1 mK}"
+        f"        adaptive: {{tolerance: 1e-3, absolute_tolerance: {bound}}}"
     )
     ok, problems, _ = _validate(tmp_path, sigma=SIGMA_T + CAPACITY, steps=steps)
-    assert not ok
-    assert len(problems) == 1, problems
-    assert "electric.electric_potential" in problems[0], problems
+    assert ok is accepted, problems
+    if not accepted:
+        assert len(problems) == 1, problems
+        assert "electric.electric_potential" in problems[0], problems
 
 
 @pytest.mark.parametrize("acceleration", ["aitken", "anderson"])

@@ -96,6 +96,7 @@ def test_varies_in_follows_adr_0015() -> None:
         ("michaelis_menten", "michaelis_constant"),
     }
     with_field = {(kind, "temperature") for kind in ("power_law_reaction", "michaelis_menten")}
+    with_field.add(("species_source", "production_rate"))  # reactions between species
     space_field = {("diffusion", "diffusivity")}  # D(x), D(c), D(T); never D(t)
     assert all(not declared[key] for key in constant)
     assert all(declared[key] == {*space_time, Dependence.FIELD} for key in with_field)

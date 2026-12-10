@@ -1,0 +1,49 @@
+# Titanium alloy Ti-6Al-4V (Grade 5), annealed: ASM Aerospace Specification Metals data sheet
+# (information provided by Allvac). Assumption: the sheet gives density, thermal conductivity,
+# specific heat, resistivity and elastic constants without a temperature; taken at 20 degC.
+# Cross-check: NIST cryogenic fit gives about 7.4 W/(m*K) at 293 K.
+schema_version: 1
+id: metals/titanium_ti6al4v
+name: Titanium alloy Ti-6Al-4V (Grade 5, annealed)
+description: Alpha-beta titanium alloy Ti-6Al-4V, annealed; typical room-temperature values.
+
+properties:
+  thermal_conductivity:
+    value: "6.7 W/(m*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_ti6al4v
+  density:
+    value: "4430 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_ti6al4v
+  heat_capacity:
+    value: "526.3 J/(kg*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_ti6al4v
+  electrical_conductivity:
+    value: "5.618e5 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_ti6al4v
+  thermal_expansion_coefficient:
+    value: "8.6e-6 1/K"
+    valid_for: {temperature: ["20 degC", "100 degC"]}
+    reference: asm_ti6al4v
+  youngs_modulus:
+    value: "113.8 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_ti6al4v
+  poissons_ratio:
+    value: 0.342
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_ti6al4v
+
+references:
+  asm_ti6al4v:
+    citation: >-
+      ASM Aerospace Specification Metals, "Titanium Ti-6Al-4V (Grade 5), Annealed" material
+      data sheet (information provided by Allvac): density 4.43 g/cm^3; thermal conductivity
+      6.7 W/(m*K); specific heat 0.5263 J/(g*degC); electrical resistivity 178 microOhm*cm,
+      here as conductivity 1/(1.78 microOhm*m) = 5.618e5 S/m; mean thermal expansion
+      8.6e-6 1/degC (20-100 degC); modulus of elasticity 113.8 GPa; Poisson's ratio 0.342.
+      Copy read at the URL below.
+    url: "https://www.aerospacemetals.com/wp-content/uploads/2023/07/Titanium-Ti-6Al-4V-Grade-5-Annealed.pdf"

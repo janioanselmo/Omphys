@@ -448,6 +448,64 @@ def test_table_in_time_equals_the_equivalent_expression(
     assert stationary.maximum == pytest.approx(300.0 + 400.0 * 0.01 / 1.0, rel=1e-12)
 
 
+# -- Expressions that fold to a constant (ticket EXPRESSION_CONSTANT_FOLD) -------------------
+# UFL simplifies 0 * x to zero, so "473.15[K] + 0[K/m]*x" is a number with no mesh, which
+# dolfinx.fem.Expression refused ("Could not extract MPI communicator for Expression").
+
+FOLDED = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 1d
+  regions: [slab]
+  boundaries: [left, right]
+  source: {{primitive: interval, size: [1 cm], sides: {{left: xmin, right: xmax}}}}
+mesh: {{max_size: 1 mm}}
+materials:
+  m:
+    regions: slab
+    properties:
+      thermal_conductivity: 1 W/(m*K)
+      density: 1000 kg/m^3
+      heat_capacity: 1000 J/(kg*K)
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {{type: temperature, boundaries: left, temperature: {hot}}}
+      - {{type: temperature, boundaries: right, temperature: {cold}}}
+    initial: {{temperature: {start}}}
+studies:
+  main:
+    steps:
+      - {{type: transient, span: {{end: 20 s, step: 2 s}}}}
+      - {{type: stationary}}
+"""
+
+
+def test_expressions_that_fold_to_a_constant_equal_the_constants(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    folded = {
+        "hot": '{expression: "473.15[K] + 0[K/m]*x"}',
+        "cold": '{expression: "293.15[K] + 0[K/s]*t"}',
+        "start": '{expression: "0[K/m]*x + 293.15[K]"}',
+    }
+    plain = {"hot": "473.15 K", "cold": "293.15 K", "start": "293.15 K"}
+    results = []
+    for name, values in (("folded", folded), ("plain", plain)):
+        report = run(write_model(name, FOLDED.format(name=name, **values)), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        assert report.result is not None
+        results.append(report.result)
+    for a, b in zip(*(r.fields for r in results), strict=True):
+        assert a.maximum == pytest.approx(b.maximum, rel=1e-14)
+        assert a.minimum == pytest.approx(b.minimum, rel=1e-14)
+    transient, stationary = results[0].fields
+    assert transient.maximum == pytest.approx(473.15, rel=1e-14)
+    assert stationary.minimum == pytest.approx(293.15, rel=1e-14)
+
+
 # -- Expressions in r on axisymmetric models ------------------------------------------------
 
 CYLINDER = """\

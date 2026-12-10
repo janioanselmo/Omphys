@@ -9,15 +9,17 @@ the [Omphys README](https://github.com/janioanselmo/Omphys#readme).
 Physics module: **transport of species** by diffusion, advection and reaction.
 Type `PHYSICS`; depends on no module.
 
-Status (first piece): `species_transport`, one diluted species, field
-`concentration` (mol/m³), material property `diffusivity` (m²/s, constant per
+Status: `species_transport`, one diluted species per setup, field
+`concentration` (mol/m³) or the setup's own name (`field: c_a`, ADR 0035), so a
+model holds several species coupled by reactions, material property `diffusivity` (m²/s, constant per
 region or tabulated in the concentration or another physics' field; the source
 `diffusion` gives it as an expression). Sources: `advection` by a given velocity (`velocity_x`, `velocity_y`,
 `velocity_z`, or `velocity_r` and `velocity_z` axisymmetric; m/s, constants or
 expressions), stabilised by SUPG by default (`streamline_stabilization`, 1; 0
 switches it off); `reaction`, first
 order (`rate_constant`, 1/s); nonlinear consumption `power_law_reaction`
-(order n) and `michaelis_menten`, optionally with Arrhenius' law; `species_source` (`production_rate`, mol/(m³·s)).
+(order n) and `michaelis_menten`, optionally with Arrhenius' law; `species_source` (`production_rate`, mol/(m³·s),
+which may read other species' concentrations or the species' own).
 Conditions: `concentration` (also on interfaces), `molar_flux` (inward,
 mol/(m²·s)), `mass_transfer` (`mass_transfer_coefficient` m/s and
 `external_concentration`), `outflow`, and natural impermeability. Boundary
@@ -26,8 +28,7 @@ Stationary and transient (θ scheme, fixed or adaptive step); plane 1D/2D/3D and
 `2d_axisymmetric`; Lagrange P1 (default) or P2. Values may be expressions or tables
 in space and time (ADR 0015).
 
-Not yet: several species and reactions between them,
-porous media (porosity, retardation), coupling with a computed flow or with heat.
+Not yet: porous media (porosity, retardation), coupling with a computed flow or with heat.
 
 ## Decisions (Jânio, 2026-12-09)
 
@@ -62,6 +63,24 @@ Design choices, pre-approved by the author until the first release (to confirm):
 - **c+ = max(c, 0):** an undershoot below zero does not react (and a fractional
   power stays real). Orders between 0 and 1 have an infinite slope at c = 0, where
   Newton's method may stall (allowed, documented).
+
+## Several species (2026-12-09, ticket `SPECIES_MULTIPLE`)
+
+Design choices, pre-approved by the author until the first release (to confirm):
+
+- **One setup per species, each naming its field** (`field: c_a`), a generic
+  core feature that a physics opts in to (`renamable_field`, ADR 0035); the
+  species formulation takes the name from the setup.
+- **Reactions as expressions, no coupling module:** A → B at k c_A is a
+  `reaction` (or any consumption) on A and a `species_source` with
+  `production_rate: {expression: "k*c_a"}` on B. The core orders the solves
+  (A, then B) or iterates a reversible pair as a coupled group (ADR 0018,
+  segregated or monolithic). A production in the species' own concentration
+  goes to Newton's method.
+- **Diffusivity per species** through a `diffusion` source; the material's
+  `diffusivity` is the default for every species of the region.
+- Example: `examples/species/consecutive_reactions`; verification in
+  `tests/integration/test_species_multiple.py`.
 
 ## Variable diffusivity (2026-12-09, ticket `SPECIES_VARIABLE_DIFFUSIVITY`)
 
