@@ -93,7 +93,12 @@ Tests in `modules/pde/tests/integration/`, serial and `mpirun -n 2`:
   altered gives an L2 rate of −0.19 and fails. With `--per-term` each term is
   verified with the diffusion beside it: every term 3.26/2.13 (P2) on the
   example, and a convection term of the wrong sign fails in the `convection`
-  run only (L2 rate 0.00).
+  run only (L2 rate 0.00). The term runs hold the `flux` boundaries at the
+  manufactured solution, and each `flux` condition gets a run of its own with
+  the diffusion: 3.26/2.13 (P2) on the example, 2.16/1.08 (P1) on the linear
+  model; a weak form that counts `g` twice fails the whole equation (L2 rate
+  −0.06) and the condition's run only (L2 rate −0.06), every term passing at
+  2.13–2.14 (P1).
 
 ## References
 

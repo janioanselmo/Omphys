@@ -1351,8 +1351,9 @@ solved for the same model and values are skipped (`--restart` solves them again)
   for outer boundaries, an interface with both sides in them takes types for
   interfaces, and an interface with no side in them takes no condition of that
   physics (see [Physics on part of the regions](#physics-on-part-of-the-regions)).
-- Fields read across physics: a material table, an expression or a coupling that
-  reads the field of another physics lies inside the regions of that physics.
+- Fields read across physics: a material table, an expression, a coefficient of
+  an `equation` block (`pde`) or a coupling that reads the field of another
+  physics lies inside the regions of that physics.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics; an eigenvalue step matches the time
   order of its physics (`eigenfrequency` or `eigenvalue`) and solves each on its own;

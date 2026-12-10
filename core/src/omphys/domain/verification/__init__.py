@@ -44,6 +44,11 @@ class ManufacturedSolution:
     levels : int, optional
         Number of meshes, the model's ``mesh.max_size`` halved at each one;
         from :data:`MIN_LEVELS` to :data:`MAX_LEVELS`.
+    fixed : tuple of Identifier, optional
+        Boundaries also held at the manufactured solution, beside the
+        physics' Dirichlet conditions; ``omphys verify --per-term`` fixes the
+        boundaries of the natural conditions it takes out, so each term is
+        checked without them (not written in the model file).
 
     Raises
     ------
@@ -55,9 +60,11 @@ class ManufacturedSolution:
     field: Identifier
     solution: Expression
     levels: int = MIN_LEVELS
+    fixed: tuple[Identifier, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        object.__setattr__(self, "fixed", tuple(self.fixed))
         if type(self.levels) is not int or not MIN_LEVELS <= self.levels <= MAX_LEVELS:
             msg = (
                 f"levels must be an integer from {MIN_LEVELS} to {MAX_LEVELS}, got {self.levels!r}"

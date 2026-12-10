@@ -100,13 +100,13 @@ omphys verify [OPTIONS] {model}
 
 Check the convergence rates of a physics with a manufactured solution (ADR 0026).
 
-Solves the physics named by the model's verification block on meshes with mesh.max\_size halved at each level, with the source and boundary data that make the manufactured solution exact, and compares the L2 and H1 rates with p + 1 and p. With --per-term, the study is repeated for each term of the equation with only the diffusion beside it, so a failure names the term. Exits with 1 when a rate falls short.
+Solves the physics named by the model's verification block on meshes with mesh.max\_size halved at each level, with the source and boundary data that make the manufactured solution exact, and compares the L2 and H1 rates with p + 1 and p. With --per-term, the study is repeated for each term of the equation with only the diffusion beside it (the boundaries of flux conditions held at the manufactured solution), then for each flux condition with the diffusion alone, so a failure names the term or the condition. Exits with 1 when a rate falls short.
 
 | Parameter | Type | Default | Help |
 | --- | --- | --- | --- |
 | `model` | `<path>` | required | Model file (YAML) with a verification block. \[required\] |
 | `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
-| `--per-term` | `<bool>` | off | Also verify each term of the equation alone (with diffusion). |
+| `--per-term` | `<bool>` | off | Also verify each term of the equation alone (with diffusion) and each flux condition alone. |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys cad`
