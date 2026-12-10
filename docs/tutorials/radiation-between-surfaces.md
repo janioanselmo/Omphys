@@ -2,8 +2,9 @@
 
 In this tutorial you model a small oven in which a heater plate warms a load by
 radiation only, across a cavity that is not meshed. You will read the model block by
-block, check it, run it, read the radiation balance from the manifest, and see how
-the result is verified against analytical cases and COMSOL.
+block, check it, run it, read the radiation balance from the manifest, follow the oven
+as it warms up from cold, and see how the result is verified against analytical cases
+and COMSOL.
 
 The model is `examples/thermal/radiant_oven/model.yaml` in the repository. The
 condition used is `surface_to_surface` of heat transfer (ADR 0022); the step-by-step
@@ -147,7 +148,91 @@ plane 2D) and the consistent `heat_flow`. At steady state the energy balance sho
 In ParaView (reader *XDMF Reader*, the Xdmf3 one) colour by `temperature`: the
 load is hotter on its top, which faces the heater, than on its bottom.
 
-## 5. How it is verified
+## 5. Follow the warm-up
+
+The steady state takes hours to reach. `examples/thermal/radiant_oven/warm_up.yaml` is
+the same oven switched on cold and followed for two hours. It adds three things to
+`model.yaml`:
+
+```yaml
+materials:
+  firebrick:
+    regions: walls
+    properties:
+      thermal_conductivity: 0.5 W/(m*K)
+      density: 2000 kg/m^3
+      heat_capacity: 1000 J/(kg*K)
+  # steel: 7850 kg/m^3, 475 J/(kg*K); ceramic: 2400 kg/m^3, 900 J/(kg*K)
+
+probes:
+  heater_centre: {point: [0 mm, 130 mm]}
+  load_centre: {point: [0 mm, -120 mm]}
+  ...
+
+physics:
+  heat:
+    ...
+    initial: {temperature: 20 degC}
+
+studies:
+  warm_up:
+    steps:
+      - type: transient
+        span: {end: 2 h, step: 30 s}
+        scheme: crank_nicolson
+        output_every: 30          # every 15 min
+```
+
+- A transient study needs `density` and `heat_capacity` in every region.
+- `initial` starts everything at 20 °C; the heater's 2 kW per metre is on from t = 0.
+- In each step the radiation enters both time levels of Crank-Nicolson, and Newton's
+  method uses the exact Jacobian (about two iterations per step here). The view factors
+  are computed once, before the first step.
+- The `probes` sample the temperature at six points at every output instant.
+
+Run it:
+
+```bash
+omphys run examples/thermal/radiant_oven/warm_up.yaml
+```
+
+It takes 240 steps (22 s on one process on the machine where this tutorial was
+written). The probe values are in
+`examples/thermal/radiant_oven/results/radiant_oven_warm_up/warm_up_heat_probes.csv`;
+some of them, from that run:
+
+| time | heater centre | load top | load centre | load bottom | wall top, middle |
+|---|---|---|---|---|---|
+| 0 | 293.15 K | 293.15 K | 293.15 K | 293.15 K | 293.15 K |
+| 15 min | 405.51 K | 296.90 K | 293.74 K | 293.45 K | 297.09 K |
+| 30 min | 491.87 K | 306.73 K | 297.10 K | 295.45 K | 313.12 K |
+| 1 h | 577.95 K | 337.24 K | 315.17 K | 309.58 K | 373.33 K |
+| 1 h 30 min | 604.85 K | 369.49 K | 342.52 K | 334.39 K | 427.56 K |
+| 2 h | 616.45 K | 399.54 K | 371.66 K | 362.02 K | 459.16 K |
+
+The heater, light and holding the source, rises fastest: 578 K after an hour and 616 K
+after two (650 K at steady state). The load, heated only by what the heater and the
+walls radiate to it, is still at 372 K after two hours, far from the 510 K of the steady
+state. Its top, which
+faces the heater, leads its bottom by about 37 K.
+
+At the end the manifest gives, per boundary, `heat_flow` as the mean over the last step
+(reported at its middle, 7185 s) and `net_radiation` at 7200 s:
+
+```text
+heat.heat_flow through heater_surface: 1928.29 W/m at t = 7185 s
+heat.heat_flow through load_surface: -322.583 W/m at t = 7185 s
+heat.net_radiation through heater_surface: 1928.55 W/m at t = 7200 s
+heat.net_radiation through load_surface: -322.321 W/m at t = 7200 s
+...
+net radiation sums to 4.38e-12
+```
+
+The heater still keeps about 72 W per metre of its 2 kW (it is still warming), and the
+load absorbs 322 W per metre, which is stored in it: the load has no other way in or
+out. The net radiation of the closed cavity still sums to zero (4.4e-12 W/m).
+
+## 6. How it is verified
 
 **Analytical and convergence tests** live in
 `modules/heat/tests/integration/test_heat_surface_to_surface.py`, among them:
@@ -178,15 +263,35 @@ exact 2D factors in Omphys). From its README and `comparison.md`, measured on
 The temperatures differ by at most 0.02 K, while COMSOL itself moves by up to 0.04 K
 between its 5 and 2.5 mm meshes; every boundary heat flow agrees within 0.07 W/m
 (0.01 %). Newton takes 7 to 8 iterations. The difference is inside the reference's
-own mesh dispersion. To repeat it:
+own mesh dispersion.
+
+The warm-up of section 5 is compared too (`comparison_transient.md`, measured on
+09/12/2026; COMSOL with BDF steps at relative tolerance 1e-6, Omphys with
+Crank-Nicolson steps of 30 s), at 2 h:
+
+| quantity | COMSOL 2.5 mm | Omphys 2.5 mm | Omphys 10 mm |
+|---|---|---|---|
+| heater centre temperature | 616.511 K | 616.515 K | 616.452 K |
+| load centre temperature | 371.637 K | 371.643 K | 371.656 K |
+| wall top, mid-point temperature | 459.398 K | 459.401 K | 459.165 K |
+| heat flow, heater surface (7185 s) | 1928.28 W/m | 1928.22 W/m | 1928.29 W/m |
+| heat flow, load surface (7185 s) | −322.57 W/m | −322.57 W/m | −322.58 W/m |
+
+On the 2.5 mm mesh the two codes agree within 0.012 K at six points every 15 minutes
+and within 0.06 W/m on every boundary, while COMSOL itself moves by up to 0.19 K and
+1.3 W/m between time tolerances 1e-6 and 1e-4. The 10 mm mesh of the example is
+0.23 K low at the middle of the top wall (its own mesh error there); the integration
+test `test_heat_surface_to_surface_comsol.py` runs the example on it against the
+COMSOL table. To repeat the comparisons:
 
 ```bash
 python benchmarks/validation/radiant_oven_comsol/compare.py
+python benchmarks/validation/radiant_oven_comsol/compare_transient.py
 ```
 
 ## Next steps
 
 - Your own enclosure, an opening to the outside (`ambient_temperature`), several
-  enclosures, or a transient study:
+  enclosures, or adaptive time steps:
   [Model radiation between surfaces](../how-to/model-radiation-between-surfaces.md).
 - The theory of heat transfer: [Heat transfer](../theory/heat-transfer.md).

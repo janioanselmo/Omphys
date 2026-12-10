@@ -55,6 +55,7 @@ physics:
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
     discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default), 2, 3
+    # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0034); see below
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}
       - type: convection
@@ -764,7 +765,8 @@ format, an empty list or an unknown name is reported at `output.formats`.
 A physics may also write *derived fields*, computed from its solution after the
 solve, each to `<stem>_<name>` in the same formats, with its range in the run
 report and `manifest.json`: solid mechanics writes `von_mises_stress` (Pa) next
-to the displacement. In a transient step they are written once, at the end.
+to the displacement, and a hyperelastic solid also the Cauchy stress components
+`cauchy_stress_<ij>` (Pa). In a transient step they are written once, at the end.
 
 ## Discretization (element degree)
 
@@ -798,6 +800,24 @@ physics:
   or more is also written without loss to a `.bp` folder (see
   [Run a model](../how-to/run-a-model.md)). `manifest.json` records the degree
   under `physics.<label>.discretization`.
+
+## Physics options
+
+A physics may offer choices among named alternatives, made once per setup under
+`options` (ADR 0034). Each option has a default, used when the key is left out;
+`omphys validate` reports an unknown option or choice at
+`physics.<label>.options.<key>`, with the ones available.
+
+| Physics | Option | Choices (default first) |
+| --- | --- | --- |
+| `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations; see the [solid mechanics theory page](../theory/solid-mechanics.md)) |
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    options: {material_model: neo_hookean}
+```
 
 ## Geometry source
 
@@ -1432,8 +1452,9 @@ solved for the same model and values are skipped (`--restart` solves them again)
   for outer boundaries, an interface with both sides in them takes types for
   interfaces, and an interface with no side in them takes no condition of that
   physics (see [Physics on part of the regions](#physics-on-part-of-the-regions)).
-- Fields read across physics: a material table, an expression or a coupling that
-  reads the field of another physics lies inside the regions of that physics.
+- Fields read across physics: a material table, an expression, a coefficient of
+  an `equation` block (`pde`) or a coupling that reads the field of another
+  physics lies inside the regions of that physics.
 - Field names given by `field:`: allowed by the physics, a valid expression variable.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics; an eigenvalue step matches the time

@@ -195,6 +195,30 @@ class ValuedSpecification(Protocol):
 
 
 @runtime_checkable
+class PlacedSpecification(Protocol):
+    """A valued specification whose values act only in some of the physics' regions (ADR 0026).
+
+    The model checks that a value reading another physics' field is evaluated
+    only where that field is solved (ADR 0025, rule 3); without this protocol
+    every value is taken to act in all of the physics' regions.
+    """
+
+    def value_regions(
+        self, path: ValuePath, regions: tuple[Identifier, ...]
+    ) -> tuple[Identifier, ...]:
+        """Return the regions where the value at ``path`` acts.
+
+        Parameters
+        ----------
+        path : ValuePath
+            A path from ``equation_values``.
+        regions : tuple of Identifier
+            The physics' regions.
+        """
+        ...
+
+
+@runtime_checkable
 class SeparableSpecification(Protocol):
     """A specification whose terms can be verified one at a time (``omphys verify --per-term``)."""
 
@@ -202,8 +226,10 @@ class SeparableSpecification(Protocol):
         """Return ``(name, specification)`` pairs, each with one term of the equation.
 
         Each specification keeps what the equation needs to stay well posed
-        (e.g. the diffusion); the name says which term it checks. Empty when
-        the equation has a single term.
+        (e.g. the diffusion); the name says which term it checks. The first
+        pair is that base term alone: the natural boundary conditions are
+        verified one at a time with it. Empty when the equation has a single
+        term.
         """
         ...
 
@@ -214,6 +240,7 @@ __all__ = [
     "ConfiguredPhysics",
     "EquationBlock",
     "EquationValue",
+    "PlacedSpecification",
     "RecordedSpecification",
     "SeparableSpecification",
     "ValuedSpecification",
