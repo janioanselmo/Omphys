@@ -29,6 +29,19 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   with σ(T), J equal to the consistent current to 4e-11; MMS L2 rates of J: 2D P1 0.99, P2
   2.01, P3 2.99, 3D P1 0.94, P2 1.93, axisymmetric P1 1.00, P2 1.99, with a contact P1 1.03,
   P2 1.97.
+- Three tutorials, each on an example compared with a closed form (numbers from recorded runs):
+  `docs/tutorials/thermal-stress.md` (new example `examples/multiphysics/thermal_stress_bar`:
+  a steel bar heated by 100 K between two walls, heat and solid coupled by `thermal_expansion`;
+  σ = −EαΔT = −240 MPa, wall reaction EαΔT H and rise (1 + ν)αΔT H to round-off, free
+  expansion αΔT L = 1.2 mm without the right wall); `docs/tutorials/parametric-sweep.md` (new
+  example `examples/thermal/fin_sweep`: `omphys sweep` over five heat transfer coefficients of
+  an aluminium fin, `sweep.csv` read by a short Python snippet against the fin formula with a
+  convective tip, within 4.2 mK at the tip and 8e-5 in the base heat flow);
+  `docs/tutorials/several-species.md` (`examples/species/consecutive_reactions`: two species
+  with `field` names, A → B → products, both profiles and molar flows against the closed form
+  to six digits). Integration tests `modules/heat/tests/integration/test_heat_fin_example.py`
+  and `modules/multiphysics/tests/integration/test_thermal_stress_bar_example.py` run the two
+  new examples (serial and `mpirun -n 2`); `examples/README.md` lists them.
 - ADR 0036 (accepted, Jânio 2026-12-09): an own graphical interface for v1.1 (FreeCAD stays the v1.0
   interface). Recommends a desktop application in PySide6 and PyVista, in a separate
   package `omphys-gui`, with forms generated from a complete JSON Schema of the model and
