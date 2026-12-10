@@ -2,6 +2,13 @@
 
 A model is a YAML file. Check it with `omphys validate model.yaml`; get the JSON
 Schema for editor autocompletion with `omphys schema -o omphys.schema.json`.
+`omphys schema --modules` completes it with what the installed modules declare
+(ADR 0036): the boundary conditions, sources, options, degrees and parameters of each
+physics, the couplings' roles, the material properties each physics reads and the shapes of
+`geometry.source`, so an editor also completes and checks those keys. Omphys keywords
+(`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`,
+`x-omphys-placement`, `x-omphys-needed-by`, bounds) carry what JSON Schema cannot; they are
+generated from the modules (`omphys.application.dto.complete_schema`).
 
 Physical values are text with a unit (`"5 mm"`, `"25 W/(m^2*K)"`, `"37 degC"`);
 a bare number is dimensionless. A lone `degC` is an absolute temperature.

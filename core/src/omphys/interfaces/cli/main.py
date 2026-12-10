@@ -652,9 +652,19 @@ def schema(
     output: Annotated[
         Path | None, typer.Option("--output", "-o", help="Write to this file instead of stdout.")
     ] = None,
+    modules: Annotated[
+        bool,
+        typer.Option(
+            "--modules",
+            help=(
+                "Complete the schema with the installed modules: conditions, sources, options, "
+                "parameters with units, couplings and geometry sources (ADR 0036)."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """Print the JSON Schema of model files, for editor autocompletion."""
-    text = json.dumps(model_schema(), indent=2)
+    text = json.dumps(model_schema(modules=modules), indent=2)
     if output is None:
         typer.echo(text)
     else:

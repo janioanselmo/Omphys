@@ -15,6 +15,7 @@ dependencies = ["omphys", "omphys-heat", "omphys-electric", "omphys-solid", "omp
 [dependency-groups]
 dev = [
     "import-linter>=2.1",
+    "jsonschema>=4.23",
     "mypy>=1.13",
     "numpy>=2.1",
     "pre-commit>=4",

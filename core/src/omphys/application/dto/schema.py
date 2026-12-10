@@ -19,9 +19,12 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    GetJsonSchemaHandler,
     WithJsonSchema,
     model_validator,
 )
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
 QuantityText = Annotated[str | int | float, Field(union_mode="left_to_right")]
 """A value with its unit (``"401 W/(m*K)"``); a bare number is dimensionless."""
@@ -31,8 +34,35 @@ def _as_list(value: Any) -> Any:
     return [value] if isinstance(value, str) else value
 
 
-NameList = Annotated[list[str], BeforeValidator(_as_list)]
+class OneOrList:
+    """JSON Schema marker: a list of strings that may also be written as one string.
+
+    The Pydantic schema already reads a lone string as a one-item list (a
+    ``BeforeValidator``); this marker makes the JSON Schema say so too, so that
+    editors accept ``regions: plate`` as the validation does. Constraints of
+    the list (``minItems``) are kept on the list branch.
+    """
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        """Return ``anyOf`` a string and the list's own schema."""
+        return {"anyOf": [{"type": "string"}, handler(schema)]}
+
+
+NameList = Annotated[list[str], BeforeValidator(_as_list), OneOrList]
 """A list of names; a single name may be written without brackets."""
+
+
+def picks(*kinds: str) -> dict[str, Any]:
+    """JSON Schema keyword of a field that names regions, boundaries, interfaces or physics.
+
+    ``x-omphys-picks`` (ADR 0036) tells a form that the names come from the
+    geometry (``regions``, ``boundaries``, ``interfaces``) or from the model's
+    physics labels (``physics``), so that it offers them and a 3D view fills them.
+    """
+    return {"x-omphys-picks": list(kinds)}
 
 
 class _Strict(BaseModel):
@@ -137,7 +167,7 @@ class MaterialDoc(_Strict):
 
     library: str | None = None
     name: str | None = None
-    regions: NameList
+    regions: NameList = Field(json_schema_extra=picks("regions"))
     properties: dict[str, PropertyDoc | QuantityText] = Field(default_factory=dict)
     references: dict[str, ReferenceDoc] = Field(default_factory=dict)
 
@@ -162,7 +192,7 @@ class InterfaceDoc(_Strict):
     restrict it to some of them.
     """
 
-    between: list[str] = Field(min_length=2, max_length=2)
+    between: list[str] = Field(min_length=2, max_length=2, json_schema_extra=picks("regions"))
 
 
 class GeometryDoc(_Strict):
@@ -205,7 +235,7 @@ class BoundaryConditionDoc(BaseModel):
     )
 
     type: str
-    boundaries: NameList = Field(min_length=1)
+    boundaries: NameList = Field(min_length=1, json_schema_extra=picks("boundaries", "interfaces"))
 
 
 class SourceDoc(BaseModel):
@@ -216,7 +246,7 @@ class SourceDoc(BaseModel):
     )
 
     type: str
-    regions: NameList = Field(default_factory=list)
+    regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
 
 
 SECTION_JSON_SCHEMA: dict[str, Any] = {
@@ -306,7 +336,7 @@ class PhysicsDoc(_Strict):
     """
 
     type: str
-    regions: NameList = Field(default_factory=list)
+    regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
     field: str | None = None
     equation: Annotated[dict[str, Any] | None, WithJsonSchema(EQUATION_JSON_SCHEMA)] = None
     boundary_conditions: list[BoundaryConditionDoc] = Field(default_factory=list)
@@ -336,8 +366,10 @@ class CouplingDoc(BaseModel):
     )
 
     type: str
-    physics: dict[str, str] = Field(min_length=1)
-    regions: NameList = Field(default_factory=list)
+    physics: dict[str, Annotated[str, Field(json_schema_extra=picks("physics"))]] = Field(
+        min_length=1
+    )
+    regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
 
 
 # --------------------------------------------------------------------------- studies
@@ -394,7 +426,7 @@ class StationaryDoc(_Strict):
     """Steady-state step."""
 
     type: Literal["stationary"]
-    physics: NameList = Field(default_factory=list)
+    physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
     solver: SolverDoc | None = None
     coupling_strategy: CouplingStrategyName | None = None
     coupling: CouplingSettingsDoc | None = None
@@ -415,7 +447,7 @@ class TransientDoc(_Strict):
 
     type: Literal["transient"]
     span: SpanDoc
-    physics: NameList = Field(default_factory=list)
+    physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
     scheme: Literal["backward_euler", "crank_nicolson", "generalized_alpha"] = "backward_euler"
     solver: SolverDoc | None = None
     output_every: int = 1
@@ -432,7 +464,7 @@ class EigenfrequencyDoc(_Strict):
     modes: int = Field(default=6, strict=True)
     around: QuantityText | None = None
     normalization: Literal["mass", "max"] = "mass"
-    physics: NameList = Field(default_factory=list)
+    physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
     solver: SolverDoc | None = None
 
 
@@ -443,7 +475,7 @@ class EigenvalueDoc(_Strict):
     modes: int = Field(default=6, strict=True)
     around: QuantityText | None = None
     normalization: Literal["mass", "max"] = "mass"
-    physics: NameList = Field(default_factory=list)
+    physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
     solver: SolverDoc | None = None
 
 
@@ -512,7 +544,7 @@ class OutputDoc(_Strict):
     inertia (ADR 0028); their velocity is always written.
     """
 
-    formats: Annotated[list[FormatName], BeforeValidator(_as_list)] = Field(
+    formats: Annotated[list[FormatName], BeforeValidator(_as_list), OneOrList] = Field(
         default_factory=_xdmf_only, min_length=1
     )
     acceleration: bool = False
