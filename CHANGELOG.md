@@ -19,6 +19,23 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   read from the VTK files and `manifest.json`; compares trame, Electron/Tauri with vtk.js
   and Jupyter; plans 15 PRs in four milestones (about 19 with usability fixes, 5–7 weeks)
   and lists nine questions for the author.
+- Electrical contact resistance (ADR 0020, PR 8, first part): `electric_currents` takes
+  `electrical_contact` (`contact_resistance` R_c in Ω·m², > 0) and `thin_resistive_layer`
+  (`thickness` d and `electrical_conductivity` σ_l of an unmeshed layer, R_c = d/σ_l) on an
+  interface; the normal current density is continuous and equals `(V_first - V_second)/R_c`,
+  the potential jumps. Same block machinery as `thermal_contact` (one potential per
+  continuity group, `g_c (V_a - V_b)(v_a - v_b) dS`); σ(V) works (Newton on the blocks). The
+  manifest gets the `current` through the contact (each side, `from`/`to`) and the new
+  `contact_power`, `∫ (V_a - V_b)²/R_c` (W, W/m, W/m²). Measured (serial and `mpirun -n 2`):
+  1D conductors in series, probes to 1e-15 V, jump `J R_c`, currents to 1e-13, power to
+  1e-14, also as a thin layer and with `between` reversed; 2D series `I = U / (L1/(σ1 A) +
+  R_c/A + L2/(σ2 A))` on every cut to 1e-14; MMS with a jump, L2 rates P1 2.00, P2 3.11,
+  P3 4.09, current through the contact of order 2p; 3D example
+  `examples/electric/busbar_joint` (two copper bars from STEP: 186.72 A, 0.6973 W in the
+  joint) to 1e-13. A quasi-static physics with contact is solved in stationary steps; a
+  transient step and a coupled group (`joule_heating`, which would add the contact power as
+  a surface heat source) are refused with a message for now. Docs: theory (*Contact
+  resistance*) and model-file reference (*Electrical contact resistance*).
 - `omphys verify --per-term` names a wrong boundary condition (ticket `PDE_MODULE`, ADR 0026):
   the term runs keep only the Dirichlet conditions and hold the boundaries of the natural
   (flux, Robin) conditions at the manufactured solution (`ManufacturedSolution.fixed`); each
@@ -774,6 +791,10 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   it in the transient.
 
 ### Fixed
+
+- A field broken on contact interfaces with `output: {formats: [vtk]}` only (no XDMF) failed
+  when writing (`zip` of no XDMF outputs with the groups' functions); it now writes the VTK
+  file alone.
 
 - An adaptive `absolute_tolerance` now bounds the fields of its unit and leaves the others
   relative to their size; it must have the unit of at least one field of the step (it had
