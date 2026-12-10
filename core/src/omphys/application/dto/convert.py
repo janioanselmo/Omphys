@@ -493,8 +493,12 @@ class _Converter:
                 if configured is not None:
                     self.configured[label] = configured
                     self.interfaces[label] = configured.interface
-            else:
+            elif p.field is None:
                 self.interfaces[label] = found
+            else:  # a field named by the setup (ADR 0035)
+                renamed = self.attempt(("physics", label, "field"), found.with_field, p.field)
+                if renamed is not None:
+                    self.interfaces[label] = renamed
         physics = [self.physics(label, p) for label, p in doc.physics.items()]
         couplings = [self.coupling(label, c) for label, c in doc.couplings.items()]
         studies = [self.study(label, s) for label, s in doc.studies.items()]
@@ -747,8 +751,15 @@ class _Converter:
         configured = self.configured.get(label)
         if isinstance(found, ConfigurablePhysics):
             interface = None if configured is None else configured.interface
+            if doc.field is not None:
+                msg = (
+                    f"physics {label}: type {doc.type} names its field in its 'equation' "
+                    "block, not with 'field'"
+                )
+                self.problems.append(Problem(msg, (*where, "field")))
         elif found is not None:
-            interface = found
+            # the setup's own field name (ADR 0035); None if renaming it failed (reported)
+            interface = found if doc.field is None else self.interfaces.get(label)
             if doc.equation is not None:
                 msg = (
                     f"physics {label}: type {doc.type} takes no 'equation' block; only physics "

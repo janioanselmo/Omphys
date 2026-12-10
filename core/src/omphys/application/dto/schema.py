@@ -286,6 +286,11 @@ class PhysicsDoc(_Strict):
     physics) and the faces between them and the other regions, which get the
     natural condition (zero normal flux) unless an interface there has one.
 
+    ``field`` names the field this setup solves, for a physics that lets models
+    rename it (ADR 0035): two setups of ``species_transport`` with ``field: c_a``
+    and ``field: c_b`` are two species, whose expressions read each other's
+    concentration by those names. Without it the field keeps the physics' name.
+
     ``equation`` is the block of a physics configured by the model, such as a
     user-written PDE (type ``pde``, ADR 0026): its keys depend on the physics,
     which reads and checks them; other physics take no ``equation``.
@@ -297,6 +302,7 @@ class PhysicsDoc(_Strict):
 
     type: str
     regions: NameList = Field(default_factory=list)
+    field: str | None = None
     equation: Annotated[dict[str, Any] | None, WithJsonSchema(EQUATION_JSON_SCHEMA)] = None
     boundary_conditions: list[BoundaryConditionDoc] = Field(default_factory=list)
     sources: list[SourceDoc] = Field(default_factory=list)

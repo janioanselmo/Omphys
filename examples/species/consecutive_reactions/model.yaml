@@ -1,0 +1,59 @@
+# Two species in a catalyst slab: A diffuses in from the surface and turns into B
+# (A -> B, rate k1 c_A); B is consumed in turn (B -> products, rate k2 c_B) and
+# diffuses back out. Each species is one species_transport physics with its own
+# field name; B's production reads A's concentration.
+# Run it with:  omphys run examples/species/consecutive_reactions/model.yaml
+# Closed form in README.md: c_A(L) = 0.5316 mol/m^3, c_B(L) = 1.5464 mol/m^3.
+schema_version: 1
+name: consecutive_reactions
+description: Catalyst slab 1 mm deep, A -> B -> products, A fed and B removed at the surface.
+
+geometry:
+  space: 1d
+  regions: [slab]
+  # surface: the face exposed to the fluid; centre: the plane of symmetry (no condition:
+  # impermeable for both species).
+  boundaries: [surface, centre]
+  source:
+    primitive: interval
+    size: [1 mm]
+    sides: {surface: xmin, centre: xmax}
+
+mesh:
+  max_size: 0.01 mm
+
+materials:
+  catalyst:
+    regions: slab
+    properties:
+      # Effective diffusivity of A in the porous catalyst; B gives its own below.
+      diffusivity: 1e-9 m^2/s
+
+physics:
+  a:
+    type: species_transport
+    field: c_a                      # the concentration of A, read by B
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: concentration, boundaries: surface, concentration: 2 mol/m^3}
+    sources:
+      - {type: reaction, rate_constant: 4e-3 1/s}          # A -> B consumes A at k1 c_A
+  b:
+    type: species_transport
+    field: c_b
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: concentration, boundaries: surface, concentration: 0 mol/m^3}   # swept away
+    sources:
+      - {type: diffusion, diffusivity: 5e-10 m^2/s}        # B diffuses slower than A
+      - {type: reaction, rate_constant: 1e-3 1/s}          # B -> products, k2 c_B
+      - {type: species_source, production_rate: {expression: "4e-3[1/s]*c_a"}}  # from A
+
+studies:
+  steady:
+    steps:
+      - type: stationary            # A is solved first, then B (B reads A; A reads nothing)
+
+# Both concentrations across the slab (steady_a_probes.csv, steady_b_probes.csv).
+probes:
+  across: {line: {from: [0 mm], to: [1 mm], points: 5}}

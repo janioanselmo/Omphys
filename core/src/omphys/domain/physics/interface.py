@@ -4,10 +4,19 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from omphys.domain.expressions import COORDINATES, Expression, Scope
+from omphys.domain.expressions import (
+    CONSTANTS,
+    COORDINATES,
+    DIFF,
+    FUNCTIONS,
+    TABLE_TIME,
+    TIME,
+    Expression,
+    Scope,
+)
 from omphys.domain.geometry import Space
 from omphys.domain.physics.conditions import (
     BoundaryCondition,
@@ -39,6 +48,10 @@ from omphys.domain.shared import (
 from omphys.domain.study import Step
 
 ValuePath = tuple[str | int, ...]
+
+RESERVED_FIELD_NAMES = frozenset({*COORDINATES, TIME, TABLE_TIME, DIFF, *CONSTANTS, *FUNCTIONS})
+"""Names a renamed field may not take (ADR 0035): they mean something else in expressions."""
+
 """Where a value sits in a physics setup, e.g. ``("boundary_conditions", 0, "temperature")``."""
 
 
@@ -203,6 +216,12 @@ class PhysicsInterface:
         Material properties the physics reads, with their dimensions; unique names.
     description : str, optional
         One line.
+    renamable_field : bool, optional
+        A model may give each setup of the physics its own name for the
+        field (the setup's ``field`` key, ADR 0035), so that several setups
+        of it (several species) are told apart and read by one another; the
+        formulation then takes the name from the setup. Only for a physics
+        with one field; ``False`` by default.
     degrees : tuple of int, optional
         Finite-element degrees a model may choose for this physics
         (``discretization.degree``, ADR 0017); unique, each at least 1. Only
@@ -242,6 +261,7 @@ class PhysicsInterface:
     source_types: tuple[SourceType, ...] = ()
     material_properties: tuple[ParameterSpec, ...] = ()
     description: str = ""
+    renamable_field: bool = False
     degrees: tuple[int, ...] = (1,)
     quasi_static: bool = False
     discretization_sections: tuple[DiscretizationSection, ...] = ()
@@ -298,6 +318,38 @@ class PhysicsInterface:
                 f"transient steps: {', '.join(stored)}"
             )
             raise InvariantViolationError(msg)
+        if self.renamable_field and len(self.variables) != 1:
+            msg = f"physics {self.name}: only a physics with one field may let models rename it"
+            raise InvariantViolationError(msg)
+
+    def with_field(self, name: Identifier | str) -> PhysicsInterface:
+        """Return this interface with its field called ``name`` (ADR 0035).
+
+        For one setup of a physics with :attr:`renamable_field`; the unit, the
+        conditions and everything else are kept.
+
+        Raises
+        ------
+        InvariantViolationError
+            If the physics does not let models rename its field, or the name is
+            not a valid expression variable (letters, digits and ``_``; not a
+            coordinate, ``t``, ``time``, a constant or a function name).
+        """
+        if not self.renamable_field:
+            msg = (
+                f"physics {self.name} does not let a model rename its field "
+                f"{self.variables[0].name}"
+            )
+            raise InvariantViolationError(msg)
+        text = str(name)
+        if text in RESERVED_FIELD_NAMES or not text.isidentifier():
+            msg = (
+                f"field {text!r} is not a valid name for an expression variable (letters, "
+                "digits and _, not a coordinate, t, time, pi or a function name)"
+            )
+            raise InvariantViolationError(msg)
+        [variable] = self.variables
+        return replace(self, variables=(replace(variable, name=Identifier(text)),))
 
     def option(self, name: Identifier | str) -> PhysicsOption:
         """Return the option called ``name`` (ADR 0034).
