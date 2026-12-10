@@ -11,6 +11,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- ADR 0036 (proposed): an own graphical interface for v1.1 (FreeCAD stays the v1.0
+  interface). Recommends a desktop application in PySide6 and PyVista, in a separate
+  package `omphys-gui`, with forms generated from a complete JSON Schema of the model and
+  the installed modules (no GUI code per physics), validation in the GUI process, runs
+  through an engine runner shared with the FreeCAD add-on (`omphys-runner`), and results
+  read from the VTK files and `manifest.json`; compares trame, Electron/Tauri with vtk.js
+  and Jupyter; plans 15 PRs in four milestones (about 19 with usability fixes, 5–7 weeks)
+  and lists nine questions for the author.
 - Surface-to-surface radiation in time against COMSOL 6.4 (ticket
   `SURFACE_TO_SURFACE_RADIATION`): `examples/thermal/radiant_oven/warm_up.yaml` (the
   radiant oven switched on cold and followed for 2 h, Crank-Nicolson, probes every
