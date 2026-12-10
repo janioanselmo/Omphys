@@ -25,6 +25,35 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   coupled adaptive loop, one solve per attempt when the other members are quasi-static.
   Verified: error ∝ tol^0.70 (solid alone from its first mode) and tol^0.67 (heat and
   solid together), theory 2/3; serial and `mpirun -n 2`.
+- conda-forge recipes (ADR 0030, Decision 4 and answer 4: required before v1.0):
+  `packaging/conda-forge/<name>/recipe.yaml` for `omphys` and the six modules, in the
+  rattler-build v1 format, `noarch: python`, built from the PyPI sdists; run requirements
+  from each `pyproject.toml`, the core adding the FEM stack of `environment.yml`
+  (`fenics-dolfinx` 0.11, `petsc4py`, `slepc4py`, `mpi4py`, `python-gmsh`, `numpy`,
+  `threadpoolctl`; MPI left to conda-forge's variants); tests: imports with `pip check`,
+  `omphys --version` and `omphys modules`. `packaging/conda-forge/update_sha.py` writes the
+  versions and internal pins and fills the `sha256` from PyPI (placeholders until 0.1.0 is
+  there); `scripts/tests/test_conda_forge.py` keeps the recipes in step with the packages;
+  `packaging/conda-forge/README.md` says how to submit them to staged-recipes. *Make a
+  release* lists conda-forge as required before v1.0 (and `omphys-pde` in its table).
+
+- Release workflow: the `release-assets` job checks out the tag, attaches
+  `installer/windows/Install-Omphys.ps1` to the GitHub release (after the WSL distribution)
+  and appends its SHA-256, the `Get-FileHash` check and a link to the code signing policy to
+  the release notes (ADR 0030, answer 6: unsigned until SignPath grants signing). Step 6 of
+  *Make a release* is now automatic.
+
+- Code signing policy (`docs/code-signing-policy.md`, linked from the documentation's home
+  page under *Project*), in the form SignPath Foundation asks of the projects it signs for
+  free (ADR 0030, answer 6; conditions read at <https://signpath.org/terms> on 2026-12-09):
+  the required attribution, what is signed (`Install-Omphys.ps1` and later Windows
+  installers; never upstream binaries), signing only of release-workflow artefacts built
+  from a tag on the protected `main`, every change by pull request with CI green, manual
+  approval of each signing request, the roles (authors, reviewers, approvers: Jânio Anselmo
+  the only approver for now) with multi-factor authentication, how to check the published
+  SHA-256 and the Authenticode signature, and the privacy statement (no data collected).
+  Also linked from the install section of *Use Omphys on Windows*. The installer stays
+  unsigned until SignPath grants the certificate.
 
 - Command line reference `docs/reference/cli.md` (ticket `CLI_REFERENCE`), generated from the
   `omphys` CLI itself by `scripts/cli_reference.py`, which walks the Typer application: every
