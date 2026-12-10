@@ -1,0 +1,286 @@
+"""Model parameters and sweeps in the document (ADR 0031): resolve them before the schema.
+
+:func:`resolve_parameters` reads the ``parameters`` block, applies overrides
+(a point of a sweep, or ``--set``), and returns a copy of the parsed document
+in which
+
+- every value written ``$name`` or ``$(expression)`` is replaced by the value
+  (``"0.1 m"``; a number when dimensionless), and
+- every ``{expression: "..."}`` (and a ``verification.solution`` written as
+  text) has the parameter names replaced by literals (``(0.1[m])``),
+
+so the rest of the pipeline (schema, conversion, geometry adapters, modules)
+sees ordinary constants. The ``sweep`` block is read here too. Nothing in the
+document changes shape, so lines found by the reader still apply.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import ValidationError
+
+from omphys.application.dto.convert import Problem, quantity
+from omphys.application.dto.schema import RangeDoc, SweepDoc
+from omphys.application.ports.documents import Location
+from omphys.domain.shared import DomainError, Quantity
+from omphys.domain.sweep import (
+    REFERENCE,
+    Combination,
+    ModelParameter,
+    Sweep,
+    SweepAxis,
+    check_against,
+    check_parameter_name,
+    evaluate,
+    quantity_text,
+    substitute,
+)
+
+PARAMETERS_KEY = "parameters"
+SWEEP_KEY = "sweep"
+EXPRESSION_KEY = "expression"
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+@dataclass(frozen=True, slots=True)
+class Resolution:
+    """Outcome of :func:`resolve_parameters`.
+
+    Parameters
+    ----------
+    data : Any
+        The document with every parameter reference replaced; the input
+        itself when there are problems.
+    parameters : tuple of ModelParameter
+        The parameters with the values used (overrides applied), in order.
+    declared : tuple of ModelParameter
+        The parameters as the file declares them (no overrides).
+    sweep : Sweep or None
+        The ``sweep`` block, when there is one.
+    problems : tuple of Problem
+        Every problem, located in the document.
+    """
+
+    data: Any
+    parameters: tuple[ModelParameter, ...] = ()
+    declared: tuple[ModelParameter, ...] = ()
+    sweep: Sweep | None = None
+    problems: tuple[Problem, ...] = field(default_factory=tuple)
+
+    @property
+    def values(self) -> dict[str, Quantity]:
+        """The parameter values used, by name."""
+        return {p.name: p.value for p in self.parameters}
+
+
+def parameter_value(
+    raw: Any, known: Mapping[str, Quantity], *, difference: bool = False
+) -> Quantity:
+    """Read a value that may refer to parameters: ``$name``, ``$(expression)`` or a constant.
+
+    Raises
+    ------
+    DomainError
+        If the value is malformed, refers to an unknown parameter or has bad units.
+    """
+    if isinstance(raw, str) and raw.lstrip().startswith("$"):
+        return _reference(raw, known)
+    if difference and isinstance(raw, str):
+        return Quantity.parse(raw, difference=True)
+    return quantity(raw)
+
+
+def resolve_parameters(data: Any, overrides: Mapping[str, Quantity] | None = None) -> Resolution:
+    """Resolve the parameters of a parsed model document.
+
+    Parameters
+    ----------
+    data : Any
+        The parsed document (mappings, lists, strings and numbers).
+    overrides : mapping of str to Quantity, optional
+        Values that replace those of the file (a sweep point, ``--set``); each
+        must name a declared parameter and have its dimension. A parameter
+        defined from others (``$(...)``) is computed from the overridden ones.
+
+    Returns
+    -------
+    Resolution
+        The resolved document, the parameters, the sweep and the problems.
+    """
+    overrides = dict(overrides or {})
+    if not isinstance(data, dict):
+        return Resolution(data)
+    raw = data.get(PARAMETERS_KEY, {})
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        problem = Problem("parameters must be a mapping of names to values", (PARAMETERS_KEY,))
+        return Resolution(data, problems=(problem,))
+    declared, used, problems = _read_parameters(raw, overrides)
+    sweep, sweep_problems = _read_sweep(data.get(SWEEP_KEY), declared)
+    problems.extend(sweep_problems)
+    if problems:
+        return Resolution(data, problems=tuple(problems))
+    values = {p.name: p.value for p in used}
+    resolved = {
+        key: value
+        if key in (PARAMETERS_KEY, SWEEP_KEY)
+        else _walk(value, (key,), values, problems)
+        for key, value in data.items()
+    }
+    if used:
+        resolved[PARAMETERS_KEY] = {p.name: quantity_text(p.value) for p in used}
+    if problems:
+        return Resolution(data, problems=tuple(problems))
+    return Resolution(resolved, tuple(used), tuple(declared), sweep)
+
+
+def _read_parameters(
+    raw: dict[Any, Any], overrides: dict[str, Quantity]
+) -> tuple[list[ModelParameter], list[ModelParameter], list[Problem]]:
+    """Return the declared and used values of every parameter, in order, and the problems."""
+    problems: list[Problem] = []
+    declared: dict[str, Quantity] = {}
+    used: dict[str, Quantity] = {}
+    broken: set[str] = set()
+    for name, text in raw.items():
+        location: Location = (PARAMETERS_KEY, str(name))
+        reference = isinstance(text, str) and text.lstrip().startswith("$")
+        if reference and broken & set(_NAME.findall(text)):
+            broken.add(str(name))  # built on a parameter already reported
+            continue
+        try:
+            check_parameter_name(str(name))
+            value = parameter_value(text, declared)
+            used_value = parameter_value(text, used) if name not in overrides else overrides[name]
+        except DomainError as error:
+            problems.append(Problem.of(error, location))
+            broken.add(str(name))
+            continue
+        if used_value.si_unit != value.si_unit:
+            msg = (
+                f"parameter {name} is declared in {value.dimension}, but is given a value in "
+                f"{used_value.dimension} ({used_value})"
+            )
+            problems.append(Problem(msg, location))
+            used_value = value  # go on with the declared value, so nothing else is reported
+        declared[str(name)] = value
+        used[str(name)] = used_value
+    for name in overrides:
+        if name not in raw:
+            known = ", ".join(map(str, raw)) or "none"
+            msg = f"no parameter {name!r} to set; parameters: {known}"
+            problems.append(Problem(msg, (PARAMETERS_KEY,)))
+    return (
+        [ModelParameter(n, v) for n, v in declared.items()],
+        [ModelParameter(n, v) for n, v in used.items()],
+        problems,
+    )
+
+
+def _read_sweep(raw: Any, declared: list[ModelParameter]) -> tuple[Sweep | None, list[Problem]]:
+    """Read the sweep block, checked against the declared parameters."""
+    if raw is None:
+        return None, []
+    try:
+        doc = SweepDoc.model_validate(raw)
+    except ValidationError as error:
+        return None, [
+            Problem(
+                item["msg"],
+                (SWEEP_KEY, *(p for p in item["loc"] if isinstance(p, str | int))),
+            )
+            for item in error.errors()
+        ]
+    known = {p.name: p.value for p in declared}
+    axes = []
+    problems = []
+    for name, values in doc.parameters.items():
+        location: Location = (SWEEP_KEY, PARAMETERS_KEY, name)
+        try:
+            axes.append(_axis(name, values, known))
+        except DomainError as error:
+            problems.append(Problem.of(error, location))
+    if problems:
+        return None, problems
+    try:
+        sweep = Sweep(tuple(axes), Combination(doc.combine), tuple(doc.results))
+        check_against(sweep, known)
+    except DomainError as error:
+        return None, [Problem.of(error, (SWEEP_KEY,))]
+    return sweep, []
+
+
+def _axis(name: str, values: list[Any] | RangeDoc, known: Mapping[str, Quantity]) -> SweepAxis:
+    """One swept parameter's values: a list or a range."""
+    if isinstance(values, list):
+        return SweepAxis(name, tuple(parameter_value(v, known) for v in values))
+    start = parameter_value(values.start, known)
+    stop = parameter_value(values.stop, known)
+    if values.num is not None:
+        return SweepAxis.linspace(name, start, stop, values.num, log=values.scale == "log")
+    assert values.step is not None  # the schema asks for num or step
+    step = parameter_value(values.step, known, difference=True)
+    return SweepAxis.stepped(name, start, stop, step)
+
+
+def _reference(text: str, values: Mapping[str, Quantity]) -> Quantity:
+    """Value of ``$name`` or ``$(expression)``."""
+    match = REFERENCE.match(text)
+    if match is None:
+        msg = (
+            f"cannot read {text!r}: a parameter is written $name or $(expression), "
+            "e.g. $L or $(L/10), as the whole value"
+        )
+        raise DomainError(msg)
+    name = match["name"]
+    if name is not None:
+        if name not in values:
+            known = ", ".join(values) or "none"
+            msg = f"unknown parameter {name!r}; parameters: {known}"
+            raise DomainError(msg)
+        return values[name]
+    return evaluate(match["expression"], values)
+
+
+def _walk(
+    value: Any, location: Location, values: Mapping[str, Quantity], problems: list[Problem]
+) -> Any:
+    """Return a copy of ``value`` with every parameter reference replaced."""
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            where = (*location, key)
+            if (key == EXPRESSION_KEY and isinstance(item, str)) or (
+                location == ("verification",) and key == "solution" and isinstance(item, str)
+            ):
+                out[key] = _expression(item, where, values, problems)
+            else:
+                out[key] = _walk(item, where, values, problems)
+        return out
+    if isinstance(value, list):
+        return [_walk(item, (*location, i), values, problems) for i, item in enumerate(value)]
+    if isinstance(value, str) and value.lstrip().startswith("$"):
+        try:
+            return quantity_text(_reference(value, values))
+        except DomainError as error:
+            problems.append(Problem.of(error, location))
+            return value
+    return value
+
+
+def _expression(
+    text: str, location: Location, values: Mapping[str, Quantity], problems: list[Problem]
+) -> str:
+    """Return an expression with the parameter names replaced by their values."""
+    if not values:
+        return text
+    try:
+        return substitute(text, values)
+    except DomainError as error:
+        problems.append(Problem.of(error, location))
+        return text

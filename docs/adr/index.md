@@ -39,5 +39,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0030-installer-and-distribution
 0032-biomedical-module
 0033-incompressible-flow-module
+0031-parametric-sweeps
 template
 ```

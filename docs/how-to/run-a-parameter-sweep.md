@@ -1,0 +1,174 @@
+# Run a parameter sweep
+
+A sweep solves one model for several values of its data (a conductivity, a
+thickness, a boundary temperature) and gathers the results in one table
+(RF-22, ADR 0031). The values become **parameters** of the model; a `sweep`
+block says which ones vary and how; `omphys sweep` solves every point.
+
+The example `examples/thermal/wall_sweep` sweeps a wall over three
+conductivities and four thicknesses.
+
+## 1. Turn the values into parameters
+
+Declare named constants at the top of the model file, then refer to them where
+the values were, as `$name`, or `$(expression)` for a value computed from them:
+
+```yaml
+parameters:
+  k: 14.9 W/(m*K)
+  L: 10 cm
+  T_hot: 200 degC
+
+geometry:
+  space: 1d
+  regions: [wall]
+  boundaries: [hot_face, cooled_face]
+  source: {primitive: interval, size: [$L], sides: {hot_face: xmin, cooled_face: xmax}}
+
+mesh:
+  max_size: $(L/10)              # ten elements whatever the thickness
+
+materials:
+  wall_material: {regions: wall, properties: {thermal_conductivity: $k}}
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: hot_face, temperature: $T_hot}
+      ...
+
+probes:
+  cooled: {point: [$L]}          # follows the thickness
+```
+
+- `$name` and `$(...)` work in **any** value of the file: material properties,
+  boundary conditions and sources, initial values, mesh sizes, the dimensions
+  of a Gmsh primitive (`size`, `origin`, `layers`), probe coordinates, study
+  spans, the coefficients of a `pde` equation.
+- Inside an expression, use the bare name:
+  `temperature: {expression: "T_hot + 5[K/min]*t"}`.
+- A parameter may be built from earlier ones: `A: $(W*H)`.
+- Names: letters, digits and `_`, not starting with a digit; not `x`, `y`,
+  `z`, `r`, `t`, `time`, `pi`, a function or a field the model solves.
+
+Check it, and try a value by hand, without a sweep:
+
+```bash
+omphys validate model.yaml                    # prints the parameters
+omphys run model.yaml --set 'L=12 cm' -o results/L12
+```
+
+`manifest.json` records the values used under `parameters`.
+
+## 2. Add the sweep block
+
+```yaml
+sweep:
+  parameters:
+    k: [14.9 W/(m*K), 50 W/(m*K), 237 W/(m*K)]          # a list
+    L: {start: 5 cm, stop: 20 cm, num: 4}               # 5, 10, 15, 20 cm
+  combine: product                                      # every combination
+  results: ["probe.*", "boundary.heat.heat_flow.*"]     # what goes in the table
+```
+
+Ranges:
+
+| Form | Values |
+| --- | --- |
+| `{start: 5 cm, stop: 20 cm, num: 4}` | `num` values, both ends included |
+| `{start: 1 W/(m^2*K), stop: 1 kW/(m^2*K), num: 4, scale: log}` | geometric: 1, 10, 100, 1000 |
+| `{start: 100 degC, stop: 200 degC, step: 50 K}` | 100, 150, 200 °C; `stop` included when on the grid; the step is a difference |
+
+`combine: product` (default) solves every combination, the last parameter
+varying fastest; `combine: zip` takes the i-th value of every list together
+(the lists must have the same length). A swept parameter must be declared
+under `parameters`, with values of the same dimension.
+
+`omphys validate` prints the size: `sweep: 12 point(s): k (3 values) x L (4
+values), product`.
+
+## 3. Run it
+
+```bash
+omphys sweep model.yaml                 # one point after another
+omphys sweep model.yaml -o results/run2 # another folder
+```
+
+Every point is validated first; if one fails (a negative mesh size, say), nothing
+is solved and the problem names the point and its values. Checks that need the
+mesh (a probe outside it, say) come when the point is solved. Then each point is
+solved as `omphys run` with its values:
+
+```text
+results/wall_sweep/
+  point_000/   heat.xdmf, ..., manifest.json      k = 14.9 W/(m*K), L = 0.05 m
+  point_001/   ...
+  ...
+  sweep.csv    one row per point
+  sweep.json   the same, with units, statuses and problems
+```
+
+`sweep.csv` (SI units, full precision):
+
+```text
+point,folder,status,k [W/(m*K)],L [m],probe.cooled.heat.temperature [K],boundary.heat.heat_flow.hot_face [W/m^2],...
+0,point_000,done,14.9,0.05,447.28793103448345,-7706.89655172368,...
+```
+
+## Choose the results
+
+The table can hold every scalar result of a run; `results` keeps those that
+match one of its patterns (`*` any text, `?` one character):
+
+| Name | What |
+| --- | --- |
+| `probe.<probe>.<physics>.<field>` | a point probe (`.x`, `.y`, `.z` for a vector field) |
+| `probe.<probe>.<physics>.<field>.min` / `.max` | a line probe |
+| `boundary.<physics>.<quantity>.<boundary>` | a boundary quantity (flows, forces, currents) |
+| `field.<physics>.<field>.min` / `.max` | the range of a field |
+| `mode.<physics>.<n>.frequency` / `.decay_rate` | eigenvalue steps |
+| `mesh.cells`, `mesh.vertices` | the mesh of the point |
+
+With several study steps, `@<study>.<step>` ends the name. Without `results`,
+every result goes in. A pattern that matches nothing is reported.
+
+## Resume an interrupted sweep
+
+Run the same command again: a point whose folder already holds the manifest of
+the same model with the same values is not solved again (`skipped`). Adding
+values to a list solves only the new points; changing anything else in the
+model (outside `sweep`) solves every point again. `--restart` solves them all
+in any case. A failed point is tried again on the next run.
+
+## Run several points at once
+
+```bash
+omphys sweep model.yaml --jobs 4
+```
+
+Up to 4 points run at the same time, each as its own serial `omphys run`
+process (its output in `point_*/run.log`), one thread each.
+
+```{warning}
+Each job takes a whole core and its own memory. Keep `--jobs` below the number
+of **free** cores: on a shared machine, or with other simulations running,
+more jobs make every point slower. A 3D point can take gigabytes of memory;
+`--jobs` multiplies it.
+```
+
+Under MPI (`mpirun -n 4 omphys sweep model.yaml`) each point is solved by all
+the processes, one point after another; `--jobs` is refused there. Use MPI
+for large points, `--jobs` for many small ones.
+
+## From Python
+
+```python
+from omphys.interfaces.api import run, sweep, validate
+
+report = sweep("model.yaml", jobs=2)
+for point in report.summary["points"]:
+    print(point["parameters"]["L"]["value"], point["results"])
+
+run("model.yaml", "results/one", parameters={"L": "12 cm"})  # one point by hand
+```
