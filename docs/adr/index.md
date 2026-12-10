@@ -38,8 +38,8 @@ is never edited away, it is *Superseded* by a new ADR.
 0029-newton-without-default-absolute-tolerance
 0030-installer-and-distribution
 0031-parametric-sweeps
-0034-physics-options-and-hyperelasticity
 0032-biomedical-module
 0033-incompressible-flow-module
+0034-physics-options-and-hyperelasticity
 template
 ```
