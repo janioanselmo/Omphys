@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Complete model schema (ADR 0036, M0 PR 1): `api.model_schema(modules=True)` and
+  `omphys schema --modules` compose, in JSON Schema 2020-12, the plain schema with what the
+  installed modules declare: per physics type, its boundary conditions and sources (a `oneOf`
+  by `type`, each parameter with `x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`,
+  bounds and default), options as `enum`s, degrees, discretisation sections, physics
+  parameters and initial fields; the couplings' roles and parameters; the material
+  properties with the physics that read them (`x-omphys-needed-by`); and `geometry.source` as
+  the Gmsh adapters' models (CAD, STL, mesh file, primitives). Every example validates
+  against it.
 - State variables (ADR 0038, proposed): a formulation may return fields it accumulates in
   time from its solution (`StateVariable`, `state_variables`); the backend starts them, advances
   them after every accepted step (single physics and coupled clusters), writes them to
@@ -19,6 +28,13 @@ All notable changes to this project are documented here. The format follows
 - `bioheat`: source `specific_absorption_rate` (W/kg, times each tissue's density) and, with a
   `joule_heating` coupling into it, the derived field `specific_absorption_rate = σ|∇V|²/ρ`
   (ADR 0032 item 5.3).
+
+### Fixed
+
+- The JSON Schema from `omphys schema` refused a lone name where a list of names is
+  expected (`regions: plate`), which the validation accepts; it now allows both, also in
+  `output.formats` and the geometry source models. Name lists carry `x-omphys-picks`
+  (`regions`, `boundaries`, `interfaces`, `physics`).
 
 ## [0.1.0] - 2026-12-10
 
