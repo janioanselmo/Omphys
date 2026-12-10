@@ -1,0 +1,50 @@
+# Aluminium alloy 6061-T6: Aluminum Association typical values ("not for design") as given by
+# the ASM Aerospace Specification Metals data sheet. Assumption: density, specific heat,
+# Young's modulus and Poisson's ratio come without a temperature; taken at 20 degC.
+# Cross-check: Aalco 6061-T6 sheet gives 2.70 g/cm^3, 166 W/(m*K), 23.4e-6 1/K, 70 GPa.
+schema_version: 1
+id: metals/aluminium_6061_t6
+name: Aluminium alloy 6061-T6
+description: Wrought Al-Mg-Si alloy 6061 in the T6 temper; typical room-temperature values.
+
+properties:
+  thermal_conductivity:
+    value: "167 W/(m*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: asm_6061_t6
+  density:
+    value: "2700 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_6061_t6
+  heat_capacity:
+    value: "896 J/(kg*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_6061_t6
+  electrical_conductivity:
+    value: "2.506e7 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_6061_t6
+  thermal_expansion_coefficient:
+    value: "23.6e-6 1/K"
+    valid_for: {temperature: ["20 degC", "100 degC"]}
+    reference: asm_6061_t6
+  youngs_modulus:
+    value: "68.9 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_6061_t6
+  poissons_ratio:
+    value: 0.33
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm_6061_t6
+
+references:
+  asm_6061_t6:
+    citation: >-
+      ASM Aerospace Specification Metals, "Aluminum 6061-T6; 6061-T651" material data sheet
+      (asm.matweb.com, bassnum=ma6061t6; Aluminum Association typical values): density
+      2.70 g/cm^3; thermal conductivity 167 W/(m*K) at 77 degF; specific heat 0.896 J/(g*degC);
+      electrical resistivity 3.99 microOhm*cm at 68 degF, here as conductivity
+      1/(39.9 nOhm*m) = 2.506e7 S/m; mean thermal expansion 23.6e-6 1/degC (68-212 degF);
+      modulus of elasticity 68.9 GPa; Poisson's ratio 0.33 (estimated by ASM from similar Al
+      alloys). Printout of 12/05/2023 read at the URL below.
+    url: "https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf"

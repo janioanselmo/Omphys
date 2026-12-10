@@ -1,0 +1,59 @@
+# Sintered alpha-alumina, >= 99.5 % Al2O3, >= 98 % of theoretical density: NIST evaluated
+# data (Munro 1997) tabulated in temperature, 20 degC to 1500 degC. Thermal expansion: mean
+# coefficient of CoorsTek AD-995 (99.5 %), 25-1000 degC. Electrical conductivity left out:
+# the sheets give only a bound (resistivity > 1e14 ohm*cm at 25 degC).
+schema_version: 1
+id: ceramics/alumina_995
+name: Alumina (sintered, 99.5 %)
+description: Sintered alpha-Al2O3 of at least 99.5 % purity, near full density; properties tabulated in temperature.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["20 degC", "500 degC", "1000 degC", "1200 degC", "1400 degC", "1500 degC"]
+      value: ["33 W/(m*K)", "11.4 W/(m*K)", "7.22 W/(m*K)", "6.67 W/(m*K)", "6.34 W/(m*K)", "6.23 W/(m*K)"]
+    valid_for: {temperature: ["20 degC", "1500 degC"]}
+    reference: nist_alumina
+  density:
+    table:
+      temperature: ["20 degC", "500 degC", "1000 degC", "1200 degC", "1400 degC", "1500 degC"]
+      value: ["3984 kg/m^3", "3943 kg/m^3", "3891 kg/m^3", "3868 kg/m^3", "3845 kg/m^3", "3834 kg/m^3"]
+    valid_for: {temperature: ["20 degC", "1500 degC"]}
+    reference: nist_alumina
+  heat_capacity:
+    table:
+      temperature: ["20 degC", "500 degC", "1000 degC", "1200 degC", "1400 degC", "1500 degC"]
+      value: ["755 J/(kg*K)", "1165 J/(kg*K)", "1255 J/(kg*K)", "1285 J/(kg*K)", "1315 J/(kg*K)", "1330 J/(kg*K)"]
+    valid_for: {temperature: ["20 degC", "1500 degC"]}
+    reference: nist_alumina
+  youngs_modulus:
+    table:
+      temperature: ["20 degC", "500 degC", "1000 degC", "1200 degC", "1400 degC", "1500 degC"]
+      value: ["416 GPa", "390 GPa", "364 GPa", "354 GPa", "343 GPa", "338 GPa"]
+    valid_for: {temperature: ["20 degC", "1500 degC"]}
+    reference: nist_alumina
+  poissons_ratio:
+    table:
+      temperature: ["20 degC", "500 degC", "1000 degC", "1200 degC", "1400 degC", "1500 degC"]
+      value: [0.231, 0.237, 0.244, 0.247, 0.250, 0.252]
+    valid_for: {temperature: ["20 degC", "1500 degC"]}
+    reference: nist_alumina
+  thermal_expansion_coefficient:
+    value: "8.2e-6 1/K"
+    valid_for: {temperature: ["25 degC", "1000 degC"]}
+    reference: coorstek_ad995
+
+references:
+  nist_alumina:
+    citation: >-
+      NIST Standard Reference Database 150, "NIST Property Data Summaries for Advanced
+      Materials: Sintered Alumina (>= 99.5 % Al2O3)", read 09/12/2026 at
+      https://srdata.nist.gov/CeramicDataPortal/Pds/Scdaos ; based on R. G. Munro, "Evaluated
+      Material Properties for a Sintered alpha-Al2O3", J. Am. Ceram. Soc. 80, 1919-1928
+      (1997), doi:10.1111/j.1151-2916.1997.tb03074.x.
+    doi: "10.18434/T42G62"
+  coorstek_ad995:
+    citation: >-
+      CoorsTek, "Advanced Alumina" property sheet, document 01023 L, 2023, column AD-995
+      (99.5 % Al2O3): coefficient of linear thermal expansion 8.2e-6 1/degC, 25-1000 degC.
+    url: "https://www.coorstek.com/media/4235/advanced-alumina.pdf"
