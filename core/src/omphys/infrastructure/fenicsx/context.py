@@ -571,6 +571,24 @@ class WeightedMeasure:
         return (integrand * self.weight) * self.measure
 
 
+def _constant_values(expression: Any) -> Callable[[Any], Any]:
+    """Interpolation callable of a UFL expression that folded to a constant.
+
+    UFL simplifies ``0 * x`` to zero, so ``473.15[K] + 0[K/m]*x`` becomes a
+    number with no mesh, which ``dolfinx.fem.Expression`` refuses ("Could not
+    extract MPI communicator"); ``Function.interpolate`` takes this callable
+    instead, which fills every point with the number (or the constant vector).
+    """
+    import numpy as np
+
+    shape = expression.ufl_shape
+    if not shape:
+        number = float(expression)
+        return lambda x: np.full(x.shape[1], number)
+    column = np.array([float(expression[i]) for i in np.ndindex(*shape)]).reshape(-1, 1)
+    return lambda x: np.repeat(column, x.shape[1], axis=1)
+
+
 class FenicsxContext:
     """Mesh, tags and helpers for building the forms of one physics setup.
 
@@ -920,6 +938,10 @@ class FenicsxContext:
     def _compiled(self, value: Expression, space: Any, what: str) -> Any:
         """Compile a value that does not depend on a field for interpolation into ``space``.
 
+        A ``dolfinx.fem.Expression``, or a callable of the points when UFL folded
+        the value to a constant (``473.15[K] + 0[K/m]*x``), which has no mesh to
+        compile on (:func:`_constant_values`).
+
         Raises
         ------
         SimulationError
@@ -942,6 +964,8 @@ class FenicsxContext:
             now = fem.Constant(space.mesh, default_scalar_type(float(self.time.value)))
             self._clocks.append(now)  # follows :attr:`time` in :meth:`update`
             expression = to_ufl(value, UflScope({n: x[i] for i, n in enumerate(names)}, now, {}))
+        if not ufl.domain.extract_domains(expression):
+            return _constant_values(expression)
         return fem.Expression(expression, space.element.interpolation_points)
 
     def interpolate(

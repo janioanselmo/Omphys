@@ -285,8 +285,7 @@ class SimulationModel:
         same physics; a field read by a coupling, a material table or an
         expression that no other physics solves, or that two solve; a study
         step whose physics read a field that neither the step nor an earlier
-        step of the study solves; adaptive time steps for coupled physics with
-        inertia (not yet).
+        step of the study solves.
     """
 
     name: Identifier
@@ -963,9 +962,8 @@ class SimulationModel:
 
         ADR 0018, rules 5 and 8: a field a physics of the step reads must be
         solved in the step or by an earlier step of the study (it is then held
-        at that result); adaptive time steps are not offered for coupled physics
-        with inertia (second-order fields) yet. Both strategies, ``segregated``
-        and ``monolithic``, are allowed.
+        at that result). Both strategies, ``segregated`` and ``monolithic``, are
+        allowed, with fixed or adaptive steps (also with inertia, ADR 0028).
         """
         where = f"study {study.name}, step {number}"
         path: ProblemPath = ("studies", str(study.name), "steps", number - 1)
@@ -1011,22 +1009,6 @@ class SimulationModel:
                         (*path, "physics"),
                     )
                 )
-        joined_labels = {*receivers, *(p for g in coupled for p in g)}
-        inertial = sorted(
-            str(setup.label)
-            for setup in self.physics
-            if setup.label in joined_labels
-            and not setup.quasi_static
-            and any(v.time_order == 2 for v in setup.interface.variables)
-        )
-        if isinstance(step, Transient) and step.adaptive is not None and inertial:
-            problems.append(
-                (
-                    f"{where}: adaptive time steps are not offered for coupled physics with "
-                    f"inertia yet ({_listing(inertial)}); use a fixed step",
-                    (*path, "adaptive"),
-                )
-            )
         return problems
 
     def _check_varying_values(self) -> list[Located]:
@@ -1439,22 +1421,26 @@ def _check_property(
 def _check_absolute_tolerance(
     where: str, step: Transient, in_step: Iterable[PhysicsSetup], path: ProblemPath
 ) -> list[Located]:
-    """Report an adaptive absolute tolerance whose unit is not that of every solved field."""
+    """Report an adaptive absolute tolerance whose unit is that of no solved field.
+
+    With fields of several units (a temperature and a displacement in a coupled
+    group) it bounds those of its unit; the others are measured relative to their
+    size (``AdaptiveStepping.for_unit``).
+    """
     if step.adaptive is None or step.adaptive.absolute_tolerance is None:
         return []
     value = step.adaptive.absolute_tolerance
-    wrong = [
-        f"{setup.label}.{variable.name} ({variable.unit})"
+    fields = [
+        (f"{setup.label}.{variable.name} ({variable.unit})", variable.unit)
         for setup in in_step
         for variable in setup.interface.variables
-        if not value.has_dimension_of(variable.unit)
     ]
-    if not wrong:
+    if not fields or any(value.has_dimension_of(unit) for _, unit in fields):
         return []
     return [
         (
             f"{where}: adaptive absolute_tolerance ({value}) must have the unit of the "
-            f"fields it bounds: {', '.join(wrong)}",
+            f"fields it bounds: {', '.join(name for name, _ in fields)}",
             (*path, "adaptive", "absolute_tolerance"),
         )
     ]
