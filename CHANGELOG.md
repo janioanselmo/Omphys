@@ -19,6 +19,20 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   read from the VTK files and `manifest.json`; compares trame, Electron/Tauri with vtk.js
   and Jupyter; plans 15 PRs in four milestones (about 19 with usability fixes, 5–7 weeks)
   and lists nine questions for the author.
+- `omphys verify --per-term` names a wrong boundary condition (ticket `PDE_MODULE`, ADR 0026):
+  the term runs keep only the Dirichlet conditions and hold the boundaries of the natural
+  (flux, Robin) conditions at the manufactured solution (`ManufacturedSolution.fixed`); each
+  natural condition then gets a run of its own with the diffusion alone
+  (`VerificationReport.conditions`, printed as `condition flux on fed
+  (boundary_conditions[1])`). Measured: `examples/pde/manufactured` 3.26/2.13 (P2) in every
+  run; a weak form that counts the flux `g` twice fails the whole equation and the condition's
+  run (L2 rate −0.06, P1) while every term passes (2.13–2.14).
+- A `pde` coefficient that reads another physics' field is checked against the regions where
+  that field is solved (ADR 0025, rule 3; ticket `PDE_MODULE`), as conditions and sources
+  already were: `omphys validate` reports `physics u, equation: source reads w in gel, but w
+  is solved by physics w only in tissue` at the coefficient's key. A `by_region` value acts
+  only in its entry's regions, and an equation coefficient not in the regions whose entry
+  replaces it (new domain protocol `PlacedSpecification`).
 - Hyperelasticity in `omphys-solid` (ADR 0034, ticket `SOLID_MECHANICS_MODULE`):
   `options: {material_model: neo_hookean}` (compressible) or `saint_venant_kirchhoff` on
   `solid_mechanics` (3D, plane strain, axisymmetric), from the material's `E` and `ν`; total
