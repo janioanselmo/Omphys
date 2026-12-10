@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +35,8 @@ from omphys.application.use_cases.validate_model import ValidationReport, valida
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup, RecordedSpecification
 from omphys.domain.results import LineProbe, PointProbe, Probe
+from omphys.domain.shared import Quantity, si_symbol
+from omphys.domain.sweep import ModelParameter
 
 MANIFEST_NAME = "manifest.json"
 RESULTS_FOLDER = "results"
@@ -79,6 +81,27 @@ def model_fingerprint(data: Any) -> str:
     """SHA-256 of the parsed model content, independent of comments and key order."""
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def source_fingerprint(data: Any) -> str:
+    """SHA-256 of the model as written, without its ``sweep`` block (ADR 0031).
+
+    Every point of a sweep shares it, and it stays the same when only the
+    sweep changes, so ``omphys sweep`` can tell a finished point of the same
+    model from a stale one.
+    """
+    if isinstance(data, dict):
+        data = {k: v for k, v in data.items() if k != "sweep"}
+    return model_fingerprint(data)
+
+
+def parameters_entry(parameters: tuple[ModelParameter, ...]) -> dict[str, Any]:
+    """Manifest entry of the parameters used: SI ``value`` and ``unit`` by name (ADR 0031)."""
+    return {p.name: _value_entry(p.value) for p in parameters}
+
+
+def _value_entry(value: Quantity) -> dict[str, Any]:
+    return {"value": value.si_value, "unit": si_symbol(value.si_unit)}
 
 
 def _field_entry(summary: FieldSummary) -> dict[str, Any]:
@@ -231,6 +254,7 @@ def run_model(
     core_version: str,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     couplings: CouplingCatalog | None = None,
+    overrides: Mapping[str, Quantity] | None = None,
 ) -> RunReport:
     """Validate, mesh and solve a model, then write a manifest of the run (RNF-02).
 
@@ -255,13 +279,16 @@ def run_model(
         Source of the run time (tests pass a fixed one).
     couplings : CouplingCatalog, optional
         As in :func:`validate_model`.
+    overrides : mapping of str to Quantity, optional
+        Values of model parameters that replace the file's (ADR 0031); the
+        manifest records the values used under ``parameters``.
 
     Returns
     -------
     RunReport
         The outcome; ``report.ok`` tells whether it succeeded.
     """
-    validation = validate_model(path, reader, catalog, materials, couplings)
+    validation = validate_model(path, reader, catalog, materials, couplings, overrides)
     if not validation.ok or validation.model is None or validation.document is None:
         return RunReport(validation, output_dir, problems=validation.problems)
     model = validation.model
@@ -287,7 +314,17 @@ def run_model(
             "name": str(model.name),
             "file": str(path),
             "sha256": model_fingerprint(validation.data),
+            **(
+                {"source_sha256": source_fingerprint(validation.source)}
+                if validation.parameters
+                else {}
+            ),
         },
+        **(
+            {"parameters": parameters_entry(validation.parameters)}
+            if validation.parameters
+            else {}
+        ),
         "started": started.isoformat(),
         "finished": finished.isoformat(),
         "elapsed_s": round((finished - started).total_seconds(), 3),

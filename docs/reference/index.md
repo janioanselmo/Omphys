@@ -1,10 +1,12 @@
 # Reference
 
-API generated from the docstrings.
+API generated from the docstrings. The [command line reference](cli.md) is generated from
+the `omphys` CLI itself (`uv run python scripts/cli_reference.py`).
 
 ```{toctree}
 :maxdepth: 1
 
+cli
 model-file
 pde
 materials

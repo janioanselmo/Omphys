@@ -1,0 +1,46 @@
+"""Sweep context: model parameters and parametric sweeps (RF-22, ADR 0031).
+
+:class:`ModelParameter` is a named constant of the model; values of the model
+file refer to it as ``$name`` or ``$(expression)``, and expressions by its bare
+name (:func:`substitute`, :func:`evaluate`). A :class:`Sweep` lists the values
+of some parameters (:class:`SweepAxis`), combines them (:class:`Combination`)
+into :class:`SweepPoint` objects, each solved as one run.
+"""
+
+from omphys.domain.sweep.parameters import (
+    MAX_PARAMETER_NAME_LENGTH,
+    REFERENCE,
+    RESERVED_NAMES,
+    ModelParameter,
+    check_parameter_name,
+    evaluate,
+    literal,
+    quantity_text,
+    substitute,
+)
+from omphys.domain.sweep.sweep import (
+    MAX_POINTS,
+    Combination,
+    Sweep,
+    SweepAxis,
+    SweepPoint,
+    check_against,
+)
+
+__all__ = [
+    "MAX_PARAMETER_NAME_LENGTH",
+    "MAX_POINTS",
+    "REFERENCE",
+    "RESERVED_NAMES",
+    "Combination",
+    "ModelParameter",
+    "Sweep",
+    "SweepAxis",
+    "SweepPoint",
+    "check_against",
+    "check_parameter_name",
+    "evaluate",
+    "literal",
+    "quantity_text",
+    "substitute",
+]
