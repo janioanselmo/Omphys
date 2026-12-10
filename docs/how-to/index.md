@@ -17,6 +17,7 @@ mesh-an-stl-file
 create-a-module
 use-on-windows
 use-omphys-in-freecad
+run-a-parameter-sweep
 compare-with-another-code
 maintain-and-update
 make-a-release
