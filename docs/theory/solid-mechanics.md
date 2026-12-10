@@ -1,8 +1,9 @@
 # Solid mechanics
 
 Module `omphys-solid`, physics types `solid_mechanics` and
-`solid_mechanics_plane_stress`. This first piece is linear elasticity,
-stationary, with natural frequencies (eigenfrequency steps). This page states the
+`solid_mechanics_plane_stress`: linear elasticity, stationary, with natural
+frequencies (eigenfrequency steps) and elastodynamics, and hyperelasticity for
+large deformations (`material_model`, ADR 0034). This page states the
 equations the module solves, how they are discretised, what has been done to verify them, and walks through a first model.
 Everything here follows the code:
 
@@ -58,8 +59,9 @@ component, plane stress outside plane 2D, and 1D models.
 | Pressure | `pressure` with `pressure` (Pa) | $\boldsymbol{\sigma} \mathbf{n} = -p \mathbf{n}$; positive pushes on the body |
 | none | | free surface, $\boldsymbol{\sigma} \mathbf{n} = 0$ |
 
-Prescribed displacements and pressures may vary in space (expressions or tables,
-ADR 0015). `fixed` and `prescribed_displacement` may also go on an interface
+Prescribed displacements, tractions, pressures and body forces may vary in space
+and time (expressions or tables, ADR 0015): in a transient step the solid is
+solved at each instant with that instant's values (load increments). `fixed` and `prescribed_displacement` may also go on an interface
 between two regions.
 
 ### 2D models
@@ -165,6 +167,89 @@ loads and the energy the damping took out, which balance exactly with
 $\rho_\infty = 1$. With `thermal_expansion` the solid is a dynamic member of the coupled
 loop (thermal shock).
 
+## Large deformations (hyperelasticity)
+
+`solid_mechanics` takes the option `material_model` (ADR 0034):
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    options: {material_model: neo_hookean}   # linear_elastic (default) | saint_venant_kirchhoff | neo_hookean
+```
+
+The two hyperelastic models are written in the **total Lagrangian** form: the
+unknown is still the displacement $\mathbf{u}(\mathbf{X})$ of the material point
+at $\mathbf{X}$ of the reference (undeformed) body, and every integral is over the
+reference configuration. With the deformation gradient
+$\mathbf{F} = \mathbf{I} + \nabla \mathbf{u}$ (3x3: $F_{zz} = 1$ in plane strain,
+$F_{\theta\theta} = 1 + u_r / r$ when axisymmetric), $J = \det \mathbf{F}$, the right
+Cauchy-Green tensor $\mathbf{C} = \mathbf{F}^T \mathbf{F}$, $I_1 = \operatorname{tr}
+\mathbf{C}$ and the Green-Lagrange strain $\mathbf{E} = (\mathbf{C} - \mathbf{I})/2$,
+the first Piola-Kirchhoff (nominal) stress is
+
+| `material_model` | Strain energy $\psi$ | $\mathbf{P}$ |
+| --- | --- | --- |
+| `saint_venant_kirchhoff` | $\tfrac{\lambda}{2} (\operatorname{tr} \mathbf{E})^2 + \mu \, \mathbf{E} : \mathbf{E}$ | $\mathbf{F} (\lambda \operatorname{tr}(\mathbf{E}) \mathbf{I} + 2 \mu \mathbf{E})$ |
+| `neo_hookean` (compressible) | $\tfrac{\mu}{2} (I_1 - 3) - \mu \ln J + \tfrac{\lambda}{2} (\ln J)^2$ | $\mu (\mathbf{F} - \mathbf{F}^{-T}) + \lambda \ln J \, \mathbf{F}^{-T}$ |
+
+with $\lambda$ and $\mu$ from $E$ and $\nu$ as above, so both reduce to Hooke's law
+for small strains. Equilibrium, $-\nabla_X \cdot \mathbf{P} = \mathbf{f}_0$, has
+the weak form
+
+$$
+\int_{\Omega_0} \mathbf{P}(\mathbf{F}) : \nabla \mathbf{v} \, dX
++ \sum_{\text{pressure}} \int_{\Gamma_0} p \, J \mathbf{F}^{-T} \mathbf{N} \cdot \mathbf{v} \, dS
+= \int_{\Omega_0} \mathbf{f}_0 \cdot \mathbf{v} \, dX
++ \sum_{\text{traction}} \int_{\Gamma_0} \mathbf{t}_0 \cdot \mathbf{v} \, dS ,
+$$
+
+($\nabla \mathbf{v}$ with the hoop term $v_r / r$ when axisymmetric).
+
+- **Loads.** `traction` ($\mathbf{t}_0 = \mathbf{P} \mathbf{N}$), `body_force` and
+  `gravity` ($\rho_0 \mathbf{g}$, with the reference density) are dead loads per
+  unit of *reference* area and volume. `pressure` follows the deformed surface:
+  $J \mathbf{F}^{-T} \mathbf{N} \, dS$ is the deformed area vector (Nanson), so a
+  pressure $p$ gives the Cauchy traction $-p \mathbf{n}$ on the deformed body.
+- **Newton's method.** The whole left-hand side is the formulation's nonlinear
+  term; the backend's Newton's method (line search, pseudo-transient
+  continuation as a fallback) uses the exact Jacobian UFL derives from it, and
+  starts from zero displacement (or the previous step).
+- **Load increments.** A large load in one step can invert cells in the first
+  Newton iterate ($J \le 0$, where $\ln J$ is undefined): a compression of 30 %
+  prescribed on a face does. Apply it in increments with a transient step, in
+  which the solid (quasi-static) is solved at each instant from the previous
+  one, and a load that grows with `t`:
+
+  ```yaml
+  boundary_conditions:
+    - {type: prescribed_displacement, boundaries: right, displacement_x: {expression: "-0.3[m]*t/1[s]"}}
+  studies:
+    main: {steps: [{type: transient, span: {end: 1 s, step: 0.2 s}}]}
+  ```
+
+  A sequence of stationary steps also starts each one from the previous result.
+- **Outputs.** The reactions are those of the residual: the force on the deformed
+  body, in N. `von_mises_stress` is that of the Cauchy stress
+  $\boldsymbol{\sigma} = J^{-1} \mathbf{P} \mathbf{F}^T$, and the components of
+  $\boldsymbol{\sigma}$ are written as `cauchy_stress_<ij>` (`xx`, `yy`, `zz`,
+  `xy`, `xz`, `yz` in 3D; `xx`, `yy`, `xy` and the out-of-plane `zz` in plane
+  strain; `rr`, `zz`, `rz` and `hoop` when axisymmetric). They are values at the
+  material points, on the reference mesh: in ParaView, *Warp By Vector* with the
+  displacement puts them in the deformed configuration.
+- **Choosing a model.** Saint Venant-Kirchhoff is for large rotations with small
+  strains: in compression its stress has a maximum and it softens (it admits
+  inverted solutions). Neo-Hookean is the usual choice for rubber-like solids
+  with moderate compressibility.
+- **Not available** (refused with a message): plane stress (`solid_mechanics_plane_stress`
+  has no option: the out-of-plane stretch would be an extra unknown per point),
+  thermal expansion (needs the split $\mathbf{F} = \mathbf{F}_e \mathbf{F}_\theta$),
+  inertia and natural modes of a hyperelastic solid (Newton on the generalized-α
+  update, prestressed modes), and **incompressible** materials. These need a
+  mixed form: a pressure field (Taylor-Hood P2/P1, or P1/P1 stabilised), the
+  split $\psi = \psi_{iso}(\bar{\mathbf{F}}) + p (J - 1)$ (or a penalised
+  volumetric energy), a mixed element in the formulation and MMS for both fields.
+
 ## Verification
 
 The tests are in `modules/solid/tests/integration/`; all of them also run with
@@ -230,6 +315,22 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     3.38e-4 against 3.29e-4 at T/100);
   - suddenly heated bar (`thermal_expansion`, `omphys-multiphysics`): mean tip +0.12 %
     from $\alpha \Delta T L$, peak 1.96 times it.
+- **Hyperelasticity** (`test_solid_hyperelastic.py`):
+  - manufactured large displacements (gradients up to about 0.5), body force
+    $-\nabla_X \cdot \mathbf{P}$ and traction $\mathbf{P} \mathbf{N}$ of the test's own
+    stress, applied in 4 load increments; L2 rates: neo-Hookean plane strain P1 2.00,
+    P2 2.97; 3D P1 1.96, P2 2.94; axisymmetric P1 2.03, P2 3.07; Saint Venant-Kirchhoff
+    plane strain P1 1.98, P2 2.97;
+  - uniaxial stretch of a block (3D, plane strain) and a cylinder (axisymmetric) on
+    rollers, P1 (homogeneous, so exact): displacement, reaction $P_{11} A_0$, Cauchy and
+    von Mises stress against the closed form (the lateral stretch from $P_{22} = 0$) to
+    1e-9 or better; neo-Hookean at stretch 1.5 (one step) and 0.7 (10 increments), Saint
+    Venant-Kirchhoff at 1.5 and 0.85 (at 0.7 it follows a non-uniform state with 5 % less
+    force: its softening in compression); neo-Hookean at 1.5 by a dead traction $P_{11}$
+    (5 Newton iterations), a follower pressure $-\sigma_{11}$ (5) and 4 increments (22);
+  - small strains (steel cantilever, P2, strains ~1e-6): both models give the linear
+    displacements within 2e-6 relative, the von Mises peak within 1.4e-5 and the
+    reactions within 2e-3 N of 1.7 kN (the follower pressure turns with the tip).
 
 ## Tutorial: a steel cantilever
 

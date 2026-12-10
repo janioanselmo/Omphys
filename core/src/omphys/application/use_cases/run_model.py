@@ -350,11 +350,13 @@ def run_model(
 
 
 def _physics_entry(setup: PhysicsSetup) -> dict[str, Any]:
-    """Type, degree and, for a configurable physics, the equation as solved (ADR 0026)."""
+    """Type, degree, options (ADR 0034) and the equation of a configurable physics (ADR 0026)."""
     entry: dict[str, Any] = {
         "type": str(setup.interface.name),
         "discretization": {"degree": setup.discretization.degree},
     }
+    if setup.interface.options:  # every option, the default where the model gives none
+        entry["options"] = {str(o.name): setup.option(o.name) for o in setup.interface.options}
     if isinstance(setup.specification, RecordedSpecification):
         entry["equation"] = setup.specification.record(setup)
     return entry
