@@ -20,6 +20,11 @@ part of the bilinear form, so the backend's consistent boundary heat flow
 flows, storage, perfusion and sources balance to round-off. A transient step
 adds the heat formulation's :math:`\rho c_p \partial_t T` storage.
 
+With the option ``thermal_damage: arrhenius``, :meth:`BioheatFenicsxFormulation.state_variables`
+returns the Arrhenius damage :math:`\Omega` (``thermal_damage``), which the
+backend accumulates in transient steps (ADR 0038; see
+:mod:`~omphys_bio.infrastructure.fenicsx.damage`).
+
 The perfusion is constant per material in this first piece (ADR 0032); a
 perfusion tabulated in temperature (item 5.1 of the ADR) is refused with a
 clear message. dolfinx and ufl are imported inside the methods.
@@ -33,13 +38,16 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.materials import ConstantModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms
+from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms, StateVariable
+from omphys_bio.infrastructure.fenicsx.damage import arrhenius_damage, check_damage
 from omphys_heat.infrastructure.fenicsx import HeatFenicsxFormulation
 
 PERFUSION = "blood_perfusion_rate"
 METABOLIC_HEAT = "metabolic_heat"
 BLOOD = ("blood_density", "blood_heat_capacity")
 ARTERIAL_TEMPERATURE = "arterial_temperature"
+THERMAL_DAMAGE = "thermal_damage"
+ARRHENIUS = "arrhenius"
 
 
 class BioheatFenicsxFormulation(HeatFenicsxFormulation):
@@ -74,7 +82,23 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         q_met = metabolic_heat(context)
         a = forms.a + h_v * t * v * dx
         rhs = forms.L + (h_v * t_a + q_met) * v * dx
+        if setup.option(THERMAL_DAMAGE) == ARRHENIUS:
+            check_damage(context, setup)  # fail before the solve, note undamaged regions
         return replace(forms, a=a, L=rhs)
+
+    def state_variables(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[StateVariable]:
+        """Return the Arrhenius damage ``thermal_damage`` if the setup asks for it, else ``[]``.
+
+        Raises
+        ------
+        SimulationError
+            If no material gives the damage parameters, or one gives only one of them.
+        """
+        if setup.option(THERMAL_DAMAGE) != ARRHENIUS:
+            return []
+        return [arrhenius_damage(context, setup, u)]
 
 
 def _parameter(setup: PhysicsSetup, name: str) -> Any:

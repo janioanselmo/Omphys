@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- State variables (ADR 0038, proposed): a formulation may return fields it accumulates in
+  time from its solution (`StateVariable`, `state_variables`); the backend starts them, advances
+  them after every accepted step (single physics and coupled clusters), writes them to
+  `<stem>_<name>`, reports their range and carries them to the next step.
+- `bioheat`: Arrhenius thermal damage (ADR 0032 item 5.2), option `thermal_damage: arrhenius`,
+  material properties `damage_frequency_factor` (1/s) and `damage_activation_energy` (J/mol),
+  field `thermal_damage` (nodal or `damage_field: cellwise`); exact at constant temperature,
+  order 2 on a ramp.
+
 ## [0.1.0] - 2026-12-10
 
 The first release: `omphys` and the modules `heat`, `electric`, `solid`, `species`, `pde` and

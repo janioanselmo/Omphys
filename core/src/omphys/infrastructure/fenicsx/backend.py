@@ -54,7 +54,7 @@ from omphys.infrastructure.fenicsx.context import (
     NonlocalTerm,
 )
 from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
-from omphys.infrastructure.fenicsx.derived import write_derived_fields
+from omphys.infrastructure.fenicsx.derived import DerivedOutput, write_derived_fields
 from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.nonlinear import (
@@ -70,6 +70,12 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
+from omphys.infrastructure.fenicsx.state import (
+    StateVariableOutput,
+    is_state_key,
+    refuse_state_variables,
+    state_variables_of,
+)
 from omphys.infrastructure.fenicsx.submesh import (
     FACE_COUNT_UNIT,
     SubMeshView,
@@ -372,6 +378,8 @@ class FenicsxSolverBackend:
                                     member.store,
                                     subdomains.entity_maps,
                                 )
+                                derived.files.extend(member.accumulated.files)
+                                derived.summaries.extend(member.accumulated.summaries)
                                 solved.append(
                                     (
                                         member.setup,
@@ -400,6 +408,7 @@ class FenicsxSolverBackend:
                     departures: list[TableDeparture] = []
                     reports: list[dict[str, Any]] = []
                     dynamics: list[dict[str, Any]] = []
+                    accumulated = DerivedOutput()  # state variables (ADR 0038)
                     with single_threaded():
                         written, summary, dofs, statistics, quantities, sampled = self._solve_one(
                             model,
@@ -418,6 +427,7 @@ class FenicsxSolverBackend:
                             reports,
                             dynamics,
                             notes,
+                            accumulated,
                         )
                         subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
@@ -433,6 +443,8 @@ class FenicsxSolverBackend:
                             frozen,
                             entity_maps=subdomains.entity_maps,
                         )
+                        derived.files.extend(accumulated.files)
+                        derived.summaries.extend(accumulated.summaries)
                     nonlocal_entries.extend(
                         {"study": str(study.name), "step": number, **entry} for entry in reports
                     )
@@ -630,6 +642,7 @@ class FenicsxSolverBackend:
         nonlocal_reports: list[dict[str, Any]] | None = None,
         dynamics_reports: list[dict[str, Any]] | None = None,
         notes: list[str] | None = None,
+        accumulated: DerivedOutput | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -656,6 +669,8 @@ class FenicsxSolverBackend:
         scheme, spectral radius, Rayleigh coefficients, energies at the output instants
         and (key ``files``) the velocity and acceleration files written. ``notes``
         receives the notes the formulation leaves in :attr:`FenicsxContext.notes`.
+        ``accumulated`` receives the files and ranges of the formulation's state
+        variables in a transient step (ADR 0038).
         """
         import ufl
         from dolfinx import fem
@@ -780,6 +795,7 @@ class FenicsxSolverBackend:
                             _nonlocal_report(label, term, outer, exact) for term in extra
                         )
                 elif isinstance(step, Transient) and _dynamic(setup):
+                    refuse_state_variables(formulation, context, setup, unknown, "with inertia")
                     if terms is not None or extra:
                         msg = (
                             "a nonlinear second-order physics is not solved in time yet "
@@ -874,35 +890,56 @@ class FenicsxSolverBackend:
                     elif nonlinear_storage is not None and label not in nonlinear_storage:
                         nonlinear_storage.append(label)
 
+                    tracked = StateVariableOutput(
+                        state_variables_of(formulation, context, setup, view.of(uh)),
+                        label,
+                        output_dir,
+                        stem,
+                        model.output.formats,
+                        states,
+                    )  # ADR 0038
+
                     def write(at: float, state: Any) -> None:
                         shown = view.of(state)
                         output.write(shown, at)
                         if sampler is not None:
                             sampler.write(shown, at)
+                        tracked.write(at)
+
+                    def observe(at: float, state: Any) -> None:
+                        shown = view.of(state)
+                        monitor.observe(shown)
+                        tracked.advance(at, shown)
 
                     def last_step(form: Any, at: float) -> None:
                         nonlocal residual, flow_instant
                         residual, flow_instant = form, at
 
-                    integrate(
-                        context,
-                        forms,
-                        mass,
-                        uh,
-                        step,
-                        options,
-                        prefix,
-                        write,
-                        terms,
-                        unknown,
-                        last_step,
-                        statistics,
-                        stepping,
-                        storage,
-                        lambda _, state: monitor.observe(view.of(state)),
-                        extra,
-                    )
-                    instant = step.span.end.si_value
+                    with tracked:
+                        tracked.start(step.span.start.si_value, view.of(uh))
+                        integrate(
+                            context,
+                            forms,
+                            mass,
+                            uh,
+                            step,
+                            options,
+                            prefix,
+                            write,
+                            terms,
+                            unknown,
+                            last_step,
+                            statistics,
+                            stepping,
+                            storage,
+                            observe,
+                            extra,
+                        )
+                        instant = step.span.end.si_value
+                        kept = tracked.keep(instant)
+                    if accumulated is not None:
+                        accumulated.files.extend(kept.files)
+                        accumulated.summaries.extend(kept.summaries)
                     if extra and nonlocal_reports is not None:
                         exact = all(term.jacobian is not None for term in extra)
                         nonlocal_reports.extend(
@@ -1045,6 +1082,13 @@ class FenicsxSolverBackend:
                 u,
                 "with a condition that breaks the field on an interface (ADR 0020)",
             )
+            if transient:
+                try:
+                    refuse_state_variables(
+                        formulation, group, setup, u, "with a field broken on an interface"
+                    )
+                except SimulationError as error:
+                    raise SimulationError(f"physics {label}: {error}") from error
         spaces = {
             region: part.space
             for group, part in zip(groups, forms, strict=True)
@@ -1462,7 +1506,7 @@ def known_fields(
     found: dict[str, Any] = {}
     repeated: set[str] = set()
     for label, function in states.items():
-        if label in exclude or label.endswith(VELOCITY_KEY):
+        if label in exclude or label.endswith(VELOCITY_KEY) or is_state_key(label):
             continue
         name = str(model.physics_setup(label).interface.variables[0].name)
         if name in found:

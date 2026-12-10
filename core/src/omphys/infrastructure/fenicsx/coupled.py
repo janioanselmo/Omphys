@@ -150,11 +150,13 @@ from omphys.infrastructure.fenicsx.coupling import (
     RolePart,
     load_coupling,
 )
+from omphys.infrastructure.fenicsx.derived import DerivedOutput
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
+from omphys.infrastructure.fenicsx.state import StateVariableOutput, state_variables_of
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
 
@@ -244,6 +246,8 @@ class MemberResult:
     solution: Any
     store: dict[str, Any] = field(default_factory=dict)
     """The member context's ``store``, for its derived fields (e.g. a solid's eigenstrains)."""
+    accumulated: DerivedOutput = field(default_factory=DerivedOutput)
+    """Files and ranges of the member's state variables in a transient step (ADR 0038)."""
 
 
 @dataclass(slots=True)
@@ -1099,6 +1103,8 @@ def solve_cluster(
     stepping: StepStatistics | None = None  # adaptive time steps (ADR 0023)
     history: list[float] = []  # accepted adaptive steps, in s
     flows_at: dict[str, float | None] = dict.fromkeys(labels)
+    tracked: dict[str, StateVariableOutput] = {}  # state variables (ADR 0038)
+    accumulated: dict[str, DerivedOutput] = {}
     with ExitStack() as stack:
         for label, member in members.items():
             assert member.forms is not None
@@ -1146,6 +1152,8 @@ def solve_cluster(
                 outputs[label].write(member.u, at)
                 if label in samplers:
                     samplers[label].write(member.u, at)
+                if label in tracked:
+                    tracked[label].write(at)
                 if member.inertia is not None:
                     for output, kind in rates[label]:
                         output.write(getattr(member.inertia, kind), at)
@@ -1163,6 +1171,8 @@ def solve_cluster(
         def observe() -> None:
             for label, member in members.items():
                 monitors[label].observe(member.u)
+                if label in tracked:
+                    tracked[label].advance(float(clock.value), member.u)
 
         try:
             for member in members.values():
@@ -1188,6 +1198,30 @@ def solve_cluster(
                             f"omphys_{member.stem}_initial_",
                             member.context.entity_maps or None,
                         )
+                for label, member in members.items():
+                    variables = state_variables_of(
+                        member.formulation, member.context, member.setup, member.u
+                    )
+                    if not variables:
+                        continue
+                    if member.inertia is not None:
+                        names = ", ".join(v.name for v in variables)
+                        msg = (
+                            f"physics {label}: state variables ({names}) are not available "
+                            "with inertia yet (ADR 0038)"
+                        )
+                        raise SimulationError(msg)
+                    tracked[label] = stack.enter_context(
+                        StateVariableOutput(
+                            variables,
+                            label,
+                            output_dir,
+                            stems[label],
+                            model.output.formats,
+                            states,
+                        )
+                    )
+                    tracked[label].start(times[0], member.u)
                 observe()
                 write(times[0])
                 startup = STARTUP_STEPS if theta is not None else 0
@@ -1237,6 +1271,8 @@ def solve_cluster(
                             write(after)
                 for label in labels:
                     instants[label] = step.span.end.si_value
+                for label, tracker in tracked.items():
+                    accumulated[label] = tracker.keep(step.span.end.si_value)
         except SimulationError as error:
             raise SimulationError(f"coupled physics {', '.join(labels)}: {error}") from error
     results: list[MemberResult] = []
@@ -1314,6 +1350,7 @@ def solve_cluster(
                 monitors[label].departures(),
                 u,
                 member.context.store,
+                accumulated.get(label, DerivedOutput()),
             )
         )
     report_entry: dict[str, Any] = {

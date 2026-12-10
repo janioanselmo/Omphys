@@ -25,6 +25,8 @@ from omphys.infrastructure.fenicsx.context import (
     NonlinearTerms,
     Nonlocal,
     NonlocalTerm,
+    StateVariable,
+    StateVariables,
     Storage,
 )
 from omphys.infrastructure.fenicsx.transient import (
@@ -53,6 +55,8 @@ __all__ = [
     "NonlinearTerms",
     "Nonlocal",
     "NonlocalTerm",
+    "StateVariable",
+    "StateVariables",
     "Storage",
     "ThetaStepper",
     "integrate",
