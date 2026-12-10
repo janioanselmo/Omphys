@@ -34,7 +34,7 @@ request the acceleration) written, and the energies and the work of the loads in
 manifest; also with the thermal strain of `thermal_expansion` (a dynamic member of the
 coupled loop).
 
-Hyperelasticity (ADR 0031): `options: {material_model: neo_hookean}` (compressible) or
+Hyperelasticity (ADR 0034): `options: {material_model: neo_hookean}` (compressible) or
 `saint_venant_kirchhoff` on `solid_mechanics` (3D, plane strain, axisymmetric), from the same
 `E` and `ν`; total Lagrangian form, Newton's method with the exact Jacobian; dead tractions and
 body forces per reference area/volume, follower pressure; load increments with a transient
@@ -44,7 +44,7 @@ time for every material model.
 
 Not yet: prestressed modes and buckling, hyperelastic plane stress, thermal expansion and
 dynamics with a hyperelastic model, incompressible materials (mixed form; what it needs is in
-ADR 0031), anisotropic materials.
+ADR 0034), anisotropic materials.
 
 ## Decisions (Jânio, 2026-12-09)
 

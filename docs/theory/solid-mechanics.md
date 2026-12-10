@@ -3,7 +3,7 @@
 Module `omphys-solid`, physics types `solid_mechanics` and
 `solid_mechanics_plane_stress`: linear elasticity, stationary, with natural
 frequencies (eigenfrequency steps) and elastodynamics, and hyperelasticity for
-large deformations (`material_model`, ADR 0031). This page states the
+large deformations (`material_model`, ADR 0034). This page states the
 equations the module solves, how they are discretised, what has been done to verify them, and walks through a first model.
 Everything here follows the code:
 
@@ -169,7 +169,7 @@ loop (thermal shock).
 
 ## Large deformations (hyperelasticity)
 
-`solid_mechanics` takes the option `material_model` (ADR 0031):
+`solid_mechanics` takes the option `material_model` (ADR 0034):
 
 ```yaml
 physics:

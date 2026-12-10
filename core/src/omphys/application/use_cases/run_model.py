@@ -350,7 +350,7 @@ def run_model(
 
 
 def _physics_entry(setup: PhysicsSetup) -> dict[str, Any]:
-    """Type, degree, options (ADR 0031) and the equation of a configurable physics (ADR 0026)."""
+    """Type, degree, options (ADR 0034) and the equation of a configurable physics (ADR 0026)."""
     entry: dict[str, Any] = {
         "type": str(setup.interface.name),
         "discretization": {"degree": setup.discretization.degree},

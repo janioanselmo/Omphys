@@ -1,4 +1,4 @@
-"""Hyperelasticity (large deformations, ADR 0031): MMS, uniaxial stretch, small-strain limit.
+"""Hyperelasticity (large deformations, ADR 0034): MMS, uniaxial stretch, small-strain limit.
 
 - MMS (CLAUDE.md, rule 6): a manufactured large displacement (strains up to
   about 0.5), the body force -Div P and the traction P N of the test's own

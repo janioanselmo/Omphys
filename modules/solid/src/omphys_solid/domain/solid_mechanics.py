@@ -51,7 +51,7 @@ temperature). A setup with ``dynamics: dynamic`` is solved with inertia instead
 \mathbf{f}`, generalized-alpha, ADR 0028), from rest unless a previous step or an
 initial value says otherwise.
 
-Large deformations (ADR 0031): ``solid_mechanics`` offers the option
+Large deformations (ADR 0034): ``solid_mechanics`` offers the option
 ``material_model``: ``linear_elastic`` (the default, small strains),
 ``saint_venant_kirchhoff`` or ``neo_hookean`` (compressible). The last two are
 hyperelastic, solved in the total Lagrangian form with Newton's method, from the
@@ -284,7 +284,7 @@ MATERIAL_MODEL = PhysicsOption(
         "saint_venant_kirchhoff and neo_hookean (compressible), for large deformations."
     ),
 )
-"""The ``material_model`` option of ``solid_mechanics`` (ADR 0031)."""
+"""The ``material_model`` option of ``solid_mechanics`` (ADR 0034)."""
 
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),

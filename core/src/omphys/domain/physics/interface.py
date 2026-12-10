@@ -223,7 +223,7 @@ class PhysicsInterface:
         1D); checked by the model, located at their own fields.
     options : tuple of PhysicsOption, optional
         Choices a model makes once per setup under the physics' ``options``
-        block (e.g. a solid's ``material_model``, ADR 0031); unique names.
+        block (e.g. a solid's ``material_model``, ADR 0034); unique names.
     step_rules : tuple of StepRule, optional
         Rules that look at each study step solving the physics (e.g. a term
         that transient steps cannot integrate yet); checked by the model.
@@ -300,7 +300,7 @@ class PhysicsInterface:
             raise InvariantViolationError(msg)
 
     def option(self, name: Identifier | str) -> PhysicsOption:
-        """Return the option called ``name`` (ADR 0031).
+        """Return the option called ``name`` (ADR 0034).
 
         Raises
         ------
@@ -484,7 +484,7 @@ class PhysicsSetup:
         Rayleigh damping of a physics with a second-order field, used when a
         transient step solves it with inertia; none by default.
     options : tuple of (Identifier, str), optional
-        Choices of the physics' options (ADR 0031), by name; each must be an
+        Choices of the physics' options (ADR 0034), by name; each must be an
         option of the interface and one of its choices, at most once. Options
         left out take their default (:meth:`option`).
 

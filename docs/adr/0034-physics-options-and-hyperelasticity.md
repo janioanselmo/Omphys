@@ -1,4 +1,4 @@
-# ADR 0031: Physics options (a choice among named alternatives, per setup) and hyperelasticity in the total Lagrangian form
+# ADR 0034: Physics options (a choice among named alternatives, per setup) and hyperelasticity in the total Lagrangian form
 
 - **Status:** Accepted (pre-approval, Jânio, 2026-12-09: "até chegar a primeira versão,
   fica TUDO pré-aprovado!")

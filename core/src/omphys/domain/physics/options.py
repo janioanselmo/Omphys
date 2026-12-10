@@ -1,4 +1,4 @@
-"""Physics options: a choice among named alternatives, made once per physics setup (ADR 0031).
+"""Physics options: a choice among named alternatives, made once per physics setup (ADR 0034).
 
 A physics may offer choices that are neither a quantity nor a numerical setting:
 the constitutive model of a solid (``material_model: neo_hookean``), for

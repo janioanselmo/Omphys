@@ -1,4 +1,4 @@
-"""Physics options (ADR 0031): a choice among named alternatives, made once per setup.
+"""Physics options (ADR 0034): a choice among named alternatives, made once per setup.
 
 Tested with a toy physics: the core must not ship concrete physics.
 """

@@ -203,7 +203,7 @@ class Problem:
 def _option(
     name: str, choice: str, interface: PhysicsInterface | None, label: str
 ) -> tuple[Identifier, str] | None:
-    """Read one entry of a physics' ``options`` block (ADR 0031): a known option and choice."""
+    """Read one entry of a physics' ``options`` block (ADR 0034): a known option and choice."""
     if interface is None:
         return None
     key = Identifier(name)

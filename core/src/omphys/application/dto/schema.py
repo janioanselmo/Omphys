@@ -290,7 +290,7 @@ class PhysicsDoc(_Strict):
     user-written PDE (type ``pde``, ADR 0026): its keys depend on the physics,
     which reads and checks them; other physics take no ``equation``.
 
-    ``options`` picks, by name, among the choices a physics offers (ADR 0031),
+    ``options`` picks, by name, among the choices a physics offers (ADR 0034),
     e.g. ``{material_model: neo_hookean}`` for a solid; options left out take
     the physics' default.
     """

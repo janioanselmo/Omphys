@@ -55,7 +55,7 @@ physics:
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
     discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default), 2, 3
-    # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0031); see below
+    # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0034); see below
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}
       - type: convection
@@ -723,7 +723,7 @@ physics:
 ## Physics options
 
 A physics may offer choices among named alternatives, made once per setup under
-`options` (ADR 0031). Each option has a default, used when the key is left out;
+`options` (ADR 0034). Each option has a default, used when the key is left out;
 `omphys validate` reports an unknown option or choice at
 `physics.<label>.options.<key>`, with the ones available.
 

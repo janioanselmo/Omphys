@@ -52,7 +52,7 @@ Mises stress and the reactions include it. dolfinx and ufl are imported inside t
 methods.
 
 Hyperelasticity (``material_model: saint_venant_kirchhoff`` or ``neo_hookean``,
-ADR 0031) is written in the total Lagrangian form, on the reference
+ADR 0034) is written in the total Lagrangian form, on the reference
 configuration: with the deformation gradient :math:`\mathbf{F} = \mathbf{I} +
 \nabla \mathbf{u}` (3x3; :math:`F_{zz} = 1` in plane strain, :math:`F_{\theta\theta}
 = 1 + u_r / r` when axisymmetric) and the first Piola-Kirchhoff stress
@@ -117,7 +117,7 @@ EIGENSTRAIN_KEY = "solid.eigenstrain"
 FORCE_UNITS = {"m^2": "N", "m": "N/m"}
 """Unit of the boundary force, by the unit of the boundary measure."""
 MATERIAL_MODEL = "material_model"
-"""Option of the setup that picks the constitutive model (ADR 0031)."""
+"""Option of the setup that picks the constitutive model (ADR 0034)."""
 LINEAR = "linear_elastic"
 HYPERELASTIC = ("saint_venant_kirchhoff", "neo_hookean")
 """Material models solved in the total Lagrangian form (large deformations)."""
