@@ -364,8 +364,8 @@ class BrokenFieldOutput:
 
     def write(self, fields: Any, at: float = 0.0) -> None:
         """Write the groups' functions (in the order of the spaces) at time ``at`` in s."""
-        for output, field in zip(self._outputs, fields, strict=True):
-            output.write(field, at)
+        for output, field in zip(self._outputs, fields, strict=bool(self._outputs)):
+            output.write(field, at)  # no XDMF outputs when the model asks for VTK only
         if self._vtk is not None:
             for field, (sub_cells, parent_cells) in zip(fields, self._cells, strict=True):
                 self._broken.interpolate(field, cells0=sub_cells, cells1=parent_cells)

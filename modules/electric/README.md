@@ -14,6 +14,10 @@ Status: `electric_currents`, field `electric_potential` (V), material property
 conditions `electric_potential` and `ground` (also on interfaces),
 `normal_current_density` and natural insulation, source `current_source` (A/m³),
 boundary quantity `current` (A, the consistent current, positive leaving).
+Contact resistance on interfaces (ADR 0020, PR 8): `electrical_contact`
+(`contact_resistance`, Ω·m²) and `thin_resistive_layer` (`thickness`,
+`electrical_conductivity`), the potential jumping by `R_c J_n`; the current through
+the contact and `contact_power` (W) on it; stationary steps, not coupled yet.
 Stationary, and quasi-static in transient steps: no time derivative, solved at
 each instant, no initial value. Plane 1D/2D/3D and `2d_axisymmetric`; Lagrange
 P1 (default), P2 or P3 (`discretization: {degree: 2}`, ADR 0017). Values of the
