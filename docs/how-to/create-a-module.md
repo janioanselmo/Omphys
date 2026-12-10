@@ -98,7 +98,10 @@ uses all of them):
 - `with_essential=True` on a non-essential condition type that may share a
   boundary with a fixed value;
 - `unsolved="..."` on a condition type that `omphys validate` checks before
-  `omphys run` can solve it (the run refuses it with that text).
+  `omphys run` can solve it (the run refuses it with that text);
+- `options`: choices among named alternatives that a model makes once under the
+  physics' `options` block (`PhysicsOption`, ADR 0034; the solid's
+  `material_model`); the formulation reads them with `setup.option(name)`.
 
 ## 4. Publish the entry point
 

@@ -9,15 +9,20 @@ import pytest
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.geometry import Space
-from omphys.domain.physics import Parameters
-from omphys.domain.shared import Quantity
+from omphys.domain.physics import Parameters, PhysicsSetup
+from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import BoundaryReaction
+from omphys_solid.domain import SOLID_MECHANICS, SOLID_MECHANICS_PLANE_STRESS
 from omphys_solid.infrastructure.fenicsx import (
     SOLID_FENICSX,
     SOLID_PLANE_STRESS_FENICSX,
     SolidFenicsxFormulation,
 )
-from omphys_solid.infrastructure.fenicsx.formulation import FORCE_UNITS, _check_axes
+from omphys_solid.infrastructure.fenicsx.formulation import (
+    FORCE_UNITS,
+    _check_axes,
+    cauchy_components,
+)
 
 
 def _context(space: Space, measure: str = "m^2") -> SimpleNamespace:
@@ -26,6 +31,7 @@ def _context(space: Space, measure: str = "m^2") -> SimpleNamespace:
         model=SimpleNamespace(geometry=SimpleNamespace(space=space)),
         setup=SimpleNamespace(label="solid"),
         axisymmetric=space is Space.AXISYMMETRIC,
+        dimension=3 if space is Space.SOLID else 2,
         boundary_measure_unit=measure,
     )
 
@@ -95,4 +101,33 @@ def test_components_outside_the_space_are_refused() -> None:
 
 
 def test_linear_elasticity_has_no_nonlinear_terms() -> None:
-    assert SOLID_FENICSX.nonlinear(None, None, None) is None  # type: ignore[arg-type]
+    setup = PhysicsSetup(Identifier("solid"), SOLID_MECHANICS)
+    assert SOLID_FENICSX.nonlinear(None, setup, None) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("choice", "hyperelastic"),
+    [
+        (None, False),
+        ("linear_elastic", False),
+        ("saint_venant_kirchhoff", True),
+        ("neo_hookean", True),
+    ],
+)
+def test_material_model_of_a_setup(choice: str | None, hyperelastic: bool) -> None:
+    options = () if choice is None else ((Identifier("material_model"), choice),)
+    setup = PhysicsSetup(Identifier("solid"), SOLID_MECHANICS, options=options)
+    assert SOLID_FENICSX.material_model(setup) == (choice or "linear_elastic")
+    assert SOLID_FENICSX.hyperelastic(setup) is hyperelastic
+    plate = PhysicsSetup(Identifier("plate"), SOLID_MECHANICS_PLANE_STRESS)
+    assert SOLID_PLANE_STRESS_FENICSX.material_model(plate) == "linear_elastic"
+
+
+def test_cauchy_components_by_space() -> None:
+    names = {
+        space: list(cauchy_components(_context(space)))  # type: ignore[arg-type]
+        for space in (Space.SOLID, Space.PLANE, Space.AXISYMMETRIC)
+    }
+    assert names[Space.AXISYMMETRIC] == ["rr", "zz", "rz", "hoop"]
+    assert names[Space.PLANE] == ["xx", "yy", "xy", "zz"]
+    assert names[Space.SOLID] == ["xx", "yy", "zz", "xy", "xz", "yz"]
