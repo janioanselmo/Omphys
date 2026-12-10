@@ -115,3 +115,96 @@ def test_suddenly_heated_bar_rings_about_the_free_expansion(
     assert len(entry["energies"]) == len(times)
     assert entry["energies"][0]["kinetic_J"] == 0.0
     assert any(Path(f).name == "main_solid_velocity.xdmf" for f in report.manifest["files"])
+    # Energy (ADR 0028): the stored energy is that of the strain left after the thermal one,
+    # E s^2 per unit volume at rest (plane stress, nu = 0: s = alpha dT along x and along y;
+    # the rollers keep the y part for ever). Constant temperature: no work, so kinetic +
+    # stored keeps its start value (rho_inf = 1); the x part, half of it, becomes kinetic
+    # energy when the release wave reaches the fixed end (t = T/4, the bar moving as a whole).
+    energies = entry["energies"]
+    rest = E * (ALPHA * DT) ** 2 * L * 0.01  # J/m
+    totals = [e["kinetic_J"] + e["strain_J"] + e["dissipated_J"] - e["work_J"] for e in energies]
+    drift = max(abs(t - totals[0]) for t in totals) / rest
+    largest = max(e["kinetic_J"] for e in energies) / rest
+    print(
+        f"thermal shock {strategy}: stored at rest {energies[0]['strain_J'] / rest - 1:+.2e}, "
+        f"balance drift {drift:.2e}, largest kinetic {largest:.4f} x rest"
+    )
+    assert energies[0]["strain_J"] == pytest.approx(rest, rel=1e-9)
+    assert drift < 1e-9
+    assert largest == pytest.approx(0.5, rel=0.05)  # sampled every T/100, as the peak
+    assert all(abs(e["work_J"]) < 1e-9 * rest for e in energies)
+
+
+HEATED = (
+    MODEL.replace("@STRATEGY@", "segregated")
+    .replace("name: bar_thermal_shock", "name: bar_heated")
+    .replace(
+        f"    initial: {{temperature: {T_REF + DT} K}}",
+        f"    initial: {{temperature: {T_REF} K}}\n"
+        "    sources:\n"
+        "      - type: heat_source\n"
+        "        regions: bar\n"
+        f"        power_density: {RHO * 500.0 * DT / PERIOD} W/m^3",
+    )
+)
+
+
+TRACTION = 10e6  # Pa
+DAMPED = HEATED.replace(
+    "    dynamics: dynamic\n",
+    "    dynamics: dynamic\n"
+    f"    damping: {{rayleigh: {{stiffness: {0.1 * PERIOD / math.pi} s}}}}\n",  # 10 % on mode 1
+).replace(
+    "      - {type: prescribed_displacement, boundaries: [bottom, top], displacement_y: 0 m}\n",
+    "      - {type: prescribed_displacement, boundaries: [bottom, top], displacement_y: 0 m}\n"
+    f"      - {{type: traction, boundaries: right, traction_x: {TRACTION} Pa}}\n",
+)
+
+
+def test_work_of_a_heating_closes_the_energy_balance(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    # The same bar heated uniformly from T_ref by dT over one period (an insulated slab with
+    # a uniform source: T linear in t, exact): the thermal strain grows, so the coupling
+    # works on the solid. Stored + kinetic - work stays at its start value (rho_inf = 1).
+    report = run(write_model("heated", HEATED), shared_dir / "heated")
+    assert report.ok, [str(p) for p in report.problems]
+    [entry] = report.manifest["engine"]["dynamics"]
+    energies = entry["energies"]
+    rest = E * (ALPHA * DT) ** 2 * L * 0.01  # J/m
+    totals = [e["kinetic_J"] + e["strain_J"] + e["dissipated_J"] - e["work_J"] for e in energies]
+    drift = max(abs(t - totals[0]) for t in totals) / rest
+    end = energies[-1]
+    print(
+        f"heated bar: balance drift {drift:.2e}, work {end['work_J'] / rest:.6f} x rest, "
+        f"stored {end['strain_J'] / rest:.6f}, kinetic {end['kinetic_J'] / rest:.2e}"
+    )
+    assert abs(energies[0]["strain_J"]) < 1e-12 * rest
+    assert drift < 1e-9
+    assert end["work_J"] == pytest.approx(end["strain_J"] + end["kinetic_J"], rel=1e-9)
+    # A ramp lasting exactly one period leaves the bar at rest at the free expansion along x;
+    # only the y part, held by the rollers, stores energy: 1/2 E s^2 per unit volume.
+    assert end["work_J"] == pytest.approx(0.5 * rest, rel=1e-2)
+    assert end["kinetic_J"] < 1e-2 * rest
+
+
+def test_balance_with_damping_and_a_traction(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    # Heated as above, with Rayleigh damping and a sudden end traction (a load of L): the
+    # work now holds the traction's and the heating's, and kinetic + stored + dissipated -
+    # work still keeps its start value (rho_inf = 1).
+    report = run(write_model("damped", DAMPED), shared_dir / "damped")
+    assert report.ok, [str(p) for p in report.problems]
+    [entry] = report.manifest["engine"]["dynamics"]
+    energies = entry["energies"]
+    largest = max(abs(e["work_J"]) for e in energies)
+    totals = [e["kinetic_J"] + e["strain_J"] + e["dissipated_J"] - e["work_J"] for e in energies]
+    drift = max(abs(t - totals[0]) for t in totals) / largest
+    end = energies[-1]
+    print(
+        f"damped bar: balance drift {drift:.2e}, work {end['work_J']:.6g} J/m, "
+        f"dissipated {end['dissipated_J'] / end['work_J']:.4f} of it"
+    )
+    assert drift < 1e-9
+    assert end["dissipated_J"] > 0.01 * end["work_J"] > 0.0
