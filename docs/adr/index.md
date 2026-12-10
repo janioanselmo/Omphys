@@ -40,6 +40,7 @@ is never edited away, it is *Superseded* by a new ADR.
 0031-parametric-sweeps
 0032-biomedical-module
 0033-incompressible-flow-module
+0034-physics-options-and-hyperelasticity
 0035-setup-field-names
 template
 ```

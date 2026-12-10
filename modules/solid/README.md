@@ -8,7 +8,7 @@ the [Omphys README](https://github.com/janioanselmo/Omphys#readme).
 
 Physics module: **solid mechanics**. Type `PHYSICS`; depends on no module.
 
-Status (first piece): linear elasticity, stationary, and natural frequencies
+Status: linear elasticity, stationary, hyperelasticity (below), and natural frequencies
 (`eigenfrequency` steps, ADR 0028, PR #114; the inertia needs `density`). Physics `solid_mechanics`
 (3D, `2d_axisymmetric`, and plane 2D in plane strain) and
 `solid_mechanics_plane_stress` (plane 2D in plane stress). Field `displacement`
@@ -34,8 +34,17 @@ request the acceleration) written, and the energies and the work of the loads in
 manifest; also with the thermal strain of `thermal_expansion` (a dynamic member of the
 coupled loop).
 
-Not yet: prestressed modes and buckling, hyperelasticity (and nonlinear dynamics),
-incompressible materials (mixed form), anisotropic materials.
+Hyperelasticity (ADR 0034): `options: {material_model: neo_hookean}` (compressible) or
+`saint_venant_kirchhoff` on `solid_mechanics` (3D, plane strain, axisymmetric), from the same
+`E` and `ν`; total Lagrangian form, Newton's method with the exact Jacobian; dead tractions and
+body forces per reference area/volume, follower pressure; load increments with a transient
+step and loads (or prescribed displacements) that vary with `t`; outputs the Cauchy
+`von_mises_stress` and `cauchy_stress_<ij>`. Loads and prescribed displacements may vary in
+time for every material model.
+
+Not yet: prestressed modes and buckling, hyperelastic plane stress, thermal expansion and
+dynamics with a hyperelastic model, incompressible materials (mixed form; what it needs is in
+ADR 0034), anisotropic materials.
 
 ## Decisions (Jânio, 2026-12-09)
 
@@ -72,3 +81,9 @@ Answers to the questions of PR #82 (`SOLID_PR82_QUESTIONS`):
 - Lamé cylinder under internal pressure, plane strain: axisymmetric u_r error
   8.5e-5 (P1), 1.5e-6 (P2), von Mises 1.1e-2 (P1), 2.1e-4 (P2); 3D quarter
   (P2) 1.1e-3 and 7.9e-3; pressure resultants exact.
+- Hyperelasticity (`test_solid_hyperelastic.py`): MMS with large displacements,
+  neo-Hookean plane strain P1 2.00 / P2 2.97, 3D 1.96 / 2.94, axisymmetric
+  2.03 / 3.07, Saint Venant-Kirchhoff plane strain 1.98 / 2.97; uniaxial stretch
+  (1.5; 0.7 neo-Hookean, 0.85 Saint Venant-Kirchhoff, in increments) against the
+  closed form to 1e-9 in 3D, plane strain and axisymmetric, by displacement, dead
+  traction and follower pressure; small strains equal to linear elasticity.
