@@ -183,8 +183,8 @@ licence.
 <!-- TODO(author): confirm or rewrite this section; JOSS requires an accurate statement. -->
 
 Generative AI (Anthropic's Claude, through Claude Code) was used extensively to write
-code, tests, documentation and this draft of the paper, under the first author's direction:
-he set the requirements, the architecture decisions and the acceptance criteria,
+code, tests, documentation and this draft of the paper, under the direction of the first author,
+who set the requirements, the architecture decisions and the acceptance criteria,
 and reviewed the changes. Correctness does not rest on that review alone: every change
 reaches the main branch only through a pull request with linting, strict type checking,
 the architecture rules, unit tests and the FEM integration tests (including the
