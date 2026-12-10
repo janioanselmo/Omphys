@@ -29,7 +29,10 @@ geometry:
   space: 3d
   regions: [bar]
   boundaries: [terminal, ground_end]
-  source: {{primitive: box, size: [10 cm, 1 cm, 1 cm], sides: {{terminal: xmin, ground_end: xmax}}}}
+  source:
+    primitive: box
+    size: [10 cm, 1 cm, 1 cm]
+    sides: {{terminal: xmin, ground_end: xmax}}
 mesh: {{max_size: {max_size} mm}}
 materials:
   m:
