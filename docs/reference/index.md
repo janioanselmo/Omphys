@@ -9,6 +9,7 @@ the `omphys` CLI itself (`uv run python scripts/cli_reference.py`).
 cli
 model-file
 pde
+materials
 ```
 
 ## Modules

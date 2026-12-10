@@ -1,0 +1,111 @@
+"""The shipped material library (``data/materials``): every file loads and is traceable (RNF-04).
+
+Each file is read through the core reader; the tests then check that every property has the
+expected dimension, a plausible sign, a validity range and a reference with a link.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from omphys.domain.materials import ConstantModel, Material, MaterialId
+from omphys.domain.shared import Quantity
+from omphys.infrastructure.material_db import YamlMaterialLibrary
+
+LIBRARY = Path(__file__).resolve().parents[4] / "data" / "materials"
+
+UNITS = {
+    "thermal_conductivity": "W/(m*K)",
+    "density": "kg/m^3",
+    "heat_capacity": "J/(kg*K)",
+    "electrical_conductivity": "S/m",
+    "youngs_modulus": "Pa",
+    "poissons_ratio": "",
+    "thermal_expansion_coefficient": "1/K",
+    "diffusivity": "m^2/s",
+    "dynamic_viscosity": "Pa*s",
+}
+"""Property names the library may use, with their dimension (those the physics modules read)."""
+
+VARIABLES = {"temperature": "K", "pressure": "Pa", "frequency": "Hz"}
+
+IDS = sorted(
+    path.relative_to(LIBRARY).with_suffix("").as_posix()
+    for path in LIBRARY.rglob("*.yaml")
+    if not path.name.startswith("_")
+)
+
+
+def _load(material_id: str) -> Material:
+    return YamlMaterialLibrary([LIBRARY]).get(MaterialId(material_id))
+
+
+def _values(material: Material, name: str) -> tuple[Quantity, ...]:
+    model = material.get_property(name).model
+    return (model.value,) if isinstance(model, ConstantModel) else model.values
+
+
+def test_library_has_the_initial_materials() -> None:
+    expected = {
+        "metals/copper",
+        "metals/aluminium_6061_t6",
+        "metals/stainless_steel_aisi_304",
+        "metals/titanium_ti6al4v",
+        "ceramics/borosilicate_glass",
+        "ceramics/alumina_995",
+        "polymers/pdms_sylgard_184",
+        "polymers/pmma",
+        "fluids/water",
+        "fluids/air",
+        "bio/muscle",
+        "bio/fat",
+        "bio/skin",
+        "bio/blood",
+    }
+    assert expected <= set(IDS)
+
+
+@pytest.mark.parametrize("material_id", IDS)
+def test_material_loads_with_units_ranges_and_references(material_id: str) -> None:
+    material = _load(material_id)
+    assert material.description.strip()
+    for prop in material.properties:
+        name = str(prop.name)
+        assert name in UNITS, f"{material_id}: unknown property {name}"
+        for value in _values(material, name):
+            assert value.has_dimension_of(UNITS[name]), f"{material_id}: {name} = {value}"
+            assert value.si_value > 0, f"{material_id}: {name} must be positive"
+        assert prop.valid_for, f"{material_id}: {name} has no validity range"
+        for validity in prop.valid_for:
+            variable = str(validity.variable)
+            assert variable in VARIABLES, f"{material_id}: {name} valid for {variable}?"
+            assert validity.minimum.has_dimension_of(VARIABLES[variable])
+        reference = material.get_reference(prop.reference)
+        assert reference.link, f"{material_id}: reference {reference.key} needs a DOI or URL"
+        assert len(reference.citation) > 40, f"{material_id}: citation of {reference.key}"
+    if material.has_property("poissons_ratio"):
+        assert all(0 < nu.si_value < 0.5 for nu in _values(material, "poissons_ratio"))
+    unused = {str(r.key) for r in material.references} - {
+        str(p.reference) for p in material.properties
+    }
+    assert not unused, f"{material_id}: unused references {unused}"
+
+
+@pytest.mark.parametrize("material_id", IDS)
+def test_tabulated_values_stay_within_their_validity_range(material_id: str) -> None:
+    material = _load(material_id)
+    for prop in material.properties:
+        model = prop.model
+        if isinstance(model, ConstantModel):
+            continue
+        (validity,) = [r for r in prop.valid_for if r.variable == model.variable]
+        assert validity.contains(model.points[0])
+        assert validity.contains(model.points[-1])
+
+
+def test_water_at_300_k_matches_the_nist_table() -> None:
+    water = _load("fluids/water")
+    conductivity = water.get_property("thermal_conductivity").model
+    assert not isinstance(conductivity, ConstantModel)
+    k = conductivity.evaluate(Quantity.of(305, "K"))
+    assert k.to("W/(m*K)") == pytest.approx((0.60950 + 0.62427) / 2)
