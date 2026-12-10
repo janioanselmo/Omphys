@@ -201,17 +201,22 @@ else:
         print(problem)
 ```
 
-## What runs today
+## What runs in 0.1.0
 
-Stationary and transient studies of one physics at a time, on a Gmsh
+Stationary, transient and eigenvalue studies (natural frequencies of solids,
+decay rates of heat), of one physics or of several coupled ones
+([Choose a coupling strategy](choose-a-coupling-strategy.md)), each physics on
+every region or on part of them, on a Gmsh
 primitive (also `2d_axisymmetric`), a CAD file (STEP, IGES, BREP: solids in
 3D, a section of planar faces in `2d` and `2d_axisymmetric`), STL surface
 meshes (closed shells as solids, 3D; see
 [Mesh an STL geometry](mesh-an-stl-file.md)) or a Gmsh
 mesh file (`.msh`; see `geometry.source` in the
 [model file reference](../reference/model-file.md)),
-with constant material properties (thermal conductivity may also be a table in
-temperature, solved with Newton's method). Heat fluxes, convection, radiation
+with material properties constant or tabulated in the fields (a thermal
+conductivity in temperature, an electrical conductivity in temperature, a
+diffusivity in concentration; solved with Newton's method when a physics reads
+its own field). Heat fluxes, convection, radiation
 and sources may be expressions or tables in space, time and temperature, fixed
 temperatures in space and time, and initial temperatures in space (see below).
 Each step
@@ -325,4 +330,7 @@ processes, and solver threads made each factorisation much slower. Set
 `OMP_NUM_THREADS` (or `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`) to choose
 otherwise.
 
-Coupling and FreeCAD geometry come next.
+Coupled physics are in [Choose a coupling strategy](choose-a-coupling-strategy.md)
+and the [Joule heating tutorial](../tutorials/joule-heating-wire.md); dynamic
+solids in [Vibrations of steel parts](../tutorials/solid-vibrations.md); running
+from FreeCAD in [Use Omphys in FreeCAD](use-omphys-in-freecad.md).

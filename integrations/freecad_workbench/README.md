@@ -97,7 +97,9 @@ FreeCAD parameters under `BaseApp/Preferences/Mod/Omphys` (Tools → Edit
 parameters), all strings; empty keeps the default: `Mode` (`native`, `wsl`,
 `docker`), `Executable` (`omphys`), `Gmsh` (`gmsh`, in the same environment),
 `WslDistribution`, `Micromamba`, `MicromambaRoot`, `Environment`,
-`DockerImage`, `Timeout` (s, `0` = none).
+`DockerImage`, `DockerUser` (empty: the current user's `uid:gid` on Linux and
+macOS, nothing on Windows; `none`: the image's user; else passed to
+`docker run --user`), `Timeout` (s, `0` = none).
 
 ## Layout
 

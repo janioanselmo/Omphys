@@ -5,8 +5,8 @@ official modules, publishes them to PyPI with Trusted Publishing (no stored toke
 attestations on), creates the GitHub release with the distributions attached, and Zenodo
 mints a DOI from that release. Before the PyPI upload, the same workflow builds the engine
 image from `conda-lock.yml` and the wheels about to be released and tests it; after PyPI it
-pushes that image to GHCR and attaches the WSL distribution to the release (ADR 0030,
-Decision 1).
+pushes that image to GHCR and attaches the WSL distribution and the Windows installer to the
+release (ADR 0030, Decisions 1 and 2).
 
 ## What is released
 
@@ -22,6 +22,7 @@ and its manifest declares the same range as `core_compatibility`.
 | `modules/electric` | `omphys-electric` |
 | `modules/solid` | `omphys-solid` |
 | `modules/species` | `omphys-species` |
+| `modules/pde` | `omphys-pde` |
 | `modules/multiphysics` | `omphys-multiphysics` |
 
 Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`, called by
@@ -33,6 +34,7 @@ Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`
 | `Omphys-X.Y.Z.wsl` | release asset | the same tree plus `/etc/wsl.conf`, `/etc/wsl-distribution.conf` and a first-run script; `wsl --install --from-file Omphys-X.Y.Z.wsl` |
 | `Omphys-X.Y.Z-licences.md` | release asset | licence inventory: conda packages, pip packages, Debian packages (ADR 0030, section 5) |
 | `Omphys-X.Y.Z-SHA256SUMS.txt` | release asset | SHA-256 of the two files above |
+| `Install-Omphys.ps1` | release asset | the Windows installer from the tag, unsigned for now; its SHA-256 goes into the release notes |
 
 Order (Jânio, 09/12/2026): `build` → `image` (build the image from the release's wheels,
 integration tests inside it with 1 and 2 MPI processes, export the `.wsl`) → `pypi` →
@@ -91,9 +93,13 @@ These steps need the author's accounts; nothing in the repository can do them.
    account start **private**: after the first release open *Your profile → Packages →
    omphys → Package settings*, set *Change visibility* to **Public** and check that the
    repository `Omphys` has *Write* access under *Manage Actions access*.
-5. **conda-forge (later, optional).** Once `omphys` is on PyPI, a recipe can be submitted to
-   `conda-forge/staged-recipes` (generated with `grayskull pypi omphys`), so that a user gets
-   the core, the modules and dolfinx from one channel. Not needed for the first release.
+5. **conda-forge (required before v1.0; ADR 0030, answer 4).** Once 0.1.0 is on PyPI,
+   submit the recipes in `packaging/conda-forge/` (one per package, rattler-build v1
+   format) to `conda-forge/staged-recipes`, all in one pull request, after filling their
+   `sha256` with `packaging/conda-forge/update_sha.py`. Step by step:
+   `packaging/conda-forge/README.md`. A user then gets the core, the modules and dolfinx
+   from one channel (`conda install -c conda-forge omphys-heat`), and the Linux and macOS
+   installers (ADR 0030, Decision 4) can be built.
 
 ## Before a release: try the engine image
 
@@ -117,13 +123,14 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
 
    ```bash
    uv run python scripts/release.py bump X.Y.Z     # packages, pins, manifests, CITATION.cff
+   uv run --no-project python packaging/conda-forge/update_sha.py --no-fetch  # recipes
    uv lock
    uv run python scripts/release.py check
    uv run python scripts/release.py build "$TMPDIR/dist"   # any folder outside the repository
    uvx twine check --strict "$TMPDIR"/dist/*
    ```
 
-   For 0.1.0 the versions are already set: skip `bump` and `uv lock`.
+   For 0.1.0 the versions are already set: skip `bump`, `update_sha.py` and `uv lock`.
 2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the date of
    the tag), add a new empty `## [Unreleased]` above it and update the links at the bottom.
    In `CITATION.cff`, add `date-released: "YYYY-MM-DD"`.
@@ -141,30 +148,25 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    the engine image (measured on a pull request, 09/12/2026: about 25 minutes, most of it the
    integration tests inside the image; the `pypi` approval is asked after that), publishes the
    distributions to PyPI, creates the GitHub release with the files attached, pushes the
-   image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256 and the licence inventory.
-6. Attach the Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030,
-   Decision 2) and publish its SHA-256 in the release notes: the script is not signed
-   until SignPath Foundation grants signing (ADR 0030, answer 6), so the notes are how a
-   user checks it (`Get-FileHash .\Install-Omphys.ps1`). From the tagged checkout:
-
-   ```bash
-   gh release upload vX.Y.Z installer/windows/Install-Omphys.ps1
-   hash=$(sha256sum installer/windows/Install-Omphys.ps1 | cut -d' ' -f1)
-   gh release view vX.Y.Z --json body -q .body > "$TMPDIR/notes.md"
-   printf '\n### Windows installer\n\n`Install-Omphys.ps1` (unsigned) SHA-256: `%s`\n' "$hash" \
-     >> "$TMPDIR/notes.md"
-   gh release edit vX.Y.Z --notes-file "$TMPDIR/notes.md"
-   ```
-
-   The script installs the newest release that has `Omphys-X.Y.Z.wsl` and its
-   `SHA256SUMS` attached, so attach it after the WSL distribution. Before tagging, try it
-   on Windows with the `engine-assets` artifact of the *Engine image* workflow:
+   image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256, the licence inventory and
+   `Install-Omphys.ps1`.
+6. Nothing to do for the Windows installer: the `release-assets` job attaches
+   `installer/windows/Install-Omphys.ps1` from the tag (ADR 0030, Decision 2), after the WSL
+   distribution, and appends its SHA-256 and a link to the
+   [code signing policy](../code-signing-policy.md) to the release notes. The script is
+   not signed until SignPath Foundation grants signing (ADR 0030, answer 6), so the notes
+   are how a user checks it (`Get-FileHash .\Install-Omphys.ps1`). Check that the notes
+   end with a *Windows installer* section. Before tagging, try the script on Windows with
+   the `engine-assets` artifact of the *Engine image* workflow:
    `.\Install-Omphys.ps1 -WslFile .\Omphys-dev-<sha>.wsl -WhatIf`, then without `-WhatIf`
    on a machine where replacing the `Omphys` distribution is fine.
 7. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
    the latest version), and check `pip install omphys-heat` in a clean environment and
-   `docker run --rm ghcr.io/janioanselmo/omphys:X.Y.Z omphys modules`.
+   `docker run --rm ghcr.io/janioanselmo/omphys:X.Y.Z omphys modules`. Fill the conda-forge
+   recipes' checksums (`uv run --no-project python packaging/conda-forge/update_sha.py`)
+   and open a PR with them; for 0.1.0, then submit them to staged-recipes (one-time
+   setup, step 5); later, the conda-forge bot opens the version bumps on the feedstocks.
 
 If the workflow fails before publishing, fix the problem on `main`, delete the tag
 (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`) and tag again. Once a file is

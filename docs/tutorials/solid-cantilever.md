@@ -109,7 +109,9 @@ studies:
       - type: stationary
 ```
 
-Solid mechanics is stationary in this release.
+A stationary step: the static equilibrium. Natural frequencies (`eigenfrequency` steps) and
+vibrations (`dynamics: dynamic` with a transient step) are in
+[Vibrations of steel parts](solid-vibrations.md).
 
 ```yaml
 probes:
@@ -235,3 +237,6 @@ The full table is in [Solid mechanics: verification](../theory/solid-mechanics.m
   reaction grows by ρ g h L.
 - Make the model 3D with a `box` and `solid_mechanics`; the reactions are then
   in N.
+- Find its natural frequencies and make it vibrate:
+  [Vibrations of steel parts](solid-vibrations.md).
+- Heat it: [Compute thermal stress](../how-to/compute-thermal-stress.md).

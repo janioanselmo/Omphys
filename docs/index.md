@@ -2,7 +2,7 @@
 
 Open, modular multiphysics simulation for STEM.
 
-omphys lets you describe a multiphysics problem in a YAML file and solve it with
+Omphys lets you describe a multiphysics problem in a YAML file and solve it with
 FEniCSx, without writing weak forms. A physics-agnostic core grows through
 modules, and every module ships its own verification.
 
@@ -36,4 +36,11 @@ reference/index
 explanation/index
 theory/index
 adr/index
+```
+
+```{toctree}
+:maxdepth: 1
+:caption: Project
+
+code-signing-policy
 ```
