@@ -13,6 +13,7 @@ license-files = ["LICENSE"]
 authors = [
   { name = "Jânio Anselmo" },
   { name = "Afrânio de Castro Antônio Júnior" },
+  { name = "Thiago Anselmo" },
   { name = "Guilherme Brasil Pintarelli" },
   { name = "Daniela Ota Hisayasu Suzuki" },
 ]

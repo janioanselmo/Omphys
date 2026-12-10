@@ -13,6 +13,8 @@ authors:
     affiliation: 1
   - name: Afrânio de Castro Antônio Júnior
     affiliation: 1
+  - name: Thiago Anselmo
+    affiliation: 2
   - name: Guilherme Brasil Pintarelli
     corresponding: true
     affiliation: 1
@@ -21,6 +23,8 @@ authors:
 affiliations:
   - name: Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil
     index: 1
+  - name: MAPEX Solutions
+    index: 2
 date: 9 December 2026  # TODO(author): date of submission
 bibliography: paper.bib
 ---
