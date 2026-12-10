@@ -12,11 +12,13 @@ The model is `examples/thermal/steel_wall/model.yaml` in the repository; its
 
 ## What you need
 
-- The Omphys repository, with `uv sync` done (for `omphys validate`).
-- The FEM engine (FEniCSx, Gmsh, MPI) for `omphys run`. It runs on Linux and
-  macOS through conda or Docker; on Windows, inside WSL2. Follow
-  [Use Omphys on Windows](../how-to/use-on-windows.md) once, then activate the
-  `omphys` environment.
+- Omphys and the FEM engine (FEniCSx, Gmsh, MPI), installed as in
+  [Getting started](getting-started.md): on Linux and macOS through conda or
+  Docker; on Windows with the one-step installer (inside the `Omphys` WSL
+  distribution) or the developer setup in WSL2.
+- The repository's `examples/` folder (a clone of the repository).
+  `omphys validate` also runs natively on Windows, from a clone with `uv sync`
+  done (`uv run omphys validate ...`).
 - [ParaView](https://www.paraview.org/) to look at the result.
 
 Run every command from the repository root.
@@ -141,7 +143,7 @@ The problem gives the line of the parameter, the field and the unit expected. Un
 
 ## 3. Run it
 
-In the environment with the FEM engine (in WSL2 on Windows):
+In the environment with the FEM engine (in WSL2 on Windows: `wsl -d Omphys` after the one-step installer):
 
 ```bash
 omphys run examples/thermal/steel_wall/model.yaml
@@ -323,6 +325,6 @@ the time series shows the temperature front crossing the slab.
 
 ## Where to go next
 
-- [Run a model](../how-to/run-a-model.md): options, parallel runs, what runs today.
+- [Run a model](../how-to/run-a-model.md): options, parallel runs, what runs in 0.1.0.
 - [Model file reference](../reference/model-file.md): every key.
 - [Heat transfer theory](../theory/heat-transfer.md): equations, assumptions and verification.
