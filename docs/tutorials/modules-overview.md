@@ -3,7 +3,7 @@
 The core of Omphys knows no physics: geometry, mesh, materials, studies and the
 solver driver are generic. Each physics comes from a **module**, a separate
 Python package; `omphys modules` lists the installed ones. This page says what
-each module of the first release solves. The equations, assumptions and
+each module of release 0.1.0 solves. The equations, assumptions and
 verification of each are in the [theory manual](../theory/index.md); every key
 of the model file is in the [model file reference](../reference/model-file.md).
 
@@ -11,11 +11,12 @@ of the model file is in the [model file reference](../reference/model-file.md).
 
 | Package | Kind | Physics or coupling (`type`) | Field (unit) | Studies |
 | --- | --- | --- | --- | --- |
-| `omphys-heat` | physics | `heat_transfer` | `temperature` (K) | stationary, transient |
+| `omphys-heat` | physics | `heat_transfer` | `temperature` (K) | stationary, transient, eigenvalue (decay rates) |
 | `omphys-electric` | physics | `electric_currents` | `electric_potential` (V) | stationary; quasi-static in transient steps |
-| `omphys-solid` | physics | `solid_mechanics`, `solid_mechanics_plane_stress` | `displacement` (m, vector) | stationary |
+| `omphys-solid` | physics | `solid_mechanics`, `solid_mechanics_plane_stress` | `displacement` (m, vector) | stationary, transient (quasi-static or dynamic), eigenfrequency |
 | `omphys-species` | physics | `species_transport` | `concentration` (mol/m³) | stationary, transient |
-| `omphys-multiphysics` | coupling | `joule_heating` | none of its own | as the physics it couples |
+| `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
+| `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
 
 Common to the physics modules:
 
@@ -33,9 +34,11 @@ Common to the physics modules:
 - Results: one XDMF file per study and physics, `manifest.json`, and a CSV per
   field when the model has [probes](../how-to/sample-fields-with-probes.md).
 
-Not in this release: eigenvalue (natural modes, buckling) studies, thermal
-stress, a user-defined PDE, and the planned application modules
-(`omphys-bio`).
+Not in release 0.1.0, though planned (see the
+[architecture document](../explanation/architecture.md)): electrostatics,
+hyperelastic solids, thermal damage, and the first application module
+(`omphys-bio`); after 1.0, as demand comes, laminar flow, magnetics,
+acoustics and others.
 
 ## Heat transfer (`omphys-heat`)
 
@@ -71,20 +74,23 @@ Theory: [Electric currents](../theory/electric-currents.md).
 
 ## Solid mechanics (`omphys-solid`)
 
-Linear elasticity of isotropic solids, small strains, stationary.
+Linear elasticity of isotropic solids, small strains: statics, natural
+frequencies and elastodynamics.
 
 | | |
 | --- | --- |
 | Physics | `solid_mechanics` (3D, axisymmetric, plane strain in `2d`), `solid_mechanics_plane_stress` (plane stress in `2d`) |
-| Material properties | `youngs_modulus` (Pa), `poissons_ratio` (below 0.5), `density` (kg/m³, for gravity) |
+| Material properties | `youngs_modulus` (Pa), `poissons_ratio` (below 0.5), `density` (kg/m³, for gravity, eigenfrequency and dynamic steps) |
 | Boundary conditions | `fixed`, `prescribed_displacement` (by component), `traction` (Pa, by component), `pressure` (Pa, positive pushes); no condition = free |
 | Sources | `body_force` (N/m³), `gravity` (m/s², with the density) |
-| Outputs | `displacement`, `von_mises_stress` (Pa); `reaction_force_<axis>` per boundary (N, or N/m in plane 2D) |
+| Outputs | `displacement`, `von_mises_stress` (Pa); `reaction_force_<axis>` per boundary (N, or N/m in plane 2D); in dynamic steps the velocity (and the acceleration on request) and the energies |
+| Studies | `stationary`; `eigenfrequency` (natural frequencies in Hz and mode shapes); `transient` with `dynamics: dynamic` (generalized-α, Rayleigh damping, initial displacement and velocity) or quasi-static (the default) |
 
 Vector components are named after the coordinates of the model:
 `traction_x`, `traction_y`, `displacement_r`, ...
 
-Tutorial: [A steel cantilever](solid-cantilever.md).
+Tutorials: [A steel cantilever](solid-cantilever.md),
+[Vibrations of steel parts](solid-vibrations.md).
 Theory: [Solid mechanics](../theory/solid-mechanics.md).
 
 ## Species transport (`omphys-species`)
@@ -93,21 +99,43 @@ One diluted species carried by a given velocity, diffusing and reacting.
 
 | | |
 | --- | --- |
-| Material property | `diffusivity` (m²/s) |
+| Material property | `diffusivity` (m²/s), constant or tabulated in the concentration or in another physics' field |
 | Boundary conditions | `concentration`, `molar_flux` (mol/(m²·s), inward), `mass_transfer` (coefficient in m/s and external concentration), `outflow`; no condition = impermeable |
-| Sources | `advection` (velocity in m/s, SUPG stabilisation on by default), `reaction` (first order, rate constant in 1/s), `species_source` (mol/(m³·s)) |
+| Sources | `advection` (velocity in m/s, SUPG stabilisation on by default), `reaction` (first order, rate constant in 1/s), `species_source` (mol/(m³·s)), `diffusion` (a diffusivity in space and fields, replacing the material's) |
 | Boundary quantity | `molar_flow` (mol/s, positive leaving) |
 | Time | backward Euler, Crank-Nicolson, fixed or adaptive step |
 
 Tutorial: [A reactive channel](species-reactive-channel.md).
 Theory: [Transport of a diluted species](../theory/species-transport.md).
 
+## Your own equation (`omphys-pde`)
+
+One scalar field whose equation you write in the model file, in coefficient
+form: $d_a \partial_t u + \nabla\cdot(-c\nabla u - \alpha u + \gamma) +
+\beta\cdot\nabla u + a u = f$. You name the field and give its unit and the
+unit of the equation; every coefficient's unit follows and is checked.
+
+| | |
+| --- | --- |
+| Coefficients | `diffusion` (scalar, diagonal or full matrix), `conservative_convection`, `convection`, `absorption`, `conservative_source`, `source`, `damping`; constants, expressions in space, time, the field, its gradient (`diff`) and other physics' fields; `by_region` overrides |
+| Boundary conditions | `dirichlet`, `flux` (inward flux and absorption); no condition = zero flux |
+| Boundary quantity | `flow` (outward, in `source_unit` × m³) |
+| Verification | `omphys verify`: manufactured solution and convergence rates of your equation |
+
+Tutorial: [Your own equation: a boundary layer](your-own-equation.md).
+Theory: [A PDE written in the model file](../theory/pde.md); keys:
+[The `pde` physics](../reference/pde.md).
+
 ## Couplings (`omphys-multiphysics`)
 
 A coupling module adds terms that link physics, so that the physics modules
-never depend on each other. In this release it offers `joule_heating`: the
-electric current heats the conductor with $\sigma|\nabla V|^2$ (W/m³), and it
-reports the `joule_power` per region. Physics may also be coupled through the
+never depend on each other. It offers two couplings:
+
+- `joule_heating`: the electric current heats the conductor with
+  $\sigma|\nabla V|^2$ (W/m³), and it reports the `joule_power` per region;
+- `thermal_expansion`: the temperature strains a solid,
+  $\alpha (T - T_\mathrm{ref})$, for thermal stress, also with inertia
+  (thermal shock). Physics may also be coupled through the
 data alone: an `electrical_conductivity` tabulated in `temperature` makes the
 electric physics read the temperature.
 
@@ -115,5 +143,6 @@ Physics that read each other form a coupled group, solved either segregated (a
 fixed point, the default) or monolithic (one Newton's method on all the
 fields); see [Choose a coupling strategy](../how-to/choose-a-coupling-strategy.md).
 
-Tutorial: [Joule heating of a wire](joule-heating-wire.md).
+Tutorial: [Joule heating of a wire](joule-heating-wire.md). How-to:
+[Compute thermal stress](../how-to/compute-thermal-stress.md).
 Theory: [Coupled physics and Joule heating](../theory/multiphysics.md).
