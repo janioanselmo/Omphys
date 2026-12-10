@@ -48,7 +48,10 @@ class Shape:
 
 
 class Part:
-    """A Part feature with ``count`` solids of ``solid_volume`` mm^3 each."""
+    """A Part feature with ``count`` solids of ``solid_volume`` mm^3 each.
+
+    Its faces have ``face_area`` mm^2 each, or the area ``areas`` gives by name.
+    """
 
     def __init__(
         self,
@@ -56,16 +59,31 @@ class Part:
         count: int = 1,
         solid_volume: float = 1000.0,
         brep: Path | None = None,
+        face_area: float = 100.0,
+        areas: dict[str, float] | None = None,
     ) -> None:
         self.Name = name
         self.Label = name
         self.TypeId = "Part::Feature"
         self.Shape = Shape(count, count * solid_volume, brep)
         self._solid_volume = solid_volume
+        self._face_area = face_area
+        self._areas = areas or {}
 
     def getSubObject(self, sub: str) -> SimpleNamespace:  # noqa: N802 - FreeCAD's name
+        if sub.startswith("Face"):
+            return SimpleNamespace(Area=self._areas.get(sub, self._face_area))
         assert sub.startswith("Solid")
         return SimpleNamespace(Volume=self._solid_volume)
+
+
+@dataclass
+class Vector:
+    """A FreeCAD ``Vector``."""
+
+    x: float
+    y: float
+    z: float
 
 
 def fem(type_id: str, name: str, python: bool = False, **props: Any) -> SimpleNamespace:
@@ -82,6 +100,7 @@ def fem(type_id: str, name: str, python: bool = False, **props: Any) -> SimpleNa
 class Builders:
     Quantity = Quantity
     Part = Part
+    Vector = Vector
 
     @staticmethod
     def mesh(part: Part, **props: Any) -> SimpleNamespace:
@@ -162,6 +181,90 @@ class Builders:
             References=refs,
             Mode=mode,
             **values,
+        )
+
+    @staticmethod
+    def fixed(name: str, refs: list[Any]) -> Any:
+        return fem("Fem::ConstraintFixed", name, References=refs)
+
+    @staticmethod
+    def displacement(name: str, refs: list[Any], **components: Any) -> Any:
+        """``ConstraintDisplacement``; ``x=0.5`` fixes x at 0.5 mm, the others stay free."""
+        values: dict[str, Any] = {"useFlowSurfaceForce": False, "EnableAmplitude": False}
+        for axis in "xyz":
+            values[f"{axis}Free"] = axis not in components
+            values[f"{axis}Displacement"] = Quantity(components.pop(axis, 0.0) * 1e-3, "m")
+            values[f"has{axis.upper()}Formula"] = False
+            values[f"{axis}DisplacementFormula"] = ""
+            values[f"rot{axis}Free"] = True
+        values.update(components)
+        return fem("Fem::ConstraintDisplacement", name, References=refs, **values)
+
+    @staticmethod
+    def force(
+        name: str, refs: list[Any], newton: float, direction: tuple[float, float, float]
+    ) -> Any:
+        return fem(
+            "Fem::ConstraintForce",
+            name,
+            References=refs,
+            Force=Quantity(newton, "N"),
+            DirectionVector=Vector(*direction),
+            Reversed=False,
+            EnableAmplitude=False,
+        )
+
+    @staticmethod
+    def pressure(name: str, refs: list[Any], pascal: float, reversed_: bool = False) -> Any:
+        return fem(
+            "Fem::ConstraintPressure",
+            name,
+            References=refs,
+            Pressure=Quantity(pascal, "Pa"),
+            Reversed=reversed_,
+            EnableAmplitude=False,
+        )
+
+    @staticmethod
+    def self_weight(
+        gravity: float = 9.80665, direction: tuple[float, float, float] = (0.0, 0.0, -1.0)
+    ) -> Any:
+        return fem(
+            "Fem::ConstraintSelfWeight",
+            "ConstraintSelfWeight",
+            python=True,
+            References=[],
+            GravityAcceleration=Quantity(gravity, "m/s^2"),
+            GravityDirection=Vector(*direction),
+        )
+
+    @staticmethod
+    def potential(name: str, refs: list[Any], volt: float, **props: Any) -> Any:
+        """``ConstraintElectrostaticPotential`` (1.x; 26.3: ``ConstraintElectromagnetic``)."""
+        type_id = props.pop("type_id", "Fem::ConstraintElectrostaticPotential")
+        values: dict[str, Any] = {
+            "Potential": Quantity(volt, "V"),
+            "PotentialEnabled": True,
+            "BoundaryCondition": "Dirichlet",
+            "ElectricFluxDensity": Quantity(0.0, "C/m^2"),
+            "PotentialConstant": False,
+            "CapacitanceBodyEnabled": False,
+            "ElectricForcecalculation": False,
+            "EnableAV": False,
+        }
+        values.update(props)
+        return fem(type_id, name, python=True, References=refs, **values)
+
+    @staticmethod
+    def current_density(name: str, refs: list[Any], density: float, mode: str = "Normal") -> Any:
+        return fem(
+            "Fem::ConstraintCurrentDensity",
+            name,
+            python=True,
+            References=refs,
+            Mode=mode,
+            NormalCurrentDensity_re=Quantity(density, "A/m^2"),
+            NormalCurrentDensity_im=Quantity(0.0, "A/m^2"),
         )
 
     @staticmethod

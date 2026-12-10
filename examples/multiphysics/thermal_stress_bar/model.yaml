@@ -1,0 +1,60 @@
+# A steel bar heated by 100 K between two rigid walls: thermal stress (thermal expansion).
+# Run it with:  omphys run examples/multiphysics/thermal_stress_bar/model.yaml
+# Both ends are held at 120 degC, so the steady temperature is 120 degC everywhere; the
+# walls stop the bar from growing, and the stress is the closed form sigma = -E alpha dT
+# = -240 MPa (README.md). Without the walls the bar would grow by alpha dT L = 1.2 mm,
+# without stress. Plane stress, per metre of depth.
+schema_version: 1
+name: thermal_stress_bar
+description: Steel bar 1 m x 50 mm between rigid walls, heated from 20 degC to 120 degC.
+
+geometry:
+  space: 2d
+  regions: [bar]
+  boundaries: [left, right, floor]
+  source:
+    primitive: rectangle
+    size: [1 m, 50 mm]
+    sides: {left: xmin, right: xmax, floor: ymin}
+  # The top face is free (no condition).
+
+mesh:
+  max_size: 10 mm
+
+materials:
+  steel:
+    regions: bar
+    properties:
+      youngs_modulus: 200 GPa                    # round values for a carbon steel
+      poissons_ratio: 0.3
+      thermal_expansion_coefficient: 12e-6 1/K
+      thermal_conductivity: 50 W/(m*K)           # does not change the uniform temperature
+
+physics:
+  heat:
+    type: heat_transfer
+    # Both ends at 120 degC, the long faces insulated: T = 120 degC everywhere.
+    boundary_conditions:
+      - {type: temperature, boundaries: [left, right], temperature: 120 degC}
+  solid:
+    type: solid_mechanics_plane_stress
+    discretization: {degree: 2}
+    boundary_conditions:
+      # The walls hold the ends along the bar; the bar slides on a smooth floor.
+      - {type: prescribed_displacement, boundaries: [left, right], displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: floor, displacement_y: 0 m}
+
+couplings:
+  expansion:
+    type: thermal_expansion
+    physics: {heat: heat, solid: solid}
+    reference_temperature: 20 degC     # the bar fits between the walls without stress at 20 degC
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  middle: {point: [500 mm, 25 mm]}     # the centre of the bar
+  top_end: {point: [1 m, 50 mm]}       # the upper corner at the right wall

@@ -13,7 +13,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from omphys_freecad.translator import ANALYSIS_TYPES, DEGREES, TIME_SCHEMES
+from omphys_freecad.translator import (
+    ANALYSIS_TYPES,
+    COUPLING_CHOICES,
+    COUPLING_STRATEGIES,
+    DEGREES,
+    PHYSICS_CHOICES,
+    TIME_SCHEMES,
+)
 
 SOLVER_TYPE = "Fem::SolverOmphys"
 """FEM type of the solver object (``Proxy.Type``)."""
@@ -21,21 +28,51 @@ SOLVER_TYPE = "Fem::SolverOmphys"
 _GROUP = "Omphys"
 
 PROPERTIES: tuple[tuple[str, str, str, Any], ...] = (
-    ("App::PropertyEnumeration", "AnalysisType", "Steady state or time-dependent", ANALYSIS_TYPES),
+    (
+        "App::PropertyEnumeration",
+        "AnalysisType",
+        "Steady state, time-dependent, or natural frequencies (solid only)",
+        ANALYSIS_TYPES,
+    ),
     ("App::PropertyTime", "EndTime", "End of a transient analysis", "60 s"),
     ("App::PropertyTime", "TimeStep", "Time step of a transient analysis", "1 s"),
     ("App::PropertyEnumeration", "TimeScheme", "Time integration scheme", tuple(TIME_SCHEMES)),
     ("App::PropertyInteger", "OutputEvery", "Write the fields every N time steps", 1),
     ("App::PropertyEnumeration", "ElementDegree", "Lagrange element degree (1 is P1)", DEGREES),
+    ("App::PropertyInteger", "EigenmodesCount", "Natural modes of an Eigenfrequency analysis", 6),
+    (
+        "App::PropertyEnumeration",
+        "Physics",
+        "Physics to solve: auto takes those of the constraints (thermal, mechanical, electric)",
+        PHYSICS_CHOICES,
+    ),
+    (
+        "App::PropertyEnumeration",
+        "Coupling",
+        "auto couples the physics that meet (thermal expansion, Joule heating); none does not",
+        COUPLING_CHOICES,
+    ),
+    (
+        "App::PropertyEnumeration",
+        "CouplingStrategy",
+        "How coupled physics are solved: one after the other to a fixed point, or together",
+        COUPLING_STRATEGIES,
+    ),
 )
 """Properties of the solver object: (type, name, description, default or choices)."""
 
 
 def add_properties(obj: Any) -> None:
-    """Add the solver properties that ``obj`` does not have yet (also on file load)."""
+    """Add the solver properties that ``obj`` does not have yet (also on file load).
+
+    An enumeration that exists gets the choices of this version of the add-on
+    (``Eigenfrequency`` was added to ``AnalysisType``), keeping its value.
+    """
     existing = set(getattr(obj, "PropertiesList", ()))
     for kind, name, doc, default in PROPERTIES:
         if name in existing:
+            if kind == "App::PropertyEnumeration":
+                _refresh_choices(obj, name, [str(choice) for choice in default])
             continue
         obj.addProperty(kind, name, _GROUP, doc)
         if kind == "App::PropertyEnumeration":
@@ -44,6 +81,15 @@ def add_properties(obj: Any) -> None:
             setattr(obj, name, choices[0])
         else:
             setattr(obj, name, default)
+
+
+def _refresh_choices(obj: Any, name: str, choices: list[str]) -> None:
+    read = getattr(obj, "getEnumerationsOfProperty", None)
+    if read is None or list(read(name) or ()) == choices:
+        return
+    value = str(getattr(obj, name))
+    setattr(obj, name, choices)
+    setattr(obj, name, value if value in choices else choices[0])
 
 
 class Proxy:
