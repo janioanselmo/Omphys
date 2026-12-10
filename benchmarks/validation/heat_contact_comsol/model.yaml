@@ -1,0 +1,84 @@
+# Validation case heat_contact_comsol: the same problem as reference/comsol/ContactComsol.java.
+# The problem of heat_interface_comsol (steel plate 100 x 50 x 10 mm with a copper block
+# 20 x 20 x 10 mm in one corner, copper heated by 5e6 W/m^3, face x = 100 mm at 20 degC, top
+# face cooled by air, other faces insulated), with a thermal contact resistance
+# R_c = 2e-4 m^2*K/W on the faces shared by copper and steel (`joint`): the temperature jumps
+# there by R_c times the local heat flux (ADR 0020, class 2). Stationary, then 300 s of
+# warm-up from 20 degC.
+# Run it with: omphys run benchmarks/validation/heat_contact_comsol/model.yaml
+schema_version: 1
+name: heat_contact_comsol
+description: Heat flow from a copper block into a steel plate through a contact resistance; cross-comparison with COMSOL 6.4.
+
+geometry:
+  space: 3d
+  regions: [steel, copper]
+  boundaries: [cold, top]
+  interfaces:
+    joint: {between: [copper, steel]}   # flows counted from copper into steel
+  source:
+    cad: ../heat_plate_comsol/plate.step   # millimetres in the file
+    regions:
+      steel: Steel
+      copper: Copper
+    boundaries:
+      cold: {plane: {x: 100 mm}}
+      top: {plane: {z: 10 mm}}
+
+mesh:
+  max_size: 4 mm
+
+# Constant properties, the values entered in the COMSOL model (not COMSOL's library).
+materials:
+  steel:
+    regions: steel
+    properties:
+      thermal_conductivity: 44.5 W/(m*K)
+      density: 7850 kg/m^3
+      heat_capacity: 475 J/(kg*K)
+  copper:
+    regions: copper
+    properties:
+      thermal_conductivity: 400 W/(m*K)
+      density: 8960 kg/m^3
+      heat_capacity: 385 J/(kg*K)
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}   # quadratic, as COMSOL's default for heat transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: cold, temperature: 20 degC}
+      - type: convection
+        boundaries: top
+        heat_transfer_coefficient: 25 W/(m^2*K)
+        external_temperature: 20 degC
+      # COMSOL "Thermal Contact", constriction conductance h_c = 1/R_c = 5000 W/(m^2*K).
+      - {type: thermal_contact, boundaries: joint, contact_resistance: 2e-4 m^2*K/W}
+    sources:
+      - {type: heat_source, regions: copper, power_density: 5e6 W/m^3}
+    initial: {temperature: 20 degC}
+
+# Points on both sides of the interface and a line across it, as in
+# reference/comsol/ContactComsol.java (README, "Quantities compared"); copper_face and
+# steel_face are 0.5 mm on each side of the middle of the face x = 20 mm.
+probes:
+  copper_centre: {point: [10 mm, 10 mm, 5 mm]}
+  copper_corner: {point: [19 mm, 19 mm, 5 mm]}
+  steel_corner: {point: [21 mm, 21 mm, 5 mm]}
+  plate_middle: {point: [60 mm, 25 mm, 5 mm]}
+  copper_face: {point: [19.5 mm, 10 mm, 5 mm]}
+  steel_face: {point: [20.5 mm, 10 mm, 5 mm]}
+  diagonal:
+    line: {from: [0 mm, 0 mm, 5 mm], to: [40 mm, 40 mm, 5 mm], points: 81}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+  warm_up:
+    steps:
+      - type: transient
+        span: {end: 300 s, step: 1 s}
+        scheme: crank_nicolson
+        output_every: 30

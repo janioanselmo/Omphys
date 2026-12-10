@@ -156,6 +156,50 @@ ill-conditioned as $R_c \to 0$ (condition number $\sim 1/R_c$ once
 $h_c h / k > 1$); with the direct solver the error stays below $10^{-7}$ K down
 to $R_c = 10^{-10}$ m²·K/W on the test wall (see the model-file reference).
 
+**Energy of each time step.** Testing group $g$'s equation with $v_g = 1$
+(admissible: each group has its own space) gives the discrete balance of the
+θ scheme,
+
+$$
+\int_g \rho c_p \frac{T_g^{n+1} - T_g^n}{\Delta t} \, dV = \int_g Q \, dV
+- \sum \dot Q_{\text{out}}^{n+\theta},
+$$
+
+where the flows leaving $g$ (outer faces, consistent, and the contact
+$\int h_c (T_a - T_b) \, dS$) are those the manifest reports for the step, at
+$t_n + \theta \Delta t$. `test_heat_contact_energy_balance.py` checks it step by
+step on a 2D copper square in the corner of an L-shaped steel plate (source,
+convection on both, fixed temperature, contact): every step of backward Euler
+(P1, P2) and of Crank–Nicolson after its start-up (P2) closes to below
+$10^{-9}$ W/m of a 500 W/m source, in each group, serial and `mpirun -n 2`.
+
+**Re-entrant corners.** Where the two faces of a contact meet at a re-entrant
+corner of one region (the steel around a copper block), the contact acts on
+that region as a flux (Robin) condition, a lower-order term, so near the corner
+the temperature has the singular part of an insulated corner,
+$r^{\pi/\omega} \cos(\pi \varphi / \omega)$ ($r^{2/3}$ for $\omega = 3\pi/2$),
+and uniform meshes converge at order $2\pi/\omega = 4/3$ in $h$ for smooth
+functionals, whatever the degree. A mesh graded towards the corner, local size
+$h(r) = H r^{1-\mu}$ with $\mu < (\pi/\omega)/p$, keeps $O(H^{-2})$ cells in 2D
+and restores the smooth order. Measured with the contact flow of a 2D corner
+(`test_heat_contact_graded.py`, reference from P3 on graded meshes), order in
+$H$ between $H = 0.05$ and $0.025$ m: P1 uniform 1.85 (pre-asymptotic, falling
+towards 4/3), graded ($\mu = 0.5$) 1.99; P2 uniform 1.69, then 1.38 at
+$H = 0.0125$ m, graded ($\mu = 0.25$) 3.05, then 3.2, with an error 5700 times
+smaller for 3.4 times the unknowns. Omphys takes graded meshes as files
+(`geometry.source.mesh`; Gmsh's size fields make them).
+
+**Against COMSOL.** COMSOL's "Thermal Contact" with a constriction conductance
+$h_c = 1/R_c$ is the same condition. On the copper block in a steel plate of
+`benchmarks/validation/heat_contact_comsol` ($R_c = 2 \cdot 10^{-4}$ m²·K/W,
+about 19.24 W through the contact, jump about 10 K), the contact flow of Omphys
+P2 (2 mm) differs from COMSOL's finest mesh by $3.8 \cdot 10^{-6}$ W stationary
+(COMSOL's own mesh spread $8.2 \cdot 10^{-6}$ W) and $10^{-4}$ W at the end of a
+300 s transient; the temperatures and the jump next to the face agree within
+COMSOL's spread. COMSOL's flow from the jump equals its copper balance to
+$10^{-11}$ W, while its gradient surface integrals still miss it by 0.06 % and
+0.28 %, which is why Omphys reports the flow from the jump.
+
 ### Volumetric source
 
 A `heat_source` adds $Q$ (W/m³), constant, on the regions it names (all the
