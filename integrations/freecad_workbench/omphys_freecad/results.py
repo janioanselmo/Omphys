@@ -38,6 +38,15 @@ HEAT_FLOW_SIGN = (
 )
 """Line added under the boundary quantities when the manifest reports ``heat_flow``."""
 
+REACTION_SIGN = (
+    "  Note: reaction_force_* is the force the surroundings exert on the body through the "
+    "boundary (on a support, the support's reaction; on a loaded face, the load's resultant)."
+)
+"""Line added under the boundary quantities when the manifest reports reaction forces."""
+
+CURRENT_SIGN = "  Note: current is positive when it LEAVES the body through the boundary."
+"""Line added under the boundary quantities when the manifest reports ``current``."""
+
 
 class ResultsError(ValueError):
     """Results the add-on cannot read."""
@@ -212,16 +221,7 @@ def field_name(pvd: Path) -> str | None:
     return None
 
 
-def read_point_values(vtu: Path, name: str) -> tuple[list[tuple[float, ...]], list[float]]:
-    """Read the points and one scalar point field of an ASCII ``.vtu`` piece.
-
-    Returns
-    -------
-    points : list of tuple of float
-        The coordinates as written (m for Omphys).
-    values : list of float
-        The field at each point.
-    """
+def _point_array(vtu: Path, name: str) -> tuple[list[tuple[float, ...]], list[float]]:
     root = ET.parse(vtu).getroot()
     piece = root.find("./UnstructuredGrid/Piece")
     if piece is None:
@@ -234,10 +234,44 @@ def read_point_values(vtu: Path, name: str) -> tuple[list[tuple[float, ...]], li
     )
     values = _ascii_numbers(array, vtu, name)
     points = [tuple(coordinates[i : i + 3]) for i in range(0, len(coordinates), 3)]
+    return points, values
+
+
+def read_point_values(vtu: Path, name: str) -> tuple[list[tuple[float, ...]], list[float]]:
+    """Read the points and one scalar point field of an ASCII ``.vtu`` piece.
+
+    Returns
+    -------
+    points : list of tuple of float
+        The coordinates as written (m for Omphys).
+    values : list of float
+        The field at each point.
+    """
+    points, values = _point_array(vtu, name)
     if len(points) != len(values):
         msg = f"{vtu}: {len(points)} points but {len(values)} values of {name}"
         raise ResultsError(msg)
     return points, values
+
+
+def read_point_vectors(
+    vtu: Path, name: str
+) -> tuple[list[tuple[float, ...]], list[tuple[float, ...]]]:
+    """Read the points and one point field with several components (a displacement).
+
+    Returns
+    -------
+    points : list of tuple of float
+        The coordinates as written (m for Omphys).
+    values : list of tuple of float
+        The field at each point, one tuple of components per point.
+    """
+    points, flat = _point_array(vtu, name)
+    if not points or len(flat) % len(points):
+        msg = f"{vtu}: {len(points)} points but {len(flat)} values of {name}"
+        raise ResultsError(msg)
+    count = len(flat) // len(points)
+    return points, [tuple(flat[i : i + count]) for i in range(0, len(flat), count)]
 
 
 def _ascii_numbers(array: ET.Element | None, path: Path, what: str) -> list[float]:
@@ -284,7 +318,8 @@ def manifest_summary(manifest: Mapping[str, Any], extra: Sequence[str] = ()) -> 
     Returns
     -------
     str
-        Model, mesh, engine, field ranges, boundary quantities and probes.
+        Model, mesh, engine, field ranges, boundary quantities (with a note on
+        the sign of heat flows, reactions and currents), natural modes and probes.
     """
     model = manifest.get("model", {})
     mesh = manifest.get("mesh", {})
@@ -311,8 +346,15 @@ def manifest_summary(manifest: Mapping[str, Any], extra: Sequence[str] = ()) -> 
         "Boundary and interface quantities (sign as the physics defines it):",
         (_boundary(item) for item in quantities),
     )
-    if any(item.get("name") == "heat_flow" for item in quantities):
-        lines.insert(len(lines) - 1, HEAT_FLOW_SIGN)
+    names = {str(item.get("name", "")) for item in quantities}
+    notes = [
+        HEAT_FLOW_SIGN if "heat_flow" in names else "",
+        REACTION_SIGN if any(n.startswith("reaction_force") for n in names) else "",
+        CURRENT_SIGN if "current" in names else "",
+    ]
+    for note in filter(None, notes):
+        lines.insert(len(lines) - 1, note)
+    lines += _lines("Natural modes:", (_mode(item) for item in manifest.get("modes", ())))
     lines += _lines("Probes:", (_probe(item) for item in manifest.get("probes", ())))
     lines += _lines(
         "Warnings:",
@@ -336,6 +378,15 @@ def _boundary(item: Mapping[str, Any]) -> str:
         f"{item.get('physics')}.{item.get('name')} {where}: "
         f"{_number(item.get('value'))} {item.get('unit', '')}{_where(item)}"
     )
+
+
+def _mode(item: Mapping[str, Any]) -> str:
+    """Write a mode of an eigenvalue step: its number and frequency (or decay rate)."""
+    name = f"{item.get('physics')} mode {item.get('mode')}"
+    if "frequency" in item:
+        rigid = " (rigid-body motion)" if item.get("rigid") else ""
+        return f"{name}: {_number(item['frequency'])} {item.get('frequency_unit', 'Hz')}{rigid}"
+    return f"{name}: decay rate {_number(item.get('decay_rate'))} 1/s"
 
 
 def _probe(item: Mapping[str, Any]) -> str:
