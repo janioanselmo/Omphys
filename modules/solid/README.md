@@ -23,6 +23,11 @@ displacement, the derived field `von_mises_stress` (Pa, L2-projected) and, per
 boundary and component, the consistent `reaction_force_<axis>` (N, or N/m in
 plane 2D).
 
+Several materials (ticket `SOLID_MECHANICS_MODULE`): each region of the physics takes its
+own material (`E`, `ν`, `density` are cell-wise fields), for every material model (verified in stationary steps);
+the projected stresses and the mixed form's pressure are continuous, so they smear a jump at
+an interface (theory page, "Several materials").
+
 Thermal stress comes from the coupling `thermal_expansion` of the module
 `omphys-multiphysics` (PR #111): the temperature of heat transfer enters this
 physics as a thermal strain (`thermal_expansion_coefficient`, `reference_temperature`).
@@ -94,3 +99,8 @@ Answers to the questions of PR #82 (`SOLID_PR82_QUESTIONS`):
   (1.5; 0.7 neo-Hookean, 0.85 Saint Venant-Kirchhoff, in increments) against the
   closed form to 1e-9 in 3D, plane strain and axisymmetric, by displacement, dead
   traction and follower pressure; small strains equal to linear elasticity.
+- Two materials (`test_solid_multimaterial.py`): bar in series (plane stress, 3D,
+  axisymmetric; P1 and mixed P2-P1) exact to 1e-9 (end and interface displacement,
+  contraction, reaction, von Mises; mixed pressure 1e-8); layers in parallel in plane
+  strain (linear, neo-Hookean, Saint Venant-Kirchhoff at stretch 1.3): reaction and
+  contraction to 1e-9.

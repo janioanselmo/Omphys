@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Several materials in one solid (ticket `SOLID_MECHANICS_MODULE`, "material por região"):
+  verified that each region of `solid_mechanics` / `solid_mechanics_plane_stress` takes its own
+  material (E, ν, ρ are cell-wise fields), with `test_solid_multimaterial.py`, serially and with
+  `mpirun -n 2`: a bar of two materials in series (plane stress, 3D, axisymmetric; P1 and the
+  mixed P2-P1 form) exact to 1e-9, and two layers in parallel in plane strain (linear,
+  neo-Hookean, Saint Venant-Kirchhoff at a 30 % stretch) to 1e-9. Documented the limits: the
+  projected stresses and the mixed form's pressure are continuous, so they smear a jump at an
+  interface (1.4 % in the reaction of mixed layers in parallel). No code change was needed.
+
 ## [0.1.0] - 2026-12-10
 
 The first release: `omphys` and the modules `heat`, `electric`, `solid`, `species`, `pde` and
