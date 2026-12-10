@@ -22,9 +22,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   summarises and computes reactions on the field's part (`fenicsx/mixed.py`, `FieldView`) and
   refuses mixed setups in couplings, eigenvalue steps, contact interfaces and with inertia
   (`coupled.py`, `eigen.py`, `blocks.py` untouched). Measured (serial and `mpirun -n 2`): MMS L2
-  rates CHANGELOG_RATES; locking contrast in plane strain: P1 displacement at ν = 0.4999 is 11 to
+  rates (displacement, pressure) linear plane strain 2.96, 2.26 and axisymmetric 2.97, 2.10 at
+  ν = 0.4999 and 0.5, 3D 2.98, 2.51 at ν = 0.5, incompressible neo-Hookean plane strain 2.96,
+  2.28 (ν = 0.5 and 0.4999) and axisymmetric 2.98, 2.18; locking contrast in plane strain: P1
+  displacement at ν = 0.4999 is 11 to
   73 times worse than at ν = 0.3 (rate 0.56), Taylor-Hood equal at ν = 0.3, 0.4999 and 0.5 (rate
-  2.96); Lamé's cylinder CHANGELOG_LAME; uniaxial incompressible neo-Hookean (3D, plane strain,
+  2.96); Lamé's cylinder (ν = 0.3, 0.4999, 0.5) bore displacement to 1.1e-6, pressure to
+  1.1e-4, von Mises 2.5e-4, radial force exact; uniaxial incompressible neo-Hookean (3D, plane
+  strain,
   axisymmetric; stretch 1.1, 1.5, 0.7) to 1e-8. Docs: theory (*Nearly incompressible and
   incompressible solids*), model-file reference (*Physics options*); example
   `examples/solid/rubber_pad` (bonded rubber disc squeezed 10 %, 11.2 kN).

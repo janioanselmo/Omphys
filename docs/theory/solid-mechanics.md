@@ -417,11 +417,11 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
 
     | Case | $\nu$ | u | p |
     | --- | --- | --- | --- |
-    | linear, plane strain | 0.4999 / 0.5 | MMS_LPS_U | MMS_LPS_P |
-    | linear, axisymmetric | 0.4999 / 0.5 | MMS_LAX_U | MMS_LAX_P |
-    | linear, 3D | 0.5 | MMS_L3D_U | MMS_L3D_P |
-    | incompressible neo-Hookean, plane strain (strains up to ~0.25, 4 increments) | 0.5 / 0.4999 | MMS_NPS_U | MMS_NPS_P |
-    | incompressible neo-Hookean, axisymmetric | 0.5 | MMS_NAX_U | MMS_NAX_P |
+    | linear, plane strain | 0.4999 / 0.5 | 2.96 | 2.26 |
+    | linear, axisymmetric | 0.4999 / 0.5 | 2.97 | 2.10 |
+    | linear, 3D | 0.5 | 2.98 | 2.51 |
+    | incompressible neo-Hookean, plane strain (strains up to ~0.25, 4 increments) | 0.5 / 0.4999 | 2.96 | 2.28 |
+    | incompressible neo-Hookean, axisymmetric | 0.5 | 2.98 | 2.18 |
 
     The pressure converges at rate 2 or a little faster on these meshes.
   - **Locking**, the same divergence-free displacement (the exact solution for every
@@ -430,8 +430,8 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     $\nu = 0.4999$, 11 to 73 times worse; Taylor-Hood 3.16e-4, 4.18e-5, 5.21e-6 (rate
     2.96) at $\nu = 0.3$, 0.4999 and 0.5 alike (within 0.2 %).
   - Lamé's cylinder (axisymmetric, plane strain along z, P2-P1, 5 mm cells): error of
-    $u_r(r_1)$ LAME_U, of the von Mises stress at the bore LAME_VM and of the uniform
-    pressure $-p_i r_1^2 / (r_2^2 - r_1^2)$ LAME_P, at $\nu$ = 0.3, 0.4999 and 0.5; the
+    $u_r(r_1)$ 1.0e-6 to 1.1e-6, of the von Mises stress at the bore 2.5e-4 and of the uniform
+    pressure $-p_i r_1^2 / (r_2^2 - r_1^2)$ below 1.1e-4, at $\nu$ = 0.3, 0.4999 and 0.5; the
     radial force $p \, 2 \pi r_1 H$ exact.
   - Uniaxial stretch of the incompressible neo-Hookean ($\nu = 0.5$) on rollers, 3D,
     plane strain and axisymmetric, at stretches 1.1 (one step), 1.5 and 0.7 (10
