@@ -43,6 +43,16 @@ Petrov-Galerkin method (SUPG), on by default (``streamline_stabilization``
 it fades where diffusion dominates. In a transient step with a velocity that
 depends on time the default is off (0), and an explicit factor above 0 is
 refused there (the stabilised mass would change in time).
+
+Several species (ADR 0035): a model holds one setup of this physics per
+species, each naming its concentration with ``field`` (e.g. ``c_a``, ``c_b``).
+The production rate :math:`R` may read the concentrations of the other species
+(and the species' own): a reaction A → B of rate :math:`k c_A` is a ``reaction``
+of rate constant :math:`k` on A and a ``species_source`` of production
+``k * c_a`` on B; the core orders and couples the solves (ADR 0018). A
+production that reads the species' own concentration is solved by Newton's
+method.
+
 The weak form lives in ``omphys_species.infrastructure.fenicsx``. This module
 is pure Python.
 
@@ -344,13 +354,19 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 _spec(
                     "production_rate",
                     "mol/(m**3*s)",
-                    "Moles produced per unit volume and time; negative consumes.",
-                    varies_in=SPACE_TIME,
+                    "Moles produced per unit volume and time; negative consumes. May read "
+                    "the concentrations of other species (a reaction A -> B: k * c_a) or of "
+                    "this one (then Newton's method).",
+                    varies_in=SPACE_TIME_FIELD,
                 ),
             ),
-            description="Volumetric production R.",
+            description=(
+                "Volumetric production R, which may read the fields of the other physics "
+                "(other species: reactions between species)."
+            ),
         ),
     ),
+    renamable_field=True,
     material_properties=(
         _spec(
             "diffusivity",

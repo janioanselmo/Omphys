@@ -89,7 +89,7 @@ def test_the_reference_temperature_needs_a_temperature_unit(tmp_path: Path) -> N
     assert any("reference_temperature" in p for p in problems), problems
 
 
-def test_adaptive_steps_are_refused_for_coupled_physics_with_inertia(tmp_path: Path) -> None:
+def test_adaptive_steps_are_accepted_for_coupled_physics_with_inertia(tmp_path: Path) -> None:
     text = (
         MODEL.format(
             alpha=ALPHA + "\n      density: 7800 kg/m^3\n      heat_capacity: 500 J/(kg*K)",
@@ -108,9 +108,8 @@ def test_adaptive_steps_are_refused_for_coupled_physics_with_inertia(tmp_path: P
     path = tmp_path / "model.yaml"
     path.write_text(text, encoding="utf-8")
     report = validate(path)
+    # Refused until the coupled loop had the Zienkiewicz-Xie estimate (ADR 0028); the heat
+    # physics' missing initial value is the only problem left.
     problems = [str(p) for p in report.problems]
-    assert not report.ok
-    assert any(
-        "adaptive time steps are not offered for coupled physics with inertia yet (solid)" in p
-        for p in problems
-    ), problems
+    assert not any("not offered" in p for p in problems), problems
+    assert len(problems) == 1 and "initial value for temperature" in problems[0], problems

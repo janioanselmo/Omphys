@@ -180,3 +180,10 @@ def test_listing_shows_a_configurable_physics() -> None:
     report = list_interfaces(Catalog(), NoCouplings())
     assert report.ok
     assert TOY in report.physics
+
+
+def test_a_configurable_physics_names_its_field_in_the_block_not_with_field() -> None:
+    report = check({**GOOD, "field": "d"})
+    [problem] = report.problems
+    assert problem.field == "physics.p.field"
+    assert "equation" in problem.message

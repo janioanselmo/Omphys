@@ -1,0 +1,51 @@
+# Borosilicate glass, SCHOTT BOROFLOAT 33 (technical data sheet read 09/12/2026).
+# Assumption: the sheet gives Young's modulus and Poisson's ratio without a temperature; they are
+# taken at room temperature (25 degC). The sheet gives no room-temperature resistivity: the
+# electrical conductivity is the inverse of its "specific volume resistance" at 250 and 350 degC
+# (log10 of rho in ohm*cm: 8.0 and 6.5).
+schema_version: 1
+id: ceramics/borosilicate_glass
+name: Borosilicate glass (SCHOTT BOROFLOAT 33)
+description: Float borosilicate glass of the BOROFLOAT 33 family (Pyrex-type); typical values of the maker's data sheet.
+
+properties:
+  thermal_conductivity:
+    value: "1.2 W/(m*K)"
+    valid_for: {temperature: ["90 degC", "90 degC"]}
+    reference: schott_borofloat33
+  density:
+    value: "2230 kg/m^3"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: schott_borofloat33
+  heat_capacity:
+    value: "830 J/(kg*K)"
+    valid_for: {temperature: ["20 degC", "100 degC"]}
+    reference: schott_borofloat33
+  thermal_expansion_coefficient:
+    value: "3.25e-6 1/K"
+    valid_for: {temperature: ["20 degC", "300 degC"]}
+    reference: schott_borofloat33
+  youngs_modulus:
+    value: "64 GPa"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: schott_borofloat33
+  poissons_ratio:
+    value: 0.2
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: schott_borofloat33
+  electrical_conductivity:
+    table:
+      temperature: ["250 degC", "350 degC"]
+      value: ["1.0e-6 S/m", "3.16e-5 S/m"]
+    valid_for: {temperature: ["250 degC", "350 degC"]}
+    reference: schott_borofloat33
+
+references:
+  schott_borofloat33:
+    citation: >-
+      SCHOTT Technical Glass Solutions GmbH, "BOROFLOAT 33 - Technical Data" (data sheet
+      140827_schott_b33_opt_en, 2014): density at 25 degC; thermal conductivity at 90 degC;
+      mean specific heat 20-100 degC; coefficient of linear thermal expansion 20-300 degC
+      (ISO 7991); Young's modulus and Poisson's ratio (DIN 13316); specific volume resistance.
+      Copy read at the URL below (maker's page: https://www.schott.com/en-us/products/borofloat/technical-details).
+    url: "https://www.edmundoptics.com/ViewDocument/schott-borofloat-technical-data-sheet-english.pdf"

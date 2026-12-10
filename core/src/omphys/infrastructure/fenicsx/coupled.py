@@ -71,7 +71,8 @@ Adaptive time steps
 With ``Transient.adaptive`` a cluster marches with the step-doubling
 controller of ADR 0023, each attempt solving the whole cluster (either
 strategy); the error is the largest of the members' relative errors, each
-field measured on its own scale (:func:`_march_adaptive`).
+field measured on its own scale, a member with inertia by the
+Zienkiewicz-Xie estimate of ADR 0028 (:func:`_march_adaptive`).
 
 The monolithic strategy
 -----------------------
@@ -288,6 +289,8 @@ class _Member:
         self.mass: Any = None
         self.storage: Any = None
         self.couplings: list[Any] = []  # coupling terms written into this physics
+        self.stored: list[Any] = []  # those of them whose coupling gives a zero-field energy
+        self.zero_energies: list[Any] = []  # and those energies (CouplingEnergy.form)
         self.residual: Any = None
         self.newton: NewtonSolver | None = None
         self.previous: Any = None  # u^n, the old time level
@@ -371,8 +374,18 @@ class _Member:
         if self.quasi_static:
             residual = spatial
         elif self.inertia is not None:
-            residual = self.inertia.residual(
-                self.mass, self.forms.a, self.u, spatial, {**old, self.context.time: old_time}
+            to_old = {**old, self.context.time: old_time}
+            residual = self.inertia.residual(self.mass, self.forms.a, self.u, spatial, to_old)
+            loads = [-self.forms.L]
+            loads += [t for t in self.couplings if not any(t is s for s in self.stored)]
+            self.inertia.balance(
+                self.forms.a,
+                self.u,
+                self.previous,
+                loads,
+                [*(ufl.action(t, self.u) for t in self.stored), *self.zero_energies],
+                to_old,
+                self.context.entity_maps or None,
             )
         else:
             to_old = {**old, self.context.time: old_time}
@@ -519,6 +532,18 @@ class _Inertia:
         self.old_acceleration: Any = None
         self.mass: Any = None
         self.forms: tuple[Any, Any] | None = None
+        self.increment: Any = None
+        self.mean: Any = None
+        self.mid_velocity: Any = None
+        self.work = 0.0
+        """Work of the loads and couplings since the start, in J (J/m in plane 2D)."""
+        self.dissipated = 0.0
+        """Energy taken out by the Rayleigh damping since the start, in J (J/m in plane 2D)."""
+        self._work: list[tuple[float, Any]] = []
+        self._dissipation: list[tuple[float, Any]] = []
+        self._kinetic: list[tuple[float, Any]] = []
+        self._strain: list[tuple[float, Any]] = []
+        self._comm: Any = None
 
     def residual(self, mass: Any, stiffness: Any, u: Any, spatial: Any, to_old: Any) -> Any:
         """Return the UFL residual of a step, for the unknown ``u`` (see the class docstring)."""
@@ -601,33 +626,110 @@ class _Inertia:
         self.on_mass.x.array[:] = (1 - a_m) * (-c0 * u0 - c1 * v0 - c2 * a0) + a_m * a0
         self.on_damping.x.array[:] = (1 - a_f) * (-g0 * u0 + g1 * v0 + g2 * a0) + a_f * v0
 
+    def balance(
+        self,
+        stiffness: Any,
+        u: Any,
+        previous: Any,
+        loads: Sequence[Any],
+        stored: Sequence[Any],
+        to_old: Mapping[Any, Any],
+        maps: Any,
+    ) -> None:
+        r"""Compile the energies and the work of a step (ADR 0028, energy balance).
+
+        With :math:`R(u) = K u + g(t) - F(t)`, :math:`F` the loads (``loads`` is
+        :math:`g_l - F`, the terms of couplings without a zero-field energy
+        counted as loads) and :math:`E_s(u) = g_s(u) + c` the energy of the
+        other coupling terms (``stored``, :class:`~.coupling.CouplingEnergy`), the
+        stored energy is :math:`S = \tfrac12 u^T K u + E_s(u)` and a step adds the
+        work
+
+        .. math::
+
+            W = -\Delta u \cdot \bigl((1 - \alpha_f)\, \ell_{n+1} + \alpha_f \ell_n\bigr)
+                + E_s(\text{fields}_{n+1}, \bar u) - E_s(\text{fields}_n, \bar u),
+            \qquad \bar u = \tfrac12 (u_n + u_{n+1}),
+
+        the second part being the work of a coupling that changes in time (the
+        heating of a thermal strain). With :math:`\rho_\infty = 1` the balance
+        :math:`\Delta(\text{kinetic} + S) + D = W` (:math:`D` the Rayleigh
+        dissipation :math:`\Delta u \cdot C v_{n+1-\alpha_f}`) is exact for
+        each step, whatever the time dependence of the loads and couplings.
+        """
+        import ufl
+        from dolfinx import fem
+
+        space = u.function_space
+        self.increment = fem.Function(space)  # u_{n+1} - u_n
+        self.mean = fem.Function(space)  # (u_n + u_{n+1}) / 2
+        self.mid_velocity = fem.Function(space)  # v_{n+1-alpha_f}
+        a_f = self.alpha_f
+        terms: list[tuple[float, Any]] = []  # (weight, form) of a step's work
+        for load in loads:
+            work = ufl.action(load, self.increment)
+            terms.append((-(1 - a_f), work))
+            if a_f:
+                terms.append((-a_f, ufl.replace(work, dict(to_old))))
+        for energy in stored:
+            middle = ufl.replace(energy, {u: self.mean})
+            terms += [(1.0, middle), (-1.0, ufl.replace(middle, dict(to_old)))]
+        dissipation = [
+            (coefficient, ufl.action(ufl.action(form, self.mid_velocity), self.increment))
+            for coefficient, form in zip(self.rayleigh, (self.mass, stiffness), strict=True)
+            if coefficient
+        ]
+
+        def compiled(pairs: Sequence[tuple[float, Any]]) -> list[tuple[float, Any]]:
+            return [(w, fem.form(f, entity_maps=maps)) for w, f in pairs]
+
+        assert self.mass is not None
+        self._work = compiled(terms)
+        self._dissipation = compiled(dissipation)
+        self._kinetic = compiled(
+            [(0.5, ufl.action(ufl.action(self.mass, self.velocity), self.velocity))]
+        )
+        self._strain = compiled(
+            [(0.5, ufl.action(ufl.action(stiffness, u), u)), *((1.0, e) for e in stored)]
+        )
+        self._comm = space.mesh.comm
+
+    def _total(self, pairs: Sequence[tuple[float, Any]]) -> float:
+        """Weighted sum of assembled scalar forms, over every process."""
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        local = sum(w * float(fem.assemble_scalar(f)) for w, f in pairs)
+        return float(self._comm.allreduce(local, op=MPI.SUM))
+
     def finish(self, previous: Any, u: Any, dt: float) -> None:
-        """Update the acceleration and velocity once the step ``dt`` (s) is solved."""
-        beta, gamma = self.beta, self.gamma
+        """Update the acceleration, velocity, work and dissipation once the step is solved.
+
+        ``dt`` in s; the fields of the other members are at the new level,
+        their ``previous`` at the old one (see :meth:`balance`).
+        """
+        a_f, beta, gamma = self.alpha_f, self.beta, self.gamma
         v0, a0 = self.old_velocity, self.old_acceleration
         c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
         a = self.acceleration.x.array
         a[:] = c0 * (u.x.array - previous.x.array) - c1 * v0 - c2 * a0
-        self.velocity.x.array[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+        v = self.velocity.x.array
+        v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+        self.increment.x.array[:] = u.x.array - previous.x.array
+        self.mean.x.array[:] = 0.5 * (u.x.array + previous.x.array)
+        self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
+        self.work += self._total(self._work)
+        if self._dissipation:
+            self.dissipated += self._total(self._dissipation)
 
-    def energies(self, stiffness: Any, u: Any, maps: Any) -> tuple[float, float]:
-        """Kinetic ``1/2 v.M v`` and ``1/2 u.K u`` energies, in J (J/m in plane 2D).
+    def energies(self) -> tuple[float, float]:
+        """Kinetic ``1/2 v.M v`` and stored energies, in J (J/m in plane 2D), on every process.
 
-        ``K`` is the member's own bilinear form: with a coupling term (a thermal
-        strain) ``1/2 u.K u`` is not the stored elastic energy.
+        The stored energy is ``1/2 u.K u`` plus the energy of the coupling terms
+        that give one (see :meth:`balance`): with a thermal strain, the elastic
+        energy of the strain left after the thermal one.
         """
-        import ufl
-        from dolfinx import fem
-        from mpi4py import MPI
-
-        comm = u.function_space.mesh.comm
-        kinetic = ufl.action(ufl.action(self.mass, self.velocity), self.velocity)
-        strain = ufl.action(ufl.action(stiffness, u), u)
-        values = [
-            comm.allreduce(fem.assemble_scalar(fem.form(0.5 * f, entity_maps=maps)), op=MPI.SUM)
-            for f in (kinetic, strain)
-        ]
-        return float(values[0]), float(values[1])
+        return self._total(self._kinetic), self._total(self._strain)
 
 
 def block_options(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -1027,12 +1129,15 @@ def solve_cluster(
                 if member.inertia is not None:
                     for output, kind in rates[label]:
                         output.write(getattr(member.inertia, kind), at)
-                    assert member.forms is not None
-                    kinetic, strain = member.inertia.energies(
-                        member.forms.a, member.u, member.context.entity_maps or None
-                    )
+                    kinetic, strain = member.inertia.energies()
                     energies[label].append(
-                        {"time_s": at, "kinetic_J": kinetic, "strain_J": strain}
+                        {
+                            "time_s": at,
+                            "kinetic_J": kinetic,
+                            "strain_J": strain,
+                            "work_J": member.inertia.work,
+                            "dissipated_J": member.inertia.dissipated,
+                        }
                     )
 
         def observe() -> None:
@@ -1488,7 +1593,28 @@ def _march_adaptive(
     field to meet the tolerance; the quasi-static members (no time derivative)
     are measured too, since their error at :math:`t + h` is what the
     time-dependent fields' error makes of them. ``absolute_tolerance`` is in
-    the unit of every field (the model checks it), so it is the same for all.
+    the unit of its field: with fields of several units it bounds those of its
+    unit only, the others being measured relative to their size.
+
+    A member solved with inertia (generalized-alpha, ADR 0028) is measured by
+    the Zienkiewicz-Xie estimate of the attempt with :math:`h`, as
+    :func:`~omphys.infrastructure.fenicsx.transient._march_second_order` does
+    for a lone physics,
+
+    .. math::
+
+        e_i = \frac{h^2 |\beta - 1/6| \, \|a_{i,n+1} - a_{i,n}\|_\infty}
+                   {\max(\|u_{i,n+1}\|_\infty, \|u_{i,n}\|_\infty)
+                    + \text{atol} / \text{tol}}.
+
+    When every other member is quasi-static, that one solve is the attempt (no
+    halves; the quasi-static fields follow the inertial ones and are not
+    measured) and the order is 2. When a member has a first time derivative,
+    the halves are solved as above for the others, the accepted state is the
+    halves' (the inertial members' estimate, of a step :math:`h`, is then on
+    the safe side) and the order is that of the first-order scheme. A rejected
+    or failed attempt also restores the velocities, accelerations, work and
+    dissipation of the inertial members.
 
     The rest is :func:`~omphys.infrastructure.fenicsx.transient._march_adaptive`:
     the controller, the output instants hit exactly, the backward Euler start
@@ -1500,30 +1626,65 @@ def _march_adaptive(
     Raises
     ------
     SimulationError
-        If a member has inertia (not offered yet), or the step falls below ``min_step``.
+        If the step falls below ``min_step``.
     """
     import numpy as np
     from mpi4py import MPI
 
     assert step.adaptive is not None
-    inertial = [m.label for m in members if m.inertia is not None]
-    if inertial:  # pragma: no cover - the model refuses it
-        msg = f"adaptive time steps are not offered for physics with inertia: {inertial}"
-        raise SimulationError(msg)
     span = step.span
     controller = StepController(step.adaptive, span.step.si_value, span.duration)
-    owned = [_owned(m.u) for m in members]
+    inertial = [m for m in members if m.inertia is not None]
+    # Step doubling for the others, all of them (quasi-static ones too) when a member has a
+    # first time derivative; with only inertial members (and quasi-static ones), one solve.
+    first_order = any(not m.quasi_static and m.inertia is None for m in members)
+    doubled = [m for m in members if m.inertia is None] if first_order or not inertial else []
+    owned = {m.label: _owned(m.u) for m in members}
     comm = members[0].u.function_space.mesh.comm
+    floors = {}  # absolute tolerance of each member, in SI: only in its own unit
+    for m in members:
+        bound = step.adaptive.for_unit(m.variable.unit).absolute_tolerance
+        floors[m.label] = 0.0 if bound is None else bound.si_value
 
     def values() -> list[Any]:
-        return [m.u.x.array[:n].copy() for m, n in zip(members, owned, strict=True)]
+        return [m.u.x.array[: owned[m.label]].copy() for m in doubled]
 
-    def snapshot() -> list[Any]:
-        return [m.u.x.array.copy() for m in members]
+    def snapshot() -> tuple[list[Any], list[tuple[Any, Any, float, float]]]:
+        rates = []
+        for m in inertial:
+            assert m.inertia is not None
+            i = m.inertia
+            rates.append(
+                (i.velocity.x.array.copy(), i.acceleration.x.array.copy(), i.work, i.dissipated)
+            )
+        return [m.u.x.array.copy() for m in members], rates
 
-    def restore(saved: Sequence[Any]) -> None:
-        for member, array in zip(members, saved, strict=True):
+    def restore(saved: tuple[list[Any], list[tuple[Any, Any, float, float]]]) -> None:
+        fields, rates = saved
+        for member, array in zip(members, fields, strict=True):
             member.u.x.array[:] = array
+        for member, (v, a, work, dissipated) in zip(inertial, rates, strict=True):
+            assert member.inertia is not None
+            member.inertia.velocity.x.array[:] = v
+            member.inertia.acceleration.x.array[:] = a
+            member.inertia.work, member.inertia.dissipated = work, dissipated
+
+    def zienkiewicz_xie(saved: tuple[list[Any], list[tuple[Any, Any, float, float]]]) -> list[Any]:
+        """Largest change of acceleration and size of the displacement of each inertial member."""
+        fields = dict(zip((m.label for m in members), saved[0], strict=True))
+        result = []
+        for member, (_, a0, _, _) in zip(inertial, saved[1], strict=True):
+            assert member.inertia is not None
+            n = owned[member.label]
+            change = member.inertia.acceleration.x.array[:n] - a0[:n]
+            result += [
+                np.max(np.abs(change), initial=0.0),
+                max(
+                    np.max(np.abs(member.u.x.array[:n]), initial=0.0),
+                    np.max(np.abs(fields[member.label][:n]), initial=0.0),
+                ),
+            ]
+        return result
 
     startup = STARTUP_STEPS if theta != 1 else 0
     times = span.times
@@ -1537,15 +1698,17 @@ def _march_adaptive(
                 new = controller.propose(now, target)
                 dt = new - now
                 weight = 1.0 if controller.statistics.accepted < startup else theta
-                order = 1 if weight == 1 else 2
+                order = 1 if weight == 1 and doubled else 2
                 start = snapshot()
                 begin = values()
                 try:
                     advance(new, dt, weight)
+                    accelerations = zienkiewicz_xie(start)
                     coarse = values()
-                    restore(start)
-                    advance(now + dt / 2, dt / 2, weight)
-                    advance(new, dt / 2, weight)
+                    if doubled:
+                        restore(start)
+                        advance(now + dt / 2, dt / 2, weight)
+                        advance(new, dt / 2, weight)
                 except SimulationError as error:
                     restore(start)
                     controller.fail(dt)
@@ -1574,15 +1737,30 @@ def _march_adaptive(
                             max(np.max(np.abs(f), initial=0.0), np.max(np.abs(b), initial=0.0)),
                         )
                     ]
+                    + accelerations
                 )
                 norms = np.empty_like(local)
                 comm.Allreduce(local, norms, op=MPI.MAX)
-                error_estimate = max(
+                errors = [
                     controller.relative_error(
-                        float(norms[2 * i]) / (2**order - 1), float(norms[2 * i + 1])
+                        float(norms[2 * i]) / (2**order - 1),
+                        float(norms[2 * i + 1]),
+                        floors[member.label],
                     )
-                    for i in range(len(members))
-                )
+                    for i, member in enumerate(doubled)
+                ]
+                shift = 2 * len(doubled)
+                for i, member in enumerate(inertial):
+                    assert member.inertia is not None
+                    factor = abs(member.inertia.beta - 1 / 6)
+                    errors.append(
+                        controller.relative_error(
+                            dt**2 * factor * float(norms[shift + 2 * i]),
+                            float(norms[shift + 2 * i + 1]),
+                            floors[member.label],
+                        )
+                    )
+                error_estimate = max(errors)
                 if controller.judge(dt, error_estimate, order):
                     now = new
                     history.append(dt)
@@ -1673,6 +1851,15 @@ def _add_coupling_terms(
                     )
                     raise SimulationError(msg)
                 members[label].couplings.append(term.form)
+            energy_of = getattr(terms_of, "zero_field_energy", None)
+            dynamic = {t.role for t in terms if members[str(coupling.physics_of(t.role))].dynamic}
+            if energy_of is not None and dynamic:
+                for energy in energy_of(group, coupling):
+                    if energy.role not in dynamic:
+                        continue
+                    receiver = members[str(coupling.physics_of(energy.role))]
+                    receiver.zero_energies.append(energy.form)
+                    receiver.stored.extend(t.form for t in terms if t.role == energy.role)
             done.append((coupling, group))
     return done
 
