@@ -11,6 +11,14 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- ADR 0036 (accepted, Jânio 2026-12-09): an own graphical interface for v1.1 (FreeCAD stays the v1.0
+  interface). Recommends a desktop application in PySide6 and PyVista, in a separate
+  package `omphys-gui`, with forms generated from a complete JSON Schema of the model and
+  the installed modules (no GUI code per physics), validation in the GUI process, runs
+  through an engine runner shared with the FreeCAD add-on (`omphys-runner`), and results
+  read from the VTK files and `manifest.json`; compares trame, Electron/Tauri with vtk.js
+  and Jupyter; plans 15 PRs in four milestones (about 19 with usability fixes, 5–7 weeks)
+  and lists nine questions for the author.
 - Electrical contact resistance (ADR 0020, PR 8, first part): `electric_currents` takes
   `electrical_contact` (`contact_resistance` R_c in Ω·m², > 0) and `thin_resistive_layer`
   (`thickness` d and `electrical_conductivity` σ_l of an unmeshed layer, R_c = d/σ_l) on an

@@ -1,0 +1,524 @@
+# ADR 0036: An own graphical interface for v1.1: a desktop application in PySide6 and PyVista, separate package `omphys-gui`, with forms generated from the model schema and the installed modules, and runs through the same engine runner as the FreeCAD add-on
+
+- **Status:** Accepted (Jânio, 2026-12-09), with the answers below
+- **Date:** 2026-12-09
+
+## Context
+
+Decision (Jânio, 2026-12-09): FreeCAD is the graphical interface of v1.0 (ADR 0021); an own
+Omphys interface comes in v1.1 and starts with this ADR. The roadmap already has it as
+phase 5, *"Interface gráfica sobre a mesma API"* (RF-30, `docs/explanation/architecture.md`),
+and the public API says so: `omphys.interfaces.api` is *"what notebooks, scripts, the CLI
+and future GUIs rely on"*. The author asked for an honest cost and a clear recommendation.
+This ADR decides nothing yet; it proposes.
+
+### What exists that a GUI can stand on (measured in the repository on 2026-12-09)
+
+- **The model file is the contract.** `model.yaml` (`schema_version: 1`, ADR 0004) is read
+  by a Pydantic v2 schema (`core/src/omphys/application/dto/schema.py`, `ModelDoc`);
+  `api.model_schema()` and `omphys schema` already print its JSON Schema.
+- **That JSON Schema is not enough for forms on its own.** Three parts are open
+  dictionaries in it: boundary conditions and sources (`BoundaryConditionDoc`,
+  `SourceDoc`: `extra="allow"`, "every other key is a parameter"), the physics settings
+  sections, and `geometry.source` (`dict[str, Any]`, read by the Gmsh adapters'
+  own Pydantic models: `CadSource`, the primitives, mesh and STL files in
+  `core/src/omphys/infrastructure/gmsh/`). What fills them is declared by each physics
+  module in the domain: `PhysicsInterface.boundary_condition_types`, `source_types` and
+  `material_properties`, each a list of `ParameterSpec` (name, unit, required, bounds,
+  description, `varies_in`, kind), plus `degrees`, `discretization_sections` and, with
+  ADR 0034, `options` (named choices). `api.installed_interfaces()` returns them. So the
+  data a form needs exists; it is just not exported as JSON Schema yet.
+- **Validation is located.** `api.validate(path)` returns problems with a `location`
+  (the key path, e.g. `physics.heat.boundary_conditions.2.heat_flux`) and a line number;
+  domain findings carry a `path` too (`Finding.path`). It runs without the FEM engine:
+  `pip install omphys` validates on native Windows (ADR 0030, option G).
+- **The engine is a separate program on Windows.** dolfinx with PETSc does not run on
+  native Windows; the engine lives in the `Omphys` WSL distribution, a Docker image, or a
+  native conda environment on Linux and macOS, and an installer writes `engine.json`
+  (ADR 0030 §3). The FreeCAD add-on already runs the engine in those three modes
+  (`integrations/freecad_workbench/omphys_freecad/runner.py`, `process.py`: stream
+  output, abort with terminate then kill, time out) and reads what `omphys run` writes
+  (`results.py`: `.pvd` collections and `manifest.json`). Those modules are **pure
+  standard-library Python with no FreeCAD import**, so they can be reused as they are.
+- **Size of the add-on, for calibration** (measured, `git log` and `wc -l`): 8 PRs between
+  2026-12-06 and 2026-12-09, 3444 lines of code and 3331 lines of tests.
+
+### Facts about the candidate stacks (measured or sourced on 2026-12-09)
+
+*Measured* means read from the PyPI JSON API (`https://pypi.org/pypi/<name>/json`) on this
+date; sizes are of the largest Windows wheel for CPython 3.12 (or the universal wheel).
+
+| Package | Version | Licence (PyPI metadata) | Windows wheel |
+| --- | --- | --- | --- |
+| `PySide6-Essentials` (+ `shiboken6`) | 6.12.1 | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only | 81.9 MB (+ 1.3 MB) |
+| `PySide6-Addons` (not needed for the MVP) | 6.12.1 | same | 40.5 MB |
+| `vtk` | 9.7.2 | BSD | 80.4 MB |
+| `pyvista` | 0.49.3 | MIT | 2.7 MB |
+| `pyvistaqt` | 0.14.1 | MIT | 0.1 MB |
+| `trame` / `trame-server` | 4.0.0 / 4.1.3 | Apache-2.0 | small |
+| `trame-client` / `trame-vuetify` | 4.1.5 / 3.3.0 | MIT | 0.6 / 6.8 MB |
+| `trame-vtk` | 2.11.17 | BSD | 0.9 MB |
+| `pywebview` | 6.2.1 | BSD-3-Clause | 0.5 MB |
+| `pytest-qt` | 4.5.0 | MIT | small |
+| `gmsh` | 4.15.2 | GPL-2.0-or-later | 42.2 MB |
+
+- **Qt for Python** is offered under the LGPL-3.0 or the GPL, with a commercial option
+  ([Licenses used in Qt for Python](https://doc.qt.io/qtforpython-6/licenses.html)). The
+  LGPL lets a BSD application use the Qt libraries unchanged as shared libraries, which is
+  how the wheels and conda-forge ship them; the user must be able to replace them, and
+  the licence texts go with the bundle. This is not legal advice.
+- **Accessibility:** Qt *"does use platform-specific APIs to expose the semantic structure
+  of your GUI"* to assistive tools ([Qt accessibility](https://doc.qt.io/qt-6/accessible.html)).
+  A web front gets the browser's accessibility tree (ARIA). In both, the 3D view itself is
+  not accessible; what it does must also be reachable from lists.
+- **Headless tests:** pytest-qt recommends Xvfb (`pytest-xvfb`) on CI servers without a
+  display, and mentions `QT_QPA_PLATFORM=offscreen`
+  ([pytest-qt troubleshooting](https://pytest-qt.readthedocs.io/en/latest/troubleshooting.html)).
+  PyVista renders off screen for image tests.
+- **trame as a desktop application:** a trame app *"can be bundled into a standalone
+  desktop application"*: PyInstaller for the Python side, pywebview for a native window
+  (`--app`), or Tauri, which adds file dialogs, several windows and an installer
+  ([trame desktop deployment](https://kitware.github.io/trame/guide/deployment/desktop.html)).
+  PyVista has a trame backend with client (vtk.js), server and mixed rendering
+  ([PyVista trame backend](https://docs.pyvista.org/user-guide/jupyter/trame.html)), and
+  its picking API (`enable_cell_picking`, `enable_point_picking`, rectangle picking) is
+  part of the `Plotter`.
+- **JSON Schema forms on the web:** JSON Forms (EclipseSource, MIT) builds forms from a
+  JSON Schema plus a UI schema for layout and visibility rules, with React, Angular and
+  Vue bindings ([jsonforms.io](https://jsonforms.io/),
+  [licence](https://github.com/eclipsesource/jsonforms)). There is no equivalent
+  maintained library for Qt widgets; with Qt the form generator is ours to write.
+- **Packaging and signing:** ADR 0030 already chose conda `constructor` for Linux and
+  macOS installers and SignPath Foundation (free for open source) for Windows signing;
+  `constructor` builds signed Windows `.exe` installers (NSIS) through `signtool` or
+  `azuresigntool` ([CONSTRUCT.md](https://github.com/conda/constructor/blob/main/CONSTRUCT.md)).
+  A Windows installer of the GUI does **not** need PETSc (the engine stays in WSL), so the
+  objection of ADR 0030 to a `constructor` `.exe` does not apply to it.
+
+### How comparable tools do it (primary sources)
+
+- **ElmerGUI** (Qt): its menus and panels are generated from XML *definition files*
+  (`edf/` and `edf-extra/`), which also tell the generator how to write the solver input
+  file; adding a solver means adding a definition file, not GUI code
+  ([ElmerGUI manual](https://mirrors.nic.funet.fi/index/elmer/doc/ElmerGUIManual.pdf),
+  appendix *ElmerGUI definition files*). This is the closest precedent to forms generated
+  from module manifests.
+- **COMSOL Multiphysics:** a *Model Builder* tree; clicking a node opens its *Settings
+  window* with that node's settings; the graphics window selects domains and boundaries
+  ([Building Models in the Model Builder](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_modeling.19.002.html),
+  [The Root Settings Window](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_environment.18.23.html)).
+  The author knows this layout (COMSOL 6.4 is installed here and was the benchmark of
+  ADR 0021 and of `benchmarks/validation/`), so it is the UX reference.
+- **FreeCAD** (Qt, Coin3D) and **ParaView** (Qt, VTK) are desktop Qt applications; ParaView's
+  web and trame variants come from the same company as VTK (Kitware). **Gmsh** has its own
+  FLTK interface. FreeFEM and FEniCSx are used through scripts.
+
+### Forces
+
+- One developer with agents. Code is cheap to write; what is expensive is what only a
+  person can judge (does picking feel right, does a form make sense), distribution, and
+  years of upgrades of Qt, VTK and PyVista.
+- CLAUDE.md rule 2: the core knows no physics. Rule 1: hexagonal layers, checked by
+  import-linter. A GUI must not add GUI code per physics module, or every new module
+  (bio, flow, ADRs 0032 and 0033) would need a GUI PR.
+- Windows first (ADR 0021, answer 5; ADR 0030): the GUI runs on native Windows and must not
+  need dolfinx, PETSc or MPI; it reaches the engine as a program.
+- The model file stays the single source of truth: anything the GUI writes, the CLI runs;
+  a user who edits the YAML by hand must not have the GUI destroy their comments.
+- Reuse, not duplication: the add-on's runner and results readers already solve the
+  engine side.
+
+## Goal and scope of the first version (MVP)
+
+The MVP lets a user build, check, run and inspect any model the installed modules
+support without typing YAML, on Windows with the engine in WSL.
+
+**In scope**
+
+1. **Project file:** open and save `model.yaml`; new model from a template or an example;
+   a synchronised YAML text tab. Round-trip keeps comments, key order and formatting of
+   what the user did not change.
+2. **Project tree** like COMSOL's Model Builder: Parameters, Geometry (source, regions,
+   boundaries, interfaces), Materials (assignments, library browser over
+   `data/materials/`), Physics (one node per setup; conditions and sources under it),
+   Couplings, Studies (steps), Outputs (formats, probes, lines), Sweep. Add, remove,
+   rename and reorder from context menus.
+3. **Geometry:** import STEP, IGES, BREP and STL (`geometry.source.cad`) and mesh files;
+   Gmsh primitives (interval, rectangle, box and their boolean forms) from a form.
+4. **3D view:** the tessellated geometry with regions and boundaries coloured by name;
+   **picking** by click (face, region, rectangle) and by name (a list that highlights);
+   a pick fills the boundary or region list of the condition being edited, or proposes a
+   selector (`plane`, `box`) for an unnamed CAD face, checked against the CAD inventory
+   so that it takes exactly the faces picked.
+5. **Forms generated from the schema and the module manifests:** every physics,
+   condition, source, material property, option, coupling and study step gets its form
+   from data; no GUI code per module (section *Decision* 3).
+6. **Validation with live errors:** the model is validated in the background as the user
+   edits; every problem is shown in a problems list and at its place (the tree node and
+   the field), using the `location` validation already returns.
+7. **Run** through the engine (native, WSL `Omphys` distribution through `engine.json`,
+   Docker) with a progress bar, the log, and *Abort*; engine check (version and modules)
+   as in the add-on.
+8. **Results:** fields on the mesh (scalar and vector, deformed shape), clip, slice, line
+   plot along a segment, probes (the manifest's probe columns over time), boundary
+   quantities (flows, reactions) as tables, transient animation with a time slider, and
+   eigenmodes (frequency list, mode shape, animation).
+9. **Sweeps:** edit the sweep block as a table, run it with per-point progress, and show
+   the result table with plots of any output against any parameter.
+
+**Out of scope:** drawing CAD (FreeCAD or any CAD tool makes it; ADR 0009), editing the
+mesh by hand, a parametric geometry kernel, remote or cluster execution, plugins with
+GUI code, multi-document windows, undo across sessions.
+
+## Options
+
+### A. Desktop application in PySide6 (Qt 6) with PyVista and pyvistaqt (recommended)
+
+A Python desktop program: Qt widgets for the tree, forms, tables and dialogs;
+`pyvistaqt.QtInteractor` (a VTK render window inside Qt) for the 3D view; Matplotlib or
+PyVista charts for line plots.
+
+- *For:* one language (Python), the same as the core; the GUI process imports
+  `omphys.interfaces.api` directly for schema, validation and CAD inventory, with no
+  server in between. VTK is the reference for scientific 3D (ParaView, SALOME); picking of
+  cells, points and rectangles is mature and in PyVista's API. Native file dialogs, menus,
+  shortcuts, drag and drop and accessibility from Qt. pytest-qt and PyVista off-screen
+  rendering test it in CI on Linux; a Windows runner can run a smoke test. Licences are
+  BSD-compatible for distribution (VTK BSD, PyVista and pyvistaqt MIT, PySide6 LGPL as
+  shared libraries). Familiar to FreeCAD users (also Qt).
+- *Against:* no off-the-shelf JSON Schema form library for Qt: the form generator is ours
+  (estimated 1–1.5 k lines with tests, a third of the add-on). Size: about 165 MB of
+  wheels for Qt and VTK alone (measured above); the installed size is *to measure* (likely
+  400–600 MB with Python, *estimate*). VTK needs OpenGL 3.2; old or virtual Windows
+  machines without a GPU driver may fall back to software rendering (*to test*).
+  Desktop only: no use from a browser on a remote server.
+
+### B. Web application with trame (Kitware), in a browser or a pywebview window
+
+The same Python process serves a Vue/Vuetify page; the 3D view is VTK rendered on the
+server and streamed, or rendered in the browser by vtk.js; on the desktop, pywebview gives
+a native window (WebView2 on Windows).
+
+- *For:* one code base for the desktop and for a remote server (a workstation or a cluster
+  node with the engine, the user in a browser); Vuetify gives modern widgets; the PyVista
+  trame backend exists; licences are permissive (Apache-2.0, MIT, BSD).
+- *Against:* forms in Vuetify are still written by us (JSON Forms is React, Angular or Vue,
+  not wired into trame); picking behaves differently in client (vtk.js) and server
+  rendering, and must be tested in both; the desktop build stacks PyInstaller, pywebview
+  and WebView2, where the trame docs point to Tauri for file dialogs and several windows,
+  i.e. a second technology; trame had a major version (4.0.0) in 2026-09, so API churn is a
+  risk; tests need a browser driver (Playwright) on top of pytest; still needs VTK in the
+  Python process for server rendering, so the size saving over A is small.
+
+### C. Other routes
+
+- **C1. Electron or Tauri with vtk.js and a Python sidecar.** A TypeScript front, vtk.js
+  (BSD) for 3D, JSON Forms for the forms (the only option where form generation is
+  off the shelf), and a Python process for validation, schema and runs. *Against:* two
+  languages and two build chains for one developer; the sidecar is a small server anyway;
+  Electron bundles Chromium (on the order of 100 MB, *estimate*); signing twice (front and sidecar). Worth it only
+  with a web-developer collaborator.
+- **C2. Jupyter front** (ipywidgets or Voilà, PyVista's trame backend in a notebook).
+  Cheapest to write and natural for scripting users, but not an application for someone
+  who does not use Jupyter, and file dialogs, picking and long runs are awkward. Kept as a
+  by-product: the presenters of section *Decision* 2 can drive notebook widgets later.
+- **C3. Keep only FreeCAD** (own workbench, ADR 0021 option B). Reuses FreeCAD's CAD and
+  3D, but ties the GUI to FreeCAD's Python (3.11, older than the core's minimum) and
+  release cycle, and FreeCAD's FEM objects do not map one to one onto every Omphys
+  physics (ADR 0021, *Mapping*). The add-on stays; it is not the v1.1 GUI.
+
+### Comparison
+
+| | A PySide6 + PyVista | B trame | C1 Electron/Tauri + vtk.js | C2 Jupyter |
+| --- | --- | --- | --- | --- |
+| Windows, engine in WSL, no dolfinx in the GUI | yes | yes | yes (sidecar) | yes |
+| Languages | Python | Python (+ Vue templates) | TypeScript + Python | Python |
+| Forms from JSON Schema | write our own (Qt) | write our own (Vuetify) | JSON Forms (MIT) | write our own (ipywidgets) |
+| 3D picking | VTK, mature | vtk.js or VTK, two paths | vtk.js | limited |
+| Remote use in a browser | no | yes | no (desktop) | yes |
+| Installer | `constructor` `.exe` (ADR 0030 tools), SignPath | PyInstaller + pywebview (+ Tauri) | Electron/Tauri bundler + sidecar | none (user's Jupyter) |
+| Size (wheels, measured) | ≈ 165 MB (Qt + VTK) | ≈ 90 MB (VTK + trame) + WebView2 | Chromium (≈ 100 MB *est.*) + Python | user's environment |
+| CI tests | pytest-qt, offscreen, image tests | pytest + Playwright | Jest/Playwright + pytest | nbval |
+| Licences | LGPL (Qt), BSD, MIT | Apache, MIT, BSD | MIT, BSD | BSD |
+| Maintenance | Qt 6 and VTK upgrades | trame 4.x, Vue 3, pywebview | Node ecosystem + Python | low |
+
+## Decision
+
+### 1. Option A: a desktop application in PySide6 and PyVista
+
+Build the v1.1 interface as a Qt desktop program. It answers the main audience (Windows,
+engine in WSL), keeps one language, and has the strongest 3D picking. The cost that A
+adds over C1, the form generator, is paid once and is the heart of the design anyway
+(item 3). Remote browser use (B's advantage) is left for later: item 2 keeps it possible.
+
+### 2. A separate package `omphys-gui`, layered so the logic does not depend on Qt
+
+- **Where:** a new workspace member `gui/` with the package `omphys-gui` (import
+  `omphys_gui`), published to PyPI with the others; the core gains no GUI dependency. It
+  is an *interfaces* adapter in the hexagonal sense (a composition root, like the CLI),
+  but in its own package because of its weight (Qt, VTK).
+- **Inside:**
+  - `omphys_gui.model`: pure Python. The document (round-trip YAML with `ruamel.yaml`,
+    MIT, so comments and order survive), the tree model, the form model built from the
+    JSON Schema, the mapping from problem locations to nodes and fields, the run and
+    results controllers. No Qt import; unit-tested like the core.
+  - `omphys_gui.qt`: widgets, dialogs and the main window; the only package that imports
+    PySide6.
+  - `omphys_gui.view3d`: the PyVista/pyvistaqt view, picking and result pipelines (clip,
+    slice, line, warp, animation).
+- **import-linter contracts:** `omphys_gui` may import `omphys.interfaces.api` (and the
+  DTO types it returns), never `omphys.infrastructure`, `omphys.domain` internals, any
+  `omphys_<module>` or dolfinx; `omphys_gui.model` may not import PySide6, pyvista or vtk.
+  A trame or notebook front could then reuse `omphys_gui.model` unchanged.
+
+### 3. Forms generated from the schema and the module manifests
+
+No widget is written per physics. The GUI asks the core for a **complete JSON Schema of
+the model for the installed modules** and builds every form from it.
+
+- **New in the core:** `api.model_schema(modules=True)` (and `omphys schema --modules`)
+  composes, in JSON Schema 2020-12:
+  - `ModelDoc.model_json_schema()` as today;
+  - per physics type (`if type == "heat_transfer" then …`): a `oneOf` of its boundary
+    conditions and of its sources, discriminated by `type`, each with the properties of its
+    `ParameterSpec`s; its `options` (ADR 0034) as `enum`s; its degrees as an `enum`;
+  - the material properties each physics needs, with `needed_by_transient`;
+  - the couplings and their roles; the study step types;
+  - `geometry.source` as the `oneOf` of the Gmsh adapters' Pydantic models (CAD, primitives,
+    mesh file, STL), so the schema describes the whole file.
+- **Omphys keywords** carry what JSON Schema cannot, generated from the domain and never
+  written by hand: `x-omphys-unit` and `x-omphys-dimension` (a quantity field with a unit
+  box that converts), `x-omphys-varies-in` (a constant, or also an expression or a table,
+  ADR 0015), `x-omphys-picks` (`regions`, `boundaries`, `interfaces`: the field is a list
+  of names that the 3D view fills), `x-omphys-placement` (outer boundary or interface,
+  ADR 0020), and the description (tooltip and help).
+- **UI hints, optional, per module:** where generation is not enough (grouping and order
+  of fields, an "advanced" fold, a picture), a module may add a small `ui` table to the
+  metadata it already publishes, e.g. `{group: "Radiation", advanced: true}` per
+  parameter; a missing hint never blocks a form. Discretisation sections whose readers are
+  code (`DiscretizationSection.read`) and the configurable `pde` physics (ADR 0026) start
+  with a YAML text editor for that block, validated live like the rest; a section may
+  later declare a schema.
+- **Side effect for v1.0 users:** the complete schema also gives VS Code and other YAML
+  editors autocompletion of conditions and sources, which `omphys schema` does not today.
+  It is useful before any GUI exists, so it goes first in the plan.
+
+### 4. Validation in the GUI process, runs in the engine
+
+- The GUI imports `omphys` and the modules (pure Python, no FEM engine, ADR 0030 option G),
+  so schema and validation run in its own process, in a worker thread, debounced
+  (≈ 300 ms after the last edit). New in the core: `api.validate_text(text, base_folder)`
+  (no temporary file; material folders resolved from `base_folder`).
+- **Version skew:** the GUI and the engine carry the same Omphys version (one installer,
+  item 7). The engine check (as the add-on's: `omphys --version`, `omphys modules`) warns
+  when they differ; a module installed only in the engine is shown from the engine's
+  `omphys schema --modules` (forms work; live validation of that module waits for the
+  engine's `omphys validate`).
+- **Runs always go through the engine as a separate process**, also on Linux with a native
+  engine: abort, MPI (`mpirun -n N`) and crashes in PETSc stay outside the GUI.
+
+### 5. One engine runner for the add-on and the GUI
+
+Move `runner.py`, `process.py`, `engine_file.py` and the result readers of `results.py` from
+the add-on into a small standard-library package **`omphys-runner`** (import
+`omphys_runner`, Python ≥ 3.11 so FreeCAD's Python can use it), with their tests. The GUI
+depends on it; the add-on keeps a vendored copy generated from it by a script, with a CI
+check that the copy is identical (the Addon Manager can install pip dependencies, but into
+FreeCAD's Python and only online, ADR 0030). The core's own
+`omphys.infrastructure.io.engine_file` (written by `omphys engine-file write`) and the
+runner's reader then share one tested format.
+
+- **Progress:** new in the core, `omphys run --progress jsonl` (and `sweep`) writes one JSON
+  object per line to standard error at each event (meshing done, step *n* of *N*, time *t*,
+  Newton iteration and residual, sweep point *k* of *K*, files written). The add-on can use
+  it too instead of parsing text.
+
+### 6. Geometry preview and picking without the engine
+
+- **New in the core:** `api.preview(model)` (and `omphys mesh --preview out.vtu`) reads the
+  geometry source with Gmsh, applies the same naming as the solver (regions, boundaries,
+  interfaces, selectors), and writes a coarse surface tessellation with cell data
+  `region`, `boundary`, `interface` and the CAD face index, **without dolfinx**. The GUI
+  calls it in process (the `gmsh` wheel exists for Windows, 42 MB), so picking is
+  immediate and the names are exactly those the engine will use.
+- **Picking:** a click picks a cell; the view maps it to the face index and to its names.
+  If the face has a name, the name goes into the field being edited; if not, the GUI
+  proposes a `plane` selector for a planar face or a `box` around it, and checks with the
+  CAD inventory (`api.cad_entities`) that the selector takes exactly the picked faces
+  before writing it. Every pick has a list equivalent (accessibility, item 8).
+- **Licence:** bundling Gmsh (GPL-2.0-or-later) puts the GUI installer under the same
+  licence-inventory and source-offer duty as the engine bundles (ADR 0030 §5); Omphys's
+  code stays BSD-3-Clause.
+
+### 7. Results from the files the engine writes
+
+- The GUI reads the results folder: `manifest.json` (fields, ranges, probes, boundary
+  quantities, modes, files), the probe and sweep CSV tables, and the fields as VTK
+  collections (`.pvd`, `.pvtu`; what the add-on reads), so GUI runs add `vtk` to
+  `output.formats` when the model does not have it; XDMF through VTK's Xdmf3 reader is
+  a later addition (*to test* on high-order and transient output).
+- Clip, slice, warp by vector, line plot (`sample_over_line`), probes and animation are
+  PyVista filters on the loaded data; eigenmodes are the step's mode collection animated
+  by a phase factor.
+
+### 8. Distribution, tests and accessibility
+
+- **Windows:** a `constructor` `.exe` (per user, no administrator) with Python, the core, the
+  modules, `omphys-runner`, the GUI, Gmsh, PySide6 and VTK from conda-forge, built in CI
+  from a win-64 lock, signed through SignPath (ADR 0030, answer 6); `Install-Omphys.ps1`
+  installs the engine distribution and may chain the GUI installer. **Linux and macOS:**
+  the GUI goes into the ADR 0030 `constructor` installers (engine and GUI in one
+  environment). `pip install omphys-gui` for developers.
+- **Tests:** `omphys_gui.model` in the normal unit job (no Qt); widgets with pytest-qt under
+  `QT_QPA_PLATFORM=offscreen` or Xvfb on Linux; the 3D view with PyVista off-screen image
+  comparisons; a Windows smoke job (start, open an example, validate, close); end-to-end
+  run against the engine in the integration job. Screenshots for the docs generated by
+  script.
+- **Accessibility:** keyboard navigation of tree and forms, accessible names on every
+  widget, no information by colour alone (problem markers have an icon and text), font
+  scaling from the system; anything done in the 3D view can be done from a list.
+- **Language:** English first, every string wrapped for Qt's translation tools so a
+  Portuguese translation can follow.
+
+## Plan in pull requests
+
+Each PR stands alone with tests and docs. **M0** is useful before any GUI exists and can
+start during v1.0.
+
+| # | Milestone | PR | Main tests |
+| --- | --- | --- | --- |
+| 1 | M0 core | Complete model schema: `api.model_schema(modules=True)`, `omphys schema --modules`, `x-omphys-*` keywords, `geometry.source` from the adapter models | every file in `examples/` validates against it; a fake module's condition appears |
+| 2 | M0 core | `api.validate_text` and problem locations for every problem kind | locations of known bad models |
+| 3 | M0 core | `api.preview` / `omphys mesh --preview` (named tessellation, no dolfinx) | names equal the solver's on the examples |
+| 4 | M0 core | `omphys run`/`sweep --progress jsonl` | event sequence of a transient run and a sweep |
+| 5 | M0 runner | `omphys-runner` package from the add-on modules; add-on uses a vendored copy with a CI identity check | the add-on's existing tests, moved |
+| 6 | M1 GUI | `gui/` package skeleton, import-linter contracts, main window (tree, settings, 3D, problems, log), open/save with round-trip YAML, YAML text tab, CI job | round-trip keeps comments; pytest-qt smoke |
+| 7 | M1 GUI | Form generator (quantity with unit, expression, table, enum, list, name pickers, `oneOf` by `type`), UI hints | forms for every installed physics, condition and source |
+| 8 | M1 GUI | Live validation (worker, debounce, markers on tree and fields) | an error appears at its field and clears |
+| 9 | M1 GUI | Geometry: CAD import, primitives form, 3D preview, picking by click and by name, selector proposal | pick a face of `examples/` CAD and get its boundary |
+| 10 | M1 GUI | Engine settings from `engine.json`, engine check, run with progress, log and abort | fake engine process; integration run on the CI engine |
+| 11 | M2 results | Results reader and field view (scalar, vector, warp), clip, slice | image comparison on a heat example |
+| 12 | M2 results | Line plot, probes, boundary quantities, transient animation, eigenmodes | values equal the manifest's |
+| 13 | M2 results | Sweeps: table editor, per-point progress, result table and plots | a two-parameter sweep example |
+| 14 | M3 release | Windows `constructor` installer, win-64 lock, SignPath, Windows smoke job; GUI in the Linux and macOS installers | installer built and started in CI |
+| 15 | M3 release | Tutorial *First model in the interface*, how-to pages, generated screenshots, accessibility pass | docs build with `-W` |
+
+After the author tries M1 and M2, expect **3 to 5 more PRs** of usability fixes: they cannot
+be planned in advance and are the real cost of a GUI.
+
+### Estimate (honest)
+
+- **Size:** about 15 + 4 ≈ **19 PRs**; roughly 8–12 k lines of code and as many of tests
+  (*estimate*, from the add-on: 8 PRs, 3.4 k + 3.3 k lines, which already did a run panel,
+  engine modes and result reading).
+- **Duration with agents:** M0 about 1 week, M1 2–3 weeks, M2 1–2 weeks, M3 1 week of work,
+  i.e. **5–7 weeks of calendar** if the author can test each milestone within a few days.
+  The writing is not the bottleneck: the author's testing on Windows and the usability
+  loop are. SignPath's approval is outside our control (weeks).
+- **Recurring cost:** Qt, VTK and PyVista each move several times a year; a PyVista 0.x
+  or VTK 9.x change can break the 3D view. Plan a GUI check in the monthly lock refresh
+  (ADR 0016) and image tests that catch it.
+
+### Risks
+
+1. **3D on the user's machine:** OpenGL drivers, remote desktop and virtual machines (VTK
+   needs OpenGL 3.2); *to test* on a clean Windows 11 laptop early (in PR 9, not M3).
+2. **Picking unnamed curved CAD faces:** `plane` and `box` selectors may not isolate a
+   curved face; the clean answer is a face-index selector in `geometry.source`, a small
+   core addition that would need its own decision.
+3. **Form generator coverage:** expressions, tables and the `pde` equation block are where
+   generated forms are weakest; the YAML fallback keeps them usable.
+4. **Two front ends to keep in step** (FreeCAD add-on and own GUI): mitigated by the shared
+   runner and the shared schema; the add-on's translator stays its own.
+5. **Installer size** (≈ 400–600 MB installed, *estimate*) on top of the engine distribution.
+
+## Alternatives considered
+
+- **trame (B) as the first front:** strongest for remote use, but the desktop is what v1.1
+  needs on Windows, and the build stack and picking paths are less settled. The layering
+  of Decision 2 keeps the door open for a trame front over the same `omphys_gui.model`.
+- **Electron or Tauri with vtk.js (C1):** the only route with forms off the shelf, at the
+  price of a second language and build chain; not for one developer.
+- **Jupyter (C2):** a useful extra for script users, not an application.
+- **Only FreeCAD (C3):** stays as the v1.0 interface and as an alternative afterwards, not as
+  the own GUI.
+- **GUI inside the core (`omphys.interfaces.gui`):** would make Qt and VTK dependencies of
+  every install, including the engine image and servers.
+- **Hand-written forms per physics:** quicker for the first module, a GUI PR for every
+  module and every parameter afterwards; refused by the forces above.
+
+## Consequences
+
+- The core gains a complete schema, text validation, a named preview mesh and a progress
+  stream; all are useful without the GUI (editors, the add-on, scripts).
+- A module gets its interface by declaring its parameters well (units, bounds,
+  descriptions), which it already must do for validation; an optional `ui` table refines it.
+- One more package to release (`omphys-gui`) and one small one (`omphys-runner`); the add-on
+  vendors the runner.
+- A Windows installer for the GUI, signed, plus a win-64 lock: one more artefact per
+  release (ADR 0030 grows).
+- A GUI is never finished: usability work and upgrades of Qt, VTK and PyVista become a
+  permanent line in the maintenance budget.
+
+## To measure before accepting
+
+- Installed size and start-up time of the GUI environment on Windows (conda-forge win-64:
+  PySide6, VTK, PyVista, Gmsh, the core).
+- Picking and rendering on a Windows 11 laptop without a discrete GPU and through Remote
+  Desktop.
+- Time of `api.validate_text` on the largest example (the target for live validation is
+  under 0.5 s).
+
+## Questions for the author
+
+1. **Stack.** Desktop PySide6 + PyVista (A), web trame (B), or Electron/Tauri with vtk.js
+   (C1)? *Recommendation:* A; keep the logic free of Qt so a trame front can come later if
+   remote use is asked for.
+2. **Package.** A separate `omphys-gui` in `gui/` of the monorepo, published to PyPI, or a
+   `gui` extra of the core? *Recommendation:* separate package; the engine image and servers
+   must not carry Qt and VTK.
+3. **Shared runner.** Extract the add-on's runner into `omphys-runner`, with the add-on
+   vendoring a checked copy, or let the add-on install it with the Addon Manager?
+   *Recommendation:* the vendored, CI-checked copy; the add-on keeps working offline and
+   with no pip step inside FreeCAD.
+4. **Gmsh in the GUI.** Tessellate and pick with Gmsh in the GUI process (fast, bundles a
+   GPL program, inventory as in ADR 0030 §5), or ask the engine through WSL each time
+   (about a second per call, no Gmsh on Windows)? *Recommendation:* in the GUI process.
+5. **YAML round-trip.** Use `ruamel.yaml` in the GUI so comments and order of hand-edited
+   files survive, accepting a second YAML library next to the core's PyYAML?
+   *Recommendation:* yes; a GUI that strips comments would push users away from editing
+   the file.
+6. **Windows installer.** A signed `constructor` `.exe` for the GUI (SignPath), chained from
+   `Install-Omphys.ps1`, or the GUI inside the WSL distribution shown through WSLg?
+   *Recommendation:* the native `.exe`; WSLg windows do not behave like Windows programs
+   (file dialogs see Linux paths, no Start-menu integration of their own).
+7. **Start of M0.** Begin the core part (PRs 1–5) now, during v1.0, since the complete schema
+   and the progress stream also help editors and the FreeCAD add-on? *Recommendation:* yes,
+   after the 0.1.0 release; M1 onwards after v1.0.
+8. **Scope of the first release of the GUI.** Release v1.1 after M2 (everything in the MVP),
+   or a preview after M1 (build, validate, run; results opened in ParaView)?
+   *Recommendation:* a preview after M1 to collect feedback early, marked as such; v1.1
+   after M2.
+9. **Language.** English with strings ready for translation, Portuguese later?
+   *Recommendation:* yes, as the public docs (ticket `DOCS_LANGUAGE`).
+
+## Author's answers
+
+Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every question below is answered with its recommendation: (1) PySide6 + PyVista; (2) separate package `omphys-gui`; (3) the add-on keeps a CI-checked copy of `omphys-runner`; (4) Gmsh inside the GUI, with the licence inventory updated; (5) `ruamel.yaml`; (6) native signed `.exe` on Windows; (7) M0 starts during v1.0, after the 0.1.0 release; (8) a preview after M1, v1.1 after M2; (9) English first, strings ready for translation.
+
+## References
+
+- Qt for Python, licences: <https://doc.qt.io/qtforpython-6/licenses.html>
+- Qt 6, accessibility: <https://doc.qt.io/qt-6/accessible.html>
+- pytest-qt, troubleshooting (CI without a display):
+  <https://pytest-qt.readthedocs.io/en/latest/troubleshooting.html>
+- PyVista, trame backend and picking: <https://docs.pyvista.org/user-guide/jupyter/trame.html>
+- trame, desktop deployment: <https://kitware.github.io/trame/guide/deployment/desktop.html>
+- JSON Forms: <https://jsonforms.io/>, licence <https://github.com/eclipsesource/jsonforms>
+- conda constructor: <https://github.com/conda/constructor/blob/main/CONSTRUCT.md>
+- ElmerGUI manual (definition files): <https://mirrors.nic.funet.fi/index/elmer/doc/ElmerGUIManual.pdf>
+- COMSOL 6.4, Model Builder and Settings window:
+  <https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_modeling.19.002.html>,
+  <https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_environment.18.23.html>
+- PyPI JSON API (versions, licences and wheel sizes, read on 2026-12-09):
+  `https://pypi.org/pypi/<package>/json`
