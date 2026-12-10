@@ -740,3 +740,36 @@ to be checked against COMSOL 6.4 in the verification PRs.
   (`thermal_expansion`, ΔT = 100 K, both strategies): mean tip over a period +0.12 % from
   `α ΔT L`, peak 1.9585 times it, 6 % of it after one period: the numbers of the
   suddenly loaded bar. All also under `mpirun -n 2`.
+- 2026-12-09 (coupled groups: energy and adaptive step; choices taken under the author's
+  pre-approval): **energy.** A dynamic member of the coupled loop now reports the stored
+  energy and the work so that the balance closes. A coupling may give `zero_field_energy`
+  (`CouplingEnergy`, `omphys.infrastructure.fenicsx.coupling`): the energy `c` its terms
+  store in the receiving physics at a zero field; the backend forms `g(u)` itself, so the
+  stored energy is `½ a(u, u) + g(u) + c` (`thermal_expansion`: the elastic energy of the
+  strain left after the thermal one, `c = 3/2 E s²/(1 − 2ν)` per unit volume, `E s²/(1 − ν)`
+  in plane stress, `s = α ΔT`). The work of a step is that of the loads of `L` and of terms
+  without such an energy, `−Δu·((1 − α_f) ℓ_{n+1} + α_f ℓ_n)`, plus `E_c(fields_{n+1}, ū)
+  − E_c(fields_n, ū)` (the work of the heating), `ū = (u_n + u_{n+1})/2`; the Rayleigh
+  dissipation as in the lone stepper. With ρ∞ = 1 the balance is exact per step. Measured
+  (bar fixed at one end on rollers, plane stress, ν = 0, P2, Δt = T/100): heated at once,
+  stored energy at rest `E s² A L` exactly, drift 2.1e-13 of it, largest kinetic energy
+  0.488 of it (the x half, sampled every T/100); heated by a one-period ramp, drift
+  1.3e-14, work 0.500011 of it (the y half, held by the rollers); 10 % stiffness damping
+  and a sudden 10 MPa traction, drift 5.1e-14 of the work, 7.35 % of it dissipated.
+  **Adaptive step.** No longer refused: the coupled adaptive loop measures an inertial
+  member by the Zienkiewicz–Xie estimate of the attempt with h; with only inertial and
+  quasi-static members, one solve per attempt (order 2); with a first-order member, its
+  halves as before (the order of its scheme) and the inertial estimate on the safe side; a
+  rejected attempt also restores velocity, acceleration, work and dissipation. A
+  displacement starting at rest has no size to be relative to, so `absolute_tolerance` now
+  bounds the fields of its unit and leaves the others relative
+  (`AdaptiveStepping.for_unit`; it must have the unit of at least one field of the step,
+  where the check of the ADR 0018 note of 2026-12-09 asked for every field). Measured (same
+  bar, ρ∞ = 1, end at 2.25 T): the solid alone in the step from its first mode shape,
+  errors 5.2e-2, 1.0e-2, 1.6e-3 of the amplitude at tol 1e-3, 1e-4, 1e-5 in 84, 189, 489
+  steps; heat (Crank–Nicolson, smooth source) and solid together, `absolute_tolerance: tol
+  × 1 mm`, errors 2.0e-2, 4.5e-3, 1.1e-3 of `α ΔT L` against a fixed step of T/2000 in 39,
+  81, 167 steps; slopes 0.62–0.82 (theory 2/3). All also under `mpirun -n 2`. **Not yet:**
+  the work of the reactions of a moving prescribed displacement; `zero_field_energy` for
+  couplings other than `thermal_expansion` (their terms count as loads); the Zienkiewicz–Xie
+  estimate in place of the halves when a mixed group's first-order members are cheap.

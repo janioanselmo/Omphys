@@ -60,6 +60,7 @@ time-marching", J. Comput. Finance 9 (2006) 89-112.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from itertools import pairwise
 from types import TracebackType
 from typing import Any
@@ -537,6 +538,19 @@ class NewtonThetaStepper:
         return self.state
 
 
+def for_field(step: Transient, context: FenicsxContext) -> Transient:
+    """Return ``step`` with the adaptive settings of the physics' field (its unit).
+
+    An ``absolute_tolerance`` of another unit (meant for another physics of the
+    step) is dropped: the field is then measured relative to its size.
+    """
+    setup = getattr(context, "setup", None)  # scripts and tests may pass a bare context
+    if step.adaptive is None or setup is None:
+        return step
+    adaptive = step.adaptive.for_unit(setup.interface.variables[0].unit)
+    return step if adaptive is step.adaptive else replace(step, adaptive=adaptive)
+
+
 def integrate(
     context: FenicsxContext,
     forms: LinearForms | BlockForms,
@@ -633,6 +647,7 @@ def integrate(
     the scheme and ``adaptive`` of the step do not apply to it, and ``state``
     is only the starting value of Newton's method.
     """
+    step = for_field(step, context)  # the absolute tolerance only in its unit
     times = step.span.times
     last = len(times) - 1
     context.time.value = times[0]
@@ -1318,6 +1333,7 @@ def integrate_second_order(
     SimulationError
         If a solve fails, or the adaptive step falls below ``min_step``.
     """
+    step = for_field(step, context)  # the absolute tolerance only in its unit
     times = step.span.times
     last = len(times) - 1
     update = context.update if context.time_dependent_conditions else None

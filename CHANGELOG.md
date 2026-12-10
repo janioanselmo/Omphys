@@ -22,6 +22,20 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   integration test `modules/heat/tests/integration/test_heat_surface_to_surface_comsol.py`
   (10 mm, serial and `mpirun -n 2`). The tutorial *Radiation between surfaces* gains a
   warm-up section and the transient comparison.
+- Dynamic physics in coupled groups, the rest (ADR 0028 note of 2026-12-09, ticket
+  `DYNAMICS_STUDIES`). **Energy balance:** `engine.dynamics[].energies[]` of a coupled
+  dynamic member now lists `work_J` and `dissipated_J`, and `strain_J` is the stored
+  elastic energy, with a thermal strain that of the strain left after the thermal one; a
+  coupling may give the energy its terms store at a zero field (`zero_field_energy`,
+  `CouplingEnergy`; `thermal_expansion` does), and the heating's work enters the work.
+  Verified (bar fixed at one end, plane stress, ρ∞ = 1): suddenly heated, stored energy
+  at rest `E (αΔT)² A L` exactly and kinetic + stored constant to 2.1e-13; heated by a
+  ramp, balance closed to 1.3e-14 and work 0.500011 of it; with Rayleigh damping and a
+  sudden traction, to 5.1e-14. **Adaptive steps** for coupled physics with inertia (no
+  longer refused): the Zienkiewicz–Xie estimate of the generalized-α member inside the
+  coupled adaptive loop, one solve per attempt when the other members are quasi-static.
+  Verified: error ∝ tol^0.70 (solid alone from its first mode) and tol^0.67 (heat and
+  solid together), theory 2/3; serial and `mpirun -n 2`.
 - Several species in one model (`SPECIES_MULTIPLE`, ADR 0035): a physics setup may name its
   own field with `physics.<label>.field`, where the physics allows it
   (`PhysicsInterface.renamable_field`, `with_field`; names that mean something in
@@ -145,7 +159,7 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   transient step now works when physics are coupled, segregated or monolithic: ADR 0023's
   step doubling on the whole group, the error the largest of the fields' relative errors,
   each on its own scale; the manifest's `coupling` entry lists the accepted steps
-  (`adaptive.steps_s`). Still refused for coupled physics with inertia. New
+  (`adaptive.steps_s`). With inertia: see the dynamic-physics entry above. New
   `coupling.acceleration: none | aitken | anderson` and `coupling.history` (Anderson's
   depth, default 5). Verified: coupled MMS error ∝ tol^0.51 (Euler) and tol^0.64
   (Crank-Nicolson), both strategies; Joule-heated copper wire within 1.6e-3 K of a fine
@@ -710,6 +724,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- An adaptive `absolute_tolerance` now bounds the fields of its unit and leaves the others
+  relative to their size; it must have the unit of at least one field of the step (it had
+  to fit every field, which made it impossible in a group of a temperature and a
+  displacement, where a displacement starting at rest needs one).
+- An expression that folds to a constant through a zero factor (`473.15[K] + 0[K/m]*x` on a
+  temperature condition or an initial value) no longer stops `omphys run` with
+  `RuntimeError: Could not extract MPI communicator for Expression` (ticket
+  `EXPRESSION_CONSTANT_FOLD`). UFL simplifies `0 * x` to zero, leaving a number with no mesh;
+  `FenicsxContext` now interpolates such a value as the constant it is. Test: a slab with
+  folded conditions and initial value gives the same fields as the plain constants (serial
+  and `mpirun -n 2`).
 - FreeCAD add-on, `docker` mode (follow-up of the non-root engine image, PR #135): on Linux
   and macOS the container now runs as the current user (`docker run --user <uid>:<gid>`), so
   a working folder of a user whose uid is not 1000 is writable and the results belong to

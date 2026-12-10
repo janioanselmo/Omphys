@@ -24,7 +24,7 @@ the same (globally reduced) error take the same branch.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from omphys.domain.shared import InvariantViolationError, Quantity
 
@@ -79,7 +79,9 @@ class AdaptiveStepping:
         Absolute local error allowed per step, in the unit of the field (the
         model checks the dimension). A step is accepted when its error is at
         most ``absolute_tolerance + tolerance * max|u|`` (ADR 0023, answer 2);
-        none by default (relative only).
+        none by default (relative only). With physics of several units in a
+        step it bounds the fields of its unit only, the others being measured
+        relative to their size (:meth:`for_unit`).
     initial_step : Quantity, optional
         First step to try, in s; by default :data:`INITIAL_FRACTION` of the
         output interval.
@@ -105,6 +107,16 @@ class AdaptiveStepping:
     min_step: Quantity | None = None
     max_step: Quantity | None = None
     absolute_tolerance: Quantity | None = None
+
+    def for_unit(self, unit: str) -> AdaptiveStepping:
+        """Return these settings for a field in ``unit``.
+
+        Without the absolute tolerance unless it has that unit's dimension (a
+        displacement's metres do not bound a temperature in a coupled group).
+        """
+        if self.absolute_tolerance is None or self.absolute_tolerance.has_dimension_of(unit):
+            return self
+        return replace(self, absolute_tolerance=None)
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -232,16 +244,21 @@ class StepController:
             return now + remaining / 2
         return now + step
 
-    def relative_error(self, difference: float, size: float) -> float:
+    def relative_error(
+        self, difference: float, size: float, absolute: float | None = None
+    ) -> float:
         """Error estimate ``difference`` (SI) of a field of size ``size`` (SI), for :meth:`judge`.
 
         Returns ``difference / (size + absolute / tolerance)``: compared with
         the tolerance in :meth:`judge`, the step passes when ``difference <=
         absolute + tolerance * size``. With no absolute tolerance it is the
         error relative to the size of the field; ``inf`` for a nonzero
-        difference on a field of size and tolerance zero.
+        difference on a field of size and tolerance zero. ``absolute`` (SI)
+        replaces :attr:`absolute` for one field of a group (see
+        :meth:`AdaptiveStepping.for_unit`).
         """
-        scale = size + self.absolute / self.tolerance
+        floor = self.absolute if absolute is None else absolute
+        scale = size + floor / self.tolerance
         if scale > 0:
             return difference / scale
         return 0.0 if difference == 0 else math.inf
