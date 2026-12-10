@@ -11,6 +11,28 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Nearly incompressible and incompressible solids (ticket `SOLID_MECHANICS_MODULE`, ADR 0037):
+  `solid_mechanics` takes `options: {formulation: mixed}` (with `discretization: {degree: 2}`),
+  displacement and pressure on Taylor-Hood P2-P1 elements, which do not lock as ν → 0.5
+  (`poissons_ratio: 0.5` allowed), for `linear_elastic` (σ = 2μ dev ε − p I, p = −K tr ε) and
+  the new `material_model: incompressible_neo_hookean` (uncoupled, ψ = μ/2 (Ī₁ − 3) + K/2 (J −
+  1)², perturbed Lagrangian, J = 1 exactly at ν = 0.5; total Lagrangian, Newton). New derived
+  field `pressure` (Pa); von Mises, Cauchy components and reactions as before. Core: a
+  formulation may return a mixed space (`LinearForms.primary`); the backend writes, probes,
+  summarises and computes reactions on the field's part (`fenicsx/mixed.py`, `FieldView`) and
+  refuses mixed setups in couplings, eigenvalue steps, contact interfaces and with inertia
+  (`coupled.py`, `eigen.py`, `blocks.py` untouched). Measured (serial and `mpirun -n 2`): MMS L2
+  rates (displacement, pressure) linear plane strain 2.96, 2.26 and axisymmetric 2.97, 2.10 at
+  ν = 0.4999 and 0.5, 3D 2.98, 2.51 at ν = 0.5, incompressible neo-Hookean plane strain 2.96,
+  2.28 (ν = 0.5 and 0.4999) and axisymmetric 2.98, 2.18; locking contrast in plane strain: P1
+  displacement at ν = 0.4999 is 11 to
+  73 times worse than at ν = 0.3 (rate 0.56), Taylor-Hood equal at ν = 0.3, 0.4999 and 0.5 (rate
+  2.96); Lamé's cylinder (ν = 0.3, 0.4999, 0.5) bore displacement to 1.1e-6, pressure to
+  1.1e-4, von Mises 2.5e-4, radial force exact; uniaxial incompressible neo-Hookean (3D, plane
+  strain,
+  axisymmetric; stretch 1.1, 1.5, 0.7) to 1e-8. Docs: theory (*Nearly incompressible and
+  incompressible solids*), model-file reference (*Physics options*); example
+  `examples/solid/rubber_pad` (bonded rubber disc squeezed 10 %, 11.2 kN).
 - Physics-level parameters (ADR 0027 section 2, accepted 2026-12-10 through ADR 0032 answer
   2): a physics declares `PhysicsInterface.parameters` (a tuple of `ParameterSpec`; the new
   `ParameterSpec.default` gives an optional one a value); a model writes them once under

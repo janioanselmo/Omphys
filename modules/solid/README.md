@@ -13,7 +13,7 @@ Status: linear elasticity, stationary, hyperelasticity (below), and natural freq
 (3D, `2d_axisymmetric`, and plane 2D in plane strain) and
 `solid_mechanics_plane_stress` (plane 2D in plane stress). Field `displacement`
 (m, a vector); isotropic material with `youngs_modulus` (Pa), `poissons_ratio`
-(below 0.5) and, for gravity and natural modes, `density`. Conditions `fixed`,
+(below 0.5; up to 0.5 with `formulation: mixed`) and, for gravity and natural modes, `density`. Conditions `fixed`,
 `prescribed_displacement` (by component; the others free), `traction` (Pa, by
 component) and `pressure` (Pa, normal, positive pushes); sources `body_force`
 (N/m³) and `gravity` (m/s², with the density). Vector components are named after
@@ -42,9 +42,16 @@ step and loads (or prescribed displacements) that vary with `t`; outputs the Cau
 `von_mises_stress` and `cauchy_stress_<ij>`. Loads and prescribed displacements may vary in
 time for every material model.
 
+Nearly incompressible and incompressible materials (ADR 0037): `options: {formulation:
+mixed}` with `discretization: {degree: 2}` solves the displacement and the pressure on
+Taylor-Hood P2-P1 elements, which do not lock as `ν → 0.5` (`ν = 0.5` allowed), with
+`linear_elastic` or `material_model: incompressible_neo_hookean` (uncoupled, `ψ = μ/2 (Ī₁ − 3)
++ K/2 (J − 1)²`, large deformations); outputs the derived field `pressure` (Pa) too. Example:
+`examples/solid/rubber_pad`.
+
 Not yet: prestressed modes and buckling, hyperelastic plane stress, thermal expansion and
-dynamics with a hyperelastic model, incompressible materials (mixed form; what it needs is in
-ADR 0034), anisotropic materials.
+dynamics with a hyperelastic or mixed model, natural modes and couplings with the mixed form,
+anisotropic materials.
 
 ## Decisions (Jânio, 2026-12-09)
 

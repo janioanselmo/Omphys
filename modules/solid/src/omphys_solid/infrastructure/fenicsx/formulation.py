@@ -90,6 +90,49 @@ axisymmetric). The reaction forces are those of the residual: the force on the
 deformed body, in N (or N/m). Plane stress and eigenstrains (thermal expansion)
 are refused with a hyperelastic model, as are inertia and natural modes (the
 backend refuses nonlinear terms there).
+
+Mixed displacement-pressure formulation (``formulation: mixed``, ADR 0037), for
+nearly incompressible and incompressible materials: the unknowns are the
+displacement :math:`\mathbf{u}` (vector P2) and the pressure :math:`p` (P1, Pa),
+Taylor-Hood elements, inf-sup stable, so neither locks as :math:`\nu \to 0.5`.
+With :math:`\mu = E / (2 (1 + \nu))` and the bulk compliance :math:`1/K = 3 (1 - 2
+\nu) / E` (zero at :math:`\nu = 0.5`: exact incompressibility), for every
+:math:`(\mathbf{v}, q)`:
+
+- ``linear_elastic`` (the same material as the displacement form):
+
+  .. math::
+
+      \int_\Omega 2 \mu \operatorname{dev} \boldsymbol{\varepsilon}(\mathbf{u}) :
+      \boldsymbol{\varepsilon}(\mathbf{v}) - p \operatorname{tr}
+      \boldsymbol{\varepsilon}(\mathbf{v}) - q \left(\operatorname{tr}
+      \boldsymbol{\varepsilon}(\mathbf{u}) + \frac{p}{K}\right) dx = L(\mathbf{v}),
+
+  so :math:`\boldsymbol{\sigma} = 2 \mu \operatorname{dev} \boldsymbol{\varepsilon} -
+  p \mathbf{I}` and :math:`p = -K \operatorname{tr} \boldsymbol{\varepsilon} = -\tfrac13
+  \operatorname{tr} \boldsymbol{\sigma}` (3x3 tensors: :math:`\varepsilon_{zz} = 0` in
+  plane strain, the hoop strain when axisymmetric);
+- ``incompressible_neo_hookean``, the uncoupled neo-Hookean :math:`\psi =
+  \tfrac{\mu}{2} (\bar I_1 - 3) + \tfrac{K}{2} (J - 1)^2`, :math:`\bar I_1 = J^{-2/3}
+  \operatorname{tr}(\mathbf{F}^T \mathbf{F})`, in the perturbed Lagrangian form
+  (total Lagrangian, Newton's method):
+
+  .. math::
+
+      \int_\Omega \left(\mathbf{P}_{iso} - p J \mathbf{F}^{-T}\right) : \nabla \mathbf{v}
+      - q \left(J - 1 + \frac{p}{K}\right) dX = \text{loads},
+      \qquad \mathbf{P}_{iso} = \mu J^{-2/3} \left(\mathbf{F} - \tfrac13 I_1
+      \mathbf{F}^{-T}\right),
+
+  so the Cauchy stress is :math:`J^{-1} \mathbf{P}_{iso} \mathbf{F}^T - p \mathbf{I}` and
+  :math:`p = -K (J - 1)` its pressure; for small strains it is the linear form above.
+
+The forms are on one mixed space (``LinearForms.primary`` 0): the backend writes,
+samples and summarises the displacement and reports the reactions of the momentum
+equations (:class:`~omphys.infrastructure.fenicsx.mixed.FieldView`); the pressure is
+the derived field ``pressure`` (Pa), next to the von Mises stress (and the Cauchy
+components of the neo-Hookean). Inertia, natural modes, eigenstrains (couplings)
+and contact interfaces are refused with the mixed form for now.
 """
 
 from __future__ import annotations
@@ -119,8 +162,13 @@ FORCE_UNITS = {"m^2": "N", "m": "N/m"}
 MATERIAL_MODEL = "material_model"
 """Option of the setup that picks the constitutive model (ADR 0034)."""
 LINEAR = "linear_elastic"
-HYPERELASTIC = ("saint_venant_kirchhoff", "neo_hookean")
+HYPERELASTIC = ("saint_venant_kirchhoff", "neo_hookean", "incompressible_neo_hookean")
 """Material models solved in the total Lagrangian form (large deformations)."""
+FORMULATION = "formulation"
+"""Option of the setup that picks the unknowns: ``displacement`` or ``mixed`` (ADR 0037)."""
+MIXED = "mixed"
+PRESSURE = "pressure"
+"""Name of the pressure of the mixed form, a derived field."""
 QUADRATURE_EXTRA = 2
 """Quadrature degree of the hyperelastic forms: twice the element degree plus this."""
 
@@ -190,8 +238,8 @@ class SolidFenicsxFormulation:
             if isinstance(model, ConstantModel) and model.value.si_value >= 0.5:
                 msg = (
                     f"material {material.id if material else '?'}: poissons_ratio 0.5 "
-                    "(incompressible) needs a mixed formulation, not available yet; use a "
-                    "value below 0.5"
+                    "(incompressible) needs the mixed formulation: options: {formulation: "
+                    "mixed} and discretization: {degree: 2}"
                 )
                 raise SimulationError(msg)
         mu = young / (2 * (1 + nu))
@@ -206,6 +254,64 @@ class SolidFenicsxFormulation:
             return setup.option(MATERIAL_MODEL)
         except UnknownEntityError:  # plane stress offers no choice
             return LINEAR
+
+    def mixed(self, setup: PhysicsSetup) -> bool:
+        """Whether the setup is solved with the displacement and the pressure (ADR 0037)."""
+        try:
+            return setup.option(FORMULATION) == MIXED
+        except UnknownEntityError:  # plane stress offers no choice
+            return False
+
+    def shear_and_compliance(self, context: FenicsxContext) -> tuple[Any, Any]:
+        """Return the shear modulus mu (Pa) and the bulk compliance 1/K = 3 (1 - 2 nu) / E (1/Pa).
+
+        The compliance is zero at nu = 0.5 (exact incompressibility), where the
+        Lamé lambda is infinite: the mixed form never uses lambda.
+        """
+        young = context.material_field("youngs_modulus")
+        nu = context.material_field("poissons_ratio")
+        return young / (2 * (1 + nu)), 3 * (1 - 2 * nu) / young
+
+    def strain_3d(self, context: FenicsxContext, u: Any) -> Any:
+        """Small strain as a 3x3 tensor (``eps_zz = 0`` in plane strain)."""
+        import ufl
+
+        eps = self.strain(context, u)
+        if eps.ufl_shape[0] == 3:
+            return eps
+        return ufl.as_matrix([[eps[0, 0], eps[0, 1], 0], [eps[1, 0], eps[1, 1], 0], [0, 0, 0]])
+
+    def isochoric_piola(self, F: Any, mu: Any) -> Any:  # noqa: N803
+        """First Piola-Kirchhoff stress of mu/2 (J^(-2/3) I1 - 3), in Pa (module docstring)."""
+        import ufl
+
+        first = ufl.tr(F.T * F)
+        return mu * ufl.det(F) ** (-2.0 / 3.0) * (F - first / 3 * ufl.inv(F).T)
+
+    def taylor_hood(self, context: FenicsxContext, size: int) -> Any:
+        """Mixed element of the displacement (vector, the degree) and the pressure (one less).
+
+        Raises
+        ------
+        SimulationError
+            If the displacement degree is below 2.
+        """
+        import basix.ufl
+
+        degree = self.element_degree(context)
+        if degree < 2:
+            msg = (
+                f"physics {context.setup.label}: formulation mixed uses Taylor-Hood elements "
+                f"(displacement P2, pressure P1): set discretization: {{degree: 2}}, not {degree}"
+            )
+            raise SimulationError(msg)
+        cell = context.mesh.basix_cell()
+        return basix.ufl.mixed_element(
+            [
+                basix.ufl.element("Lagrange", cell, degree, shape=(size,)),
+                basix.ufl.element("Lagrange", cell, degree - 1),
+            ]
+        )
 
     def hyperelastic(self, setup: PhysicsSetup) -> bool:
         """Whether the setup is solved in the total Lagrangian form (large deformations)."""
@@ -305,6 +411,12 @@ class SolidFenicsxFormulation:
         context.store[EIGENSTRAIN_KEY + ".list"] = added
 
         def add(eps: Any, v: Any) -> Any:
+            if self.mixed(context.setup):
+                msg = (
+                    f"physics {context.setup.label}: an eigenstrain (thermal expansion) with "
+                    "formulation mixed is not available yet (ADR 0037)"
+                )
+                raise SimulationError(msg)
             if self.hyperelastic(context.setup):
                 msg = (
                     f"physics {context.setup.label}: an eigenstrain (thermal expansion) with "
@@ -394,15 +506,34 @@ class SolidFenicsxFormulation:
         axes = self.axes(context)
         size = len(axes)
         self._publish_eigenstrain(context)
-        space = context.function_space(("Lagrange", self.element_degree(context), (size,)))
-        u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        mixed = self.mixed(setup)
+        if mixed:  # displacement and pressure on one Taylor-Hood space (ADR 0037)
+            space = context.function_space(self.taylor_hood(context, size))
+            displacements = space.sub(0)
+            trial, test = ufl.TrialFunction(space), ufl.TestFunction(space)
+            u, p = ufl.split(trial)
+            v, q = ufl.split(test)
+        else:
+            space = context.function_space(("Lagrange", self.element_degree(context), (size,)))
+            displacements = space
+            trial = u = ufl.TrialFunction(space)
+            test = v = ufl.TestFunction(space)
         dx = context.dx()
-        lam, mu = self.lame(context)
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
         hyperelastic = self.hyperelastic(setup)
         if hyperelastic:  # the whole internal force is in the nonlinear terms
-            a = zero * ufl.inner(u, v) * dx
+            a = zero * ufl.inner(trial, test) * dx
+        elif mixed:
+            mu, compliance = self.shear_and_compliance(context)
+            eu, ev = self.strain_3d(context, u), self.strain_3d(context, v)
+            a = (
+                2 * mu * ufl.inner(ufl.dev(eu), ev)
+                - p * ufl.tr(ev)
+                - q * ufl.tr(eu)
+                - compliance * p * q
+            ) * dx
         else:
+            lam, mu = self.lame(context)
             a = ufl.inner(self.stress(context, u, lam, mu), self.strain(context, v)) * dx
         rhs: Any = zero * v[0] * dx
         bcs = []
@@ -411,7 +542,9 @@ class SolidFenicsxFormulation:
             kind = str(condition.type)
             p = condition.parameters
             owner = f"boundary condition {kind}"
-            if kind == "fixed":
+            if kind == "fixed" and mixed:
+                bcs.append(_fixed_bc(context, displacements, condition.boundaries))
+            elif kind == "fixed":
                 dofs = context.boundary_dofs(space, condition.boundaries)
                 bcs.append(fem.dirichletbc(np.zeros(size, dtype=default_scalar_type), dofs, space))
             elif kind == "prescribed_displacement":
@@ -426,7 +559,9 @@ class SolidFenicsxFormulation:
                     raise SimulationError(msg)
                 for i in given:
                     value = p.value(f"displacement_{axes[i]}")
-                    bcs.append(_component_bc(context, space, i, condition.boundaries, value))
+                    bcs.append(
+                        _component_bc(context, displacements, i, condition.boundaries, value)
+                    )
             elif kind == "traction":
                 t = self._vector(context, setup, owner, p, "traction", axes)
                 rhs += ufl.dot(t, v) * context.ds(condition.boundaries)
@@ -458,7 +593,7 @@ class SolidFenicsxFormulation:
                     "solid mechanics formulation"
                 )
                 raise SimulationError(msg)
-        return LinearForms(FIELD, space, a, rhs, bcs)
+        return LinearForms(FIELD, space, a, rhs, bcs, primary=0 if mixed else None)
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
         """Build the inertia ``m(u, v) = rho u . v dx`` (ADR 0028), in kg/m^3 times the field.
@@ -474,6 +609,12 @@ class SolidFenicsxFormulation:
         """
         import ufl
 
+        if self.mixed(setup):
+            msg = (
+                f"physics {setup.label}: formulation mixed is not solved with inertia or for "
+                "natural modes yet (ADR 0037)"
+            )
+            raise SimulationError(msg)
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         rho = context.material_field("density")
         return rho * ufl.inner(u, v) * context.dx()
@@ -492,12 +633,39 @@ class SolidFenicsxFormulation:
             return None
         import ufl
 
+        if self.mixed(setup):  # incompressible_neo_hookean (ADR 0037)
+            displacement, p = ufl.split(u)
+            v, q = ufl.split(ufl.TestFunction(u.function_space))
+            degree = u.function_space.sub(0).ufl_element().embedded_superdegree
+            quadrature = 2 * degree + QUADRATURE_EXTRA
+            mu, compliance = self.shear_and_compliance(context)
+            F = self.deformation_gradient(context, displacement)  # noqa: N806
+            J = ufl.det(F)  # noqa: N806
+            P = self.isochoric_piola(F, mu) - p * J * ufl.inv(F).T  # noqa: N806
+            dx = with_degree(context.dx(), quadrature)
+            form = ufl.inner(P, self.gradient_3d(context, v)) * dx
+            form += -q * (J - 1 + compliance * p) * dx
+            return NonlinearTerms(form + self._follower(context, setup, F, v, quadrature), 0.0)
         v = ufl.TestFunction(u.function_space)
         quadrature = 2 * u.function_space.ufl_element().embedded_superdegree + QUADRATURE_EXTRA
         lam, mu = self.lame(context)
         F = self.deformation_gradient(context, u)  # noqa: N806
         dx = with_degree(context.dx(), quadrature)
         form = ufl.inner(self.piola(setup, F, lam, mu), self.gradient_3d(context, v)) * dx
+        return NonlinearTerms(form + self._follower(context, setup, F, v, quadrature), 0.0)
+
+    def _follower(
+        self,
+        context: FenicsxContext,
+        setup: PhysicsSetup,
+        F: Any,  # noqa: N803
+        v: Any,
+        quadrature: int,
+    ) -> Any:
+        """Return the follower pressures ``p J F^-T N . v`` on the setup's boundaries (or 0)."""
+        import ufl
+
+        form: Any = 0
         normal = ufl.FacetNormal(context.mesh)
         n3 = normal if normal.ufl_shape[0] == 3 else ufl.as_vector([normal[0], normal[1], 0])
         v3 = v if len(v.ufl_shape) and v.ufl_shape[0] == 3 else ufl.as_vector([v[0], v[1], 0])
@@ -507,7 +675,7 @@ class SolidFenicsxFormulation:
                 pressure = context.value(condition.parameters.value("pressure"))
                 ds = with_degree(context.ds(condition.boundaries), quadrature)
                 form += pressure * ufl.dot(area, v3) * ds
-        return NonlinearTerms(form, 0.0)
+        return form
 
     def boundary_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -529,22 +697,47 @@ class SolidFenicsxFormulation:
         """Return the von Mises stress, projected onto the displacement's Lagrange degree.
 
         A hyperelastic setup also gets the components of the Cauchy stress
-        (``cauchy_stress_<ij>``, module docstring).
+        (``cauchy_stress_<ij>``, module docstring); a mixed one (ADR 0037) its
+        pressure (``pressure``, the P1 unknown itself), and ``u`` is then the
+        mixed function of the displacement and the pressure.
         """
-        lam, mu = self.lame(context)
-        degree = u.function_space.ufl_element().embedded_superdegree
+        import ufl
+
         hyperelastic = self.hyperelastic(setup)
+        derived: list[DerivedField] = []
+        if self.mixed(setup):
+            displacement, p = ufl.split(u)
+            degree = u.function_space.sub(0).ufl_element().embedded_superdegree
+            mu, _ = self.shear_and_compliance(context)
+            if hyperelastic:
+                F = self.deformation_gradient(context, displacement)  # noqa: N806
+                isochoric = self.isochoric_piola(F, mu) * F.T / ufl.det(F)
+                sigma = isochoric - p * ufl.Identity(3)
+            else:
+                strain = self.strain_3d(context, displacement)
+                sigma = 2 * mu * ufl.dev(strain) - p * ufl.Identity(3)
+            pressure = DerivedField(PRESSURE, "Pa", u.sub(1).collapse())
+        else:
+            lam, mu = self.lame(context)
+            degree = u.function_space.ufl_element().embedded_superdegree
+            if hyperelastic:
+                sigma = self.cauchy(context, u, lam, mu)
+            else:
+                sigma = self.stress_3d(context, u, lam, mu)
+            pressure = None
         quadrature = 2 * degree + QUADRATURE_EXTRA if hyperelastic else None
+        deviator = ufl.dev(sigma)
         stress = project(
             context,
-            self.von_mises(context, u, lam, mu),
+            ufl.sqrt(1.5 * ufl.inner(deviator, deviator)),
             ("Lagrange", degree),
             f"omphys_vm_{setup.label}_",
             quadrature,
         )
-        derived = [DerivedField("von_mises_stress", "Pa", stress)]
+        derived.append(DerivedField("von_mises_stress", "Pa", stress))
+        if pressure is not None:
+            derived.append(pressure)
         if hyperelastic:
-            sigma = self.cauchy(context, u, lam, mu)
             for name, (i, j) in cauchy_components(context).items():
                 derived.append(
                     DerivedField(
@@ -651,6 +844,19 @@ def _check_axes(
             f"components are {', '.join(axes)}"
         )
         raise SimulationError(msg)
+
+
+def _fixed_bc(context: FenicsxContext, space: Any, boundaries: tuple[Identifier, ...]) -> Any:
+    """Return a fixed support on the displacement sub-space of a mixed space (all zero)."""
+    import numpy as np
+    from dolfinx import fem
+
+    collapsed, _ = space.collapse()
+    facets = np.concatenate(
+        [context.facet_tags.find(context.facet_tag(b)) for b in boundaries]
+    ).astype(np.int32)
+    dofs = fem.locate_dofs_topological((space, collapsed), context.dimension - 1, facets)
+    return fem.dirichletbc(fem.Function(collapsed), dofs, space)
 
 
 def _component_bc(

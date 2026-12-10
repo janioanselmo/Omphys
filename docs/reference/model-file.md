@@ -850,7 +850,8 @@ A physics may offer choices among named alternatives, made once per setup under
 
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
-| `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations; see the [solid mechanics theory page](../theory/solid-mechanics.md)) |
+| `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
+| `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 
 ```yaml
 physics:
@@ -858,6 +859,21 @@ physics:
     type: solid_mechanics
     options: {material_model: neo_hookean}
 ```
+
+and, for an incompressible rubber (`poissons_ratio: 0.5`):
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    options: {material_model: incompressible_neo_hookean, formulation: mixed}
+    discretization: {degree: 2}
+```
+
+`formulation: mixed` writes the pressure (Pa, minus the mean normal stress) as the
+derived field `pressure`, next to `von_mises_stress`. It is refused, for now, with
+`dynamics: dynamic`, in eigenfrequency steps, in couplings (`thermal_expansion`)
+and with contact interfaces.
 
 ## Physics parameters
 
