@@ -96,13 +96,15 @@ Theory: [Solid mechanics](../theory/solid-mechanics.md).
 
 ## Species transport (`omphys-species`)
 
-One diluted species carried by a given velocity, diffusing and reacting.
+One diluted species carried by a given velocity, diffusing and reacting. A model holds
+several species as several setups, each naming its concentration (`field: c_a`), coupled
+by reactions written in `species_source` (example `examples/species/consecutive_reactions`).
 
 | | |
 | --- | --- |
 | Material property | `diffusivity` (m²/s), constant or tabulated in the concentration or in another physics' field |
 | Boundary conditions | `concentration`, `molar_flux` (mol/(m²·s), inward), `mass_transfer` (coefficient in m/s and external concentration), `outflow`; no condition = impermeable |
-| Sources | `advection` (velocity in m/s, SUPG stabilisation on by default), `reaction` (first order, rate constant in 1/s), `species_source` (mol/(m³·s)), `diffusion` (a diffusivity in space and fields, replacing the material's) |
+| Sources | `advection` (velocity in m/s, SUPG stabilisation on by default), `reaction` (first order, rate constant in 1/s), `species_source` (mol/(m³·s); may read other species), `diffusion` (a diffusivity in space and fields, replacing the material's) |
 | Boundary quantity | `molar_flow` (mol/s, positive leaving) |
 | Time | backward Euler, Crank-Nicolson, fixed or adaptive step |
 
