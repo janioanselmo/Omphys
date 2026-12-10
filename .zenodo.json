@@ -5,7 +5,20 @@
   "creators": [
     {
       "name": "Anselmo, Jânio",
-      "orcid": "0009-0000-3784-0204"
+      "orcid": "0009-0000-3784-0204",
+      "affiliation": "Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil"
+    },
+    {
+      "name": "Antônio Júnior, Afrânio de Castro",
+      "affiliation": "Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil"
+    },
+    {
+      "name": "Pintarelli, Guilherme Brasil",
+      "affiliation": "Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil"
+    },
+    {
+      "name": "Suzuki, Daniela Ota Hisayasu",
+      "affiliation": "Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil"
     }
   ],
   "license": "bsd-3-clause",
