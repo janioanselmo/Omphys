@@ -544,9 +544,10 @@ def for_field(step: Transient, context: FenicsxContext) -> Transient:
     An ``absolute_tolerance`` of another unit (meant for another physics of the
     step) is dropped: the field is then measured relative to its size.
     """
-    if step.adaptive is None:
+    setup = getattr(context, "setup", None)  # scripts and tests may pass a bare context
+    if step.adaptive is None or setup is None:
         return step
-    adaptive = step.adaptive.for_unit(context.setup.interface.variables[0].unit)
+    adaptive = step.adaptive.for_unit(setup.interface.variables[0].unit)
     return step if adaptive is step.adaptive else replace(step, adaptive=adaptive)
 
 
