@@ -10,9 +10,10 @@ model. Everything here follows the code:
 - weak form (FEniCSx): `modules/species/src/omphys_species/infrastructure/fenicsx/formulation.py`;
 - time integration (θ scheme, adaptive step, ADR 0023): `core/src/omphys/infrastructure/fenicsx/transient.py`.
 
-This first piece covers **one** species, diluted in a medium whose velocity is
-given. Several species, reactions between species and the coupling with a
-computed flow or with heat transfer come later.
+Each setup of the physics is **one** species, diluted in a medium whose velocity
+is given; a model holds several species as several setups, coupled by reactions
+([Several species](#several-species), ADR 0035). The coupling with a computed
+flow comes later.
 
 ## Strong form
 
@@ -139,6 +140,62 @@ takes either a fixed concentration or the inflow $N_0 = (-\mathbf{u} \cdot
 \mathbf{n}) c_{in}$ as a `molar_flux` (the Danckwerts condition). This
 conservative form (total flux on the boundary, exact `molar_flow`) is kept
 (Jânio, 2026-12-09).
+
+### Several species
+
+Species $A_1, \dots, A_n$ diluted in the same medium each solve the equation above
+with their own diffusivity, conditions and sources; they interact only through
+the reactions, whose rates enter the production $R_i$ of each species:
+
+$$
+\frac{\partial c_i}{\partial t} + \nabla \cdot (-D_i \nabla c_i + \mathbf{u} c_i)
++ k_i c_i = R_i(c_1, \dots, c_n), \qquad i = 1, \dots, n.
+$$
+
+A model writes one `species_transport` setup per species, each naming its
+concentration with `field` (ADR 0035; without it every setup would solve a field
+called `concentration`, which no expression could tell apart). A reaction
+$A \to B$ of rate $k c_A$ is written twice, as the balance of each species
+demands: on A as a `reaction` of rate constant $k$ (or any consumption), on B as
+a `species_source` whose `production_rate` reads A's field:
+
+```yaml
+physics:
+  a:
+    type: species_transport
+    field: c_a
+    sources: [{type: reaction, rate_constant: 4e-3 1/s}]
+  b:
+    type: species_transport
+    field: c_b
+    sources:
+      - {type: diffusion, diffusivity: 5e-10 m^2/s}       # B's diffusivity
+      - {type: species_source, production_rate: {expression: "4e-3[1/s]*c_a"}}
+```
+
+The `production_rate` may read any field of the other physics (other species,
+a temperature) and the species' own concentration. A production in other fields
+only is a known right-hand side for this species, $\int_\Omega R \, v \, dx$,
+evaluated with the other concentrations the backend hands the formulation
+(ADR 0018): the latest result of the species solved before it, or the latest
+iterate of a group of species that read each other. A production in the
+species' own concentration (an autocatalytic or reversible term written on one
+side) goes to the nonlinear terms, $-\int_\Omega R(c_i, \dots) \, v \, dx$, and
+is solved with Newton's method (exact UFL Jacobian), with SUPG like the other
+sources.
+
+The core orders the solves (ADR 0018): for $A \to B \to C$ each species reads
+only the one before, so A, B and C are solved once each, in that order; a
+reversible reaction $A \rightleftharpoons B$ makes A and B a coupled group, solved
+segregated (each in turn until they agree, `coupling:` settings) or monolithic
+(one Newton's method on both). In a transient step the group is solved at every
+instant, and the θ scheme weights the production read from A at $t_n$ and
+$t_{n+1}$ like B's own terms, so Crank-Nicolson stays second order in B (the batch
+test below).
+
+The material's `diffusivity` serves the species that give none; a species with
+another diffusivity gives it with a `diffusion` source (a constant, or an
+expression in space, its own concentration or other fields).
 
 ## Weak form
 
@@ -301,8 +358,28 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
   - manufactured solution in plane 2D with a second-order and a
     Michaelis-Menten consumption and advection: L2 rates P1 2.02 (1.99 with
     SUPG), P2 3.02 (3.02 with SUPG).
-- **Example** (`test_species_example.py`): the reactive channel below against its
-  plug-flow solution.
+- **Several species** (`test_species_multiple.py`), through `omphys run`, each
+  species with its own `field`:
+  - manufactured solution of a reversible pair $A \rightleftharpoons B$ (a two-way
+    coupled group, segregated to a tolerance of $10^{-11}$) on the unit square,
+    $a = \sin \pi x \sin \pi y$, $b = 16 x (1-x) y (1-y)$, different diffusivities;
+    RMS error over a 7 × 7 grid of probes, rates between the two finest meshes
+    (unstructured, so the rate between the coarser pair varies): P1 2.22 (A) and
+    2.08 (B), P2 2.90 and 2.87;
+  - steady consecutive reaction $A \to B \to$ in a slab (A fixed at the surface,
+    B swept away there, both impermeable at the centre), against
+    $c_A = c_0 \cosh(m_1 (L-x)) / \cosh(m_1 L)$ and
+    $c_B = \alpha [\cosh(m_1 (L-x)) - \cosh(m_1 L) \cosh(m_2 (L-x)) / \cosh(m_2 L)]$,
+    $m_i = \sqrt{k_i / D_i}$, $\alpha = k_1 c_0 / (\cosh(m_1 L)(k_2 - D_B m_1^2))$:
+    P2, concentrations and both surface flows to $3 \times 10^{-10}$; the same with A's
+    consumption written as a production in its own concentration (Newton's method);
+  - batch $A \to B \to$ (uniform, transient, Crank-Nicolson),
+    $c_B = c_0 k_1 / (k_2 - k_1) (e^{-k_1 t} - e^{-k_2 t})$: errors at $t$ = 1 s
+    $1.1 \times 10^{-4}$ (A) and $3.4 \times 10^{-5}$ (B) with 0.025 s steps, order
+    2.00 to 2.06 in both.
+- **Examples** (`test_species_example.py`): the reactive channel below against its
+  plug-flow solution, and `examples/species/consecutive_reactions` (the slab
+  above with a catalyst's values) against its closed form.
 
 ## Tutorial: a reactive channel
 
