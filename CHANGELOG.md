@@ -624,6 +624,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- FreeCAD add-on, `docker` mode (follow-up of the non-root engine image, PR #135): on Linux
+  and macOS the container now runs as the current user (`docker run --user <uid>:<gid>`), so
+  a working folder of a user whose uid is not 1000 is writable and the results belong to
+  that user; on Windows nothing is passed (Docker Desktop maps the permissions). New
+  preference `DockerUser`: empty for this automatic choice, `none` for the image's user
+  (`omphys`, uid 1000), any other value passed to `--user` as is. Not in the engine file
+  (schema unchanged): the uid is a property of whoever runs FreeCAD, read at run time, not
+  of the installed engine. The image's entrypoint already handled an unknown uid (`HOME`
+  falls back to `/tmp/omphys-home` when not writable), so `docker/` is unchanged. Tests:
+  the assembled command on Linux, macOS and Windows, `none`, an explicit value.
+
 - Newton's method no longer stops too early when the residual is small (ticket
   `NEWTON_ABSOLUTE_TOLERANCE`, ADR 0029). The default absolute tolerance, 1e-10 in the
   residual's units, accepted wrong solutions silently for small data: a 1 cm species slab
