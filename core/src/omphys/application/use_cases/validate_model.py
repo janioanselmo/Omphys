@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from omphys.application.dto.convert import Problem, to_model, to_verification
+from omphys.application.dto.parameters import PARAMETERS_KEY, resolve_parameters
 from omphys.application.dto.schema import ModelDoc
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
@@ -17,6 +19,8 @@ from omphys.application.ports.catalogs import (
 )
 from omphys.application.ports.documents import DocumentError, DocumentReader, SourceDocument
 from omphys.domain.model import SimulationModel
+from omphys.domain.shared import Quantity
+from omphys.domain.sweep import ModelParameter, Sweep
 from omphys.domain.verification import ManufacturedSolution
 
 
@@ -35,7 +39,8 @@ class ValidationReport:
     document : ModelDoc or None, optional
         The shape-checked document, when it could be read.
     data : Any, optional
-        The raw parsed content, when it could be read.
+        The parsed content with the parameters resolved (ADR 0031), when it
+        could be read; the content as read when the parameters have problems.
     warnings : tuple of Problem, optional
         Legal but suspicious values (ADR 0015, e.g. ``temperature + 5[degC]``);
         they do not make the model invalid.
@@ -44,6 +49,12 @@ class ValidationReport:
         with its surfaces, closed or open, ADR 0022), located like problems.
     verification : ManufacturedSolution or None, optional
         The model's ``verification:`` block, for ``omphys verify`` (ADR 0026).
+    parameters : tuple of ModelParameter, optional
+        The model's parameters with the values used, overrides applied (ADR 0031).
+    sweep : Sweep or None, optional
+        The model's ``sweep:`` block, for ``omphys sweep`` (ADR 0031).
+    source : Any, optional
+        The parsed content as read, before the parameters were resolved.
     """
 
     origin: str
@@ -54,6 +65,9 @@ class ValidationReport:
     warnings: tuple[Problem, ...] = ()
     notes: tuple[Problem, ...] = ()
     verification: ManufacturedSolution | None = None
+    parameters: tuple[ModelParameter, ...] = ()
+    sweep: Sweep | None = None
+    source: Any = None
 
     @property
     def ok(self) -> bool:
@@ -80,6 +94,7 @@ def validate_model(
     catalog: PhysicsCatalog,
     materials: MaterialRepository,
     couplings: CouplingCatalog | None = None,
+    overrides: Mapping[str, Quantity] | None = None,
 ) -> ValidationReport:
     """Read a model file, check its shape, convert it and check the whole model.
 
@@ -95,6 +110,9 @@ def validate_model(
         Material library for ``library:`` references.
     couplings : CouplingCatalog, optional
         Installed coupling interfaces (ADR 0018); none when omitted.
+    overrides : mapping of str to Quantity, optional
+        Values that replace those of the model's ``parameters`` (a sweep
+        point or ``--set``, ADR 0031).
 
     Returns
     -------
@@ -106,8 +124,15 @@ def validate_model(
         document = reader.read(path)
     except DocumentError as error:
         return ValidationReport(origin, None, (Problem(error.message, (), error.line, origin),))
+    resolution = resolve_parameters(document.data, overrides)
+    if resolution.problems:
+        located_problems = tuple(
+            replace(p, line=document.line_of(p.location), origin=origin)
+            for p in resolution.problems
+        )
+        return ValidationReport(origin, None, located_problems, data=document.data)
     try:
-        doc = ModelDoc.model_validate(document.data)
+        doc = ModelDoc.model_validate(resolution.data)
     except ValidationError as error:
         return ValidationReport(origin, None, schema_problems(error, document))
     warnings: list[Problem] = []
@@ -117,6 +142,8 @@ def validate_model(
     if model is not None and doc.verification is not None:
         verification, wrong = to_verification(doc.verification, model)
         problems = (*problems, *wrong)
+    if model is not None:
+        problems = (*problems, *_shadowed_fields(model, resolution.parameters))
 
     def locate(problem: Problem) -> Problem:
         line = document.line_of(problem.location) if problem.location else None
@@ -128,8 +155,27 @@ def validate_model(
         model,
         located,
         doc,
-        document.data,
+        resolution.data,
         tuple(locate(w) for w in warnings),
         tuple(locate(n) for n in notes),
         verification,
+        resolution.parameters,
+        resolution.sweep,
+        document.data,
+    )
+
+
+def _shadowed_fields(
+    model: SimulationModel, parameters: tuple[ModelParameter, ...]
+) -> tuple[Problem, ...]:
+    """Refuse a parameter named as a field of the model: it would hide it in expressions."""
+    fields = {str(v.name) for setup in model.physics for v in setup.interface.variables}
+    return tuple(
+        Problem(
+            f"parameter {p.name} has the name of a field solved by the model; "
+            "rename it, or expressions would read the parameter instead of the field",
+            (PARAMETERS_KEY, p.name),
+        )
+        for p in parameters
+        if p.name in fields
     )

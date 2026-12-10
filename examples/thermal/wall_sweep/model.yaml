@@ -1,0 +1,56 @@
+# The steel_wall example as a parametric sweep (ADR 0031): three conductivities times four
+# thicknesses, 12 steady runs. Run it with:
+#     omphys sweep examples/thermal/wall_sweep/model.yaml
+# and read results/wall_sweep/sweep.csv; README.md compares it with q = (T_hot - T_air) / (L/k + 1/h).
+# One point by hand:  omphys run examples/thermal/wall_sweep/model.yaml --set 'L=12 cm'
+schema_version: 1
+name: wall_sweep
+description: Plane wall at 200 degC on one face, cooled by air at 20 degC, swept over k and L.
+
+# Named constants; values below refer to them as $name or $(expression).
+parameters:
+  k: 14.9 W/(m*K)            # AISI 304
+  L: 10 cm                   # thickness
+  h: 50 W/(m^2*K)
+  T_hot: 200 degC
+  T_air: 20 degC
+
+sweep:
+  parameters:
+    k: [14.9 W/(m*K), 50 W/(m*K), 237 W/(m*K)]   # stainless steel, carbon steel, aluminium
+    L: {start: 5 cm, stop: 20 cm, num: 4}         # 5, 10, 15 and 20 cm
+  combine: product           # every combination (default); zip pairs the i-th values
+  results: ["probe.*", "boundary.heat.heat_flow.*"]
+
+geometry:
+  space: 1d
+  regions: [wall]
+  boundaries: [hot_face, cooled_face]
+  source: {primitive: interval, size: [$L], sides: {hot_face: xmin, cooled_face: xmax}}
+
+mesh:
+  max_size: $(L/10)          # ten elements whatever the thickness
+
+materials:
+  wall_material:
+    regions: wall
+    properties:
+      thermal_conductivity: $k
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: hot_face, temperature: $T_hot}
+      - type: convection
+        boundaries: cooled_face
+        heat_transfer_coefficient: $h
+        external_temperature: $T_air
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  cooled: {point: [$L]}      # follows the thickness
