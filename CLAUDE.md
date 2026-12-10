@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0030 aceitas; na 0027, os parâmetros de física ainda propostos).
+Decisões: `docs/adr/` (0001–0031 e 0034 aceitas, 0032–0033 propostas; na 0027, os parâmetros de física ainda propostos).
 **Pré-aprovação (Jânio, 09/12/2026):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
 aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para perguntar.
 
@@ -24,7 +24,7 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 
 ### Onde paramos
 
-**COMECE AQUI (09/12/2026), ORDEM:** (1) conferir os PRs abertos (`gh pr list`: #139 `JOSS_PAPER`, #140 `COUPLING_SEGREGATED_JOULE`, #141 `INSTALLER_DISTRIBUTION`, e os dos agentes `SOLID_MECHANICS_MODULE` em `feat/solid-hyperelastic` e `PARAMETRIC_SWEEPS` em `feat/parametric-sweeps`) e fazer o merge com CI verde (merge `origin/main` na branch se o CHANGELOG conflitar; manter as duas entradas); depois, no WSL, `pip install --no-deps -e` dos pacotes; (2) `FIRST_RELEASE_SETUP`: o Jânio no PyPI (7 publishers) e no Zenodo, depois a tag `v0.1.0`; (3) `INSTALLER_DISTRIBUTION`: script no `release-assets`, modo `docker` do add-on com `--user`, teste do Jânio no Windows 11 limpo; (4) `JOSS_PAPER`: `TODO(author)` do Jânio; (5) `FREECAD_FEM_SOLVER`: teste do Jânio com interface. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (09/12/2026), ORDEM:** (1) `gh pr list`: terminar os merges com CI verde (#150, #152–#154, #156, #158, #159 e os dos agentes de `SPECIES_MULTIPLE`, `CONTACT_VECTOR_FIELDS` e `FREECAD_FEM_SOLVER`), resolvendo conflitos de CHANGELOG mantendo os dois lados; (2) `FIRST_RELEASE_SETUP`: o Jânio no PyPI e no Zenodo, depois a tag `v0.1.0`; (3) `FREECAD_FEM_SOLVER`: o add-on traduzir sólido, elétrico e acoplamentos (decisão do Jânio, 09/12/2026: o FreeCAD é a GUI da v1.0; GUI própria na v1.1, falta a ADR) e o teste do Jânio com interface; (4) `INSTALLER_DISTRIBUTION`: teste em Windows limpo; (5) `BIO_MODULE`: respostas da ADR 0032. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O

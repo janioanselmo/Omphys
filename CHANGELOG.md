@@ -39,6 +39,18 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   100 MPa von Mises; 300 to 400 K); the weekly FreeCAD job installs the solid, electric and
   multiphysics modules. Not yet: the current density field (the engine writes none), the GUI
   test (author).
+- Contact resistance checks (ADR 0020, optional items of `INTERNAL_FACES_DS`). Validation
+  case `benchmarks/validation/heat_contact_comsol`: the copper block in the steel plate of
+  `heat_interface_comsol` with `R_c = 2e-4 m²·K/W` on the joint, against COMSOL 6.4
+  "Thermal Contact" (constriction conductance `h_c = 1/R_c`), built by
+  `reference/comsol/ContactComsol.java` (five meshes, stationary and 300 s transient,
+  tables exported by COMSOL); `model.yaml`, `run_variants.sh`, `compare.py`, README with
+  the results; test `test_heat_contact_comsol.py`. Per-step energy balance of a transient
+  contact case (`test_heat_contact_energy_balance.py`: each group, each step, backward
+  Euler and Crank–Nicolson, below 1e-9 W/m of 500 W/m). Graded meshes at the re-entrant
+  corner of a contact (`test_heat_contact_graded.py`): uniform meshes converge at order
+  4/3 in the limit, graded ones restore P1 order 2 and bring P2 to 3.2. Theory: contact
+  section of `docs/theory/heat-transfer.md`.
 - Documentation review for the first release (ticket `DOCS_V1`). A tutorial path, one lesson
   per physics family, ordered in the tutorials index: two new tutorials, *Vibrations of steel
   parts* (the `eigenfrequency` step on `examples/solid/cantilever_modes`, and a suddenly pulled
@@ -748,6 +760,12 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Changed
 
+- `docs/explanation/architecture.md` (kept in Portuguese, ticket `DOCS_LANGUAGE`) brought up
+  to date with the repository as of 2026-12-09: ADRs 0012–0033 in the decisions table,
+  bounded contexts and ports named as in the code (Expressions context, eigenvalue steps,
+  coupling setup), the example model in the current syntax (`couplings` mapping,
+  `electric_potential`) with planned items marked, a roadmap status table per phase and a
+  status column for the pending decisions.
 - **Engine image built from the lock** (ADR 0030, Decision 1). `docker/Dockerfile` now
   builds, on Debian 13 slim, the exact environment of `conda-lock.yml` (micromamba) plus the
   Omphys wheels (not editable) and their PyPI dependencies pinned with hashes from `uv.lock`;
