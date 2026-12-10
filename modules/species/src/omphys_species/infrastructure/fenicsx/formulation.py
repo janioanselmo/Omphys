@@ -70,6 +70,17 @@ given; the temperature may be the field of another physics (ADR 0018). With
 SUPG the same rate enters the strong residual. The backend solves with
 Newton's method (exact UFL Jacobian).
 
+**Several species** (ADR 0035). Each setup solves its own concentration, named
+by the setup (``field: c_a``; ``concentration`` by default): the forms take
+the name from the setup, so a ``D(c_a)`` table or an expression in ``c_a`` reads
+this setup's unknown. A ``species_source`` whose production reads other
+species (a reaction A -> B, :math:`R_B = k c_A`) stays on the right-hand side,
+with the other concentrations from ``FenicsxContext.fields`` (ADR 0018: the
+backend solves A first, or iterates a group of species that read each other).
+A production that reads the species' own concentration goes to
+:meth:`SpeciesFenicsxFormulation.nonlinear` as :math:`-\int_\Omega R(c) v \, dx`
+(Newton's method, exact UFL Jacobian), with SUPG as the other sources.
+
 Values that depend on time (velocity, rate constant, mass transfer coefficient)
 multiply the unknown, so their terms go to :meth:`SpeciesFenicsxFormulation.nonlinear`
 (the backend assembles the bilinear form once): the problem stays linear and
@@ -116,6 +127,7 @@ from omphys_species.domain.species_transport import (
 )
 
 FIELD = "concentration"
+"""Default name of the field, and the parameter of the ``concentration`` condition."""
 DIFFUSIVITY = "diffusivity"
 MOLAR_FLOW_UNITS = {"m^2": "mol/s", "m": "mol/(m*s)", "1": "mol/(m^2*s)"}
 """Unit of the boundary molar flow, by the unit of the boundary measure."""
@@ -203,7 +215,7 @@ class SpeciesFenicsxFormulation:
         for condition in setup.boundary_conditions:
             kind = str(condition.type)
             p = condition.parameters
-            if kind == "concentration":
+            if kind == "concentration":  # the condition's parameter, not the field's name
                 bcs.append(context.dirichlet(space, condition.boundaries, p.value(FIELD)))
             elif kind == "molar_flux":
                 flux = context.value(p.value("molar_flux"))
@@ -220,15 +232,15 @@ class SpeciesFenicsxFormulation:
                 raise SimulationError(msg)
         advection = self._advection(context, setup)
         for source in setup.sources:
-            if str(source.type) != "species_source":
-                continue
+            if str(source.type) != "species_source" or _self_produced(setup, source):
+                continue  # a production R(c) of the species' own concentration: nonlinear
             production = context.value(source.parameters.value("production_rate"))
             rhs += production * v * context.dx(source.regions)
             test = self._streamline_test(context, setup, advection, v)
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
                 rhs += production * test * context.dx(shared)
-        return LinearForms(FIELD, space, a, rhs, bcs)
+        return LinearForms(field_name(setup), space, a, rhs, bcs)
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
         """Build ``m(c, v) = c v dx`` (plus ``c tau u . grad v`` with SUPG), in mol/m^3.
@@ -266,7 +278,9 @@ class SpeciesFenicsxFormulation:
         ``D(c) grad(c) . grad(v) dx`` (and, with SUPG, the diffusive part of the
         stabilised residual). A nonlinear reaction (``power_law_reaction``,
         ``michaelis_menten``) adds ``r(c) v dx`` (see :meth:`reaction_rate`), and with
-        SUPG ``r(c)`` in the stabilised residual. Newton's method starts from the mean of the
+        SUPG ``r(c)`` in the stabilised residual. A ``species_source`` whose production
+        reads the species' own concentration adds ``-R(c) v dx`` (and ``-R(c)`` in the
+        stabilised residual). Newton's method starts from the mean of the
         constant concentrations given in the conditions, or else from 0.
         """
         import ufl
@@ -283,6 +297,15 @@ class SpeciesFenicsxFormulation:
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
                 terms.append(rate * test * context.dx(shared))
+        own = {field_name(setup): u}
+        for source in setup.sources:
+            if str(source.type) != "species_source" or not _self_produced(setup, source):
+                continue
+            production = context.value(source.parameters.value("production_rate"), own)
+            terms.append(-production * v * context.dx(source.regions))
+            shared = self._shared(context, advection, source)
+            if test is not None and shared is not None:
+                terms.append(-production * test * context.dx(shared))
         if self.concentration_dependent(context, setup):
             diffusivity = self.diffusivity(context, setup, u)
             terms.append(diffusivity * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx())
@@ -338,7 +361,7 @@ class SpeciesFenicsxFormulation:
         """
         from dolfinx import fem
 
-        fields = {} if c is None else {FIELD: c}
+        fields = {} if c is None else {field_name(setup): c}
         if c is None and self.concentration_dependent(context, setup):
             msg = f"physics {setup.label}: the diffusivity depends on the concentration here"
             raise SimulationError(msg)
@@ -360,13 +383,14 @@ class SpeciesFenicsxFormulation:
     @staticmethod
     def concentration_dependent(context: FenicsxContext, setup: PhysicsSetup) -> bool:
         """Whether the diffusivity depends on the concentration (then the problem is nonlinear)."""
-        if any(str(t.variable) == FIELD for t in context.material_tables(DIFFUSIVITY)):
+        own = field_name(setup)
+        if any(str(t.variable) == own for t in context.material_tables(DIFFUSIVITY)):
             return True
         for source in setup.sources:
             if str(source.type) != "diffusion":
                 continue
             value = source.parameters.value(DIFFUSIVITY)
-            if isinstance(value, Expression) and FIELD in value.fields:
+            if isinstance(value, Expression) and own in value.fields:
                 return True
         return False
 
@@ -429,7 +453,7 @@ class SpeciesFenicsxFormulation:
             raise SimulationError(msg)
         energy = _constant(p.value("activation_energy"))
         reference = _constant(p.value("reference_temperature"))
-        temperature = context.value(p.value("temperature"), {FIELD: c})
+        temperature = context.value(p.value("temperature"), {field_name(context.setup): c})
         return rate * ufl.exp(-energy / GAS_CONSTANT * (1 / temperature - 1 / reference))
 
     # ------------------------------------------------------------------ SUPG
@@ -586,6 +610,17 @@ class SpeciesFenicsxFormulation:
             factor,
             timed,
         )
+
+
+def field_name(setup: PhysicsSetup) -> str:
+    """Name of the concentration a setup solves: its own (``field``, ADR 0035) or the default."""
+    return str(setup.interface.variables[0].name)
+
+
+def _self_produced(setup: PhysicsSetup, source: Source) -> bool:
+    """Whether a ``species_source``'s production reads the species' own concentration."""
+    value = source.parameters.value("production_rate")
+    return isinstance(value, Expression) and field_name(setup) in value.fields
 
 
 def _diffusive_residual(context: FenicsxContext, diffusivity: Any, c: Any) -> Any:
