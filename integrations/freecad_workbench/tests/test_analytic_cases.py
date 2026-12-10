@@ -36,7 +36,7 @@ import pytest
 
 from omphys_freecad import tasks
 from omphys_freecad.process import run_process
-from omphys_freecad.results import pieces, read_collection, read_manifest, read_point_values
+from omphys_freecad.results import pieces, read_collection, read_manifest, read_point_vectors
 from omphys_freecad.runner import RunnerConfig, gmsh_command
 
 pytestmark = pytest.mark.integration
@@ -119,12 +119,42 @@ def _solve(
     **solver_properties: Any,
 ) -> tuple[list[float], list[float], dict[str, Any]]:
     """Run the add-on's tasks; return x (m) and T (K) at the last instant, and the manifest."""
+    manifest = _run_tasks(
+        fc,
+        engine,
+        brep,
+        folder,
+        monkeypatch,
+        _material(fc),
+        constraints,
+        degree,
+        **solver_properties,
+    )
+    copy = folder / "results" / "freecad"
+    (pvd,) = copy.glob("*.pvd")
+    points, temperatures = _field(pvd, "temperature")
+    xs = [point[0] for point in points]
+    return xs, [value[0] for value in temperatures], manifest
+
+
+def _run_tasks(
+    fc: Any,
+    engine: RunnerConfig,
+    brep: Path,
+    folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    material: Any,
+    constraints: Callable[[Any], list[Any]],
+    degree: int = 1,
+    **solver_properties: Any,
+) -> dict[str, Any]:
+    """Run Check, Prepare, Solve and Results on the box; return the run manifest."""
     monkeypatch.setattr(tasks, "runner_config", lambda: engine)
-    box = fc.Part(solid_volume=100.0 * 20.0 * 20.0, brep=brep)  # mm^3
+    box = fc.Part(solid_volume=100.0 * 20.0 * 20.0, brep=brep, face_area=20.0 * 20.0)  # mm
     solver = fc.solver(ElementDegree=str(degree), **solver_properties)
     members = [
         fc.mesh(box, CharacteristicLengthMax=fc.Quantity(10.0, "mm")),
-        _material(fc),
+        material,
         *constraints(box),
         solver,
     ]
@@ -136,17 +166,21 @@ def _solve(
         task.directory = str(folder)
         task.run()
         assert not task.failed, "".join(task.status)
-    copy = folder / "results" / "freecad"
-    (pvd,) = copy.glob("*.pvd")
+    return read_manifest(folder / "results" / "manifest.json")
+
+
+def _field(pvd: Path, name: str) -> tuple[list[tuple[float, ...]], list[tuple[float, ...]]]:
+    """Points (m) and values of a field at the last instant of FreeCAD's copy (in mm)."""
+    copy = pvd.parent
     last = read_collection(pvd)[-1].file
-    xs: list[float] = []
-    temperatures: list[float] = []
+    points: list[tuple[float, ...]] = []
+    values: list[tuple[float, ...]] = []
     for piece in pieces(copy / last):
-        points, values = read_point_values(copy / piece, "temperature")
-        xs += [point[0] / 1000.0 for point in points]  # FreeCAD's copy is in mm
-        temperatures += values
-    assert xs, "no VTK piece came back"
-    return xs, temperatures, read_manifest(folder / "results" / "manifest.json")
+        piece_points, piece_values = read_point_vectors(copy / piece, name)
+        points += [tuple(c / 1000.0 for c in point) for point in piece_points]
+        values += piece_values
+    assert points, "no VTK piece came back"
+    return points, values
 
 
 def _flow(manifest: dict[str, Any], boundary: str) -> float:
@@ -323,3 +357,183 @@ def test_a_transient_reaches_the_steady_state_and_every_frame_comes_back(
     assert len(frames) >= 10
     assert all((tmp_path / "results" / "freecad" / frame.file).is_file() for frame in frames)
     assert manifest["fields"][0]["max"] == pytest.approx(400.0)
+
+
+# ---------------------------------------------------------------------------- solid, electric
+
+YOUNG = 200e9
+"""Young's modulus, in Pa (FreeCAD card text: 200000 MPa)."""
+
+POISSON = 0.3
+
+DENSITY = 7900.0
+"""Density, in kg/m^3."""
+
+EXPANSION = 12e-6
+"""Coefficient of thermal expansion, in 1/K (FreeCAD card text: 0.000012 m/m/K)."""
+
+SIGMA_E = 1e6
+"""Electrical conductivity, in S/m."""
+
+
+def _steel(fc: Any) -> Any:
+    return fc.material(
+        "MaterialSolid",
+        card={
+            "Name": "Steel",
+            "YoungsModulus": "200000 MPa",
+            "PoissonRatio": "0.3",
+            "Density": f"{DENSITY} kg/m^3",
+            "ThermalConductivity": f"{CONDUCTIVITY} W/m/K",
+            "SpecificHeat": "500 J/kg/K",
+            "ThermalExpansionCoefficient": "0.000012 m/m/K",
+            "ElectricalConductivity": f"{SIGMA_E} S/m",
+        },
+    )
+
+
+def _quantity(manifest: dict[str, Any], boundary: str, name: str) -> float:
+    return next(
+        float(item["value"])
+        for item in manifest["boundary_quantities"]
+        if item["boundary"] == boundary and item["name"] == name
+    )
+
+
+def _rollers(fc: Any, box: Any) -> list[Any]:
+    """Symmetry planes x = 0, y = 0, z = 0: the box may stretch and shrink freely."""
+    return [
+        fc.displacement("RollerX", [(box, ("Face1",))], x=0.0),
+        fc.displacement("RollerY", [(box, ("Face3",))], y=0.0),
+        fc.displacement("RollerZ", [(box, ("Face5",))], z=0.0),
+    ]
+
+
+def _assert_vectors(
+    points: list[tuple[float, ...]],
+    values: list[tuple[float, ...]],
+    exact: Callable[[tuple[float, ...]], tuple[float, float, float]],
+    tol: float,
+    what: str,
+) -> float:
+    worst = max(
+        max(abs(v - e) for v, e in zip(value, exact(point), strict=True))
+        for point, value in zip(points, values, strict=True)
+    )
+    print(f"largest nodal error of {what}: {worst:.3g} over {len(points)} nodes")
+    assert worst < tol, f"largest nodal error of {what}: {worst:.3g}"
+    return worst
+
+
+@pytest.mark.parametrize("load", ["force", "pressure"])
+def test_bar_under_traction_or_compression(
+    fc: Any,
+    engine: RunnerConfig,
+    box_brep: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    load: str,
+) -> None:
+    # 40 kN pulling the end x = L (ConstraintForce along +x over 400 mm^2), or 100 MPa
+    # pushing on it (ConstraintPressure, positive pushes): uniaxial stress of +-100 MPa.
+    stress = 40e3 / AREA if load == "force" else -100e6
+
+    def constraints(box: Any) -> list[Any]:
+        end = (
+            fc.force("Load", [(box, ("Face2",))], 40e3, (1.0, 0.0, 0.0))
+            if load == "force"
+            else fc.pressure("Load", [(box, ("Face2",))], 100e6)
+        )
+        return [*_rollers(fc, box), end]
+
+    manifest = _run_tasks(fc, engine, box_brep, tmp_path, monkeypatch, _steel(fc), constraints)
+    strain = stress / YOUNG
+    copy = tmp_path / "results" / "freecad"
+    points, values = _field(copy / "main_solid.pvd", "displacement")
+    _assert_vectors(
+        points,
+        values,
+        lambda p: (strain * p[0], -POISSON * strain * p[1], -POISSON * strain * p[2]),
+        1e-12,
+        "displacement (m)",
+    )
+    _, von_mises = _field(copy / "main_solid_von_mises_stress.pvd", "von_mises_stress")
+    worst = max(abs(value[0] - abs(stress)) for value in von_mises) / abs(stress)
+    print(f"von Mises relative error {worst:.3g}")
+    assert worst < 1e-6
+    force = stress * AREA
+    assert _quantity(manifest, "RollerX", "reaction_force_x") == pytest.approx(-force, rel=1e-6)
+    assert _quantity(manifest, "Load", "reaction_force_x") == pytest.approx(force, rel=1e-6)
+
+
+def test_self_weight_is_held_by_the_support(
+    fc: Any, engine: RunnerConfig, box_brep: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def constraints(box: Any) -> list[Any]:
+        return [*_rollers(fc, box), fc.self_weight(9.81, (1.0, 0.0, 0.0))]
+
+    manifest = _run_tasks(fc, engine, box_brep, tmp_path, monkeypatch, _steel(fc), constraints)
+    weight = DENSITY * 9.81 * LENGTH * AREA  # 3.10 N along +x
+    # The support pulls the body back: the reaction is the weight, against gravity.
+    assert _quantity(manifest, "RollerX", "reaction_force_x") == pytest.approx(-weight, rel=1e-6)
+
+
+def test_free_thermal_expansion(
+    fc: Any, engine: RunnerConfig, box_brep: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 400 K everywhere (the faces opposite the rollers), stress-free at 300 K: the box
+    # grows by alpha * 100 K in every direction, without stress (thermal_expansion).
+    def constraints(box: Any) -> list[Any]:
+        hot = fc.temperature("Hot", [(box, ("Face2", "Face4", "Face6"))], 400.0)
+        return [*_rollers(fc, box), hot, fc.initial(300.0)]
+
+    manifest = _run_tasks(fc, engine, box_brep, tmp_path, monkeypatch, _steel(fc), constraints)
+    strain = EXPANSION * 100.0
+    copy = tmp_path / "results" / "freecad"
+    points, values = _field(copy / "main_solid.pvd", "displacement")
+    _assert_vectors(
+        points, values, lambda p: (strain * p[0], strain * p[1], strain * p[2]), 1e-12, "u (m)"
+    )
+    assert abs(_quantity(manifest, "RollerX", "reaction_force_x")) < 1e-6
+
+
+def test_joule_heating_of_a_bar(
+    fc: Any, engine: RunnerConfig, box_brep: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1 V along the bar (sigma 1e6 S/m): E = 10 V/m, J = 1e7 A/m^2, I = 4000 A and
+    # q = sigma E^2 = 1e8 W/m^3, removed through the faces y = 0 and y = W held at 300 K:
+    # T = 300 K + q y (W - y) / (2 k), 400 K in the middle; 2000 W through each face.
+    voltage, width = 1.0, 0.02
+    heating = SIGMA_E * (voltage / LENGTH) ** 2
+
+    def constraints(box: Any) -> list[Any]:
+        return [
+            fc.potential("Terminal", [(box, ("Face1",))], voltage),
+            fc.potential("Ground", [(box, ("Face2",))], 0.0),
+            fc.temperature("Cooled", [(box, ("Face3", "Face4"))], 300.0),
+        ]
+
+    manifest = _run_tasks(
+        fc, engine, box_brep, tmp_path, monkeypatch, _steel(fc), constraints, degree=2
+    )
+    copy = tmp_path / "results" / "freecad"
+    points, values = _field(copy / "main_heat.pvd", "temperature")
+    worst = max(
+        abs(value[0] - (300.0 + heating * p[1] * (width - p[1]) / (2 * CONDUCTIVITY)))
+        for p, value in zip(points, values, strict=True)
+    )
+    print(f"largest nodal temperature error {worst:.3g} K")
+    assert worst < 1e-6
+    points, values = _field(copy / "main_electric.pvd", "electric_potential")
+    worst = max(
+        abs(value[0] - voltage * (1 - p[0] / LENGTH))
+        for p, value in zip(points, values, strict=True)
+    )
+    print(f"largest nodal potential error {worst:.3g} V")
+    assert worst < 1e-9
+    current = SIGMA_E * voltage / LENGTH * AREA
+    # Current enters at the terminal and leaves at the ground (positive leaving).
+    assert _quantity(manifest, "Terminal", "current") == pytest.approx(-current, rel=1e-6)
+    assert _quantity(manifest, "Ground", "current") == pytest.approx(current, rel=1e-6)
+    total = heating * LENGTH * AREA
+    assert _quantity(manifest, "Cooled", "heat_flow") == pytest.approx(total, rel=1e-6)

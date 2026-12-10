@@ -26,6 +26,72 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `core/tests/integration/test_fieldsplit_blocks.py`,
   `modules/multiphysics/tests/integration/test_joule_fieldsplit.py`,
   `modules/multiphysics/tests/test_fieldsplit_validate.py`.
+- FreeCAD add-on: **solid mechanics, electric currents and their couplings** (ticket
+  `FREECAD_FEM_SOLVER`; decision of Jânio, 09/12/2026: FreeCAD is the GUI of Omphys v1.0). The
+  physics come from the constraints of the analysis: `ConstraintFixed`,
+  `ConstraintDisplacement` (by component, the free ones left out), `ConstraintForce` (total
+  force / area of its faces along `DirectionVector`, as CalculiX spreads it), `ConstraintPressure`
+  (same sign: positive pushes; `Reversed` flips), `ConstraintSelfWeight` (gravity) →
+  `solid_mechanics` with `YoungsModulus`, `PoissonRatio`, `Density`;
+  `ConstraintElectrostaticPotential` (`ConstraintElectromagnetic` in FreeCAD 26.3) and
+  `ConstraintCurrentDensity` in *Normal* mode → `electric_currents` with
+  `ElectricalConductivity`; thermal + mechanical → `thermal_expansion` (reference: the initial
+  temperature, as for CalculiX; `ThermalExpansionCoefficient`), thermal + electric →
+  `joule_heating`. New solver properties: `AnalysisType` Eigenfrequency (the solid,
+  `EigenmodesCount`), `Physics` (`auto`/`heat`/`solid`/`electric`), `Coupling`
+  (`auto`/`none`), `CouplingStrategy` (`segregated`/`monolithic`); the defaults reproduce the
+  heat-only model of a thermal analysis, and older documents get the new choices on load.
+  Check names the physics and couplings; what is not representable (forces on edges, contact,
+  springs, ties, plane rotations, electrostatics, a Custom current density, displacement
+  formulas, amplitudes outside heat) is a warning or an error. The run summary explains the
+  sign of reactions and currents and lists natural frequencies. The initial temperature of
+  FreeCAD 1.x (`initialTemperature`) is read too. Verified through the add-on's own tasks and
+  the engine (`test_analytic_cases.py`): bar pulled by a force and pushed by a pressure,
+  displacement to 4.5e-19 m and von Mises to 1.6e-14 relative, reactions to 1e-6; self weight
+  held by the support; free thermal expansion to 3e-19 m; Joule-heated bar, temperature to
+  4.3e-12 K, potential to 3.4e-15 V, current and heat flow to 1e-6. `freecad_smoke.py` runs the
+  cases `heat`, `solid` and `joule` in a real FreeCAD 1.1.4 without GUI (u_x 0.05 mm and
+  100 MPa von Mises; 300 to 400 K); the weekly FreeCAD job installs the solid, electric and
+  multiphysics modules. Not yet: the current density field (the engine writes none), the GUI
+  test (author).
+- Three tutorials, each on an example compared with a closed form (numbers from recorded runs):
+  `docs/tutorials/thermal-stress.md` (new example `examples/multiphysics/thermal_stress_bar`:
+  a steel bar heated by 100 K between two walls, heat and solid coupled by `thermal_expansion`;
+  σ = −EαΔT = −240 MPa, wall reaction EαΔT H and rise (1 + ν)αΔT H to round-off, free
+  expansion αΔT L = 1.2 mm without the right wall); `docs/tutorials/parametric-sweep.md` (new
+  example `examples/thermal/fin_sweep`: `omphys sweep` over five heat transfer coefficients of
+  an aluminium fin, `sweep.csv` read by a short Python snippet against the fin formula with a
+  convective tip, within 4.2 mK at the tip and 8e-5 in the base heat flow);
+  `docs/tutorials/several-species.md` (`examples/species/consecutive_reactions`: two species
+  with `field` names, A → B → products, both profiles and molar flows against the closed form
+  to six digits). Integration tests `modules/heat/tests/integration/test_heat_fin_example.py`
+  and `modules/multiphysics/tests/integration/test_thermal_stress_bar_example.py` run the two
+  new examples (serial and `mpirun -n 2`); `examples/README.md` lists them.
+- ADR 0036 (accepted, Jânio 2026-12-09): an own graphical interface for v1.1 (FreeCAD stays the v1.0
+  interface). Recommends a desktop application in PySide6 and PyVista, in a separate
+  package `omphys-gui`, with forms generated from a complete JSON Schema of the model and
+  the installed modules (no GUI code per physics), validation in the GUI process, runs
+  through an engine runner shared with the FreeCAD add-on (`omphys-runner`), and results
+  read from the VTK files and `manifest.json`; compares trame, Electron/Tauri with vtk.js
+  and Jupyter; plans 15 PRs in four milestones (about 19 with usability fixes, 5–7 weeks)
+  and lists nine questions for the author.
+- Electrical contact resistance (ADR 0020, PR 8, first part): `electric_currents` takes
+  `electrical_contact` (`contact_resistance` R_c in Ω·m², > 0) and `thin_resistive_layer`
+  (`thickness` d and `electrical_conductivity` σ_l of an unmeshed layer, R_c = d/σ_l) on an
+  interface; the normal current density is continuous and equals `(V_first - V_second)/R_c`,
+  the potential jumps. Same block machinery as `thermal_contact` (one potential per
+  continuity group, `g_c (V_a - V_b)(v_a - v_b) dS`); σ(V) works (Newton on the blocks). The
+  manifest gets the `current` through the contact (each side, `from`/`to`) and the new
+  `contact_power`, `∫ (V_a - V_b)²/R_c` (W, W/m, W/m²). Measured (serial and `mpirun -n 2`):
+  1D conductors in series, probes to 1e-15 V, jump `J R_c`, currents to 1e-13, power to
+  1e-14, also as a thin layer and with `between` reversed; 2D series `I = U / (L1/(σ1 A) +
+  R_c/A + L2/(σ2 A))` on every cut to 1e-14; MMS with a jump, L2 rates P1 2.00, P2 3.11,
+  P3 4.09, current through the contact of order 2p; 3D example
+  `examples/electric/busbar_joint` (two copper bars from STEP: 186.72 A, 0.6973 W in the
+  joint) to 1e-13. A quasi-static physics with contact is solved in stationary steps; a
+  transient step and a coupled group (`joule_heating`, which would add the contact power as
+  a surface heat source) are refused with a message for now. Docs: theory (*Contact
+  resistance*) and model-file reference (*Electrical contact resistance*).
 - `omphys verify --per-term` names a wrong boundary condition (ticket `PDE_MODULE`, ADR 0026):
   the term runs keep only the Dirichlet conditions and hold the boundaries of the natural
   (flux, Robin) conditions at the manufactured solution (`ManufacturedSolution.fixed`); each
@@ -781,6 +847,10 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   it in the transient.
 
 ### Fixed
+
+- A field broken on contact interfaces with `output: {formats: [vtk]}` only (no XDMF) failed
+  when writing (`zip` of no XDMF outputs with the groups' functions); it now writes the VTK
+  file alone.
 
 - An adaptive `absolute_tolerance` now bounds the fields of its unit and leaves the others
   relative to their size; it must have the unit of at least one field of the step (it had
