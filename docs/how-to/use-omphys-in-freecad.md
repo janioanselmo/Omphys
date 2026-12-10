@@ -2,7 +2,8 @@
 
 ```{note}
 In development (ADR 0021). The whole run works (translation, Gmsh mesh,
-`omphys run`, results back in FreeCAD) and was run end to end in FreeCAD 1.1.4
+`omphys run`, results back in FreeCAD) for heat transfer, solid mechanics,
+electric currents and their couplings, and was run end to end in FreeCAD 1.1.4
 without its GUI; the test in FreeCAD 26.3 with its GUI is still to be done.
 ```
 
@@ -126,28 +127,88 @@ version than the engine reports.
 ## 4. Build and run the analysis
 
 1. Make a solid in Part or PartDesign, create an analysis, a **Gmsh mesh**
-   object and a **solid material** with thermal conductivity (and density and
-   specific heat for transient analyses or a heat source in W/kg).
-2. Add thermal constraints: temperature, heat flux (flux, convection,
-   radiation), initial temperature, body heat source. The mapping and what is
-   not supported are listed in the add-on's
+   object and a **solid material** with the properties of the physics you
+   solve (below).
+2. Add the constraints. The add-on takes the physics from them: thermal
+   constraints give heat transfer, mechanical ones solid mechanics, electric
+   ones electric currents, and two physics that meet are coupled. The full
+   mapping and what is not supported are listed in the add-on's
    [README](https://github.com/janioanselmo/Omphys/tree/main/integrations/freecad_workbench).
-3. Add **Solver Omphys** and set its properties: `AnalysisType` (Stationary or
-   Transient), `EndTime`, `TimeStep`, `TimeScheme`, `OutputEvery`,
-   `ElementDegree` (1 to 3).
-4. Double-click the solver and run it. **Check** lists what Omphys cannot
-   represent (warnings) and what blocks the run (errors). **Prepare** writes
+3. Add **Solver Omphys** and set its properties: `AnalysisType` (Stationary,
+   Transient, or Eigenfrequency for the solid), `EndTime`, `TimeStep`,
+   `TimeScheme`, `OutputEvery`, `ElementDegree` (1 to 3; 1 or 2 with a solid),
+   `EigenmodesCount`; `Physics` (`auto`, or one of `heat`, `solid`,
+   `electric` to solve that one only), `Coupling` (`auto` or `none`) and
+   `CouplingStrategy` (`segregated` or `monolithic`). The defaults give what
+   the constraints describe.
+
+### Heat transfer
+
+- Material: thermal conductivity; density and specific heat for a transient
+  analysis or a heat source in W/kg.
+- Constraints: temperature, heat flux (flux, convection, radiation), initial
+  temperature, body heat source. A positive heat flux **enters** the body.
+- Results: the temperature (`SolverOmphys_main_heat`) and, in the summary, the
+  heat flow through each boundary, **positive when heat leaves the body**.
+
+### Solid mechanics
+
+- Material: Young's modulus and Poisson's ratio; density with a self weight or
+  an Eigenfrequency analysis.
+- Constraints: fixed, displacement (the components that are not *free*),
+  force (the total force on its faces, spread by area along its direction),
+  pressure (positive **pushes** on the face; *Reversed* pulls), self weight.
+  Forces on edges or vertices, contact, springs, ties and plane rotations are
+  not supported (Check reports them).
+- Use `ElementDegree` 2 for bending: linear elements lock in shear.
+- Results: the displacement (`SolverOmphys_main_solid`, a vector in m: add a
+  *Warp by vector* filter for the deformed shape) and the von Mises stress
+  (`SolverOmphys_main_solid_von_mises_stress`, Pa); the summary lists the
+  reaction force through each boundary (the force the surroundings exert on
+  the body) and, for Eigenfrequency, the natural frequencies.
+
+### Electric currents
+
+- Material: electrical conductivity (`ElectricalConductivity` in FreeCAD's
+  cards). Omphys solves DC currents in conductors, not electrostatics.
+- Constraints: electrostatic potential (Dirichlet, in V; at least one), current
+  density in *Normal* mode (positive into the body).
+- Results: the electric potential (`SolverOmphys_main_electric`) and, in the
+  summary, the current through each boundary, **positive when it leaves the
+  body**. The current density field is not written yet.
+
+### Couplings
+
+- **Thermal stress**: thermal and mechanical constraints together couple by
+  thermal expansion. The material needs a thermal expansion coefficient, and
+  the analysis an **initial temperature**: the temperature at which the body
+  is free of stress (as for CalculiX).
+- **Joule heating**: thermal and electric constraints together: the current
+  heats the body. Give the temperature (or convection) on other faces than the
+  electric potentials: a face should carry one constraint only.
+- `Coupling: none` solves the physics one after the other, uncoupled;
+  `CouplingStrategy: monolithic` solves a coupled group with Newton at once
+  instead of a fixed point.
+- In a transient analysis the solid and the electric currents follow the
+  temperature at each instant (quasi-static).
+
+### Run it
+
+1. Double-click the solver and run it. **Check** names the physics and
+   couplings it found, and lists what Omphys cannot represent (warnings) and
+   what blocks the run (errors). **Prepare** writes
    `model.yaml`, exports the shape (`shape.brep`) and a Gmsh script
    (`mesh.geo`, with the sizes and algorithms of your Gmsh mesh object and one
    physical group per material and constraint), meshes it with the engine's
    Gmsh into `mesh.msh` and runs `omphys validate`. **Solve** runs
    `omphys run model.yaml -o results` and shows its output line by line;
    *Abort* stops it.
-5. **Results** adds to the analysis a result pipeline per field
-   (`SolverOmphys_main_heat`, the temperature, one frame per output instant of
-   a transient) and a text document `SolverOmphys_Output` with the run summary:
-   temperature range, heat flow through each boundary (**positive when heat
-   leaves the body**), probes, warnings. Clip, cut, plot along a line and the
+2. **Results** adds to the analysis a result pipeline per field
+   (`SolverOmphys_main_heat`, `SolverOmphys_main_solid`... one frame per
+   output instant of a transient, or per mode) and a text document
+   `SolverOmphys_Output` with the run summary: field ranges, heat flows,
+   reactions and currents through each boundary (with their signs), natural
+   frequencies, probes, warnings. Clip, cut, plot along a line and the
    other FEM filters work on the pipeline as for CalculiX or Elmer.
 
 The working folder keeps everything: `model.yaml` (run it again by hand with

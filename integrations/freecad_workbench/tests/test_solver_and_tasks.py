@@ -61,6 +61,30 @@ def test_restoring_a_document_adds_only_missing_properties() -> None:
     assert obj.PropertiesList.count("OutputEvery") == 1
 
 
+def test_physics_and_coupling_properties_default_to_todays_behaviour() -> None:
+    obj: Any = _FakeObject()
+    solver_module.Proxy(obj)
+    assert obj.Physics == "auto"
+    assert obj.Coupling == "auto"
+    assert obj.CouplingStrategy == "segregated"
+    assert obj.EigenmodesCount == 6
+
+
+def test_restoring_an_older_document_updates_the_enumeration_choices() -> None:
+    obj: Any = _FakeObject()
+    solver_module.Proxy(obj)
+    choices = {"AnalysisType": ["Stationary", "Transient"]}
+    obj.getEnumerationsOfProperty = lambda name: choices.get(name, [])
+    obj.AnalysisType = "Transient"
+    solver_module.add_properties(obj)
+    assert obj.AnalysisType == "Transient"  # kept, with the new choice list set before it
+    # Enumerations already up to date are left alone.
+    choices["Physics"] = list(solver_module.PHYSICS_CHOICES)
+    obj.Physics = "solid"
+    solver_module.add_properties(obj)
+    assert obj.Physics == "solid"
+
+
 def test_element_degree_from_an_enumeration_is_translated(fc: Any) -> None:
     # FreeCAD enumerations hold text: ElementDegree "2" must work like 2.
     from omphys_freecad.translator import translate
@@ -133,12 +157,13 @@ def popen(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 def test_check_reports_warnings_and_passes(fc: Any, tmp_path: Path) -> None:
-    fixed = fc.fem("Fem::ConstraintFixed", "ConstraintFixed")
-    _, solver = _analysis(fc, fixed)
+    rotation = fc.fem("Fem::ConstraintPlaneRotation", "ConstraintPlaneRotation")
+    _, solver = _analysis(fc, rotation)
     task = _task(tasks.Check, solver, tmp_path)
     task.run()
     assert not task.failed
-    assert any("Warning: ConstraintFixed" in line for line in task.status)
+    assert any("Warning: ConstraintPlaneRotation" in line for line in task.status)
+    assert any("Omphys physics: heat (heat_transfer)" in line for line in task.status)
 
 
 def test_check_fails_on_errors(fc: Any, tmp_path: Path) -> None:

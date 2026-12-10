@@ -300,9 +300,11 @@ def test_references_may_name_a_single_element_as_text(fc: Any) -> None:
 
 def test_unsupported_constraints_become_warnings(fc: Any) -> None:
     box = fc.Part()
-    fixed = fc.fem("Fem::ConstraintFixed", "ConstraintFixed", References=[(box, ("Face1",))])
-    current = fc.fem("Fem::ConstraintCurrentDensity", "ConstraintCurrentDensity", python=True)
-    result = _plate(fc, fixed, current)
+    rotation = fc.fem(
+        "Fem::ConstraintPlaneRotation", "ConstraintPlaneRotation", References=[(box, ("Face1",))]
+    )
+    tie = fc.fem("Fem::ConstraintTie", "ConstraintTie", python=True)
+    result = _plate(fc, rotation, tie)
     assert result.ok
     assert len(result.warnings) == 2
     assert all("not supported" in warning for warning in result.warnings)
@@ -510,7 +512,7 @@ def test_amplitude_on_convection_is_not_supported(fc: Any) -> None:
         "ConstraintHeatflux", [(box, ("Face2",))], "Convection", EnableAmplitude=True
     )
     result = _plate(fc, convection, fc.initial(), solver=_transient(fc))
-    assert any("heat flux only" in warning for warning in result.warnings)
+    assert any("thermal loads only" in warning for warning in result.warnings)
 
 
 def test_a_malformed_amplitude_is_an_error(fc: Any) -> None:
