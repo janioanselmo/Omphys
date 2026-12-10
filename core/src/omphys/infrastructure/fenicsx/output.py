@@ -11,6 +11,13 @@ at the same instants, when XDMF is among the formats (the VTX file goes with
 XDMF; VTK alone is meant for FreeCAD, which reads neither). If this dolfinx has
 no ADIOS2, the VTX file is skipped and :attr:`FieldOutput.note` says so.
 
+A discontinuous Lagrange field (a derived field such as a current density,
+:mod:`omphys.infrastructure.fenicsx.derived`) keeps its jumps: XDMF holds it as
+cell values (DG0 as it is, a higher degree at each cell's midpoint, and then
+also in the VTX file at its own degree), VTK as a discontinuous field of the
+geometry's degree (each cell its own nodal values, as point data, which FreeCAD
+reads).
+
 dolfinx is imported lazily.
 """
 
@@ -35,7 +42,9 @@ VTX_SKIPPED = (
 """Note given when a field needs a VTX file and ADIOS2 is not available."""
 
 
-def writes_lossless(family: str, degree: int, geometry_degree: int) -> bool:
+def writes_lossless(
+    family: str, degree: int, geometry_degree: int, discontinuous: bool = False
+) -> bool:
     """Whether a field also goes to a VTX file at its own degree.
 
     Parameters
@@ -46,14 +55,20 @@ def writes_lossless(family: str, degree: int, geometry_degree: int) -> bool:
         Polynomial degree of the field's element.
     geometry_degree : int
         Degree of the mesh geometry (1 on a linear mesh).
+    discontinuous : bool, optional
+        Whether the element is discontinuous Lagrange. ``False`` by default.
 
     Returns
     -------
     bool
         ``True`` for a Lagrange field of a higher degree than the geometry,
-        which XDMF can hold only interpolated to the mesh nodes.
+        which XDMF can hold only interpolated to the mesh nodes, and for a
+        discontinuous Lagrange field of degree 1 or more, which XDMF holds only
+        as cell values.
     """
-    return family in LAGRANGE_FAMILIES and degree > geometry_degree
+    if family not in LAGRANGE_FAMILIES:
+        return False
+    return degree > geometry_degree or (discontinuous and degree >= 1)
 
 
 def vtk_files(directory: Path, stem: str, instants: int, processes: int = 1) -> tuple[Path, ...]:
@@ -159,7 +174,10 @@ class FieldOutput:
         element = space.ufl_element()
         geometry_degree = mesh.geometry.cmaps[0].degree
         lossless = OutputFormat.XDMF in formats and writes_lossless(
-            element.family_name, element.embedded_superdegree, geometry_degree
+            element.family_name,
+            element.embedded_superdegree,
+            geometry_degree,
+            element.discontinuous,
         )
         self.note: str | None = None
         """Why the VTX file was skipped, or ``None``."""
@@ -173,6 +191,11 @@ class FieldOutput:
         self._space = space
         self._name = name
         self._nodal = _nodal_function(space, name, geometry_degree)
+        self._cellwise = (
+            _nodal_function(space, name, geometry_degree, for_xdmf=True)
+            if element.discontinuous
+            else self._nodal
+        )
         self._lossless = lossless
         self._xdmf: Any = None
         self._vtx: Any = None
@@ -229,32 +252,46 @@ class FieldOutput:
         if self._vtx is not None:
             self._vtx_field.x.array[:] = field.x.array
             self._vtx.write(at)
-        if self._nodal is not None:
-            self._nodal.interpolate(field)
-            field = self._nodal
         if self._xdmf is not None:
-            self._xdmf.write_function(field, at)
+            written = field
+            if self._cellwise is not None:
+                self._cellwise.interpolate(field)
+                written = self._cellwise
+            self._xdmf.write_function(written, at)
         if self._vtk is not None:
-            self._vtk.write_function(field, at)
+            written = field
+            if self._nodal is not None:
+                self._nodal.interpolate(field)
+                written = self._nodal
+            self._vtk.write_function(written, at)
         self._instants += 1
 
 
-def _nodal_function(space: Any, name: str, geometry_degree: int) -> Any | None:
-    """Return a function to write fields of ``space`` in XDMF and VTK, or ``None`` if not needed.
+def _nodal_function(
+    space: Any, name: str, geometry_degree: int, for_xdmf: bool = False
+) -> Any | None:
+    """Return a function to write fields of ``space`` in VTK (or XDMF), or ``None`` if not needed.
 
-    Both get a Lagrange field of the same degree as the mesh geometry. For
-    any other space, return a function of that degree on the same mesh (and
-    with the same value shape), into which the fields are interpolated.
+    Both formats get a Lagrange field of the same degree as the mesh geometry:
+    for any other continuous space, return a function of that degree on the
+    same mesh (and with the same value shape), into which the fields are
+    interpolated. A discontinuous Lagrange field keeps its jumps: VTK gets it
+    as discontinuous Lagrange of the geometry's degree; XDMF, which holds
+    discontinuous fields only cell by cell, as DG0 (the value at each cell's
+    midpoint), unless it is DG0 already.
     """
     from dolfinx import fem
 
     element = space.ufl_element()
-    if element.embedded_superdegree == geometry_degree and not element.discontinuous:
-        return None
     shape = tuple(element.reference_value_shape)
+    if element.discontinuous:
+        family, target_degree = "DG", 0 if for_xdmf else geometry_degree
+    else:
+        family, target_degree = "Lagrange", geometry_degree
+    if element.embedded_superdegree == target_degree:
+        return None
     target = fem.functionspace(
-        space.mesh,
-        ("Lagrange", geometry_degree, shape) if shape else ("Lagrange", geometry_degree),
+        space.mesh, (family, target_degree, shape) if shape else (family, target_degree)
     )
     return fem.Function(target, name=name)
 

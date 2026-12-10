@@ -54,8 +54,13 @@ which makes the normal current density continuous and equal to
 the contact is the consistent one (each side's residual), reported as ``current``
 with its orientation, and the power the contact dissipates,
 :math:`\int_\Gamma g_c (V_a - V_b)^2 \, dS = \int_\Gamma R_c J_n^2 \, dS`, as
-``contact_power`` (W, or W/m on plane 2D models). dolfinx and ufl are imported inside
-the methods.
+``contact_power`` (W, or W/m on plane 2D models).
+
+The current density :math:`\mathbf{J} = -\sigma \nabla V` (A/m²) is written after
+the solve as the derived field ``current_density``
+(:meth:`ElectricFenicsxFormulation.derived_fields`), in discontinuous Lagrange
+elements of one degree less than the potential's. dolfinx and ufl are imported
+inside the methods.
 """
 
 from __future__ import annotations
@@ -71,6 +76,7 @@ from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
+    DerivedField,
     FenicsxContext,
     LinearForms,
     NonlinearTerms,
@@ -247,6 +253,44 @@ class ElectricFenicsxFormulation:
             items.append(BoundaryIntegrand("contact_power", POWER_UNITS[unit], power))
         return items
 
+    def derived_fields(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[DerivedField]:
+        """Return the current density ``J = -sigma grad V`` (A/m^2), ``current_density``.
+
+        One component per coordinate (``(J_r, J_z)`` on axisymmetric models, a
+        scalar ``J_x`` in 1D), in discontinuous Lagrange elements of one degree
+        less than the potential's (DG0 for P1): the space the gradient of the
+        discrete potential lives in, so with a conductivity constant in each
+        cell the field is ``-sigma grad V_h`` exactly, and it keeps the jumps of
+        the tangential current between materials and of the field across a
+        contact (``u`` is then the broken potential, cell by cell). With
+        ``sigma(V)`` or ``sigma(T)`` the conductivity of the solution is used and
+        the field is its L2 projection. Through a boundary, the consistent
+        ``current`` is the one to integrate, not this field.
+
+        Raises
+        ------
+        SimulationError
+            If the projection does not converge.
+        """
+        import ufl
+
+        if context.material_tables(CONDUCTIVITY):
+            sigma = context.material_expression(CONDUCTIVITY, {FIELD: u})
+        else:
+            sigma = context.material_field(CONDUCTIVITY)
+        current = -sigma * ufl.grad(u)
+        degree = u.function_space.ufl_element().embedded_superdegree - 1
+        dimension = len(current)
+        if dimension == 1:
+            element: Any = ("DG", degree)
+            current = current[0]
+        else:
+            element = ("DG", degree, (dimension,))
+        density = project(context, current, element, f"omphys_j_{setup.label}_")
+        return [DerivedField("current_density", "A/m^2", density)]
+
     @staticmethod
     def gradient_current(
         context: FenicsxContext, u: Any, name: str = "current"
@@ -280,6 +324,51 @@ def _conductances(context: FenicsxContext, setup: PhysicsSetup) -> list[tuple[An
             sigma = context.value(p.value("electrical_conductivity"))
             found.append((condition, sigma / context.value(p.value("thickness"))))
     return found
+
+
+def project(context: FenicsxContext, expression: Any, element: Any, prefix: str) -> Any:
+    """L2 projection of a UFL expression (scalar or vector) onto ``element`` on the mesh.
+
+    Conjugate gradients with a Jacobi preconditioner on the mass matrix, which
+    runs in parallel without a direct solver (on a discontinuous space the
+    mass matrix is block diagonal, so it converges in a few iterations);
+    unweighted integrals over the mesh (the plane section on axisymmetric
+    models). The forms get the context's entity maps, so the expression may
+    read a field on another mesh (``sigma(T)`` with the temperature solved on
+    a sub-mesh, ADR 0025).
+
+    Raises
+    ------
+    SimulationError
+        If the solver does not converge.
+    """
+    import ufl
+    from dolfinx import fem
+    from dolfinx.fem.petsc import LinearProblem
+
+    space = fem.functionspace(context.mesh, element)
+    w, q = ufl.TrialFunction(space), ufl.TestFunction(space)
+    dx = ufl.dx(domain=context.mesh)
+    problem = LinearProblem(
+        ufl.inner(w, q) * dx,
+        ufl.inner(expression, q) * dx,
+        petsc_options={
+            "ksp_type": "cg",
+            "pc_type": "jacobi",
+            "ksp_rtol": 1e-12,
+            "ksp_atol": 1e-30,
+            "ksp_max_it": 2000,
+        },
+        petsc_options_prefix=prefix,
+        entity_maps=context.entity_maps or None,
+    )
+    solution = problem.solve()
+    result = solution[0] if isinstance(solution, tuple) else solution
+    reason = problem.solver.getConvergedReason()
+    if reason < 0:
+        msg = f"projection of the current density did not converge (PETSc reason {reason})"
+        raise SimulationError(msg)
+    return result
 
 
 def _on_potential(tables: Iterable[TabulatedModel]) -> bool:

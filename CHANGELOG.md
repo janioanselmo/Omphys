@@ -21,6 +21,24 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `physics.<label>.parameters`. Documented in the model-file reference and in "Create a
   module". No core physics uses them yet; the species velocity and rate stay per-region
   sources (their migration is a later PR).
+- Electric currents: the **current density** `J = -σ∇V` (A/m²) is written after the solve as
+  the derived field `current_density` (a vector, `(J_r, J_z)` when axisymmetric, a scalar in
+  1D) in `<stem>_current_density`, with its range in the run report. It lives in
+  discontinuous Lagrange elements of one degree less than the potential's (DG0 for P1), where
+  `-σ∇V_h` is exact cell by cell: the jump of the tangential current between materials and
+  the field on both sides of a contact are kept; σ(V) and σ(T) use the solution's
+  conductivity. Field output keeps the jumps of a discontinuous field: XDMF as cell values
+  (DG0 as is, a higher degree at the cell midpoints plus the lossless `.bp` folder), VTK as a
+  discontinuous field of the mesh's degree (point data, which the FreeCAD add-on loads as one
+  more pipeline). Derived fields get the sub-meshes' entity maps, so a derived field may read
+  a field on another mesh (σ(T) with the temperature on the whole mesh and the potential on a
+  sub-mesh). Measured, serial and `mpirun -n 2`: bar σU/L in 1D, 2D and 3D, P1 and P2, below
+  1e-13 (cross components below 1e-13 of it); σ(V) Kirchhoff bar to 4e-15; 1D series with a
+  contact 1e-13; 2D series with and without contact, `(I/A, 0)` in every cell of the VTK
+  file; conductors side by side keep their own `σ_i U/H` up to the interface; Kohlrausch bar
+  with σ(T), J equal to the consistent current to 4e-11; MMS L2 rates of J: 2D P1 0.99, P2
+  2.01, P3 2.99, 3D P1 0.94, P2 1.93, axisymmetric P1 1.00, P2 1.99, with a contact P1 1.03,
+  P2 1.97.
 - Field-split preconditioner for the monolithic coupled block system (ADR 0018 note of
   2026-12-10, ticket `COUPLING_SEGREGATED_JOULE`): `solver: {linear_solver: fieldsplit,
   fieldsplit: {type: multiplicative | additive | schur, blocks: {<physics>: amg | hypre |

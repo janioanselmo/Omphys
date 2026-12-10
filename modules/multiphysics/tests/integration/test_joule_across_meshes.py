@@ -371,6 +371,7 @@ def test_conductivity_in_temperature_equals_the_low_conductivity_limit(
     temperatures: dict[str, list[float]] = {}
     potentials: dict[str, list[float]] = {}
     iterations: dict[str, int] = {}
+    densities: dict[str, tuple[float, float]] = {}
     for strategy in ("segregated", "monolithic"):
         report, out = _halves(
             shared_dir,
@@ -387,6 +388,13 @@ def test_conductivity_in_temperature_equals_the_low_conductivity_limit(
             probe_rows, out / "main_electric_probes.csv", "electric_potential [V]", "in_a"
         )
         iterations[strategy] = report.result.info["coupling"][0]["iterations"]  # type: ignore[attr-defined]
+        # sigma(T) on the electric sub-mesh with T on the whole mesh (entity maps).
+        [density] = [
+            f
+            for f in report.result.fields  # type: ignore[attr-defined]
+            if f.name == "current_density"
+        ]
+        densities[strategy] = (density.minimum, density.maximum)
     rise = max(temperatures["segregated"]) - TS
     print(f"halves: max rise {rise:.6f} K; iterations {iterations}")
     assert rise > 1.0
@@ -396,6 +404,13 @@ def test_conductivity_in_temperature_equals_the_low_conductivity_limit(
     for one, other in zip(potentials["segregated"], potentials["monolithic"], strict=True):
         assert one == pytest.approx(other, abs=1e-11)
     assert iterations["monolithic"] <= iterations["segregated"]
+    print(f"halves: current density ranges {densities}")
+    scale = abs(densities["segregated"][0])
+    assert densities["monolithic"] == pytest.approx(densities["segregated"], abs=1e-8 * scale)
+    # From top_a (0.05 V) down to bottom_a over 10 mm: J_y = -sigma(T) dV/dy < 0, at most
+    # sigma(300 K) U / H in size, where the temperature is lowest (1 % for the projection).
+    low = densities["segregated"][0]
+    assert -1.01e6 * 0.05 / 10e-3 < low < -0.5e6 * 0.05 / 10e-3
     differences = []
     for eps in (1e-2, 1e-4, 1e-6):
         _, out = _halves(

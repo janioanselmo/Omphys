@@ -70,7 +70,7 @@ def test_current_through_the_middle_layer_only(
         "anode": pytest.approx(-current, rel=1e-10),
         "cathode": pytest.approx(current, rel=1e-10),
     }
-    [field] = report.result.fields
+    [field] = [f for f in report.result.fields if f.name == "electric_potential"]
     assert (field.minimum, field.maximum) == (pytest.approx(0.0, abs=1e-12), pytest.approx(U))
     for row in probe_rows(shared_dir / "out" / "main_electric_probes.csv"):
         x = float(row["x [m]"])
