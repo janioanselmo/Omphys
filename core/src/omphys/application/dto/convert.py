@@ -813,10 +813,21 @@ class _Converter:
             self.attempt((*where, "options", name), _option, name, choice, interface, label)
             for name, choice in doc.options.items()
         ]
-        parts = [interface, regions, discretization, *conditions, *sources, *initial, *options]
+        parameters = self.physics_parameters(where, doc, interface, label)
+        parts = [
+            interface,
+            regions,
+            discretization,
+            parameters,
+            *conditions,
+            *sources,
+            *initial,
+            *options,
+        ]
         if any(part is None for part in parts):
             return None
         assert interface is not None and regions is not None and discretization is not None
+        assert parameters is not None
         return self.attempt(
             where,
             lambda: PhysicsSetup(
@@ -833,8 +844,46 @@ class _Converter:
                 dynamics=None if doc.dynamics is None else Dynamics(doc.dynamics),
                 damping=None if doc.damping is None else _rayleigh(doc.damping.rayleigh),
                 options=tuple(o for o in options if o is not None),
+                parameters=parameters,
             ),
         )
+
+    def physics_parameters(
+        self, where: Location, doc: PhysicsDoc, interface: PhysicsInterface | None, label: str
+    ) -> Parameters | None:
+        """Read the physics' ``parameters`` block (ADR 0027 section 2), each value at its key.
+
+        An unknown name is reported at its own key, with the parameters the
+        physics has; a missing required one at the block (or at the physics
+        when the block is absent). ``None`` if anything is wrong or the
+        physics is unknown.
+        """
+        if interface is None:
+            return None
+        block: Location = (*where, "parameters")
+        specs = {str(spec.name): spec for spec in interface.parameters}
+        scope = self.scope_of(interface, label)
+        context = f"physics {label}, parameters"
+        good = True
+        for name, value in doc.parameters.items():
+            if name not in specs:
+                self.attempt((*block, name), interface.parameter, name)
+                good = False
+                continue
+            checked = self.attempt((*block, name), _parameter, name, value, specs, context, scope)
+            good = good and checked is not None
+            if checked is not None:
+                self.warn((*block, name), checked, scope)
+        if not good:
+            return None
+        values = _parameters(doc.parameters, interface.parameters)
+        missing = [s.name for s in interface.parameters if s.required and s.name not in values]
+        if missing:
+            listing = ", ".join(str(name) for name in missing)
+            msg = f"{context}: missing parameters {listing}"
+            self.problems.append(Problem(msg, block if doc.parameters else where))
+            return None
+        return values
 
     def coupling(self, label: str, doc: CouplingDoc) -> CouplingSetup | None:
         """Convert a coupling (ADR 0018): its type from the coupling catalog, roles and values."""

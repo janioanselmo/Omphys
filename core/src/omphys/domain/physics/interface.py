@@ -32,7 +32,12 @@ from omphys.domain.physics.discretization import (
     check_degree,
 )
 from omphys.domain.physics.options import PhysicsOption
-from omphys.domain.physics.parameters import ParameterSpec, ParameterValue, check_parameters
+from omphys.domain.physics.parameters import (
+    Parameters,
+    ParameterSpec,
+    ParameterValue,
+    check_parameters,
+)
 from omphys.domain.physics.variables import (
     FieldVariable,
     InitialCondition,
@@ -246,13 +251,20 @@ class PhysicsInterface:
     step_rules : tuple of StepRule, optional
         Rules that look at each study step solving the physics (e.g. a term
         that transient steps cannot integrate yet); checked by the model.
+    parameters : tuple of ParameterSpec, optional
+        Parameters of the physics as a whole (ADR 0027 section 2), given once
+        under the physics' ``parameters`` block of the model file (e.g. the
+        blood properties of a bioheat physics); unique names. A parameter left
+        out takes its ``default``, if the specification has one; the
+        formulation reads them with :meth:`PhysicsSetup.parameter`.
 
     Raises
     ------
     InvariantViolationError
         If there is no variable, a name repeats, the degrees are empty,
         repeated or below 1, a quasi-static physics has a property
-        ``needed_by_transient``, or a material property is an identifier.
+        ``needed_by_transient``, a material property is an identifier, or a
+        physics parameter sets ``needed_by_transient`` (a material notion).
     """
 
     name: Identifier
@@ -268,10 +280,12 @@ class PhysicsInterface:
     rules: tuple[SetupRule, ...] = ()
     options: tuple[PhysicsOption, ...] = ()
     step_rules: tuple[StepRule, ...] = ()
+    parameters: tuple[ParameterSpec, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "degrees", tuple(self.degrees))
+        object.__setattr__(self, "parameters", tuple(self.parameters))
         object.__setattr__(self, "options", tuple(self.options))
         object.__setattr__(self, "discretization_sections", tuple(self.discretization_sections))
         object.__setattr__(self, "rules", tuple(self.rules))
@@ -297,7 +311,14 @@ class PhysicsInterface:
             ("material properties", [p.name for p in self.material_properties]),
             ("discretization sections", [s.name for s in self.discretization_sections]),
             ("options", [o.name for o in self.options]),
+            ("parameters", [p.name for p in self.parameters]),
         ]
+        if stored := [str(p.name) for p in self.parameters if p.needed_by_transient]:
+            msg = (
+                f"physics {self.name}: needed_by_transient is for material properties, not "
+                f"physics parameters: {', '.join(stored)}"
+            )
+            raise InvariantViolationError(msg)
         named = [str(p.name) for p in self.material_properties if p.is_identifier]
         if named:
             msg = (
@@ -365,6 +386,22 @@ class PhysicsInterface:
                 return option
         offered = _listing(o.name for o in self.options) if self.options else "none"
         msg = f"physics {self.name} has no option {name} (options: {offered})"
+        raise UnknownEntityError(msg)
+
+    def parameter(self, name: Identifier | str) -> ParameterSpec:
+        """Return the specification of the physics parameter ``name`` (ADR 0027 section 2).
+
+        Raises
+        ------
+        UnknownEntityError
+            If the physics has no such parameter; the message lists the ones it has.
+        """
+        wanted = Identifier(str(name))
+        for spec in self.parameters:
+            if spec.name == wanted:
+                return spec
+        offered = _listing(p.name for p in self.parameters) if self.parameters else "none"
+        msg = f"physics {self.name} has no parameter {str(wanted)!r} (parameters: {offered})"
         raise UnknownEntityError(msg)
 
     def variable(self, name: Identifier | str) -> FieldVariable:
@@ -539,6 +576,11 @@ class PhysicsSetup:
         Choices of the physics' options (ADR 0034), by name; each must be an
         option of the interface and one of its choices, at most once. Options
         left out take their default (:meth:`option`).
+    parameters : Parameters, optional
+        Values of the physics parameters (ADR 0027 section 2), checked against
+        :attr:`PhysicsInterface.parameters` (names, units, bounds; expressions
+        only where the specification allows them, in this setup's scope). Read
+        them with :meth:`parameter`, which falls back on the default.
 
     Raises
     ------
@@ -566,6 +608,7 @@ class PhysicsSetup:
     dynamics: Dynamics | None = None
     damping: RayleighDamping | None = None
     options: tuple[tuple[Identifier, str], ...] = ()
+    parameters: Parameters = field(default_factory=Parameters)
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
@@ -606,6 +649,12 @@ class PhysicsSetup:
             )
             raise InvariantViolationError(msg)
         self.interface.check_discretization(self.discretization, context=f"physics {self.label}")
+        check_parameters(
+            self.parameters,
+            self.interface.parameters,
+            context=f"physics {self.label}, parameters",
+            scope=self.scope(),
+        )
         self._check_boundary_conditions()
         self._check_sources()
         self._check_initial_conditions()
@@ -639,6 +688,21 @@ class PhysicsSetup:
         """
         spec = self.interface.option(name)
         return next((choice for key, choice in self.options if key == spec.name), spec.default)
+
+    def parameter(self, name: Identifier | str) -> ParameterValue | None:
+        """Return a physics parameter (ADR 0027 section 2): the value given, else the default.
+
+        ``None`` for an optional parameter left out that has no default.
+
+        Raises
+        ------
+        UnknownEntityError
+            If the physics has no such parameter.
+        """
+        spec = self.interface.parameter(name)
+        if spec.name in self.parameters:
+            return self.parameters.value(spec.name)
+        return spec.default
 
     def scope(self, coordinates: Iterable[str] = COORDINATES) -> Scope:
         """Variables an expression of this setup may use (ADR 0015, ADR 0018 section 5).
@@ -741,7 +805,9 @@ class PhysicsSetup:
             )
 
     def values(self) -> Iterator[SetupValue]:
-        """Every parameter of the conditions and sources, then every initial value."""
+        """Every physics parameter, parameter of the conditions and sources, then initial value."""
+        for name, value in self.parameters.items:
+            yield SetupValue(("parameters", str(name)), "physics parameter", name, value)
         for index, bc in enumerate(self.boundary_conditions):
             for name, value in bc.parameters.items:
                 owner = f"boundary condition {bc.type}"

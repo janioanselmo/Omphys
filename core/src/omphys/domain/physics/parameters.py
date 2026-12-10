@@ -99,6 +99,12 @@ class ParameterSpec:
         A quantity (default) or an identifier (a name, ADR 0022). An
         identifier parameter has an empty ``unit``, no bounds, no
         ``varies_in`` and is not a material property.
+    default : Quantity or None, optional
+        Value used when an optional parameter (``required=False``) is left
+        out; it must meet the specification. Read by physics-level parameters
+        (:meth:`PhysicsSetup.parameter
+        <omphys.domain.physics.PhysicsSetup.parameter>`, ADR 0027 section 2);
+        ``None`` by default (no value: the formulation decides).
 
     Raises
     ------
@@ -107,7 +113,9 @@ class ParameterSpec:
     InvariantViolationError
         If ``minimum > maximum``, ``needed_by_transient`` is set on a
         required parameter (it is needed everywhere already), or an
-        identifier parameter has a unit, bounds or ``varies_in``.
+        identifier parameter has a unit, bounds or ``varies_in``, or a
+        ``default`` is given to a required or identifier parameter or does not
+        meet the specification.
     """
 
     name: Identifier
@@ -120,6 +128,7 @@ class ParameterSpec:
     varies_in: frozenset[Dependence] = field(default_factory=frozenset)
     exclusive_minimum: bool = False
     kind: ParameterKind = ParameterKind.QUANTITY
+    default: Quantity | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -133,6 +142,7 @@ class ParameterSpec:
                     ("maximum", self.maximum is not None),
                     ("varies_in", bool(self.varies_in)),
                     ("needed_by_transient", self.needed_by_transient),
+                    ("default", self.default is not None),
                 )
                 if given
             ]
@@ -156,6 +166,11 @@ class ParameterSpec:
         ):
             msg = f"parameter {self.name}: minimum {self.minimum} exceeds maximum {self.maximum}"
             raise InvariantViolationError(msg)
+        if self.default is not None:
+            if self.required:
+                msg = f"parameter {self.name}: only an optional parameter takes a default"
+                raise InvariantViolationError(msg)
+            self.check(self.default, context="default")
 
     @property
     def is_identifier(self) -> bool:

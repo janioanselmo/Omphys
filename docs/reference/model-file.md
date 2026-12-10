@@ -859,6 +859,37 @@ physics:
     options: {material_model: neo_hookean}
 ```
 
+## Physics parameters
+
+A physics may declare parameters that belong to it as a whole rather than to a
+condition, a source or a material (ADR 0027 section 2): they are written once
+under the physics' `parameters` block, by name, as a value with a unit (any
+unit of the right dimension; converted to SI) or, where the physics allows it,
+an expression or a table (see [Values that vary](#values-that-vary-expressions-and-tables)).
+Model parameters (`$name`) may be used in them.
+
+```yaml
+physics:
+  tissue:
+    type: bioheat
+    parameters:
+      blood_density: 1050 kg/m^3
+      blood_heat_capacity: 3617 J/(kg*K)
+      arterial_temperature: 37 degC
+```
+
+`omphys validate` reports each problem at `physics.<label>.parameters.<name>`:
+an unknown name (with the parameters the physics has), a wrong dimension, a
+value out of bounds, an expression where only constants are allowed. A required
+parameter left out is reported at the block (or at the physics when there is
+no block). An optional parameter left out takes the physics' default, if it
+has one. `manifest.json` records every parameter used, in SI (defaults
+included), under `physics.<label>.parameters`: `{"value": 310.15, "unit": "K"}`,
+or `{"expression": "..."}` for an expression.
+
+Which parameters a physics takes is listed on its theory page; the physics of
+the core modules take none so far.
+
 ## Geometry source
 
 `geometry.source` tells `omphys run` how to build the geometry; `omphys
