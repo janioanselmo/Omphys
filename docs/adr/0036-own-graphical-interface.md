@@ -1,6 +1,6 @@
 # ADR 0036: An own graphical interface for v1.1: a desktop application in PySide6 and PyVista, separate package `omphys-gui`, with forms generated from the model schema and the installed modules, and runs through the same engine runner as the FreeCAD add-on
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-09), with the answers below
 - **Date:** 2026-12-09
 
 ## Context
@@ -242,7 +242,7 @@ a native window (WebView2 on Windows).
 | Licences | LGPL (Qt), BSD, MIT | Apache, MIT, BSD | MIT, BSD | BSD |
 | Maintenance | Qt 6 and VTK upgrades | trame 4.x, Vue 3, pywebview | Node ecosystem + Python | low |
 
-## Decision (proposed)
+## Decision
 
 ### 1. Option A: a desktop application in PySide6 and PyVista
 
@@ -501,6 +501,10 @@ be planned in advance and are the real cost of a GUI.
    after M2.
 9. **Language.** English with strings ready for translation, Portuguese later?
    *Recommendation:* yes, as the public docs (ticket `DOCS_LANGUAGE`).
+
+## Author's answers
+
+Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every question below is answered with its recommendation: (1) PySide6 + PyVista; (2) separate package `omphys-gui`; (3) the add-on keeps a CI-checked copy of `omphys-runner`; (4) Gmsh inside the GUI, with the licence inventory updated; (5) `ruamel.yaml`; (6) native signed `.exe` on Windows; (7) M0 starts during v1.0, after the 0.1.0 release; (8) a preview after M1, v1.1 after M2; (9) English first, strings ready for translation.
 
 ## References
 
