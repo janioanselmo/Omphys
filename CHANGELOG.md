@@ -29,6 +29,21 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   with σ(T), J equal to the consistent current to 4e-11; MMS L2 rates of J: 2D P1 0.99, P2
   2.01, P3 2.99, 3D P1 0.94, P2 1.93, axisymmetric P1 1.00, P2 1.99, with a contact P1 1.03,
   P2 1.97.
+- Field-split preconditioner for the monolithic coupled block system (ADR 0018 note of
+  2026-12-10, ticket `COUPLING_SEGREGATED_JOULE`): `solver: {linear_solver: fieldsplit,
+  fieldsplit: {type: multiplicative | additive | schur, blocks: {<physics>: amg | hypre |
+  gamg | lu}}}` solves the linear systems by flexible GMRES with PETSc `PCFIELDSPLIT`, one
+  block per physics (BoomerAMG for scalar fields, GAMG with the rigid-body near-null space
+  for vector fields by default). Validated with located errors (monolithic step with a
+  coupled group, blocks that name coupled physics, `schur` for two physics). The manifest's
+  `coupling[].linear_solver` records the solver, Newton and linear iterations; `omphys run`
+  prints the linear iterations. Measured (`mpirun -n 2`): same answers as the direct solver
+  (1.3e-7 K over a 14 K rise); 8–9 linear iterations per Newton iteration from 8 880 to
+  110 232 unknowns on a 3D copper wire, 12–13 on a strongly coupled bar; faster than MUMPS
+  only at the largest size (14–17 s against 36.6 s), not below some 3·10⁴ unknowns. Tests
+  `core/tests/integration/test_fieldsplit_blocks.py`,
+  `modules/multiphysics/tests/integration/test_joule_fieldsplit.py`,
+  `modules/multiphysics/tests/test_fieldsplit_validate.py`.
 - FreeCAD add-on: **solid mechanics, electric currents and their couplings** (ticket
   `FREECAD_FEM_SOLVER`; decision of Jânio, 09/12/2026: FreeCAD is the GUI of Omphys v1.0). The
   physics come from the constraints of the analysis: `ConstraintFixed`,
@@ -851,6 +866,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- FreeCAD add-on: FreeCAD froze ("Not responding") at the **Results** step when the solver
+  ran from the GUI (FEM's *Run solver*, `machine.start()` then `machine.join()` on the GUI
+  thread; found by Jânio on 10/12/2026 in FreeCAD 1.1.4). Results made the result pipelines
+  and the text document in the machine's worker thread, which needs the GUI thread, blocked
+  in `join()`, while holding Python's lock. Results now reads and converts the files in the
+  worker thread and posts the object creation to the GUI thread
+  (`omphys_freecad.gui_thread`); without the GUI (`FreeCADCmd`) nothing changes. New
+  `tests/freecad_gui_smoke.py` runs the heat case in FreeCAD **with its GUI** both ways
+  (*Run solver* and the task panel's *Write* + *Run*) under a watchdog: before the fix both
+  ways froze (killed by `timeout` after 300 s), after it both pass in under a minute
+  (FreeCAD 1.1.4, Windows, engine in WSL2); the weekly FreeCAD CI job runs it under `xvfb`.
 - A field broken on contact interfaces with `output: {formats: [vtk]}` only (no XDMF) failed
   when writing (`zip` of no XDMF outputs with the groups' functions); it now writes the VTK
   file alone.

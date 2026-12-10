@@ -681,6 +681,48 @@ sweeps plain / `relaxation: 0.5` / Aitken / Anderson: moderate coupling
 25. Tests: `modules/multiphysics/tests/integration/test_joule_adaptive.py`,
 `test_joule_acceleration.py`.
 
+### Note (2026-12-10): field-split preconditioner of the monolithic block system
+
+Pre-approved until the first release (Jânio, 2026-12-09); ticket
+`COUPLING_SEGREGATED_JOULE` (its "precondicionadores por blocos" item).
+
+- **Where the option lives.** `solver: {linear_solver: fieldsplit, fieldsplit:
+  {type, blocks}}`, not `coupling:`: the monolithic Newton's method already
+  follows the step's `solver:` settings and `coupling:` stays the segregated
+  loop's (with its warning). The domain refuses it in a step solved
+  `segregated`, in a step without a coupled group, with a block naming no
+  coupled physics, and `schur` for a group of more than two physics; a physics
+  solved alone in such a step gets the `iterative` solver.
+- **Matrix.** The block system stays one `kind="mpi"` matrix (no `MatNest`):
+  each physics' split is the contiguous range of its owned rows on each
+  process, an index set with the field's block size. PETSc `PCFIELDSPLIT`
+  inside flexible GMRES (restart 100, right-preconditioned, so the test is on
+  the true residual); `multiplicative` (block Gauss-Seidel in solve order) by
+  default, `additive`, or `schur` (full factorisation, `selfp`).
+- **Blocks.** One V-cycle each: BoomerAMG for a scalar field, GAMG for a
+  vector field with the rigid-body modes as near-null space (composed on the
+  split's index set, which `PCFIELDSPLIT` hands to the sub-matrix), or LU
+  (MUMPS) by `blocks: {label: lu}`.
+- **Options.** dolfinx's `NonlinearProblem` deletes its options once the SNES
+  has read them, but the sub-solvers are created at the first set-up inside a
+  solve: their options are put in PETSc's database around each solve and
+  removed after (`FieldSplit.scope`), also for the continuation's problem.
+- **Manifest.** `coupling[].linear_solver` of every monolithic step: the
+  solver, Newton and linear iterations and their ratio.
+
+Measured (`mpirun -n 2`): same answers as the direct solver to the solver
+tolerance; linear iterations per Newton iteration 8.3 / 8.7 / 9.3 on a 3D
+copper wire of 8 880 / 31 566 / 110 232 unknowns, 12.2 / 12.8 / 13.3 on the
+strongly coupled 3D Kohlrausch bar. The field split is not faster below
+some 3·10⁴ unknowns (direct 5.3 s, split 6.2 s at 31 566); at 110 232 it
+takes 14–17 s against 36.6 s. GMRES with one GAMG over the whole block matrix
+(`iterative`) took 222 s and 46 Newton iterations at 8 880 unknowns and did
+not finish in 900 s at 31 566. Table in
+`docs/how-to/choose-a-coupling-strategy.md`. Thermal expansion (heat → solid)
+is one-way, so it has no block system; the vector-block path (GAMG with
+rigid-body modes) is checked on a synthetic two-way thermoelastic system
+(`core/tests/integration/test_fieldsplit_blocks.py`).
+
 ## Answers to the questions left open
 
 Jânio (2026-12-08) accepted every recommendation below, as written. The default

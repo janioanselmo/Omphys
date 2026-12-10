@@ -1,6 +1,6 @@
 # ADR 0032: The biomedical module (`omphys-bio`) publishes a `bioheat` physics that is heat transfer plus Pennes' perfusion and metabolic terms, reusing the heat formulation; tissues come from a cited library and damage, SAR and variable perfusion follow
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-10), with the answers below
 - **Date:** 2026-12-09
 - **Ticket:** `BIO_MODULE`
 
@@ -152,7 +152,7 @@ by role. A coupling with one role (`heat`) could add the perfusion term.
 wants `volumetric_exchange` in heat for non-biological uses, `bioheat` can be
 built on it (A's formulation adds `h_v = ω_b ρ_b c_b` through that hook).
 
-## Decision (proposed)
+## Decision
 
 1. **Module.** `modules/bio/`, package `omphys-bio`, import `omphys_bio`,
    kind `APPLICATION`, depending on `omphys-heat` for the first piece; on
@@ -270,6 +270,10 @@ built on it (A's formulation adds `h_v = ω_b ρ_b c_b` through that hook).
    the `.mph` and its data outside git, as `heat_plate_comsol` did) for the
    damage PR? *Recommendation:* yes, for the damage PR, not for Pennes (the
    analytic cases are enough there).
+
+## Author's answers
+
+Jânio, 2026-12-10: *"Aceito todas as recomendações da ADR 0032, pode seguir"*. Every question above is answered with its recommendation: (1) option A, a `bioheat` physics in `omphys-bio` reusing the heat formulation; (2) build physics-level parameters (ADR 0027 §2) first and put ρ_b, c_b and T_a there, perfusion and metabolism stay material properties; (3) perfusion stored in 1/s, with the conversion and the density used written in the file; (4) primary sources per value, IT'IS cited as the compilation, no wholesale copy of its tables (the four tissue files of PR #152 are to be redone that way); (5) damage Ω in the temperature's Lagrange space, DG0 as an option; (6) first PR: Pennes stationary and transient with the verification of item 4 and the tissue library (liver, muscle, fat, blood); damage and SAR later; (7) the ablation case of the thesis as the COMSOL benchmark of the damage PR.
 
 ## References
 

@@ -1,7 +1,9 @@
 # The FreeCAD add-on inside a real, headless FreeCAD 26.3 (ADR 0021, Jânio, 09/12/2026).
 # FreeCADCmd runs integrations/freecad_workbench/tests/freecad_smoke.py: real FEM objects,
 # FEM's solver machine (Check, Prepare, Solve, Results) and the result pipeline read back,
-# with the Omphys engine (the locked environment) on the PATH. FreeCAD from conda-forge is
+# with the Omphys engine (the locked environment) on the PATH; then FreeCAD with its GUI (under
+# xvfb) runs tests/freecad_gui_smoke.py: the solver run as FEM's "Run solver" and the task
+# panel run it (the Results step froze the GUI until 10/12/2026). FreeCAD from conda-forge is
 # large (about 4.4 GB, 7 to 8 min to install), so this job runs weekly, by hand and on PRs
 # that touch the add-on, and it is not a required check.
 name: FreeCAD
@@ -64,3 +66,19 @@ jobs:
           "$HOME/micromamba/envs/freecad/bin/freecadcmd" \
             integrations/freecad_workbench/tests/freecad_smoke.py 2>&1 | tee smoke.log
           grep -q "SMOKE OK" smoke.log
+      - name: Smoke test with the GUI (xvfb; Run solver and the task panel)
+        env:
+          OMPHYS_SMOKE_MODE: native
+          OMPHYS_GUI_SMOKE_RESULT: ${{ runner.temp }}/gui_smoke.txt
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb xauth libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xfixes0 libegl1 libgl1
+          # A frozen FreeCAD may stop the test's own watchdog: timeout ends it, and no
+          # result file (or no PASS on its first line) fails the step.
+          timeout 300 xvfb-run -a -s "-screen 0 1600x1000x24" \
+            "$HOME/micromamba/envs/freecad/bin/freecad" \
+            integrations/freecad_workbench/tests/freecad_gui_smoke.py || true
+          cat "$OMPHYS_GUI_SMOKE_RESULT"
+          head -n 1 "$OMPHYS_GUI_SMOKE_RESULT" | grep -qx PASS

@@ -10,7 +10,13 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
-authors = [{ name = "Jânio Anselmo" }]
+authors = [
+  { name = "Jânio Anselmo" },
+  { name = "Afrânio de Castro Antônio Júnior" },
+  { name = "Thiago Anselmo" },
+  { name = "Guilherme Brasil Pintarelli" },
+  { name = "Daniela Ota Hisayasu Suzuki" },
+]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "coupling", "Joule heating", "thermal stress"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
