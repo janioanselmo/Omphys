@@ -295,14 +295,15 @@ def verify(
         As in :func:`validate`.
     per_term : bool, optional
         Repeat the study for each term of the equation alone (with the
-        diffusion), so a failure names the term (``pde`` only).
+        diffusion) and for each natural boundary condition alone, so a
+        failure names the term or the condition (``pde`` only).
 
     Returns
     -------
     VerificationReport
         ``report.levels`` (errors per mesh), ``report.l2_rate``,
         ``report.h1_rate``, ``report.expected``, ``report.ok``, ``report.problems``
-        and, with ``per_term``, ``report.terms``.
+        and, with ``per_term``, ``report.terms`` and ``report.conditions``.
     """
     model_file = Path(path)
     return verify_model(
