@@ -11,6 +11,12 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Command line reference `docs/reference/cli.md` (ticket `CLI_REFERENCE`), generated from the
+  `omphys` CLI itself by `scripts/cli_reference.py`, which walks the Typer application: every
+  command and group, usage line, help text and, per argument and option, type, default and
+  help as `--help` prints them. Regenerate with `uv run python scripts/cli_reference.py`
+  (`--check` exits 1 when stale); the unit test `core/tests/unit/test_cli_reference.py`
+  fails on a stale page and names that command.
 - Parametric sweeps (RF-22, ADR 0031): model parameters (`parameters: {k: 14.9 W/(m*K),
   L: 10 cm, h: $(L/10)}`), referred to anywhere in the model file as `$name` or
   `$(expression)` (geometry primitives, mesh sizes, materials, conditions, probes, study
