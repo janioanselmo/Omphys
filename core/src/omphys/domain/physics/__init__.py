@@ -34,6 +34,7 @@ from omphys.domain.physics.configurable import (
     ConfiguredPhysics,
     EquationBlock,
     EquationValue,
+    PlacedSpecification,
     RecordedSpecification,
     SeparableSpecification,
     ValuedSpecification,
@@ -57,6 +58,7 @@ from omphys.domain.physics.interface import (
     ValuePath,
     check_initial_value,
 )
+from omphys.domain.physics.options import PhysicsOption
 from omphys.domain.physics.parameters import (
     ParameterInput,
     ParameterKind,
@@ -97,7 +99,9 @@ __all__ = [
     "ParameterValue",
     "Parameters",
     "PhysicsInterface",
+    "PhysicsOption",
     "PhysicsSetup",
+    "PlacedSpecification",
     "Placement",
     "RayleighDamping",
     "RecordedSpecification",

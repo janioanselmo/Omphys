@@ -360,7 +360,11 @@ def verify_command(
     per_term: Annotated[
         bool,
         typer.Option(
-            "--per-term", help="Also verify each term of the equation alone (with diffusion)."
+            "--per-term",
+            help=(
+                "Also verify each term of the equation alone (with diffusion) and each "
+                "flux condition alone."
+            ),
         ),
     ] = False,
 ) -> None:
@@ -370,7 +374,10 @@ def verify_command(
     mesh.max_size halved at each level, with the source and boundary data that
     make the manufactured solution exact, and compares the L2 and H1 rates with
     p + 1 and p. With --per-term, the study is repeated for each term of the
-    equation with only the diffusion beside it, so a failure names the term.
+    equation with only the diffusion beside it (the boundaries of flux
+    conditions held at the manufactured solution), then for each flux
+    condition with the diffusion alone, so a failure names the term or the
+    condition.
     Exits with 1 when a rate falls short.
     """
     report = verify(model, materials or (), per_term=per_term)
@@ -398,13 +405,15 @@ def verify_command(
         typer.echo(f"    {row} {level.h1:>12.4e}")
     typer.echo(f"    L2 rate {report.l2_rate:.2f} (expected {l2})")
     typer.echo(f"    H1 rate {report.h1_rate:.2f} (expected {h1})")
-    for name, term in report.terms:
-        flag = "ok " if term.ok else "ERR"
-        if term.solved:
-            rates = f"L2 rate {term.l2_rate:.2f}, H1 rate {term.h1_rate:.2f}"
-            typer.echo(f"{flag} term {name}: {rates}")
+    parts = [("term", n, r) for n, r in report.terms]
+    parts += [("condition", n, r) for n, r in report.conditions]
+    for kind, name, part in parts:
+        flag = "ok " if part.ok else "ERR"
+        if part.solved:
+            rates = f"L2 rate {part.l2_rate:.2f}, H1 rate {part.h1_rate:.2f}"
+            typer.echo(f"{flag} {kind} {name}: {rates}")
         else:
-            typer.echo(f"{flag} term {name}: {'; '.join(str(p) for p in term.problems)}")
+            typer.echo(f"{flag} {kind} {name}: {'; '.join(str(p) for p in part.problems)}")
     if not report.ok:
         raise typer.Exit(code=1)
 

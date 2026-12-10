@@ -34,6 +34,7 @@ from omphys.domain.physics import (
     Finding,
     ParameterSpec,
     PhysicsSetup,
+    PlacedSpecification,
     Placement,
     Severity,
     ValuedSpecification,
@@ -1146,7 +1147,8 @@ class SimulationModel:
 
         Where a physics reads the field of another one (a material table, an
         expression of a condition or a source, a coupling term), that place
-        must lie inside the regions of the physics that solves the field. A
+        must lie inside the regions of the physics that solves the field; so
+        must a value of a configurable physics' equation (ADR 0026). A
         one-sided interface counts as inside its side in the reader; an outer
         boundary of the model is not checked here (its regions are known after
         meshing). Fields that no physics or two physics solve are reported by
@@ -1179,6 +1181,7 @@ class SimulationModel:
                             (*base, *item.path),
                         )
                     )
+            problems.extend(self._equation_reads(setup, own))
         for coupling in self.couplings:
             regions = self.coupling_regions(coupling)
             properties = [
@@ -1204,6 +1207,43 @@ class SimulationModel:
                     f"coupling {coupling.label}", properties, regions, set(), exclude=bound
                 )
             )
+        return problems
+
+    def _equation_reads(self, setup: PhysicsSetup, own: set[Identifier]) -> list[Located]:
+        """Values of a configurable physics' equation that read a field where it is not solved.
+
+        A value acts in the physics' regions, or in fewer when the
+        specification says so (:class:`~omphys.domain.physics.PlacedSpecification`,
+        e.g. a coefficient of a ``pde`` given ``by_region``); ADR 0026 and
+        ADR 0025, rule 3.
+        """
+        specification = setup.specification
+        if not isinstance(specification, ValuedSpecification):
+            return []
+        problems: list[Located] = []
+        regions = self.regions_of(setup)
+        base: ProblemPath = ("physics", str(setup.label))
+        for path, name, value in specification.equation_values():
+            if not isinstance(value, Expression):
+                continue
+            places = regions
+            if isinstance(specification, PlacedSpecification):
+                places = specification.value_regions(path, regions)
+            for read in value.fields:
+                if Identifier(read) in own:
+                    continue
+                outside = self._outside_solver(Identifier(read), places)
+                if outside is None:
+                    continue
+                solver, missing = outside
+                problems.append(
+                    (
+                        f"physics {setup.label}, equation: {name} reads {read} in "
+                        f"{_listing(missing)}, but {read} is solved by physics {solver.label} "
+                        f"only in {_listing(self.regions_of(solver))}",
+                        (*base, *path),
+                    )
+                )
         return problems
 
     def _table_reads(

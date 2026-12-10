@@ -1,0 +1,88 @@
+# The radiant oven warming up: the model of model.yaml starting cold (20 degC everywhere)
+# when the heater is switched on, followed for two hours.
+# Run it with:  omphys run examples/thermal/radiant_oven/warm_up.yaml   (needs the FEM engine)
+# The radiation enters both time levels of the Crank-Nicolson step with the exact Jacobian.
+schema_version: 1
+name: radiant_oven_warm_up
+description: The radiant oven warming up from 20 degC for two hours after the heater is switched on.
+
+geometry:
+  space: 2d
+  regions: [walls, heater, load]
+  boundaries: [heater_surface, load_surface, wall_top, wall_bottom, wall_left, wall_right,
+               outside_top, outside_bottom, outside_left, outside_right]
+  source:
+    cad: oven.step                # millimetres in the file; Omphys converts to metres
+    regions: {walls: Walls, heater: Heater, load: Load}
+    boundaries:
+      heater_surface: {box: [[-100 mm, 120 mm], [100 mm, 140 mm]]}
+      load_surface: {box: [[-80 mm, -150 mm], [80 mm, -90 mm]]}
+      wall_top: {line: {y: 200 mm}}
+      wall_bottom: {line: {y: -200 mm}}
+      wall_left: {line: {x: -200 mm}}
+      wall_right: {line: {x: 200 mm}}
+      outside_top: {line: {y: 220 mm}}
+      outside_bottom: {line: {y: -220 mm}}
+      outside_left: {line: {x: -220 mm}}
+      outside_right: {line: {x: 220 mm}}
+
+mesh:
+  max_size: 10 mm
+
+materials:
+  # Illustrative values.
+  firebrick:
+    regions: walls
+    properties:
+      thermal_conductivity: 0.5 W/(m*K)
+      density: 2000 kg/m^3
+      heat_capacity: 1000 J/(kg*K)
+  steel:
+    regions: heater
+    properties:
+      thermal_conductivity: 20 W/(m*K)
+      density: 7850 kg/m^3
+      heat_capacity: 475 J/(kg*K)
+  ceramic:
+    regions: load
+    properties:
+      thermal_conductivity: 1.5 W/(m*K)
+      density: 2400 kg/m^3
+      heat_capacity: 900 J/(kg*K)
+
+probes:
+  heater_centre: {point: [0 mm, 130 mm]}
+  load_centre: {point: [0 mm, -120 mm]}
+  load_top: {point: [0 mm, -90 mm]}
+  load_bottom: {point: [0 mm, -150 mm]}
+  wall_top_mid: {point: [0 mm, 210 mm]}
+  wall_right_mid: {point: [210 mm, 0 mm]}
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization:
+      degree: 2
+      # One patch per facet is the default; for large meshes group the facets:
+      # surface_to_surface: {patches: {size: 50 mm}}
+    sources:
+      - {type: heat_source, regions: heater, power_density: 5e5 W/m^3}   # 2 kW per metre
+    boundary_conditions:
+      - {type: surface_to_surface, boundaries: heater_surface, emissivity: 0.85}
+      - {type: surface_to_surface, boundaries: load_surface, emissivity: 0.7}
+      - type: surface_to_surface
+        boundaries: [wall_top, wall_bottom, wall_left, wall_right]
+        emissivity: 0.6
+      - type: convection
+        boundaries: [outside_top, outside_bottom, outside_left, outside_right]
+        heat_transfer_coefficient: 10 W/(m^2*K)
+        external_temperature: 20 degC
+    initial: {temperature: 20 degC}
+
+studies:
+  warm_up:
+    steps:
+      - type: transient
+        span: {end: 2 h, step: 30 s}
+        scheme: crank_nicolson
+        output_every: 30          # every 15 min

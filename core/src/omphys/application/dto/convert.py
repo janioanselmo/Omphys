@@ -203,6 +203,17 @@ class Problem:
         return text
 
 
+def _option(
+    name: str, choice: str, interface: PhysicsInterface | None, label: str
+) -> tuple[Identifier, str] | None:
+    """Read one entry of a physics' ``options`` block (ADR 0034): a known option and choice."""
+    if interface is None:
+        return None
+    key = Identifier(name)
+    interface.option(key).check(choice, context=f"physics {label}")
+    return key, choice
+
+
 def _rayleigh(doc: RayleighDoc) -> RayleighDamping:
     """Convert Rayleigh damping: the two coefficients, or two (frequency, ratio) pairs.
 
@@ -798,7 +809,11 @@ class _Converter:
         discretization = self.discretization(
             (*where, "discretization"), doc.discretization, interface
         )
-        parts = [interface, regions, discretization, *conditions, *sources, *initial]
+        options = [
+            self.attempt((*where, "options", name), _option, name, choice, interface, label)
+            for name, choice in doc.options.items()
+        ]
+        parts = [interface, regions, discretization, *conditions, *sources, *initial, *options]
         if any(part is None for part in parts):
             return None
         assert interface is not None and regions is not None and discretization is not None
@@ -817,6 +832,7 @@ class _Converter:
                 equation_regions=() if configured is None else configured.regions,
                 dynamics=None if doc.dynamics is None else Dynamics(doc.dynamics),
                 damping=None if doc.damping is None else _rayleigh(doc.damping.rayleigh),
+                options=tuple(o for o in options if o is not None),
             ),
         )
 

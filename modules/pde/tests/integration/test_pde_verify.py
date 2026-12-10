@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from omphys.application.use_cases.verify_model import VerificationReport
 from omphys.interfaces.api import verify
 
 pytestmark = pytest.mark.integration
@@ -147,3 +148,48 @@ def test_verify_catches_a_wrong_weak_form(
     print(f"verify pde wrong weak form: L2 {report.l2_rate:.2f}, H1 {report.h1_rate:.2f}")
     assert not report.ok
     assert report.l2_rate < 0.5
+
+
+def _rates(report: VerificationReport) -> list[str]:
+    parts = [("whole", report), *report.terms, *report.conditions]
+    return [f"{name}: L2 {p.l2_rate:.2f}, H1 {p.h1_rate:.2f}" for name, p in parts]
+
+
+def test_verify_per_term_verifies_the_flux_condition_alone(
+    write_model: Callable[[str, str], Path],
+) -> None:
+    report = verify(write_model("verify_per_term", _model("linear", 1)), per_term=True)
+    print("verify pde --per-term P1:", "; ".join(_rates(report)))
+    assert report.ok, _rates(report)
+    [(name, condition)] = report.conditions
+    assert name == "flux on fed (boundary_conditions[1])"
+    assert condition.ok
+
+
+def test_verify_per_term_names_a_wrong_flux_condition(
+    write_model: Callable[[str, str], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A weak form that doubles the flux g fails its condition's run; the terms still pass."""
+    from omphys.domain.shared import Identifier
+    from omphys.infrastructure.fenicsx import backend
+    from omphys_pde.infrastructure.fenicsx import PdeFenicsxFormulation
+
+    class WrongFlux(PdeFenicsxFormulation):
+        def stationary(self, context, setup):  # type: ignore[no-untyped-def]
+            forms = super().stationary(context, setup)
+            if any(str(bc.type) == "flux" for bc in setup.boundary_conditions):
+                v = forms.a.arguments()[0]
+                forms.L = forms.L + 1e-3 * v * context.ds((Identifier("fed"),))
+            return forms
+
+    monkeypatch.setattr(backend, "load_formulation", lambda name: WrongFlux())
+    report = verify(write_model("verify_wrong_flux", _model("linear", 1)), per_term=True)
+    assert report.solved, report.problems
+    print("verify pde wrong flux --per-term P1:", "; ".join(_rates(report)))
+    assert not report.ok
+    assert report.l2_rate < 0.5
+    assert all(term.ok for _, term in report.terms), _rates(report)
+    [(name, condition)] = report.conditions
+    assert name == "flux on fed (boundary_conditions[1])"
+    assert not condition.ok
+    assert condition.l2_rate < 0.5

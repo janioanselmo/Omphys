@@ -1034,3 +1034,31 @@ Done under the author's pre-approval, in one PR:
   ground, fed face and current source, plane P1/P2 and axisymmetric P2) and the
   sub-domain part of test 8 (three layers against the cropped model) are in
   `test_pde_equivalence.py` and `test_pde_subdomain.py`.
+
+## Note (2026-12-09): per-term verification of the conditions, reads checked against regions
+
+Done under the author's pre-approval, in one PR:
+
+- **`--per-term` isolates the natural conditions.** The term runs used to keep
+  every boundary condition, so a wrong `flux` term failed every run instead of
+  being named. Now the term runs keep only the Dirichlet conditions and hold
+  the boundaries of the natural ones at the manufactured solution
+  (`ManufacturedSolution.fixed`, not written in the model file); then each
+  natural condition gets a run of its own with the first variant of
+  `separated()` (the base term, `diffusion` alone), the Dirichlet conditions
+  and the other natural boundaries held (`VerificationReport.conditions`,
+  printed as `condition flux on fed (boundary_conditions[1])`). Measured: the
+  example 3.26/2.13 (P2) in every run; a weak form counting `g` twice fails
+  the whole equation and the condition's run (L2 rate −0.06, P1) while every
+  term passes (2.13–2.14).
+- **Reads of other fields against regions.** A coefficient reading another
+  physics' field was ordered in the solve plan but not checked against the
+  regions where that field is solved. The model now checks the values of a
+  `ValuedSpecification` like those of conditions and sources (ADR 0025, rule
+  3), in the regions a new protocol, `PlacedSpecification.value_regions`, says
+  each value acts in: the coefficient form answers the entry's regions for a
+  `by_region` value and the physics' regions, less those whose entry replaces
+  the coefficient, for an equation value. The error is located at the
+  coefficient's key.
+- Still open: `storage` in the record waits for the general form (PR 6), as
+  does `diff` of other physics' fields (PR 7).
