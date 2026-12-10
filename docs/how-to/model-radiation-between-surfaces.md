@@ -54,7 +54,8 @@ radiating geometry and settings reads them.
 Both work. In a transient step the radiation enters the θ scheme at both time levels
 (the irradiation of `u^n` is computed at the start of each step), Newton's method uses
 the exact Jacobian, and adaptive steps work as for any other nonlinear term. Keep
-`irradiation: exact` (the default); `lagged` is refused in transient steps.
+`irradiation: exact` (the default); `lagged` is refused in transient steps. Example:
+`examples/thermal/radiant_oven/warm_up.yaml` (the oven warming up for two hours).
 
 ## 5. Read the results
 

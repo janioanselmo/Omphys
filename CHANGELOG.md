@@ -11,6 +11,18 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- Surface-to-surface radiation in time against COMSOL 6.4 (ticket
+  `SURFACE_TO_SURFACE_RADIATION`): `examples/thermal/radiant_oven/warm_up.yaml` (the
+  radiant oven switched on cold and followed for 2 h, Crank-Nicolson, probes every
+  15 min); `benchmarks/validation/radiant_oven_comsol` gains `RadiantOvenTransient.java`,
+  `reference/comsol/results/transient.csv`, `compare_transient.py` and
+  `comparison_transient.md`: on the 2.5 mm mesh Omphys is within 0.012 K of COMSOL at
+  six points every 15 min and within 0.06 W/m on every boundary flow, inside COMSOL's
+  own spread (0.033 K between meshes, 0.19 K and 1.3 W/m between time tolerances);
+  integration test `modules/heat/tests/integration/test_heat_surface_to_surface_comsol.py`
+  (10 mm, serial and `mpirun -n 2`). The tutorial *Radiation between surfaces* gains a
+  warm-up section and the transient comparison.
+
 - conda-forge recipes (ADR 0030, Decision 4 and answer 4: required before v1.0):
   `packaging/conda-forge/<name>/recipe.yaml` for `omphys` and the six modules, in the
   rattler-build v1 format, `noarch: python`, built from the PyPI sdists; run requirements
