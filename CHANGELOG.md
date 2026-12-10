@@ -795,6 +795,18 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
+- FreeCAD add-on: FreeCAD froze ("Not responding") at the **Results** step when the solver
+  ran from the GUI (FEM's *Run solver*, `machine.start()` then `machine.join()` on the GUI
+  thread; found by Jânio on 10/12/2026 in FreeCAD 1.1.4). Results made the result pipelines
+  and the text document in the machine's worker thread, which needs the GUI thread, blocked
+  in `join()`, while holding Python's lock. Results now reads and converts the files in the
+  worker thread and posts the object creation to the GUI thread
+  (`omphys_freecad.gui_thread`); without the GUI (`FreeCADCmd`) nothing changes. New
+  `tests/freecad_gui_smoke.py` runs the heat case in FreeCAD **with its GUI** both ways
+  (*Run solver* and the task panel's *Write* + *Run*) under a watchdog: before the fix both
+  ways froze (killed by `timeout` after 300 s), after it both pass in under a minute
+  (FreeCAD 1.1.4, Windows, engine in WSL2); the weekly FreeCAD CI job runs it under `xvfb`.
+
 - An adaptive `absolute_tolerance` now bounds the fields of its unit and leaves the others
   relative to their size; it must have the unit of at least one field of the step (it had
   to fit every field, which made it impossible in a group of a temperature and a
