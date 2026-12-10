@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0031, 0034–0036 aceitas, 0032–0033 propostas; na 0027, os parâmetros de física ainda propostos).
+Decisões: `docs/adr/` (0001–0032 e 0034–0037 aceitas, 0033 proposta).
 **Pré-aprovação (Jânio, 09/12/2026):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
 aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para perguntar.
 
@@ -24,7 +24,7 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 
 ### Onde paramos
 
-**COMECE AQUI (10/12/2026), ORDEM:** (1) `gh pr list`: terminar os merges com CI verde (#163 `FREECAD_FEM_SOLVER`, #166 `COUPLING_SEGREGATED_JOULE` e os dos agentes: correção do FreeCAD `fix/freecad-results-gui-thread`, `feat/electric-current-density`, `feat/solid-incompressible` de `SOLID_MECHANICS_MODULE`), resolvendo conflitos de CHANGELOG mantendo os dois lados; (2) `FIRST_RELEASE_SETUP`: PR de release (CHANGELOG 0.1.0), tag `v0.1.0`, o Jânio aprovar; cadastros restantes do PyPI em rodadas com *Re-run failed jobs*; (3) `INSTALLER_DISTRIBUTION`: teste do instalador neste PC com os arquivos da release; (4) `FREECAD_FEM_SOLVER`: o Jânio refazer o teste com interface depois da correção; (5) `OWN_GUI`: M0 depois da tag. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (10/12/2026), ORDEM:** (1) `FIRST_RELEASE_SETUP`: PR de release (CHANGELOG 0.1.0), tag `v0.1.0`, o Jânio aprovar em Actions → Review deployments; cadastros restantes do PyPI em rodadas com *Re-run failed jobs*; (2) `INSTALLER_DISTRIBUTION`: teste do instalador neste PC com os arquivos da release; (3) `JOSS_PAPER`: versão e DOI do Zenodo depois da release; (4) `OWN_GUI`: M0 depois da tag; (5) `BIO_MODULE`: dano de Arrhenius e SAR. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
