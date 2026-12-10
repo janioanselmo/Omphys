@@ -1,0 +1,10 @@
+% Model,Untitled.mph
+% Version,COMSOL 6.4.0.293
+% Date,"Dec 9 2026, 21:01"
+% Table,Table - 
+% mesh,auto_size,elements,dofs
+0,5,862,2678
+1,4,1483,4336
+2,3,4093,9549
+3,2,17463,32879
+4,1,101425,161287

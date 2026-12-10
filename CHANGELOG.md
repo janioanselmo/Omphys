@@ -23,6 +23,18 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   (10 mm, serial and `mpirun -n 2`). The tutorial *Radiation between surfaces* gains a
   warm-up section and the transient comparison.
 
+- Contact resistance checks (ADR 0020, optional items of `INTERNAL_FACES_DS`). Validation
+  case `benchmarks/validation/heat_contact_comsol`: the copper block in the steel plate of
+  `heat_interface_comsol` with `R_c = 2e-4 m²·K/W` on the joint, against COMSOL 6.4
+  "Thermal Contact" (constriction conductance `h_c = 1/R_c`), built by
+  `reference/comsol/ContactComsol.java` (five meshes, stationary and 300 s transient,
+  tables exported by COMSOL); `model.yaml`, `run_variants.sh`, `compare.py`, README with
+  the results; test `test_heat_contact_comsol.py`. Per-step energy balance of a transient
+  contact case (`test_heat_contact_energy_balance.py`: each group, each step, backward
+  Euler and Crank–Nicolson, below 1e-9 W/m of 500 W/m). Graded meshes at the re-entrant
+  corner of a contact (`test_heat_contact_graded.py`): uniform meshes converge at order
+  4/3 in the limit, graded ones restore P1 order 2 and bring P2 to 3.2. Theory: contact
+  section of `docs/theory/heat-transfer.md`.
 - Documentation review for the first release (ticket `DOCS_V1`). A tutorial path, one lesson
   per physics family, ordered in the tutorials index: two new tutorials, *Vibrations of steel
   parts* (the `eigenfrequency` step on `examples/solid/cantilever_modes`, and a suddenly pulled
