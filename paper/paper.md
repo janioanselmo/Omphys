@@ -23,7 +23,7 @@ authors:
 affiliations:
   - name: Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil
     index: 1
-  - name: MAPEX Solutions
+  - name: MAPEX Solutions, Florianópolis, SC, Brazil
     index: 2
 date: 9 December 2026  # TODO(author): date of submission
 bibliography: paper.bib
