@@ -24,10 +24,18 @@ then reads the result pipelines back:
   uniaxial stress F / A = 100 MPa, so u_x = 0.05 mm at the end (E = 200 GPa) and
   a von Mises stress of 100 MPa;
 - **joule**: 1 V across the bar (sigma = 1e6 S/m) and 300 K on the faces y = 0
-  and y = 20 mm: q = sigma (V / L)^2 = 1e8 W/m^3, 400 K in the middle (P2).
+  and y = 20 mm: q = sigma (V / L)^2 = 1e8 W/m^3, 400 K in the middle (P2);
+- **thermal_stress**: the rollers of **solid** plus one on x = 100 mm (the bar
+  held in x at both ends), 400 K on the faces y = 20 mm and z = 20 mm and an
+  initial (stress-free) temperature of 300 K: thermal expansion makes
+  sigma_xx = -E alpha dT = -240 MPa, a von Mises stress of 240 MPa, no axial
+  displacement and u_y = (1 + nu) alpha dT y (0.0312 mm at y = 20 mm);
+- **current**: a ``ConstraintCurrentDensity`` (mode Normal, 1e7 A/m^2 into the
+  body) on x = 0 and 0 V on x = 100 mm: 0 to 1 V, and the current density
+  pipeline (``current_density``, J = -sigma grad V) is (1e7, 0, 0) A/m^2.
 
 Prints ``SMOKE OK`` and exits 0, or prints what failed and exits 1. Pass case
-names as arguments to run only some (``heat solid joule``).
+names as arguments to run only some (``heat solid joule thermal_stress current``).
 """
 
 from __future__ import annotations
@@ -116,12 +124,7 @@ def _build_heat(document: Any) -> tuple[Any, Any]:
 
 def _build_solid(document: Any) -> tuple[Any, Any]:
     box, analysis = _analysis(document)
-    for face, axis in (("Face1", "x"), ("Face3", "y"), ("Face5", "z")):
-        roller = ObjectsFem.makeConstraintDisplacement(document, f"Roller{axis.upper()}")
-        roller.References = [(box, face)]
-        setattr(roller, f"{axis}Free", False)
-        setattr(roller, f"{axis}Displacement", 0.0)
-        analysis.addObject(roller)
+    _rollers(document, analysis, box, ROLLERS)
     force = ObjectsFem.makeConstraintForce(document, "ConstraintForce")
     force.References = [(box, "Face2")]
     force.Force = "40000 N"
@@ -146,6 +149,53 @@ def _build_joule(document: Any) -> tuple[Any, Any]:
     cooled.Temperature = 300.0
     analysis.addObject(cooled)
     return analysis, _finish(document, analysis, box, degree=2)
+
+
+ROLLERS = {"RollerX": ("Face1", "x"), "RollerY": ("Face3", "y"), "RollerZ": ("Face5", "z")}
+"""Symmetry planes x = 0, y = 0, z = 0: the box may stretch and shrink freely."""
+
+
+def _rollers(document: Any, analysis: Any, box: Any, faces: dict[str, tuple[str, str]]) -> None:
+    """Displacement constraints holding each face along one axis, the others free."""
+    for name, (face, axis) in faces.items():
+        roller = ObjectsFem.makeConstraintDisplacement(document, name)
+        roller.References = [(box, face)]
+        setattr(roller, f"{axis}Free", False)
+        setattr(roller, f"{axis}Displacement", 0.0)
+        analysis.addObject(roller)
+
+
+def _build_thermal_stress(document: Any) -> tuple[Any, Any]:
+    box, analysis = _analysis(document)
+    _rollers(document, analysis, box, {**ROLLERS, "EndX": ("Face2", "x")})
+    hot = ObjectsFem.makeConstraintTemperature(document, "Hot")
+    hot.References = [(box, ("Face4", "Face6"))]
+    hot.Temperature = 400.0
+    analysis.addObject(hot)
+    initial = ObjectsFem.makeConstraintInitialTemperature(document, "StressFree")
+    # FreeCAD 1.x calls it initialTemperature; 26.3 InitialTemperature.
+    name = "initialTemperature" if hasattr(initial, "initialTemperature") else "InitialTemperature"
+    setattr(initial, name, 300.0)
+    analysis.addObject(initial)
+    return analysis, _finish(document, analysis, box)
+
+
+def _build_current(document: Any) -> tuple[Any, Any]:
+    box, analysis = _analysis(document)
+    inlet = ObjectsFem.makeConstraintCurrentDensity(document, "Inlet")
+    inlet.References = [(box, "Face1")]
+    inlet.Mode = "Normal"
+    inlet.NormalCurrentDensity_re = "1e7 A/m^2"
+    analysis.addObject(inlet)
+    make_potential = getattr(ObjectsFem, "makeConstraintElectrostaticPotential", None)
+    if make_potential is None:
+        make_potential = ObjectsFem.makeConstraintElectromagnetic
+    ground = make_potential(document, "Ground")
+    ground.References = [(box, "Face2")]
+    ground.Potential = "0 V"
+    ground.PotentialEnabled = True
+    analysis.addObject(ground)
+    return analysis, _finish(document, analysis, box)
 
 
 def _solve(name: str, build: Callable[[Any], tuple[Any, Any]]) -> tuple[Any, list[str]]:
@@ -243,10 +293,66 @@ def _check_joule(analysis: Any) -> list[str]:
     return problems
 
 
+def _check_thermal_stress(analysis: Any) -> list[str]:
+    pipelines = _pipelines(analysis)
+    names = sorted(pipelines)
+    print(f"thermal_stress: pipelines {names}")
+    heat = next((p for n, p in pipelines.items() if n.endswith("main_heat")), None)
+    displacement = next((p for n, p in pipelines.items() if n.endswith("main_solid")), None)
+    stress = next((p for n, p in pipelines.items() if n.endswith("von_mises_stress")), None)
+    note = _note(analysis)
+    if heat is None or displacement is None or stress is None or not note:
+        return [f"thermal_stress: expected heat, solid and von Mises pipelines, got {names}"]
+    sigma = 200e9 * 12e-6 * 100.0  # Pa, |sigma_xx| = E alpha dT
+    lateral = 1.3 * 12e-6 * 100.0 * 0.02  # m, u_y at y = W
+    t_low, t_high = _range(heat, "temperature")
+    ux_low, ux_high = _range(displacement, "displacement", 0)
+    uy_low, uy_high = _range(displacement, "displacement", 1)
+    vm_low, vm_high = _range(stress, "von_mises_stress")
+    print(f"thermal_stress: T {t_low:.6f} to {t_high:.6f} K; u_x {ux_low:.3g} to {ux_high:.3g} m; "
+          f"u_y {uy_low:.6g} to {uy_high:.6g} m (expected 0 to {lateral:.6g}); "
+          f"von Mises {vm_low:.6g} to {vm_high:.6g} Pa (expected {sigma:.6g})")  # fmt: skip
+    problems = []
+    if abs(t_low - 400.0) > 1e-6 or abs(t_high - 400.0) > 1e-6:
+        problems.append(f"thermal_stress: temperature {t_low} to {t_high} K, expected 400 K")
+    if max(abs(ux_low), abs(ux_high)) > 1e-12:
+        problems.append(f"thermal_stress: u_x {ux_low} to {ux_high} m, expected 0")
+    if abs(uy_low) > 1e-12 or abs(uy_high - lateral) > 1e-12:
+        problems.append(f"thermal_stress: u_y {uy_low} to {uy_high} m, expected 0 to {lateral}")
+    if abs(vm_high - sigma) > 1e-6 * sigma or vm_low < (1 - 1e-6) * sigma:
+        problems.append(f"thermal_stress: von Mises {vm_low} to {vm_high} Pa, expected {sigma}")
+    if "reaction_force_x" not in note:
+        problems.append("thermal_stress: no reaction force in the run summary")
+    return problems
+
+
+def _check_current(analysis: Any) -> list[str]:
+    pipelines = _pipelines(analysis)
+    names = sorted(pipelines)
+    print(f"current: pipelines {names}")
+    electric = next((p for n, p in pipelines.items() if n.endswith("main_electric")), None)
+    density = next((p for n, p in pipelines.items() if n.endswith("current_density")), None)
+    if electric is None or density is None or "electric.current" not in _note(analysis):
+        return [f"current: expected potential and current density pipelines, got {names}"]
+    v_low, v_high = _range(electric, "electric_potential")
+    jx_low, jx_high = _range(density, "current_density", 0)
+    j_low, j_high = _range(density, "current_density")  # magnitude
+    print(f"current: potential {v_low:.6g} to {v_high:.6g} V; J_x {jx_low:.6g} to "
+          f"{jx_high:.6g} A/m^2; |J| {j_low:.6g} to {j_high:.6g} A/m^2")  # fmt: skip
+    problems = []
+    if abs(v_low) > 1e-9 or abs(v_high - 1.0) > 1e-9:
+        problems.append(f"current: potential {v_low} to {v_high} V, expected 0 to 1 V")
+    if abs(jx_low - 1e7) > 10.0 or abs(jx_high - 1e7) > 10.0 or abs(j_high - 1e7) > 10.0:
+        problems.append(f"current: J_x {jx_low} to {jx_high} A/m^2, expected 1e7 A/m^2")
+    return problems
+
+
 CASES: dict[str, tuple[Callable[[Any], tuple[Any, Any]], Callable[[Any], list[str]]]] = {
     "heat": (_build_heat, _check_heat),
     "solid": (_build_solid, _check_solid),
     "joule": (_build_joule, _check_joule),
+    "thermal_stress": (_build_thermal_stress, _check_thermal_stress),
+    "current": (_build_current, _check_current),
 }
 
 

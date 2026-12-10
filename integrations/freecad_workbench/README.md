@@ -30,7 +30,8 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | Gmsh mesh (`shape.brep` + `mesh.geo` → `mesh.msh`, one physical group per material and constraint, settings of the user's Gmsh mesh object) | done; meshed by the **engine's** Gmsh (WSL2, Docker or native) |
 | Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 and 26.3.0 headless, and in 1.1.4 with its GUI (`freecad_gui_smoke.py`; the objects are made in the GUI thread); how it looks: to test (author) |
 | One analytic case per constraint (temperature, heat flux and its sign, convection, radiation, body heat source in both modes) | done, `tests/test_analytic_cases.py` (integration) |
-| Analytic cases of the solid and the couplings: bar pulled by a `ConstraintForce` and pushed by a `ConstraintPressure`, self weight, free thermal expansion, Joule-heated bar | done, `tests/test_analytic_cases.py` (integration, 09/12/2026): displacement to 4.5e-19 m, von Mises to 1.6e-14 (relative), reactions and current to 1e-6; Joule temperature to 4.3e-12 K, potential to 3.4e-15 V; also in a real FreeCAD 1.1.4 headless (`freecad_smoke.py`: cases `heat`, `solid`, `joule`); **with the GUI: to test (author)** |
+| Analytic cases of the solid and the couplings: bar pulled by a `ConstraintForce` and pushed by a `ConstraintPressure`, self weight, free thermal expansion, Joule-heated bar | done, `tests/test_analytic_cases.py` (integration, 09/12/2026): displacement to 4.5e-19 m, von Mises to 1.6e-14 (relative), reactions and current to 1e-6; Joule temperature to 4.3e-12 K, potential to 3.4e-15 V; also in a real FreeCAD 1.1.4 headless (`freecad_smoke.py`: cases `heat`, `solid`, `joule`); the author ran `1.CaixaCalor`, `2.BarraSolido` and `3.BarraJoule` with the GUI (10/12/2026) |
+| Thermal stress (heat + solid + `thermal_expansion`): bar heated by 100 K and held in x at both ends, σ_xx = −E α ΔT = −240 MPa; current injected by a `ConstraintCurrentDensity` (*Normal*) and the `current_density` field (J = −σ∇V) back in FreeCAD | done (10/12/2026): `tests/test_analytic_cases.py` (u below 1e-19 m, von Mises below 1e-14 relative, reactions ±96 kN to 1e-6; V below 1e-14 V, J = (1e7, 0, 0) A/m² to 2e-14 relative, 4000 A), `freecad_smoke.py` cases `thermal_stress` and `current` in a real FreeCAD 1.1.4 headless, and `freecad_gui_smoke.py` with `OMPHYS_GUI_SMOKE_CASES=heat,thermal_stress,current` in FreeCAD 1.1.4 with its GUI (both paths; every pipeline coloured by its own field, `current_density` included); **by hand in the GUI: to test (author)** |
 | Preferences page (runner mode, WSL distribution, Docker image) | later; read from FreeCAD parameters today |
 | Engine file (`engine.json`, written by the installers and `omphys engine-file write`; ADR 0030) and *Check Omphys engine* (`omphys --version`, `omphys modules`, version match) | done, unit tests; the GUI dialog: to test (author) |
 | CI job with a headless FreeCAD (`FreeCADCmd`) | done: workflow `FreeCAD` (`.github/workflows/freecad.yml`), conda-forge `freecad=26.3` cached, runs `tests/freecad_smoke.py`, then `tests/freecad_gui_smoke.py` in FreeCAD with its GUI under `xvfb`; weekly, by hand and on PRs touching the add-on; not a required check |
@@ -101,13 +102,17 @@ mode (the pipeline has one frame per mode, time = mode number).
 | `ConstraintElectrostaticPotential` (FreeCAD 1.x; `ConstraintElectromagnetic` in 26.3), Dirichlet, `PotentialEnabled` | `{type: electric_potential}`, in V; at least one is needed |
 | the same, Neumann (`ElectricFluxDensity`), or `PotentialEnabled` off | warning, ignored (electrostatics) |
 | the same with `ElectricInfinity`/`FarField`, `PotentialConstant`, `CapacitanceBodyEnabled`, `ElectricForcecalculation` or `EnableAV` | warning, that option ignored |
-| `ConstraintCurrentDensity` mode *Normal* | `{type: normal_current_density}` from `NormalCurrentDensity_re`, positive **into** the body (as Elmer's `Current Density`; *to verify* against Elmer); imaginary part: warning |
-| `ConstraintCurrentDensity` mode *Custom* (a vector) | warning, ignored |
+| `ConstraintCurrentDensity` mode *Normal* | `{type: normal_current_density}` from `NormalCurrentDensity_re`, positive **into** the body (as Elmer's `Current Density`; checked in FreeCAD 1.1.4, 10/12/2026: 1e7 A/m² on one end of the bar and 0 V on the other give +1 V at the inlet); imaginary part: warning |
+| `ConstraintCurrentDensity` mode *Custom* (a vector) | warning, ignored: it is the source current density of FreeCAD's magnetodynamic solvers; a DC conduction boundary needs the normal component, which the *Normal* mode gives |
 
-Results: the pipeline `SolverOmphys_main_electric` (`electric_potential`,
-V). `SolverOmphys_Output` lists the `current` (A) through every boundary,
-**positive leaving** the body. The current density field is not written yet
-(the engine's `electric_currents` has no derived field).
+Results: the pipelines `SolverOmphys_main_electric` (`electric_potential`,
+V) and `SolverOmphys_main_electric_current_density` (`current_density`, the
+vector J = −σ∇V in A/m², discontinuous: one degree less than the potential,
+constant per cell with `ElementDegree` 1; colour by its magnitude or a
+component, or add a *Glyph* filter for arrows). `SolverOmphys_Output` lists
+the `current` (A) through every boundary, **positive leaving** the body, and
+the range of `current_density`; integrate the current through a face from the
+summary, not from the field.
 
 ### Couplings
 
@@ -156,7 +161,7 @@ Results panel and `SolverOmphys_Output` say so in a line under the flows.
 | Check | translates the analysis; warnings and errors in the task panel |
 | Prepare | writes `model.yaml`; exports the mesh object's shape as `shape.brep` (at its global placement) and writes `mesh.geo` (one physical group per region and boundary, FreeCAD's `SolidN`/`FaceN` numbers, the settings of the Gmsh mesh object: sizes, 2D/3D algorithms, optimisers); runs the engine's `gmsh mesh.geo -parse_and_exit` → `mesh.msh` (format 4.1, first order); runs `omphys validate model.yaml` |
 | Solve | runs `omphys run model.yaml -o results` (an old `manifest.json` is removed first) |
-| Results | copies each `results/<stem>.pvd` with its `.pvtu`/`.vtu` files to `results/freecad/`, coordinates × 1000 (Omphys writes m, FreeCAD draws mm), and loads it into a `Fem::FemPostPipeline` named `<solver>_<stem>` (field shown: its own, `temperature`, `displacement`, `von_mises_stress`, `electric_potential`); writes the manifest summary (field ranges, heat flows, reactions, currents and their signs, natural frequencies, probes, warnings) into the text document `<solver>_Output`. A new run reuses both, unless FEM's *Keep results on rerun* is set |
+| Results | copies each `results/<stem>.pvd` with its `.pvtu`/`.vtu` files to `results/freecad/`, coordinates × 1000 (Omphys writes m, FreeCAD draws mm), and loads it into a `Fem::FemPostPipeline` named `<solver>_<stem>` (field shown: its own, `temperature`, `displacement`, `von_mises_stress`, `electric_potential`, `current_density`); writes the manifest summary (field ranges, heat flows, reactions, currents and their signs, natural frequencies, probes, warnings) into the text document `<solver>_Output`. A new run reuses both, unless FEM's *Keep results on rerun* is set |
 
 Every external program goes through `process.run_process`: its output streams
 to the task panel line by line (`PYTHONUNBUFFERED=1`), *Abort* terminates it
@@ -199,8 +204,8 @@ integrations/freecad_workbench/
 └── tests/                # fake FEM objects; run with the repository's pytest
     ├── test_translator_physics.py  # solid, electric, couplings, the solver's choices
     ├── test_analytic_cases.py  # integration: one closed form per constraint, real runs
-    ├── freecad_smoke.py        # run with FreeCADCmd: a real FreeCAD, end to end (heat, solid, joule)
-    └── freecad_gui_smoke.py    # run with FreeCAD's GUI: Run solver and the task panel (heat)
+    ├── freecad_smoke.py        # FreeCADCmd: heat, solid, joule, thermal_stress, current
+    └── freecad_gui_smoke.py    # FreeCAD's GUI: Run solver and the task panel (heat by default)
 ```
 
 ## Development
@@ -249,7 +254,11 @@ cat "$TEMP/omphys_gui_smoke.txt"        # PASS (or FAIL), then a timed log
 
 On Linux without a display: `timeout 300 xvfb-run -a freecad
 integrations/freecad_workbench/tests/freecad_gui_smoke.py` (the `FreeCAD` CI
-job does this). `OMPHYS_GUI_SMOKE_PATHS=runsolver` (or `taskpanel`) runs one path.
+job does this). `OMPHYS_GUI_SMOKE_PATHS=runsolver` (or `taskpanel`) runs one path;
+`OMPHYS_GUI_SMOKE_CASES=heat,thermal_stress,current` runs those cases of
+`freecad_smoke.py` on each path (heat only by default; raise
+`OMPHYS_GUI_SMOKE_TIMEOUT`, 240 s, for several: the six runs took about 2.5 min
+in FreeCAD 1.1.4 on Windows, 10/12/2026).
 
 The Addon Manager metadata is `package.xml` at the **repository root**, whose
 `<subdirectory>` points to this folder (the Addon Manager reads only the root of
