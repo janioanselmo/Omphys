@@ -11,7 +11,7 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
-- ADR 0036 (proposed): an own graphical interface for v1.1 (FreeCAD stays the v1.0
+- ADR 0036 (accepted, Jânio 2026-12-09): an own graphical interface for v1.1 (FreeCAD stays the v1.0
   interface). Recommends a desktop application in PySide6 and PyVista, in a separate
   package `omphys-gui`, with forms generated from a complete JSON Schema of the model and
   the installed modules (no GUI code per physics), validation in the GUI process, runs
