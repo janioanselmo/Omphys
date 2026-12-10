@@ -4,6 +4,8 @@ The forms come from the formulation itself; the test adds the manufactured
 current source, the inward current density on one boundary and the Dirichlet
 data in UFL. Expected L2 rates p + 1: P1 -> 2, P2 -> 3, P3 -> 4, in plane 2D,
 3D and 2d_axisymmetric (operator -(1/r) d/dr(r sigma dV/dr) - sigma d2V/dz2).
+The derived field ``current_density`` (discontinuous, one degree less) against
+``-sigma grad V``: L2 rates p (P1 -> 1, P2 -> 2, P3 -> 3).
 """
 
 from __future__ import annotations
@@ -68,8 +70,8 @@ def _exact(space: str, x: Any) -> Any:
     return 2 + 5 * ufl.sin(ufl.pi * x[0]) * ufl.sin(ufl.pi * x[1]) + 3 * x[0] ** 2
 
 
-def _l2_error(path: Path, space: str, degree: int) -> tuple[float, int]:
-    """Solve on the mesh of ``path``; return the L2 error and the number of unknowns."""
+def _l2_error(path: Path, space: str, degree: int) -> tuple[float, float, int]:
+    """Solve on the mesh of ``path``; return the L2 errors of V and J, and the unknowns."""
     import numpy as np
     import ufl
     from dolfinx import fem
@@ -84,7 +86,8 @@ def _l2_error(path: Path, space: str, degree: int) -> tuple[float, int]:
     step = model.studies[0].steps[0]
     assert isinstance(step, Stationary)
     context = FenicsxContext(model, mesh, setup, step)
-    forms = ElectricFenicsxFormulation(degree).stationary(context, setup)
+    formulation = ElectricFenicsxFormulation(degree)
+    forms = formulation.stationary(context, setup)
 
     domain = context.mesh
     x = ufl.SpatialCoordinate(domain)
@@ -114,7 +117,12 @@ def _l2_error(path: Path, space: str, degree: int) -> tuple[float, int]:
     dx = ufl.dx(domain=domain, metadata={"quadrature_degree": 2 * degree + 4})
     local = fem.assemble_scalar(fem.form((uh - exact) ** 2 * weight * dx))
     error = float(np.sqrt(domain.comm.allreduce(local, op=MPI.SUM)))
-    return error, forms.space.dofmap.index_map.size_global
+    [density] = formulation.derived_fields(context, setup, uh)
+    assert density.name == "current_density" and density.unit == "A/m^2"
+    difference = density.function + SIGMA * grad
+    local = fem.assemble_scalar(fem.form(ufl.inner(difference, difference) * weight * dx))
+    j_error = float(np.sqrt(domain.comm.allreduce(local, op=MPI.SUM)))
+    return error, j_error, forms.space.dofmap.index_map.size_global
 
 
 @pytest.mark.parametrize(
@@ -135,17 +143,22 @@ def test_l2_convergence_rate(
     import numpy as np
 
     primitive, size, fixed, divisions = CASES[space]
-    errors, unknowns = [], []
+    errors, j_errors, unknowns = [], [], []
     for n in divisions:
         text = MODEL.format(
             space=space, primitive=primitive, size=size, fixed=fixed, max_size=1 / n
         )
         path = write_model(f"mms_{space}_{degree}_{n}", text)
-        error, dofs = _l2_error(path, space, degree)
+        error, j_error, dofs = _l2_error(path, space, degree)
         errors.append(error)
+        j_errors.append(j_error)
         unknowns.append(dofs)
     # Against the mesh size h = 1/n: the unknowns of the coarse unstructured 3D meshes do not
     # grow as n^3 (144, 718, 4076 for P1), which skews a fit against them.
-    rate = np.polyfit(np.log(1 / np.array(divisions)), np.log(errors), 1)[0]
+    h = np.log(1 / np.array(divisions))
+    rate = np.polyfit(h, np.log(errors), 1)[0]
+    j_rate = np.polyfit(h, np.log(j_errors), 1)[0]
     print(f"MMS electric {space} P{degree}: L2 rate {rate:.2f}, errors {errors}, N {unknowns}")
+    print(f"MMS electric {space} P{degree}: J L2 rate {j_rate:.2f}, errors {j_errors}")
     assert rate == pytest.approx(degree + 1, abs=0.2), (rate, errors, unknowns)
+    assert j_rate == pytest.approx(degree, abs=0.2), (j_rate, j_errors)

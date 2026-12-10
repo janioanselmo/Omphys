@@ -802,7 +802,11 @@ A physics may also write *derived fields*, computed from its solution after the
 solve, each to `<stem>_<name>` in the same formats, with its range in the run
 report and `manifest.json`: solid mechanics writes `von_mises_stress` (Pa) next
 to the displacement, and a hyperelastic solid also the Cauchy stress components
-`cauchy_stress_<ij>` (Pa). In a transient step they are written once, at the end.
+`cauchy_stress_<ij>` (Pa); electric currents write `current_density` (A/m², the
+vector −σ∇V). In a transient step they are written once, at the end. A
+discontinuous derived field (the current density) keeps its jumps: XDMF holds it
+as cell values (and, above degree 0, also in the lossless `.bp` folder), VTK as a
+discontinuous field, each cell with its own nodal values.
 
 ## Discretization (element degree)
 
