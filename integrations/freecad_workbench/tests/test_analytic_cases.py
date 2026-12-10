@@ -36,7 +36,13 @@ import pytest
 
 from omphys_freecad import tasks
 from omphys_freecad.process import run_process
-from omphys_freecad.results import pieces, read_collection, read_manifest, read_point_vectors
+from omphys_freecad.results import (
+    field_name,
+    pieces,
+    read_collection,
+    read_manifest,
+    read_point_vectors,
+)
 from omphys_freecad.runner import RunnerConfig, gmsh_command
 
 pytestmark = pytest.mark.integration
@@ -537,3 +543,65 @@ def test_joule_heating_of_a_bar(
     assert _quantity(manifest, "Ground", "current") == pytest.approx(current, rel=1e-6)
     total = heating * LENGTH * AREA
     assert _quantity(manifest, "Cooled", "heat_flow") == pytest.approx(total, rel=1e-6)
+
+
+def test_thermal_stress_of_a_bar_held_at_both_ends(
+    fc: Any, engine: RunnerConfig, box_brep: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The bar of the free case, heated from 300 K (stress-free) to 400 K everywhere, but
+    # now held in x at both ends (rollers on x = 0 and x = L; y = 0 and z = 0 symmetry
+    # planes): u_x = 0, so sigma_xx = -E alpha dT = -240 MPa (compression), sigma_yy =
+    # sigma_zz = 0; the sides grow by (1 + nu) alpha dT; von Mises 240 MPa; each end
+    # pushes on the bar with |sigma_xx| A = 96 kN.
+    def constraints(box: Any) -> list[Any]:
+        hot = fc.temperature("Hot", [(box, ("Face4", "Face6"))], 400.0)
+        end = fc.displacement("EndX", [(box, ("Face2",))], x=0.0)
+        return [*_rollers(fc, box), end, hot, fc.initial(300.0)]
+
+    manifest = _run_tasks(fc, engine, box_brep, tmp_path, monkeypatch, _steel(fc), constraints)
+    stress = -YOUNG * EXPANSION * 100.0
+    lateral = (1.0 + POISSON) * EXPANSION * 100.0
+    copy = tmp_path / "results" / "freecad"
+    points, values = _field(copy / "main_solid.pvd", "displacement")
+    _assert_vectors(
+        points, values, lambda p: (0.0, lateral * p[1], lateral * p[2]), 1e-12, "u (m)"
+    )
+    _, von_mises = _field(copy / "main_solid_von_mises_stress.pvd", "von_mises_stress")
+    worst = max(abs(value[0] - abs(stress)) for value in von_mises) / abs(stress)
+    print(f"von Mises relative error {worst:.3g}")
+    assert worst < 1e-6
+    force = stress * AREA  # -96 kN: the walls push the bar inwards
+    assert _quantity(manifest, "EndX", "reaction_force_x") == pytest.approx(force, rel=1e-6)
+    assert _quantity(manifest, "RollerX", "reaction_force_x") == pytest.approx(-force, rel=1e-6)
+
+
+def test_current_density_into_a_bar(
+    fc: Any, engine: RunnerConfig, box_brep: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # ConstraintCurrentDensity (Normal, 1e7 A/m^2 entering) on x = 0 and 0 V on x = L
+    # (sigma 1e6 S/m): J = (1e7, 0, 0) A/m^2 everywhere, V = J (L - x) / sigma (1 V at
+    # x = 0), and the 4000 A that enter leave through the ground.
+    density = 1e7
+
+    def constraints(box: Any) -> list[Any]:
+        return [
+            fc.current_density("Inlet", [(box, ("Face1",))], density),
+            fc.potential("Ground", [(box, ("Face2",))], 0.0),
+        ]
+
+    manifest = _run_tasks(fc, engine, box_brep, tmp_path, monkeypatch, _steel(fc), constraints)
+    copy = tmp_path / "results" / "freecad"
+    points, values = _field(copy / "main_electric.pvd", "electric_potential")
+    worst = max(
+        abs(value[0] - density * (LENGTH - p[0]) / SIGMA_E)
+        for p, value in zip(points, values, strict=True)
+    )
+    print(f"largest nodal potential error {worst:.3g} V")
+    assert worst < 1e-9
+    current = density * AREA
+    assert _quantity(manifest, "Ground", "current") == pytest.approx(current, rel=1e-6)
+    # The derived field J = -sigma grad V comes back as its own collection (DG0 for P1,
+    # written per cell corner), which Results loads into a pipeline coloured by it.
+    assert field_name(copy / "main_electric_current_density.pvd") == "current_density"
+    points, values = _field(copy / "main_electric_current_density.pvd", "current_density")
+    _assert_vectors(points, values, lambda p: (density, 0.0, 0.0), 1e-6 * density, "J (A/m^2)")

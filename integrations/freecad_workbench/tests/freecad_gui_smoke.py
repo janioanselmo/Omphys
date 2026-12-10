@@ -1,8 +1,9 @@
 """Smoke test inside a real FreeCAD WITH its GUI: run the solver as the GUI runs it.
 
 ``freecad_smoke.py`` runs the solver machine without the GUI; this file runs
-the same heat case (``freecad_smoke._build_heat``) with FreeCAD's GUI up, the
-two ways a user runs a solver:
+its cases (the heat case by default; ``OMPHYS_GUI_SMOKE_CASES`` chooses others,
+e.g. ``heat,thermal_stress,current``) with FreeCAD's GUI up, the two ways a user
+runs a solver:
 
 - **runsolver**: as FEM's *Run solver* command does (``femsolver.run.run_fem_solver``):
   ``machine.start()`` then ``machine.join()`` on the GUI thread, which blocks
@@ -10,11 +11,13 @@ two ways a user runs a solver:
 - **taskpanel**: as the solver's task panel does (double click on the solver):
   *Write* (Check, Prepare), then *Run* (Solve, Results), with the event loop running.
 
-Each path must end with the temperature pipeline (400 to 410 K) and the run
-summary in the analysis. A watchdog thread ends FreeCAD if its GUI thread does
-not come back; but a FreeCAD frozen with Python's lock held (as the Results
-step froze it, 10/12/2026) stops that thread too, so always run the test under
-``timeout``: no result file, or a file without ``PASS``, is a failure.
+Each path must end with the case's pipelines (for heat, 400 to 410 K) and the
+run summary in the analysis, every pipeline shown coloured by its own field
+(``temperature``, ``displacement``, ``von_mises_stress``, ``current_density``...).
+A watchdog thread ends FreeCAD if its GUI thread does not come back; but a
+FreeCAD frozen with Python's lock held (as the Results step froze it,
+10/12/2026) stops that thread too, so always run the test under ``timeout``:
+no result file, or a file without ``PASS``, is a failure.
 
 Run it with FreeCAD's GUI program, which runs a ``.py`` file given on its
 command line once its window is up; from the repository root, in Git Bash::
@@ -26,9 +29,11 @@ command line once its window is up; from the repository root, in Git Bash::
 On Linux without a display: ``xvfb-run -a freecad <this file>``. The result
 goes to the file named by ``OMPHYS_GUI_SMOKE_RESULT`` (``omphys_gui_smoke.txt``
 in the temporary folder by default), first line ``PASS`` or ``FAIL``; the exit
-code is 0 or 1. ``OMPHYS_GUI_SMOKE_PATHS`` chooses the paths (``runsolver,taskpanel``),
-``OMPHYS_GUI_SMOKE_TIMEOUT`` the watchdog (240 s); the engine is chosen as in
-``freecad_smoke.py`` (``OMPHYS_SMOKE_MODE``, ``OMPHYS_SMOKE_WSL``).
+code is 0 or 1. ``OMPHYS_GUI_SMOKE_PATHS`` chooses the paths
+(``runsolver,taskpanel``), ``OMPHYS_GUI_SMOKE_CASES`` the cases of
+``freecad_smoke.py`` run on each path (``heat``), ``OMPHYS_GUI_SMOKE_TIMEOUT``
+the watchdog (240 s); the engine is chosen as in ``freecad_smoke.py``
+(``OMPHYS_SMOKE_MODE``, ``OMPHYS_SMOKE_WSL``).
 """
 
 from __future__ import annotations
@@ -61,6 +66,11 @@ PATHS = [
     path.strip()
     for path in os.environ.get("OMPHYS_GUI_SMOKE_PATHS", "runsolver,taskpanel").split(",")
     if path.strip()
+]
+CASES = [
+    case.strip()
+    for case in os.environ.get("OMPHYS_GUI_SMOKE_CASES", "heat").split(",")
+    if case.strip()
 ]
 WATCHDOG_S = float(os.environ.get("OMPHYS_GUI_SMOKE_TIMEOUT", "240"))
 RESULTS_WAIT_S = 120.0
@@ -114,11 +124,12 @@ def _wait(condition: Callable[[], bool], then: Callable[[], None], seconds: floa
     QtCore.QTimer.singleShot(0, poll)
 
 
-def _new_case(path: str) -> tuple[Any, Any, str]:
-    document = FreeCAD.newDocument(f"OmphysGuiSmoke_{path}")
-    analysis, solver = smoke._build_heat(document)
-    folder = tempfile.mkdtemp(prefix=f"omphys_gui_smoke_{path}_")
-    _say(f"{path}: working folder {folder}")
+def _new_case(path: str, case: str) -> tuple[Any, Any, str]:
+    document = FreeCAD.newDocument(f"OmphysGuiSmoke_{path}_{case}")
+    build, _ = smoke.CASES[case]
+    analysis, solver = build(document)
+    folder = tempfile.mkdtemp(prefix=f"omphys_gui_smoke_{path}_{case}_")
+    _say(f"{path} {case}: working folder {folder}")
     return analysis, solver, folder
 
 
@@ -126,19 +137,33 @@ def _has_results(analysis: Any) -> bool:
     return bool(smoke._pipelines(analysis)) and bool(smoke._note(analysis))
 
 
-def _check(path: str, analysis: Any, machine: Any) -> list[str]:
+def _coloured(analysis: Any) -> list[str]:
+    """Each pipeline must be shown coloured by a field it holds (not ``None``)."""
+    problems = []
+    for name, pipeline in smoke._pipelines(analysis).items():
+        field = str(pipeline.ViewObject.Field)
+        held = pipeline.getDataSet().GetPointData().GetArray(field) is not None
+        _say(f"{name}: shown coloured by {field!r}")
+        if not held:
+            problems.append(f"{name} is coloured by {field!r}, which it does not hold")
+    return problems
+
+
+def _check(path: str, case: str, analysis: Any, machine: Any) -> list[str]:
+    where = f"{path} {case}"
     if machine.failed:
-        return [f"{path}: the solver machine failed:\n{machine.status}"]
+        return [f"{where}: the solver machine failed:\n{machine.status}"]
     if not _has_results(analysis):
-        return [f"{path}: no results in the document {RESULTS_WAIT_S:.0f} s after the run"]
-    return [f"{path}: {problem}" for problem in smoke._check_heat(analysis)]
+        return [f"{where}: no results in the document {RESULTS_WAIT_S:.0f} s after the run"]
+    _, check = smoke.CASES[case]
+    return [f"{where}: {problem}" for problem in check(analysis) + _coloured(analysis)]
 
 
-def _run_solver(done: Callable[[list[str]], None]) -> None:
+def _run_solver(case: str, done: Callable[[list[str]], None]) -> None:
     """FEM's *Run solver*: ``start`` and ``join`` on the GUI thread (``run_fem_solver``)."""
     from femsolver import run
 
-    analysis, solver, folder = _new_case("runsolver")
+    analysis, solver, folder = _new_case("runsolver", case)
     machine = run.getMachine(solver, folder)
     machine.reset()
     machine.target = run.RESULTS
@@ -149,22 +174,22 @@ def _run_solver(done: Callable[[list[str]], None]) -> None:
     FreeCAD.ActiveDocument.recompute()  # as FEM_SolverRun does after run_fem_solver
     _wait(
         lambda: _has_results(analysis),
-        lambda: done(_check("runsolver", analysis, machine)),
+        lambda: done(_check("runsolver", case, analysis, machine)),
         RESULTS_WAIT_S,
     )
 
 
-def _task_panel(done: Callable[[list[str]], None]) -> None:
+def _task_panel(case: str, done: Callable[[list[str]], None]) -> None:
     """The solver task panel: *Write*, then *Run*, with the event loop running."""
     from femsolver import run, solver_taskpanel
 
-    analysis, solver, folder = _new_case("taskpanel")
+    analysis, solver, folder = _new_case("taskpanel", case)
     machine = run.getMachine(solver, folder)
     panel = solver_taskpanel.ControlTaskPanel(machine)  # what solverbase.ViewProxy.setEdit opens
     FreeCADGui.Control.showDialog(panel)
 
     def finished() -> None:
-        problems = _check("taskpanel", analysis, machine)
+        problems = _check("taskpanel", case, analysis, machine)
         FreeCADGui.Control.closeDialog()
         done(problems)
 
@@ -184,26 +209,26 @@ def _task_panel(done: Callable[[list[str]], None]) -> None:
     _wait(lambda: not machine.running, solve, 600)
 
 
-STEPS: dict[str, Callable[[Callable[[list[str]], None]], None]] = {
+STEPS: dict[str, Callable[[str, Callable[[list[str]], None]], None]] = {
     "runsolver": _run_solver,
     "taskpanel": _task_panel,
 }
 
 
-def _next(remaining: list[str], problems: list[str]) -> None:
+def _next(remaining: list[tuple[str, str]], problems: list[str]) -> None:
     if not remaining:
         _finish(not problems, problems)
         return
-    path, rest = remaining[0], remaining[1:]
+    (path, case), rest = remaining[0], remaining[1:]
 
     def done(found: list[str]) -> None:
-        _say(f"{path}: {'ok' if not found else 'FAILED'}")
+        _say(f"{path} {case}: {'ok' if not found else 'FAILED'}")
         QtCore.QTimer.singleShot(0, lambda: _next(rest, problems + found))
 
     try:
-        STEPS[path](done)
+        STEPS[path](case, done)
     except Exception:  # noqa: BLE001 - any error fails the test
-        _finish(False, [f"{path}: {traceback.format_exc()}"])
+        _finish(False, [f"{path} {case}: {traceback.format_exc()}"])
 
 
 def main() -> None:
@@ -212,9 +237,12 @@ def main() -> None:
     unknown = [path for path in PATHS if path not in STEPS]
     if unknown:
         _finish(False, [f"unknown paths {unknown}; choose from {sorted(STEPS)}"])
+    unknown = [case for case in CASES if case not in smoke.CASES]
+    if unknown:
+        _finish(False, [f"unknown cases {unknown}; choose from {sorted(smoke.CASES)}"])
     smoke._configure()
     FreeCADGui.activateWorkbench("FemWorkbench")
-    _next(list(PATHS), [])
+    _next([(path, case) for path in PATHS for case in CASES], [])
 
 
 RESULT.unlink(missing_ok=True)

@@ -28,6 +28,20 @@ All notable changes to this project are documented here. The format follows
 - `bioheat`: source `specific_absorption_rate` (W/kg, times each tissue's density) and, with a
   `joule_heating` coupling into it, the derived field `specific_absorption_rate = σ|∇V|²/ρ`
   (ADR 0032 item 5.3).
+- FreeCAD add-on (ticket `FREECAD_FEM_SOLVER`): thermal stress and current density checked
+  through the interface. Analytic cases `test_thermal_stress_of_a_bar_held_at_both_ends`
+  (heat + solid + `thermal_expansion`, bar heated by 100 K and held in x at both ends:
+  σ_xx = −E α ΔT = −240 MPa; displacement below 1e-19 m, von Mises below 1e-14 relative,
+  reactions ±96 kN to 1e-6) and `test_current_density_into_a_bar` (a `ConstraintCurrentDensity`
+  in *Normal* mode against 0 V: potential below 1e-14 V, the `current_density` field back in
+  FreeCAD as (1e7, 0, 0) A/m² to 2e-14 relative, 4000 A). `freecad_smoke.py` gains the cases
+  `thermal_stress` and `current` (passed in FreeCAD 1.1.4 headless, which also confirms the
+  sign of FreeCAD's normal current density: positive enters the body), and
+  `freecad_gui_smoke.py` takes `OMPHYS_GUI_SMOKE_CASES` and checks that every pipeline is
+  coloured by its own field (passed with `heat,thermal_stress,current` in FreeCAD 1.1.4 with
+  its GUI, *Run solver* and task panel). Docs: a worked thermal stress example in
+  `docs/how-to/use-omphys-in-freecad.md`; the add-on README no longer says the current
+  density field is missing, and explains why the *Custom* (vector) mode is ignored.
 
 ### Fixed
 
