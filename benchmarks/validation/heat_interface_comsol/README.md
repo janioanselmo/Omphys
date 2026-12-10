@@ -193,8 +193,8 @@ the table above; COMSOL spread −0.0058, −0.0010, −0.0080, +0.00042 K); eve
 
 - A graded mesh along the re-entrant edge, in both codes, to bound the temperature error
   next to it.
-- A contact resistance on `joint` (ADR 0020, class 2; COMSOL "Thermal Contact"), once
-  Omphys solves it.
+- A contact resistance on `joint` (ADR 0020, class 2; COMSOL "Thermal Contact"): done in
+  [`heat_contact_comsol`](../heat_contact_comsol/README.md) (2026-12-09).
 
 ## Test
 
