@@ -4,8 +4,9 @@
 # Before the PyPI upload it builds the engine image from conda-lock.yml and the wheels about to
 # be released (image.yml, ADR 0030) and runs the integration tests inside it (1 and 2 MPI
 # processes): a failure blocks the release (Jânio, 09/12/2026). Only after PyPI succeeds is
-# the tested image pushed to GHCR and the WSL distribution Omphys-<version>.wsl, its SHA-256
-# and the licence inventory attached to the release.
+# the tested image pushed to GHCR and the WSL distribution Omphys-<version>.wsl, its SHA-256,
+# the licence inventory and the Windows installer (its SHA-256 in the notes) attached to the
+# release.
 #
 # The packages released are the ones listed in scripts/release.py (PACKAGES): to release a new
 # module, add its folder there; every package needs its own pending trusted publisher on PyPI.
@@ -124,12 +125,16 @@ jobs:
           docker logout ghcr.io
 
   release-assets:
-    name: Attach the WSL distribution and licence inventory
+    name: Attach the WSL distribution, licence inventory and Windows installer
     needs: github-release
     runs-on: ubuntu-24.04
     permissions:
-      contents: write # upload release assets
+      contents: write # upload release assets, edit the release notes
     steps:
+      # The tag's checkout, for installer/windows/Install-Omphys.ps1 (ADR 0030, Decision 2).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: engine-assets
@@ -140,3 +145,25 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPOSITORY: ${{ github.repository }}
         run: gh release upload "$TAG" assets/* --repo "$REPOSITORY"
+      # Unsigned until SignPath Foundation grants signing (ADR 0030, answer 6): the SHA-256
+      # in the notes is how a user checks the script (docs/code-signing-policy.md). Attached
+      # after the .wsl, since the script installs the newest release that has one.
+      - name: Attach Install-Omphys.ps1 and publish its SHA-256 in the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          POLICY: https://janioanselmo.github.io/Omphys/code-signing-policy.html
+        run: |
+          script=installer/windows/Install-Omphys.ps1
+          gh release upload "$TAG" "$script" --repo "$REPOSITORY"
+          hash=$(sha256sum "$script" | cut -d' ' -f1)
+          notes="$RUNNER_TEMP/notes.md"
+          gh release view "$TAG" --repo "$REPOSITORY" --json body -q .body > "$notes"
+          {
+            printf '\n### Windows installer\n\n'
+            printf '`Install-Omphys.ps1` (unsigned) SHA-256: `%s`\n\n' "$hash"
+            printf 'Check it with `Get-FileHash .\\Install-Omphys.ps1`. '
+            printf '[Code signing policy](%s).\n' "$POLICY"
+          } >> "$notes"
+          gh release edit "$TAG" --repo "$REPOSITORY" --notes-file "$notes"

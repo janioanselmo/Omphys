@@ -17,7 +17,9 @@ Omphys runs as a separate program, in one of three ways:
       -n omphys omphys ...'``.
 ``docker``
     The official image (``docker/Dockerfile``), with the working folder
-    mounted at ``/work``.
+    mounted at ``/work``. On Linux and macOS the container runs as the
+    current user (``--user <uid>:<gid>``, :func:`docker_user`), so that it
+    can write to the folder and the files it writes belong to that user.
 
 Where the settings come from: FreeCAD's preferences
 (:data:`PARAMETER_GROUP`) and, when the ``Mode`` preference is empty, the
@@ -30,6 +32,7 @@ starts them. Nothing here needs FreeCAD.
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import sys
@@ -76,6 +79,11 @@ class RunnerConfig:
         The conda environment with Omphys.
     docker_image : str, optional
         The Docker image with Omphys.
+    docker_user : str, optional
+        Who the container runs as (:func:`docker_user`): empty for the
+        current user on Linux and macOS and the image's user on Windows;
+        :data:`NO_DOCKER_USER` for the image's user everywhere; anything else
+        (``1000:1000``, ``omphys``) is passed to ``docker run --user`` as is.
     gmsh : str, optional
         The Gmsh command inside the same environment; the add-on meshes with
         the engine's Gmsh, so FreeCAD needs no Gmsh of its own.
@@ -90,6 +98,7 @@ class RunnerConfig:
     micromamba_root: str = "~/micromamba"
     environment: str = "omphys"
     docker_image: str = "omphys"
+    docker_user: str = ""
     gmsh: str = "gmsh"
     timeout: float = 0.0
 
@@ -105,6 +114,54 @@ class RunnerConfig:
 
 NO_MICROMAMBA = "none"
 """Value of the ``Micromamba`` preference that runs the engine without micromamba."""
+
+NO_DOCKER_USER = "none"
+"""Value of the ``DockerUser`` preference that runs the container as the image's user."""
+
+
+def docker_user(
+    setting: str = "",
+    platform: str = sys.platform,
+    user_ids: Callable[[], tuple[int, int]] | None = None,
+) -> str | None:
+    """Return the ``docker run --user`` value, or ``None`` to keep the image's user.
+
+    The image runs as ``omphys`` (uid 1000). On Linux the mounted working
+    folder keeps the host's owners and permissions, so a user with another
+    uid would get a folder the container cannot write to, or files it cannot
+    delete; running the container as the current user avoids both. Its
+    entrypoint copes with a uid it does not know (``HOME`` falls back to a
+    writable folder in ``/tmp``). Docker Desktop on Windows maps the
+    permissions of a mounted folder itself, so nothing is passed there.
+
+    Parameters
+    ----------
+    setting : str, optional
+        :attr:`RunnerConfig.docker_user`: empty for automatic,
+        :data:`NO_DOCKER_USER` (any case) for none, anything else as is.
+    platform : str, optional
+        ``sys.platform``.
+    user_ids : callable, optional
+        Returns the current ``(uid, gid)``; ``os.getuid`` and ``os.getgid`` by
+        default (they exist only on Linux and macOS).
+
+    Returns
+    -------
+    str or None
+        ``"<uid>:<gid>"``, the setting itself, or ``None``.
+    """
+    value = setting.strip()
+    if value.lower() == NO_DOCKER_USER:
+        return None
+    if value:
+        return value
+    if platform.startswith("win"):
+        return None
+    if user_ids is None:
+        uid, gid = os.getuid(), os.getgid()  # type: ignore[attr-defined,unused-ignore]
+    else:
+        uid, gid = user_ids()
+    return f"{uid}:{gid}"
 
 
 def config_from_engine_file(engine: EngineFile) -> RunnerConfig:
@@ -227,7 +284,13 @@ def gmsh_command(
 
 
 def engine_command(
-    config: RunnerConfig, program: str, arguments: Sequence[str], working_dir: str
+    config: RunnerConfig,
+    program: str,
+    arguments: Sequence[str],
+    working_dir: str,
+    *,
+    platform: str = sys.platform,
+    user_ids: Callable[[], tuple[int, int]] | None = None,
 ) -> tuple[list[str], str | None]:
     """Build the command that runs ``program <arguments>`` in Omphys's environment.
 
@@ -242,6 +305,10 @@ def engine_command(
         (e.g. ``["run", "model.yaml", "-o", "results"]``).
     working_dir : str
         The solver's working folder, as FreeCAD sees it.
+    platform : str, optional
+        ``sys.platform``; decides the Docker ``--user`` (:func:`docker_user`).
+    user_ids : callable, optional
+        The current ``(uid, gid)``, for :func:`docker_user`; tests pass a fake.
 
     Returns
     -------
@@ -255,17 +322,20 @@ def engine_command(
     Python output is unbuffered (``PYTHONUNBUFFERED=1``) so that it streams to
     the task panel line by line. A Docker container gets a unique ``--name``
     (:func:`container_name` reads it back), so that *Abort* can stop the
-    container and not only the ``docker`` client (:func:`stop_container`).
+    container and not only the ``docker`` client (:func:`stop_container`),
+    and on Linux and macOS runs as the current user (:func:`docker_user`).
     """
     if config.mode == "native":
         return [program, *arguments], working_dir
     if config.mode == "docker":
+        user = docker_user(config.docker_user, platform, user_ids)
         return [
             "docker",
             "run",
             "--rm",
             "--name",
             f"omphys-{uuid.uuid4().hex[:12]}",
+            *(["--user", user] if user else []),
             "-e",
             "PYTHONUNBUFFERED=1",
             "-v",

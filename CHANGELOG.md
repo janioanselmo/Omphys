@@ -29,6 +29,36 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `FenicsxContext.interpolate(..., follow_time=True)` re-interpolates a time-dependent value
   at each change of time, like `dirichlet` (for essential conditions a formulation builds on
   one component of a vector field).
+- conda-forge recipes (ADR 0030, Decision 4 and answer 4: required before v1.0):
+  `packaging/conda-forge/<name>/recipe.yaml` for `omphys` and the six modules, in the
+  rattler-build v1 format, `noarch: python`, built from the PyPI sdists; run requirements
+  from each `pyproject.toml`, the core adding the FEM stack of `environment.yml`
+  (`fenics-dolfinx` 0.11, `petsc4py`, `slepc4py`, `mpi4py`, `python-gmsh`, `numpy`,
+  `threadpoolctl`; MPI left to conda-forge's variants); tests: imports with `pip check`,
+  `omphys --version` and `omphys modules`. `packaging/conda-forge/update_sha.py` writes the
+  versions and internal pins and fills the `sha256` from PyPI (placeholders until 0.1.0 is
+  there); `scripts/tests/test_conda_forge.py` keeps the recipes in step with the packages;
+  `packaging/conda-forge/README.md` says how to submit them to staged-recipes. *Make a
+  release* lists conda-forge as required before v1.0 (and `omphys-pde` in its table).
+
+- Release workflow: the `release-assets` job checks out the tag, attaches
+  `installer/windows/Install-Omphys.ps1` to the GitHub release (after the WSL distribution)
+  and appends its SHA-256, the `Get-FileHash` check and a link to the code signing policy to
+  the release notes (ADR 0030, answer 6: unsigned until SignPath grants signing). Step 6 of
+  *Make a release* is now automatic.
+
+- Code signing policy (`docs/code-signing-policy.md`, linked from the documentation's home
+  page under *Project*), in the form SignPath Foundation asks of the projects it signs for
+  free (ADR 0030, answer 6; conditions read at <https://signpath.org/terms> on 2026-12-09):
+  the required attribution, what is signed (`Install-Omphys.ps1` and later Windows
+  installers; never upstream binaries), signing only of release-workflow artefacts built
+  from a tag on the protected `main`, every change by pull request with CI green, manual
+  approval of each signing request, the roles (authors, reviewers, approvers: Jânio Anselmo
+  the only approver for now) with multi-factor authentication, how to check the published
+  SHA-256 and the Authenticode signature, and the privacy statement (no data collected).
+  Also linked from the install section of *Use Omphys on Windows*. The installer stays
+  unsigned until SignPath grants the certificate.
+
 - Command line reference `docs/reference/cli.md` (ticket `CLI_REFERENCE`), generated from the
   `omphys` CLI itself by `scripts/cli_reference.py`, which walks the Typer application: every
   command and group, usage line, help text and, per argument and option, type, default and
@@ -641,6 +671,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   it in the transient.
 
 ### Fixed
+
+- FreeCAD add-on, `docker` mode (follow-up of the non-root engine image, PR #135): on Linux
+  and macOS the container now runs as the current user (`docker run --user <uid>:<gid>`), so
+  a working folder of a user whose uid is not 1000 is writable and the results belong to
+  that user; on Windows nothing is passed (Docker Desktop maps the permissions). New
+  preference `DockerUser`: empty for this automatic choice, `none` for the image's user
+  (`omphys`, uid 1000), any other value passed to `--user` as is. Not in the engine file
+  (schema unchanged): the uid is a property of whoever runs FreeCAD, read at run time, not
+  of the installed engine. The image's entrypoint already handled an unknown uid (`HOME`
+  falls back to `/tmp/omphys-home` when not writable), so `docker/` is unchanged. Tests:
+  the assembled command on Linux, macOS and Windows, `none`, an explicit value.
 
 - Newton's method no longer stops too early when the residual is small (ticket
   `NEWTON_ABSOLUTE_TOLERANCE`, ADR 0029). The default absolute tolerance, 1e-10 in the

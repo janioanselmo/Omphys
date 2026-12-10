@@ -16,8 +16,8 @@ There are two ways to get the engine:
 Needs Windows 11, or Windows 10 build 19041 or later, on a 64-bit x86 PC with
 virtualization enabled in the firmware. Download `Install-Omphys.ps1` from the
 [latest release](https://github.com/janioanselmo/Omphys/releases/latest), check
-its SHA-256 against the one in the release notes (the script is not signed yet),
-and run it from the download folder in PowerShell (not as administrator):
+its SHA-256 against the one in the release notes (the script is not signed yet; see the
+[code signing policy](../code-signing-policy.md)), and run it from the download folder in PowerShell (not as administrator):
 
 ```powershell
 Get-FileHash .\Install-Omphys.ps1 -Algorithm SHA256   # compare with the release notes
