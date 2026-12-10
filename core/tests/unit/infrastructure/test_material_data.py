@@ -24,6 +24,8 @@ UNITS = {
     "thermal_expansion_coefficient": "1/K",
     "diffusivity": "m^2/s",
     "dynamic_viscosity": "Pa*s",
+    "blood_perfusion_rate": "1/s",
+    "metabolic_heat": "W/m^3",
 }
 """Property names the library may use, with their dimension (those the physics modules read)."""
 
@@ -61,6 +63,7 @@ def test_library_has_the_initial_materials() -> None:
         "bio/fat",
         "bio/skin",
         "bio/blood",
+        "bio/liver",
     }
     assert expected <= set(IDS)
 

@@ -1,0 +1,71 @@
+# Liver (human). Sources per value (ADR 0032, answer 4): the primary source when it could be read
+# online (read 10/12/2026), otherwise the IT'IS database V5.0 as the compilation, saying so.
+# IT'IS averages for comparison (avg, min-max, number of studies): density 1079 (1050-1158)
+# kg/m^3; heat capacity 3540 (3332-3617; 5) J/(kg*K); thermal conductivity 0.519 (0.483-0.566;
+# 9) W/(m*K); perfusion 860 (422-1273; 50) mL/(min*kg); metabolic heat 9.93 (4.87-14.69) W/kg;
+# low-frequency conductivity 0.185 (0.064-0.43; 91) S/m.
+#
+# Perfusion (ADR 0032, answer 3): stored in 1/s from the per-mass value with the density of
+# this file. No human value could be read in a primary source, so the IT'IS average is used:
+#   860 mL/(min*kg) = 860e-6 m^3/(min*kg) * 1079 kg/m^3 / 60 s/min = 1.54657e-2 1/s
+# Metabolic heat: 9.93 W/kg * 1079 kg/m^3 = 10714.47 W/m^3 (IT'IS).
+# Thermal conductivity: human liver, Valvano et al. 1985 (through Holmes); Holmes also lists
+# 0.564 W/(m*K) after Cooper and Trezek 1971.
+# Assumption (not stated by the sources): the values hold at body temperature, so the validity
+# range is the single point 37 degC; a model away from it is warned (ablation heats far above
+# it: a temperature-dependent model is a later step of ADR 0032).
+schema_version: 1
+id: bio/liver
+name: Liver (human)
+description: Human liver at body temperature; electrical conductivity below 100 Hz.
+
+properties:
+  density:
+    value: "1079 kg/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  heat_capacity:
+    value: "3540 J/(kg*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  thermal_conductivity:
+    value: "0.469 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: holmes_conductivity
+  blood_perfusion_rate:
+    value: "1.54657e-2 1/s"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  metabolic_heat:
+    value: "10714.47 W/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  electrical_conductivity:
+    value: "0.07 S/m"
+    valid_for: {frequency: ["0 Hz", "100 Hz"]}
+    reference: gabriel
+
+references:
+  holmes_conductivity:
+    citation: >-
+      K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human liver
+      0.469 W/(m*K), which Holmes takes from J. W. Valvano, J. R. Cochran, K. R. Diller,
+      "Thermal conductivity and diffusivity of biomaterials measured with self-heated
+      thermistors", Int. J. Thermophys. 6:301-311, 1985 (not read). Read 10/12/2026.
+    url: https://users.ece.utexas.edu/~valvano/research/Thermal.pdf
+  itis:
+    citation: >-
+      P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Liver",
+      average value (read 10/12/2026). Cited as the compilation: the primary sources it lists
+      for these values (Duck 1990; McIntosh and Anderson 2010; Williams and Leggett 1989) could
+      not be read online, and it lists none for the density or the metabolic heat.
+    doi: "10.13099/VIP21000-05-0"
+  gabriel:
+    citation: >-
+      C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave
+      Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14,
+      conductivity below 100 Hz at body temperature, liver, "this study" 0.07 S/m (Duck 1990
+      gives 0.12). Read 10/12/2026.
+    url: https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf

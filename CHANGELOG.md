@@ -11,6 +11,22 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- `omphys-bio` (ADR 0032, accepted 2026-12-10): physics `bioheat`, Pennes bioheat transfer:
+  `heat_transfer` (every condition, source, degree, space and time scheme, reusing the heat
+  formulation by subclassing) plus perfusion `ω_b ρ_b c_b (T_a − T)` and metabolic heat.
+  Material properties `blood_perfusion_rate` (1/s) and `metabolic_heat` (W/m³); physics
+  parameters `blood_density`, `blood_heat_capacity`, `arterial_temperature` (no built-in
+  defaults). Verified serially and with `mpirun -n 2`: MMS L2 rates P1 2.10, P2 3.10; steady
+  1D closed forms (fixed surface temperature to 1e-9 K and its heat flow to 1e-6, deep tissue,
+  convection to 6e-9 K); lumped decay with backward Euler order 0.99 and Crank-Nicolson 2.00;
+  sine decay; long-time equilibrium. Tissue library `data/materials/bio/` redone (muscle, fat,
+  skin, blood) and liver added, with perfusion (stored in 1/s, conversion and density in the
+  file) and metabolic heat: each value cites the source it was read in (ICRU 44 through NIST,
+  Holmes' compilation with the original study, Gabriel 1996), and the IT'IS database V5.0 as
+  the compilation where the primary source could not be read online (said in the file).
+  Example `examples/bio/muscle_slab`, theory page `docs/theory/bioheat.md`. The package is a
+  workspace member marked `Private :: Do Not Upload`, not yet in the release `PACKAGES`
+  (its PyPI publisher comes first). Damage, ω_b(T) and SAR are the next PRs.
 - Nearly incompressible and incompressible solids (ticket `SOLID_MECHANICS_MODULE`, ADR 0037):
   `solid_mechanics` takes `options: {formulation: mixed}` (with `discretization: {degree: 2}`),
   displacement and pressure on Taylor-Hood P2-P1 elements, which do not lock as ν → 0.5
@@ -898,17 +914,6 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Fixed
 
-- FreeCAD add-on: FreeCAD froze ("Not responding") at the **Results** step when the solver
-  ran from the GUI (FEM's *Run solver*, `machine.start()` then `machine.join()` on the GUI
-  thread; found by Jânio on 10/12/2026 in FreeCAD 1.1.4). Results made the result pipelines
-  and the text document in the machine's worker thread, which needs the GUI thread, blocked
-  in `join()`, while holding Python's lock. Results now reads and converts the files in the
-  worker thread and posts the object creation to the GUI thread
-  (`omphys_freecad.gui_thread`); without the GUI (`FreeCADCmd`) nothing changes. New
-  `tests/freecad_gui_smoke.py` runs the heat case in FreeCAD **with its GUI** both ways
-  (*Run solver* and the task panel's *Write* + *Run*) under a watchdog: before the fix both
-  ways froze (killed by `timeout` after 300 s), after it both pass in under a minute
-  (FreeCAD 1.1.4, Windows, engine in WSL2); the weekly FreeCAD CI job runs it under `xvfb`.
 - A field broken on contact interfaces with `output: {formats: [vtk]}` only (no XDMF) failed
   when writing (`zip` of no XDMF outputs with the groups' functions); it now writes the VTK
   file alone.

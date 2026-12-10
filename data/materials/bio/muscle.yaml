@@ -1,59 +1,78 @@
-# Muscle: average values of the IT'IS tissue database (tissue "Muscle"), read 09/12/2026.
-# Spread in the database (min-max): density 1041-1178 kg/m^3, heat capacity 2624-3799 J/(kg*K),
-# thermal conductivity 0.4225-0.56 W/(m*K), low-frequency electrical conductivity 0.1-0.726 S/m.
-# Assumption (not stated by the database): the thermal values hold at body temperature, so the
-# validity range is the single point 37 degC; a model away from it is warned.
-# Muscle is anisotropic; the database also lists "Muscle Parallel" 0.4151 S/m and
-# "Muscle Perpendicular" 0.1319 S/m (low frequency). The value here mixes all directions.
+# Skeletal muscle (human). Sources per value (ADR 0032, answer 4): the primary source when it
+# could be read online (read 10/12/2026), otherwise the IT'IS database V5.0 as the compilation,
+# saying so. IT'IS averages for comparison (avg, min-max, number of studies): density 1090
+# (1041-1178) kg/m^3; heat capacity 3421 (2624-3799; 5) J/(kg*K); thermal conductivity 0.495
+# (0.4225-0.56; 8) W/(m*K); perfusion 36.7 (18.5-94.2; 58) mL/(min*kg); metabolic heat 0.906
+# (0.457-2.32) W/kg; low-frequency conductivity 0.461 (0.1-0.726; 24) S/m.
+#
+# Perfusion (ADR 0032, answer 3): stored in 1/s, (m^3 of blood/s)/(m^3 of tissue), from the
+# per-mass value read in the source with the density of this file:
+#   0.027 mL/(min*g) = 27 mL/(min*kg);  27e-6 m^3/(min*kg) * 1050 kg/m^3 / 60 s/min = 4.725e-4 1/s
+# Metabolic heat: stored in W/m^3 from IT'IS's per-mass value with the same density:
+#   0.906 W/kg * 1050 kg/m^3 = 951.3 W/m^3
+# Assumption (not stated by the sources): the values hold at body temperature, so the validity
+# range is the single point 37 degC; a model away from it is warned. Muscle is anisotropic; the
+# electrical conductivity is Gabriel's single value below 100 Hz.
 schema_version: 1
 id: bio/muscle
-name: Muscle (human soft tissue)
-description: Average muscle properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
+name: Skeletal muscle (human)
+description: Human skeletal muscle at rest, at body temperature; electrical conductivity below 100 Hz.
 
 properties:
-  thermal_conductivity:
-    value: "0.49 W/(m*K)"
-    valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: itis_thermal
   density:
-    value: "1090 kg/m^3"
+    value: "1050 kg/m^3"
     valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: itis_density
+    reference: icru44
   heat_capacity:
     value: "3421 J/(kg*K)"
     valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: itis_heat_capacity
+    reference: itis
+  thermal_conductivity:
+    value: "0.495 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  blood_perfusion_rate:
+    value: "4.725e-4 1/s"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: holmes_perfusion
+  metabolic_heat:
+    value: "951.3 W/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
   electrical_conductivity:
-    value: "0.461 S/m"
-    valid_for: {frequency: ["0 Hz", "1 MHz"]}
-    reference: itis_low_frequency
+    value: "0.35 S/m"
+    valid_for: {frequency: ["0 Hz", "100 Hz"]}
+    reference: gabriel
 
 references:
-  itis_thermal:
+  icru44:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
-      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "thermal conductivity", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity
-    doi: "10.13099/VIP21000-05-0"
-  itis_density:
+      ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989;
+      density of "Muscle, Skeletal", 1.05 g/cm^3, as reproduced in J. H. Hubbell, S. M. Seltzer,
+      NIST X-Ray Mass Attenuation Coefficients, Table 2 (read 10/12/2026). The report itself was
+      not read.
+    url: https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html
+  holmes_perfusion:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
-      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "density", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density
-    doi: "10.13099/VIP21000-05-0"
-  itis_heat_capacity:
+      K. R. Holmes, "Thermal Properties", Appendix B (blood perfusion), p. 8: human skeletal
+      muscle, average 0.027 mL/(min*g), which Holmes takes from C. A. Keele, E. Neil, Samson
+      Wright's Applied Physiology, 12th ed., Oxford University Press, 1971, p. 62 (not read).
+      Holmes also lists resting thigh 0.018-0.026 mL/(min*g) (Sekins et al. 1980, a source of
+      IT'IS). Read 10/12/2026.
+    url: https://users.ece.utexas.edu/~valvano/research/Thermal.pdf
+  itis:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin,
       D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "heat capacity", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity
+      parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Muscle",
+      average value (read 10/12/2026). Cited as the compilation: the primary sources it lists
+      for these values (McIntosh and Anderson 2010; Duck 1990; Van den Berg 1983; Van Leeuwen
+      1999) could not be read online, and it lists none for the metabolic heat.
     doi: "10.13099/VIP21000-05-0"
-  itis_low_frequency:
+  gabriel:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
-      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "low-frequency conductivity (up to 1 MHz)", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity
-    doi: "10.13099/VIP21000-05-0"
+      C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave
+      Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14,
+      conductivity below 100 Hz at body temperature, muscle, "this study" 0.35 S/m (Duck 1990
+      gives 0.4). Read 10/12/2026.
+    url: https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf

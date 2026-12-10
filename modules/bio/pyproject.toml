@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-bio"
+version = "0.1.0"
+description = "Omphys application module: biomedical engineering (Pennes bioheat transfer)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Jânio Anselmo" },
+    { name = "Afrânio de Castro Antônio Júnior" },
+    { name = "Thiago Anselmo" },
+    { name = "Guilherme Brasil Pintarelli" },
+    { name = "Daniela Ota Hisayasu Suzuki" },
+]
+keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "bioheat", "Pennes", "biomedical"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    # Not published yet: remove this line when the package joins scripts/release.py PACKAGES
+    # (after its PyPI trusted publisher is set up).
+    "Private :: Do Not Upload",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+dependencies = ["omphys>=0.1,<0.2", "omphys-heat>=0.1,<0.2"]
+
+# This line is what makes the module visible to the core (ADR 0008).
+[project.entry-points."omphys.modules"]
+bio = "omphys_bio.manifest:MANIFEST"
+
+# One entry per physics interface (ADR 0012); the name must match the interface name.
+[project.entry-points."omphys.physics"]
+bioheat = "omphys_bio.domain.bioheat:BIOHEAT"
+
+# FEniCSx weak form of each physics, by physics name (ADR 0013).
+[project.entry-points."omphys.fenicsx"]
+bioheat = "omphys_bio.infrastructure.fenicsx:BIOHEAT_FENICSX"
+
+[project.urls]
+Homepage = "https://github.com/janioanselmo/Omphys"
+Documentation = "https://janioanselmo.github.io/Omphys/"
+Source = "https://github.com/janioanselmo/Omphys"
+Issues = "https://github.com/janioanselmo/Omphys/issues"
+Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_bio"]

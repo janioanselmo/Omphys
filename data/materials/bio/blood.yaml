@@ -1,57 +1,63 @@
-# Blood: average values of the IT'IS tissue database (tissue "Blood"), read 09/12/2026.
-# Spread in the database (min-max): density 1025-1060 kg/m^3, heat capacity 3300-3900 J/(kg*K),
-# thermal conductivity 0.488-0.561 W/(m*K), low-frequency electrical conductivity 0.433-0.946 S/m.
-# Assumption (not stated by the database): the thermal values hold at body temperature, so the
-# validity range is the single point 37 degC; a model away from it is warned.
+# Blood (human, whole). Sources per value (ADR 0032, answer 4): the primary source when it could
+# be read online (read 10/12/2026), otherwise the IT'IS database V5.0 as the compilation, saying
+# so. IT'IS averages for comparison (avg, min-max, number of studies): density 1050 (1025-1060)
+# kg/m^3; heat capacity 3617 (3300-3900; 3) J/(kg*K); thermal conductivity 0.517 (0.488-0.561;
+# 7) W/(m*K); low-frequency conductivity 0.662 (0.433-0.946; 33) S/m.
+#
+# A bioheat model takes the blood density and heat capacity as the physics parameters
+# blood_density and blood_heat_capacity (ADR 0032); copy them from here. Blood has no perfusion
+# or metabolic heat of its own (IT'IS stores placeholders, not data).
+# Assumption (not stated by the sources): the values hold at body temperature, so the validity
+# range is the single point 37 degC; a model away from it is warned.
 schema_version: 1
 id: bio/blood
-name: Blood (human soft tissue)
-description: Average blood properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
+name: Blood (human, whole)
+description: Human whole blood at body temperature; electrical conductivity below 100 Hz.
 
 properties:
-  thermal_conductivity:
-    value: "0.52 W/(m*K)"
-    valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: itis_thermal
   density:
-    value: "1050 kg/m^3"
+    value: "1060 kg/m^3"
     valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: itis_density
+    reference: icru44
   heat_capacity:
     value: "3617 J/(kg*K)"
     valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: itis_heat_capacity
+    reference: itis
+  thermal_conductivity:
+    value: "0.492 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: holmes_conductivity
   electrical_conductivity:
-    value: "0.662 S/m"
-    valid_for: {frequency: ["0 Hz", "1 MHz"]}
-    reference: itis_low_frequency
+    value: "0.7 S/m"
+    valid_for: {frequency: ["0 Hz", "100 Hz"]}
+    reference: gabriel
 
 references:
-  itis_thermal:
+  icru44:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
-      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "thermal conductivity", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity
-    doi: "10.13099/VIP21000-05-0"
-  itis_density:
+      ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989;
+      density of "Blood, Whole", 1.06 g/cm^3, as reproduced in J. H. Hubbell, S. M. Seltzer,
+      NIST X-Ray Mass Attenuation Coefficients, Table 2 (read 10/12/2026). The report itself was
+      not read.
+    url: https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html
+  holmes_conductivity:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
-      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "density", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density
-    doi: "10.13099/VIP21000-05-0"
-  itis_heat_capacity:
+      K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human whole
+      blood 0.492 +- 0.009 W/(m*K) (n = 10), which Holmes takes from S. Balasubramaniam,
+      H. F. Bowman, J. Biomech. Eng. 99:148-154, 1977 (not read). Read 10/12/2026.
+    url: https://users.ece.utexas.edu/~valvano/research/Thermal.pdf
+  itis:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin,
       D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "heat capacity", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity
+      parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Blood",
+      average heat capacity (read 10/12/2026). Cited as the compilation: the primary sources it
+      lists (Bernardi 2003; McIntosh and Anderson 2010) could not be read online.
     doi: "10.13099/VIP21000-05-0"
-  itis_low_frequency:
+  gabriel:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
-      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "low-frequency conductivity (up to 1 MHz)", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity
-    doi: "10.13099/VIP21000-05-0"
+      C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave
+      Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14,
+      conductivity below 100 Hz at body temperature, blood, "this study" 0.7 S/m (Duck 1990
+      gives 0.68). Read 10/12/2026.
+    url: https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf

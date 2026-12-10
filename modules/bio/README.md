@@ -1,25 +1,31 @@
-# omphys-bio (planned, phase 3)
+# omphys-bio
 
 Application module (`ModuleKind.APPLICATION`): biomedical engineering. Plan and
-open questions: [ADR 0032](../../docs/adr/0032-biomedical-module.md) (Proposed,
-ticket `BIO_MODULE`).
+decisions: [ADR 0032](../../docs/adr/0032-biomedical-module.md) (accepted
+2026-12-10, ticket `BIO_MODULE`). Depends on `omphys-heat`.
 
-## First piece: Pennes bioheat
+Not on PyPI yet (marked `Private :: Do Not Upload` until its trusted publisher is
+set up and it joins `scripts/release.py` `PACKAGES`); install from the repository:
+`pip install -e modules/bio`.
 
-- Physics `bioheat`: heat transfer (all of `heat_transfer`'s conditions,
-  sources and settings, reusing its formulation) plus Pennes' terms
-  `ω_b ρ_b c_b (T_a − T) + Q_met`.
-- Material properties `blood_perfusion_rate` (1/s) and `metabolic_heat`
-  (W/m³) per tissue; blood density, blood heat capacity and arterial
-  temperature as physics-level parameters (ADR 0027 §2) or, until then, per region.
+## Status: Pennes bioheat
+
+- Physics `bioheat`: everything `heat_transfer` offers (conditions, sources,
+  properties, P1–P3, plane and axisymmetric, stationary and transient), reusing
+  its formulation, plus Pennes' terms `ω_b ρ_b c_b (T_a − T) + Q_met`.
+- Material properties `blood_perfusion_rate` (1/s, required) and
+  `metabolic_heat` (W/m³, optional) per tissue; `blood_density`,
+  `blood_heat_capacity` and `arterial_temperature` are physics parameters
+  (ADR 0027 §2), written once under `physics.<label>.parameters`.
 - Tissue library in `data/materials/bio/` (liver, muscle, fat, skin, blood),
-  every value with unit, range and reference (RNF-04).
-- Verification: MMS (P1, P2; stationary and in time); 1D steady analytic
-  solutions (`T − T_a − Q_met/(ω_b ρ_b c_b) = A cosh(mx) + B sinh(mx)`,
-  `m² = ω_b ρ_b c_b / k`); transient solutions through `T − T_eq = e^(−βt) w`;
-  energy balance per time step.
+  every value with unit, range and the source it was read in (RNF-04).
+- Verification: MMS (P1 2.10, P2 3.10), 1D steady closed forms (fixed
+  temperature, deep tissue, convection), lumped and sine decay in time
+  (backward Euler order 1, Crank-Nicolson order 2), serial and `mpirun -n 2`.
+  Theory page: [`docs/theory/bioheat.md`](../../docs/theory/bioheat.md);
+  example: [`examples/bio/muscle_slab`](../../examples/bio/muscle_slab/README.md).
 
-## Then, in order
+## Next, in order (ADR 0032)
 
 1. Temperature-dependent perfusion ω_b(T) (tables and expressions; Newton).
 2. Arrhenius thermal damage Ω, lesion volume, perfusion stopped or scaled by Ω
@@ -29,5 +35,3 @@ ticket `BIO_MODULE`).
    coupling with `bioheat` as the heat role, plus the output
    `specific_absorption_rate` and the RF ablation example.
 4. Electroporation (conductivity in |E|) and threshold damage.
-
-Depends on: `heat` (first piece); `electric` and `multiphysics` from item 3.
