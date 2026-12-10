@@ -9,7 +9,7 @@ tags:
   - reproducibility
 authors:
   - name: Jânio Anselmo
-    orcid: 0000-0000-0000-0000  # TODO(author): real ORCID
+    orcid: 0009-0000-3784-0204
     affiliation: 1
 affiliations:
   - name: TODO(author) affiliation, city, country
