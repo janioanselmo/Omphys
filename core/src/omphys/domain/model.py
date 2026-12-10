@@ -52,6 +52,9 @@ from omphys.domain.study import (
     CouplingStrategy,
     Eigenfrequency,
     EigenStep,
+    FieldSplitSettings,
+    FieldSplitType,
+    LinearSolver,
     Step,
     Study,
     TimeScheme,
@@ -1010,6 +1013,8 @@ class SimulationModel:
                         (*path, "physics"),
                     )
                 )
+        elif step.solver.linear_solver is LinearSolver.FIELDSPLIT:
+            problems.extend(_check_fieldsplit(where, path, plan, step.solver.split))
         return problems
 
     def _check_varying_values(self) -> list[Located]:
@@ -1456,6 +1461,60 @@ def _check_property(
     except DomainError as error:
         return [f"{where}: {error}"]
     return []
+
+
+def _check_fieldsplit(
+    where: str, path: ProblemPath, plan: SolvePlan, split: FieldSplitSettings
+) -> list[Located]:
+    """Check that a field-split linear solver has monolithic coupled groups to split (ADR 0018).
+
+    It preconditions the block system of a monolithic group, one block per
+    physics: the step must be solved by the monolithic strategy and have a
+    coupled group; the physics named in ``fieldsplit.blocks`` must be in one;
+    ``schur`` splits groups of exactly two physics.
+    """
+    solver: ProblemPath = (*path, "solver")
+    if plan.strategy is not CouplingStrategy.MONOLITHIC:
+        return [
+            (
+                f"{where}: linear_solver fieldsplit preconditions the block system of the "
+                f"monolithic strategy, and the step is solved {plan.strategy.value}; set "
+                "coupling_strategy: monolithic, or use linear_solver: iterative",
+                (*solver, "linear_solver"),
+            )
+        ]
+    coupled = plan.coupled
+    if not coupled:
+        return [
+            (
+                f"{where}: linear_solver fieldsplit splits the block system of a coupled "
+                "group, and no physics of the step are coupled; use linear_solver: iterative",
+                (*solver, "linear_solver"),
+            )
+        ]
+    problems: list[Located] = []
+    members = [label for group in coupled for label in group]
+    for label, _ in split.blocks:
+        if label not in members:
+            problems.append(
+                (
+                    f"{where}: fieldsplit block {label} is not a physics of a coupled group "
+                    f"of the step; coupled: {_listing(members)}",
+                    (*solver, "fieldsplit", "blocks", str(label)),
+                )
+            )
+    if split.type is FieldSplitType.SCHUR:
+        for group in coupled:
+            if len(group) != 2:
+                problems.append(
+                    (
+                        f"{where}: fieldsplit type schur splits a group of two physics, and "
+                        f"{' + '.join(str(x) for x in group)} has {len(group)}; use "
+                        "multiplicative or additive",
+                        (*solver, "fieldsplit", "type"),
+                    )
+                )
+    return problems
 
 
 def _check_absolute_tolerance(

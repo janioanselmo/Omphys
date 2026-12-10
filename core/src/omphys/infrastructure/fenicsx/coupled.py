@@ -89,7 +89,11 @@ temperature) are exact and the convergence is quadratic. Each physics keeps its
 own space and degree; the PETSc matrix and vector are single objects (``kind =
 "mpi"``) and the linear solver is the step's, except that the block Jacobian
 is not symmetric, so the iterative solver's conjugate gradients become GMRES
-(:func:`block_options`). The step's solver settings apply
+(:func:`block_options`); with ``linear_solver: fieldsplit`` the linear
+systems are solved by flexible GMRES with a field split, one block per
+member (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`). The manifest's
+``coupling`` entry records the linear solver and its iterations
+(``linear_solver``). The step's solver settings apply
 (``solver.relative_tolerance``, ``absolute_tolerance``, ``max_iterations``);
 ``coupling:`` (the segregated loop's settings) does not. The rows of the
 physics have different units (ampere and watt for Joule heating), so after
@@ -124,6 +128,8 @@ from omphys.domain.study import (
     CouplingAcceleration,
     CouplingSettings,
     CouplingStrategy,
+    LinearSolver,
+    SolverSettings,
     Step,
     StepController,
     StepStatistics,
@@ -144,6 +150,7 @@ from omphys.infrastructure.fenicsx.coupling import (
     RolePart,
     load_coupling,
 )
+from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import FieldOutput
@@ -757,8 +764,15 @@ class _Block:
     the unknowns their functions; the Dirichlet conditions all of theirs.
     """
 
-    def __init__(self, members: Sequence[_Member], options: Mapping[str, Any]) -> None:
-        """Compile the block residual and its Jacobian (every block derived by UFL)."""
+    def __init__(
+        self, members: Sequence[_Member], options: Mapping[str, Any], solver: SolverSettings
+    ) -> None:
+        """Compile the block residual and its Jacobian (every block derived by UFL).
+
+        With ``solver.linear_solver`` fieldsplit, the linear systems are solved
+        by flexible GMRES with a field split, one block per member
+        (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`).
+        """
         self.members = list(members)
         bcs = []
         for member in self.members:
@@ -766,13 +780,19 @@ class _Block:
             bcs.extend(member.forms.bcs)
         stems = "_".join(m.stem for m in self.members)
         self.spaces = [m.u.function_space for m in self.members]
+        settings = block_options(options)
+        self.split: FieldSplit | None = None
+        if solver.linear_solver is LinearSolver.FIELDSPLIT:
+            self.split = FieldSplit(solver.split, [m.label for m in self.members], self.spaces)
+            settings = self.split.options(settings)
         self.newton = NewtonSolver(
             [m.residual for m in self.members],
             [m.u for m in self.members],
             bcs,
-            block_options(options),
+            settings,
             f"omphys_{stems}_monolithic_",
             self.members[0].context.entity_maps,
+            preconditioner=self.split,
         )
 
     @property
@@ -1052,7 +1072,7 @@ def solve_cluster(
             if monolithic:
                 key = tuple(m.label for m in active)
                 if key not in blocks:
-                    blocks[key] = _Block(active, options)
+                    blocks[key] = _Block(active, options, step.solver)
                     blocks[key].newton.continuation = continued[0]
                 blocks[key].solve(
                     step.solver.relative_tolerance, step.solver.absolute_floor, statistics
@@ -1303,6 +1323,7 @@ def solve_cluster(
     if monolithic:  # one Newton's method per group, with the step's solver settings
         report_entry["tolerance"] = step.solver.relative_tolerance
         report_entry["max_iterations"] = step.solver.max_iterations
+        report_entry["linear_solver"] = _linear_report(step.solver, list(blocks.values()))
     else:
         report_entry["tolerance"] = settings.tolerance
         report_entry["max_iterations"] = settings.max_iterations
@@ -1334,6 +1355,37 @@ def solve_cluster(
             report_entry["quantities"] = quantities_of
     notes = [n for member in members.values() for n in member.context.notes]
     return ClusterResult(results, report_entry, dynamics, stepping, list(dict.fromkeys(notes)))
+
+
+def _linear_report(solver: SolverSettings, blocks: Sequence[_Block]) -> dict[str, Any]:
+    """Return what the manifest records of the monolithic blocks' linear solver and its work.
+
+    The solver (``direct``: LU with MUMPS; ``iterative``: GMRES with GAMG;
+    ``fieldsplit``: flexible GMRES with the field split and each block's
+    solver), then the Newton iterations of every block system and the linear
+    iterations inside them, in total and per Newton iteration.
+    """
+    entry: dict[str, Any] = {"type": solver.linear_solver.value}
+    if solver.linear_solver is LinearSolver.DIRECT:
+        entry["method"] = "lu (mumps)"
+    elif solver.linear_solver is LinearSolver.ITERATIVE:
+        entry["krylov"], entry["preconditioner"] = "gmres", "gamg"
+    else:
+        entry["krylov"] = "fgmres"
+        entry["fieldsplit_type"] = solver.split.type.value
+        entry["blocks"] = {
+            label: name
+            for block in blocks
+            if block.split is not None
+            for label, name in block.split.describe()["blocks"].items()
+        }
+    newton = sum(block.newton.statistics.iterations for block in blocks)
+    linear = sum(block.newton.statistics.linear_iterations for block in blocks)
+    entry["newton_iterations"] = newton
+    entry["linear_iterations"] = linear
+    if newton:
+        entry["linear_iterations_per_newton"] = round(linear / newton, 2)
+    return entry
 
 
 def _with_block(own: NewtonStatistics, block: NewtonStatistics | None) -> NewtonStatistics:
