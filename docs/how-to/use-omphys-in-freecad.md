@@ -24,8 +24,14 @@ program, natively, in WSL2 or in Docker.
 - **Docker (alternative):** the image `ghcr.io/janioanselmo/omphys:<version>`
   (from 0.1.0 on; set it as the add-on's `Docker image`), or build it
   (`docker build -f docker/Dockerfile -t omphys .`); the add-on mounts the
-  solver's working folder at `/work`. The image runs as the user `omphys`
-  (uid 1000): on Linux, the working folder must be writable by that uid.
+  solver's working folder at `/work`. The image's own user is `omphys`
+  (uid 1000); on Linux and macOS the add-on runs the container as you
+  (`docker run --user <your uid>:<your gid>`), so it can write to the working
+  folder and the results belong to you, whatever your uid. The entrypoint
+  copes with a uid the image does not know (its home and caches go to
+  `/tmp/omphys-home`). On Windows nothing is passed: Docker Desktop maps the
+  folder's permissions itself. The `DockerUser` parameter changes this
+  (section 3).
 
 ## 2. Install the add-on
 
@@ -57,6 +63,7 @@ The add-on finds the engine in this order (ADR 0030, §3):
 | `MicromambaRoot` | `~/micromamba` | its root prefix |
 | `Environment` | `omphys` | the conda environment |
 | `DockerImage` | `omphys` | the Docker image |
+| `DockerUser` | empty (your `uid:gid` on Linux and macOS, none on Windows) | `docker run --user`: `none` keeps the image's user (`omphys`, uid 1000); any other value (`1000:1000`) is passed as is |
 | `Gmsh` | `gmsh` | Gmsh, in the same environment as Omphys (it meshes) |
 | `Timeout` | `0` | seconds after which a run is stopped; `0` waits for ever |
 
