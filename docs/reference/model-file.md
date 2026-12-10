@@ -847,8 +847,13 @@ has one. `manifest.json` records every parameter used, in SI (defaults
 included), under `physics.<label>.parameters`: `{"value": 310.15, "unit": "K"}`,
 or `{"expression": "..."}` for an expression.
 
-Which parameters a physics takes is listed on its theory page; the physics of
-the core modules take none so far.
+| Physics | Parameter | Unit | Notes |
+| --- | --- | --- | --- |
+| `bioheat` | `blood_density` | kg/m³ | required, > 0 (`bio/blood`) |
+| `bioheat` | `blood_heat_capacity` | J/(kg·K) | required, > 0 (`bio/blood`) |
+| `bioheat` | `arterial_temperature` | K | required; may vary in space and time |
+
+See the [bioheat theory page](../theory/bioheat.md).
 
 ## Geometry source
 

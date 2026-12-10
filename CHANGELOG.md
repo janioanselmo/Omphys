@@ -11,6 +11,22 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Added
 
+- `omphys-bio` (ADR 0032, accepted 2026-12-10): physics `bioheat`, Pennes bioheat transfer:
+  `heat_transfer` (every condition, source, degree, space and time scheme, reusing the heat
+  formulation by subclassing) plus perfusion `ω_b ρ_b c_b (T_a − T)` and metabolic heat.
+  Material properties `blood_perfusion_rate` (1/s) and `metabolic_heat` (W/m³); physics
+  parameters `blood_density`, `blood_heat_capacity`, `arterial_temperature` (no built-in
+  defaults). Verified serially and with `mpirun -n 2`: MMS L2 rates P1 2.10, P2 3.10; steady
+  1D closed forms (fixed surface temperature to 1e-9 K and its heat flow to 1e-6, deep tissue,
+  convection to 6e-9 K); lumped decay with backward Euler order 0.99 and Crank-Nicolson 2.00;
+  sine decay; long-time equilibrium. Tissue library `data/materials/bio/` redone (muscle, fat,
+  skin, blood) and liver added, with perfusion (stored in 1/s, conversion and density in the
+  file) and metabolic heat: each value cites the source it was read in (ICRU 44 through NIST,
+  Holmes' compilation with the original study, Gabriel 1996), and the IT'IS database V5.0 as
+  the compilation where the primary source could not be read online (said in the file).
+  Example `examples/bio/muscle_slab`, theory page `docs/theory/bioheat.md`. The package is a
+  workspace member marked `Private :: Do Not Upload`, not yet in the release `PACKAGES`
+  (its PyPI publisher comes first). Damage, ω_b(T) and SAR are the next PRs.
 - Physics-level parameters (ADR 0027 section 2, accepted 2026-12-10 through ADR 0032 answer
   2): a physics declares `PhysicsInterface.parameters` (a tuple of `ParameterSpec`; the new
   `ParameterSpec.default` gives an optional one a value); a model writes them once under

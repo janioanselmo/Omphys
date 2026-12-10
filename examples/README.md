@@ -23,6 +23,7 @@ and a short README explaining what it shows.
 | [`multiphysics/joule_wire`](multiphysics/joule_wire/README.md) | Copper wire heated by its own current: electric currents and heat transfer coupled by `joule_heating`, with the conductivity tabulated in the temperature (one coupled group, segregated fixed point); Joule power against U I. |
 | [`multiphysics/thermal_stress_bar`](multiphysics/thermal_stress_bar/README.md) | A steel bar heated by 100 K between two rigid walls: heat and solid coupled by `thermal_expansion`, σ = −EαΔT = −240 MPa and the push on the walls. |
 | [`multiphysics/thermal_stress_pipe`](multiphysics/thermal_stress_pipe/README.md) | A thick steel pipe, hot inside: axisymmetric thermal stress against Timoshenko and Goodier's closed form. |
+| [`bio/muscle_slab`](bio/muscle_slab/README.md) | Pennes bioheat (`bioheat`, module `omphys-bio`): a muscle layer from the tissue library, perfused by blood at 37 °C and cooled by air; temperatures and surface heat flow against the closed form. |
 
 ```bash
 uv run omphys validate examples/thermal/copper_slab/model.yaml

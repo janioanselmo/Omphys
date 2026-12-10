@@ -13,6 +13,7 @@ solid-mechanics
 species-transport
 pde
 multiphysics
+bioheat
 ```
 
 [Heat transfer](heat-transfer.md) (module `omphys-heat`) is the reference page:

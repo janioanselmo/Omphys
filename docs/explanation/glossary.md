@@ -32,7 +32,7 @@ lists every one.
 
 | Term | Meaning | Portuguese |
 | --- | --- | --- |
-| Physics (`PhysicsInterface`) | One field equation with its conditions and sources, published by a physics module (`heat_transfer`, `electric_currents`, `solid_mechanics`, `species_transport`, `pde`). | Física / interface física |
+| Physics (`PhysicsInterface`) | One field equation with its conditions and sources, published by a physics module (`heat_transfer`, `electric_currents`, `solid_mechanics`, `species_transport`, `pde`; `bioheat` from the application module `omphys-bio`). | Física / interface física |
 | Field (`FieldVariable`) | The unknown of a physics, with its unit: `temperature` (K), `electric_potential` (V), `displacement` (m, a vector), `concentration` (mol/m³), or the field you name in a `pde`. Its time order is 1 (heat) or 2 (displacement). | Campo / variável de campo |
 | Boundary condition (`BoundaryCondition`) | What holds on a boundary: a fixed value (Dirichlet: `temperature`, `fixed`, `dirichlet`), a flux (Neumann: `heat_flux`, `traction`, `flux`) or a flux depending on the field (Robin: `convection`, `mass_transfer`). | Condição de contorno |
 | Source (`Source`) | A term inside the regions: `heat_source`, `body_force`, `gravity`, `reaction`, `advection`... | Fonte |

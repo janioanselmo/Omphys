@@ -1,57 +1,77 @@
-# Fat: average values of the IT'IS tissue database (tissue "Fat"), read 09/12/2026.
-# Spread in the database (min-max): density 812-961 kg/m^3, heat capacity 1806-2973 J/(kg*K),
-# thermal conductivity 0.18-0.2416 W/(m*K), low-frequency electrical conductivity 0.024-0.215 S/m.
-# Assumption (not stated by the database): the thermal values hold at body temperature, so the
-# validity range is the single point 37 degC; a model away from it is warned.
+# Fat (human adipose tissue). Sources per value (ADR 0032, answer 4): the primary source when it
+# could be read online (read 10/12/2026), otherwise the IT'IS database V5.0 as the compilation,
+# saying so. IT'IS averages for comparison (avg, min-max, number of studies): density 911
+# (812-961) kg/m^3; heat capacity 2348 (1806-2973; 6) J/(kg*K); thermal conductivity 0.211
+# (0.18-0.2416; 8) W/(m*K); perfusion 32.7 (19.8-63.2; 12) mL/(min*kg); metabolic heat 0.507
+# (0.307-0.980) W/kg; low-frequency conductivity 0.0776 (0.024-0.215; 91) S/m.
+#
+# Perfusion (ADR 0032, answer 3): stored in 1/s from the per-mass value with the density of
+# this file. No human value could be read in a primary source (Holmes gives only pig), so the
+# IT'IS average is used:
+#   32.7 mL/(min*kg) = 32.7e-6 m^3/(min*kg) * 950 kg/m^3 / 60 s/min = 5.1775e-4 1/s
+# Metabolic heat: 0.507 W/kg * 950 kg/m^3 = 481.65 W/m^3 (IT'IS).
+# Assumption (not stated by the sources): the values hold at body temperature, so the validity
+# range is the single point 37 degC; a model away from it is warned.
 schema_version: 1
 id: bio/fat
-name: Fat (human soft tissue)
-description: Average fat properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
+name: Fat (human adipose tissue)
+description: Human adipose tissue at body temperature; electrical conductivity below 100 Hz.
 
 properties:
-  thermal_conductivity:
-    value: "0.21 W/(m*K)"
-    valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: itis_thermal
   density:
-    value: "911 kg/m^3"
+    value: "950 kg/m^3"
     valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: itis_density
+    reference: icru44
   heat_capacity:
     value: "2348 J/(kg*K)"
     valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: itis_heat_capacity
+    reference: itis
+  thermal_conductivity:
+    value: "0.21 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: holmes_conductivity
+  blood_perfusion_rate:
+    value: "5.1775e-4 1/s"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  metabolic_heat:
+    value: "481.65 W/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
   electrical_conductivity:
-    value: "0.0776 S/m"
-    valid_for: {frequency: ["0 Hz", "1 MHz"]}
-    reference: itis_low_frequency
+    value: "0.04 S/m"
+    valid_for: {frequency: ["0 Hz", "100 Hz"]}
+    reference: gabriel
 
 references:
-  itis_thermal:
+  icru44:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
-      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "thermal conductivity", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity
-    doi: "10.13099/VIP21000-05-0"
-  itis_density:
+      ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989;
+      density of "Adipose Tissue", 0.95 g/cm^3, as reproduced in J. H. Hubbell, S. M. Seltzer,
+      NIST X-Ray Mass Attenuation Coefficients, Table 2 (read 10/12/2026). The report itself was
+      not read.
+    url: https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html
+  holmes_conductivity:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
-      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "density", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density
-    doi: "10.13099/VIP21000-05-0"
-  itis_heat_capacity:
+      K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human fat
+      0.201-0.217 W/(m*K), which Holmes takes from M. L. Cohen, "Measurement of the thermal
+      properties of human skin. A review", J. Invest. Dermatol. 69:333-338, 1977, and its
+      references (not read). 0.21 W/(m*K) is within that range. Read 10/12/2026.
+    url: https://users.ece.utexas.edu/~valvano/research/Thermal.pdf
+  itis:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
+      P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin,
       D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "heat capacity", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity
+      parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Fat",
+      average value (read 10/12/2026). Cited as the compilation: the primary sources it lists
+      for these values (McIntosh and Anderson 2010; Williams and Leggett 1989; Collins 2004;
+      Van den Berg 1983; Van Leeuwen 1999) could not be read online, and it lists none for the
+      metabolic heat.
     doi: "10.13099/VIP21000-05-0"
-  itis_low_frequency:
+  gabriel:
     citation: >-
-      C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin,
-      D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
-      parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page
-      "low-frequency conductivity (up to 1 MHz)", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity
-    doi: "10.13099/VIP21000-05-0"
+      C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave
+      Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14,
+      conductivity below 100 Hz at body temperature, fat, "this study" 0.04 S/m. Read
+      10/12/2026.
+    url: https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf

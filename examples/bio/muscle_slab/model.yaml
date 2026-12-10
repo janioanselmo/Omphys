@@ -1,0 +1,42 @@
+# Pennes bioheat (ADR 0032) in a 30 mm layer of resting muscle cooled by air at its surface.
+# Run it from the repository root (the tissues come from data/materials/bio):
+#   omphys run examples/bio/muscle_slab/model.yaml
+# README.md compares the temperatures and the surface heat flow with the closed form
+# theta = A cosh(m (L - x)), theta = T - T_a - Q_met / (omega_b rho_b c_b).
+schema_version: 1
+name: muscle_slab
+description: Resting muscle 30 mm deep, perfused by blood at 37 degC, its surface in air at 25 degC.
+
+geometry:
+  space: 1d
+  regions: [muscle]
+  boundaries: [surface, deep]
+  source: {primitive: interval, size: [30 mm], sides: {surface: xmin, deep: xmax}}
+
+mesh: {max_size: 0.5 mm}
+
+materials:
+  muscle: {library: bio/muscle, regions: muscle}   # perfusion and metabolic heat included
+
+physics:
+  tissue:
+    type: bioheat
+    discretization: {degree: 2}
+    parameters:                       # blood properties: bio/blood (ICRU 44, IT'IS)
+      blood_density: 1060 kg/m^3
+      blood_heat_capacity: 3617 J/(kg*K)
+      arterial_temperature: 37 degC
+    boundary_conditions:              # the deep face is insulated (symmetry of a limb)
+      - type: convection
+        boundaries: surface
+        heat_transfer_coefficient: 10 W/(m^2*K)
+        external_temperature: 25 degC
+
+studies:
+  steady: {steps: [{type: stationary}]}
+
+probes:
+  surface: {point: [0 mm]}
+  depth_10mm: {point: [10 mm]}
+  deep: {point: [30 mm]}
+  across: {line: {from: [0 mm], to: [30 mm], points: 31}}

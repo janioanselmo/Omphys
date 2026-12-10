@@ -9,10 +9,11 @@ outside the range, or for another grade, temper or cure, check the source.
 
 | Id | Name | Properties |
 | --- | --- | --- |
-| `bio/blood` | Blood (human soft tissue) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity` |
-| `bio/fat` | Fat (human soft tissue) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity` |
-| `bio/muscle` | Muscle (human soft tissue) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity` |
-| `bio/skin` | Skin (human soft tissue) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity` |
+| `bio/blood` | Blood (human, whole) | `density`, `heat_capacity`, `thermal_conductivity`, `electrical_conductivity` |
+| `bio/fat` | Fat (human adipose tissue) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/liver` | Liver (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/muscle` | Skeletal muscle (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/skin` | Skin (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
 | `ceramics/alumina_995` | Alumina (sintered, 99.5 %) | `thermal_conductivity`, `density`, `heat_capacity`, `youngs_modulus`, `poissons_ratio`, `thermal_expansion_coefficient` |
 | `ceramics/borosilicate_glass` | Borosilicate glass (SCHOTT BOROFLOAT 33) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio`, `electrical_conductivity` |
 | `fluids/air` | Dry air (1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
@@ -24,77 +25,101 @@ outside the range, or for another grade, temper or cure, check the source.
 | `polymers/pdms_sylgard_184` | PDMS (Dow SYLGARD 184) | `thermal_conductivity`, `density`, `thermal_expansion_coefficient`, `electrical_conductivity`, `heat_capacity` |
 | `polymers/pmma` | PMMA (cast, PLEXIGLAS GS) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 
-## Blood (human soft tissue)
+## Blood (human, whole)
 
-`bio/blood`: Average blood properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
-
-| Property | Value | Valid for | Reference |
-| --- | --- | --- | --- |
-| `thermal_conductivity` | 0.52 W/(m*K) | temperature 310.15 K | `itis_thermal` |
-| `density` | 1050 kg/m^3 | temperature 310.15 K | `itis_density` |
-| `heat_capacity` | 3617 J/(kg*K) | temperature 310.15 K | `itis_heat_capacity` |
-| `electrical_conductivity` | 0.662 S/m | frequency 0 MHz to 1 MHz | `itis_low_frequency` |
-
-References:
-
-- `itis_thermal`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "thermal conductivity", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_density`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "density", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_heat_capacity`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "heat capacity", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_low_frequency`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "low-frequency conductivity (up to 1 MHz)", tissue "Blood" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity <https://doi.org/10.13099/VIP21000-05-0>
-
-## Fat (human soft tissue)
-
-`bio/fat`: Average fat properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
+`bio/blood`: Human whole blood at body temperature; electrical conductivity below 100 Hz.
 
 | Property | Value | Valid for | Reference |
 | --- | --- | --- | --- |
-| `thermal_conductivity` | 0.21 W/(m*K) | temperature 310.15 K | `itis_thermal` |
-| `density` | 911 kg/m^3 | temperature 310.15 K | `itis_density` |
-| `heat_capacity` | 2348 J/(kg*K) | temperature 310.15 K | `itis_heat_capacity` |
-| `electrical_conductivity` | 0.0776 S/m | frequency 0 MHz to 1 MHz | `itis_low_frequency` |
+| `density` | 1060 kg/m^3 | temperature 310.15 K | `icru44` |
+| `heat_capacity` | 3617 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.492 W/(m*K) | temperature 310.15 K | `holmes_conductivity` |
+| `electrical_conductivity` | 0.7 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
 
 References:
 
-- `itis_thermal`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "thermal conductivity", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_density`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "density", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_heat_capacity`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "heat capacity", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_low_frequency`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "low-frequency conductivity (up to 1 MHz)", tissue "Fat" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity <https://doi.org/10.13099/VIP21000-05-0>
+- `icru44`: ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989; density of "Blood, Whole", 1.06 g/cm^3, as reproduced in J. H. Hubbell, S. M. Seltzer, NIST X-Ray Mass Attenuation Coefficients, Table 2 (read 10/12/2026). The report itself was not read. <https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html>
+- `holmes_conductivity`: K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human whole blood 0.492 +- 0.009 W/(m*K) (n = 10), which Holmes takes from S. Balasubramaniam, H. F. Bowman, J. Biomech. Eng. 99:148-154, 1977 (not read). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Blood", average heat capacity (read 10/12/2026). Cited as the compilation: the primary sources it lists (Bernardi 2003; McIntosh and Anderson 2010) could not be read online. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, blood, "this study" 0.7 S/m (Duck 1990 gives 0.68). Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
 
-## Muscle (human soft tissue)
+## Fat (human adipose tissue)
 
-`bio/muscle`: Average muscle properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
+`bio/fat`: Human adipose tissue at body temperature; electrical conductivity below 100 Hz.
 
 | Property | Value | Valid for | Reference |
 | --- | --- | --- | --- |
-| `thermal_conductivity` | 0.49 W/(m*K) | temperature 310.15 K | `itis_thermal` |
-| `density` | 1090 kg/m^3 | temperature 310.15 K | `itis_density` |
-| `heat_capacity` | 3421 J/(kg*K) | temperature 310.15 K | `itis_heat_capacity` |
-| `electrical_conductivity` | 0.461 S/m | frequency 0 MHz to 1 MHz | `itis_low_frequency` |
+| `density` | 950 kg/m^3 | temperature 310.15 K | `icru44` |
+| `heat_capacity` | 2348 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.21 W/(m*K) | temperature 310.15 K | `holmes_conductivity` |
+| `blood_perfusion_rate` | 0.00051775 1/s | temperature 310.15 K | `itis` |
+| `metabolic_heat` | 481.65 W/m^3 | temperature 310.15 K | `itis` |
+| `electrical_conductivity` | 0.04 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
 
 References:
 
-- `itis_thermal`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "thermal conductivity", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_density`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "density", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_heat_capacity`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "heat capacity", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_low_frequency`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "low-frequency conductivity (up to 1 MHz)", tissue "Muscle" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity <https://doi.org/10.13099/VIP21000-05-0>
+- `icru44`: ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989; density of "Adipose Tissue", 0.95 g/cm^3, as reproduced in J. H. Hubbell, S. M. Seltzer, NIST X-Ray Mass Attenuation Coefficients, Table 2 (read 10/12/2026). The report itself was not read. <https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html>
+- `holmes_conductivity`: K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human fat 0.201-0.217 W/(m*K), which Holmes takes from M. L. Cohen, "Measurement of the thermal properties of human skin. A review", J. Invest. Dermatol. 69:333-338, 1977, and its references (not read). 0.21 W/(m*K) is within that range. Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Fat", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (McIntosh and Anderson 2010; Williams and Leggett 1989; Collins 2004; Van den Berg 1983; Van Leeuwen 1999) could not be read online, and it lists none for the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, fat, "this study" 0.04 S/m. Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
 
-## Skin (human soft tissue)
+## Liver (human)
 
-`bio/skin`: Average skin properties of the IT'IS database V5.0; electrical conductivity for frequencies up to 1 MHz.
+`bio/liver`: Human liver at body temperature; electrical conductivity below 100 Hz.
 
 | Property | Value | Valid for | Reference |
 | --- | --- | --- | --- |
-| `thermal_conductivity` | 0.37 W/(m*K) | temperature 310.15 K | `itis_thermal` |
-| `density` | 1109 kg/m^3 | temperature 310.15 K | `itis_density` |
-| `heat_capacity` | 3391 J/(kg*K) | temperature 310.15 K | `itis_heat_capacity` |
-| `electrical_conductivity` | 0.148 S/m | frequency 0 MHz to 1 MHz | `itis_low_frequency` |
+| `density` | 1079 kg/m^3 | temperature 310.15 K | `itis` |
+| `heat_capacity` | 3540 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.469 W/(m*K) | temperature 310.15 K | `holmes_conductivity` |
+| `blood_perfusion_rate` | 0.0154657 1/s | temperature 310.15 K | `itis` |
+| `metabolic_heat` | 10714.5 W/m^3 | temperature 310.15 K | `itis` |
+| `electrical_conductivity` | 0.07 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
 
 References:
 
-- `itis_thermal`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "thermal conductivity", tissue "Skin" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/thermal-conductivity <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_density`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "density", tissue "Skin" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/density <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_heat_capacity`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "heat capacity", tissue "Skin" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/heat-capacity <https://doi.org/10.13099/VIP21000-05-0>
-- `itis_low_frequency`: C. Baumgartner, P. A. Hasgall, F. Di Gennaro, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, 21/08/2025, IT'IS Foundation. Page "low-frequency conductivity (up to 1 MHz)", tissue "Skin" (read 09/12/2026): https://itis.swiss/virtual-population/tissue-properties/database/low-frequency-conductivity <https://doi.org/10.13099/VIP21000-05-0>
+- `holmes_conductivity`: K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human liver 0.469 W/(m*K), which Holmes takes from J. W. Valvano, J. R. Cochran, K. R. Diller, "Thermal conductivity and diffusivity of biomaterials measured with self-heated thermistors", Int. J. Thermophys. 6:301-311, 1985 (not read). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Liver", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (Duck 1990; McIntosh and Anderson 2010; Williams and Leggett 1989) could not be read online, and it lists none for the density or the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, liver, "this study" 0.07 S/m (Duck 1990 gives 0.12). Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
+
+## Skeletal muscle (human)
+
+`bio/muscle`: Human skeletal muscle at rest, at body temperature; electrical conductivity below 100 Hz.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `density` | 1050 kg/m^3 | temperature 310.15 K | `icru44` |
+| `heat_capacity` | 3421 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.495 W/(m*K) | temperature 310.15 K | `itis` |
+| `blood_perfusion_rate` | 0.0004725 1/s | temperature 310.15 K | `holmes_perfusion` |
+| `metabolic_heat` | 951.3 W/m^3 | temperature 310.15 K | `itis` |
+| `electrical_conductivity` | 0.35 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+
+References:
+
+- `icru44`: ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989; density of "Muscle, Skeletal", 1.05 g/cm^3, as reproduced in J. H. Hubbell, S. M. Seltzer, NIST X-Ray Mass Attenuation Coefficients, Table 2 (read 10/12/2026). The report itself was not read. <https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html>
+- `holmes_perfusion`: K. R. Holmes, "Thermal Properties", Appendix B (blood perfusion), p. 8: human skeletal muscle, average 0.027 mL/(min*g), which Holmes takes from C. A. Keele, E. Neil, Samson Wright's Applied Physiology, 12th ed., Oxford University Press, 1971, p. 62 (not read). Holmes also lists resting thigh 0.018-0.026 mL/(min*g) (Sekins et al. 1980, a source of IT'IS). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Muscle", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (McIntosh and Anderson 2010; Duck 1990; Van den Berg 1983; Van Leeuwen 1999) could not be read online, and it lists none for the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, muscle, "this study" 0.35 S/m (Duck 1990 gives 0.4). Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
+
+## Skin (human)
+
+`bio/skin`: Human skin at body temperature, thermoneutral perfusion; electrical conductivity of wet skin below 100 Hz.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `density` | 1109 kg/m^3 | temperature 310.15 K | `itis` |
+| `heat_capacity` | 3391 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.372 W/(m*K) | temperature 310.15 K | `itis` |
+| `blood_perfusion_rate` | 0.00073933 1/s | temperature 310.15 K | `holmes_perfusion` |
+| `metabolic_heat` | 1829.85 W/m^3 | temperature 310.15 K | `itis` |
+| `electrical_conductivity` | 0.1 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+
+References:
+
+- `holmes_perfusion`: K. R. Holmes, "Thermal Properties", Appendix B (blood perfusion), pp. 11-12: human forearm skin at thermoneutrality 0.04-0.05 mL/(min*g), which Holmes takes from J. M. Johnson et al., Fed. Proc. 45:2841-2850, 1986 (not read). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Skin", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (McIntosh and Anderson 2010; Collins 2004; Bernardi 2003; Van Leeuwen 1999) could not be read online, and it lists none for the density or the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, "Skin-Wet", "this study" 0.1 S/m. Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
 
 ## Alumina (sintered, 99.5 %)
 
