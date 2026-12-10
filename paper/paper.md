@@ -11,10 +11,20 @@ authors:
   - name: Jânio Anselmo
     orcid: 0009-0000-3784-0204
     affiliation: 1
+  - name: Afrânio de Castro Antônio Júnior
+    affiliation: 1
+  - name: Thiago Anselmo
+    affiliation: 2
+  - name: Guilherme Brasil Pintarelli
+    corresponding: true
+    affiliation: 1
+  - name: Daniela Ota Hisayasu Suzuki
+    affiliation: 1
 affiliations:
-  - name: TODO(author) affiliation, city, country
+  - name: Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil
     index: 1
-    # ror: TODO(author) optional ROR id
+  - name: MAPEX Solutions, Palhoça, SC, Brazil
+    index: 2
 date: 9 December 2026  # TODO(author): date of submission
 bibliography: paper.bib
 ---
@@ -167,7 +177,7 @@ submit with this placeholder. -->
 
 Omphys is at an early stage: its first release, 0.1.0, is being prepared for PyPI and
 Zenodo (TODO(author): version and Zenodo DOI at submission).
-Its immediate use is the author's research and teaching (TODO(author): describe). The
+Its immediate use is the authors' research and teaching (TODO(author): describe). The
 COMSOL cross-comparison, the theory manual and the `omphys verify` command are written so
 that a thesis committee or reviewer can audit a result without access to a commercial
 licence.
@@ -177,8 +187,8 @@ licence.
 <!-- TODO(author): confirm or rewrite this section; JOSS requires an accurate statement. -->
 
 Generative AI (Anthropic's Claude, through Claude Code) was used extensively to write
-code, tests, documentation and this draft of the paper, under the author's direction:
-the author set the requirements, the architecture decisions and the acceptance criteria,
+code, tests, documentation and this draft of the paper, under the direction of the first author,
+who set the requirements, the architecture decisions and the acceptance criteria,
 and reviewed the changes. Correctness does not rest on that review alone: every change
 reaches the main branch only through a pull request with linting, strict type checking,
 the architecture rules, unit tests and the FEM integration tests (including the
@@ -187,8 +197,13 @@ the repository's measured results.
 
 # Acknowledgements
 
-TODO(author): funding (or a statement that there was none), institutions and people to
-thank. The project builds on the work of the FEniCS, Gmsh, PETSc, SLEPc, pint and
+This work was supported in part by the Brazilian National Council for Scientific and
+Technological Development (CNPq) under Grant 311610/2025-0, by the Coordenação de
+Aperfeiçoamento de Pessoal de Nível Superior (CAPES), Finance Code 001, and by the Fundação
+de Amparo à Pesquisa e Inovação do Estado de Santa Catarina (FAPESC) under Grants
+TO 2024TR002224 and TO 2024TR002638. The authors acknowledge the Institute of Biomedical
+Engineering (IEB-UFSC) at the Federal University of Santa Catarina for institutional
+support. The project builds on the work of the FEniCS, Gmsh, PETSc, SLEPc, pint and
 FreeCAD communities.
 
 # References
