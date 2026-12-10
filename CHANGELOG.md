@@ -29,6 +29,33 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `FenicsxContext.interpolate(..., follow_time=True)` re-interpolates a time-dependent value
   at each change of time, like `dirichlet` (for essential conditions a formulation builds on
   one component of a vector field).
+- Contact resistance checks (ADR 0020, optional items of `INTERNAL_FACES_DS`). Validation
+  case `benchmarks/validation/heat_contact_comsol`: the copper block in the steel plate of
+  `heat_interface_comsol` with `R_c = 2e-4 m²·K/W` on the joint, against COMSOL 6.4
+  "Thermal Contact" (constriction conductance `h_c = 1/R_c`), built by
+  `reference/comsol/ContactComsol.java` (five meshes, stationary and 300 s transient,
+  tables exported by COMSOL); `model.yaml`, `run_variants.sh`, `compare.py`, README with
+  the results; test `test_heat_contact_comsol.py`. Per-step energy balance of a transient
+  contact case (`test_heat_contact_energy_balance.py`: each group, each step, backward
+  Euler and Crank–Nicolson, below 1e-9 W/m of 500 W/m). Graded meshes at the re-entrant
+  corner of a contact (`test_heat_contact_graded.py`): uniform meshes converge at order
+  4/3 in the limit, graded ones restore P1 order 2 and bring P2 to 3.2. Theory: contact
+  section of `docs/theory/heat-transfer.md`.
+- Documentation review for the first release (ticket `DOCS_V1`). A tutorial path, one lesson
+  per physics family, ordered in the tutorials index: two new tutorials, *Vibrations of steel
+  parts* (the `eigenfrequency` step on `examples/solid/cantilever_modes`, and a suddenly pulled
+  bar in a dynamic step, with the frequencies, wave and energy balance recorded by the solid
+  module's tests) and *Your own equation: a boundary layer* (`examples/pde/boundary_layer`
+  against its closed form, then `omphys verify` on `examples/pde/manufactured`); no new FEM
+  numbers, every value copied from the examples' READMEs, the theory pages or this changelog.
+  The glossary grows from 11 terms to a page in six sections (model, physics and couplings,
+  studies and solvers, results, verification, modules and installation). *Getting started*
+  puts the Windows one-step installer first, adds `omphys-pde` and says where to get the
+  examples; *Modules overview* and *Run a model* ("What runs in 0.1.0") no longer say that
+  eigenvalue and dynamic studies, thermal stress, coupling and the user PDE are missing; the
+  static cantilever tutorial points to the new one. `sphinx-build -b linkcheck`: no broken
+  link of ours; the broken ones (SourceForge answers 403 to the checker) are in ADRs 0021
+  and 0030, and `releases/latest` redirects until the first release exists.
 - conda-forge recipes (ADR 0030, Decision 4 and answer 4: required before v1.0):
   `packaging/conda-forge/<name>/recipe.yaml` for `omphys` and the six modules, in the
   rattler-build v1 format, `noarch: python`, built from the PyPI sdists; run requirements
@@ -723,6 +750,12 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
 
 ### Changed
 
+- `docs/explanation/architecture.md` (kept in Portuguese, ticket `DOCS_LANGUAGE`) brought up
+  to date with the repository as of 2026-12-09: ADRs 0012–0033 in the decisions table,
+  bounded contexts and ports named as in the code (Expressions context, eigenvalue steps,
+  coupling setup), the example model in the current syntax (`couplings` mapping,
+  `electric_potential`) with planned items marked, a roadmap status table per phase and a
+  status column for the pending decisions.
 - **Engine image built from the lock** (ADR 0030, Decision 1). `docker/Dockerfile` now
   builds, on Debian 13 slim, the exact environment of `conda-lock.yml` (micromamba) plus the
   Omphys wheels (not editable) and their PyPI dependencies pinned with hashes from `uv.lock`;

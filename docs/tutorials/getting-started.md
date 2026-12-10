@@ -15,7 +15,38 @@ Omphys has two layers, installed separately:
 
 ## 1. Install the FEM engine
 
-Choose one of the three routes.
+Choose one of the routes. On Windows, the one-step installer is the shortest.
+
+### Windows: the one-step installer
+
+FEniCSx does not run natively on Windows; Omphys runs it inside WSL2. From
+release 0.1.0 on, the release page offers `Install-Omphys.ps1`, which installs
+WSL if needed and then an `Omphys` WSL distribution with the FEM engine and Omphys,
+already set up. Download it from the
+[latest release](https://github.com/janioanselmo/Omphys/releases/latest),
+check its SHA-256 against the release notes and run, in PowerShell (not as
+administrator):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-Omphys.ps1
+```
+
+Then `wsl -d Omphys` opens a shell with `omphys` ready; skip step 2. The
+options, exit codes and updates are in
+[Use Omphys on Windows](../how-to/use-on-windows.md#install-one-step).
+
+### Windows: WSL2 from a checkout (developers)
+
+To change Omphys and run its tests on Windows, install WSL2 with Ubuntu once,
+then, inside Ubuntu, from the repository folder:
+
+```bash
+bash scripts/setup-wsl.sh
+```
+
+The script installs micromamba, creates the `omphys` environment and installs
+Omphys into it in editable mode. The details are in
+[Use Omphys on Windows](../how-to/use-on-windows.md#developer-setup).
 
 ### conda or micromamba (Linux, macOS)
 
@@ -34,18 +65,6 @@ For the exact versions instead:
 ```bash
 micromamba create -n omphys -f conda-lock.yml
 ```
-
-### Windows: WSL2
-
-FEniCSx does not run natively on Windows. Install WSL2 with Ubuntu once, then,
-inside Ubuntu, from the repository folder:
-
-```bash
-bash scripts/setup-wsl.sh
-```
-
-The script installs micromamba, creates the `omphys` environment and installs
-Omphys into it. The details are in [Use Omphys on Windows](../how-to/use-on-windows.md).
 
 ### Docker
 
@@ -77,9 +96,10 @@ of that folder and writes the results next to it.
 
 ## 2. Install the Python packages
 
-Inside the environment of step 1 (not needed with Docker), install the core and
-the modules you want with pip (the packages are published on PyPI from
-release 0.1 on). Each module is its own package:
+Inside the conda environment of step 1 (not needed with Docker, the Windows
+installer or `setup-wsl.sh`), install the core and the modules you want with
+pip (the packages are published on PyPI from release 0.1.0 on). Each module is
+its own package:
 
 ```bash
 pip install omphys              # the core: model files, CLI, mesher, solver driver
@@ -87,14 +107,16 @@ pip install omphys-heat         # heat transfer
 pip install omphys-electric     # electric currents
 pip install omphys-solid        # solid mechanics
 pip install omphys-species      # transport of a diluted species
-pip install omphys-multiphysics # couplings: Joule heating (needs heat and electric)
+pip install omphys-pde          # your own equation, written in the model file
+pip install omphys-multiphysics # couplings: Joule heating, thermal expansion
 ```
 
 From a clone of the repository, the same packages install in editable mode:
 
 ```bash
 pip install -e ./core -e ./modules/heat -e ./modules/electric \
-            -e ./modules/solid -e ./modules/species -e ./modules/multiphysics
+            -e ./modules/solid -e ./modules/species -e ./modules/pde \
+            -e ./modules/multiphysics
 ```
 
 For development (tests, linters, documentation) use `uv sync` instead; see the
@@ -112,6 +134,12 @@ offers, and checks that every module is compatible with the core and that the
 modules it depends on are installed. A module you did not install is simply
 absent from the list; `omphys validate` then reports a physics `type` that no
 module provides.
+
+The tutorials run the models of the repository's `examples/` folder. If you
+installed with the Windows installer, Docker or pip, get them with
+`git clone https://github.com/janioanselmo/Omphys.git` (or the source archive
+of the release) and work from that folder; under WSL, Windows drives are under
+`/mnt` (`C:\Users\me\Omphys` is `/mnt/c/Users/me/Omphys`).
 
 Then solve the smallest example, a steel wall, from the repository root:
 
@@ -136,5 +164,8 @@ crashes on these files).
   model file explained line by line.
 - [Modules overview](modules-overview.md): what each module solves.
 - The tutorials of the other modules: [electric currents](electric-busbar.md),
-  [solid mechanics](solid-cantilever.md), [species transport](species-reactive-channel.md)
-  and [Joule heating](joule-heating-wire.md).
+  [solid mechanics](solid-cantilever.md) and [its vibrations](solid-vibrations.md),
+  [species transport](species-reactive-channel.md),
+  [Joule heating](joule-heating-wire.md) and
+  [your own equation](your-own-equation.md); the [tutorial index](index.md)
+  orders them.
