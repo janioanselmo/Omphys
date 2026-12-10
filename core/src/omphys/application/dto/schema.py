@@ -298,6 +298,11 @@ class PhysicsDoc(_Strict):
     ``options`` picks, by name, among the choices a physics offers (ADR 0034),
     e.g. ``{material_model: neo_hookean}`` for a solid; options left out take
     the physics' default.
+
+    ``parameters`` gives values that belong to the physics as a whole (ADR
+    0027 section 2), by name, e.g. ``{arterial_temperature: 37 degC}``; each
+    is a constant with a unit or, where the physics allows it, an expression
+    or a table, checked at its own key.
     """
 
     type: str
@@ -311,6 +316,7 @@ class PhysicsDoc(_Strict):
     dynamics: Literal["quasi_static", "dynamic"] | None = None
     damping: DampingDoc | None = None
     options: dict[str, str] = Field(default_factory=dict)
+    parameters: dict[str, ParameterValueDoc] = Field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- couplings

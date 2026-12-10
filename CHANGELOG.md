@@ -33,6 +33,16 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   axisymmetric; stretch 1.1, 1.5, 0.7) to 1e-8. Docs: theory (*Nearly incompressible and
   incompressible solids*), model-file reference (*Physics options*); example
   `examples/solid/rubber_pad` (bonded rubber disc squeezed 10 %, 11.2 kN).
+- Physics-level parameters (ADR 0027 section 2, accepted 2026-12-10 through ADR 0032 answer
+  2): a physics declares `PhysicsInterface.parameters` (a tuple of `ParameterSpec`; the new
+  `ParameterSpec.default` gives an optional one a value); a model writes them once under
+  `physics.<label>.parameters: {name: value with unit}`. `omphys validate` checks each at its
+  own key (unknown name, dimension, bounds, expressions only where `varies_in` allows), a
+  missing required one at the block; values are converted to SI, read by formulations with
+  `PhysicsSetup.parameter(name)` (given, else default) and recorded in `manifest.json` under
+  `physics.<label>.parameters`. Documented in the model-file reference and in "Create a
+  module". No core physics uses them yet; the species velocity and rate stay per-region
+  sources (their migration is a later PR).
 - Electric currents: the **current density** `J = -σ∇V` (A/m²) is written after the solve as
   the derived field `current_density` (a vector, `(J_r, J_z)` when axisymmetric, a scalar in
   1D) in `<stem>_current_density`, with its range in the run report. It lives in

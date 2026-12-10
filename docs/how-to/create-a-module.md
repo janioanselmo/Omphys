@@ -101,7 +101,14 @@ uses all of them):
   `omphys run` can solve it (the run refuses it with that text);
 - `options`: choices among named alternatives that a model makes once under the
   physics' `options` block (`PhysicsOption`, ADR 0034; the solid's
-  `material_model`); the formulation reads them with `setup.option(name)`.
+  `material_model`); the formulation reads them with `setup.option(name)`;
+- `parameters`: values that belong to the physics as a whole, written once under
+  the physics' `parameters` block (a tuple of `ParameterSpec`, ADR 0027 section
+  2; e.g. the blood properties of a bioheat physics). The core checks names,
+  units, bounds and expressions (`varies_in`) and converts to SI; an optional
+  one may have a `default`. The formulation reads them with
+  `setup.parameter(name)` (the value given, else the default, else `None`) and
+  turns them into UFL with `context.value(...)`, like a source parameter.
 
 ## 4. Publish the entry point
 
