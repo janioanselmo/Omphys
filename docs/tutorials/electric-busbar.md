@@ -146,6 +146,7 @@ omphys run examples/electric/busbar/model.yaml
 ```text
 ok  examples/electric/busbar/model.yaml: 1985 cells, 678 vertices
     electric.electric_potential: 0 to 0.01 V
+    electric.current_density: -2.46067e-07 to 5.96e+06 A/m^2
     electric.current through terminal: -298 A
     electric.current through ground_end: 298 A
     electric.electric_potential at probe along: 2.08689e-18 to 0.01 V (11 points)
@@ -162,9 +163,15 @@ results elsewhere.
 examples/electric/busbar/results/busbar/
 ├── steady_electric.xdmf          # mesh and potential; open this one
 ├── steady_electric.h5            # the data the .xdmf file points to
+├── steady_electric_current_density.xdmf   # J = -σ∇V (A/m²), one vector per cell
+├── steady_electric_current_density.h5
 ├── steady_electric_probes.csv    # the potential on the probe line
 └── manifest.json                 # how the run was made, and what it found
 ```
+
+The current density's range, from about 0 (the components across the bar,
+round-off) to 5.96 MA/m² (along it), is that of all three components
+([Current density field](../theory/electric-currents.md#current-density-field)).
 
 `manifest.json` holds the boundary currents with every digit (abridged):
 
@@ -201,9 +208,10 @@ The potential falls by 1 mV every 10 mm: linear, as expected.
 1. *File → Open*, choose `steady_electric.xdmf`, and pick the *Xdmf3 Reader S*
    (not the plain *XDMF Reader*, which crashes on these files). *Apply*.
 2. Colour by `electric_potential`: it changes only along x.
-3. *Filters → Gradient* on `electric_potential` gives the electric field
-   $-\nabla V$ up to the sign: about 0.1 V/m everywhere, that is a current
-   density $\sigma |\nabla V| = 5.96$ MA/m², and 5.96 MA/m² × 50 mm² = 298 A.
+3. Open `steady_electric_current_density.xdmf` the same way and colour by
+   `current_density` (*Magnitude*, or *X*): 5.96 MA/m² in every cell, and
+   5.96 MA/m² × 50 mm² = 298 A. It is the field $-\sigma \nabla V$ itself, one
+   vector per cell (P1 potential), not smoothed.
 
 ## 6. How it is verified
 

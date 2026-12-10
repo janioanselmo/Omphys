@@ -9,9 +9,12 @@ Parametric sweeps live in :mod:`omphys.domain.sweep` (ADR 0031).
 
 from omphys.domain.study.adaptive import AdaptiveStepping, StepController, StepStatistics
 from omphys.domain.study.settings import (
+    BlockSolver,
     CouplingAcceleration,
     CouplingSettings,
     CouplingStrategy,
+    FieldSplitSettings,
+    FieldSplitType,
     LinearSolver,
     SolverSettings,
     TimeScheme,
@@ -30,12 +33,15 @@ from omphys.domain.study.study import (
 
 __all__ = [
     "AdaptiveStepping",
+    "BlockSolver",
     "CouplingAcceleration",
     "CouplingSettings",
     "CouplingStrategy",
     "EigenStep",
     "Eigenfrequency",
     "Eigenvalue",
+    "FieldSplitSettings",
+    "FieldSplitType",
     "LinearSolver",
     "Normalization",
     "SolverSettings",

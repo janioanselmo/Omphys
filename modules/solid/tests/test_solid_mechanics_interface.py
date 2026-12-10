@@ -279,8 +279,16 @@ def test_velocity_is_the_rate_of_the_displacement() -> None:
 
 def test_material_model_option_only_without_plane_stress() -> None:
     option = SOLID_MECHANICS.option("material_model")
-    assert option.choices == ("linear_elastic", "saint_venant_kirchhoff", "neo_hookean")
+    assert option.choices == (
+        "linear_elastic",
+        "saint_venant_kirchhoff",
+        "neo_hookean",
+        "incompressible_neo_hookean",
+    )
     assert option.default == "linear_elastic"
+    formulation = SOLID_MECHANICS.option("formulation")
+    assert formulation.choices == ("displacement", "mixed")
+    assert formulation.default == "displacement"
     assert SOLID_MECHANICS_PLANE_STRESS.options == ()
 
 
@@ -317,7 +325,7 @@ studies:
             "solid_mechanics",
             "{material_model: mooney_rivlin}",
             "option material_model is 'mooney_rivlin'; choose one of linear_elastic, "
-            "saint_venant_kirchhoff, neo_hookean",
+            "saint_venant_kirchhoff, neo_hookean, incompressible_neo_hookean",
         ),
         ("solid_mechanics", "{model: neo_hookean}", "has no option model"),
         (
@@ -342,3 +350,71 @@ def test_material_model_is_chosen_under_options(
     else:
         assert any(problem in m for m in messages), messages
         assert all("options" in p.location for p in report.problems), messages
+
+
+MIXED_MODEL = """\
+schema_version: 1
+name: mixed
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [a, b]
+  source: {{primitive: rectangle, size: [1 m, 1 m], sides: {{a: xmin, b: xmax}}}}
+materials:
+  m: {{regions: body, properties: {{youngs_modulus: 1 MPa, poissons_ratio: {nu}}}}}
+physics:
+  solid:
+    type: solid_mechanics
+    options: {options}
+    discretization: {{degree: {degree}}}
+{dynamics}    boundary_conditions:
+      - {{type: fixed, boundaries: a}}
+      - {{type: pressure, boundaries: b, pressure: 1 kPa}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("options", "degree", "nu", "dynamics", "problem"),
+    [
+        ("{formulation: mixed}", 2, 0.5, "", None),
+        ("{formulation: mixed}", 2, 0.4999, "", None),
+        ("{material_model: incompressible_neo_hookean, formulation: mixed}", 2, 0.5, "", None),
+        ("{formulation: mixed}", 1, 0.3, "", "set discretization: {degree: 2}, not 1"),
+        (
+            "{material_model: neo_hookean, formulation: mixed}",
+            2,
+            0.3,
+            "",
+            "formulation mixed takes material_model linear_elastic or "
+            "incompressible_neo_hookean, not neo_hookean",
+        ),
+        (
+            "{material_model: incompressible_neo_hookean}",
+            2,
+            0.5,
+            "",
+            "add formulation: mixed",
+        ),
+        (
+            "{formulation: mixed}",
+            2,
+            0.3,
+            "    dynamics: dynamic\n",
+            "formulation mixed is not solved with inertia yet",
+        ),
+    ],
+)
+def test_mixed_formulation_rules(
+    options: str, degree: int, nu: float, dynamics: str, problem: str | None, tmp_path: Path
+) -> None:
+    path = tmp_path / "model.yaml"
+    text = MIXED_MODEL.format(options=options, degree=degree, nu=nu, dynamics=dynamics)
+    path.write_text(text, encoding="utf-8")
+    report = validate(path)
+    messages = [str(p) for p in report.problems]
+    if problem is None:
+        assert report.ok, messages
+    else:
+        assert any(problem in m for m in messages), messages

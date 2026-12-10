@@ -27,6 +27,28 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   Example `examples/bio/muscle_slab`, theory page `docs/theory/bioheat.md`. The package is a
   workspace member marked `Private :: Do Not Upload`, not yet in the release `PACKAGES`
   (its PyPI publisher comes first). Damage, ω_b(T) and SAR are the next PRs.
+- Nearly incompressible and incompressible solids (ticket `SOLID_MECHANICS_MODULE`, ADR 0037):
+  `solid_mechanics` takes `options: {formulation: mixed}` (with `discretization: {degree: 2}`),
+  displacement and pressure on Taylor-Hood P2-P1 elements, which do not lock as ν → 0.5
+  (`poissons_ratio: 0.5` allowed), for `linear_elastic` (σ = 2μ dev ε − p I, p = −K tr ε) and
+  the new `material_model: incompressible_neo_hookean` (uncoupled, ψ = μ/2 (Ī₁ − 3) + K/2 (J −
+  1)², perturbed Lagrangian, J = 1 exactly at ν = 0.5; total Lagrangian, Newton). New derived
+  field `pressure` (Pa); von Mises, Cauchy components and reactions as before. Core: a
+  formulation may return a mixed space (`LinearForms.primary`); the backend writes, probes,
+  summarises and computes reactions on the field's part (`fenicsx/mixed.py`, `FieldView`) and
+  refuses mixed setups in couplings, eigenvalue steps, contact interfaces and with inertia
+  (`coupled.py`, `eigen.py`, `blocks.py` untouched). Measured (serial and `mpirun -n 2`): MMS L2
+  rates (displacement, pressure) linear plane strain 2.96, 2.26 and axisymmetric 2.97, 2.10 at
+  ν = 0.4999 and 0.5, 3D 2.98, 2.51 at ν = 0.5, incompressible neo-Hookean plane strain 2.96,
+  2.28 (ν = 0.5 and 0.4999) and axisymmetric 2.98, 2.18; locking contrast in plane strain: P1
+  displacement at ν = 0.4999 is 11 to
+  73 times worse than at ν = 0.3 (rate 0.56), Taylor-Hood equal at ν = 0.3, 0.4999 and 0.5 (rate
+  2.96); Lamé's cylinder (ν = 0.3, 0.4999, 0.5) bore displacement to 1.1e-6, pressure to
+  1.1e-4, von Mises 2.5e-4, radial force exact; uniaxial incompressible neo-Hookean (3D, plane
+  strain,
+  axisymmetric; stretch 1.1, 1.5, 0.7) to 1e-8. Docs: theory (*Nearly incompressible and
+  incompressible solids*), model-file reference (*Physics options*); example
+  `examples/solid/rubber_pad` (bonded rubber disc squeezed 10 %, 11.2 kN).
 - Physics-level parameters (ADR 0027 section 2, accepted 2026-12-10 through ADR 0032 answer
   2): a physics declares `PhysicsInterface.parameters` (a tuple of `ParameterSpec`; the new
   `ParameterSpec.default` gives an optional one a value); a model writes them once under
@@ -37,6 +59,39 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `physics.<label>.parameters`. Documented in the model-file reference and in "Create a
   module". No core physics uses them yet; the species velocity and rate stay per-region
   sources (their migration is a later PR).
+- Electric currents: the **current density** `J = -σ∇V` (A/m²) is written after the solve as
+  the derived field `current_density` (a vector, `(J_r, J_z)` when axisymmetric, a scalar in
+  1D) in `<stem>_current_density`, with its range in the run report. It lives in
+  discontinuous Lagrange elements of one degree less than the potential's (DG0 for P1), where
+  `-σ∇V_h` is exact cell by cell: the jump of the tangential current between materials and
+  the field on both sides of a contact are kept; σ(V) and σ(T) use the solution's
+  conductivity. Field output keeps the jumps of a discontinuous field: XDMF as cell values
+  (DG0 as is, a higher degree at the cell midpoints plus the lossless `.bp` folder), VTK as a
+  discontinuous field of the mesh's degree (point data, which the FreeCAD add-on loads as one
+  more pipeline). Derived fields get the sub-meshes' entity maps, so a derived field may read
+  a field on another mesh (σ(T) with the temperature on the whole mesh and the potential on a
+  sub-mesh). Measured, serial and `mpirun -n 2`: bar σU/L in 1D, 2D and 3D, P1 and P2, below
+  1e-13 (cross components below 1e-13 of it); σ(V) Kirchhoff bar to 4e-15; 1D series with a
+  contact 1e-13; 2D series with and without contact, `(I/A, 0)` in every cell of the VTK
+  file; conductors side by side keep their own `σ_i U/H` up to the interface; Kohlrausch bar
+  with σ(T), J equal to the consistent current to 4e-11; MMS L2 rates of J: 2D P1 0.99, P2
+  2.01, P3 2.99, 3D P1 0.94, P2 1.93, axisymmetric P1 1.00, P2 1.99, with a contact P1 1.03,
+  P2 1.97.
+- Field-split preconditioner for the monolithic coupled block system (ADR 0018 note of
+  2026-12-10, ticket `COUPLING_SEGREGATED_JOULE`): `solver: {linear_solver: fieldsplit,
+  fieldsplit: {type: multiplicative | additive | schur, blocks: {<physics>: amg | hypre |
+  gamg | lu}}}` solves the linear systems by flexible GMRES with PETSc `PCFIELDSPLIT`, one
+  block per physics (BoomerAMG for scalar fields, GAMG with the rigid-body near-null space
+  for vector fields by default). Validated with located errors (monolithic step with a
+  coupled group, blocks that name coupled physics, `schur` for two physics). The manifest's
+  `coupling[].linear_solver` records the solver, Newton and linear iterations; `omphys run`
+  prints the linear iterations. Measured (`mpirun -n 2`): same answers as the direct solver
+  (1.3e-7 K over a 14 K rise); 8–9 linear iterations per Newton iteration from 8 880 to
+  110 232 unknowns on a 3D copper wire, 12–13 on a strongly coupled bar; faster than MUMPS
+  only at the largest size (14–17 s against 36.6 s), not below some 3·10⁴ unknowns. Tests
+  `core/tests/integration/test_fieldsplit_blocks.py`,
+  `modules/multiphysics/tests/integration/test_joule_fieldsplit.py`,
+  `modules/multiphysics/tests/test_fieldsplit_validate.py`.
 - FreeCAD add-on: **solid mechanics, electric currents and their couplings** (ticket
   `FREECAD_FEM_SOLVER`; decision of Jânio, 09/12/2026: FreeCAD is the GUI of Omphys v1.0). The
   physics come from the constraints of the analysis: `ConstraintFixed`,

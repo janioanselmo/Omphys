@@ -56,6 +56,7 @@ from omphys.infrastructure.fenicsx.context import (
 from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
 from omphys.infrastructure.fenicsx.derived import write_derived_fields
 from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
+from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
     NewtonStatistics,
@@ -114,7 +115,12 @@ def load_formulation(
 
 
 def petsc_options(settings: SolverSettings) -> dict[str, Any]:
-    """PETSc options for a linear solve."""
+    """PETSc options for a linear solve.
+
+    ``fieldsplit`` is for the block system of a monolithic coupled group
+    (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`); a physics solved on its
+    own gets the iterative solver's options.
+    """
     if settings.linear_solver is LinearSolver.DIRECT:
         return {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
     return {
@@ -232,6 +238,17 @@ class FenicsxSolverBackend:
     summary use the field on the whole mesh as a discontinuous Lagrange
     function of the same degree; the flow through a contact interface is the
     coupling term of the residual at the solution, for each side.
+
+    A formulation may solve its field together with auxiliary unknowns in one
+    mixed space (``LinearForms.primary``, ADR 0037, e.g. the pressure of an
+    incompressible solid): the mixed problem is solved as any other, and the
+    output, probes, field summary, table checks, initial values and reactions
+    see the field's own part (:class:`~omphys.infrastructure.fenicsx.mixed.FieldView`);
+    the state kept for the next step, and given to ``derived_fields``, is the
+    whole mixed function. Such a physics is solved on its own, in stationary and
+    quasi-static transient steps (``mixed(setup)`` on the formulation says which
+    setups are mixed; coupled groups, eigenvalue steps, contact interfaces and
+    inertia are refused for now).
     """
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
@@ -315,6 +332,7 @@ class FenicsxSolverBackend:
                     meshed = subdomains.mesh_of(labels[0])
                     sampled_on = subdomains.points_of(labels[0])
                     if coupled:
+                        _refuse_mixed(model, labels, "coupled to other physics")
                         with single_threaded():
                             result = solve_cluster(
                                 model,
@@ -352,6 +370,7 @@ class FenicsxSolverBackend:
                                     now,
                                     known_fields(model, states, [str(member.setup.label)]),
                                     member.store,
+                                    subdomains.entity_maps,
                                 )
                                 solved.append(
                                     (
@@ -412,6 +431,7 @@ class FenicsxSolverBackend:
                             summary,
                             now,
                             frozen,
+                            entity_maps=subdomains.entity_maps,
                         )
                     nonlocal_entries.extend(
                         {"study": str(study.name), "step": number, **entry} for entry in reports
@@ -562,6 +582,7 @@ class FenicsxSolverBackend:
             msg = f"physics {', '.join(labels)}: coupled physics in an eigenvalue step (ADR 0028)"
             raise SimulationError(msg)
         setup = model.physics_setup(labels[0])
+        _refuse_mixed(model, labels, "in an eigenvalue step")
         if contact_interfaces(setup):
             msg = (
                 f"physics {setup.label}: a field broken on contact interfaces cannot be solved "
@@ -650,6 +671,7 @@ class FenicsxSolverBackend:
                     "ADR 0020)"
                 )
                 raise SimulationError(msg)
+            _refuse_mixed(model, [str(setup.label)], "with contact interfaces")
             return self._solve_broken(
                 model,
                 mesh,
@@ -689,6 +711,13 @@ class FenicsxSolverBackend:
         residual: Any = None
         statistics = NewtonStatistics()
         variable = setup.interface.variable(forms.field_name)
+        view = FieldView(forms.space, forms.primary, forms.field_name)  # ADR 0037
+        if view.mixed and isinstance(step, Transient) and _dynamic(setup):
+            msg = (
+                f"physics {label}: a mixed formulation is not solved with inertia yet "
+                "(ADR 0037); use a quasi-static transient step"
+            )
+            raise SimulationError(msg)
         sampler = (
             None
             if points is None
@@ -697,7 +726,7 @@ class FenicsxSolverBackend:
         monitor = TableRangeMonitor(context, forms.field_name, variable.si_unit)
         with (
             FieldOutput(
-                output_dir, stem, forms.space, forms.field_name, model.output.formats
+                output_dir, stem, view.space, forms.field_name, model.output.formats
             ) as output,
             sampler if sampler is not None else nullcontext(),
         ):
@@ -707,7 +736,7 @@ class FenicsxSolverBackend:
                     residual = ufl.action(forms.a, uh) - forms.L
                 elif isinstance(step, Stationary) and terms is not None:
                     uh = unknown
-                    _set_start(uh, context, previous, terms.guess)
+                    _set_start(uh, context, previous, terms.guess, view)
                     for bc in forms.bcs:  # start from the prescribed values
                         bc.set(uh.x.array)
                     residual = ufl.action(forms.a, uh) - forms.L + terms.form
@@ -832,7 +861,7 @@ class FenicsxSolverBackend:
                     uh = fem.Function(forms.space, name=forms.field_name)
                     quasi_static = setup.quasi_static  # no time derivative
                     start = (terms.guess if terms is not None else 0.0) if quasi_static else None
-                    _set_start(uh, context, previous, start)
+                    _set_start(uh, context, previous, start, view)
                     storage_of = getattr(formulation, "storage", None)
                     storage = None
                     if storage_of is not None and not quasi_static:
@@ -846,9 +875,10 @@ class FenicsxSolverBackend:
                         nonlinear_storage.append(label)
 
                     def write(at: float, state: Any) -> None:
-                        output.write(state, at)
+                        shown = view.of(state)
+                        output.write(shown, at)
                         if sampler is not None:
-                            sampler.write(state, at)
+                            sampler.write(shown, at)
 
                     def last_step(form: Any, at: float) -> None:
                         nonlocal residual, flow_instant
@@ -869,7 +899,7 @@ class FenicsxSolverBackend:
                         statistics,
                         stepping,
                         storage,
-                        lambda _, state: monitor.observe(state),
+                        lambda _, state: monitor.observe(view.of(state)),
                         extra,
                     )
                     instant = step.span.end.si_value
@@ -881,17 +911,19 @@ class FenicsxSolverBackend:
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             if instant is None:
-                monitor.observe(uh)
-                output.write(uh)
+                shown = view.of(uh)
+                monitor.observe(shown)
+                output.write(shown)
                 if sampler is not None:
-                    sampler.write(uh, now)
+                    sampler.write(shown, now)
         states[label] = uh
         if not (isinstance(step, Transient) and _dynamic(setup)):
             states.pop(label + VELOCITY_KEY, None)  # a static result: the next start is at rest
         if departures is not None:
             departures.extend(monitor.departures())
-        owned = uh.function_space.dofmap.index_map.size_local  # nodes; values are unrolled
-        local = uh.x.array[: owned * uh.function_space.dofmap.index_map_bs]
+        shown = view.of(uh)  # the field, without the auxiliary unknowns of a mixed space
+        owned = shown.function_space.dofmap.index_map.size_local  # nodes; values are unrolled
+        local = shown.x.array[: owned * shown.function_space.dofmap.index_map_bs]
         # A process may own no degree of freedom (a mesh of a few cells under MPI): the
         # identities keep the reduction collective instead of raising on that process only.
         low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
@@ -908,8 +940,9 @@ class FenicsxSolverBackend:
             if isinstance(item, BoundaryReaction):
                 sign = -1.0 if item.inward else 1.0
                 try:
-                    flows = boundary_reactions(context, residual, forms.bcs, item.component)
-                    inner = interface_reactions(context, residual, forms.bcs, item.component)
+                    tested, fixed = view.residual(residual), view.conditions(forms.bcs)
+                    flows = boundary_reactions(context, tested, fixed, item.component)
+                    inner = interface_reactions(context, tested, fixed, item.component)
                 except SimulationError as error:
                     raise SimulationError(f"physics {label}: {error}") from error
                 quantities.extend(
@@ -1687,17 +1720,46 @@ def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> A
     return uh
 
 
+def _refuse_mixed(model: SimulationModel, labels: list[str], where: str) -> None:
+    """Refuse physics solved with a mixed element (ADR 0037) where only one field is handled.
+
+    A formulation says so with an optional method ``mixed(setup) -> bool``.
+
+    Raises
+    ------
+    SimulationError
+        If a physics of ``labels`` is mixed.
+    """
+    for label in labels:
+        setup = model.physics_setup(label)
+        mixed = getattr(load_formulation(str(setup.interface.name)), "mixed", None)
+        if mixed is not None and mixed(setup):
+            msg = (
+                f"physics {label}: a mixed formulation (ADR 0037) is not solved {where} yet; "
+                "solve it on its own, without couplings"
+            )
+            raise SimulationError(msg)
+
+
 def _dynamic(setup: PhysicsSetup) -> bool:
     """Whether a transient step solves the physics with inertia (generalized-alpha, ADR 0028)."""
     return not setup.quasi_static and any(v.time_order == 2 for v in setup.interface.variables)
 
 
-def _set_start(state: Any, context: FenicsxContext, previous: Any, guess: float | None) -> None:
+def _set_start(
+    state: Any,
+    context: FenicsxContext,
+    previous: Any,
+    guess: float | None,
+    view: FieldView | None = None,
+) -> None:
     """Fill ``state`` with the start of a step.
 
     In order of preference: the previous step's result, the initial values of
     the field (see :func:`_apply_initial`), then ``guess`` (the formulation's
-    starting value for Newton's method).
+    starting value for Newton's method). For a mixed space (``view``, ADR 0037)
+    the initial values fill the field's part and the auxiliary unknowns start
+    at ``guess`` (zero without one).
 
     Raises
     ------
@@ -1709,7 +1771,16 @@ def _set_start(state: Any, context: FenicsxContext, previous: Any, guess: float 
     if previous is not None:
         state.interpolate(previous)
         return
-    if _apply_initial(state, context, name):
+    if view is not None and view.mixed:
+        from dolfinx import fem
+
+        field = fem.Function(view.space, name=name)
+        if _apply_initial(field, context, name):
+            state.x.array[:] = 0.0 if guess is None else guess
+            view.put(field, state)
+            state.x.scatter_forward()
+            return
+    elif _apply_initial(state, context, name):
         return
     if guess is not None:
         state.x.array[:] = guess

@@ -245,10 +245,86 @@ $$
   has no option: the out-of-plane stretch would be an extra unknown per point),
   thermal expansion (needs the split $\mathbf{F} = \mathbf{F}_e \mathbf{F}_\theta$),
   inertia and natural modes of a hyperelastic solid (Newton on the generalized-α
-  update, prestressed modes), and **incompressible** materials. These need a
-  mixed form: a pressure field (Taylor-Hood P2/P1, or P1/P1 stabilised), the
-  split $\psi = \psi_{iso}(\bar{\mathbf{F}}) + p (J - 1)$ (or a penalised
-  volumetric energy), a mixed element in the formulation and MMS for both fields.
+  update, prestressed modes). Incompressible materials: see the next section.
+
+## Nearly incompressible and incompressible solids (mixed form)
+
+As $\nu \to 0.5$ (rubber, soft tissue, metals in plastic flow) the bulk modulus
+$K = E / (3 (1 - 2 \nu))$ grows without bound and the displacement-only form
+**locks**: the discrete displacement cannot be nearly divergence-free without
+freezing, P1 elements far more than P2. The option `formulation: mixed`
+(ADR 0037) makes the pressure an unknown of its own:
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    options: {material_model: incompressible_neo_hookean, formulation: mixed}   # or linear_elastic
+    discretization: {degree: 2}     # Taylor-Hood: displacement P2, pressure P1
+```
+
+The displacement $\mathbf{u}$ (vector P2) and the pressure $p$ (P1, Pa) are
+Taylor-Hood elements, which satisfy the inf-sup (LBB) condition: the error does
+not depend on $\nu$. The material may then have $\nu = 0.5$ exactly. With
+$\mu = E / (2 (1 + \nu))$ and the bulk compliance $1/K = 3 (1 - 2 \nu) / E$ (zero at
+$\nu = 0.5$), for all test functions $(\mathbf{v}, q)$:
+
+- **`linear_elastic`** (Herrmann's form; the same material as the displacement
+  form, $\boldsymbol{\sigma} = 2 \mu \operatorname{dev} \boldsymbol{\varepsilon} - p
+  \mathbf{I}$, $p = -K \operatorname{tr} \boldsymbol{\varepsilon}$):
+
+  $$
+  \int_\Omega 2 \mu \operatorname{dev} \boldsymbol{\varepsilon}(\mathbf{u}) :
+  \boldsymbol{\varepsilon}(\mathbf{v}) - p \operatorname{tr}
+  \boldsymbol{\varepsilon}(\mathbf{v}) \, dx = L(\mathbf{v}), \qquad
+  -\int_\Omega q \left(\operatorname{tr} \boldsymbol{\varepsilon}(\mathbf{u}) +
+  \frac{p}{K}\right) dx = 0 ,
+  $$
+
+  with the 3x3 strain ($\varepsilon_{zz} = 0$ in plane strain, the hoop strain
+  $u_r / r$ when axisymmetric).
+- **`incompressible_neo_hookean`** (uncoupled neo-Hookean, Simo-Taylor), for
+  rubber-like solids: $\psi = \tfrac{\mu}{2} (\bar I_1 - 3) + \tfrac{K}{2} (J - 1)^2$,
+  $\bar I_1 = J^{-2/3} I_1$, in the perturbed Lagrangian form (total Lagrangian, as
+  above):
+
+  $$
+  \int_{\Omega_0} \left(\mathbf{P}_{iso} - p J \mathbf{F}^{-T}\right) : \nabla \mathbf{v}
+  \, dX = \text{loads}(\mathbf{v}), \qquad
+  -\int_{\Omega_0} q \left(J - 1 + \frac{p}{K}\right) dX = 0 ,
+  \qquad \mathbf{P}_{iso} = \mu J^{-2/3} \left(\mathbf{F} - \tfrac{I_1}{3}
+  \mathbf{F}^{-T}\right).
+  $$
+
+  At $\nu = 0.5$ the constraint is $J = 1$ exactly. The Cauchy stress is
+  $\boldsymbol{\sigma} = J^{-1} \mathbf{P}_{iso} \mathbf{F}^T - p \mathbf{I}$ (the first
+  term is deviatoric), so $p = -K (J - 1)$ is its pressure. For small strains it is
+  the linear form above. Newton's method uses the exact Jacobian of both
+  equations; loads and load increments as for the other hyperelastic models.
+
+The pressure is **positive in compression** (minus the mean normal stress) and is
+written as the derived field `pressure` (the P1 unknown itself), next to
+`von_mises_stress` (and, for the neo-Hookean, `cauchy_stress_<ij>`); the reactions
+are those of the momentum equations. Pressure needs no boundary condition: a
+traction or free boundary fixes its level; a body whose whole boundary has a
+prescribed displacement leaves a constant pressure undetermined (an incompressible
+body cannot change its volume), so give at least one boundary a traction, a
+pressure, or no condition.
+
+- **Choosing.** Use `mixed` from $\nu \approx 0.45$ up, and always at
+  $\nu = 0.5$; the pressure adds about 12 % to the unknowns of P2 displacement in
+  2D (4 % in 3D), and the matrix is a saddle point (direct solver by default). `incompressible_neo_hookean` for rubber at large strains; the compressible
+  `neo_hookean` stays for moderate $\nu$.
+- **Load increments.** Newton starts from the prescribed values on the boundary,
+  with the interior still at the previous state; a P2 cell next to a boundary moved
+  by more than about a third of its size starts inverted ($J < 0$, where
+  $J^{-2/3}$ is undefined). Apply large displacements in increments (a transient
+  step with a load growing with `t`).
+- **Not available yet** (refused with a message): `formulation: mixed` with
+  `saint_venant_kirchhoff` or `neo_hookean`, with degree 1 (P1-P1 is not stable),
+  with inertia (`dynamics: dynamic`), in eigenfrequency steps, with couplings
+  (`thermal_expansion`) and contact interfaces; plane stress (no locking there:
+  $\sigma_{zz} = 0$ frees the thickness).
 
 ## Verification
 
@@ -332,6 +408,38 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     displacements within 2e-6 relative, the von Mises peak within 1.4e-5 and the
     reactions within 2e-3 N of 1.7 kN (the follower pressure turns with the tip).
 
+- **Mixed u-p form** (`test_solid_incompressible.py`, ADR 0037), serial and
+  `mpirun -n 2`:
+  - manufactured solutions (Taylor-Hood P2-P1, a divergence-free displacement and a
+    smooth pressure, body force, traction and the constraint's source of the test's
+    own stress), L2 rates of the displacement and the pressure, meshes 1/8, 1/16,
+    1/32 (3D 1/3, 1/6, 1/12):
+
+    | Case | $\nu$ | u | p |
+    | --- | --- | --- | --- |
+    | linear, plane strain | 0.4999 / 0.5 | 2.96 | 2.26 |
+    | linear, axisymmetric | 0.4999 / 0.5 | 2.97 | 2.10 |
+    | linear, 3D | 0.5 | 2.98 | 2.51 |
+    | incompressible neo-Hookean, plane strain (strains up to ~0.25, 4 increments) | 0.5 / 0.4999 | 2.96 | 2.28 |
+    | incompressible neo-Hookean, axisymmetric | 0.5 | 2.98 | 2.18 |
+
+    The pressure converges at rate 2 or a little faster on these meshes.
+  - **Locking**, the same divergence-free displacement (the exact solution for every
+    $\nu$), plane strain: P1 displacement-only, L2 errors 1.10e-2, 2.83e-3, 7.51e-4
+    (rate 1.93) at $\nu = 0.3$ but 1.19e-1, 1.32e-1, 5.50e-2 (rate 0.56) at
+    $\nu = 0.4999$, 11 to 73 times worse; Taylor-Hood 3.16e-4, 4.18e-5, 5.21e-6 (rate
+    2.96) at $\nu = 0.3$, 0.4999 and 0.5 alike (within 0.2 %).
+  - Lamé's cylinder (axisymmetric, plane strain along z, P2-P1, 5 mm cells): error of
+    $u_r(r_1)$ 1.0e-6 to 1.1e-6, of the von Mises stress at the bore 2.5e-4 and of the uniform
+    pressure $-p_i r_1^2 / (r_2^2 - r_1^2)$ below 1.1e-4, at $\nu$ = 0.3, 0.4999 and 0.5; the
+    radial force $p \, 2 \pi r_1 H$ exact.
+  - Uniaxial stretch of the incompressible neo-Hookean ($\nu = 0.5$) on rollers, 3D,
+    plane strain and axisymmetric, at stretches 1.1 (one step), 1.5 and 0.7 (10
+    increments): lateral stretch $\lambda^{-1/2}$ ($1/\lambda$ in plane strain), the
+    reaction $\mu (\lambda - \lambda^{-2}) A_0$ ($\mu (\lambda - \lambda^{-3})$ in plane
+    strain), Cauchy $\sigma_{11}$, von Mises and the pressure $-\sigma_{11}/3$
+    ($-(\sigma_{11} + \sigma_{33})/3$ in plane strain), all to 1e-8 or better.
+
 ## Tutorial: a steel cantilever
 
 The example `examples/solid/cantilever/model.yaml` is a steel beam, 2 m long and
@@ -373,9 +481,22 @@ neutral axis. In ParaView, open `steady_solid.xdmf` with the `Xdmf3` reader and
 apply *Warp By Vector* to see the deformed beam. Change the degree to 1 and run
 again: the beam comes out about 8 % stiffer (shear locking).
 
+Example of the mixed form: `examples/solid/rubber_pad` (a bonded rubber disc
+compressed by 10 %, incompressible neo-Hookean, axisymmetric; see its README).
+
 ## References
 
 - S. P. Timoshenko, J. N. Goodier, *Theory of Elasticity*, 3rd ed., McGraw-Hill,
   1970, §28 (thick-walled cylinder, Lamé) and §21 (bending of a cantilever).
 - T. J. R. Hughes, *The Finite Element Method: Linear Static and Dynamic Finite
   Element Analysis*, Dover, 2000, chapters 2 and 4 (weak form, locking).
+- L. R. Herrmann, "Elasticity equations for incompressible and nearly
+  incompressible materials by a variational theorem", *AIAA J.* 3(10):1896–1900,
+  1965. <https://doi.org/10.2514/3.3277>
+- J. C. Simo, R. L. Taylor, K. S. Pister, "Variational and projection methods for
+  the volume constraint in finite deformation elasto-plasticity", *Comput. Methods
+  Appl. Mech. Eng.* 51:177–208, 1985. <https://doi.org/10.1016/0045-7825(85)90033-7>
+- D. Boffi, F. Brezzi, M. Fortin, *Mixed Finite Element Methods and Applications*,
+  Springer, 2013, chapter 8. <https://doi.org/10.1007/978-3-642-36519-5>
+- A. N. Gent, P. B. Lindley, "The compression of bonded rubber blocks", *Proc. Inst.
+  Mech. Eng.* 173(1):111–122, 1959.

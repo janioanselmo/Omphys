@@ -43,5 +43,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0034-physics-options-and-hyperelasticity
 0035-setup-field-names
 0036-own-graphical-interface
+0037-mixed-element-in-one-physics
 template
 ```

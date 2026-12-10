@@ -65,6 +65,14 @@ class LinearForms:
         UFL bilinear and linear forms.
     bcs : list
         dolfinx Dirichlet boundary conditions.
+    primary : int or None, optional
+        ``None`` (the default): ``space`` is the field's space. An index: ``space``
+        is a mixed space (ADR 0037, e.g. displacement and pressure of an
+        incompressible solid) and its sub-space ``primary`` holds the field
+        ``field_name``; the other sub-spaces are auxiliary unknowns, solved with
+        it, which the formulation reports as derived fields. The backend writes,
+        samples and summarises the primary part, and reports the reactions of
+        its equations (:mod:`omphys.infrastructure.fenicsx.mixed`).
     """
 
     field_name: str
@@ -72,6 +80,7 @@ class LinearForms:
     a: Any
     L: Any
     bcs: list[Any] = field(default_factory=list)
+    primary: int | None = None
 
 
 @dataclass(slots=True)

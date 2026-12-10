@@ -663,7 +663,8 @@ Each step may set `solver:`; omitted keys keep their defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `linear_solver` | `direct` | `direct` (MUMPS LU) or `iterative` (CG with GAMG; GMRES for the block system of a monolithic group) |
+| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
+| `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
@@ -678,6 +679,41 @@ it accepted without iterating (until 09/12/2026 the default was `1e-10`). Set
 it only knowing the residual's scale; if Newton stops by it after iterating
 while the residual fell by less than 1e-4, the run warns (`RuntimeWarning`)
 that it is loose for the problem.
+
+### Field-split preconditioner
+
+`linear_solver: fieldsplit` solves the linear systems of a monolithic coupled
+group (ADR 0018) by flexible GMRES (`ksp_rtol` = `relative_tolerance`)
+preconditioned by PETSc's `PCFIELDSPLIT`, one block per physics of the group,
+in solve order:
+
+```yaml
+studies:
+  steady:
+    coupling_strategy: monolithic
+    steps:
+      - type: stationary
+        solver:
+          linear_solver: fieldsplit
+          relative_tolerance: 1e-10
+          fieldsplit: {type: multiplicative, blocks: {solid: gamg}}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `fieldsplit.type` | `multiplicative` | `multiplicative` (block Gauss-Seidel), `additive` (block Jacobi) or `schur` (full block factorisation, Schur complement preconditioned with the first block's diagonal, `selfp`; groups of two physics only) |
+| `fieldsplit.blocks` | `amg` for every physics | Solver of a physics' block, by label: `amg` (BoomerAMG for a scalar field; GAMG with the rigid-body modes as near-null space for a vector field), `hypre`, `gamg` or `lu` (MUMPS) |
+
+`omphys validate` refuses it, at the line that sets it, in a step solved
+`segregated`, in a step without a coupled group, with a block that names no
+physics of a coupled group, and with `schur` for a group of more than two
+physics; `fieldsplit:` with another `linear_solver` is refused too. A physics
+of the step solved on its own uses the `iterative` solver. The manifest's
+`engine.coupling[].linear_solver` records, for every monolithic step, the
+solver (`type`, and `krylov`, `fieldsplit_type` and each block's
+preconditioner in `blocks`), `newton_iterations`, `linear_iterations` and
+`linear_iterations_per_newton`; `omphys run` prints the last two for an
+iterative or field-split solver.
 
 ## Eigenvalue steps
 
@@ -766,7 +802,11 @@ A physics may also write *derived fields*, computed from its solution after the
 solve, each to `<stem>_<name>` in the same formats, with its range in the run
 report and `manifest.json`: solid mechanics writes `von_mises_stress` (Pa) next
 to the displacement, and a hyperelastic solid also the Cauchy stress components
-`cauchy_stress_<ij>` (Pa). In a transient step they are written once, at the end.
+`cauchy_stress_<ij>` (Pa); electric currents write `current_density` (A/m², the
+vector −σ∇V). In a transient step they are written once, at the end. A
+discontinuous derived field (the current density) keeps its jumps: XDMF holds it
+as cell values (and, above degree 0, also in the lossless `.bp` folder), VTK as a
+discontinuous field, each cell with its own nodal values.
 
 ## Discretization (element degree)
 
@@ -810,7 +850,8 @@ A physics may offer choices among named alternatives, made once per setup under
 
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
-| `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations; see the [solid mechanics theory page](../theory/solid-mechanics.md)) |
+| `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
+| `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 
 ```yaml
 physics:
@@ -818,6 +859,21 @@ physics:
     type: solid_mechanics
     options: {material_model: neo_hookean}
 ```
+
+and, for an incompressible rubber (`poissons_ratio: 0.5`):
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    options: {material_model: incompressible_neo_hookean, formulation: mixed}
+    discretization: {degree: 2}
+```
+
+`formulation: mixed` writes the pressure (Pa, minus the mean normal stress) as the
+derived field `pressure`, next to `von_mises_stress`. It is refused, for now, with
+`dynamics: dynamic`, in eigenfrequency steps, in couplings (`thermal_expansion`)
+and with contact interfaces.
 
 ## Physics parameters
 

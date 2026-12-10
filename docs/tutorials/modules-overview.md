@@ -68,6 +68,7 @@ plus sources.
 | Interfaces | fixed potential or ground, contact resistance (`electrical_contact`, Ω·m²), thin resistive layer |
 | Sources | `current_source` (A/m³) |
 | Boundary quantity | `current` (A, positive leaving); `contact_power` (W) on contact interfaces |
+| Derived field | `current_density` (A/m², the vector −σ∇V, discontinuous) |
 | Time | quasi-static: in a transient step the potential is solved at each instant, with no time derivative |
 
 Tutorial: [Electric currents in a busbar](electric-busbar.md).

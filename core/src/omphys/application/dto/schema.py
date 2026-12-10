@@ -343,13 +343,29 @@ class CouplingDoc(BaseModel):
 # --------------------------------------------------------------------------- studies
 
 
+BlockSolverName = Literal["amg", "hypre", "gamg", "lu"]
+"""Solver of one physics' block in a field-split preconditioner."""
+
+
+class FieldSplitDoc(_Strict):
+    """Field-split preconditioner of a monolithic block system (ADR 0018).
+
+    For example ``{type: multiplicative, blocks: {solid: gamg}}``; ``blocks``
+    maps physics labels to their block solver, ``amg`` for the others.
+    """
+
+    type: Literal["additive", "multiplicative", "schur"] | None = None
+    blocks: dict[str, BlockSolverName] = Field(default_factory=dict)
+
+
 class SolverDoc(_Strict):
     """Solver settings; omitted fields keep their defaults."""
 
-    linear_solver: Literal["direct", "iterative"] | None = None
+    linear_solver: Literal["direct", "iterative", "fieldsplit"] | None = None
     relative_tolerance: float | None = None
     absolute_tolerance: float | None = None
     max_iterations: int | None = None
+    fieldsplit: FieldSplitDoc | None = None
 
 
 class SpanDoc(_Strict):

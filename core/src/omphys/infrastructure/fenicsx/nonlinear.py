@@ -142,11 +142,27 @@ above: 25 pseudo-steps, 229 iterations (241 in the transient warm-up).
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import SolverSettings
+
+
+class ProblemPreconditioner(Protocol):
+    """A preconditioner set up on a problem's PETSc objects, beyond its options.
+
+    E.g. the field split of a monolithic block system
+    (:class:`~omphys.infrastructure.fenicsx.fieldsplit.FieldSplit`).
+    """
+
+    def configure(self, problem: Any) -> None:
+        """Set up the preconditioner of a just-built ``NonlinearProblem``."""
+
+    def scope(self) -> AbstractContextManager[None]:
+        """Context around a solve (e.g. the sub-solvers' options in PETSc's database)."""
+
 
 PSEUDO_START = 1.0
 """First dimensionless pseudo-time step of the continuation."""
@@ -244,12 +260,16 @@ class NewtonStatistics:
         Solves that needed the continuation fallback.
     pseudo_steps : int
         Pseudo-time steps of the continuation, failed ones included.
+    linear_iterations : int
+        Iterations of the linear solver over all those Newton iterations (one
+        per Newton iteration with a direct solver).
     """
 
     iterations: int = 0
     solves: int = 0
     continued: int = 0
     pseudo_steps: int = 0
+    linear_iterations: int = 0
 
     def add(self, other: NewtonStatistics) -> None:
         """Add the counts of ``other`` to these."""
@@ -257,6 +277,7 @@ class NewtonStatistics:
         self.solves += other.solves
         self.continued += other.continued
         self.pseudo_steps += other.pseudo_steps
+        self.linear_iterations += other.linear_iterations
 
     @property
     def strategy(self) -> str:
@@ -324,6 +345,9 @@ class NewtonSolver:
         with the options of
         :func:`~omphys.infrastructure.fenicsx.nonlocal_terms.exact_jacobian_options`
         (ADR 0022 option C).
+    preconditioner : ProblemPreconditioner, optional
+        Set up on the problem (and on the continuation's) after it is built,
+        and entered around every solve (block residuals: the field split).
     """
 
     def __init__(
@@ -338,6 +362,7 @@ class NewtonSolver:
         mesh: Any = None,
         update: Callable[[Any], None] | None = None,
         jacobians: Sequence[Callable[[], Any]] = (),
+        preconditioner: ProblemPreconditioner | None = None,
     ) -> None:
         """Compile the residual and its Jacobian; the continuation is compiled on first need."""
         from dolfinx.fem.petsc import NonlinearProblem
@@ -370,6 +395,9 @@ class NewtonSolver:
             kind="mpi" if self.blocked else None,
             entity_maps=self.entity_maps or None,
         )
+        self.preconditioner = preconditioner
+        if preconditioner is not None:
+            preconditioner.configure(self.problem)
         self.update = update
         if update is not None:
             install_update(self.problem, u, update)
@@ -400,6 +428,14 @@ class NewtonSolver:
         start = self.problem.x.duplicate()
         assign(self.u, start)
         done = NewtonStatistics(solves=1)
+        scope = nullcontext() if self.preconditioner is None else self.preconditioner.scope()
+        with scope:
+            return self._solve(start, done)
+
+    def _solve(self, start: Any, done: NewtonStatistics) -> int:
+        """Body of :meth:`solve`; ``start`` holds the starting value and is destroyed here."""
+        from dolfinx.fem.petsc import assign
+
         try:
             if _run(self.problem, self.u, done, self.rtol):
                 return done.iterations
@@ -466,6 +502,7 @@ def _run(problem: Any, u: Any, done: NewtonStatistics, rtol: float | None = None
     assign(x, u)
     iterations = int(snes.getIterationNumber())
     done.iterations += iterations
+    done.linear_iterations += int(snes.getLinearSolveIterations())
     reason = int(snes.getConvergedReason())
     if rtol is not None:
         final = float(snes.getFunctionNorm())
@@ -552,6 +589,8 @@ class _PseudoTransient:
             kind="mpi" if newton.blocked else None,
             entity_maps=maps,
         )
+        if newton.preconditioner is not None:
+            newton.preconditioner.configure(self.problem)
         if newton.update is not None:
             from omphys.infrastructure.fenicsx.nonlocal_terms import install_update
 
