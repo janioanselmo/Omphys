@@ -1,0 +1,58 @@
+# A straight aluminium fin swept over the heat transfer coefficient (ADR 0031).
+# Run it with:  omphys sweep examples/thermal/fin_sweep/model.yaml
+# and read results/fin_sweep/sweep.csv; README.md compares the tip temperature with the
+# fin formula (convective tip), theta_L / theta_b = 1 / (cosh(mL) + h/(m k) sinh(mL)).
+# One point by hand:  omphys run examples/thermal/fin_sweep/model.yaml --set 'h=30 W/(m^2*K)'
+schema_version: 1
+name: fin_sweep
+description: Aluminium fin 100 mm long and 2 mm thick, base at 100 degC, air at 20 degC, five h.
+
+# Named constants; values below refer to them as $name or $(expression).
+parameters:
+  k: 200 W/(m*K)             # aluminium alloy, round value
+  L: 100 mm                  # length of the fin
+  d: 2 mm                    # thickness (t is the time)
+  h: 25 W/(m^2*K)            # heat transfer coefficient on the faces and the tip
+  T_base: 100 degC
+  T_air: 20 degC
+
+sweep:
+  parameters:
+    h: [5 W/(m^2*K), 10 W/(m^2*K), 25 W/(m^2*K), 50 W/(m^2*K), 100 W/(m^2*K)]
+  results: ["probe.tip.*", "boundary.heat.heat_flow.base"]
+
+geometry:
+  space: 2d                  # a section of a long fin, per metre of depth
+  regions: [fin]
+  boundaries: [base, tip, faces]
+  source:
+    primitive: rectangle
+    size: [$L, $d]
+    sides: {base: xmin, tip: xmax, faces: [ymin, ymax]}
+
+mesh:
+  max_size: $(d/4)           # four elements across the thickness
+
+materials:
+  aluminium:
+    regions: fin
+    properties:
+      thermal_conductivity: $k
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: base, temperature: $T_base}
+      - type: convection
+        boundaries: [faces, tip]
+        heat_transfer_coefficient: $h
+        external_temperature: $T_air
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  tip: {point: [$L, $(d/2)]}   # the middle of the tip
