@@ -26,6 +26,30 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   Verified: error ∝ tol^0.70 (solid alone from its first mode) and tol^0.67 (heat and
   solid together), theory 2/3; serial and `mpirun -n 2`.
 
+- Command line reference `docs/reference/cli.md` (ticket `CLI_REFERENCE`), generated from the
+  `omphys` CLI itself by `scripts/cli_reference.py`, which walks the Typer application: every
+  command and group, usage line, help text and, per argument and option, type, default and
+  help as `--help` prints them. Regenerate with `uv run python scripts/cli_reference.py`
+  (`--check` exits 1 when stale); the unit test `core/tests/unit/test_cli_reference.py`
+  fails on a stale page and names that command.
+- Parametric sweeps (RF-22, ADR 0031): model parameters (`parameters: {k: 14.9 W/(m*K),
+  L: 10 cm, h: $(L/10)}`), referred to anywhere in the model file as `$name` or
+  `$(expression)` (geometry primitives, mesh sizes, materials, conditions, probes, study
+  spans, `pde` equation blocks) and by bare name inside expressions; the `sweep` block
+  (lists, `{start, stop, num}` with `scale: log`, `{start, stop, step}`; `combine:
+  product | zip`; `results` patterns); `omphys sweep` (`api.sweep`): every point validated
+  first, then solved as `omphys run` in `point_<i>/`, the scalar results (probes, boundary
+  quantities, field ranges, modes, mesh size) tabulated in `sweep.csv` and `sweep.json`;
+  finished points of the same model are skipped (an interrupted sweep resumes;
+  `--restart`); `--jobs N` runs N points at once, each a serial process (refused under
+  `mpirun`, where each point runs on all processes). `omphys validate|run --set
+  'name=value'` (`parameters=` in the API); `omphys validate` prints the parameters and
+  the sweep's size; `manifest.json` records `parameters` and `model.source_sha256`.
+  `schema_version` stays 1 (additive). Domain context `omphys.domain.sweep`; example
+  `examples/thermal/wall_sweep` (12 points against the closed form, largest relative
+  difference 4e-12); how-to *Run a parameter sweep*. Verified: a 1D wall swept over k
+  and L (4 points) and a 2D plate swept over its width (re-meshed, heat flow
+  proportional to the width), serial and `mpirun -n 2`.
 - Windows installer `installer/windows/Install-Omphys.ps1` (ADR 0030, Decision 2, item 3 of
   §7, the script part; Windows PowerShell 5.1 and 7). It checks Windows (x86-64, build
   19041+) and WSL (`wsl --version` ≥ 2.4.4; if missing, `wsl --install --no-distribution`
@@ -626,6 +650,17 @@ this heading becomes `## [0.1.0] - YYYY-MM-DD`, see `docs/how-to/make-a-release.
   `FenicsxContext` now interpolates such a value as the constant it is. Test: a slab with
   folded conditions and initial value gives the same fields as the plain constants (serial
   and `mpirun -n 2`).
+- FreeCAD add-on, `docker` mode (follow-up of the non-root engine image, PR #135): on Linux
+  and macOS the container now runs as the current user (`docker run --user <uid>:<gid>`), so
+  a working folder of a user whose uid is not 1000 is writable and the results belong to
+  that user; on Windows nothing is passed (Docker Desktop maps the permissions). New
+  preference `DockerUser`: empty for this automatic choice, `none` for the image's user
+  (`omphys`, uid 1000), any other value passed to `--user` as is. Not in the engine file
+  (schema unchanged): the uid is a property of whoever runs FreeCAD, read at run time, not
+  of the installed engine. The image's entrypoint already handled an unknown uid (`HOME`
+  falls back to `/tmp/omphys-home` when not writable), so `docker/` is unchanged. Tests:
+  the assembled command on Linux, macOS and Windows, `none`, an explicit value.
+
 - Newton's method no longer stops too early when the residual is small (ticket
   `NEWTON_ABSOLUTE_TOLERANCE`, ADR 0029). The default absolute tolerance, 1e-10 in the
   residual's units, accepted wrong solutions silently for small data: a 1 cm species slab

@@ -8,11 +8,18 @@ a bare number is dimensionless. A lone `degC` is an absolute temperature.
 Where a list of names is expected, a single name may be written without brackets.
 Parameters of boundary conditions and sources, and initial values, may also vary
 in space, time or the solved field: see [Values that vary](#values-that-vary-expressions-and-tables).
+Any value may refer to a model parameter as `$name` or `$(expression)`: see
+[Parameters and sweeps](#parameters-and-sweeps).
 
 ```yaml
 schema_version: 1                 # required
 name: copper_slab                 # letters, digits, _ - . ; starts with a letter
 description: Free text.
+
+parameters:                       # optional; named constants, see "Parameters and sweeps"
+  L: 10 cm
+sweep:                            # optional; run by omphys sweep, ignored by omphys run
+  parameters: {L: [5 cm, 10 cm]}
 
 geometry:
   space: 3d                       # 1d | 2d | 2d_axisymmetric (x = r, y = z) | 3d
@@ -1267,9 +1274,63 @@ have the unit of at least one field of the step (it bounds the fields of its
 unit, the others are measured relative to their size). A warning, not an error: `coupling:` settings in a step solved
 by `monolithic`, which ignores them.
 
+## Parameters and sweeps
+
+Named constants of the model and the values a sweep gives them (RF-22, ADR 0031);
+how-to: [Run a parameter sweep](../how-to/run-a-parameter-sweep.md).
+
+```yaml
+parameters:
+  k: 14.9 W/(m*K)              # a value with its unit, or a bare number
+  L: 10 cm
+  h: $(L/10)                   # from earlier parameters
+  n: 21                        # dimensionless; whole numbers stay whole (counts)
+
+sweep:
+  parameters:                  # each declared above, values of the same dimension
+    k: [14.9 W/(m*K), 50 W/(m*K), $(4*k)]        # a list ($ refers to the declared values)
+    L: {start: 5 cm, stop: 20 cm, num: 4}        # num values, both ends
+    T0: {start: 100 degC, stop: 200 degC, step: 50 K}   # by a step (a difference)
+    h_air: {start: 1 W/(m^2*K), stop: 1000 W/(m^2*K), num: 4, scale: log}
+  combine: product             # product (default) | zip (the i-th values together)
+  results: ["probe.*"]         # patterns of the results tabulated; all when omitted
+```
+
+**References.** A value written `$name` is the parameter's value, `$(expression)`
+a constant expression of parameters (the [expression language](#the-expression-language)
+without `x`, `y`, `z`, `r`, `t` or fields), each as the **whole** value. They work
+anywhere in the file except inside `parameters` (only earlier parameters) and `sweep`
+(the declared values): `geometry.source` included. They are replaced by
+`"<SI value> <SI unit>"`, or a number when dimensionless. Inside an expression
+(`{expression: ...}`, `verification.solution`) parameters are bare names:
+`"T0 + 5[K/min]*t"`; an error in such an expression shows it with the values
+substituted.
+
+**Names.** `[A-Za-z_][A-Za-z0-9_]*`, at most 64 characters; not `x`, `y`, `z`, `r`,
+`t`, `time`, `pi`, a function (`exp`, `if`, `diff`, ...), `and`, `or`, `not`, nor
+the name of a field the model solves.
+
+**Overrides.** `omphys validate|run --set 'L=12 cm'` (repeatable; `parameters=` in
+the API) gives a parameter another value of the same dimension; parameters built
+from it are computed again. `manifest.json` records every parameter used under
+`parameters` (`value` in SI, `unit`) and `model.source_sha256`, the SHA-256 of the
+model without its `sweep` block.
+
+**Sweeps.** At most 10 000 points. `omphys sweep` validates every point, then solves
+each in `<output>/point_<i>/` and writes `sweep.csv` and `sweep.json`; points already
+solved for the same model and values are skipped (`--restart` solves them again);
+`--jobs N` runs N points at once, each a serial process. Result names:
+`probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
+`boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
+`mode.<physics>.<n>.frequency|decay_rate`, `mesh.cells|vertices`, with
+`@<study>.<step>` when the run has several steps.
+
 ## What `omphys validate` checks
 
 - Shape: required fields, allowed values, no unknown keys, no repeated keys.
+- Parameters and the sweep: names, references (`$name`, `$(...)`), units, overrides
+  of the same dimension, swept parameters declared, ranges; the summary prints the
+  parameters and the sweep's size.
 - Units and bounds of every parameter, against the physics interface.
 - The element degree (`discretization.degree`), against the degrees the physics offers;
   the other keys of `discretization` are blocks of the physics' own settings

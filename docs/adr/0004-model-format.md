@@ -30,3 +30,6 @@ from the previous `schema_version` (RNF-10). Pydantic stays out of the domain.
 - 2026-12-09 (ADR 0028 PR 2): steps of type `eigenfrequency` and `eigenvalue`
   (`modes`, `around`, `normalization`, `physics`, `solver`) are added to
   `schema_version: 1`; additions only, no migration.
+- 2026-12-09 (ADR 0031): the optional top-level blocks `parameters` and `sweep`, and
+  values written `$name` or `$(expression)`, are added to `schema_version: 1`;
+  additions only, no migration.

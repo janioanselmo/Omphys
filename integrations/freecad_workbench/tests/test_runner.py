@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from omphys_freecad.runner import (
     container_name,
     default_mode,
     describe,
+    docker_user,
     engine_command,
     gmsh_command,
     mesh_arguments,
@@ -46,7 +48,9 @@ def test_native_with_a_custom_executable() -> None:
 
 def test_docker_mounts_the_working_folder() -> None:
     config = RunnerConfig(mode="docker", docker_image="omphys:0.1")
-    command, cwd = omphys_command(config, run_arguments(), r"C:\Users\me\run")
+    command, cwd = engine_command(
+        config, "omphys", run_arguments(), r"C:\Users\me\run", platform="win32"
+    )
     name = container_name(command)
     assert name is not None
     assert re.fullmatch(r"omphys-[0-9a-f]{12}", name)
@@ -70,6 +74,92 @@ def test_docker_mounts_the_working_folder() -> None:
         "results",
     ]
     assert cwd == r"C:\Users\me\run"
+
+
+def _ids() -> tuple[int, int]:
+    return (1001, 1002)
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_docker_runs_as_the_current_user_on_linux_and_macos(platform: str) -> None:
+    config = RunnerConfig(mode="docker", docker_image="omphys:0.1")
+    command, cwd = engine_command(
+        config, "omphys", run_arguments(), "/home/me/run", platform=platform, user_ids=_ids
+    )
+    name = container_name(command)
+    assert command == [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        name,
+        "--user",
+        "1001:1002",
+        "-e",
+        "PYTHONUNBUFFERED=1",
+        "-v",
+        "/home/me/run:/work",
+        "-w",
+        "/work",
+        "omphys:0.1",
+        "omphys",
+        "run",
+        "model.yaml",
+        "-o",
+        "results",
+    ]
+    assert cwd == "/home/me/run"
+
+
+def test_docker_passes_no_user_on_windows() -> None:
+    config = RunnerConfig(mode="docker")
+    command, _ = engine_command(
+        config, "gmsh", mesh_arguments("a.geo"), r"C:\run", platform="win32", user_ids=_ids
+    )
+    assert "--user" not in command
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
+def test_docker_user_none_keeps_the_image_user(platform: str) -> None:
+    config = RunnerConfig(mode="docker", docker_user="None")
+    command, _ = engine_command(
+        config, "omphys", validate_arguments(), "/w", platform=platform, user_ids=_ids
+    )
+    assert "--user" not in command
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
+def test_docker_user_given_is_passed_as_is(platform: str) -> None:
+    config = RunnerConfig(mode="docker", docker_user="1000:1000")
+    command, _ = engine_command(
+        config, "omphys", validate_arguments(), "/w", platform=platform, user_ids=_ids
+    )
+    at = command.index("--user")
+    assert command[at + 1] == "1000:1000"
+    assert command.count("--user") == 1
+    assert command.index("--name") < at < command.index("-v")
+
+
+def test_docker_user_resolution() -> None:
+    assert docker_user("", "linux", _ids) == "1001:1002"
+    assert docker_user("  ", "darwin", _ids) == "1001:1002"
+    assert docker_user("", "win32", _ids) is None
+    assert docker_user("none", "linux", _ids) is None
+    assert docker_user(" NONE ", "win32", _ids) is None
+    assert docker_user("omphys", "linux", _ids) == "omphys"
+    assert docker_user("0:0", "win32", _ids) == "0:0"
+
+
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="os.getuid exists on POSIX only")
+def test_docker_user_reads_the_real_ids_on_posix() -> None:
+    ids = (os.getuid(), os.getgid())  # type: ignore[attr-defined,unused-ignore]
+    assert docker_user("", "linux") == f"{ids[0]}:{ids[1]}"
+
+
+def test_docker_user_preference_is_read() -> None:
+    config = config_from_parameters(_Parameters({"Mode": "docker", "DockerUser": "none"}))
+    assert config.docker_user == "none"
+    assert config_from_parameters(_Parameters({"Mode": "docker"})).docker_user == ""
 
 
 def test_wsl_runs_micromamba_in_the_translated_folder() -> None:
