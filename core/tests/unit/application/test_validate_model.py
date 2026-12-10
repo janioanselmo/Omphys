@@ -541,21 +541,30 @@ def test_parameter_with_a_wrong_unit_points_to_its_line() -> None:
     assert "temperature must have the dimension of 'K'" in text
 
 
-def test_unknown_and_missing_parameters_point_to_the_condition() -> None:
+def test_an_unknown_parameter_points_to_its_key() -> None:
     data = base()
     condition = data["physics"]["heat"]["boundary_conditions"][0]
     condition["colour"] = "1 m"
     text = messages(run(data))
-    assert "physics.heat.boundary_conditions[0]: " in text
+    assert "physics.heat.boundary_conditions[0].colour: " in text
     assert "unknown parameters colour" in text
 
 
-def test_unknown_condition_type_points_to_the_condition() -> None:
+def test_a_missing_parameter_points_to_the_condition() -> None:
+    data = base()
+    del data["physics"]["heat"]["boundary_conditions"][0]["temperature"]
+    text = messages(run(data))
+    assert "physics.heat.boundary_conditions[0]: " in text
+    assert "missing parameters temperature" in text
+
+
+def test_unknown_condition_type_points_to_the_type() -> None:
     data = base()
     data["physics"]["heat"]["boundary_conditions"][0]["type"] = "symmetry"
     text = messages(run(data))
     assert (
-        "physics.heat.boundary_conditions[0]: physics toy_heat has no boundary condition" in text
+        "physics.heat.boundary_conditions[0].type: physics toy_heat has no boundary condition"
+        in text
     )
 
 
@@ -595,7 +604,8 @@ def test_transient_step_needs_properties_the_materials_lack() -> None:
         {"type": "transient", "span": {"end": "1 min", "step": "1 s"}}
     ]
     assert messages(run(data)) == (
-        "model.yaml: materials.copper: study main, step 1: physics heat: material "
+        "model.yaml: materials.copper.properties.density: study main, step 1: physics heat: "
+        "material "
         "metals/copper in region slab lacks density (needed by transient steps)"
     )
     data["materials"]["copper"]["properties"] = {"density": "8960 kg/m^3"}

@@ -506,6 +506,16 @@ be planned in advance and are the real cost of a GUI.
 
 Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every question below is answered with its recommendation: (1) PySide6 + PyVista; (2) separate package `omphys-gui`; (3) the add-on keeps a CI-checked copy of `omphys-runner`; (4) Gmsh inside the GUI, with the licence inventory updated; (5) `ruamel.yaml`; (6) native signed `.exe` on Windows; (7) M0 starts during v1.0, after the 0.1.0 release; (8) a preview after M1, v1.1 after M2; (9) English first, strings ready for translation.
 
+## Notes from the implementation
+
+- **M0 PR 1 (#179, 2026-12-10):** `geometry.source` is an `anyOf` of the adapters' models,
+  not a `oneOf`: `cad: part.stl` matches both the CAD and the STL shape, and the mesher picks
+  by suffix (accepted by the main session, 2026-12-10). The plain schema now allows a lone
+  name where a list of names is expected, as the validation always did.
+- **M0 PR 2 (2026-12-10):** `api.validate_text(text, base_folder)`; measured 0.06-0.12 s on
+  the three largest examples (target under 0.5 s). Problems of every kind found by the tests
+  carry a key path and a line; YAML syntax errors carry a line and a column but no key path.
+
 ## References
 
 - Qt for Python, licences: <https://doc.qt.io/qtforpython-6/licenses.html>

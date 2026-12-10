@@ -304,6 +304,8 @@ def test_a_table_in_a_field_solved_elsewhere_is_refused() -> None:
         "tabulated in temperature, which physics heat solves only in dish, electrode": (
             "materials",
             "medium",
+            "properties",
+            "electrical_conductivity",
         )
     }
 

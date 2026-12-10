@@ -576,7 +576,7 @@ class SimulationModel:
                         label,
                         model.variable,
                         f"material {material.id}: {name}",
-                        ("materials", str(assignment)) if assignment else (),
+                        _property_path(assignment, name),
                     )
                 )
         return needs
@@ -705,10 +705,9 @@ class SimulationModel:
                     )
                     continue
                 label = self._assignment_of(region)
-                where: ProblemPath = ("materials", str(label)) if label else ()
                 for spec in specs:
                     problems.extend(
-                        (message, where)
+                        (message, _property_path(label, spec.name))
                         for message in _check_property(
                             setup, region, material, spec, self._field_units()
                         )
@@ -879,8 +878,8 @@ class SimulationModel:
                         )
                     continue
                 label = self._assignment_of(region)
-                at: ProblemPath = ("materials", str(label)) if label else ()
                 for spec in role.material_properties:
+                    at = _property_path(label, spec.name)
                     problems.extend(
                         (f"coupling {coupling.label}, role {role.name}: {message}", at)
                         for message in _check_property(
@@ -1277,7 +1276,7 @@ class SimulationModel:
                         f"{reader}: material {material.id} in region {region}: {name} is "
                         f"tabulated in {model.variable}, which physics {solver.label} solves "
                         f"only in {_listing(self.regions_of(solver))}",
-                        ("materials", str(label)) if label else (),
+                        _property_path(label, name),
                     )
                 )
         return problems
@@ -1409,10 +1408,19 @@ class SimulationModel:
                         (
                             f"{where}: physics {setup.label}: material {material.id} in region "
                             f"{region} lacks {spec.name} (needed by {needed_by})",
-                            ("materials", str(label)) if label else (),
+                            _property_path(label, spec.name),
                         )
                     )
         return problems
+
+
+def _property_path(label: Identifier | None, name: Identifier | str) -> ProblemPath:
+    """Where a problem with a material property points: the property in its assignment.
+
+    The key may be absent from the file (a library material, or a missing
+    property); the line then falls back to the assignment.
+    """
+    return ("materials", str(label), "properties", str(name)) if label else ()
 
 
 def _misplaced(where: str, boundary: Identifier, placement: Placement) -> str:

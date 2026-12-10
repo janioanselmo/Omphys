@@ -17,6 +17,19 @@ All notable changes to this project are documented here. The format follows
   properties with the physics that read them (`x-omphys-needed-by`); and `geometry.source` as
   the Gmsh adapters' models (CAD, STL, mesh file, primitives). Every example validates
   against it.
+- `api.validate_text(text, base_folder)` (ADR 0036, M0 PR 2): the checks of `validate` on a
+  model given as text, for an editor's live validation; library materials are searched from
+  `base_folder` as next to a model file. About 0.06-0.12 s on the largest examples.
+
+### Changed
+
+- Problems point to the value at fault (ADR 0036, M0 PR 2): an unknown condition or source
+  type at its `type`, an unknown parameter at its key, a coupling's unbound or unknown role at
+  its `physics`, and every material property problem (missing, wrong dimension, table read
+  outside its field) at `materials.<label>.properties.<name>` (the line of the closest parent
+  when the key is not in the file). YAML syntax errors carry their column, a repeated key its
+  location, an empty file line 1. `YamlDocumentReader.parse(text, origin)` and the
+  `DocumentParser` port; `validate_document` is the shared use case.
 
 ### Fixed
 

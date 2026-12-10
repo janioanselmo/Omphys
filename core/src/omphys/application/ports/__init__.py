@@ -8,6 +8,7 @@ Available: ``ModuleSource``, ``DocumentReader``, ``PhysicsCatalog``,
 from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
 from omphys.application.ports.documents import (
     DocumentError,
+    DocumentParser,
     DocumentReader,
     Location,
     SourceDocument,
@@ -33,6 +34,7 @@ __all__ = [
     "BoundaryQuantity",
     "DiscoveredModule",
     "DocumentError",
+    "DocumentParser",
     "DocumentReader",
     "EigenPairs",
     "EigenRequest",
