@@ -42,6 +42,12 @@ def test_no_mass_and_current_units() -> None:
     assert callable(ELECTRIC_FENICSX.contact)  # conditions that break the potential (ADR 0020)
 
 
+def test_the_current_density_is_a_derived_field() -> None:
+    # The backend writes what derived_fields returns (DerivedFields protocol); the field
+    # itself is checked in tests/integration (bar, series, side by side, MMS rates).
+    assert callable(getattr(ELECTRIC_FENICSX, "derived_fields", None))
+
+
 def test_outputs_use_named_si_units() -> None:
     [potential] = ELECTRIC_CURRENTS.variables
     assert potential.si_unit == "kg*m**2/A/s**3"
