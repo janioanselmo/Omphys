@@ -8,6 +8,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-bio` joins the release (`scripts/release.py` `PACKAGES`): no longer marked
+  `Private :: Do Not Upload`; a `pypi` job in `release.yml` with its own environment
+  `pypi-omphys-bio` (reviewer and `v*.*.*` tags, as the others; PyPI pending publisher
+  registered by the author on 2026-12-11), a conda-forge recipe, and the engine image now runs
+  its integration tests. First upload at the next tag. `update_sha.py` leaves the sha256 of a
+  package that is not on PyPI at that version.
+- Tissue library: Arrhenius damage parameters `damage_frequency_factor` and
+  `damage_activation_energy` for `bio/skin` (Henriques 1947, A = 3.1e98 1/s,
+  E_a = 6.27e5 J/mol, read in Ye and De 2017) and `bio/liver` (Kim, Jacques et al. 1996,
+  A = 7.39e39 1/s, E_a = 2.577e5 J/mol, read in Chang and Nguyen 2004), so
+  `{library: bio/liver}` is enough for `thermal_damage: arrhenius`. Muscle, fat and blood have
+  none yet (no primary source could be read).
+
 - `pde`: the general form (ADR 0026, item 6): `form: general` with `flux` (Γ, a vector in
   [f]·m), `source` (F) and `storage` (S, [f]·s), as expressions of x, t, the field and its
   `diff`; `storage` makes a transient step difference `S(u)` in time (ADR 0024's protocol,

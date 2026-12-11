@@ -4,6 +4,7 @@ Each file is read through the core reader; the tests then check that every prope
 expected dimension, a plausible sign, a validity range and a reference with a link.
 """
 
+import math
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,8 @@ UNITS = {
     "dynamic_viscosity": "Pa*s",
     "blood_perfusion_rate": "1/s",
     "metabolic_heat": "W/m^3",
+    "damage_frequency_factor": "1/s",
+    "damage_activation_energy": "J/mol",
 }
 """Property names the library may use, with their dimension (those the physics modules read)."""
 
@@ -112,3 +115,22 @@ def test_water_at_300_k_matches_the_nist_table() -> None:
     assert not isinstance(conductivity, ConstantModel)
     k = conductivity.evaluate(Quantity.of(305, "K"))
     assert k.to("W/(m*K)") == pytest.approx((0.60950 + 0.62427) / 2)
+
+
+@pytest.mark.parametrize(
+    ("material_id", "log10_a", "activation_energy"),
+    [("bio/skin", 98.49, 6.27e5), ("bio/liver", 39.87, 2.577e5)],
+)
+def test_arrhenius_damage_parameters_load_in_range(
+    material_id: str, log10_a: float, activation_energy: float
+) -> None:
+    """A and E_a of the tissues that have them (Henriques 1947; Kim, Jacques et al. 1996)."""
+    material = _load(material_id)
+    (a,) = _values(material, "damage_frequency_factor")
+    (e_a,) = _values(material, "damage_activation_energy")
+    assert math.log10(a.to("1/s")) == pytest.approx(log10_a, abs=0.01)
+    assert e_a.to("J/mol") == pytest.approx(activation_energy)
+    # The pairs of Ye and De (2017, Table 8) sit in 1e2-1e3 kJ/mol and 1e45-1e125 1/s;
+    # Chang and Nguyen's liver pair (2004) too.
+    assert 1e5 < e_a.to("J/mol") < 1e6
+    assert 30 < math.log10(a.to("1/s")) < 130

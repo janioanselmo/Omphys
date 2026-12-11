@@ -82,6 +82,7 @@ Each part is its own package on PyPI, all released together with one version:
 | [`omphys-solid`](https://pypi.org/project/omphys-solid/) | Solid mechanics (linear elasticity) |
 | [`omphys-species`](https://pypi.org/project/omphys-species/) | Transport of a diluted species |
 | [`omphys-multiphysics`](https://pypi.org/project/omphys-multiphysics/) | Couplings (Joule heating) |
+| [`omphys-bio`](https://pypi.org/project/omphys-bio/) | Biomedical: Pennes bioheat, Arrhenius thermal damage (from the release after 0.1.0) |
 
 ```bash
 pip install omphys-heat          # brings the core; or: uv add omphys-heat

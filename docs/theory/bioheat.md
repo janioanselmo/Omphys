@@ -216,8 +216,35 @@ the faster tissue may enter the other by less than one cell.
 
 A region whose material gives neither property (an electrode) accumulates no
 damage, with a note; giving only one of them is an error. The damage does not
-feed back into the perfusion yet (ADR 0038, point 4), and the tissue library
-does not carry $A$ and $E_a$ yet: give them in the model, with their source.
+feed back into the perfusion yet (ADR 0038, point 4).
+
+**Damage parameters in the tissue library.** Two tissues carry $A$ and $E_a$,
+each with its source and the paper it was read in (`docs/reference/materials.md`):
+
+| Material | $A$ (1/s) | $E_a$ (J/mol) | Source |
+| --- | --- | --- | --- |
+| `bio/skin` | 3.1 × 10⁹⁸ | 6.27 × 10⁵ | Henriques (1947), pig skin, transepidermal necrosis; read in Ye and De (2017), Table 8 |
+| `bio/liver` | 7.39 × 10³⁹ | 2.577 × 10⁵ | Kim, Jacques et al. (1996); read in Chang and Nguyen (2004) |
+
+The other tissues (`bio/muscle`, `bio/fat`, `bio/blood`) have none yet, for want
+of a primary source that could be read: give them in the model, with their
+source. With a library tissue nothing else is needed:
+
+```yaml
+materials:
+  liver: {library: bio/liver, regions: liver}   # perfusion, metabolic heat, A, E_a
+physics:
+  tissue:
+    type: bioheat
+    regions: [liver]
+    options: {thermal_damage: arrhenius}
+```
+
+The pairs are empirical fits to a limited temperature range that the sources do
+not state; the library writes 37–100 °C as an assumption. Liver's pair already
+accumulates $\Omega = 1$ in about an hour at 37 °C (about 60 s at 50 °C), so
+start the damage only where tissue is heated, or compare lesions at the same
+time; skin's needs about five months at 37 °C and 12 minutes at 50 °C.
 
 ## Specific absorption rate (SAR)
 
