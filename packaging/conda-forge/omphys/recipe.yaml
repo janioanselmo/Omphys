@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys-${{ version }}.tar.gz
-  sha256: 0000000000000000000000000000000000000000000000000000000000000000
+  sha256: 22658e9a3a498a2d4ea574e41afa1a21298697751339fc44f48edf61395f667e
 
 build:
   noarch: python
@@ -60,6 +60,7 @@ tests:
         - "*"
       pip_check: true
   - script:
+      - omphys --help
       - omphys --version
       - omphys modules
       - python -c "import dolfinx, gmsh, petsc4py, slepc4py, ufl"
