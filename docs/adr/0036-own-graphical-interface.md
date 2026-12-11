@@ -610,6 +610,20 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   path is the longest start of its location, and findings of the node itself go to a
   banner on top. Measured: the first check of a session takes about 1.3 s (imports), later
   ones 0.1-0.25 s on the bio example.
+- **M1 PR 10 (2026-12-11), before PR 9:** runs from the GUI through `omphys-runner`
+  (`EngineRun` in a thread, items handed to the GUI thread by a signal). PR 10 does not
+  depend on PR 9 (the 3D view needs VTK and a test on a clean Windows laptop, §*Risks*), so
+  it went first to close "build, validate, run". Chosen here: a run needs a model without
+  errors (if edits are not checked yet, a check runs then) and a saved file; `sweep` is
+  used when the model has a `sweep:` block; the engine settings (engine file or by hand,
+  MPI processes) are kept with `QSettings` as JSON; the engine check is `omphys --version`
+  (the version skew of §4 is reported, not blocking); the progress bar shares 0-1 equally
+  among a study's steps, a transient step by its time, a sweep by the points done (a sweep
+  point's own `done` does not end the bar). Tested with a fake engine process that replays
+  the recorded `ramped_wall` events (run to the end, abort while it hangs, refusal with
+  errors, save before the run) and with the real `omphys --version`. Not yet: a run against
+  the FEM engine in the integration job (that job's environment has no Qt), adding `vtk` to
+  `output.formats` for the results (§7, M2).
 
 ## References
 

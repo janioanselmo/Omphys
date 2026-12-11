@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QModelIndex, Qt, QTimer
+from PySide6.QtCore import QModelIndex, QSettings, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -19,11 +19,14 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QDockWidget,
     QFileDialog,
+    QLabel,
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QSplitter,
     QTabWidget,
     QTreeView,
@@ -33,6 +36,7 @@ from PySide6.QtWidgets import (
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import apply_edit, form_at, known_names
 from omphys_gui.model.outline import OutlineNode, find, outline
+from omphys_gui.model.run import EngineSettings, RunProgress, runner_config
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.validation import Finding, Severity, ValidationResult, node_marks
 from omphys_gui.qt.forms import FormWidget
@@ -45,7 +49,10 @@ from omphys_gui.qt.panels import (
     ViewPlaceholder,
     monospace,
 )
+from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.workers import SchemaLoader, ValidationWorker
+from omphys_runner import OutputLine, RunOutcome, engine_file
+from omphys_runner.progress import ProgressEvent, RunError, RunWarning
 
 PATH_ROLE = Qt.ItemDataRole.UserRole + 1
 """Item data role of the tree holding the node's key path (JSON: Qt makes tuples lists)."""
@@ -80,6 +87,8 @@ class MainWindow(QMainWindow):
         Whether to load the schema when ``schema`` is not given (tests turn it off).
     live_validation : bool, optional
         Whether to check the model in a worker 300 ms after each edit (ADR 0036 §4).
+    engine_settings : EngineSettings, optional
+        How to reach the engine; read from the saved settings when omitted.
     """
 
     def __init__(
@@ -89,6 +98,7 @@ class MainWindow(QMainWindow):
         *,
         load_schema: bool = True,
         live_validation: bool = True,
+        engine_settings: EngineSettings | None = None,
     ) -> None:
         super().__init__()
         self._document = document or ModelDocument()
@@ -102,7 +112,19 @@ class MainWindow(QMainWindow):
         self._findings: tuple[Finding, ...] = ()
         self._marks: dict[KeyPath, Severity] = {}
         self._result: ValidationResult | None = None
+        self._result_generation = -1
         self._validator = ValidationWorker(self) if live_validation else None
+        self._save_settings = engine_settings is None
+        self.engine_settings = engine_settings or _load_engine_settings()
+        self.run_popen: Callable[..., Any] | None = None
+        """Process factory of runs (``subprocess.Popen``); tests put a fake engine here."""
+        self.run_progress = RunProgress()
+        self.last_outcome: RunOutcome | None = None
+        self._run_active = False
+        self._runner = RunWorker(self)
+        self._runner.item.connect(self._run_item)
+        self._runner.finished.connect(self._run_finished)
+        self._runner.failed.connect(self._run_failed)
         if self._validator is not None:
             self._validator.finished.connect(self._validated)
 
@@ -153,6 +175,16 @@ class MainWindow(QMainWindow):
         self._validation_timer.setSingleShot(True)
         self._validation_timer.setInterval(VALIDATION_DEBOUNCE_MS)
         self._validation_timer.timeout.connect(self.validate_now)
+
+        self.progress_bar = QProgressBar(self)
+        self.progress_bar.setRange(0, 1000)
+        self.progress_bar.setMaximumWidth(240)
+        self.progress_bar.setAccessibleName(self.tr("Run progress"))
+        self.progress_bar.setVisible(False)
+        self.run_label = QLabel(self)
+        self.run_label.setAccessibleName(self.tr("Run status"))
+        self.statusBar().addPermanentWidget(self.run_label)
+        self.statusBar().addPermanentWidget(self.progress_bar)
 
         self._make_menus()
         self.resize(1200, 800)
@@ -228,6 +260,7 @@ class MainWindow(QMainWindow):
         if generation != self._generation:
             return
         self._result = result
+        self._result_generation = generation
         if result.failure:
             self.log.write(self.tr("Validation failed: {0}").format(result.failure))
         self._show_findings(result.findings)
@@ -358,6 +391,13 @@ class MainWindow(QMainWindow):
         if answer == QMessageBox.StandardButton.Save:
             return self.save()
         return answer == QMessageBox.StandardButton.Discard
+
+    def confirm_abort(self) -> bool:
+        """Whether to abort the run going on to close the window (a dialog; tests replace it)."""
+        answer = QMessageBox.question(
+            self, self.tr("Run going on"), self.tr("Abort the run and close?")
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def report_error(self, message: str) -> None:
         """Tell the user something failed: in the log and in a message box."""
@@ -542,6 +582,25 @@ class MainWindow(QMainWindow):
         for dock in (self.tree_dock, self.problems_dock, self.log_dock):
             view_menu.addAction(dock.toggleViewAction())
 
+        run_menu = self.menuBar().addMenu(self.tr("&Run"))
+        self.run_action = QAction(self.tr("&Run model"), self)
+        self.run_action.setShortcut(QKeySequence(Qt.Key.Key_F5))
+        self.run_action.triggered.connect(lambda _checked=False: self.run_model())
+        self.abort_action = QAction(self.tr("&Abort run"), self)
+        self.abort_action.setShortcut(QKeySequence("Shift+F5"))
+        self.abort_action.setEnabled(False)
+        self.abort_action.triggered.connect(self.abort_run)
+        engine_action = QAction(self.tr("&Engine settings..."), self)
+        engine_action.triggered.connect(self.edit_engine_settings)
+        for action in (self.run_action, self.abort_action):
+            run_menu.addAction(action)
+        run_menu.addSeparator()
+        run_menu.addAction(engine_action)
+        toolbar = self.addToolBar(self.tr("Run"))
+        toolbar.setObjectName("run")
+        toolbar.addAction(self.run_action)
+        toolbar.addAction(self.abort_action)
+
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
         about = QAction(self.tr("&About Omphys"), self)
         about.triggered.connect(self._about)
@@ -564,8 +623,135 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{name}[*] - Omphys")
         self.setWindowModified(self._document.modified)
 
+    # ------------------------------------------------------------------ runs
+    @property
+    def running(self) -> bool:
+        """Whether a run is going on (from its start to its outcome, in the GUI thread)."""
+        return self._run_active
+
+    def run_model(self) -> bool:
+        """Run the model in the engine (``omphys run`` or ``sweep``), after saving it.
+
+        The model must be free of errors (live validation); a model never saved is saved
+        first, a changed one is saved to its file.
+
+        Returns
+        -------
+        bool
+            Whether the run started.
+        """
+        if self.running:
+            return False
+        self._flush_text()
+        result = self._result
+        if result is None or self._result_generation != self._generation:  # edits not checked
+            from omphys_gui.model.validation import validate
+
+            result = validate(self._document.text, self._document.base_folder)
+            self._validated(self._generation, result)
+        if not result.ok:
+            self.problems_dock.raise_()
+            self.report_error(self.tr("The model has errors: fix them before running it."))
+            return False
+        if (self._document.path is None or self._document.modified) and not self.save():
+            return False
+        self.run_progress = RunProgress()
+        self.last_outcome = None
+        path = self._document.path
+        assert path is not None
+        try:
+            engine = engine_file.read()
+        except engine_file.EngineFileError as error:
+            self.log.write(self.tr("Engine file ignored: {0}").format(error))
+            engine = None
+        config = runner_config(self.engine_settings, engine)
+        arguments = model_arguments(path, sweep=self._document.value(("sweep",)) is not None)
+        try:
+            command = self._runner.start(
+                config,
+                arguments,
+                str(path.parent),
+                processes=self.engine_settings.processes,
+                popen=self.run_popen,
+            )
+        except (OSError, ValueError) as error:
+            self.report_error(self.tr("Cannot start the engine: {0}").format(error))
+            return False
+        self._run_active = True
+        self.log.write("$ " + " ".join(command))
+        self.log_dock.raise_()
+        self.run_action.setEnabled(False)
+        self.abort_action.setEnabled(True)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setVisible(True)
+        self.run_label.setText(self.tr("starting the engine..."))
+        return True
+
+    def abort_run(self) -> None:
+        """Stop the run and the whole process tree."""
+        if self.running:
+            self.log.write(self.tr("Aborting the run..."))
+            self._runner.cancel()
+
+    def edit_engine_settings(self) -> None:
+        """Show the engine settings (and check the engine)."""
+        try:
+            engine = engine_file.read()
+        except engine_file.EngineFileError:
+            engine = None
+        dialog = EngineDialog(self.engine_settings, engine, str(self._document.base_folder), self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.engine_settings = dialog.settings()
+            if self._save_settings:
+                _store_engine_settings(self.engine_settings)
+
+    def _run_item(self, item: object) -> None:
+        if isinstance(item, OutputLine):
+            self.log.write(item.text if item.stream == "stdout" else f"! {item.text}")
+            return
+        if not isinstance(item, ProgressEvent):
+            return
+        self.run_progress.update(item)
+        if isinstance(item, RunWarning | RunError):
+            self.log.write(f"{item.name}: {item.message}")
+        self.progress_bar.setValue(round(self.run_progress.fraction * 1000))
+        self.run_label.setText(self.run_progress.text)
+
+    def _run_finished(self, outcome: RunOutcome) -> None:
+        self.last_outcome = outcome
+        self._run_ended()
+        if outcome.ok:
+            self.progress_bar.setValue(1000)
+            where = outcome.manifest or outcome.output_dir or ""
+            self.log.write(self.tr("Finished: {0}").format(where))
+            self.run_label.setText(self.tr("finished"))
+        elif self._runner.cancelled or outcome.process.cancelled:
+            self.log.write(self.tr("Run aborted."))
+            self.run_label.setText(self.tr("aborted"))
+        else:
+            for error in outcome.errors:
+                self.log.write(f"error: {error.message}")
+            code = outcome.process.code
+            self.log.write(self.tr("Run failed (exit code {0}).").format(code))
+            self.run_label.setText(self.tr("failed"))
+
+    def _run_failed(self, message: str) -> None:
+        self._run_ended()
+        self.run_label.setText(self.tr("failed"))
+        self.report_error(self.tr("The run could not be followed: {0}").format(message))
+
+    def _run_ended(self) -> None:
+        self._run_active = False
+        self.run_action.setEnabled(True)
+        self.abort_action.setEnabled(False)
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt's name)
-        """Ask to save a changed model before closing."""
+        """Ask to save a changed model before closing (and stop a run going on)."""
+        if self.running:
+            if not self.confirm_abort():
+                event.ignore()
+                return
+            self._runner.cancel()
         if self.confirm_discard():
             self._validation_timer.stop()
             if self._validator is not None:
@@ -586,6 +772,23 @@ def _item(node: OutlineNode) -> QStandardItem:
     for child in node.children:
         item.appendRow(_item(child))
     return item
+
+
+SETTINGS_KEY = "engine"
+"""Key of the engine settings in the GUI's settings store (QSettings)."""
+
+
+def _load_engine_settings() -> EngineSettings:
+    raw = QSettings().value(SETTINGS_KEY, "")
+    try:
+        values = json.loads(str(raw)) if raw else {}
+    except ValueError:
+        values = {}
+    return EngineSettings.from_dict(values if isinstance(values, dict) else {})
+
+
+def _store_engine_settings(settings: EngineSettings) -> None:
+    QSettings().setValue(SETTINGS_KEY, json.dumps(settings.to_dict()))
 
 
 def path_of(data: Any) -> KeyPath | None:

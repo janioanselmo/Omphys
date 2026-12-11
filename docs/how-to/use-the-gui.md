@@ -5,7 +5,7 @@
 preview on, PyVista. It is being built in the milestones of that ADR and is a **preview**:
 this page grows with each step of milestone M1 (build, validate and run a model).
 
-What it does now (M1, steps 1 to 3):
+What it does now (M1 steps 1, 2, 3 and 5; the 3D view, step 4, comes next):
 
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
   and its indentation; a model nobody edited is saved byte for byte;
@@ -22,7 +22,25 @@ What it does now (M1, steps 1 to 3):
   (✖ error, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
   in its tooltip and accessible description); a problem of the node itself shows on top of
   the form; the status bar sums up (`1 error (0.12 s)`); the markers go when it is fixed;
+- **runs the model in the engine** (*Run → Run model*, F5): the model must have no error;
+  a changed model is saved first; `omphys run` (or `omphys sweep`, for a model with a
+  `sweep:` block) `--progress jsonl` starts as a separate process, natively, in the `Omphys`
+  WSL distribution or in Docker; the status bar shows the phase (meshing, step, time,
+  sweep point, Newton residual) and a progress bar; the engine's output goes to the log;
+  *Abort run* (Shift+F5) stops the whole process tree, MPI ranks included;
 - keeps a **Log** of what it did.
+
+## The engine
+
+*Run → Engine settings...* says how to reach the engine: the engine file an installer
+wrote (`%APPDATA%\Omphys\engine.json` on Windows, see
+[Use Omphys on Windows](use-on-windows.md)), or by hand the mode (`native`, `wsl`, `docker`),
+the `omphys` command, the WSL distribution and micromamba environment, or the Docker image;
+and the number of MPI processes (`mpirun -n N`). *Check engine* runs `omphys --version` in
+the engine and warns when its version differs from the GUI's (the forms and the live
+validation follow the GUI's own modules). The settings are kept between sessions. The
+results are written by the engine next to the model, as `omphys run` does; opening them in
+the GUI comes with milestone M2 (until then, ParaView).
 
 ## The forms
 

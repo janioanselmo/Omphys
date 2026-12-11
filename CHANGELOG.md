@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-gui` runs (ADR 0036 M1 PR 10): engine settings from `engine.json` or by hand, engine check (`omphys --version`, version skew warned), `omphys run`/`sweep --progress jsonl` through `omphys-runner` with phase, progress bar, log and abort.
 - `omphys-gui` live validation (ADR 0036 M1 PR 8): `api.validate_text` in a worker 0.3 s after each edit, stale results dropped; markers on the tree (up to the root), the form's fields and the problems panel, with sign and word.
 - `omphys-gui` forms generated from the complete schema (ADR 0036 M1 PR 7): quantities with a converting unit box, expressions, tables, choices, name pickers, `type` variants, YAML blocks; schema loaded in a worker.
 - `omphys-gui` (`gui/`, ADR 0036 M1 PR 6, preview): main window (model tree, settings, YAML tab, problems, log, 3D placeholder), open/save keeping comments with `ruamel.yaml`, CI job *GUI* (pytest-qt offscreen, Linux and Windows).
