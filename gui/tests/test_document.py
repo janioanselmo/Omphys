@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from omphys_gui.model.document import NEW_MODEL, DocumentError, ModelDocument
+
+COMMENTED = """\
+# A slab of steel.
+schema_version: 1
+name: slab   # the name in the results
+geometry:
+  space: 1d
+  regions: [steel]
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:      # both faces fixed
+      - type: temperature
+        boundaries: left
+        value: 20 degC
+      - type: temperature     # the hot one
+        boundaries: right
+        value: 80 degC
+studies:
+  steady: {steps: [{type: stationary}]}
+"""
+
+
+def test_unchanged_text_is_saved_byte_for_byte(tmp_path: Path) -> None:
+    source = tmp_path / "model.yaml"
+    source.write_bytes(COMMENTED.encode("utf-8"))
+    document = ModelDocument.open(source)
+    assert not document.modified
+    target = document.save(tmp_path / "copy.yaml")
+    assert target.read_bytes() == source.read_bytes()
+    assert document.path == target
+
+
+def test_windows_line_ends_survive_an_unchanged_save(tmp_path: Path) -> None:
+    source = tmp_path / "model.yaml"
+    source.write_bytes(COMMENTED.replace("\n", "\r\n").encode("utf-8"))
+    document = ModelDocument.open(source)
+    assert document.value(("name",)) == "slab"
+    assert document.save(tmp_path / "copy.yaml").read_bytes() == source.read_bytes()
+
+
+def test_an_edit_keeps_comments_order_and_indentation() -> None:
+    document = ModelDocument(COMMENTED)
+    document.set_value(("physics", "heat", "boundary_conditions", 1, "value"), "90 degC")
+    expected = COMMENTED.replace("value: 80 degC", "value: 90 degC")
+    assert document.text == expected
+
+
+def test_set_value_creates_missing_sections_and_appends_to_lists() -> None:
+    document = ModelDocument(COMMENTED)
+    document.set_value(("mesh", "max_size"), "1 mm")
+    document.set_value(
+        ("physics", "heat", "boundary_conditions", 2),
+        {"type": "heat_flux", "boundaries": "left", "value": "0 W/m^2"},
+    )
+    assert document.value(("mesh", "max_size")) == "1 mm"
+    assert document.value(("physics", "heat", "boundary_conditions", 2, "type")) == "heat_flux"
+    assert "# the hot one" in document.text
+    with pytest.raises(DocumentError):
+        document.set_value(("physics", "heat", "boundary_conditions", 7), {})
+    with pytest.raises(DocumentError):
+        document.set_value(("name", "inner"), 1)
+
+
+def test_remove() -> None:
+    document = ModelDocument(COMMENTED)
+    document.remove(("physics", "heat", "boundary_conditions", 0))
+    document.remove(("not", "there"))
+    assert document.value(("physics", "heat", "boundary_conditions", 0, "boundaries")) == "right"
+    assert "# A slab of steel." in document.text
+
+
+def test_value_with_default() -> None:
+    document = ModelDocument(COMMENTED)
+    assert document.value(("geometry", "regions", 0)) == "steel"
+    assert document.value(("geometry", "regions", 3), "none") == "none"
+    assert document.value(("name", "x")) is None
+    assert document.title == "slab"
+
+
+def test_syntax_error_keeps_the_text_and_blocks_edits() -> None:
+    document = ModelDocument("name: [unclosed\nmesh: {}\n")
+    assert document.data is None
+    problem = document.syntax_problem
+    assert problem is not None
+    assert problem.line is not None
+    assert document.text.startswith("name: [unclosed")
+    with pytest.raises(DocumentError):
+        document.set_value(("name",), "x")
+    document.set_text("name: closed\n")
+    assert document.syntax_problem is None
+    assert document.value(("name",)) == "closed"
+
+
+def test_new_model_is_unsaved_and_has_the_main_sections() -> None:
+    document = ModelDocument()
+    assert document.text == NEW_MODEL
+    assert document.modified
+    assert document.path is None
+    with pytest.raises(DocumentError):
+        document.save()
+    for key in ("geometry", "mesh", "materials", "physics", "studies"):
+        assert document.value((key,)) is not None
+
+
+def test_every_example_round_trips_with_an_edit(examples: Path) -> None:
+    """An edit changes only its line, apart from flow lists the file folded over lines."""
+    files = sorted(examples.rglob("*.yaml"))
+    assert len(files) >= 20
+    for file in files:
+        original = file.read_text(encoding="utf-8")
+        document = ModelDocument.open(file)
+        assert document.data is not None, file
+        document.set_value(("description",), "edited")
+        before = [line for line in original.splitlines() if not line.startswith("description")]
+        after = [line for line in document.text.splitlines() if not line.startswith("description")]
+        if before != after:
+            # Only the folding of long flow lists may differ (radiant_oven's boundaries).
+            assert "".join(before).replace(" ", "") == "".join(after).replace(" ", ""), file
+        assert [c for c in original.splitlines() if c.lstrip().startswith("#")] == [
+            c for c in document.text.splitlines() if c.lstrip().startswith("#")
+        ], file
+
+
+def test_a_key_added_at_the_end_of_a_block_stays_in_it() -> None:
+    """The blank line after a block stays after it (ruamel keeps it on the last value)."""
+    text = "physics:\n  heat:\n    type: heat_transfer\n    regions: [a]\n\nstudies: {}\n"
+    document = ModelDocument(text)
+    document.set_value(("physics", "heat", "field"), "T")
+    assert document.text == (
+        "physics:\n  heat:\n    type: heat_transfer\n    regions: [a]\n    field: T\n\n"
+        "studies: {}\n"
+    )
+    listed = ModelDocument("a:\n  - x: 1\n\nb: 2\n")
+    listed.set_value(("a", 1), "y")
+    assert listed.text == "a:\n  - x: 1\n  - y\n\nb: 2\n"

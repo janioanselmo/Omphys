@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pytestqt.qtbot import QtBot
+
+from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.forms import REMOVE, FieldKind, FieldSpec, form_at
+from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.qt.forms import (
+    ChoiceEditor,
+    FormWidget,
+    NamesEditor,
+    QuantityEditor,
+    TextEditor,
+    YamlEditor,
+)
+from omphys_gui.qt.main_window import MainWindow
+
+
+@pytest.fixture
+def window(qtbot: QtBot, complete_schema: dict[str, Any], examples: Path) -> MainWindow:
+    main = MainWindow(schema=complete_schema)
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    assert main.open_file(examples / "bio" / "muscle_slab" / "model.yaml")
+    return main
+
+
+def test_every_physics_condition_and_source_form_builds(
+    qtbot: QtBot, complete_schema: dict[str, Any]
+) -> None:
+    index = SchemaIndex(complete_schema)
+    kinds = index.definitions["PhysicsDoc"]["properties"]["type"]["enum"]
+    built = 0
+    for kind in kinds:
+        for group in ("boundary_conditions", "sources"):
+            base = {"geometry": {"boundaries": ["l"]}, "physics": {"p": {"type": kind}}}
+            raw, _ = index.raw_at(
+                {**base, "physics": {"p": {"type": kind, group: [{}]}}}, ("physics", "p", group, 0)
+            )
+            for name in index.variants(raw):
+                data = {**base, "physics": {"p": {"type": kind, group: [{"type": name}]}}}
+                spec = form_at(index, data, ("physics", "p", group, 0))
+                form = FormWidget(spec, lambda path: None, lambda picks: ("l",))
+                qtbot.addWidget(form)
+                assert set(form.editors) == {
+                    s.path for s in spec.walk() if s.kind is not FieldKind.GROUP
+                }
+                built += 1
+    assert built >= 40
+
+
+def test_selecting_a_condition_shows_its_form_and_edits_reach_the_text(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    path = ("physics", "tissue", "boundary_conditions", 0)
+    window.select_path(path)
+    form = window.form
+    assert form is not None
+    editor = form.editor((*path, "heat_transfer_coefficient"))
+    assert isinstance(editor, QuantityEditor)
+    assert editor.number.text() == "10"
+    assert editor.unit.currentText() == "W/(m^2*K)"
+    editor.number.setText("15")
+    editor.number.editingFinished.emit()
+    assert "heat_transfer_coefficient: 15 W/(m^2*K)" in window.document.text
+    assert "heat_transfer_coefficient: 15 W/(m^2*K)" in window.yaml_editor.toPlainText()
+    assert window.isWindowModified()
+    assert window.form is form  # an edit that keeps the shape keeps the form
+
+
+def test_changing_the_type_rebuilds_the_form(window: MainWindow, qtbot: QtBot) -> None:
+    path = ("physics", "tissue", "boundary_conditions", 0)
+    window.select_path(path)
+    assert window.form is not None
+    kind = window.form.editor((*path, "type"))
+    assert isinstance(kind, ChoiceEditor)
+    kind.choose("heat_flux")
+    qtbot.waitUntil(
+        lambda: window.form is not None and window.form.editor((*path, "type")) is not kind,
+        timeout=3000,
+    )
+    assert window.document.value((*path, "type")) == "heat_flux"
+    assert window.document.value((*path, "external_temperature")) is None
+    assert window.form.editor((*path, "boundaries")) is not None
+    labels = [window.tree_model.itemFromIndex(window.tree.currentIndex()).text()]
+    assert labels == ["1. heat_flux"]
+
+
+def test_unit_box_converts_the_number(qtbot: QtBot) -> None:
+    spec = FieldSpec("t", ("t",), FieldKind.QUANTITY, "T", unit="K", varies_in=("time",))
+    editor = QuantityEditor(spec)
+    qtbot.addWidget(editor)
+    editor.set_value("25 degC")
+    with qtbot.waitSignal(editor.committed) as signal:
+        editor.unit.setCurrentText("K")
+    assert editor.number.text() == "298.15"
+    assert signal.args == ["298.15 K"]
+    editor.set_value({"expression": "20[degC] + t*1[K/s]"})
+    assert editor.current_mode() == "expression"
+    assert editor.expression.text().startswith("20[degC]")
+    editor.set_value({"table": {"time": ["0 s"], "value": ["1 K"]}})
+    assert editor.current_mode() == "yaml"
+
+
+def test_names_editor_picks_from_the_geometry(qtbot: QtBot) -> None:
+    spec = FieldSpec("boundaries", ("b",), FieldKind.NAMES, "Boundaries", picks="boundaries")
+    editor = NamesEditor(spec, lambda picks: ("left", "right"))
+    qtbot.addWidget(editor)
+    editor.set_value("left")
+    assert editor.choices() == ("left", "right")
+    with qtbot.waitSignal(editor.committed) as signal:
+        editor.toggle("right", True)
+    assert signal.args == [["left", "right"]]
+    with qtbot.waitSignal(editor.committed) as signal:
+        editor.toggle("left", False)
+    assert signal.args == ["right"]
+
+
+def test_text_and_yaml_editors(qtbot: QtBot) -> None:
+    text = TextEditor(FieldSpec("m", ("m",), FieldKind.TEXT, "M", allows_number=True))
+    qtbot.addWidget(text)
+    text.set_value("1 mm")
+    with qtbot.waitSignal(text.committed) as signal:
+        text.line.setText("2")
+        text.line.editingFinished.emit()
+    assert signal.args == [2]
+    with qtbot.waitSignal(text.committed) as signal:
+        text.line.setText("")
+        text.line.editingFinished.emit()
+    assert signal.args == [REMOVE]
+    block = YamlEditor(FieldSpec("e", ("e",), FieldKind.YAML, "E"))
+    qtbot.addWidget(block)
+    block.set_value({"a": [1, 2]})
+    block.text.setPlainText("a: [1, 2, 3]\n")
+    with qtbot.waitSignal(block.committed) as signal:
+        block.read()
+    assert signal.args[0] == {"a": [1, 2, 3]}
+    block.text.setPlainText("a: [")
+    block.read()
+    assert block.error.isVisibleTo(block)
+
+
+def test_physics_form_of_the_pde_example(
+    qtbot: QtBot, complete_schema: dict[str, Any], examples: Path
+) -> None:
+    main = MainWindow(schema=complete_schema)
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    main.open_file(examples / "pde" / "manufactured" / "model.yaml")
+    name = next(iter(main.document.value(("physics",))))
+    main.select_path(("physics", name))
+    assert main.form is not None
+    assert isinstance(main.form.editor(("physics", name, "equation")), YamlEditor)
+
+
+def test_the_schema_loads_in_a_worker(qtbot: QtBot) -> None:
+    main = MainWindow(ModelDocument("name: x\nphysics: {}\n"))
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    qtbot.waitUntil(lambda: main.schema_index is not None, timeout=60_000)
+    main.select_path(())
+    assert main.form is not None

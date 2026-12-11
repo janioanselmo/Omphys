@@ -46,6 +46,12 @@ from the release after 0.1.0 (it joined `scripts/release.py` `PACKAGES` on
 - SAR: source `specific_absorption_rate` (W/kg, times each tissue's density),
   and the output `specific_absorption_rate = σ|∇V|²/ρ` when a `joule_heating`
   coupling heats the `bioheat` physics.
+- σ(T) for RF ablation: a property linear in the temperature is a two-point
+  table (`omphys_bio.domain.conductivity.linear_in_temperature` builds it);
+  Arrhenius pairs with sources for skin, liver, muscle and blood (none found
+  for fat).
+- Example [`examples/bio/rf_ablation`](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/rf_ablation/README.md):
+  liver around a needle electrode, Joule heating with σ(T), bioheat and damage.
   Theory page: [`docs/theory/bioheat.md`](https://janioanselmo.github.io/Omphys/theory/bioheat.html);
   example: [`examples/bio/muscle_slab`](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/muscle_slab/README.md).
 
@@ -54,10 +60,10 @@ from the release after 0.1.0 (it joined `scripts/release.py` `PACKAGES` on
 1. Temperature-dependent perfusion ω_b(T): done (tables in temperature; Newton).
 2. Arrhenius thermal damage: done (Ω, ADR 0038), with the lesion volume. Still
    to do: a separate vascular-stasis Arrhenius pair (the perfusion now
-   follows the tissue's own Ω, done 2026-12-11), A and E_a for muscle, fat and blood (skin and
-   liver are in the library since 2026-12-11), and the cross-comparison with a COMSOL ablation case from the
-   author's thesis.
+   follows the tissue's own Ω, done 2026-12-11), A and E_a for fat (none
+   found; skin, liver, muscle and blood are in the library), and the
+   cross-comparison with a COMSOL ablation case from the author's thesis.
 3. SAR / Joule heating: done (source per unit mass, output
-   `specific_absorption_rate`). Still to do: the RF ablation example (needs
-   tissue σ(T) and damage values with sources).
+   `specific_absorption_rate`), with σ(T) and the RF ablation example
+   (2026-12-11).
 4. Electroporation (conductivity in |E|) and threshold damage.

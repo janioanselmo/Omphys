@@ -9,6 +9,17 @@
 # or metabolic heat of its own (IT'IS stores placeholders, not data).
 # Assumption (not stated by the sources): the values hold at body temperature, so the validity
 # range is the single point 37 degC; a model away from it is warned.
+#
+# Arrhenius thermal damage (read 11/12/2026): A = 6.8e36 1/s and E_a = 2.49e5 J/mol, thermal
+# damage of human erythrocytes (hemolysis; the membrane denatures), Moussa, Tell and Cravalho
+# (1979), as listed in Pearce's survey (2015, Table 2), with T_crit = 80 degC, which these two
+# values reproduce (E_a / (R ln A) = 353.1 K). Moussa et al. fitted two sequential first-order
+# reactions (a reversible alteration, then the damage); the single pair is Pearce's summary
+# of their data. Validity range: the temperatures of the experiment, 44 to 60 degC (Moussa et
+# al., abstract). Lepock et al. (1989), on human erythrocytes at 47.4 to 54.5 degC, give an
+# activation energy of 304 +- 22 kJ/mol for the hemoglobin leakage, with a shoulder (sublethal
+# damage first) that a single Arrhenius pair does not describe. The range is advice only: the
+# damage integral does not check it.
 schema_version: 1
 id: bio/blood
 name: Blood (human, whole)
@@ -31,8 +42,27 @@ properties:
     value: "0.7 S/m"
     valid_for: {frequency: ["0 Hz", "100 Hz"]}
     reference: gabriel
+  damage_frequency_factor:
+    value: "6.8e36 1/s"
+    valid_for: {temperature: ["44 degC", "60 degC"]}
+    reference: moussa_damage
+  damage_activation_energy:
+    value: "2.49e5 J/mol"
+    valid_for: {temperature: ["44 degC", "60 degC"]}
+    reference: moussa_damage
 
 references:
+  moussa_damage:
+    citation: >-
+      N. A. Moussa, E. N. Tell, E. G. Cravalho, "Time progression of hemolysis of erythrocyte
+      populations exposed to supraphysiological temperatures", J. Biomech. Eng.
+      101(3):213-217, 1979 (primary source, not open; the abstract was read: 44 to 60 degC),
+      as summarized in J. A. Pearce, "Including Prediction of Irreversible Thermal
+      Alterations in Numerical Model Work", workshop notes, 37th IEEE EMBS Conference, Milan,
+      2015, Table 2 (erythrocytes, A = 6.8e36 1/s, E_a = 2.49e5 J/mol, T_crit 80 degC;
+      https://www.embs.org/wp-content/uploads/2016/08/ws2015_5_Pearce_notes.pdf). Read
+      11/12/2026.
+    doi: "10.1115/1.3426247"
   icru44:
     citation: >-
       ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989;

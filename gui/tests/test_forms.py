@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.forms import (
+    REMOVE,
+    FieldKind,
+    apply_edit,
+    form_at,
+    known_names,
+    names_of,
+    names_value,
+    yaml_value,
+)
+from omphys_gui.model.schema import SchemaIndex
+
+
+@pytest.fixture(scope="module")
+def index(complete_schema: dict[str, Any]) -> SchemaIndex:
+    return SchemaIndex(complete_schema)
+
+
+def physics_types(index: SchemaIndex) -> tuple[str, ...]:
+    return tuple(index.definitions["PhysicsDoc"]["properties"]["type"]["enum"])
+
+
+def model_with(kind: str, lists: dict[str, list[Any]] | None = None) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "name": "m",
+        "geometry": {"space": "3d", "regions": ["a"], "boundaries": ["left", "right"]},
+        "physics": {"p": {"type": kind, **(lists or {})}},
+        "studies": {"s": {"steps": [{"type": "stationary"}]}},
+    }
+
+
+def test_a_form_for_every_physics_condition_and_source(index: SchemaIndex) -> None:
+    """Every installed physics, and each of its conditions and sources, gets a full form."""
+    checked = 0
+    for kind in physics_types(index):
+        physics = form_at(index, model_with(kind), ("physics", "p"))
+        assert physics.fields[0].key == "type"
+        assert kind in physics.fields[0].choices
+        assert all(
+            spec.kind is not FieldKind.YAML for spec in physics.walk() if spec.key == "regions"
+        )
+        for group in ("boundary_conditions", "sources"):
+            raw, _ = index.raw_at(model_with(kind, {group: [{}]}), ("physics", "p", group, 0))
+            variants = index.variants(raw)
+            for name, variant in variants.items():
+                data = model_with(kind, {group: [{"type": name}]})
+                form = form_at(index, data, ("physics", "p", group, 0))
+                fields = {spec.key: spec for spec in form.fields}
+                assert fields["type"].kind is FieldKind.CHOICE
+                assert set(fields["type"].choices) == set(variants)
+                assert set(variant.get("properties", {})) <= set(fields), (kind, name)
+                for spec in form.fields:
+                    if spec.key in ("boundaries", "regions", "interfaces"):
+                        assert spec.kind is FieldKind.NAMES and spec.picks, (kind, name)
+                    rule = variant["properties"].get(spec.key, {})
+                    if rule.get("x-omphys-kind") == "quantity":
+                        assert spec.kind is FieldKind.QUANTITY, (kind, name, spec.key)
+                checked += 1
+    assert checked >= 40  # 47 with the official modules (11/12/2026)
+
+
+def test_bio_example_form_shows_its_differentials(index: SchemaIndex, examples: Path) -> None:
+    """Acceptance (ADR 0036, focus on differentials): bioheat parameters, damage options."""
+    data = ModelDocument.open(examples / "bio" / "muscle_slab" / "model.yaml").data
+    form = form_at(index, data, ("physics", "tissue"))
+    fields = {spec.path[-1]: spec for spec in form.walk()}
+    assert fields["arterial_temperature"].kind is FieldKind.QUANTITY
+    assert fields["arterial_temperature"].unit == "K"
+    assert "time" in fields["arterial_temperature"].varies_in
+    assert fields["blood_density"].required
+    assert fields["thermal_damage"].choices == ("none", "arrhenius")
+    assert fields["perfusion_damage"].default == "none"
+    assert fields["degree"].choices == (1, 2, 3)
+    assert {"boundary_conditions", "sources"}.isdisjoint(fields)
+    material = form_at(index, data, ("materials", "muscle"))
+    properties = {spec.path[-1] for spec in material.walk() if len(spec.path) == 4}
+    assert {"blood_perfusion_rate", "metabolic_heat", "thermal_conductivity"} <= properties
+    assert "youngs_modulus" not in properties  # read by no physics of this model
+
+
+def test_pde_example_equation_is_a_yaml_block(index: SchemaIndex, examples: Path) -> None:
+    """Acceptance: the equation written in the model is edited as YAML (ADR 0036 §3)."""
+    data = ModelDocument.open(examples / "pde" / "manufactured" / "model.yaml").data
+    physics_name = next(iter(data["physics"]))
+    form = form_at(index, data, ("physics", physics_name))
+    equation = next(spec for spec in form.fields if spec.key == "equation")
+    assert equation.kind is FieldKind.YAML
+
+
+def test_model_geometry_mesh_and_study_forms(index: SchemaIndex, examples: Path) -> None:
+    data = ModelDocument.open(examples / "bio" / "muscle_slab" / "model.yaml").data
+    root = {spec.key for spec in form_at(index, data, ()).fields}
+    assert root == {"schema_version", "name", "description"}
+    geometry = {spec.path[1:]: spec for spec in form_at(index, data, ("geometry",)).walk()}
+    assert geometry[("space",)].choices[:2] == ("1d", "2d")
+    assert geometry[("regions",)].kind is FieldKind.NAMES
+    assert geometry[("source", "primitive")].choices == ("interval", "rectangle", "box")
+    mesh = {spec.key: spec for spec in form_at(index, data, ("mesh",)).fields}
+    assert mesh["max_size"].kind is FieldKind.TEXT and mesh["max_size"].allows_number
+    step = {
+        spec.key: spec for spec in form_at(index, data, ("studies", "steady", "steps", 0)).fields
+    }
+    assert step["type"].choices == ("stationary", "transient", "eigenfrequency", "eigenvalue")
+    assert step["physics"].picks == "physics"
+
+
+def test_every_example_node_has_a_form(index: SchemaIndex, examples: Path) -> None:
+    from omphys_gui.model.outline import outline
+
+    for file in sorted(examples.rglob("*.yaml")):
+        data = ModelDocument.open(file).data
+        for root in outline(data):
+            for node in root.walk():
+                form = form_at(index, data, node.path)
+                if isinstance(form, object) and node.kind.value in ("entry", "item"):
+                    assert form.fields, (file, node.path)
+
+
+def test_apply_edit_switches_a_condition_type(index: SchemaIndex, examples: Path) -> None:
+    document = ModelDocument.open(examples / "bio" / "muscle_slab" / "model.yaml")
+    path = ("physics", "tissue", "boundary_conditions", 0)
+    assert (
+        apply_edit(document, index, (*path, "heat_transfer_coefficient"), "12 W/(m^2*K)") is False
+    )
+    assert "heat_transfer_coefficient: 12 W/(m^2*K)" in document.text
+    assert apply_edit(document, index, (*path, "type"), "temperature") is True
+    item = document.value(path)
+    assert dict(item) == {"type": "temperature", "boundaries": "surface"}
+    assert "# the deep face is insulated" in document.text
+    apply_edit(document, index, (*path, "value"), {"expression": "37[degC]"})
+    assert "value: {expression: '37[degC]'}" in document.text
+    assert "25 degC\n\nstudies" not in document.text
+    apply_edit(document, index, (*path, "value"), REMOVE)
+    assert "value" not in document.value(path)
+
+
+def test_names_helpers() -> None:
+    assert names_value(["a"]) == "a"
+    assert names_value(["a", "b", "a", " "]) == ["a", "b"]
+    assert names_of("a, b") == ("a", "b")
+    assert names_of(["x", "y"]) == ("x", "y")
+    data = {
+        "geometry": {"regions": "slab", "boundaries": ["l", "r"], "interfaces": {"i": {}}},
+        "physics": {"heat": {}},
+    }
+    assert known_names(data, "regions") == ("slab",)
+    assert known_names(data, "boundaries") == ("l", "r")
+    assert known_names(data, "interfaces") == ("i",)
+    assert known_names(data, "physics") == ("heat",)
+    assert known_names(None, "regions") == ()
+
+
+def test_yaml_value_writes_flow_lists_and_short_maps() -> None:
+    document = ModelDocument("a: 1\n")
+    document.set_value(("names",), yaml_value(["x", "y"]))
+    document.set_value(("value",), yaml_value({"expression": "2*x"}))
+    assert document.text == "a: 1\nnames: [x, y]\nvalue: {expression: 2*x}\n"

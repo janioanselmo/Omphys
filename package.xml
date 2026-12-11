@@ -2,7 +2,7 @@
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>Omphys FEM solver</name>
   <description>Omphys (FEniCSx) as a solver of the FEM workbench: heat transfer from FEM materials and constraints. Omphys itself runs outside FreeCAD (conda, WSL2 or Docker).</description>
-  <version>0.0.1</version>
+  <version>0.1.0</version>
   <date>2026-12-08</date>
   <maintainer email="janioanselmo@users.noreply.github.com">Jânio Anselmo</maintainer>
   <author>Jânio Anselmo</author>

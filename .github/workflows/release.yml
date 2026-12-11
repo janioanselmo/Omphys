@@ -79,6 +79,7 @@ jobs:
           - { package: omphys-pde, prefix: omphys_pde-, environment: pypi-omphys-pde }
           - { package: omphys-multiphysics, prefix: omphys_multiphysics-, environment: pypi-omphys-multiphysics }
           - { package: omphys-bio, prefix: omphys_bio-, environment: pypi-omphys-bio }
+          - { package: omphys-runner, prefix: omphys_runner-, environment: pypi-omphys-runner }
     environment:
       name: ${{ matrix.environment }}
       url: https://pypi.org/project/${{ matrix.package }}/
