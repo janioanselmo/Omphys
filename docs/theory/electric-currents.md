@@ -112,6 +112,19 @@ as a discontinuous field of the mesh's degree, each cell with its own nodal valu
 as point data. Its range is in the run report and `manifest.json`. The current
 through a boundary is `current` (consistent), not an integral of this field.
 
+### Electric field (ADR 0040)
+
+The electric field $\mathbf{E} = -\nabla V$ and its norm $|\mathbf{E}|$ (V/m) are
+written next to it as `electric_field` and `electric_field_norm`, in the same
+discontinuous space: $\mathbf{E}$ is $-\nabla V_h$ exactly, and $|\mathbf{E}|$ is
+interpolated from it (constant per cell for P1, exact at the nodes of DG$(p-1)$
+above). Both are sampled on the probes (`<stem>_electric_field_norm_probes.csv`)
+and, with `output.region_aggregates`, the norm's minimum, maximum and mean per
+region go to the manifest. `test_electric_field_output.py` checks two layers in
+series (1D, P1 and P2: $E_i = j/\sigma_i$ to 1e-9 in the field, the probes and the
+aggregates) and the radius-weighted mean of $|\mathbf{E}|$ between coaxial
+cylinders, $2U/((r_1 + r_2)\ln(r_2/r_1))$, to 5e-8.
+
 ## Contact resistance
 
 Two conductors pressed, bolted or clamped together touch only at asperities, and

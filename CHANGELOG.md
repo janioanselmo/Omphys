@@ -8,6 +8,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `heat_transfer`: advection by a given velocity (ADR 0040), source `advection` with
+  `velocity_<coordinate>` (m/s, expressions in x, t or another physics' field) and SUPG on by
+  default (`streamline_stabilization`, the 1D optimal τ, as in `species_transport`); the run
+  notes the largest cell Péclet number, and `enthalpy_flow` (∫ρc_p T u·n ds) is reported per
+  boundary. Verified, serial and `mpirun -n 2`: MMS P1 1.98–2.01, P2 2.92–3.03 (2D, 3D,
+  axisymmetric, with and without SUPG), backward Euler 0.98, Crank-Nicolson 2.11; the 1D
+  boundary layer exact at the nodes with SUPG (1e-15 at Pe 200); a heated Poiseuille channel
+  and pipe close `heat_flow` + `enthalpy_flow` = generated heat to 1e-8.
+- `joule_heating`: optional `duty_factor` (dimensionless, [0, 1]; `100 us * 1 kHz` works),
+  the cycle-mean source D σ|∇V|² of a pulsed field; `joule_power` is the mean power. The wire
+  T(r) checked to 1e-9 K for D = 0.1, 0.25 (an expression in t) and 1.
+- `electric_currents`: derived fields `electric_field` (−∇V) and `electric_field_norm` (V/m).
+  Derived fields are now also sampled on the probes (`<stem>_<name>_probes.csv`, manifest).
+- `output.region_aggregates` (a list of scalar fields, or `all`): minimum, maximum and mean
+  (weighted by 2πr on axisymmetric models) per region and in total, in `region_quantities` of
+  the manifest. Checked on layers in series (1e-9) and the coaxial |E| mean (5e-8).
 - `solid_mechanics` and `solid_mechanics_plane_stress`: hyperelastic dynamics. With
   `dynamics: dynamic`, `neo_hookean` and `saint_venant_kirchhoff` are solved with inertia
   (3D, plane strain, plane stress, axisymmetric): generalized-α with Newton's method at every

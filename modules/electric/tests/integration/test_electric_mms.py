@@ -117,7 +117,7 @@ def _l2_error(path: Path, space: str, degree: int) -> tuple[float, float, int]:
     dx = ufl.dx(domain=domain, metadata={"quadrature_degree": 2 * degree + 4})
     local = fem.assemble_scalar(fem.form((uh - exact) ** 2 * weight * dx))
     error = float(np.sqrt(domain.comm.allreduce(local, op=MPI.SUM)))
-    [density] = formulation.derived_fields(context, setup, uh)
+    density, *_ = formulation.derived_fields(context, setup, uh)
     assert density.name == "current_density" and density.unit == "A/m^2"
     difference = density.function + SIGMA * grad
     local = fem.assemble_scalar(fem.form(ufl.inner(difference, difference) * weight * dx))
