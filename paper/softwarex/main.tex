@@ -1,0 +1,461 @@
+% SoftwareX Original Software Publication (OSP): draft for the author's review.
+%
+% Plan B to JOSS (Jânio, 11/12/2026). Structure follows the SoftwareX OSP template
+% (title, authors, abstract, keywords, code metadata C1-C9, then Motivation and
+% significance, Software description, Illustrative examples, Impact, Conclusions).
+% The official template (Word or LaTeX) is downloaded from the Guide for Authors
+% (https://www.sciencedirect.com/journal/softwarex/publish/guide-for-authors); this file
+% uses the standard elsarticle class from TeX Live/MiKTeX (not copied here) and should be
+% moved into the official template before submission. See README.md in this folder.
+%
+% Facts and numbers come from paper/paper.md as revised in PR #202 and from the files it
+% names; update both together. TODO(author) / [CONFIRM] marks what only the authors can
+% confirm. Build: latexmk -pdf main.tex (the PDF is not committed).
+
+\documentclass[preprint,12pt,a4paper]{elsarticle}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{lineno}
+\usepackage[colorlinks=true,urlcolor=blue,citecolor=blue,linkcolor=blue]{hyperref}
+
+\newcommand{\todo}[1]{\textcolor{red}{[TODO(author): #1]}}
+\newcommand{\confirm}{\textcolor{red}{[CONFIRM]}}
+
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,breaklines=true,
+  frame=single,showstringspaces=false}
+
+\emergencystretch=3em
+
+\journal{SoftwareX}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Omphys: open, modular and verified multiphysics simulation from a declarative
+model file}
+
+\author[ufsc]{J\^anio Anselmo\fnref{orcid1}}
+\fntext[orcid1]{ORCID: \href{https://orcid.org/0009-0000-3784-0204}{0009-0000-3784-0204}.}
+\author[ufsc]{Afr\^anio de Castro Ant\^onio J\'unior}
+\author[mapex]{Thiago Anselmo}
+\author[ufsc]{Guilherme Brasil Pintarelli\corref{cor1}}
+\ead{\todo{e-mail of the corresponding author}}
+\author[ufsc]{Daniela Ota Hisayasu Suzuki}
+\cortext[cor1]{Corresponding author.}
+
+\affiliation[ufsc]{organization={Department of Electrical and Electronic Engineering,
+  Federal University of Santa Catarina (UFSC)},
+  city={Florian\'opolis}, state={SC}, postcode={\todo{CEP}}, country={Brazil}}
+\affiliation[mapex]{organization={MAPEX Solutions},
+  city={Palho\c{c}a}, state={SC}, country={Brazil}}
+
+\begin{abstract}
+Omphys is an open-source (BSD-3-Clause), equation-based multiphysics simulator written in
+Python on top of FEniCSx. The user describes a problem in a YAML model file (geometry,
+mesh, materials, physics, couplings and studies, every quantity with its unit); Omphys
+checks units and references before solving, meshes with Gmsh, assembles and solves the
+weak forms with PETSc, serially or with MPI, and writes the fields with a manifest from
+which the run can be reproduced. Physics are separate packages: heat transfer, electric
+currents, solid mechanics, species transport, bioheat and a user-written PDE, coupled by
+Joule heating and thermal expansion. Every physics is verified by manufactured solutions,
+and five cases are compared with COMSOL Multiphysics.
+\end{abstract}
+
+\begin{keyword}
+multiphysics \sep finite element method \sep FEniCSx \sep verification \sep
+reproducibility \sep bioheat transfer
+\end{keyword}
+
+\end{frontmatter}
+
+% ---------------------------------------------------------------------------------------
+\section*{Code metadata}
+
+% Left column as in the SoftwareX template; do not change it.
+\begin{table}[H]
+\footnotesize
+\begin{tabular}{|l|p{4.2cm}|p{7.8cm}|}
+\hline
+\textbf{Nr.} & \textbf{Code metadata description} & \textbf{Metadata} \\
+\hline
+C1 & Current code version & v0.1.0 \\
+\hline
+C2 & Permanent link to code/repository used for this code version &
+  \url{https://github.com/janioanselmo/Omphys/tree/v0.1.0} (archived at
+  \href{https://doi.org/10.5281/zenodo.25076340}{10.5281/zenodo.25076340}) \\
+\hline
+C3 & Permanent link to reproducible capsule & None \todo{optional: Code Ocean capsule} \\
+\hline
+C4 & Legal code license & BSD-3-Clause \\
+\hline
+C5 & Code versioning system used & git \\
+\hline
+C6 & Software code languages, tools and services used & Python; FEniCSx (DOLFINx 0.11,
+  UFL, Basix, FFCx); PETSc and SLEPc; MPI (MPICH); Gmsh; pint; Pydantic; Typer;
+  GitHub Actions; conda-forge; PyPI \\
+\hline
+C7 & Compilation requirements, operating environments and dependencies & No compilation.
+  Python $\geq$ 3.12; Linux or macOS, Windows through WSL2 (one-step installer).
+  Packages on PyPI (\texttt{omphys} and six \texttt{omphys-*} physics packages); the FEM
+  stack (DOLFINx, PETSc, Gmsh) from conda-forge (\texttt{environment.yml},
+  \texttt{conda-lock.yml}) or Docker \\
+\hline
+C8 & If available, link to developer documentation/manual &
+  \url{https://janioanselmo.github.io/Omphys/} \\
+\hline
+C9 & Support email for questions & \todo{support e-mail} \\
+\hline
+\end{tabular}
+\caption{Code metadata (mandatory).}
+\label{tab:metadata}
+\end{table}
+
+\linenumbers
+
+% ---------------------------------------------------------------------------------------
+\section{Motivation and significance}
+
+Commercial suites such as COMSOL Multiphysics~\cite{COMSOL} and Ansys~\cite{ANSYS} let a
+user set up coupled problems, and even new equations, from a description of the physics,
+but they are closed and licensed per seat, so their results are hard to reproduce or
+audit without the licence. Open finite element libraries such as FEniCSx~\cite{Baratta2023},
+Firedrake~\cite{Rathgeber2016}, FreeFEM~\cite{Hecht2012} and SfePy~\cite{Cimrman2019} are
+free and excellent, but are written at the level of the weak form: each user writes the
+variational problem and manages the solvers, which keeps them out of reach of many
+engineers, biomedical researchers and students who need simulation as a tool.
+
+MOOSE~\cite{Giudicelli2024} is the closest in spirit: a mature, massively parallel
+framework with physics in modules and an input-file interface, in which new physics is
+compiled C++. Elmer~\cite{Elmer} offers broad coupled physics with a graphical interface,
+CalculiX~\cite{Dhondt2004} thermomechanical analysis behind FreeCAD's FEM workbench, and
+OpenFOAM~\cite{Weller1998} finite volume CFD. Omphys aims at none of their breadth; it has
+no flow solver yet and leaves turbulent flow to coupling tools such as
+preCICE~\cite{Chourdakis2022}.
+
+Omphys adds an open, equation-based layer above FEniCSx, so that its users meet a weak
+form only when they want to. What it brings to the open tools above is the combination
+of: (i) a declarative, versionable model file in which an equation of the user's own can
+be written alongside the built-in physics; (ii) units parsed and dimensions checked before
+anything is solved (\texttt{omphys validate} needs no FEM engine and reports each problem
+at the key that caused it); (iii) verification that ships and runs with the code: every
+physics is merged with manufactured-solution and closed-form tests, \texttt{omphys verify}
+runs the same convergence check on a user's equation, and benchmarks compare Omphys with
+COMSOL; (iv) a manifest from which every run can be reproduced; and (v) a core usable from
+the command line, a Python API, parameter sweeps and MPI, with a FreeCAD~\cite{FreeCAD} FEM
+add-on as one entry point among others rather than a dependency.
+
+The intended users are researchers who now depend on a commercial licence for routine
+coupled problems (the authors' own case couples electric fields and heating in pulsed
+electric field research), teachers who need reproducible cases, and developers of
+numerical methods who want to publish a physics as a module on a common, verified base.
+
+% ---------------------------------------------------------------------------------------
+\section{Software description}
+
+\subsection{Software architecture}
+
+The core package (\texttt{omphys}) follows domain-driven design~\cite{Evans2003} with a
+hexagonal (ports and adapters) architecture~\cite{Cockburn2005} in four layers
+(Fig.~\ref{fig:architecture}): \texttt{domain} (pure Python: geometry, materials, physics,
+couplings, studies, results, verification; no FEM engine, mesher or I/O),
+\texttt{application} (use cases, and ports written as \texttt{typing.Protocol}),
+\texttt{infrastructure} (the Gmsh, FEniCSx, FreeCAD and file adapters, which import heavy
+dependencies inside functions, so the packages install without them) and
+\texttt{interfaces} (command line and Python API, the only place where adapters meet use
+cases). Import-linter checks these rules in continuous integration, and each structural
+decision is an Architecture Decision Record in \texttt{docs/adr/} (38 to date).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=4mm,
+  box/.style={draw,rounded corners,align=center,font=\footnotesize,minimum height=8mm},
+  arr/.style={-{Stealth},thick}]
+\node[box,minimum width=60mm,fill=blue!6] (int) {\textbf{interfaces}: CLI (\texttt{omphys}),
+  Python API};
+\node[box,minimum width=60mm,fill=blue!6,below=of int] (inf) {\textbf{infrastructure}: Gmsh,
+  FEniCSx, FreeCAD, files};
+\node[box,minimum width=60mm,fill=blue!6,below=of inf] (app) {\textbf{application}: use
+  cases, ports (\texttt{Protocol})};
+\node[box,minimum width=60mm,fill=blue!6,below=of app] (dom) {\textbf{domain}: pure
+  Python, units (pint)};
+\draw[arr] (int) -- (inf); \draw[arr] (inf) -- (app); \draw[arr] (app) -- (dom);
+\node[box,minimum width=44mm,fill=orange!10,right=18mm of inf] (phys) {\textbf{physics
+  modules}\\ heat, electric, solid,\\ species, bio, pde};
+\node[box,minimum width=44mm,fill=orange!10,below=of phys] (coup) {\textbf{coupling
+  module}\\ multiphysics (Joule,\\ thermal expansion)};
+\draw[arr,dashed] (phys.west) -- node[below,font=\scriptsize]{entry points} (inf.east);
+\draw[arr] (coup) -- (phys);
+\end{tikzpicture}
+\caption{Layers of the core (arrows: allowed import direction, checked in CI) and
+physics and coupling packages, discovered through entry points.
+\todo{replace by a drawn figure if preferred; at most six figures in total}}
+\label{fig:architecture}
+\end{figure}
+
+The core knows no concrete physics. A module declares a manifest and registers, through
+entry points, its physics (a domain object with variables, parameters and boundary
+conditions) and the FEniCSx formulation of each, kept in the module's infrastructure
+layer. The same contract gives mass and stiffness forms to the transient, adaptive
+time-stepping, generalized-$\alpha$ and eigenvalue studies, so a new physics gains every
+study without changing the core; quantities accumulated in time, such as thermal damage,
+are state variables advanced after each accepted step. Physics modules depend on no other
+module; coupling modules only on physics modules.
+
+\subsection{Software functionalities}
+
+\begin{itemize}
+\item \textbf{Model file.} A YAML file validated against a versioned schema (Pydantic),
+  also exported as JSON Schema for editors, and converted into domain objects that check
+  cross-references before meshing. Quantities are parsed with pint~\cite{pint} and
+  converted to SI at the domain boundary, so \texttt{25 mm}, \texttt{20 degC} and
+  \texttt{5.96e7 S/m} are written as they are.
+\item \textbf{Geometry and mesh.} Gmsh~\cite{Geuzaine2009} primitives, CAD files (STEP,
+  IGES, BREP; regions from solid names, boundaries by position), STL or ready meshes;
+  \texttt{omphys mesh --preview} shows the named regions and boundaries with Gmsh alone.
+\item \textbf{Physics} (separate PyPI packages): heat transfer (conduction, convection,
+  surface-to-surface radiation, contact resistance); electric currents; solid mechanics
+  (linear, hyperelastic and nearly incompressible; static, modal and dynamic; thermal
+  expansion); transport of reacting species; bioheat transfer (Pennes
+  equation~\cite{Pennes1948} with temperature-dependent perfusion, specific absorption
+  rate, Arrhenius thermal damage~\cite{Pearce2013} and the lesion volume); and a PDE
+  written in the model file in coefficient or general (flux, source, storage) form, alone
+  or as coupled systems.
+\item \textbf{Couplings.} Joule heating and thermal expansion, solved monolithically or
+  segregated to a fixed point.
+\item \textbf{Solvers and studies.} FEniCSx~\cite{Baratta2023,Alnaes2014,Scroggs2022Basix}
+  assembles the forms and PETSc~\cite{Balay2023} solves them (SLEPc~\cite{Hernandez2005}
+  for eigenvalues), serially or with MPI; stationary, transient (backward Euler,
+  Crank--Nicolson, adaptive), generalized-$\alpha$ and eigenvalue studies; parameter
+  sweeps.
+\item \textbf{Outputs.} Fields (XDMF), probes and derived quantities, and a manifest of the
+  run: hashes of the inputs, software versions, mesh, CAD mapping and field summaries.
+  Runs and sweeps can stream progress as JSON lines for a graphical front end.
+\item \textbf{Verification.} \texttt{omphys verify} measures the convergence rate of a
+  user-written PDE by the method of manufactured solutions.
+\item \textbf{Installation.} \texttt{pip install omphys} plus the physics packages; the
+  FEM stack from conda-forge or Docker; a one-step Windows installer sets up the FEM
+  engine in WSL2.
+\end{itemize}
+
+% ---------------------------------------------------------------------------------------
+\section{Illustrative examples}
+
+\subsection{A coupled problem from a model file}
+
+Listing~\ref{lst:joule} is an abridged copy of
+\texttt{examples/multiphysics/joule\_wire/model.yaml}: a copper wire, 2~mm in diameter and
+10~cm long, heated by its own current (10~mV between its ends) and cooled by still air.
+The electrical conductivity is tabulated in temperature, so electric currents and heat
+transfer form one coupled group, solved segregated to a fixed point.
+
+\begin{lstlisting}[caption={Joule heating of a copper wire (abridged; the full file adds
+references for the material data and the probes).},label={lst:joule}]
+schema_version: 1
+name: joule_wire
+geometry:
+  space: 2d_axisymmetric
+  regions: [wire]
+  boundaries: [terminal, ground_end, surface]
+  source:
+    primitive: rectangle
+    size: [1 mm, 10 cm]
+    sides: {terminal: ymin, ground_end: ymax, surface: xmax}
+mesh: {max_size: 0.25 mm}
+materials:
+  copper:
+    regions: wire
+    properties:
+      thermal_conductivity: {value: 400 W/(m*K)}
+      electrical_conductivity:
+        table:
+          temperature: [293 K, 313 K, 333 K, 353 K]
+          value: [5.96e7 S/m, 5.52e7 S/m, 5.14e7 S/m, 4.81e7 S/m]
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: terminal, electric_potential: 10 mV}
+      - {type: ground, boundaries: ground_end}
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: convection, boundaries: surface,
+         heat_transfer_coefficient: 20 W/(m^2*K), external_temperature: 293 K}
+couplings:
+  joule: {type: joule_heating, physics: {electric: electric, heat: heat}}
+studies:
+  steady:
+    steps: [{type: stationary, coupling: {tolerance: 1e-8}}]
+\end{lstlisting}
+
+The commands
+\begin{lstlisting}
+omphys validate examples/multiphysics/joule_wire/model.yaml  # check only
+omphys run      examples/multiphysics/joule_wire/model.yaml  # solve
+\end{lstlisting}
+check the file without a FEM engine and then solve it. The run converges in two
+fixed-point iterations and reports a wire temperature of 307.12~K and a Joule power of
+0.1775~W, equal to the heat leaving through the surface; a hand estimate that balances
+Joule heat and convection gives 307.1~K and 0.1775~W
+(\texttt{examples/multiphysics/joule\_wire/README.md}).
+\todo{optional figure: temperature field of this example, rendered from the XDMF output}
+
+\subsection{Verification evidence that runs with the code}
+
+Each physics page of the theory manual (\texttt{docs/theory/}) gives the strong and weak
+forms, assumptions and verification. Convergence is measured with manufactured
+solutions~\cite{Roache2002,Salari2000,Oberkampf2010} as the least-squares slope of the
+$L^2$ error on three meshes or time steps; the tests assert the expected rate within
+$\pm 0.2$ in space and $\pm 0.15$ in time, serially and with two MPI processes
+(Table~\ref{tab:mms}).
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+Physics (source in \texttt{docs/theory/}) & P1 & P2 & P3 \\
+\midrule
+Heat, convection and radiation (\texttt{heat-transfer.md}) & 2.09 & 3.10 & \\
+Heat, data from the model file (\texttt{heat-transfer.md}) & 2.14 & 3.16 & 4.14 \\
+Electric currents, plane 2D (\texttt{electric-currents.md}) & 2.00 & 3.02 & 3.99 \\
+Solid mechanics, 3D (\texttt{solid-mechanics.md}) & 1.93 & 2.92 & \\
+Species transport with SUPG, 3D (\texttt{species-transport.md}) & 1.94 & 2.94 & \\
+Bioheat, perfusion tabulated in $T$ (\texttt{bioheat.md}) & 2.11 & 3.09 & \\
+Joule heating, coupled (\texttt{multiphysics.md}) & 1.99 & 3.11 & \\
+Thermal stress, coupled (\texttt{multiphysics.md}) & 1.96 & 3.09 & \\
+\bottomrule
+\end{tabular}
+\caption{Measured $L^2$ convergence rates (expected $p+1$ for degree $p$).}
+\label{tab:mms}
+\end{table}
+
+In time, heat transfer converges at 1.01 (backward Euler) and 2.00 (Crank--Nicolson), the
+coupled Joule problem at 0.98 and 2.08. Closed forms cover, among others, a cooling slab,
+cantilever deflection and natural frequencies, and the Arrhenius damage (exact at constant
+temperature, order 2 on a ramp) and lesion volume (within half a cell). For a
+user-written PDE, \texttt{omphys verify} measured $L^2$/$H^1$ rates of 2.15/1.08 (P1)
+and 3.26/2.13 (P2), and a weak form with one deliberately altered term gave an $L^2$ rate
+of $-0.19$ and failed (\texttt{pde.md}).
+
+\subsection{Cross-comparison with COMSOL Multiphysics}
+
+Code verification does not show that a real device is solved as an established code
+would, so five cases are compared with COMSOL Multiphysics 6.4
+(\texttt{benchmarks/validation/}). In the first
+(\texttt{heat\_plate\_comsol/README.md}), a steel plate with a heated copper insert
+(internal interface, volume source, convection, 300~s transient), Omphys's stationary
+temperature along a 101-point line (quadratic elements, 2~mm mesh) differs from COMSOL's
+finest mesh by at most 0.0033~K, while COMSOL's own difference between its two finest
+meshes is 0.0092~K; boundary heat flows agree within that spread and balance the 20~W
+source to $10^{-10}$~W; transient point temperatures agree within 0.0017~K.
+\todo{optional figure: Omphys and COMSOL temperature along the line}
+
+% ---------------------------------------------------------------------------------------
+\section{Impact}
+
+% SoftwareX reviewers rate impact on: new research questions, improved pursuit of
+% existing ones, uptake inside or outside the intended community, commercial use
+% (SoftwareX review form). Evidence must be specific; mark anything not yet true.
+
+\textbf{New and improved research questions.} Coupled problems that today require a
+commercial licence (electric currents with Joule heating, bioheat with thermal damage,
+thermal stress) can be set up, solved and audited with open code, and a new equation can
+be written in the model file and verified with \texttt{omphys verify} without touching
+the core. Because every run writes a manifest with input hashes and software versions,
+a result can be regenerated from the model file alone.
+
+\textbf{Use by the authors.} The first research use is the authors' work at the
+Institute of Biomedical Engineering (IEB-UFSC) on pulsed electric field treatment, where
+electric currents and Joule heating are coupled: a first cross-comparison with the
+authors' COMSOL model of two electrodes in saline in a Petri dish is in the repository
+(\texttt{benchmarks/validation/petri\_electrodes\_comsol/}), so that results now obtained
+with a commercial licence can be reproduced with open code. \confirm
+
+\textbf{Teaching and review.} The five COMSOL cross-comparisons, the theory manual and
+\texttt{omphys verify} are reproducible material that a reviewer or a thesis committee
+can rerun without a commercial licence. \todo{courses, theses, external users, talks or
+requests from other groups, if any; SoftwareX reviewers weigh actual uptake}
+
+\textbf{Extensibility.} Physics are packages discovered through entry points, so a group
+can publish its own physics as an \texttt{omphys-<name>} package that gains every study
+type, the units check, the manifest and the convergence tooling.
+
+% ---------------------------------------------------------------------------------------
+\section{Conclusions}
+
+Omphys 0.1.0 (10 December 2026) is published on PyPI as seven packages and archived on
+Zenodo~\cite{Omphys2026}, with documentation, a theory manual, 38 architecture decision
+records and continuous integration that runs linting, strict type checking, architecture
+rules, unit tests and FEM integration tests, including the convergence rates above. It
+offers an open, verified and reproducible path from a declarative model file to coupled
+finite element solutions. Its coverage is far smaller than that of COMSOL or Ansys and it
+has no flow solver yet; planned work includes fluid flow, a graphical front end built on
+the JSON progress stream, and further physics contributed as modules.
+\todo{confirm the roadmap items worth stating}
+
+% ---------------------------------------------------------------------------------------
+\section*{Declaration of generative AI and AI-assisted technologies in the manuscript
+preparation process}
+
+% Elsevier policy: required when AI was used beyond grammar/spelling/reference checks;
+% placed before the references. TODO(author): confirm wording and model versions.
+During the preparation of this work the authors used Anthropic's Claude (Claude Opus
+models, through the Claude Code agent; \todo{confirm versions}) to write most of the
+source code, tests and documentation and the first drafts of this manuscript. After using
+this tool, the authors reviewed and edited the content as needed and take full
+responsibility for the content of the publication. The first author set the requirements
+and scope, made the architecture and modelling decisions (recorded in the ADRs), defined
+the acceptance criteria and the verification and benchmark cases, ran the COMSOL
+comparisons and approved every change; every change reaches the main branch only through
+a pull request with all automated checks passing, and every number in this manuscript is
+copied from measured results in the repository.
+
+\section*{CRediT authorship contribution statement}
+
+\todo{confirm roles (CRediT taxonomy)}
+\textbf{J\^anio Anselmo:} Conceptualization, Software, Methodology, Validation, Writing
+-- original draft. \textbf{Afr\^anio de Castro Ant\^onio J\'unior:} \confirm.
+\textbf{Thiago Anselmo:} \confirm. \textbf{Guilherme Brasil Pintarelli:} Supervision,
+Writing -- review \& editing \confirm. \textbf{Daniela Ota Hisayasu Suzuki:} Supervision,
+Funding acquisition, Writing -- review \& editing \confirm.
+
+\section*{Declaration of competing interest}
+
+The authors declare that they have no known competing financial interests or personal
+relationships that could have appeared to influence the work reported in this paper.
+\todo{confirm; Thiago Anselmo is affiliated with MAPEX Solutions}
+
+\section*{Data availability}
+
+All code, model files, verification tests and benchmark inputs and results are in the
+public repository (\url{https://github.com/janioanselmo/Omphys}) and archived on Zenodo
+(\href{https://doi.org/10.5281/zenodo.25076340}{10.5281/zenodo.25076340}). The COMSOL
+\texttt{.mph} files are not distributed \todo{state why, or deposit them}.
+
+\section*{Acknowledgements}
+
+This work was supported in part by the Brazilian National Council for Scientific and
+Technological Development (CNPq) under Grant 311610/2025-0, by the Coordena\c{c}\~ao de
+Aperfei\c{c}oamento de Pessoal de N\'ivel Superior (CAPES), Finance Code 001, and by the
+Funda\c{c}\~ao de Amparo \`a Pesquisa e Inova\c{c}\~ao do Estado de Santa Catarina
+(FAPESC) under Grants TO 2024TR002224 and TO 2024TR002638. The authors acknowledge the
+Institute of Biomedical Engineering (IEB-UFSC) for institutional support. The project
+builds on the work of the FEniCS, Gmsh, PETSc, SLEPc, pint and FreeCAD communities.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+
+\end{document}
