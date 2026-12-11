@@ -73,6 +73,9 @@ Danckwerts inlet sits slightly above `T_inlet`. Both are listed in the compariso
 | `build_models.py` | writes `runs/<variant>.yaml`: the template with `parameters` and the case `sweep` |
 | `run_variants.sh` | builds, sweeps every variant (`--jobs 2`), compares |
 | `compare.py` | stage 0, stage 1 and E3 comparison; skips cleanly without the private data |
+| `model_micro.template.yaml` | stage 2b: the cell-scale electric model without pores |
+| `build_micro_mesh.py` | stage 2b: Gmsh mesh of the layered cell (structured shells) |
+| `compare_micro.py` | stage 2b: exact solution of the layered sphere, verification, E4 |
 
 Numerical variants (in `build_models.py`): stage 1, temperature P1 and P2 on triangles
 of `max_size` 0.1 mm and 0.05 mm with Δt = 0.01 s, and P2, 0.05 mm with Δt = 0.005 s;
@@ -194,3 +197,71 @@ or kelvin differences, which give none of the reference's values.
 against the converged reference (E3) rather than the published v1.3 run, whose time
 tolerance leaves it ~3 % of the rise low; the published run is not a valid reference at
 the 1 % level. The comparison with v1.3 stays in `compare.py` as a record.
+
+## Stage 2b: the cell-scale electric model without pores
+
+**Problem.** Axisymmetric (r, z): a spherical cell of radius `R_cell` centred at the
+origin, with two concentric shells from the outside in, a wall (`d_wall`) and a
+membrane (`d_membrane`), then the cytoplasm; around it a box of medium,
+r ∈ [0, `r_micro`], z ∈ [−`micro_distance`/2, `micro_distance`/2]. Steady electric
+currents (`electric_currents`, P2), one constant conductivity per region (the
+membrane without pores); potential `E_macro · micro_distance` on the top
+(`E_macro = V_applied / H_channel`, the macro field), ground on the bottom, insulated
+outer side, the axis. Values in the `micro` block of `parameters.local.yaml`.
+
+**Mesh.** Omphys's primitives are rectangles, and a membrane a few nanometres thick
+on a cell micrometres wide needs a structured mesh in the layers: `build_micro_mesh.py`
+writes it with the Gmsh API (both shells transfinite, `5·2^L` elements across each
+and `60·2^L` along the half circle; triangles growing by 1.15 per element away from
+the cell elsewhere) and the model reads it through the mesh-file source
+(`unit: um`). Levels L = 1, 2, 3 (`micro_L*`, 10 to 40 elements across each shell);
+the angles k·3° are mesh nodes on every level.
+
+**Quantities** (generic features only):
+
+- Vm(θ) and Vw(θ), θ from the top pole every 3°: as |E|·d on the mid-line of the shell
+  (the reference's definition; point probes of the derived field `electric_field_norm`)
+  and as the jump of the potential across the shell (probes on both faces);
+- Vm and Vw at the reference's pole probes, (0, R − d_w − d_m/2) and (0, R − d_w/2);
+- the terminal current (the consistent `current` of the top boundary);
+- the mean of |∇V|·d over each shell (`output.region_integrals`, ADR 0041).
+
+The mid-lines are arcs; Omphys's probes are points and straight lines, so
+`build_models.py` writes one point probe per angle and line.
+
+**Verification.** The same cell in a box 40 times its radius (`micro_far_L*`)
+against the exact solution of concentric spheres in a uniform field
+(`compare_micro.LayeredSphere`: (A_k ρ + B_k/ρ²) cos θ per layer, continuity of the
+potential and of the normal current at each interface). Largest error over θ, as a
+fraction of the largest exact value:
+
+| level | triangles | Vm (jump) | Vm (\|E\| d_m) | Vw (jump) | Vw (\|E\| d_w) | current |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 10 336 | 6.2e-5 | 4.9e-4 | 2.5e-4 | 3.4e-4 | 2.8e-9 |
+| 2 | 31 590 | 1.9e-5 | 1.9e-4 | 5.2e-5 | 3.4e-5 | 7.5e-10 |
+| 3 | 109 382 | 8.2e-6 | 7.3e-5 | 1.5e-5 | 9.0e-6 | 2.4e-10 |
+
+Observed rates (log₂ of the ratio between levels) 1.2–3.3; the jump of Vm at level 3
+approaches the box's own effect on the cell, about (R/L)³ ~ 1e-5. The current is
+compared with the dilute limit σ₀ g π r² (1 − 3 f β) (f the cell's volume fraction,
+β its dipole coefficient). The same check with generic values (thicker shells, other
+conductivities, a box 20 radii wide, level 1) is an integration test,
+`modules/electric/tests/integration/test_electric_layered_sphere.py` (serial and
+`mpirun -n 2`).
+
+**The reference's box** (`micro_L1`–`micro_L3`, the two cases of `MICRO_CASES`): the
+values at the pole change by less than 6e-5 (Vm) and 1.3e-3 (Vw, a small radial
+field) between levels 1 and 2, by 4e-5 and 3.4e-4 between levels 2 and 3, the
+current by 1.4e-6 and 3.5e-7; the two definitions of Vm at the pole differ by
+3e-5 at level 3. The box itself lowers Vm at the pole by about 0.6 % from the
+infinite-medium value. Absolute values were reported to the author.
+
+**Against E4** (the COMSOL counterpart, pore-free, stationary; folder in
+`OMPHYS_COMSOL_E4`, tables `e4_*.csv`): Vm and Vw at the pole within 0.5 %, Vm(θ)
+RMS within 1 % of its largest value, current within 0.5 % (provisional tolerances).
+Without the folder `compare_micro.py` says `skipped`.
+
+```bash
+bash run_variants.sh micro_far_L1 micro_far_L2 micro_far_L3 micro_L1 micro_L2 micro_L3
+OMPHYS_COMSOL_E4=/path/to/e4 python compare_micro.py --out /private/folder
+```

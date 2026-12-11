@@ -28,6 +28,19 @@ parameters:
   edge_smoothing: <time>           # half-width of the smoothed pulse edges
   n_pulses: <integer>              # pulses in the cell-scale model
 
+# Stage 2b: the cell-scale electric model without pores (model_micro.template.yaml).
+# A sphere of radius R_cell with a wall and a membrane (outside in), in a box of
+# medium of radius r_micro and height micro_distance; the medium's conductivity is
+# `sigma` above.
+micro:
+  R_cell: <length>                 # outer radius of the cell (wall included)
+  d_wall: <length>                 # wall thickness
+  d_membrane: <length>             # membrane thickness
+  r_micro: <length>                # radius of the box of medium
+  sigma_wall: <S/m>                # conductivity of the wall
+  sigma_membrane: <S/m>            # conductivity of the membrane (no pores)
+  sigma_cytoplasm: <S/m>           # conductivity of the cytoplasm
+
 # One entry per case: the swept values and the reference files, relative to the
 # folder in the environment variable OMPHYS_THESIS_DATA.
 cases:

@@ -1,0 +1,59 @@
+# Cell-scale electric model without pores, stage 2b of the benchmark.
+#
+# A spherical cell (radius R_cell) with a wall (d_wall) and a membrane (d_membrane),
+# in a box of medium (r_micro by micro_distance) in the axisymmetric (r, z) half plane;
+# steady electric currents with one conductivity per region:
+#     div(sigma grad V) = 0,   V = V_micro on top, 0 on the bottom, insulated outside,
+#     V_micro = E_macro * micro_distance,   E_macro = V_applied / H_channel.
+# The mesh is a Gmsh file written by build_micro_mesh.py (structured layers in the
+# shells); build_models.py replaces MESH_FILE with it, adds the parameters, the probes
+# along the mid-lines of the membrane and of the wall, and the sweep over the cases.
+# Every value is a parameter ($name). Do not run this file directly.
+schema_version: 1
+name: pef_cell_micro
+description: Layered spherical cell in a uniform field, pore-free steady electric currents.
+
+geometry:
+  space: 2d_axisymmetric
+  regions: [medium, wall, membrane, cytoplasm]
+  boundaries: [top, bottom, outer, axis]
+  source:
+    mesh: MESH_FILE
+    unit: um
+
+materials:
+  medium: {regions: medium, properties: {electrical_conductivity: $sigma_medium}}
+  wall: {regions: wall, properties: {electrical_conductivity: $sigma_wall}}
+  membrane: {regions: membrane, properties: {electrical_conductivity: $sigma_membrane}}
+  cytoplasm: {regions: cytoplasm, properties: {electrical_conductivity: $sigma_cytoplasm}}
+
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: top, electric_potential: $(V_applied/H_channel*micro_distance)}
+      - {type: ground, boundaries: bottom}
+
+studies:
+  micro:
+    steps:
+      - type: stationary
+
+output:
+  formats: [xdmf]
+  region_integrals:
+    # Mean transmembrane voltage |E| d_m over the membrane (weight 2 pi r).
+    membrane_mean_vm:
+      expression: "norm(grad(electric_potential))*d_membrane"
+      regions: membrane
+      operation: mean
+    wall_mean_vw:
+      expression: "norm(grad(electric_potential))*d_wall"
+      regions: wall
+      operation: mean
+
+probes:
+  # The pole probes of the reference: membrane and wall mid-lines on the axis.
+  pole_membrane: {point: [0 m, $(R_cell - d_wall - d_membrane/2)]}
+  pole_wall: {point: [0 m, $(R_cell - d_wall/2)]}
