@@ -35,12 +35,15 @@ the same integrals are the weak form of the physical divergence in
 :meth:`PdeFenicsxFormulation.nonlinear` (Newton, Jacobian by UFL); so does a
 term of ``a`` whose coefficient depends on time (the backend assembles ``a``
 once). Coefficients that read only fields of other physics stay in ``a`` and
-``L`` (ADR 0018). ``mass`` (:math:`e_a`) is ignored by stationary steps and
+``L`` (ADR 0018), including those that read their gradients, ``diff(w, x)``
+(ADR 0026, PR 7): a system is several ``pde`` physics solved as a coupled
+group, segregated or monolithic. ``mass`` (:math:`e_a`) is ignored by stationary steps and
 refused by transient ones until Omphys has a second-order time scheme.
 
 **Cell Péclet number.** With ``convection`` or ``conservative_convection``
-that does not depend on the field, :meth:`PdeFenicsxFormulation.stationary`
-measures :math:`Pe_h = |\mathbf{v}| h / (2 c_v)` on every cell, with
+that does not depend on a field (its own or another physics'),
+:meth:`PdeFenicsxFormulation.stationary` measures
+:math:`Pe_h = |\mathbf{v}| h / (2 c_v)` on every cell, with
 :math:`\mathbf{v} = \alpha + \beta`, :math:`h` the cell diameter and
 :math:`c_v = \mathbf{v} \cdot c \mathbf{v} / |\mathbf{v}|^2` the diffusion
 along the flow, and leaves a note above 1: the plain Galerkin method
@@ -58,7 +61,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.expressions import Expression, constant_value
+from omphys.domain.expressions import Dependence, Expression, constant_value
 from omphys.domain.physics import ParameterValue, PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import (
@@ -405,7 +408,9 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
     """Largest cell Péclet number of the convection terms, or ``None`` if there is none.
 
     ``None`` too when a convection or diffusion coefficient depends on the
-    physics' own field (the number would change with the solution).
+    physics' own field (the number would change with the solution) or on the
+    field of another physics (in a coupled group the forms are built before
+    that field is solved, ADR 0018, so its values are not known here).
     """
     import numpy as np
     import ufl
@@ -429,7 +434,7 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
         if not flows or diffusion is None:
             continue
         scalars = [s for item in (*flows, diffusion) for s in _scalars(item)]
-        if any("own" in _depends(s, own) for s in scalars):
+        if any(Dependence.FIELD in _depends(s, own) for s in scalars):
             return None
         velocity: Any = ufl.as_vector([0.0] * dim)
         for flow in flows:
