@@ -6,15 +6,22 @@ fields are written.
 Planned: ``ResultSet``, ``DerivedQuantity``, ``FieldSnapshot``.
 """
 
-from omphys.domain.results.output import OutputFormat, OutputSettings
+from omphys.domain.results.output import (
+    IntegralOperation,
+    OutputFormat,
+    OutputSettings,
+    RegionIntegral,
+)
 from omphys.domain.results.probes import MIN_LINE_POINTS, LineProbe, Point, PointProbe, Probe
 
 __all__ = [
     "MIN_LINE_POINTS",
+    "IntegralOperation",
     "LineProbe",
     "OutputFormat",
     "OutputSettings",
     "Point",
     "PointProbe",
     "Probe",
+    "RegionIntegral",
 ]

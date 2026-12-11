@@ -12,6 +12,7 @@ from omphys.domain.expressions import (
     Scope,
     TestFunction,
     check,
+    constant_value,
     parse,
 )
 from omphys.domain.physics import ParameterSpec
@@ -20,6 +21,8 @@ from omphys.domain.shared import Dimension, Identifier
 KELVIN = Dimension(temperature=Fraction(1))
 WEAK = Scope.of({"u": KELVIN, "w": KELVIN}, ("x", "y"), derivatives=("u",), tests=("u",))
 PLAIN = Scope.of({"u": KELVIN}, ("x", "y"), derivatives=("u",))
+NO_DERIVATIVES = Scope.of({"u": KELVIN}, ("x", "y"))
+METRE = Dimension(length=Fraction(1))
 
 
 def test_test_parses_into_a_test_function_node() -> None:
@@ -89,11 +92,55 @@ def test_weak_contributions_are_refused_with_the_column(
     assert error.value.column == column
 
 
-@pytest.mark.parametrize("text", ["test(u)", "grad(u)", "dot(grad(u), grad(u))", "inner(u, u)"])
-def test_weak_operators_are_refused_outside_a_weak_contribution(text: str) -> None:
+def test_the_test_function_is_refused_outside_a_weak_contribution() -> None:
     with pytest.raises(ExpressionError, match="available only in the weak form") as error:
-        check(Expression.parse(text), PLAIN)
+        check(Expression.parse("test(u)"), PLAIN)
     assert error.value.column == 1
+
+
+@pytest.mark.parametrize("text", ["grad(u)", "dot(grad(u), grad(u))", "inner(u, u)"])
+def test_gradients_are_refused_where_derivatives_are_not_allowed(text: str) -> None:
+    with pytest.raises(ExpressionError, match="gradients are available in") as error:
+        check(Expression.parse(text), NO_DERIVATIVES)
+    assert error.value.column == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "dimension"),
+    [
+        ("norm(grad(u))", KELVIN / METRE),
+        ("dot(grad(u), grad(u))", KELVIN**2 / METRE**2),
+        ("norm(u)", KELVIN),
+    ],
+)
+def test_gradients_and_norm_are_allowed_where_derivatives_are(
+    text: str, dimension: Dimension | None
+) -> None:
+    checked = check(Expression.parse(text), PLAIN)
+    if dimension is not None:
+        assert checked.dimension == dimension
+    assert checked.depends_on == frozenset({Dependence.FIELD})
+
+
+def test_norm_of_a_scalar_is_allowed_everywhere_and_folds() -> None:
+    assert check(Expression.parse("norm(-2[K])"), NO_DERIVATIVES).dimension == KELVIN
+    assert constant_value(Expression.parse("norm(-2)")) == 2
+
+
+def test_a_vector_value_is_refused_outside_a_weak_contribution() -> None:
+    with pytest.raises(ExpressionError, match="the value is a vector; make a scalar with norm"):
+        check(Expression.parse("grad(u)"), PLAIN)
+
+
+def test_norm_cannot_hold_the_test_function() -> None:
+    with pytest.raises(ExpressionError, match="cannot be inside norm"):
+        check(Expression.parse("norm(grad(test(u)))*1[K/m]"), WEAK)
+
+
+def test_grad_of_a_field_without_derivatives_is_refused() -> None:
+    scope = Scope.of({"u": KELVIN, "w": KELVIN}, ("x", "y"), derivatives=("u",))
+    with pytest.raises(ExpressionError, match="grad of 'w' is not allowed here"):
+        check(Expression.parse("norm(grad(w))"), scope)
 
 
 @pytest.mark.parametrize(

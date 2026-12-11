@@ -32,7 +32,14 @@ coordinate of the scope, dimension of ``a`` per metre), ``dot(a, b)`` and
   ``if``; the whole expression has degree 1.
 
 ``grad`` of a value that reads a field needs that field in ``derivatives``,
-as ``diff`` does. Outside a weak scope the four names are refused.
+as ``diff`` does. ``test`` is refused outside a weak scope.
+
+**Gradients outside weak forms** (ADR 0041). ``grad``, ``dot`` and ``inner``
+are also allowed in a scope that lists ``derivatives`` (the coefficients of a
+``pde``, region integrals), with the same shape rules; ``norm(a)`` is the
+Euclidean norm of a vector (``norm(grad(V))``, the dimension of ``a``) or the
+absolute value of a scalar, allowed everywhere (it cannot hold the test
+function). The whole expression must be a scalar.
 
 The checker also warns when an absolute temperature literal (a lone
 ``[degC]`` or ``[degF]``) is added to another absolute temperature, or
@@ -50,6 +57,7 @@ from fractions import Fraction
 from omphys.domain.expressions.errors import ExpressionError, ExpressionWarning
 from omphys.domain.expressions.nodes import (
     COORDINATES,
+    NORM,
     TABLE_TIME,
     TIME,
     VECTOR_FUNCTIONS,
@@ -83,6 +91,7 @@ _MATH: dict[str, Callable[..., float]] = {
     "tanh": math.tanh,
     "sqrt": math.sqrt,
     "abs": abs,
+    "norm": abs,
     "min": min,
     "max": max,
     "atan2": math.atan2,
@@ -227,6 +236,15 @@ class _Checker:
 
     def weak_only(self, name: str, node: Node) -> None:
         """Refuse a weak-form operator outside the scope of a weak contribution."""
+        if name in VECTOR_FUNCTIONS and (self.scope.tests or self.scope.derivatives):
+            return  # gradients wherever derivatives are allowed (ADR 0041)
+        if name in VECTOR_FUNCTIONS:
+            msg = (
+                f"{name} is not available here; gradients are available in the coefficients "
+                "and weak form of a pde physics and in output.region_integrals (ADR 0026, "
+                "ADR 0041)"
+            )
+            raise self.fail(msg, node)
         if not self.scope.tests:
             msg = (
                 f"{name} is available only in the weak form of a pde physics "
@@ -448,6 +466,16 @@ class _Checker:
         name = node.function
         if name in VECTOR_FUNCTIONS:
             return self.vector_call(node)
+        if name == NORM:
+            (argument,) = node.arguments
+            info = self.number(argument)
+            if info.tests:
+                msg = (
+                    "the test function cannot be inside norm: a weak contribution is linear in it"
+                )
+                raise self.fail(msg, argument)
+            constant = None if info.shape or info.constant is None else abs(info.constant)
+            return _Info(False, info.dimension, constant)
         args = [self.plain(a, name) for a in node.arguments]
         constants = [a.constant for a in args]
         folded = _apply(name, constants)
@@ -598,6 +626,9 @@ def check(expression: Expression, scope: Scope | None = None) -> Checked:
                 f"in -inner(grad({scope.tests[0]}), grad(test({scope.tests[0]})))"
             )
             raise ExpressionError(msg, expression.text, 0, len(expression.text))
+    elif info.shape:
+        msg = "the value is a vector; make a scalar with norm(a), dot(a, b) or inner(a, b)"
+        raise ExpressionError(msg, expression.text, 0, len(expression.text))
     return Checked(info.dimension, expression.depends_on(), tuple(checker.warnings))
 
 

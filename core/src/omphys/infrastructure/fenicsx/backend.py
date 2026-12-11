@@ -74,6 +74,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
+from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.state import (
     StateVariableOutput,
     is_state_key,
@@ -413,6 +414,7 @@ class FenicsxSolverBackend:
                                     member.store,
                                     subdomains.entity_maps,
                                     subdomains.points_of(str(member.setup.label)),
+                                    solved_aggregates=False,  # RegionSeries (ADR 0041)
                                 )
                                 derived.extend(member.accumulated)
                                 solved.append(
@@ -478,6 +480,7 @@ class FenicsxSolverBackend:
                             frozen,
                             entity_maps=subdomains.entity_maps,
                             points=sampled_on,
+                            solved_aggregates=bool(contact_interfaces(setup)),
                         )
                         derived.extend(accumulated)
                     nonlocal_entries.extend(
@@ -750,6 +753,16 @@ class FenicsxSolverBackend:
                 )
                 raise SimulationError(msg)
             _refuse_mixed(model, [str(setup.label)], "with contact interfaces")
+            skipped = [
+                str(item.name)
+                for item in model.output.region_integrals
+                if model.integral_physics(item).label == setup.label
+            ]
+            if skipped and notes is not None:
+                notes.append(
+                    f"physics {setup.label}: region integrals ({', '.join(skipped)}) are not "
+                    "evaluated on a field broken on contact interfaces yet (ADR 0041)"
+                )
             return self._solve_broken(
                 model,
                 mesh,
@@ -802,11 +815,15 @@ class FenicsxSolverBackend:
             else ProbeOutput(output_dir, stem, points, forms.field_name, variable.si_symbol)
         )
         monitor = TableRangeMonitor(context, forms.field_name, variable.si_unit)
+        series = RegionSeries(
+            model, context, setup, forms.field_name, variable.si_symbol, output_dir, stem
+        )  # ADR 0041
         with (
             FieldOutput(
                 output_dir, stem, view.space, forms.field_name, model.output.formats
             ) as output,
             sampler if sampler is not None else nullcontext(),
+            series,
         ):
             try:
                 if isinstance(step, Stationary) and terms is None:
@@ -906,6 +923,7 @@ class FenicsxSolverBackend:
                                 rate.write(stepper.acceleration, at)
                             if sampler is not None:
                                 sampler.write(stepper.state, at)
+                            series.write(at, stepper.state)
                             kinetic, strain = stepper.energies()
                             energies.append(
                                 {
@@ -990,6 +1008,7 @@ class FenicsxSolverBackend:
                         output.write(shown, at)
                         if sampler is not None:
                             sampler.write(shown, at)
+                        series.write(at, shown)
                         tracked.write(at)
 
                     def observe(at: float, state: Any) -> None:
@@ -1038,6 +1057,10 @@ class FenicsxSolverBackend:
                 output.write(shown)
                 if sampler is not None:
                     sampler.write(shown, now)
+                series.write(now, shown)
+        if accumulated is not None and series:
+            accumulated.files.extend(series.files)
+            accumulated.quantities.extend(series.keep(instant))
         states[label] = uh
         if not (isinstance(step, Transient) and _dynamic(setup)):
             states.pop(label + VELOCITY_KEY, None)  # a static result: the next start is at rest
