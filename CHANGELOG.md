@@ -63,6 +63,18 @@ All notable changes to this project are documented here. The format follows
   when the key is not in the file). YAML syntax errors carry their column, a repeated key its
   location, an empty file line 1. `YamlDocumentReader.parse(text, origin)` and the
   `DocumentParser` port; `validate_document` is the shared use case.
+- Hyperelastic plane stress (ticket `SOLID_MECHANICS_MODULE`, ADR 0034):
+  `solid_mechanics_plane_stress` takes `options: {material_model: neo_hookean}` or
+  `saint_venant_kirchhoff` (thin plates in large deformations). The out-of-plane stretch λ₃
+  is eliminated point by point with S₃₃ = 0: in closed form for Saint Venant-Kirchhoff (the 2D
+  law with the λ* of linear plane stress), by six Newton steps in ln λ₃² written into the UFL
+  expression for neo-Hookean (P₂ = μ (F₂ − λ₃² F₂⁻ᵀ)); Newton's Jacobian includes λ₃. The
+  follower pressure acts on the edge thinned by λ₃; new derived field `out_of_plane_stretch`.
+  Verified serially and with `mpirun -n 2`: MMS with large displacements, L2 rates neo-Hookean
+  P1 1.98, P2 2.97, Saint Venant-Kirchhoff P1 1.96, P2 2.97; uniaxial
+  tension of a thin plate against the closed form to 1e-9 (displacement, reaction, thickness
+  ratio, Cauchy and von Mises stress; by displacement, dead traction and follower pressure;
+  stretched and compressed); small strains equal to linear plane stress.
 
 ### Fixed
 
