@@ -20,17 +20,61 @@ It is built on proven open-source tools ([FEniCSx](https://fenicsproject.org/),
 **module by module**: each field enters as a package that plugs into a
 physics-agnostic core.
 
-> **Status: pre-alpha (phase 1).** The core, the model file, the Gmsh and
-> FEniCSx adapters and the first physics (heat transfer) run end to end and are
-> verified; the cross-comparison with a COMSOL case is pending. Nothing here is
-> ready for research use yet.
+> **Status: pre-alpha.** Phase 1 is complete: the core, the model file, the Gmsh and
+> FEniCSx adapters and heat transfer run end to end, are verified and agree with COMSOL
+> reference cases. The other modules below run and are verified, but the model file and
+> the APIs may still change; nothing here is ready for research use yet.
 
-## Why
+## Why Omphys: what it adds
 
-Commercial multiphysics suites are powerful but expensive, closed and hard to
-reproduce. Open FEM libraries are excellent but demand that every user writes
-weak forms. omphys sits in between: a declarative model file on top of a
-modern FEM engine, with **mandatory verification for every module**.
+Omphys is **equation-based, verified and reproducible multiphysics simulation, in the
+open**. In approach it is closer to COMSOL (physics chosen in a model description,
+equations you can type yourself, couplings between them) than to a fixed set of solvers;
+in licence and transparency it is open source on top of FEniCSx. What it adds:
+
+- **Your own PDE in the model file.** The `pde` physics takes a scalar equation in
+  *coefficient form* or *general form* (flux, source, storage), written as expressions with
+  units, unit-checked against the field and translated to UFL by the module. A restricted
+  weak form is planned ([ADR 0026](docs/adr/0026-generic-pde.md)), not yet available.
+  See the [`pde` reference](docs/reference/pde.md).
+- **Bioheat transfer** (`omphys-bio`): Pennes' equation with Arrhenius thermal damage,
+  the lesion volume (damaged volume) reported per run, and SAR as a source, given or
+  derived from Joule heating ([theory](docs/theory/bioheat.md)).
+- **Species transport with reactions:** several diluted species, first-order, power-law
+  and Michaelis–Menten kinetics with an Arrhenius factor, SUPG stabilisation
+  ([theory](docs/theory/species-transport.md)).
+- **Built-in verification.** Every physics ships method-of-manufactured-solutions
+  convergence rates and analytical cases, run in CI and documented in the
+  [theory pages](docs/theory/index.md); `omphys verify` runs the same convergence study on
+  an equation you wrote ([how-to](docs/how-to/verify-your-own-equation.md)); heat-transfer
+  cases are cross-compared with COMSOL 6.4 in [`benchmarks/validation`](benchmarks/validation/README.md).
+- **Reproducible runs.** Each `omphys run` writes a `manifest.json` with the SHA-256 of
+  the model (and of the CAD file), the Omphys, Python and platform versions, the mesh
+  (cells, vertices), each physics' element degree and parameters in SI units (and, for `pde`, the
+  equation), and the field summaries with their units.
+- **Explicit units, checked early.** Every value carries a unit; `omphys validate` checks
+  dimensions (also inside expressions) without the FEM engine, also on Windows, and
+  reports each problem with file, line, field and column.
+- **Independent of any GUI.** A command line (`validate`, `run`, `sweep`, `verify`,
+  `mesh`), a Python API, parameter sweeps, MPI (`mpirun -n 4 omphys run ...`), higher-order
+  Lagrange elements (up to degree 3 where the physics offers it) and adaptive time stepping. FreeCAD is optional: an add-on
+  workbench drives Omphys from FreeCAD, but nothing in the core needs it.
+- **New physics as packages.** Each physics or coupling is a separately installable
+  Python package found through entry points, under the same verification rules
+  ([create a module](docs/how-to/create-a-module.md)).
+
+Where Omphys overlaps with what already exists, it says so. Heat transfer, solid
+mechanics, electric fields and thermo-mechanical couplings are also available in
+FreeCAD's FEM workbench through Elmer and CalculiX, which are mature and broader in
+several respects. For those problems Omphys's contribution is the verification, the run
+manifest and the use from scripts, the CLI or Python without a GUI.
+
+| | Omphys | FreeCAD FEM + Elmer / CalculiX | COMSOL Multiphysics |
+| --- | --- | --- | --- |
+| Licence | Open source (BSD-3-Clause) | Open source (LGPL / GPL) | Commercial, closed source |
+| Problem described in | A YAML text file, run from the CLI or the Python API | A FreeCAD document, built in the GUI or by Python script | An `.mph` model, built in the GUI or through its APIs |
+| Heat transfer, solid mechanics, thermo-mechanical coupling | Yes | Yes | Yes |
+| Equations typed by the user | Coefficient and general form; weak form planned | No (built-in equations) | Coefficient, general and weak form |
 
 ## Architecture at a glance
 
@@ -91,6 +135,8 @@ omphys modules
 
 `omphys validate` works with that alone; `omphys run` also needs the FEM stack (dolfinx,
 PETSc, MPI, Gmsh) from conda-forge or Docker, as below. On Windows, use WSL2 or Docker.
+On Linux, `Omphys-<version>-Linux-x86_64.sh` from a release installs everything in one step
+([how-to](https://janioanselmo.github.io/Omphys/how-to/install-on-linux.html)).
 
 ## Getting started (development)
 

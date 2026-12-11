@@ -1,0 +1,163 @@
+# Linux installer (ADR 0030, Decision 4): Omphys-<version>-Linux-x86_64.sh, built with conda
+# constructor from conda-lock.yml (the same lock as the engine image) and the Omphys wheels plus
+# their PyPI dependencies pinned by uv.lock, bundled and installed offline by post_install.sh.
+# installer/constructor/build.sh does the work; this workflow then installs it in batch mode
+# into a new prefix and runs it (smoke test), as a user would.
+#
+# - Pull requests that touch the installer, and by hand (Actions -> Linux installer -> Run
+#   workflow): build and test; the installer is kept as a run artifact for a week.
+# - release.yml calls it with release: true, with the wheels it is about to upload (artifact
+#   dist); release.yml attaches the tested installer to the GitHub release.
+# No macOS installer yet: conda-lock.yml covers linux-64 only (ADR 0030, note of 2026-12-11).
+name: Linux installer
+
+on:
+  pull_request:
+    paths:
+      - "installer/constructor/**"
+      - "docker/licence_inventory.py"
+      - "conda-lock.yml"
+      - "uv.lock"
+      - ".github/workflows/installer.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release tag (vX.Y.Z) or version"
+        type: string
+        required: true
+      release:
+        description: "Use the release's wheels (artifact dist)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Build and test the Linux installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      RELEASE: ${{ inputs.release == true }}
+      INPUT_VERSION: ${{ inputs.version }}
+      UCX_TLS: self,sm,tcp # see ci.yml
+      CONSTRUCTOR_VERSION: "3.17.3"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Free disk space (scratch environment, constructor cache and the install)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # no cache in a publishing workflow (cache poisoning)
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-name: constructor
+          create-args: constructor=${{ env.CONSTRUCTOR_VERSION }}
+          cache-environment: false
+      - name: Version
+        run: |
+          version=${INPUT_VERSION#v}
+          if [ -z "$version" ]; then version="dev-${GITHUB_SHA::7}"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Installer version: $version"
+      - name: The release's distributions
+        if: env.RELEASE == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Build the distributions (as release.yml does)
+        if: env.RELEASE != 'true'
+        run: uv run --no-project python scripts/release.py build dist
+      - name: Pinned PyPI dependencies (uv.lock)
+        run: sh docker/export-requirements.sh dist/requirements.txt
+      - name: Build the installer
+        run: |
+          start=$(date +%s)
+          MICROMAMBA="$MAMBA_EXE" CONSTRUCTOR="$MAMBA_ROOT_PREFIX/envs/constructor/bin/constructor" \
+            bash installer/constructor/build.sh "$VERSION" dist assets
+          seconds=$(( $(date +%s) - start ))
+          bytes=$(stat -c %s "assets/Omphys-$VERSION-Linux-x86_64.sh")
+          {
+            echo "## Linux installer $VERSION"
+            echo
+            echo "| Measure | Value |"
+            echo "| --- | --- |"
+            echo "| Build (scratch environment, inventory, constructor) | ${seconds} s |"
+            echo "| Omphys-$VERSION-Linux-x86_64.sh | $(( bytes / 1000000 )) MB |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      # As a user would: batch mode (-b accepts the licence), a new prefix, a clean HOME so that
+      # the engine file lands in its config folder; then a shell without conda on the PATH.
+      - name: Install in batch mode into a new prefix
+        run: |
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          prefix="$RUNNER_TEMP/omphys-$VERSION" # conda refuses spaces in a prefix
+          start=$(date +%s)
+          # A clean environment (no conda variables, no XDG_CONFIG_HOME of the runner).
+          env -i HOME="$HOME" PATH=/usr/bin:/bin \
+            bash "assets/Omphys-$VERSION-Linux-x86_64.sh" -b -p "$prefix"
+          seconds=$(( $(date +%s) - start ))
+          kb=$(du -sk "$prefix" | cut -f1)
+          {
+            echo "| Batch install | ${seconds} s |"
+            echo "| Installed size | $(( kb / 1000 )) MB |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "PREFIX_DIR=$prefix" >> "$GITHUB_ENV"
+      - name: Smoke test (engine file, versions, modules, one example)
+        run: |
+          export HOME="$RUNNER_TEMP/home"
+          clean=(env -i HOME="$HOME" PATH=/usr/bin:/bin UCX_TLS="$UCX_TLS")
+          launchers="$PREFIX_DIR/launchers"
+          # The engine file, in this user's config folder, with the launchers' absolute paths.
+          engine="$HOME/.config/omphys/engine.json"
+          cat "$engine"
+          python3 - "$engine" "$launchers" <<'EOF'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          assert data["mode"] == "native", data
+          assert data["omphys"] == sys.argv[2] + "/omphys", data
+          assert data["gmsh"] == sys.argv[2] + "/gmsh", data
+          assert data["version"], data
+          EOF
+          # As FreeCAD runs it in native mode: the absolute path, a bare PATH.
+          "${clean[@]}" "$launchers/omphys" --version
+          "${clean[@]}" "$launchers/gmsh" --version
+          "${clean[@]}" "$launchers/omphys" modules | tee "$RUNNER_TEMP/modules.txt"
+          grep -q 'heat' "$RUNNER_TEMP/modules.txt"
+          if grep -qE '^ *ERR' "$RUNNER_TEMP/modules.txt"; then exit 1; fi
+          test -s "$PREFIX_DIR/share/omphys/licences.md"
+          ls -d "$PREFIX_DIR"/share/licenses/conda/gmsh-[0-9]*  # <name>-<version>-<build>
+          # One example, solved (FFCx compiles with the environment's gcc), in a copy.
+          work="$RUNNER_TEMP/example"
+          cp -r examples/thermal/heated_plate "$work"
+          (cd "$work" && "${clean[@]}" "$launchers/omphys" run model.yaml)
+          ls -R "$work" | head -n 40
+          # Two MPI processes through the launcher.
+          (cd "$work" && "${clean[@]}" "$launchers/mpirun" -n 2 "$launchers/omphys" run model.yaml)
+      - name: SHA-256
+        run: |
+          (cd assets && sha256sum -- * > "Omphys-$VERSION-Linux-x86_64-SHA256SUMS.txt")
+          {
+            echo
+            echo '```text'
+            cat "assets/Omphys-$VERSION-Linux-x86_64-SHA256SUMS.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-linux
+          path: assets/
+          if-no-files-found: error
+          retention-days: 7
