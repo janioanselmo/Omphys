@@ -177,3 +177,7 @@ inputs are not permitted"), which is the right failure.
    user's units as an option later?
 5. **Sweeping several studies or a non-parameter setting** (element degree, scheme):
    left out; the degree could become a parameter if wanted.
+
+## Author's answers
+
+Jânio, 2026-12-11: *"sim, aceito tudo, pode seguir"*: every question above is answered with its recommendation.
