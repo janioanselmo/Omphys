@@ -1,0 +1,194 @@
+"""Live validation of the model being edited (ADR 0036 §4): problems located at nodes and fields.
+
+:func:`validate` checks a model text with ``api.validate_text`` (in the GUI's own process:
+Omphys and its modules are pure Python, no FEM engine) and turns its problems, warnings and
+notes into :class:`Finding` rows with a key path; :func:`node_marks` says which tree nodes
+show a marker. The Qt front runs :func:`validate` in a worker thread, 300 ms after the last
+edit, and drops results older than the text shown.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+from omphys_gui.model.document import KeyPath
+from omphys_gui.model.outline import OutlineNode, find
+
+
+class Severity(StrEnum):
+    """How bad a finding is; the order is the order of importance."""
+
+    ERROR = "error"
+    WARNING = "warning"
+    NOTE = "note"
+
+
+_RANK = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.NOTE: 2}
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    """One problem, warning or note of the model.
+
+    Parameters
+    ----------
+    severity : Severity
+        Error (the model cannot run), warning (legal but suspicious) or note.
+    message : str
+        What was found.
+    path : KeyPath, optional
+        Where in the model; empty for the model as a whole or a YAML syntax error.
+    line : int or None, optional
+        1-based line of the text.
+    column : int or None, optional
+        1-based column (YAML syntax and expressions).
+    """
+
+    severity: Severity
+    message: str
+    path: KeyPath = ()
+    line: int | None = None
+    column: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationResult:
+    """What a validation found.
+
+    Parameters
+    ----------
+    findings : tuple of Finding
+        Errors first, then warnings and notes, each in the order found.
+    seconds : float, optional
+        How long the check took.
+    """
+
+    findings: tuple[Finding, ...] = ()
+    seconds: float = 0.0
+    failure: str = field(default="")
+
+    @property
+    def ok(self) -> bool:
+        """Whether the model has no error (warnings and notes allowed)."""
+        return not self.failure and not any(
+            item.severity is Severity.ERROR for item in self.findings
+        )
+
+    @property
+    def errors(self) -> tuple[Finding, ...]:
+        """The errors only."""
+        return tuple(item for item in self.findings if item.severity is Severity.ERROR)
+
+    def summary(self) -> str:
+        """One line for the status bar, e.g. ``2 errors, 1 warning (0.12 s)``."""
+        if self.failure:
+            return f"validation failed: {self.failure}"
+        counts = {severity: 0 for severity in Severity}
+        for item in self.findings:
+            counts[item.severity] += 1
+        parts = [
+            f"{count} {severity.value}{'' if count == 1 else 's'}"
+            for severity, count in counts.items()
+            if count
+        ]
+        return f"{', '.join(parts) or 'valid'} ({self.seconds:.2f} s)"
+
+
+def validate(
+    text: str, base_folder: str | Path | None = None, origin: str = ""
+) -> ValidationResult:
+    """Check a model text as ``omphys validate`` would, without a file.
+
+    Parameters
+    ----------
+    text : str
+        The model, in YAML.
+    base_folder : str or Path, optional
+        The model's folder (its ``materials/`` are searched); the current folder if omitted.
+    origin : str, optional
+        Name of the model in the messages (the file being edited).
+
+    Returns
+    -------
+    ValidationResult
+        The findings; ``failure`` says why the check itself could not run (never raised).
+    """
+    from omphys.interfaces.api import validate_text
+
+    start = time.perf_counter()
+    try:
+        report = validate_text(text, base_folder, origin=origin or "<text>")
+    except Exception as error:  # noqa: BLE001 (a module's bug must not take the editor down)
+        return ValidationResult(
+            (), time.perf_counter() - start, f"{type(error).__name__}: {error}"
+        )
+    findings = (
+        *findings_of(report.problems, Severity.ERROR),
+        *findings_of(report.warnings, Severity.WARNING),
+        *findings_of(report.notes, Severity.NOTE),
+    )
+    return ValidationResult(findings, time.perf_counter() - start)
+
+
+def findings_of(problems: Iterable[Any], severity: Severity) -> tuple[Finding, ...]:
+    """Turn the core's problems (``message``, ``location``, ``line``, ``column``) into findings."""
+    return tuple(
+        Finding(
+            severity,
+            str(getattr(problem, "message", problem)),
+            tuple(getattr(problem, "location", ()) or ()),
+            getattr(problem, "line", None),
+            getattr(problem, "column", None),
+        )
+        for problem in problems
+    )
+
+
+def node_marks(
+    findings: Sequence[Finding], nodes: Sequence[OutlineNode]
+) -> dict[KeyPath, Severity]:
+    """Say which tree nodes carry a marker: the node of each finding and the nodes above it.
+
+    The worst severity wins. A finding at the model as a whole marks the model node.
+    """
+    marks: dict[KeyPath, Severity] = {}
+    for item in findings:
+        node = find(nodes, item.path)
+        if node is None:
+            continue
+        for depth in range(len(node.path) + 1):
+            path = node.path[:depth]
+            current = marks.get(path)
+            if current is None or _RANK[item.severity] < _RANK[current]:
+                marks[path] = item.severity
+    return marks
+
+
+def field_findings(
+    findings: Sequence[Finding], paths: Iterable[KeyPath]
+) -> dict[KeyPath, tuple[Finding, ...]]:
+    """Group findings by the form field that holds them (the longest path starting theirs)."""
+    candidates = sorted(set(paths), key=len, reverse=True)
+    grouped: dict[KeyPath, list[Finding]] = {}
+    for item in findings:
+        for path in candidates:
+            if path and item.path[: len(path)] == path:
+                grouped.setdefault(path, []).append(item)
+                break
+    return {path: tuple(items) for path, items in grouped.items()}
+
+
+def worst(findings: Mapping[KeyPath, Sequence[Finding]] | Sequence[Finding]) -> Severity | None:
+    """Return the worst severity among findings, or ``None``."""
+    items: Iterable[Finding]
+    if isinstance(findings, Mapping):
+        items = (item for group in findings.values() for item in group)
+    else:
+        items = findings
+    ranked = sorted((item.severity for item in items), key=_RANK.__getitem__)
+    return ranked[0] if ranked else None

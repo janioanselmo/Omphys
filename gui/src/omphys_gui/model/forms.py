@@ -1,0 +1,475 @@
+"""Forms generated from the model schema: no widget is written per physics (ADR 0036 §3).
+
+:func:`form_at` turns the schema at a key path of the document into a :class:`FormSpec`, a
+list of :class:`FieldSpec` (what to edit, its kind, unit, choices and help). The Qt front
+draws one widget per kind; a trame or notebook front could draw the same specification.
+
+Kinds, from the schema keywords:
+
+- ``x-omphys-kind: quantity``: a value with a unit (``x-omphys-unit``), and also an
+  expression or a table when ``x-omphys-varies-in`` allows it (ADR 0015);
+- ``x-omphys-picks``: names of regions, boundaries, interfaces or physics, picked from the
+  geometry (and, from PR 9, in the 3D view);
+- ``enum``/``const``: a choice; a ``oneOf`` discriminated by ``type`` makes ``type`` the
+  choice of the variant (a condition, a source, a study step);
+- booleans, integers, numbers and texts;
+- an object with named keys: a group of fields;
+- anything else (a list of points, a table, a PDE's ``equation``, a section read by code):
+  a YAML text, checked like the rest of the model.
+
+UI hints (ADR 0036 §3), optional: ``x-omphys-group`` (a heading) and ``x-omphys-advanced``
+(folded) on a property; a missing hint never blocks a form.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+from omphys_gui.model.document import KeyPath, ModelDocument
+from omphys_gui.model.outline import SECTION_KEYS
+from omphys_gui.model.schema import Schema, SchemaIndex, is_object
+
+PICK_SOURCES: Mapping[str, KeyPath] = {
+    "regions": ("geometry", "regions"),
+    "boundaries": ("geometry", "boundaries"),
+    "interfaces": ("geometry", "interfaces"),
+    "physics": ("physics",),
+}
+"""Where the names a field may pick are declared in the model."""
+
+TREE_CHILDREN: Mapping[str, tuple[str, ...]] = {
+    "physics": ("boundary_conditions", "sources"),
+    "studies": ("steps",),
+}
+"""Lists an entry of a section shows as nodes of the tree, not in its form."""
+
+
+class _Remove:
+    """The value an editor gives to take its key out of the model."""
+
+    def __repr__(self) -> str:
+        return "REMOVE"
+
+
+REMOVE: Any = _Remove()
+"""Edit value that removes the key (an optional field left empty)."""
+
+
+class FieldKind(StrEnum):
+    """How a field is edited."""
+
+    TEXT = "text"
+    NUMBER = "number"
+    INTEGER = "integer"
+    BOOLEAN = "boolean"
+    CHOICE = "choice"
+    NAMES = "names"
+    QUANTITY = "quantity"
+    GROUP = "group"
+    YAML = "yaml"
+
+
+@dataclass(frozen=True, slots=True)
+class FieldSpec:
+    """One field of a form.
+
+    Parameters
+    ----------
+    key : str
+        The key of the field in its map.
+    path : KeyPath
+        Where the field's value is in the model.
+    kind : FieldKind
+        How it is edited.
+    title : str
+        The label.
+    description : str, optional
+        Help text (tooltip).
+    required : bool, optional
+        Whether the model needs it.
+    default : Any, optional
+        The value used when the field is left out (shown as a placeholder).
+    choices : tuple, optional
+        The values of a choice.
+    unit : str, optional
+        The SI unit of a quantity (pint notation), ``""`` for dimensionless.
+    dimension : str, optional
+        The dimension of a quantity, as text (e.g. ``W/(m^2*K)``).
+    varies_in : tuple of str, optional
+        What a quantity may vary in (``space``, ``time``, ``field``): it may then be an
+        expression or a table.
+    picks : str, optional
+        What names a ``NAMES`` field takes (``regions``, ``boundaries``...).
+    allows_number : bool, optional
+        Whether a ``TEXT`` field may also hold a number (written as a number then).
+    fields : tuple of FieldSpec, optional
+        The fields of a ``GROUP``.
+    group : str, optional
+        Heading the field goes under (UI hint).
+    advanced : bool, optional
+        Whether the field is folded away (UI hint).
+    """
+
+    key: str
+    path: KeyPath
+    kind: FieldKind
+    title: str
+    description: str = ""
+    required: bool = False
+    default: Any = None
+    choices: tuple[Any, ...] = ()
+    unit: str = ""
+    dimension: str = ""
+    varies_in: tuple[str, ...] = ()
+    picks: str = ""
+    allows_number: bool = False
+    fields: tuple[FieldSpec, ...] = ()
+    group: str = ""
+    advanced: bool = False
+
+    @property
+    def is_variant(self) -> bool:
+        """Whether changing this field changes the shape of the form (a ``type``)."""
+        return self.kind is FieldKind.CHOICE and self.key == "type"
+
+
+@dataclass(frozen=True, slots=True)
+class FormSpec:
+    """The form of a node of the model.
+
+    Parameters
+    ----------
+    path : KeyPath
+        Where the edited map is in the model.
+    title : str
+        Heading of the form.
+    description : str
+        Help on what is edited.
+    fields : tuple of FieldSpec
+        The fields, in the schema's order, then keys the schema does not know.
+    """
+
+    path: KeyPath
+    title: str
+    description: str = ""
+    fields: tuple[FieldSpec, ...] = field(default_factory=tuple)
+
+    def walk(self) -> tuple[FieldSpec, ...]:
+        """Return every field, those inside groups included, depth first."""
+        found: list[FieldSpec] = []
+        pending = list(reversed(self.fields))
+        while pending:
+            spec = pending.pop()
+            found.append(spec)
+            pending.extend(reversed(spec.fields))
+        return tuple(found)
+
+    def find(self, path: KeyPath) -> FieldSpec | None:
+        """Return the field whose path is the longest start of ``path`` (where a problem shows)."""
+        best: FieldSpec | None = None
+        for spec in self.walk():
+            if path[: len(spec.path)] == spec.path and (
+                best is None or len(spec.path) > len(best.path)
+            ):
+                best = spec
+        return best
+
+
+def form_at(index: SchemaIndex, data: Any, path: KeyPath) -> FormSpec:
+    """Build the form of the map at ``path`` of the model.
+
+    Parameters
+    ----------
+    index : SchemaIndex
+        The complete model schema.
+    data : Any
+        The model read as maps and lists (``ModelDocument.data``).
+    path : KeyPath
+        A node of the tree: ``()`` for the model, a section, an entry or a list item.
+
+    Returns
+    -------
+    FormSpec
+        The fields of that map. Nodes shown elsewhere are left out: the sections (in the
+        tree) from the model's form, a physics' conditions and sources and a study's steps.
+    """
+    raw, value = index.raw_at(data, path)
+    schema = index.resolve(raw, value)
+    variants = index.variants(raw)
+    hidden = _hidden(path)
+    title = str(schema.get("title") or (path[-1] if path else "Model"))
+    if variants:
+        title = str(value.get("type") if isinstance(value, Mapping) else "") or title
+    specs = _fields(index, schema, value, path, hidden, _kinds_in(data))
+    if variants:
+        specs = tuple(
+            _variant_field(spec, tuple(variants)) if spec.key == "type" else spec for spec in specs
+        )
+        if not any(spec.key == "type" for spec in specs):
+            specs = (_variant_field(_type_field(path), tuple(variants)), *specs)
+    return FormSpec(path, title, _first_line(schema.get("description", "")), specs)
+
+
+def known_names(data: Any, picks: str) -> tuple[str, ...]:
+    """Return the names a ``NAMES`` field may take, as the model declares them."""
+    node: Any = data
+    for key in PICK_SOURCES.get(picks, ()):
+        node = node.get(key) if isinstance(node, Mapping) else None
+    if isinstance(node, Mapping):
+        return tuple(str(name) for name in node)
+    if isinstance(node, str):
+        return (node,)
+    if isinstance(node, Sequence):
+        return tuple(str(name) for name in node)
+    return ()
+
+
+def names_value(names: Sequence[str]) -> str | list[str]:
+    """Write picked names as the model does: one name alone, several as a list."""
+    cleaned = [name for name in dict.fromkeys(name.strip() for name in names) if name]
+    return cleaned[0] if len(cleaned) == 1 else cleaned
+
+
+def names_of(value: Any) -> tuple[str, ...]:
+    """Read the names of a ``NAMES`` field (a name or a list of names)."""
+    if isinstance(value, str):
+        return tuple(name.strip() for name in value.split(",") if name.strip())
+    if isinstance(value, Sequence):
+        return tuple(str(name) for name in value)
+    return ()
+
+
+def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value: Any) -> bool:
+    """Write a form's edit into the document.
+
+    A new ``type`` for a list item (a condition, a source, a study step) switches it to that
+    variant: the keys the new variant does not know go away, the others (``boundaries``)
+    stay, with their comments.
+
+    Parameters
+    ----------
+    document : ModelDocument
+        The model being edited.
+    index : SchemaIndex
+        The complete model schema.
+    path : KeyPath
+        The field's place.
+    value : Any
+        The new value, or :data:`REMOVE`.
+
+    Returns
+    -------
+    bool
+        Whether the form changes shape (a new type): the caller builds it again.
+
+    Raises
+    ------
+    DocumentError
+        If the document cannot take the edit (a syntax error in the text).
+    """
+    if value is REMOVE:
+        document.remove(path)
+        return False
+    if path and path[-1] == "type" and len(path) >= 2:
+        raw, item = index.raw_at(document.data, path[:-1])
+        variants = index.variants(raw)
+        if str(value) in variants and isinstance(item, Mapping):
+            known = set(variants[str(value)].get("properties", {}))
+            for key in [key for key in item if key != "type" and key not in known]:
+                document.remove((*path[:-1], str(key)))
+        document.set_value(path, value)
+        return True
+    document.set_value(path, yaml_value(value))
+    return False
+
+
+def yaml_value(value: Any) -> Any:
+    """Make a value from a form ready for the round-trip document (lists and maps in flow style).
+
+    Names lists and expressions read best on one line, as in the examples:
+    ``boundaries: [left, right]``, ``value: {expression: "..."}``.
+    """
+    if isinstance(value, Mapping) and not isinstance(value, CommentedMap):
+        mapping = CommentedMap((str(k), yaml_value(v)) for k, v in value.items())
+        if all(not isinstance(v, Mapping | list) for v in value.values()) and len(value) <= 3:
+            mapping.fa.set_flow_style()
+        return mapping
+    if isinstance(value, list) and not isinstance(value, CommentedSeq):
+        sequence = CommentedSeq(yaml_value(v) for v in value)
+        sequence.fa.set_flow_style()
+        return sequence
+    return value
+
+
+# ---------------------------------------------------------------------- building
+def _hidden(path: KeyPath) -> frozenset[str]:
+    if not path:
+        return frozenset(SECTION_KEYS)
+    if len(path) == 2 and isinstance(path[0], str):
+        return frozenset(TREE_CHILDREN.get(path[0], ()))
+    return frozenset()
+
+
+def _fields(
+    index: SchemaIndex,
+    schema: Schema,
+    value: Any,
+    path: KeyPath,
+    hidden: frozenset[str],
+    kinds: frozenset[str],
+) -> tuple[FieldSpec, ...]:
+    properties: Mapping[str, Any] = schema.get("properties", {})
+    required = set(schema.get("required", ()))
+    present = value if isinstance(value, Mapping) else {}
+    specs = [
+        _field(index, str(key), rule, present.get(key), (*path, str(key)), key in required, kinds)
+        for key, rule in properties.items()
+        if key not in hidden and (key in present or _needed(rule, kinds))
+    ]
+    extra = schema.get("additionalProperties")
+    for key in present:
+        if key in properties or key in hidden:
+            continue
+        rule = extra if isinstance(extra, Mapping) else {}
+        specs.append(_field(index, str(key), rule, present[key], (*path, str(key)), False, kinds))
+    return tuple(specs)
+
+
+def _field(
+    index: SchemaIndex,
+    key: str,
+    rule: Mapping[str, Any],
+    value: Any,
+    path: KeyPath,
+    required: bool,
+    kinds: frozenset[str],
+) -> FieldSpec:
+    schema = index.resolve(rule, value)
+    common: dict[str, Any] = {
+        "key": key,
+        "path": path,
+        "title": _title(key, schema),
+        "description": str(schema.get("description", "")),
+        "required": required,
+        "default": schema.get("default"),
+        "group": str(schema.get("x-omphys-group", "")),
+        "advanced": bool(schema.get("x-omphys-advanced", False)),
+    }
+    if schema.get("x-omphys-kind") == "quantity" or "x-omphys-unit" in schema:
+        return FieldSpec(
+            kind=FieldKind.QUANTITY,
+            unit=str(schema.get("x-omphys-unit", "")),
+            dimension=str(schema.get("x-omphys-dimension", "")),
+            varies_in=tuple(schema.get("x-omphys-varies-in", ())),
+            **common,
+        )
+    picks = schema.get("x-omphys-picks")
+    if picks:
+        return FieldSpec(kind=FieldKind.NAMES, picks=str(next(iter(picks))), **common)
+    types = _types(index, schema)
+    choices = _choices(index, schema)
+    if choices:
+        return FieldSpec(kind=FieldKind.CHOICE, choices=choices, **common)
+    if types == {"string", "array"} and _string_items(index, schema):
+        return FieldSpec(kind=FieldKind.NAMES, **common)
+    if types == {"boolean"}:
+        return FieldSpec(kind=FieldKind.BOOLEAN, **common)
+    if types == {"integer"}:
+        return FieldSpec(kind=FieldKind.INTEGER, **common)
+    if types <= {"number", "integer"} and types:
+        return FieldSpec(kind=FieldKind.NUMBER, **common)
+    if "string" in types and types <= {"string", "number", "integer"}:
+        allows_number = bool(types & {"number", "integer"})
+        return FieldSpec(kind=FieldKind.TEXT, allows_number=allows_number, **common)
+    if is_object(schema) and schema.get("properties") and not _has_choice(schema):
+        group = _fields(index, schema, value, path, frozenset(), kinds)
+        return FieldSpec(kind=FieldKind.GROUP, fields=group, **common)
+    return FieldSpec(kind=FieldKind.YAML, **common)
+
+
+def _kinds_in(data: Any) -> frozenset[str]:
+    """Return the physics and coupling types the model uses."""
+    found: set[str] = set()
+    model = data if isinstance(data, Mapping) else {}
+    for section in ("physics", "couplings"):
+        entries = model.get(section)
+        for entry in entries.values() if isinstance(entries, Mapping) else ():
+            if isinstance(entry, Mapping) and isinstance(entry.get("type"), str):
+                found.add(entry["type"])
+    return frozenset(found)
+
+
+def _needed(rule: Mapping[str, Any], kinds: frozenset[str]) -> bool:
+    """Whether a material property is read by a physics of the model (all, if no physics yet)."""
+    needed_by = rule.get("x-omphys-needed-by")
+    if not isinstance(needed_by, Mapping) or not kinds:
+        return True
+    return bool(kinds & set(needed_by))
+
+
+def _types(index: SchemaIndex, schema: Schema) -> set[str]:
+    options = [index.deref(a) for key in ("anyOf", "oneOf") for a in schema.get(key, ())]
+    kinds: set[str] = set()
+    for option in options or [schema]:
+        kind = option.get("type")
+        if isinstance(kind, list):
+            kinds.update(str(k) for k in kind)
+        else:
+            kinds.add(str(kind) if isinstance(kind, str) else "unknown")
+    kinds.discard("null")
+    return kinds
+
+
+def _string_items(index: SchemaIndex, schema: Schema) -> bool:
+    options = [index.deref(a) for key in ("anyOf", "oneOf") for a in schema.get(key, ())]
+    arrays = [o for o in options if o.get("type") == "array"]
+    return all(index.deref(o.get("items", {})).get("type") == "string" for o in arrays)
+
+
+def _choices(index: SchemaIndex, schema: Schema) -> tuple[Any, ...]:
+    if "enum" in schema:
+        return tuple(schema["enum"])
+    if "const" in schema:
+        return (schema["const"],)
+    for key in ("anyOf", "oneOf"):
+        options = [index.deref(a) for a in schema.get(key, ())]
+        options = [o for o in options if o.get("type") != "null"]
+        if len(options) == 1 and "enum" in options[0]:
+            return tuple(options[0]["enum"])
+    return ()
+
+
+def _has_choice(schema: Schema) -> bool:
+    return any(key in schema for key in ("anyOf", "oneOf"))
+
+
+def _type_field(path: KeyPath) -> FieldSpec:
+    return FieldSpec("type", (*path, "type"), FieldKind.CHOICE, "Type", required=True)
+
+
+def _variant_field(spec: FieldSpec, variants: tuple[str, ...]) -> FieldSpec:
+    return FieldSpec(
+        key=spec.key,
+        path=spec.path,
+        kind=FieldKind.CHOICE,
+        title=spec.title,
+        description=spec.description or "The kind of this item; changing it changes its fields.",
+        required=True,
+        choices=variants,
+    )
+
+
+def _title(key: str, schema: Schema) -> str:
+    title = schema.get("title")
+    if isinstance(title, str) and title and title != key and " " in title:
+        return title
+    return key.replace("_", " ").capitalize()
+
+
+def _first_line(text: Any) -> str:
+    return str(text).strip().split("\n\n", 1)[0].replace("\n", " ")
