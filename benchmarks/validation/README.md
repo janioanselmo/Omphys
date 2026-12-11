@@ -8,6 +8,7 @@ How to set up a comparison: `docs/how-to/compare-with-another-code.md`.
 | [`heat_interface_comsol`](heat_interface_comsol/README.md) | COMSOL 6.4 | The same problem: heat flow through the copper/steel interface (ADR 0020), on both sides |
 | [`heat_contact_comsol`](heat_contact_comsol/README.md) | COMSOL 6.4 | The same problem with a contact resistance on the interface (ADR 0020, class 2; COMSOL "Thermal Contact"): contact flow, jump and temperatures, stationary and transient |
 | [`petri_electrodes_comsol`](petri_electrodes_comsol/README.md) | COMSOL 6.4 (author's model, not in the repository) | First version (2026-12-09): two electrodes in saline in a Petri dish, DC current, Joule heating, electric physics on part of the regions (ADR 0025); gap temperature rise agrees, Joule power mesh-dependent in both codes (question 6) |
+| [`pef_flow_chamber_comsol`](pef_flow_chamber_comsol/README.md) | COMSOL 6.4 (author's unpublished model; values and tables kept out of the repository) | Plane flow chamber between parallel-plate electrodes: uniform field, duty-averaged Joule heating, prescribed Poiseuille convection in the `pde` physics; outlet temperatures and energy balance over a sweep of voltages, flow rates and repetition rates |
 | [`radiant_oven_comsol`](radiant_oven_comsol/README.md) | COMSOL 6.4 | Temperatures and heat flows of a closed radiant cavity (surface-to-surface radiation, ADR 0022 test 13), stationary |
 
 Each case is a folder `<name>/` with `model.yaml`, `reference/` (original files and

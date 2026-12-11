@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Validation case `benchmarks/validation/pef_flow_chamber_comsol` (stages 0 and 1): a plane
+  flow chamber between parallel-plate electrodes, with the electric field of
+  `electric_currents`, temperature in the `pde` physics (prescribed Poiseuille convection,
+  constant duty-averaged Joule source, Robin electrodes) and `omphys sweep` over the cases.
+  The reference is the author's unpublished COMSOL model: values stay in a git-ignored
+  `parameters.local.yaml` (template committed) and `compare.py` reads the reference tables
+  from `OMPHYS_THESIS_DATA`, skipping cleanly without them.
 - `solid_mechanics` and `solid_mechanics_plane_stress`: thermal expansion with the hyperelastic
   models (`neo_hookean`, `saint_venant_kirchhoff`) through `thermal_expansion`, by the
   multiplicative split `F = F_e F_θ`, `F_θ = (1 + αΔT) I` (3D, plane strain, plane stress,
