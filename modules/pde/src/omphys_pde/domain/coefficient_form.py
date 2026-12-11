@@ -55,6 +55,11 @@ the field) and ``flux``, :math:`-\mathbf{n} \cdot \Gamma = g - q u` with
 an *inward* flux, and ``absorption`` :math:`q` in [f]·m/[u]). A boundary
 without a condition has zero flux.
 
+Coefficients (except ``storage``) may read the fields of other physics and
+their derivatives, ``diff(T, x)``: a system of equations is several ``pde``
+physics reading one another's fields, which the model groups and solves
+segregated or monolithic (ADR 0018; ADR 0026, PR 7).
+
 ``configure`` reads the ``equation`` block into a :class:`CoefficientForm` (the
 specification the FEniCSx formulation reads) and generates the physics
 interface; constants are checked here, expressions by a rule of the interface
@@ -771,6 +776,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         quasi_static=not timed,
         rules=(_expressions_rule, _well_posed_rule, _flux_rule, _general_rule),
         step_rules=(_second_order_rule,),
+        residual_unit=form.source_unit,
     )
 
 
@@ -783,10 +789,19 @@ def _form(setup: PhysicsSetup) -> CoefficientForm:
 
 
 def _expressions_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
-    """Check each coefficient given as an expression or table (dimension, dependences)."""
+    """Check each coefficient given as an expression or table (dimension, dependences).
+
+    A coefficient may read ``diff`` of the physics' own field and of the field
+    of any other physics of the model (cross-diffusion, chemotaxis, a drift
+    along a temperature gradient: ADR 0026, PR 7, which lifts ADR 0018's "no
+    gradients of other fields" for the coefficients of a ``pde``). ``storage``
+    reads no derivative (ADR 0024 differences ``S(u)`` alone).
+    """
     form = _form(setup)
     base = setup.scope(space.coordinates)
-    scope = replace(base, derivatives=(str(form.field),))
+    own = str(form.field)
+    others = tuple(name for name, _ in base.fields if name != own)
+    scope = replace(base, derivatives=(own, *others))
     for path, name, value in form.values():
         if not isinstance(value, Expression):
             continue

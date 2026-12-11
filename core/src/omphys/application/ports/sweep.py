@@ -20,10 +20,13 @@ class PointTask:
         The parameter values.
     folder : Path
         Where the run writes its fields and ``manifest.json``.
+    points : int, optional
+        Number of points of the sweep, for progress events; 0 when unknown.
     """
 
     point: SweepPoint
     folder: Path
+    points: int = 0
 
 
 @dataclass(frozen=True, slots=True)

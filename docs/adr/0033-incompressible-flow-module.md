@@ -1,6 +1,6 @@
 # ADR 0033: The flow module (`omphys-flow`) solves laminar incompressible Stokes and Navier–Stokes with Taylor–Hood elements and Newton's method, velocity and pressure as two blocks of one physics; heat and species read its velocity through couplings
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-11, all recommendations)
 - **Date:** 2026-12-09
 - **Ticket:** `FLOW_MODULE`
 
@@ -335,3 +335,10 @@ alternative.
 - COMSOL Multiphysics 6.4, *CFD Module User's Guide*, chapter 3 (p. 81–82),
   and *Reference Manual*, chapter 13 "Fluid Flow" (p. 1300).
   <https://doc.comsol.com/>
+
+## Author's answers
+
+Jânio, 2026-12-11: *"sim, aceito tudo, pode seguir"*: every question above is answered with its recommendation.
+
+Scheduling (Jânio, 2026-12-11): the module is for v1.1; for v1.0 the thesis benchmark uses a
+prescribed velocity (Poiseuille profile as an expression) in the heat and species advection.

@@ -15,6 +15,7 @@ choose-a-coupling-strategy
 compute-thermal-stress
 mesh-an-stl-file
 create-a-module
+install-on-linux
 use-on-windows
 use-omphys-in-freecad
 run-a-parameter-sweep
