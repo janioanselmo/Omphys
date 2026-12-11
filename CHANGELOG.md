@@ -25,6 +25,9 @@ All notable changes to this project are documented here. The format follows
   material properties `damage_frequency_factor` (1/s) and `damage_activation_energy` (J/mol),
   field `thermal_damage` (nodal or `damage_field: cellwise`); exact at constant temperature,
   order 2 on a ramp.
+- `bioheat`: source `specific_absorption_rate` (W/kg, times each tissue's density) and, with a
+  `joule_heating` coupling into it, the derived field `specific_absorption_rate = σ|∇V|²/ρ`
+  (ADR 0032 item 5.3).
 - FreeCAD add-on (ticket `FREECAD_FEM_SOLVER`): thermal stress and current density checked
   through the interface. Analytic cases `test_thermal_stress_of_a_bar_held_at_both_ends`
   (heat + solid + `thermal_expansion`, bar heated by 100 K and held in x at both ends:

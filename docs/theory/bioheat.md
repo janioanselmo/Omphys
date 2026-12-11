@@ -112,6 +112,9 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | `test_bio_muscle_slab_example.py` | `examples/bio/muscle_slab` with library values | closed form to 1e-6 K at 31 points; surface flow 92.63 W/m² |
 | `test_bioheat_damage.py` | Arrhenius damage at constant 50 °C, 600 s (P1, P2 nodal; P1 cellwise; two steps; coupled with `joule_heating`) | $\Omega = A e^{-E_a/RT} t$ = 0.5758 to 1e-11 (relative) |
 | | linear ramp 37 → 57 °C over 600 s, steps 60/30/15 s | relative errors 0.157, 0.040, 0.010: order 1.97, 1.99 |
+| `test_bioheat_sar.py` | uniform SAR 4 W/kg, slab 20 mm, surface at 34 °C (P2) | max error 1.8e-9 K against the closed form with $T_{eq} = T_a + (Q_{met} + \rho\,SAR)/h_v$ |
+| | SAR in $x$ and in $T$ against `heat_source` with $\rho\,SAR$ | identical temperatures (difference 0 K) |
+| | Joule heating, 10 V over 20 mm, $\sigma$ = 0.2 S/m | derived SAR = $\sigma (V_0/L)^2/\rho$ = 45.8716 W/kg to 1e-9; $\int \rho\,SAR$ = `joule_power` |
 
 ## Thermal damage (Arrhenius)
 
@@ -150,7 +153,23 @@ damage, with a note; giving only one of them is an error. The damage does not
 feed back into the perfusion yet (ADR 0038, point 4), and the tissue library
 does not carry $A$ and $E_a$ yet: give them in the model, with their source.
 
-**Closed forms used in the tests.** At constant $T$: $\Omega = A e^{-c/T} t$,
+## Specific absorption rate (SAR)
+
+- **Source** `specific_absorption_rate` (W/kg): a heat source given per unit
+  mass, as dosimetry gives it; the formulation adds $Q = \rho\,SAR$ with the
+  `density` of each region's material (constant). The SAR may vary in space,
+  time and fields; one that reads the temperature goes to Newton's residual.
+- **Output** `specific_absorption_rate` (W/kg): with a `joule_heating` coupling
+  into the `bioheat` physics (radiofrequency ablation in the quasi-static
+  approximation, the usual model reviewed by Berjano 2006),
+  $SAR = \sigma |\nabla V|^2 / \rho$ over the coupling's regions (zero
+  elsewhere), written next to the temperature in discontinuous Lagrange
+  elements of degree $2(p_V - 1)$, exact cell by cell for a conductivity
+  constant in each cell. Not written when the potential lives on another mesh
+  (ADR 0025). Microwave heating, where the quasi-static approximation fails,
+  needs an electromagnetic-waves module (out of scope, ADR 0032).
+
+**Closed forms used in the damage tests.** At constant $T$: $\Omega = A e^{-c/T} t$,
 $c = E_a/R$. For a ramp $T = T_0 + b t$:
 $\Omega = (A/b)\,[F(T_1) - F(T_0)]$, $F(T) = T e^{-c/T} - c\,E_1(c/T)$, and for
 $x = c/T$ of a few hundred (tissue damage) the asymptotic series of the
@@ -195,3 +214,6 @@ See [Material library](../reference/materials.md) for the values.
 - J. A. Pearce, "Comparative analysis of mathematical models of cell death and
   thermal damage processes", *Int. J. Hyperthermia* 29(4):262–280, 2013.
   <https://doi.org/10.3109/02656736.2013.786140>
+- E. J. Berjano, "Theoretical modeling for radiofrequency ablation:
+  state-of-the-art and challenges for the future", *BioMed. Eng. OnLine* 5:24,
+  2006. <https://doi.org/10.1186/1475-925X-5-24>

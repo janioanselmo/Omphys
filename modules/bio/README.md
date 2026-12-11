@@ -27,6 +27,9 @@ set up and it joins `scripts/release.py` `PACKAGES`); install from the repositor
   (1/s) and `damage_activation_energy` (J/mol), as the field `thermal_damage`,
   nodal (default) or cellwise; a state variable of the core (ADR 0038).
   Verified at constant temperature (exact) and on a ramp (order 2).
+- SAR: source `specific_absorption_rate` (W/kg, times each tissue's density),
+  and the output `specific_absorption_rate = σ|∇V|²/ρ` when a `joule_heating`
+  coupling heats the `bioheat` physics.
   Theory page: [`docs/theory/bioheat.md`](../../docs/theory/bioheat.md);
   example: [`examples/bio/muscle_slab`](../../examples/bio/muscle_slab/README.md).
 
@@ -38,7 +41,7 @@ set up and it joins `scripts/release.py` `PACKAGES`); install from the repositor
    forms, ADR 0038 point 4), A and E_a in the tissue library with primary
    sources, and the cross-comparison with a COMSOL ablation case from the
    author's thesis.
-3. SAR / Joule heating from the electric field: the existing `joule_heating`
-   coupling with `bioheat` as the heat role, plus the output
-   `specific_absorption_rate` and the RF ablation example.
+3. SAR / Joule heating: done (source per unit mass, output
+   `specific_absorption_rate`). Still to do: the RF ablation example (needs
+   tissue σ(T) and damage values with sources).
 4. Electroporation (conductivity in |E|) and threshold damage.
