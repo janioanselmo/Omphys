@@ -36,6 +36,7 @@ from omphys.interfaces.api import (
     installed_modules,
     mesh_groups,
     model_schema,
+    preview,
     run,
     sweep,
     validate,
@@ -636,6 +637,55 @@ def _list_groups(path: Path) -> None:
     for g in groups:
         name = g.name or "-"
         typer.echo(f"  {kinds[g.dim]:<8} #{g.tag:<4} {name:<20} {g.elements} element(s)")
+
+
+@app.command(name="mesh")
+def mesh_command(
+    model: Annotated[Path, typer.Argument(help="Model file (YAML).")],
+    preview_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--preview",
+            "-p",
+            help="Write a coarse tessellation of the geometry with the solver's region, "
+            "boundary and interface tags to this .vtu file (needs Gmsh only).",
+        ),
+    ] = None,
+    materials: Annotated[
+        list[Path] | None,
+        typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
+    ] = None,
+    settings: SetOption = None,
+) -> None:
+    """Build a model's geometry with the names the solver uses, without solving (ADR 0036)."""
+    if preview_file is None:
+        typer.echo("ERR give --preview out.vtu (the preview is the only output for now)", err=True)
+        raise typer.Exit(code=1)
+    report = _guarded(
+        lambda: preview(model, preview_file, materials or (), parameters=_settings(settings))
+    )
+    if not report.ok or report.preview is None:
+        typer.echo(f"ERR {model}: {len(report.problems)} problem(s)", err=True)
+        for problem in report.problems:
+            typer.echo(_indented(problem), err=True)
+        raise typer.Exit(code=1)
+    shown = report.preview
+    typer.echo(
+        f"ok  {model}: {len(shown.cells)} cell(s), {len(shown.points)} point(s) "
+        f"written to {report.output}"
+    )
+    sections = (
+        ("region", "Regions", shown.region_tags),
+        ("boundary", "Boundaries", shown.boundary_tags),
+        ("interface", "Interfaces", shown.interface_tags),
+    )
+    for kind, title, tags in sections:
+        counts = shown.names(kind)
+        if not counts:
+            continue
+        typer.echo(f"{title}:")
+        for name, count in counts.items():
+            typer.echo(f"  {kind} {tags[name]:<4} {name:<20} {count} cell(s)")
 
 
 def _mpi_rank() -> int:

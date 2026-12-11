@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Geometry preview (ADR 0036, M0 PR 3): `api.preview(path, output)` and
+  `omphys mesh model.yaml --preview out.vtu` build the geometry with Gmsh alone (no dolfinx,
+  MPI or PETSc), named as in a run, and write a coarse tessellation as VTK XML (`.vtu`) with
+  the cell data `region`, `boundary`, `interface` (the solver's tags), `entity` (the CAD face
+  to pick) and `dimension`, and the names in the field data. The Gmsh meshers now share one
+  plan (`GmshPlan`) for the run and the preview; for every example, a mesh file and STL files,
+  the tags and the facet counts of each name equal the solver's (serial and `mpirun -n 2`).
 - Complete model schema (ADR 0036, M0 PR 1): `api.model_schema(modules=True)` and
   `omphys schema --modules` compose, in JSON Schema 2020-12, the plain schema with what the
   installed modules declare: per physics type, its boundary conditions and sources (a `oneOf`

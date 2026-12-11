@@ -2,7 +2,7 @@
 
 Available: ``ModuleSource``, ``DocumentReader``, ``PhysicsCatalog``,
 ``MaterialRepository``, ``GeometryMesher``, ``SolverBackend``, ``EigenSolver``,
-``ManufacturedSolver`` and ``ManifestWriter``.
+``ManufacturedSolver``, ``ManifestWriter``, ``GeometryPreviewer`` and ``PreviewWriter``.
 """
 
 from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
@@ -15,6 +15,7 @@ from omphys.application.ports.documents import (
 )
 from omphys.application.ports.eigen import EigenPairs, EigenRequest, EigenSolver
 from omphys.application.ports.module_source import DiscoveredModule, ModuleSource
+from omphys.application.ports.preview import GeometryPreview, GeometryPreviewer, PreviewWriter
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
     FieldSummary,
@@ -41,6 +42,8 @@ __all__ = [
     "EigenSolver",
     "FieldSummary",
     "GeometryMesher",
+    "GeometryPreview",
+    "GeometryPreviewer",
     "Location",
     "ManifestWriter",
     "ManufacturedErrors",
@@ -50,6 +53,7 @@ __all__ = [
     "ModeSummary",
     "ModuleSource",
     "PhysicsCatalog",
+    "PreviewWriter",
     "ProbeSummary",
     "SimulationError",
     "SolveResult",
