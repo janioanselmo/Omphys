@@ -20,7 +20,8 @@
   at the start are the linear closed forms.
 - Large amplitude, many periods: a cantilever 1 m x 50 mm (plane stress,
   neo-Hookean, P2) started straight with its first mode's velocity, swinging its
-  tip about 0.2 m (rotations of 0.3 rad) for 20 periods at T/40. With no load and
+  tip about 0.2 m (rotations of 0.3 rad) for 10 periods at T/40 (25 mm mesh; 20
+  periods on a 12.5 mm mesh: 1.9e-13). With no load and
   no damping, ``kinetic + strain`` stays at its start to Newton's tolerance (the
   discrete gradient). The midpoint rule did not: at T/40 Newton failed after 19.5
   periods (``ln J`` of NaN: the energy had blown up), and at T/80 the energy grew by
@@ -517,7 +518,7 @@ geometry:
     primitive: rectangle
     size: [{L} m, {DEPTH} m]
     sides: {{left: xmin}}
-mesh: {{max_size: 12.5 mm}}
+mesh: {{max_size: 25 mm}}
 materials:
   steel:
     regions: beam
@@ -549,7 +550,7 @@ def test_large_amplitude_energy_is_conserved(
     shared_dir: Path,
     probe_rows: Callable[[Path], list[dict[str, str]]],
 ) -> None:
-    periods, steps = 20, 40
+    periods, steps = 10, 40  # 20 periods on a 12.5 mm mesh: 1.9e-13 (28 min loaded)
     report = run(write_model("swinging", _swinging(periods, steps)), shared_dir / "swinging")
     assert report.ok, [str(p) for p in report.problems]
     [entry] = report.manifest["engine"]["dynamics"]

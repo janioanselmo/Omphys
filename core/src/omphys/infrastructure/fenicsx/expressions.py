@@ -6,7 +6,9 @@ units: literals are numbers (already in SI), coordinates are components of
 ``ufl.SpatialCoordinate`` (in m, as the mesh is), ``t`` is the time constant of
 the context and fields are the UFL objects the formulation gives (usually the
 unknown function); ``diff(u, x)`` is the component of ``ufl.grad(u)`` along that
-coordinate (on axisymmetric models ``r`` and ``z`` are mesh x and y). Because
+coordinate (on axisymmetric models ``r`` and ``z`` are mesh x and y). In a weak
+contribution (ADR 0026, item 8) ``test(u)`` is the UFL test function the
+formulation gives and ``grad``, ``dot`` and ``inner`` are UFL's. Because
 time enters only through that constant, the θ scheme evaluates the result at
 the instants it needs (``ufl.replace``), and UFL differentiates field-dependent
 values for Newton's Jacobian. ufl is imported inside the functions.
@@ -16,7 +18,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
@@ -32,6 +34,7 @@ from omphys.domain.expressions import (
     Literal,
     Node,
     Table,
+    TestFunction,
     Unary,
     Variable,
 )
@@ -277,6 +280,9 @@ def _functions() -> dict[str, Callable[..., Any]]:
         "tan": ufl.tan,
         "tanh": ufl.tanh,
         "atan2": ufl.atan2,
+        "grad": ufl.grad,
+        "dot": ufl.dot,
+        "inner": ufl.inner,
     }
 
 
@@ -293,11 +299,15 @@ class UflScope:
         The time, in s (a dolfinx constant).
     fields : Mapping[str, Any]
         Solved fields by name, in SI units.
+    tests : Mapping[str, Any], optional
+        Test functions by field name, for ``test(field)`` in a weak
+        contribution (ADR 0026, item 8); none by default.
     """
 
     coordinates: Mapping[str, Any]
     time: Any
     fields: Mapping[str, Any]
+    tests: Mapping[str, Any] = field(default_factory=dict)
 
     def variable(self, name: str) -> Any:
         """UFL object of a variable.
@@ -316,6 +326,20 @@ class UflScope:
         known = ", ".join((*self.coordinates, TIME, *self.fields))
         msg = f"the value depends on {name}, which is not available here (available: {known})"
         raise SimulationError(msg)
+
+    def test(self, name: str) -> Any:
+        """UFL test function of a field, for ``test(name)``.
+
+        Raises
+        ------
+        SimulationError
+            If the formulation gave no test function for that field.
+        """
+        if name not in self.tests:
+            known = ", ".join(self.tests) or "none"
+            msg = f"test({name}) is not available here (test functions: {known})"
+            raise SimulationError(msg)
+        return self.tests[name]
 
     def derivative(self, name: str, coordinate: str) -> Any:
         """UFL partial derivative of a field along a coordinate of the space.
@@ -376,6 +400,8 @@ def to_ufl(expression: Expression, scope: UflScope) -> Any:
             return functions[node.function](*arguments)
         if isinstance(node, Derivative):
             return scope.derivative(node.field, node.coordinate)
+        if isinstance(node, TestFunction):
+            return scope.test(node.field)
         if isinstance(node, Conditional):
             return ufl.conditional(
                 visit(node.condition), visit(node.if_true), visit(node.if_false)

@@ -1152,3 +1152,62 @@ Done under the author's pre-approval, in one PR:
   residual-dimension rule.
 - Still open: the restricted weak form (PR 8). A system on one mixed element
   (N3) stays out until a case needs off-diagonal time terms.
+
+## Note (2026-12-11): the restricted weak form (implementation plan item 8)
+
+Done under the author's pre-approval, in one PR. Section 9 left the details
+to this note; the choices:
+
+- **Keys.** `form: weak` takes `weak:` (a list of `{expression: ...}`, the
+  domain contributions; one alone may be written without the list) and
+  `coefficients:` with only the time terms (`mass`, `damping`, `storage`, as in
+  the general form). `by_region` is refused in the weak form (a region cannot
+  be named inside an expression; it can follow when a case needs it). Each
+  form now lists its own keys, and a key of another form is refused at the key.
+- **Convention** (question 5): COMSOL's sign, the contributions sum to zero;
+  the residual is their negative. `test(u)` has the dimension of `u`, so a
+  domain contribution has `[f]·[u]` and a boundary one `[f]·m·[u]`.
+- **Grammar and checker** (core, note to ADR 0015): `test`, `grad`, `dot`,
+  `inner`, refused outside a weak scope. Shapes are scalar or vector (no
+  vector literals, no components, no tensors: a convection is written with
+  `diff`, as `(b1*diff(u, x) + b2*diff(u, y))*test(u)`). The linearity proof
+  is a degree count: `test` has degree 1, `*`, `dot` and `inner` add degrees
+  (at most 1), both sides of `+`/`-` must have the same degree, and the test
+  function may not appear in a denominator, a power, a function or `if`; the
+  whole expression is a scalar of degree 1. So the four refusals asked for are
+  located at a column: an unknown symbol (parser/checker), a wrong dimension
+  (the whole expression), a missing test function (the operator of the sum, or
+  the whole expression when there is none), a nonlinear one (the operator of
+  the product).
+- **Boundary contributions.** A condition type `weak_contribution` (kind
+  ROBIN, outer boundaries) with one parameter, `contribution`. Its expression
+  needs test functions in a core check of condition parameters, so
+  `ParameterSpec` gains `tests` and `derivatives` (fields whose test function
+  and derivatives an expression of that parameter may use) and
+  `PhysicsSetup.value_scope` gives the model's checks of varying values the
+  extended scope. The weak form keeps `dirichlet` and `flux`.
+- **Time** ("how the time derivative is written"): not in the expression; the
+  general form's `damping` and `storage` are the time terms (the mass form and
+  ADR 0024's storage protocol, unchanged). COMSOL's `ut` would need a
+  linearity analysis in the time derivative and a mass form extracted from the
+  expression; nothing needs it yet.
+- **Split.** No linearity analysis in the trial function: a contribution
+  that reads the field goes to `N` (Newton's method; a linear form converges
+  in one iteration), one that does not to `L`. The record gives `term` per
+  contribution (`weak`, `weak_conditions`), and `linear`.
+- **Well-posedness.** At least one contribution must read the field (else
+  "no operator"); the "up to a constant" warning counts a contribution or a
+  `weak_contribution` that reads the field itself (not only through `grad` or
+  `diff`) as holding it.
+- **Verification.** `omphys verify` on a weak form runs the residual MMS (V2):
+  the manufactured right-hand side is the weak form's residual at `u_m`.
+  Integration tests (`test_pde_weak_form.py`, serial and `mpirun -n 2`):
+  strong-form MMS of the nonlinear `-(1 + u²)∇u·∇v - (u³ + u_x)v` with a
+  boundary `(g - q u)v`, source and boundary data built in UFL from the strong
+  operator: L2 rates 2.00 (P1), 3.08 (P2); `omphys verify` 2.17/1.08 (P1),
+  3.26/2.13 (P2); equivalence (V3) through `omphys run`: heat with a
+  convection term in coefficient form against weak form, stationary P1/P2 and
+  Crank–Nicolson P2, probes to 1.6e-14 relative, flows to 5e-12; a nonlinear
+  general form against its weak form, 3e-16; axisymmetric P2 (the weak form
+  written without a factor r, the measures carry 2πr), 3e-15.
+- Still open: `by_region` and vector literals in the weak form, COMSOL's `ut`.
