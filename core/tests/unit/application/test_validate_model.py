@@ -32,7 +32,7 @@ from omphys.domain.physics import (
     Placement,
     SourceType,
 )
-from omphys.domain.results import OutputFormat, OutputSettings
+from omphys.domain.results import IntegralOperation, OutputFormat, OutputSettings
 from omphys.domain.shared import (
     Identifier,
     InvariantViolationError,
@@ -1079,6 +1079,56 @@ def test_output_region_aggregates_problems() -> None:
     assert "output.region_aggregates repeats a field" in messages(run(data))
     data["output"] = {"region_aggregates": "some"}
     assert "output.region_aggregates" in messages(run(data))
+
+
+def test_output_region_integrals() -> None:
+    data = base()
+    data["output"] = {
+        "region_integrals": {
+            "stored": {"expression": "1[J/(m^3*K)]*temperature"},
+            "gradient": {
+                "expression": "norm(grad(temperature))",
+                "regions": "slab",
+                "operation": "mean",
+                "physics": "heat",
+            },
+            "volume": {"expression": "1", "physics": "heat"},
+        }
+    }
+    report = run(data)
+    assert report.ok, messages(report)
+    model = report.model
+    assert model is not None
+    stored, gradient, volume = model.output.region_integrals
+    assert stored.operation is IntegralOperation.INTEGRAL
+    assert str(model.integral_physics(stored).label) == "heat"
+    assert model.integral_unit(stored) == "J"
+    assert gradient.regions == (Identifier("slab"),)
+    assert gradient.operation is IntegralOperation.MEAN
+    assert model.integral_unit(gradient) == "K/m"
+    assert model.integral_unit(volume) == "m^3"
+
+
+@pytest.mark.parametrize(
+    ("integral", "message"),
+    [
+        ({"expression": "1"}, "the expression reads no field; name the physics"),
+        ({"expression": "temperature", "physics": "flow"}, "unknown physics 'flow'"),
+        (
+            {"expression": "temperature", "regions": ["core"]},
+            "region integral q: unknown region core",
+        ),
+        ({"expression": "temperature +"}, "output.region_integrals.q.expression"),
+        ({"expression": "temperature + 1[m]"}, "cannot add K and m"),
+        ({"expression": "grad(temperature)"}, "the value is a vector"),
+        ({"expression": "pressure"}, "unknown variable 'pressure'"),
+        ({"expression": "1", "operation": "sum"}, "operation"),
+    ],
+)
+def test_output_region_integral_problems(integral: dict[str, Any], message: str) -> None:
+    data = base()
+    data["output"] = {"region_integrals": {"q": integral}}
+    assert message in messages(run(data))
 
 
 def test_output_problems_point_to_the_formats() -> None:

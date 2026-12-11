@@ -35,6 +35,7 @@ from omphys.application.dto.schema import (
     QuantityText,
     RayleighDoc,
     ReferenceDoc,
+    RegionIntegralDoc,
     SolverDoc,
     SourceDoc,
     StationaryDoc,
@@ -97,11 +98,13 @@ from omphys.domain.physics import (
     check_parameters,
 )
 from omphys.domain.results import (
+    IntegralOperation,
     LineProbe,
     OutputFormat,
     OutputSettings,
     PointProbe,
     Probe,
+    RegionIntegral,
 )
 from omphys.domain.shared import (
     DomainError,
@@ -507,6 +510,11 @@ class _Converter:
         studies = [self.study(label, s) for label, s in doc.studies.items()]
         probes = [self.probe(label, p) for label, p in doc.probes.items()]
         output = self.attempt(("output", "formats"), _output, doc.output)
+        integrals = [
+            self.region_integral(name, i) for name, i in doc.output.region_integrals.items()
+        ]
+        if output is not None:
+            output = replace(output, region_integrals=tuple(i for i in integrals if i is not None))
         if self.problems:
             return None
         assert name is not None and geometry is not None and mesh is not None
@@ -981,6 +989,16 @@ class _Converter:
             )
             self.warnings.append(Problem(message, (*where, "steps", index, "coupling")))
 
+    def region_integral(self, name: str, doc: RegionIntegralDoc) -> RegionIntegral | None:
+        """Convert a region integral (ADR 0041), reporting a bad expression at its key."""
+        where: Location = ("output", "region_integrals", name)
+        try:
+            Expression.parse(doc.expression)
+        except ExpressionError as error:
+            self.problems.append(Problem.of(error, (*where, "expression")))
+            return None
+        return self.attempt(where, _region_integral, name, doc)
+
     def probe(self, label: str, doc: ProbeDoc) -> Probe | None:
         """Convert a probe, reporting a coordinate that is not a length at its own index."""
         where: Location = ("probes", label)
@@ -1015,6 +1033,17 @@ def _interface(base: Geometry, name: str, doc: InterfaceDoc, restricted: bool) -
     )
     Geometry(base.space, base.regions, (interface,))  # the domain's checks, for this entry
     return interface
+
+
+def _region_integral(name: str, doc: RegionIntegralDoc) -> RegionIntegral:
+    """Build a region integral (ADR 0041); the model checks its expression and references."""
+    return RegionIntegral(
+        Identifier(name),
+        Expression.parse(doc.expression),
+        tuple(Identifier(r) for r in doc.regions),
+        None if doc.physics is None else Identifier(doc.physics),
+        IntegralOperation(doc.operation),
+    )
 
 
 def _output(doc: OutputDoc) -> OutputSettings:

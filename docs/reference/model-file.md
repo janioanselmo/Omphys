@@ -825,6 +825,41 @@ over each region of its physics and over all of them (`region: null`), at the en
 of each study step. The extremes are over the field's nodes in the region (exact
 for P1 and DG0); the mean is ∫f dx / ∫dx, weighted by 2πr on axisymmetric models.
 A vector field is skipped (ask for its norm, e.g. `electric_field_norm`).
+The aggregates of a solved field are evaluated at every instant it is written
+(the output instants of a transient step, the end of a stationary one) and go,
+every instant, to `<stem>_regions.csv`; the manifest keeps the last (ADR 0041).
+Derived fields are evaluated once, at the end.
+
+`output.region_integrals` (ADR 0041) integrates expressions over regions at the
+same instants:
+
+```yaml
+output:
+  region_integrals:
+    dissipated: {expression: "sigma_value*norm(grad(electric_potential))^2"}
+    mean_rise: {expression: "temperature - 300[K]", operation: mean, regions: [chamber]}
+    hot_and_strong:
+      expression: "if(norm(grad(electric_potential)) > 1[kV/cm], temperature, 0[K])"
+      physics: heat
+```
+
+- `expression` reads coordinates, `t`, the field of every physics and its
+  gradient (`grad`, `diff`, `norm`); it must be a scalar.
+- `operation: integral` (default) gives ∫f dx in the unit of f times m³ (3D and
+  axisymmetric, weighted by 2πr), m² (plane 2D, per metre of depth) or m (1D);
+  `mean` gives ∫f dx / ∫dx in the unit of f.
+- `regions` (default: those of the physics) are reported one by one and in total
+  (`region: null`).
+- `physics` is the physics at whose output instants it is evaluated, with the
+  fields it sees (its own, those solved before it in the step or study, and those
+  solved with it); it may be left out when the expression reads the fields of one
+  physics only. Not evaluated yet for a field broken on contact interfaces (the run
+  notes it).
+
+`<stem>_regions.csv` has one row per instant, quantity and region:
+`time [s],quantity,region,unit,value` (an empty region is the total; values in
+SI). The values of the last instant go to `manifest.json` under
+`region_quantities`, with the physics, unit and time.
 
 ## Discretization (element degree)
 
@@ -1311,8 +1346,10 @@ error) and no attribute access.
 | `sqrt(a)` | halves the exponents of the dimension: `sqrt(1[m^2])` is in m |
 | `exp`, `log`, `sin`, `cos`, `tan`, `tanh` | dimensionless argument and result (`log` is the natural logarithm) |
 | `atan2(y, x)` | two values of the same dimension; dimensionless result (radians) |
-| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field or of another physics' field (ADR 0026) |
-| `test(u)`, `grad(a)`, `dot(a, b)`, `inner(a, b)` | the test function of `u` (dimension of `u`), the gradient (a vector, dimension of `a` per metre), and the products of two vectors (`inner` also of two scalars); only in the [weak form of a `pde` physics](pde.md#the-weak-form), which must be linear in `test(u)` (ADR 0026) |
+| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field or of another physics' field (ADR 0026), and in `output.region_integrals` |
+| `grad(a)`, `dot(a, b)`, `inner(a, b)` | the gradient (a vector, dimension of `a` per metre) and the products of two vectors (`inner` also of two scalars); where `diff` is allowed and in the [weak form of a `pde` physics](pde.md#the-weak-form) (ADR 0026, ADR 0041); the whole expression must be a scalar |
+| `norm(a)` | the Euclidean norm of a vector, `norm(grad(V))` = \|∇V\|, or the absolute value of a scalar; dimension of `a` (ADR 0041). Its derivative is infinite where the vector vanishes: a coefficient solved by Newton's method should use `sqrt(inner(grad(u), grad(u)) + e^2)` |
+| `test(u)` | the test function of `u` (dimension of `u`); only in the weak form of a `pde` physics, which must be linear in it (ADR 0026) |
 
 **Unit rules.** Every expression is checked before anything is solved:
 

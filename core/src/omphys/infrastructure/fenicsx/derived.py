@@ -16,7 +16,10 @@ its values at the degrees of freedom of the cells of each region of the physics
 :math:`\int_R f \, dx / \int_R dx` (with the weight :math:`2 \pi r` on
 axisymmetric models), and the same over all the regions (``region: None``), as
 ``<field>_min``, ``<field>_max`` and ``<field>_mean`` region quantities, at the
-final time of the step. dolfinx is imported lazily.
+final time of the step. Those of the solved field come from
+:class:`~omphys.infrastructure.fenicsx.region_series.RegionSeries`, at every
+instant written (ADR 0041), except where the backend does not run it (a field
+broken on contact interfaces). dolfinx is imported lazily.
 """
 
 from __future__ import annotations
@@ -78,6 +81,7 @@ def write_derived_fields(
     store: Mapping[str, Any] | None = None,
     entity_maps: list[Any] | None = None,
     points: ProbePoints | None = None,
+    solved_aggregates: bool = True,
 ) -> DerivedOutput:
     """Write the derived fields of one physics in one step, and its region aggregates.
 
@@ -110,6 +114,9 @@ def write_derived_fields(
     points : ProbePoints, optional
         The model's probes located on the physics' mesh; each derived field is
         sampled on them.
+    solved_aggregates : bool, optional
+        Whether to evaluate the region aggregates of the solved field here;
+        ``False`` where a :class:`RegionSeries` already did (ADR 0041).
 
     Raises
     ------
@@ -167,7 +174,7 @@ def write_derived_fields(
             FieldSummary(summary.physics, item.name, item.unit, low, high, summary.time)
         )
     if wanted:
-        candidates = [(summary.name, summary.unit, solution)]
+        candidates = [(summary.name, summary.unit, solution)] if solved_aggregates else []
         candidates += [(item.name, item.unit, item.function) for item in items]
         for name, unit, function in candidates:
             if model.output.aggregates(name) and _is_scalar(function):

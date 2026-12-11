@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `output.region_integrals` (∫f dx or mean of an expression per region), region aggregates of solved fields at every output instant to `<stem>_regions.csv`, and `norm()` with `grad`/`dot`/`inner` wherever derivatives are allowed (`norm(grad(V))`); ADR 0041.
 - Expressions up to 500 000 characters (2000 before), long chains read as balanced trees, and the `pde` boundary flow unit written with the named SI units (`W/m`, not `kg*m/s**3`); ADR 0041.
 - `bioheat`: thermal damage feeding back into the blood perfusion (vascular stasis), option
   `perfusion_damage` (needs `thermal_damage: arrhenius`): `exponential`, ω_b = ω_b0 e^(−Ω)

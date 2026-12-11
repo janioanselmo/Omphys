@@ -19,6 +19,7 @@ from omphys.domain.expressions import (
     Dependence,
     Expression,
     ExpressionError,
+    Scope,
     check,
 )
 from omphys.domain.geometry import Geometry, MeshSpec, Space
@@ -40,13 +41,14 @@ from omphys.domain.physics import (
     Severity,
     ValuedSpecification,
 )
-from omphys.domain.results import OutputSettings, Probe
+from omphys.domain.results import IntegralOperation, OutputSettings, Probe, RegionIntegral
 from omphys.domain.shared import (
     DomainError,
     Identifier,
     InvariantViolationError,
     Quantity,
     UnknownEntityError,
+    si_symbol,
 )
 from omphys.domain.study import (
     CouplingSettings,
@@ -338,6 +340,7 @@ class SimulationModel:
             *self._check_studies(),
             *self._check_varying_values(),
             *self._check_probes(),
+            *self._check_region_integrals(),
             *self._check_placements(),
             *self._check_reads(),
             *(
@@ -462,6 +465,51 @@ class SimulationModel:
             if side is not None:
                 found.append((name, side))
         return tuple(found)
+
+    def integral_scope(self) -> Scope:
+        """Scope of a region integral (ADR 0041): every field, with its gradient."""
+        fields = {str(n): v.dimension for n, v in self._field_units().items()}
+        return Scope.of(fields, self.geometry.space.coordinates, derivatives=tuple(fields))
+
+    def integral_physics(self, integral: RegionIntegral) -> PhysicsSetup:
+        """Physics at whose output instants a region integral is evaluated (ADR 0041).
+
+        Its ``physics``, or else the only physics whose fields the expression reads.
+
+        Raises
+        ------
+        UnknownEntityError
+            If ``physics`` names no physics.
+        InvariantViolationError
+            If ``physics`` is not given and the expression reads the fields of no
+            physics or of several.
+        """
+        if integral.physics is not None:
+            return self.physics_setup(integral.physics)
+        readers = {label for name in integral.expression.fields for label in self.solvers_of(name)}
+        if len(readers) != 1:
+            read = "no field" if not readers else f"fields of {_listing(sorted(readers))}"
+            msg = (
+                f"region integral {integral.name}: the expression reads {read}; name the "
+                "physics it is evaluated with (physics: <label>)"
+            )
+            raise InvariantViolationError(msg)
+        return self.physics_setup(readers.pop())
+
+    def integral_unit(self, integral: RegionIntegral) -> str:
+        """SI unit of a region integral, by the names of the derived units (ADR 0041).
+
+        The unit of the expression for a mean; times the volume measure for an
+        integral: m^3 in 3D and axisymmetric models, m^2 (per metre of depth) in
+        plane 2D, m in 1D. ``"1"`` if dimensionless.
+        """
+        dimension = check(integral.expression, self.integral_scope()).dimension
+        unit = dimension.base_units()
+        if integral.operation is IntegralOperation.INTEGRAL:
+            space = self.geometry.space
+            power = 3 if space is Space.AXISYMMETRIC else space.dimension
+            unit = f"({unit})*m^{power}"
+        return si_symbol(unit) or "1"
 
     def solvers_of(self, name: Identifier | str) -> tuple[Identifier, ...]:
         """Labels of the physics that solve a field, in model order."""
@@ -1101,6 +1149,36 @@ class SimulationModel:
                 )
             elif space is Space.AXISYMMETRIC and any(p[0] < 0 for p in probe.points):
                 problems.append((f"probe {probe.name}: the radius r must not be negative", path))
+        return problems
+
+    def _check_region_integrals(self) -> list[Located]:
+        """Check each region integral: expression, physics and regions (ADR 0041)."""
+        problems: list[Located] = []
+        scope = self.integral_scope()
+        for integral in self.output.region_integrals:
+            path: ProblemPath = ("output", "region_integrals", str(integral.name))
+            try:
+                check(integral.expression, scope)
+            except DomainError as error:
+                msg = f"region integral {integral.name}: {error}"
+                problems.append((msg, (*path, "expression")))
+                continue
+            try:
+                setup = self.integral_physics(integral)
+            except DomainError as error:
+                problems.append((str(error), (*path, "physics")))
+                continue
+            known = set(self.regions_of(setup))
+            for region in integral.regions:
+                if region not in self.geometry.region_names:
+                    msg = f"region integral {integral.name}: unknown region {region}"
+                    problems.append((msg, (*path, "regions")))
+                elif region not in known:
+                    msg = (
+                        f"region integral {integral.name}: region {region} is outside physics "
+                        f"{setup.label} (regions: {_listing(self.regions_of(setup))})"
+                    )
+                    problems.append((msg, (*path, "regions")))
         return problems
 
     def _check_placements(self) -> list[Located]:
