@@ -284,7 +284,7 @@ whole bar as lesion after 600 s (Ω = 2.4).
 1. Add **Omphys physics: PDE** (no FEM material is needed for a PDE alone).
    Its label names the physics (and its result pipeline,
    `SolverOmphys_main_<label>`).
-2. *Equation*: `Form` (`coefficient` or `general`), `Field` (the unknown's
+2. *Equation*: `Form` (`coefficient`, `general` or `weak`), `Field` (the unknown's
    name, `u`), `Unit` ([u], e.g. `K`) and `SourceUnit` ([f], the unit of every
    term, e.g. `W/m^3`).
 3. *Coefficients* (empty: zero), each with its unit rule in the tooltip:
@@ -297,7 +297,13 @@ whole bar as lesion after 600 s (Ω = 2.4).
      list of expressions of x, t, u and `diff(u, x)`...), `Source` (F),
      `Storage` (S), `Mass`, `Damping`.
 
-   A coefficient of the other form is ignored with a warning.
+   - weak form: `Weak`, the domain terms that sum to zero, as expressions of
+     the field and `test(u)` (a list sums them:
+     `[-50[W/(m*K)]*inner(grad(u), grad(test(u))), 1e5[W/m^3]*test(u)]`), with
+     `Mass`, `Damping`, `Storage`; boundary terms of the weak form go in
+     `ExtraYaml` (`weak_contribution` conditions).
+
+   A coefficient of another form is ignored with a warning.
    `InitialValue` starts a transient.
 4. Add **Omphys boundary condition** on faces: `Kind` `dirichlet` (u =
    `Value`) or `flux` (−n·Γ = `Value` − `Absorption` u, `Value` an **inward**

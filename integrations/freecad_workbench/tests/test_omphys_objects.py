@@ -627,3 +627,23 @@ def test_the_object_commands_follow_check_engine_in_the_solve_menu() -> None:
     assert [e["menuItem"] for e in entries[1:]] == list(object_commands.COMMANDS)[:-1]
     resources = object_commands.AddBioheatCommand().GetResources()
     assert resources["MenuText"] == "Omphys physics: bioheat"
+
+
+def test_the_weak_form_writes_its_terms(fc: Any, tmp_path: Path) -> None:
+    weak = "[-50[W/(m*K)]*inner(grad(u), grad(test(u))), 1e5[W/m^3]*test(u)]"
+    result = _pde(fc, Form="weak", Diffusion="", Source="", Weak=weak)
+    assert result.ok, result.errors
+    equation = result.model["physics"]["Poisson"]["equation"]
+    assert equation["weak"] == [
+        {"expression": "-50[W/(m*K)]*inner(grad(u), grad(test(u)))"},
+        {"expression": "1e5[W/m^3]*test(u)"},
+    ]
+    assert equation["coefficients"] == {}
+    missing = _pde(fc, Form="weak", Diffusion="", Source="")
+    assert any("the weak form needs Weak" in e for e in missing.errors)
+    ignored = _pde(fc, Weak=weak)
+    assert any("Weak belongs to the weak form" in w for w in ignored.warnings)
+    api = pytest.importorskip("omphys.interfaces.api")
+    pytest.importorskip("omphys_pde")
+    report = api.validate_text(dump_yaml(result.model), tmp_path, origin="weak")
+    assert report.ok, [str(p) for p in report.problems]

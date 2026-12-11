@@ -1350,6 +1350,20 @@ class _Translator:
                 )
                 continue
             coefficients[setting.key] = value
+        for setting in settings:
+            if setting.place != "weak":
+                continue
+            value = self.setting(obj, setting)
+            if value is None:
+                if form == "weak":
+                    self.errors.append(f"{_label(obj)}: the weak form needs {setting.property}.")
+            elif form == "weak":
+                equation[setting.key] = value
+            else:
+                self.warnings.append(
+                    f"{_label(obj)}: {setting.property} belongs to the weak form, not the "
+                    f"{form} form; ignored."
+                )
         equation["coefficients"] = coefficients
         document: dict[str, Any] = {"type": "pde"}
         regions = self.physics_regions(obj)

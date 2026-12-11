@@ -101,10 +101,11 @@
      "place": "equation",
      "choices": [
       "coefficient",
-      "general"
+      "general",
+      "weak"
      ],
      "default": "coefficient",
-     "description": "coefficient: COMSOL's coefficient form; general: flux and source written directly (ADR 0026)."
+     "description": "coefficient: COMSOL's coefficient form; general: flux and source written directly; weak: the weak form's terms (ADR 0026)."
     },
     {
      "key": "field",
@@ -135,7 +136,8 @@
      "shape": "scalar",
      "forms": [
       "coefficient",
-      "general"
+      "general",
+      "weak"
      ],
      "description": "e_a: Mass: multiplies d\u00b2u/dt\u00b2."
     },
@@ -147,7 +149,8 @@
      "shape": "scalar",
      "forms": [
       "coefficient",
-      "general"
+      "general",
+      "weak"
      ],
      "description": "d_a: Damping: multiplies du/dt."
     },
@@ -236,9 +239,21 @@
      "unit": "source_unit * s",
      "shape": "scalar",
      "forms": [
-      "general"
+      "general",
+      "weak"
      ],
      "description": "S: Stored quantity: the term dS/dt."
+    },
+    {
+     "key": "weak",
+     "property": "Weak",
+     "place": "weak",
+     "unit": "source_unit",
+     "shape": "scalar",
+     "forms": [
+      "weak"
+     ],
+     "description": "W: Weak contribution W: the terms sum to zero. Expressions of the field and test(field), e.g. -D*inner(grad(u), grad(test(u))); a list sums them."
     }
    ]
   }

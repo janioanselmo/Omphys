@@ -148,6 +148,7 @@ lacks it.
 | its *Sources* `SpecificAbsorptionRate` (W/kg) | `sources: [{type: specific_absorption_rate}]` on its regions; the materials need a density |
 | *Omphys physics* `pde` | `physics.<label>: {type: pde, equation: {form, field, unit, source_unit, coefficients}}`; `InitialValue` → `initial.<field>`; a `pde` alone needs no FEM material (one region `domain` takes every solid) |
 | its *Coefficients* (`Mass`, `Damping`, `Diffusion`, `ConservativeConvection`, `ConservativeSource`, `Convection`, `Absorption`, `Source`; general form: `Flux`, `Storage`) | `equation.coefficients` of the chosen `Form`; a coefficient of the other form: warning, ignored |
+| its `Weak` (`Form: weak`) | `equation.weak` (an expression, or a list of them); weak boundary terms through `ExtraYaml` |
 | *Omphys boundary condition* (`Fem::OmphysBoundary`) `Kind: dirichlet` | `{type: dirichlet, <field>: Value}` on its faces |
 | the same, `Kind: flux` | `{type: flux, flux: Value, absorption: Absorption}` (−n·Γ = g − q u, g inward) |
 | its `Physics` (a link) | the `pde` it belongs to; empty: the only one (several: error) |

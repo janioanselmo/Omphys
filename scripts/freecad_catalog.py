@@ -132,7 +132,7 @@ def pde_settings() -> list[dict[str, Any]]:
             choices=list(pde.FORMS),
             default=pde.FORMS[0],
             description="coefficient: COMSOL's coefficient form; general: flux and source "
-            "written directly (ADR 0026).",
+            "written directly; weak: the weak form's terms (ADR 0026).",
         ),
         _setting("field", "equation", default="u", description="Name of the unknown, [u]."),
         _setting("unit", "equation", default="1", description="Unit of the field, [u]."),
@@ -158,6 +158,19 @@ def pde_settings() -> list[dict[str, Any]]:
                 shape=coefficient.shape,
                 forms=forms[name],
                 description=f"{coefficient.symbol}: {coefficient.description}",
+            )
+        )
+    weak = getattr(pde, "WEAK", None)
+    if weak is not None and "weak" in pde.FORMS:
+        settings.append(
+            _setting(
+                "weak",
+                "weak",
+                unit=weak.formula,
+                shape="scalar",
+                forms=["weak"],
+                description=f"{weak.symbol}: {weak.description} Expressions of the field and "
+                "test(field), e.g. -D*inner(grad(u), grad(test(u))); a list sums them.",
             )
         )
     return settings

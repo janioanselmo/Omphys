@@ -38,6 +38,7 @@ _GROUPS = {
     "source": "Sources",
     "equation": "Equation",
     "coefficient": "Coefficients",
+    "weak": "Equation",
 }
 
 _ENUMERATION = "App::PropertyEnumeration"
