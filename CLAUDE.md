@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0038 aceitas; 0033 e 0038 em 11/12/2026).
+Decisões: `docs/adr/` (0001–0040 aceitas; 0033, 0038, 0039 e 0040 em 11/12/2026).
 **Pré-aprovação (Jânio, 09/12/2026):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
 aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para perguntar.
 
@@ -24,7 +24,7 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 
 ### Onde paramos
 
-**COMECE AQUI (11/12/2026), ORDEM:** (1) `INSTALLER_DISTRIBUTION`: o Jânio conferir a barra no FreeCAD com o motor `Omphys` (*Resolver → Check Omphys engine*, depois do PR #197); `constructor` `.sh` (agente em 11/12/2026); (2) **Diferenciais (Jânio, 11/12/2026: focar neles):** `FREECAD_BIO_PDE` (bio e EDP no add-on), `DIFFERENTIATORS_POSITIONING` (README, docs, artigo) e `OWN_GUI` (M0 PR 5 `omphys-runner`; GUI com bio, EDP, espécies, varreduras e verificação primeiro); (3) `THESIS_PEF_BENCHMARK` (velocidade prescrita na v1.0) e `JOSS_PAPER` (PR #202 para o Jânio aprovar; v1.0 com preprint no arXiv, JOSS por volta de 06/2027); (3b) `BIO_MODULE`: PR #196 (`omphys-bio` na release, A e E_a), publicador do PyPI já cadastrado; (4) `PDE_MODULE`: item 8 (forma fraca restrita); (5) `SOLID_MECHANICS_MODULE`: P1–P1 estabilizado, dinâmica hiperelástica; (6) `JOSS_PAPER`: campos do Jânio. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (11/12/2026), ORDEM:** (noite de 11/12/2026 registrada) (1) `THESIS_PEF_BENCHMARK`: o Jânio exportar a E3 do COMSOL (decide a etapa 1: Omphys 2,2–3,1 % acima do COMSOL v1.3, convergido); etapa 2a com `heat_transfer` e SUPG (PR #207); etapa 3 (eletroporação); (2) `JOSS_PAPER`: o Jânio revisar o PR #202 e decidir o PR #211 (SoftwareX, plano B; recomendação: JOSS por volta de 06/2027); (3) `OWN_GUI`: M0 PR 5 `omphys-runner` (agente na noite de 11/12/2026); (4) `BIO_MODULE`: dano realimentando a perfusão (agente na noite de 11/12/2026), conferir fontes de A e E_a; (5) `INSTALLER_DISTRIBUTION`: versão do add-on 0.1.x, `staged-recipes#36094` (pedir revisão), macOS; (6) `PDE_MODULE` e `SOLID_MECHANICS_MODULE`: o que falta no ticket. Resultados privados da noite (E1, FreeCAD, plano da tese, parâmetros locais): `.claude/local/2026-12-11-noite/` (fora do git). Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
