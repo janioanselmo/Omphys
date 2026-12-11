@@ -838,6 +838,11 @@ class FenicsxContext:
         stationary one. Merged with :attr:`fields` by :meth:`value` and the material
         helpers; a field a formulation passes wins.
         """
+        self.global_fields: dict[str, Any] = {}
+        """dolfinx constants of the model's global variables (ADR 0043), by name.
+
+        Set by the backend; events change their values during a transient step.
+        """
         self.notes: list[str] = []
         """Lines a formulation adds to the run's notes while building its forms.
 
@@ -1132,7 +1137,8 @@ class FenicsxContext:
 
     def _merged(self, fields: Mapping[str, Any] | None) -> dict[str, Any]:
         """Return the fields a formulation passes, over the other physics' (:attr:`fields`)."""
-        return {**self.fields, **self.state_fields, **dict(fields or {})}
+        merged = {**self.global_fields, **self.fields, **self.state_fields}
+        return {**merged, **dict(fields or {})}
 
     def _compiled(self, value: Expression, space: Any, what: str) -> Any:
         """Compile a value that does not depend on a field for interpolation into ``space``.

@@ -46,6 +46,7 @@ from omphys.domain.physics.discretization import (
     DiscretizationSection,
     SettingsError,
 )
+from omphys.domain.physics.events import Aggregate, Event, EventTimes, GlobalVariable
 from omphys.domain.physics.interface import (
     Dynamics,
     Finding,
@@ -78,6 +79,7 @@ from omphys.domain.physics.variables import (
 
 __all__ = [
     "DEFAULT_DEGREE",
+    "Aggregate",
     "BoundaryCondition",
     "BoundaryConditionKind",
     "BoundaryConditionType",
@@ -89,9 +91,12 @@ __all__ = [
     "Dynamics",
     "EquationBlock",
     "EquationValue",
+    "Event",
+    "EventTimes",
     "FieldRank",
     "FieldVariable",
     "Finding",
+    "GlobalVariable",
     "InitialCondition",
     "InitialTarget",
     "ParameterInput",

@@ -60,6 +60,7 @@ from omphys.infrastructure.fenicsx.context import (
 from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
 from omphys.infrastructure.fenicsx.derived import DerivedOutput, write_derived_fields
 from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
+from omphys.infrastructure.fenicsx.events import EventRunner, GlobalValues, event_rows
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
@@ -94,7 +95,7 @@ from omphys.infrastructure.fenicsx.transient import (
     integrate,
     integrate_second_order,
 )
-from omphys.infrastructure.fenicsx.user_state import prepare_user_states
+from omphys.infrastructure.fenicsx.user_state import prepare_user_states, user_states
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 
@@ -340,8 +341,10 @@ class FenicsxSolverBackend:
         dynamics_entries: list[dict[str, Any]] = []
         modes: list[ModeSummary] = []
         regions: list[RegionQuantity] = []  # of the state variables (ADR 0038)
+        changes: list[dict[str, Any]] = []  # of the global variables (ADR 0043)
         for study in model.studies:
             states: dict[str, Any] = {}
+            global_values = GlobalValues.of(model)
             numbered = len(study.steps) > 1
             now = 0.0  # t of a stationary step: end of the previous step (ADR 0015, answer 6)
             for number, step in enumerate(study.steps, start=1):
@@ -396,6 +399,7 @@ class FenicsxSolverBackend:
                                 {label: subdomains.points_of(label) for label in labels},
                                 nonlinear_storage,
                                 subdomains.entity_maps if crossing else [],
+                                global_values,
                             )
                             for member in result.members:
                                 if result.stepping is not None:  # counted per physics
@@ -467,6 +471,7 @@ class FenicsxSolverBackend:
                             dynamics,
                             notes,
                             accumulated,
+                            global_values,
                         )
                         subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
@@ -591,6 +596,7 @@ class FenicsxSolverBackend:
                     now = step.span.end.si_value
                 events.update(physics=None)
                 events.emit("step_end", files=[str(f) for f in files[first_file:]])
+            changes.extend({"study": str(study.name), **row} for row in event_rows(global_values))
         info: dict[str, Any] = {
             "engine": "fenicsx",
             "dolfinx": dolfinx.__version__,
@@ -618,6 +624,8 @@ class FenicsxSolverBackend:
             info["nonlocal"] = nonlocal_entries
         if dynamics_entries:
             info["dynamics"] = dynamics_entries
+        if changes:
+            info["events"] = changes
         if subdomains.entries:
             info["subdomains"] = subdomains.entries
         if newton.continued:
@@ -709,6 +717,7 @@ class FenicsxSolverBackend:
         dynamics_reports: list[dict[str, Any]] | None = None,
         notes: list[str] | None = None,
         accumulated: DerivedOutput | None = None,
+        global_values: GlobalValues | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -738,7 +747,8 @@ class FenicsxSolverBackend:
         and (key ``files``) the velocity and acceleration files written. ``notes``
         receives the notes the formulation leaves in :attr:`FenicsxContext.notes`.
         ``accumulated`` receives the files and ranges of the formulation's state
-        variables in a transient step (ADR 0038).
+        variables in a transient step (ADR 0038). ``global_values`` are the study's
+        global variables, which events of the physics set (ADR 0043).
         """
         import ufl
         from dolfinx import fem
@@ -785,6 +795,8 @@ class FenicsxSolverBackend:
         context.output_dir = output_dir
         context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
         label = str(setup.label)
+        if global_values is not None:
+            context.global_fields = global_values.fields_for(context.mesh)
         prepare_user_states(
             model, context, setup, states, transient=isinstance(step, Transient)
         )  # ADR 0042: before the forms, which may read them
@@ -881,6 +893,9 @@ class FenicsxSolverBackend:
                         )
                 elif isinstance(step, Transient) and _dynamic(setup):
                     refuse_state_variables(formulation, context, setup, unknown, "with inertia")
+                    if model.events_of(label):
+                        msg = "events (ADR 0043) are not available with inertia yet"
+                        raise SimulationError(msg)
                     if extra:
                         msg = (
                             "non-local terms are not solved with inertia yet (ADR 0022, ADR 0028)"
@@ -1018,10 +1033,22 @@ class FenicsxSolverBackend:
                         series.write(at, shown)
                         tracked.write(at)
 
+                    runner = EventRunner(
+                        model, setup, context, global_values or GlobalValues.of(model), points
+                    )  # ADR 0043
+                    span = step.span
+                    instants = (
+                        runner.instants(span.times[0], span.times[-1], span.step.si_value)
+                        if runner
+                        else []
+                    )
+
                     def observe(at: float, state: Any) -> None:
                         shown = view.of(state)
                         monitor.observe(shown)
                         tracked.advance(at, shown)
+                        if runner:
+                            runner.apply(at, shown, span.step.si_value, user_states(context))
 
                     def last_step(form: Any, at: float) -> None:
                         nonlocal residual, flow_instant
@@ -1046,6 +1073,7 @@ class FenicsxSolverBackend:
                             storage,
                             observe,
                             extra,
+                            instants,
                         )
                         instant = step.span.end.si_value
                         kept = tracked.keep(instant)
