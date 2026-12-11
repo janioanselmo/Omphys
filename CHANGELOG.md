@@ -91,6 +91,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- conda-forge recipes (`packaging/conda-forge/`): `sha256` of the 0.1.0 sdists from PyPI
+  (checked against the downloaded files), `omphys --help` in the core's tests; all seven built
+  and tested with rattler-build, ready for `conda-forge/staged-recipes`.
 - Problems point to the value at fault (ADR 0036, M0 PR 2): an unknown condition or source
   type at its `type`, an unknown parameter at its key, a coupling's unbound or unknown role at
   its `physics`, and every material property problem (missing, wrong dimension, table read
