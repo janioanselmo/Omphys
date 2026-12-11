@@ -120,7 +120,7 @@ No Windows, use WSL2 ou Docker.
 | 1 | Domínio do núcleo, YAML, Gmsh, módulo de calor, CLI, XDMF | MMS + solução analítica + igual a um caso COMSOL de referência |
 | 2 | Módulos elétrico, mecânico e multifísico; MPI; leitura de `.FCStd` | Um caso de validação publicado reproduzido |
 | 3 | Módulo biomédico, transporte de espécies, PDE genérica, varreduras | Simulações reais da tese rodando no omphys |
-| 4 | v1.0: documentação completa, workbench do FreeCAD, DOI, artigo | Artigo submetido |
+| 4 | v1.0: documentação completa, workbench do FreeCAD, DOI, artigo | Artigo pronto e publicado como preprint (submissão ao JOSS por volta de junho de 2027, depois de seis meses de histórico público) |
 | 5 | Interface gráfica sobre a mesma API | — |
 
 ## Contribuindo, citação e licença
