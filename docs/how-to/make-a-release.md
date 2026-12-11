@@ -25,6 +25,7 @@ and its manifest declares the same range as `core_compatibility`.
 | `modules/pde` | `omphys-pde` |
 | `modules/multiphysics` | `omphys-multiphysics` |
 | `modules/bio` | `omphys-bio` (from the release after 0.1.0; see below) |
+| `runner` | `omphys-runner` (from the release after 0.1.0; see below) |
 
 Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`, called by
 `release.yml`):
@@ -52,7 +53,10 @@ does not gate the PyPI upload: if it fails, re-run the failed jobs (or attach th
 a manual *Linux installer* run by hand).
 
 The FreeCAD add-on (`integrations/freecad_workbench`) is never published to PyPI (ADR 0021);
-it is distributed through FreeCAD's Addon Manager and versioned in `package.xml`.
+it is distributed through FreeCAD's Addon Manager. It carries the packages' version in
+`package.xml`, its `pyproject.toml` and `omphys_freecad.__version__`: `bump` writes all three
+and `check` fails if they differ, since *Check Omphys engine* warns when the add-on and the
+engine differ in major.minor.
 
 `uv run python scripts/release.py check` lists every problem that would break a release:
 versions that differ, internal pins or manifests out of step, missing metadata, a `LICENSE`
@@ -90,6 +94,24 @@ the workflow (for example the environment name), the `Publish omphys-bio to PyPI
 with `invalid-publisher` (the other packages still publish, the matrix has
 `fail-fast: false`, but the GitHub release waits for all of them). A pending publisher does
 not reserve the name, so tag soon. Remove this paragraph once `omphys-bio` is on PyPI.
+
+**`omphys-runner` (added 2026-12-11): first upload at the next tag.** The repository side is
+done: `PACKAGES`, the `pypi` matrix, the environment `pypi-omphys-runner` (reviewer
+`janioanselmo`, tags `v*.*.*`, created 2026-12-11) and the conda-forge recipe. **Before the
+next tag** the author registers its PyPI pending trusted publisher (pypi.org → *Your
+projects* → *Publishing* → *Add a new pending publisher* → GitHub):
+
+| Field | Value |
+| --- | --- |
+| PyPI Project Name | `omphys-runner` |
+| Owner | `janioanselmo` |
+| Repository name | `Omphys` |
+| Workflow name | `release.yml` |
+| Environment name | `pypi-omphys-runner` |
+
+Without it the `Publish omphys-runner to PyPI` job fails with `invalid-publisher` and the
+GitHub release, which waits for every PyPI job, is not created. Remove this paragraph once
+`omphys-runner` is on PyPI.
 
 ## One-time setup (before the first release)
 
@@ -161,7 +183,7 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
 1. On a branch from `main`, set the version everywhere and check:
 
    ```bash
-   uv run python scripts/release.py bump X.Y.Z     # packages, pins, manifests, CITATION.cff
+   uv run python scripts/release.py bump X.Y.Z     # packages, pins, manifests, add-on, CITATION.cff
    uv run --no-project python packaging/conda-forge/update_sha.py --no-fetch  # recipes
    uv lock
    uv run python scripts/release.py check

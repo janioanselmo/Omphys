@@ -20,6 +20,7 @@ use-on-windows
 use-omphys-in-freecad
 run-a-parameter-sweep
 run-the-engine-from-python
+use-the-gui
 compare-with-another-code
 maintain-and-update
 make-a-release

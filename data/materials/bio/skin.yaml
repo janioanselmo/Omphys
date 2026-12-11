@@ -27,6 +27,15 @@
 # the validity range is written as body temperature to 100 degC (above it tissue water boils,
 # which the model does not describe). The range is advice only: the damage integral does not
 # check it.
+# Check of the source (11/12/2026): Henriques' paper is still not online. Pearce's survey
+# (2015, Table 2; url in the reference) lists the same A with E_a = 6.28e5 J/mol (T_crit
+# 59.9 degC) and, for Henriques' data as used by Fugitt and Wu, 6.27e5 J/mol (59.4 degC):
+# the two values come from rounding one conversion and the primary source would settle it;
+# 1e3 J/mol changes the rate by a factor exp(1000 / (R T)), about 1.4 near 60 degC. The value
+# kept is the one read in Ye and De, pending the author. Pearce also notes that Henriques'
+# pair does not fit Henriques' own data well and recommends the refit of Diller and Klutke
+# (1993), A = 1.3e95 1/s and E_a = 6.04e5 J/mol (below 52 degC; 0.865e95 and 6.03e5 with the
+# 52 degC point): not used here, pending the author.
 schema_version: 1
 id: bio/skin
 name: Skin (human)

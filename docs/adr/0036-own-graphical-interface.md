@@ -571,6 +571,59 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   add-on for now (the GUI's results come in M2). Measured in WSL: a serial run, a run under
   `mpirun -n 2` (one stream), a sweep, and an `mpirun -n 2` run cancelled after validation
   with no process left.
+- **M1 PR 6 (2026-12-11):** the workspace member `gui/` (`omphys-gui`, `Private :: Do Not
+  Upload` until the preview is published) with `PySide6-Essentials` rather than the `PySide6`
+  meta-package (Widgets, Gui and Core are enough; abi3 wheels cover Python 3.14) and
+  `ruamel.yaml`. Chosen here: the YAML text is the document's truth; a form's edit changes
+  the round-trip tree and writes the text again with the indentation guessed from the file,
+  never folding a line and keeping `[{type: stationary}]` braced; an unchanged file is saved
+  byte for byte (line ends included). The one change a rewrite makes, measured on the 25
+  examples: a flow list the file folded over two lines (`radiant_oven`'s `boundaries`) is
+  written on one. The model tree carries the same key paths as `Problem.location`. The Qt
+  tests (marker `qt`) run in a job of their own (Ubuntu with Qt's system libraries, and
+  Windows); the unit job runs the document model with pytest-qt turned off, since the plugin
+  loads `QtGui` (libEGL) at start. The new job is not yet a required check.
+- **M1 PR 7 (2026-12-11):** forms generated from `api.model_schema(modules=True)`, read at a
+  key path with the document's values (`SchemaIndex`: `$ref`, the `if`/`then` of a physics'
+  `type`, the `oneOf` of a condition's, source's or step's `type`, the `anyOf` of
+  `geometry.source` by the keys present). Chosen here: a field is a quantity when it has
+  `x-omphys-kind: quantity` *or* `x-omphys-unit` (material properties carry only the unit);
+  the unit box offers the field's SI unit and the common units of the same dimension (pint)
+  and converts the number when changed, while the model keeps the text the user gave (never
+  rewritten in SI); a material's form lists only the properties a physics of the model reads
+  (`x-omphys-needed-by`); a new `type` for a list item removes the keys the new variant does
+  not know, keeping the rest with their comments; a key added at the end of a block takes
+  the blank line that ruamel had kept on the block's last value, so it stays inside the
+  block. UI hints are read as `x-omphys-group` and `x-omphys-advanced` on a property; no
+  module publishes them yet (a core change left for when a form needs it). The schema takes
+  about 4 s to build (importing the modules), so the GUI reads it in a thread and shows the
+  node's YAML until it is ready. Measured: forms for the 47 conditions and sources of the 7
+  installed physics, and for every node of the 25 examples.
+- **M1 PR 8 (2026-12-11):** live validation in the GUI's process, as §4 says: one worker
+  thread (`ThreadPoolExecutor` of one, so two checks never run at once) runs
+  `api.validate_text` 300 ms after the last edit (form or YAML tab) with the model's folder
+  for its materials; each request carries a generation and only the latest is shown. A YAML
+  syntax error shows at once (the check says the same a moment later). Chosen here: a
+  finding marks its node of the tree and every node above it with the worst severity (so a
+  folded section still shows it), with the sign, the word in the tooltip and accessible
+  text, and a colour only as a third cue; at the form, the finding goes to the field whose
+  path is the longest start of its location, and findings of the node itself go to a
+  banner on top. Measured: the first check of a session takes about 1.3 s (imports), later
+  ones 0.1-0.25 s on the bio example.
+- **M1 PR 10 (2026-12-11), before PR 9:** runs from the GUI through `omphys-runner`
+  (`EngineRun` in a thread, items handed to the GUI thread by a signal). PR 10 does not
+  depend on PR 9 (the 3D view needs VTK and a test on a clean Windows laptop, §*Risks*), so
+  it went first to close "build, validate, run". Chosen here: a run needs a model without
+  errors (if edits are not checked yet, a check runs then) and a saved file; `sweep` is
+  used when the model has a `sweep:` block; the engine settings (engine file or by hand,
+  MPI processes) are kept with `QSettings` as JSON; the engine check is `omphys --version`
+  (the version skew of §4 is reported, not blocking); the progress bar shares 0-1 equally
+  among a study's steps, a transient step by its time, a sweep by the points done (a sweep
+  point's own `done` does not end the bar). Tested with a fake engine process that replays
+  the recorded `ramped_wall` events (run to the end, abort while it hangs, refusal with
+  errors, save before the run) and with the real `omphys --version`. Not yet: a run against
+  the FEM engine in the integration job (that job's environment has no Qt), adding `vtk` to
+  `output.formats` for the results (§7, M2).
 
 ## References
 

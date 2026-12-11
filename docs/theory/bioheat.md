@@ -164,6 +164,7 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | `test_bioheat_perfusion_damage.py` (11/12/2026) | insulated slab, uniform source $Q = 10 h_{v,0}$ from the undamaged equilibrium $T_a + 10$ K, `exponential`, 300 s, steps 20/10/5/2.5 s, against the coupled ODE $\rho c_p \dot T = Q - h_{v,0} e^{-\Omega}(T - T_a)$, $\dot\Omega = k(T)$ (RK4, 30 000 steps) | $T$ = 327.4649 K, $\Omega$ = 2.8899; backward Euler order 0.93, 0.97, 0.98 in $T$ and 1.00 in $\Omega$; Crank-Nicolson 1.83, 1.91, 1.95 in $T$ and 1.88, 1.93, 1.96 in $\Omega$ (errors at 2.5 s: 6.4e-4 K, 5.3e-4) |
 | | one backward Euler step of 300 s from the equilibrium, $\Omega^* = \Delta t\,k(T_{eq})$ = 1.4042 | perfusion fraction from the step's balance 0.245559177459738 vs $e^{-\Omega^*}$ = 0.245559177459734 |
 | | `stasis`, $\Omega_c$ = 1 and `stasis_damage: 2`, steps of 10 s | perfusion stops in the step ending at 220 s and 430 s; then $T$ rises at $Q/(\rho c_p)$, to 1e-8 K; below $\Omega_c$ the equilibrium holds to 1e-9 K |
+| `test_bio_rf_ablation_example.py` (11/12/2026) | `examples/bio/rf_ablation`: liver around a needle, 22 V for 120 s, $\sigma(T)$, damage with `exponential` perfusion | current out of the tip = current into the grounded faces, and `joule_power` = $U I$ = 2.9722 W, both to 1e-6; peak 87.2 °C; lesion 0.738 cm³ |
 | `test_bioheat_sar.py` | uniform SAR 4 W/kg, slab 20 mm, surface at 34 °C (P2) | max error 1.8e-9 K against the closed form with $T_{eq} = T_a + (Q_{met} + \rho\,SAR)/h_v$ |
 | | SAR in $x$ and in $T$ against `heat_source` with $\rho\,SAR$ | identical temperatures (difference 0 K) |
 | | Joule heating, 10 V over 20 mm, $\sigma$ = 0.2 S/m | derived SAR = $\sigma (V_0/L)^2/\rho$ = 45.8716 W/kg to 1e-9; $\int \rho\,SAR$ = `joule_power` |
@@ -281,17 +282,26 @@ attempt leaves $\Omega^n$, $k(T^n)$ and $t_n$ untouched. With `stasis`, the
 perfusion stops in the step at whose end the predicted damage reaches
 $\Omega_c$. A stationary step has no damage history: there $f = f(0) = 1$.
 
-**Damage parameters in the tissue library.** Two tissues carry $A$ and $E_a$,
-each with its source and the paper it was read in (`docs/reference/materials.md`):
+**Damage parameters in the tissue library.** Four tissues carry $A$ and $E_a$,
+each with its source and the paper it was read in (`docs/reference/materials.md`).
+The critical temperature $T_{crit} = E_a / (R \ln A)$, where the rate is 1/s,
+is the one Pearce's survey (2015, Table 2) prints next to each pair; a unit
+test recomputes it from the library, which guards both numbers against a slip:
 
-| Material | $A$ (1/s) | $E_a$ (J/mol) | Source |
-| --- | --- | --- | --- |
-| `bio/skin` | 3.1 × 10⁹⁸ | 6.27 × 10⁵ | Henriques (1947), pig skin, transepidermal necrosis; read in Ye and De (2017), Table 8 |
-| `bio/liver` | 7.39 × 10³⁹ | 2.577 × 10⁵ | Kim, Jacques et al. (1996); read in Chang and Nguyen (2004) |
+| Material | $A$ (1/s) | $E_a$ (J/mol) | $T_{crit}$ | Source and end point |
+| --- | --- | --- | --- | --- |
+| `bio/skin` | 3.1 × 10⁹⁸ | 6.27 × 10⁵ | 59.4 °C | Henriques (1947), pig skin, transepidermal necrosis; read in Ye and De (2017), Table 8 |
+| `bio/liver` | 7.39 × 10³⁹ | 2.577 × 10⁵ | 64.5 °C | Kim, Jacques et al. (1996); read in Chang and Nguyen (2004), who used it for RF ablation |
+| `bio/muscle` | 2.9 × 10³⁷ | 2.4 × 10⁵ | 61.5 °C | Gaylor (1989), skeletal muscle, cell membrane rupture; read in Pearce (2015) |
+| `bio/blood` | 6.8 × 10³⁶ | 2.49 × 10⁵ | 80.0 °C | Moussa, Tell and Cravalho (1979), human erythrocytes, 44–60 °C; read in Pearce (2015) |
 
-The other tissues (`bio/muscle`, `bio/fat`, `bio/blood`) have none yet, for want
-of a primary source that could be read: give them in the model, with their
-source. With a library tissue nothing else is needed:
+No pair measured on adipose tissue was found, so `bio/fat` has none: give it in
+the model, with its source. The primary sources of skin, muscle and blood are
+not online; the files say what each reading rests on. Two open points wait for
+the author: Pearce lists Henriques' $E_a$ as 6.28 × 10⁵ J/mol (the 10³ J/mol
+changes the rate by about 1.4 near 60 °C), and recommends the refit of Diller
+and Klutke (1993), $A$ = 1.3 × 10⁹⁵ 1/s, $E_a$ = 6.04 × 10⁵ J/mol, which matches
+Henriques' own data better. With a library tissue nothing else is needed:
 
 ```yaml
 materials:
@@ -303,8 +313,9 @@ physics:
     options: {thermal_damage: arrhenius}
 ```
 
-The pairs are empirical fits to a limited temperature range that the sources do
-not state; the library writes 37–100 °C as an assumption. Liver's pair already
+The pairs are empirical fits to a limited temperature range that the sources
+mostly do not state; the library writes 37–100 °C as an assumption, except for
+blood, whose experiment covered 44–60 °C. Liver's pair already
 accumulates $\Omega = 1$ in about an hour at 37 °C (about 60 s at 50 °C), so
 start the damage only where tissue is heated, or compare lesions at the same
 time; skin's needs about five months at 37 °C and 12 minutes at 50 °C.
@@ -324,6 +335,32 @@ time; skin's needs about five months at 37 °C and 12 minutes at 50 °C.
   constant in each cell. Not written when the potential lives on another mesh
   (ADR 0025). Microwave heating, where the quasi-static approximation fails,
   needs an electromagnetic-waves module (out of scope, ADR 0032).
+
+**Conductivity that depends on temperature, $\sigma(T)$.** The tissue
+conducts better as it heats, and most RF ablation models take it as a line,
+$\sigma(T) = \sigma_0 [1 + \alpha (T - T_0)]$ with $\alpha$ = 2 %/°C (Berjano
+2006, measured below 42 °C), until water boils near 100 °C. A material property
+that depends on the temperature is a table, linearly interpolated, so the line
+is a two-point table, exact between its points and constant outside them; the
+`joule_heating` coupling reads it at every iteration of the fixed point
+(verified by the energy balance of `test_joule_energy.py` in
+`omphys-multiphysics`). `omphys_bio.domain.conductivity.linear_in_temperature`
+builds the same table from $\sigma_0$, $\alpha$, $T_0$ and the last
+temperature, in any units, for any property linear in the temperature:
+
+```yaml
+electrical_conductivity:      # 0.134 S/m at 37 degC, +2 %/K, up to 100 degC
+  table:
+    temperature: [37 degC, 100 degC]
+    value: [0.134 S/m, 0.30284 S/m]
+```
+
+The library's conductivities are Gabriel's values below 100 Hz; at the RF of
+ablation (about 500 kHz) the tissue conducts differently, so an ablation model
+gives its own $\sigma(T)$, with its source, as the example
+`examples/bio/rf_ablation` does. The drop of $\sigma$ when the tissue dries
+and vaporizes above 100 °C (Haemmerich, reviewed by Berjano 2006) is not
+modelled: keep the tissue below 100 °C, or extend the table with its source.
 
 **Closed forms used in the damage tests.** At constant $T$: $\Omega = A e^{-c/T} t$,
 $c = E_a/R$. For a ramp $T = T_0 + b t$:
@@ -373,6 +410,12 @@ See [Material library](../reference/materials.md) for the values.
 - D. J. Schutt, D. Haemmerich, "Effects of variation in perfusion rates and of
   perfusion models in computational models of radio frequency tumor ablation",
   *Med. Phys.* 35(8):3462–3470, 2008. <https://doi.org/10.1118/1.2948388>
+- J. A. Pearce, "Including Prediction of Irreversible Thermal Alterations in
+  Numerical Model Work", workshop notes, 37th IEEE EMBS Conference, Milan, 2015,
+  Table 2. <https://www.embs.org/wp-content/uploads/2016/08/ws2015_5_Pearce_notes.pdf>
+- I. A. Chang, U. D. Nguyen, "Thermal modeling of lesion growth with
+  radiofrequency ablation devices", *BioMed. Eng. OnLine* 3:27, 2004.
+  <https://doi.org/10.1186/1475-925X-3-27>
 - E. J. Berjano, "Theoretical modeling for radiofrequency ablation:
   state-of-the-art and challenges for the future", *BioMed. Eng. OnLine* 5:24,
   2006. <https://doi.org/10.1186/1475-925X-5-24>

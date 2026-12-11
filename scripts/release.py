@@ -14,7 +14,9 @@ Usage (from the repository root)::
     uv run python scripts/release.py build <out-dir>   # sdist and wheel of every package
 
 All packages share one version (lockstep): one tag releases them together, and each module
-requires the core's minor series (``omphys>=0.1,<0.2``). Standard library only, so CI runs it
+requires the core's minor series (``omphys>=0.1,<0.2``). The FreeCAD add-on is not on PyPI but
+follows the same version (``ADDON_VERSION_FILES``): its *Check Omphys engine* warns when its
+major.minor differs from the engine's. Standard library only, so CI runs it
 with ``uv run --no-project``.
 """
 
@@ -42,6 +44,21 @@ PACKAGES: tuple[str, ...] = (
     "modules/pde",
     "modules/multiphysics",
     "modules/bio",
+    # The engine runner of the FreeCAD add-on and the GUI (ADR 0036, section 5): standard
+    # library only, it depends on no other package.
+    "runner",
+)
+
+# Not on PyPI (FreeCAD's Addon Manager installs it), but in lockstep with the packages: the
+# add-on writes the model file the engine reads, and *Check Omphys engine* compares the two
+# versions (ADR 0030, section 3.4). Each file and the pattern whose group 2 is the version.
+ADDON_VERSION_FILES: tuple[tuple[str, str], ...] = (
+    ("integrations/freecad_workbench/pyproject.toml", r'(?m)^(version = ")([^"]*)(")'),
+    (
+        "integrations/freecad_workbench/omphys_freecad/__init__.py",
+        r'(?m)^(__version__ = ")([^"]*)(")',
+    ),
+    ("package.xml", r"(<version>)([^<]*)(</version>)"),
 )
 
 LICENSE = "BSD-3-Clause"
@@ -163,6 +180,21 @@ def check_package(package: Package, version: str) -> list[str]:
     return problems
 
 
+def check_addon(version: str) -> list[str]:
+    """Problems with the FreeCAD add-on's version: every file must carry ``version``."""
+    problems: list[str] = []
+    for relative, pattern in ADDON_VERSION_FILES:
+        match = re.search(pattern, (ROOT / relative).read_text(encoding="utf-8"))
+        if match is None:
+            problems.append(f"{relative}: no version found")
+        elif match.group(2) != version:
+            problems.append(
+                f"{relative}: FreeCAD add-on version {match.group(2)}, the packages have "
+                f"{version} (run scripts/release.py bump)"
+            )
+    return problems
+
+
 def check(tag: str | None = None) -> list[str]:
     """Every problem that would make a release fail or publish something wrong."""
     found = packages()
@@ -191,6 +223,7 @@ def check(tag: str | None = None) -> list[str]:
                 f"{member}: workspace member neither in scripts/release.py PACKAGES nor marked "
                 f"{PRIVATE_CLASSIFIER!r}"
             )
+    problems.extend(check_addon(version))
     if f'version: "{version}"' not in CITATION.read_text(encoding="utf-8"):
         problems.append(f"CITATION.cff: version differs from {version}")
     return problems
@@ -198,7 +231,7 @@ def check(tag: str | None = None) -> list[str]:
 
 # ------------------------------------------------------------------------------------------ bump
 def bump(version: str) -> list[Path]:
-    """Write ``version`` in every package, its internal pins, the manifests and CITATION.cff."""
+    """Write ``version`` in every package, its pins, the manifests, the add-on and CITATION.cff."""
     if not RE_VERSION.match(version):
         msg = f"version {version!r} is not X.Y.Z"
         raise ValueError(msg)
@@ -228,6 +261,8 @@ def bump(version: str) -> list[Path]:
                 (re.compile(r'version="[^"]*"'), f'version="{version}"'),
                 (re.compile(r'core_compatibility="[^"]*"'), f'core_compatibility="{expected}"'),
             )
+    for relative, pattern in ADDON_VERSION_FILES:
+        rewrite(ROOT / relative, (re.compile(pattern), rf"\g<1>{version}\g<3>"))
     rewrite(CITATION, (re.compile(r'(?m)^version: "[^"]*"'), f'version: "{version}"'))
     return changed
 

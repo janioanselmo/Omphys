@@ -9,10 +9,10 @@ outside the range, or for another grade, temper or cure, check the source.
 
 | Id | Name | Properties |
 | --- | --- | --- |
-| `bio/blood` | Blood (human, whole) | `density`, `heat_capacity`, `thermal_conductivity`, `electrical_conductivity` |
+| `bio/blood` | Blood (human, whole) | `density`, `heat_capacity`, `thermal_conductivity`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
 | `bio/fat` | Fat (human adipose tissue) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
 | `bio/liver` | Liver (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
-| `bio/muscle` | Skeletal muscle (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/muscle` | Skeletal muscle (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
 | `bio/skin` | Skin (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
 | `ceramics/alumina_995` | Alumina (sintered, 99.5 %) | `thermal_conductivity`, `density`, `heat_capacity`, `youngs_modulus`, `poissons_ratio`, `thermal_expansion_coefficient` |
 | `ceramics/borosilicate_glass` | Borosilicate glass (SCHOTT BOROFLOAT 33) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio`, `electrical_conductivity` |
@@ -36,9 +36,12 @@ outside the range, or for another grade, temper or cure, check the source.
 | `heat_capacity` | 3617 J/(kg*K) | temperature 310.15 K | `itis` |
 | `thermal_conductivity` | 0.492 W/(m*K) | temperature 310.15 K | `holmes_conductivity` |
 | `electrical_conductivity` | 0.7 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+| `damage_frequency_factor` | 6.8e+36 1/s | temperature 317.15 K to 333.15 K | `moussa_damage` |
+| `damage_activation_energy` | 249000 kg*m**2/mol/s**2 | temperature 317.15 K to 333.15 K | `moussa_damage` |
 
 References:
 
+- `moussa_damage`: N. A. Moussa, E. N. Tell, E. G. Cravalho, "Time progression of hemolysis of erythrocyte populations exposed to supraphysiological temperatures", J. Biomech. Eng. 101(3):213-217, 1979 (primary source, not open; the abstract was read: 44 to 60 degC), as summarized in J. A. Pearce, "Including Prediction of Irreversible Thermal Alterations in Numerical Model Work", workshop notes, 37th IEEE EMBS Conference, Milan, 2015, Table 2 (erythrocytes, A = 6.8e36 1/s, E_a = 2.49e5 J/mol, T_crit 80 degC; https://www.embs.org/wp-content/uploads/2016/08/ws2015_5_Pearce_notes.pdf). Read 11/12/2026. <https://doi.org/10.1115/1.3426247>
 - `icru44`: ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989; density of "Blood, Whole", 1.06 g/cm^3, as reproduced in J. H. Hubbell, S. M. Seltzer, NIST X-Ray Mass Attenuation Coefficients, Table 2 (read 10/12/2026). The report itself was not read. <https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html>
 - `holmes_conductivity`: K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human whole blood 0.492 +- 0.009 W/(m*K) (n = 10), which Holmes takes from S. Balasubramaniam, H. F. Bowman, J. Biomech. Eng. 99:148-154, 1977 (not read). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
 - `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Blood", average heat capacity (read 10/12/2026). Cited as the compilation: the primary sources it lists (Bernardi 2003; McIntosh and Anderson 2010) could not be read online. <https://doi.org/10.13099/VIP21000-05-0>
@@ -98,9 +101,12 @@ References:
 | `blood_perfusion_rate` | 0.0004725 1/s | temperature 310.15 K | `holmes_perfusion` |
 | `metabolic_heat` | 951.3 W/m^3 | temperature 310.15 K | `itis` |
 | `electrical_conductivity` | 0.35 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+| `damage_frequency_factor` | 2.9e+37 1/s | temperature 310.15 K to 373.15 K | `gaylor_damage` |
+| `damage_activation_energy` | 240000 kg*m**2/mol/s**2 | temperature 310.15 K to 373.15 K | `gaylor_damage` |
 
 References:
 
+- `gaylor_damage`: D. C. Gaylor, "Physical mechanism of cellular injury in electrical trauma", PhD thesis, Massachusetts Institute of Technology, 1989 (primary source, not read): skeletal muscle, cell membrane rupture, A = 2.9e37 1/s, E_a = 2.4e5 J/mol, T_crit 61.5 degC, as listed in J. A. Pearce, "Including Prediction of Irreversible Thermal Alterations in Numerical Model Work", workshop notes, 37th IEEE EMBS Conference, Milan, 2015, Table 2. Read 11/12/2026. <https://www.embs.org/wp-content/uploads/2016/08/ws2015_5_Pearce_notes.pdf>
 - `icru44`: ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989; density of "Muscle, Skeletal", 1.05 g/cm^3, as reproduced in J. H. Hubbell, S. M. Seltzer, NIST X-Ray Mass Attenuation Coefficients, Table 2 (read 10/12/2026). The report itself was not read. <https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html>
 - `holmes_perfusion`: K. R. Holmes, "Thermal Properties", Appendix B (blood perfusion), p. 8: human skeletal muscle, average 0.027 mL/(min*g), which Holmes takes from C. A. Keele, E. Neil, Samson Wright's Applied Physiology, 12th ed., Oxford University Press, 1971, p. 62 (not read). Holmes also lists resting thigh 0.018-0.026 mL/(min*g) (Sekins et al. 1980, a source of IT'IS). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
 - `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Muscle", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (McIntosh and Anderson 2010; Duck 1990; Van den Berg 1983; Van Leeuwen 1999) could not be read online, and it lists none for the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
