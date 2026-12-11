@@ -11,7 +11,7 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0032 e 0034–0037 aceitas, 0033 proposta).
+Decisões: `docs/adr/` (0001–0038 aceitas; 0033 e 0038 em 11/12/2026).
 **Pré-aprovação (Jânio, 09/12/2026):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
 aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para perguntar.
 
@@ -24,7 +24,7 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 
 ### Onde paramos
 
-**COMECE AQUI (11/12/2026), ORDEM:** (1) `INSTALLER_DISTRIBUTION`: o Jânio conferir a barra no FreeCAD com o motor `Omphys` (*Resolver → Check Omphys engine*, depois do PR #197); `constructor` `.sh` (agente em 11/12/2026); (2) **Diferenciais (Jânio, 11/12/2026: focar neles):** `FREECAD_BIO_PDE` (bio e EDP no add-on), `DIFFERENTIATORS_POSITIONING` (README, docs, artigo) e `OWN_GUI` (M0 PR 5 `omphys-runner`; GUI com bio, EDP, espécies, varreduras e verificação primeiro); (3) `BIO_MODULE`: PR #196 (`omphys-bio` na release, A e E_a), publicador do PyPI já cadastrado; (4) `PDE_MODULE`: item 8 (forma fraca restrita); (5) `SOLID_MECHANICS_MODULE`: P1–P1 estabilizado, dinâmica hiperelástica; (6) `JOSS_PAPER`: campos do Jânio. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (11/12/2026), ORDEM:** (1) `INSTALLER_DISTRIBUTION`: o Jânio conferir a barra no FreeCAD com o motor `Omphys` (*Resolver → Check Omphys engine*, depois do PR #197); `constructor` `.sh` (agente em 11/12/2026); (2) **Diferenciais (Jânio, 11/12/2026: focar neles):** `FREECAD_BIO_PDE` (bio e EDP no add-on), `DIFFERENTIATORS_POSITIONING` (README, docs, artigo) e `OWN_GUI` (M0 PR 5 `omphys-runner`; GUI com bio, EDP, espécies, varreduras e verificação primeiro); (3) `THESIS_PEF_BENCHMARK` (velocidade prescrita na v1.0) e `JOSS_PAPER` (revisão proposta por agente, para o Jânio aprovar); (3b) `BIO_MODULE`: PR #196 (`omphys-bio` na release, A e E_a), publicador do PyPI já cadastrado; (4) `PDE_MODULE`: item 8 (forma fraca restrita); (5) `SOLID_MECHANICS_MODULE`: P1–P1 estabilizado, dinâmica hiperelástica; (6) `JOSS_PAPER`: campos do Jânio. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
