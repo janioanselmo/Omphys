@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
@@ -42,6 +42,8 @@ from omphys_gui.model.units import (
     split_quantity,
     unit_choices,
 )
+from omphys_gui.model.validation import Finding, field_findings, worst
+from omphys_gui.qt.panels import SEVERITY_MARKS
 
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
@@ -454,8 +456,15 @@ class FormWidget(QWidget):
         self._labels: dict[KeyPath, QLabel] = {}
         self._values = values
         self._names = names
+        self._marked: dict[KeyPath, tuple[Finding, ...]] = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        self.banner = QLabel(self)
+        self.banner.setWordWrap(True)
+        self.banner.setTextFormat(Qt.TextFormat.PlainText)
+        self.banner.setAccessibleName(self.tr("Problems of this node"))
+        self.banner.setVisible(False)
+        layout.addWidget(self.banner)
         self._build(spec.fields, layout)
         layout.addStretch(1)
         self.setAccessibleName(self.tr("Form: {0}").format(spec.title))
@@ -467,6 +476,37 @@ class FormWidget(QWidget):
     def label(self, path: KeyPath) -> QLabel | None:
         """Return the label of the field at ``path``."""
         return self._labels.get(path)
+
+    @property
+    def marked(self) -> dict[KeyPath, tuple[Finding, ...]]:
+        """The findings shown at each field."""
+        return dict(self._marked)
+
+    def mark(self, findings: Sequence[Finding]) -> None:
+        """Show findings at their fields; those of the node itself go to the banner on top.
+
+        A field's label gets the severity's sign and word in its tooltip, and the editor's
+        accessible description says what is wrong (never colour alone, ADR 0036 §8).
+        """
+        here = [item for item in findings if item.path[: len(self.spec.path)] == self.spec.path]
+        by_field = field_findings(here, self._labels)
+        placed = {id(item) for group in by_field.values() for item in group}
+        for path, label in self._labels.items():
+            spec = self.editors[path].spec
+            group = by_field.get(path, ())
+            severity = worst(group)
+            title = spec.title + (" *" if spec.required else "")
+            label.setText(f"{SEVERITY_MARKS[severity]} {title}" if severity else title)
+            messages = "\n".join(f"{item.severity}: {item.message}" for item in group)
+            label.setToolTip("\n".join(text for text in (messages, spec.description) if text))
+            self.editors[path].setAccessibleDescription(messages or spec.description)
+        self._marked = by_field
+        rest = [item for item in here if id(item) not in placed]
+        if rest:
+            self.banner.setText(
+                "\n".join(f"{SEVERITY_MARKS[i.severity]} {i.severity}: {i.message}" for i in rest)
+            )
+        self.banner.setVisible(bool(rest))
 
     def _build(self, fields: tuple[FieldSpec, ...], layout: QVBoxLayout) -> None:
         plain = [f for f in fields if not f.advanced and not f.group]

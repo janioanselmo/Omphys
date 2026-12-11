@@ -8,7 +8,15 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QModelIndex, Qt, QTimer
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QStandardItem, QStandardItemModel
+from PySide6.QtGui import (
+    QAction,
+    QBrush,
+    QCloseEvent,
+    QColor,
+    QKeySequence,
+    QStandardItem,
+    QStandardItemModel,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -26,8 +34,10 @@ from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import apply_edit, form_at, known_names
 from omphys_gui.model.outline import OutlineNode, find, outline
 from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.model.validation import Finding, Severity, ValidationResult, node_marks
 from omphys_gui.qt.forms import FormWidget
 from omphys_gui.qt.panels import (
+    SEVERITY_MARKS,
     LogPanel,
     ProblemRow,
     ProblemsPanel,
@@ -35,10 +45,19 @@ from omphys_gui.qt.panels import (
     ViewPlaceholder,
     monospace,
 )
-from omphys_gui.qt.workers import SchemaLoader
+from omphys_gui.qt.workers import SchemaLoader, ValidationWorker
 
 PATH_ROLE = Qt.ItemDataRole.UserRole + 1
 """Item data role of the tree holding the node's key path (JSON: Qt makes tuples lists)."""
+
+LABEL_ROLE = Qt.ItemDataRole.UserRole + 2
+"""Item data role holding the node's label without its marker."""
+
+DETAIL_ROLE = Qt.ItemDataRole.UserRole + 3
+"""Item data role holding the node's detail text."""
+
+VALIDATION_DEBOUNCE_MS = 300
+"""Wait after the last edit before the model is checked (ADR 0036 §4)."""
 
 TEXT_DEBOUNCE_MS = 300
 """Wait after the last keystroke in the YAML tab before the tree is rebuilt (ADR 0036 §4)."""
@@ -59,6 +78,8 @@ class MainWindow(QMainWindow):
         appear when it is ready.
     load_schema : bool, optional
         Whether to load the schema when ``schema`` is not given (tests turn it off).
+    live_validation : bool, optional
+        Whether to check the model in a worker 300 ms after each edit (ADR 0036 §4).
     """
 
     def __init__(
@@ -67,6 +88,7 @@ class MainWindow(QMainWindow):
         schema: Mapping[str, Any] | None = None,
         *,
         load_schema: bool = True,
+        live_validation: bool = True,
     ) -> None:
         super().__init__()
         self._document = document or ModelDocument()
@@ -76,6 +98,13 @@ class MainWindow(QMainWindow):
         self._filling = False
         self._index: SchemaIndex | None = SchemaIndex(schema) if schema is not None else None
         self._loader: SchemaLoader | None = None
+        self._generation = 0
+        self._findings: tuple[Finding, ...] = ()
+        self._marks: dict[KeyPath, Severity] = {}
+        self._result: ValidationResult | None = None
+        self._validator = ValidationWorker(self) if live_validation else None
+        if self._validator is not None:
+            self._validator.finished.connect(self._validated)
 
         self.tree_model = QStandardItemModel(self)
         self.tree = QTreeView(self)
@@ -120,6 +149,10 @@ class MainWindow(QMainWindow):
         self._text_timer.setSingleShot(True)
         self._text_timer.setInterval(TEXT_DEBOUNCE_MS)
         self._text_timer.timeout.connect(self.refresh)
+        self._validation_timer = QTimer(self)
+        self._validation_timer.setSingleShot(True)
+        self._validation_timer.setInterval(VALIDATION_DEBOUNCE_MS)
+        self._validation_timer.timeout.connect(self.validate_now)
 
         self._make_menus()
         self.resize(1200, 800)
@@ -159,6 +192,79 @@ class MainWindow(QMainWindow):
         """The form shown for the selected node, if any."""
         form = self.settings.form
         return form if isinstance(form, FormWidget) else None
+
+    @property
+    def findings(self) -> tuple[Finding, ...]:
+        """The problems, warnings and notes shown (the latest check)."""
+        return self._findings
+
+    @property
+    def marks(self) -> dict[KeyPath, Severity]:
+        """The tree nodes that carry a marker, with the worst severity under each."""
+        return dict(self._marks)
+
+    @property
+    def last_result(self) -> ValidationResult | None:
+        """The latest validation result, or ``None`` before the first."""
+        return self._result
+
+    def validate_now(self) -> None:
+        """Check the model now, in the worker (results older than the text are dropped)."""
+        self._validation_timer.stop()
+        if self._validator is None:
+            return
+        self._generation += 1
+        origin = str(self._document.path) if self._document.path else self._document.title
+        self._validator.request(
+            self._generation, self._document.text, self._document.base_folder, origin
+        )
+        self.statusBar().showMessage(self.tr("Checking the model..."))
+
+    def _schedule_validation(self) -> None:
+        self._generation += 1  # a check already running is now stale
+        self._validation_timer.start()
+
+    def _validated(self, generation: int, result: ValidationResult) -> None:
+        if generation != self._generation:
+            return
+        self._result = result
+        if result.failure:
+            self.log.write(self.tr("Validation failed: {0}").format(result.failure))
+        self._show_findings(result.findings)
+        self.statusBar().showMessage(result.summary())
+
+    def _show_findings(self, findings: tuple[Finding, ...]) -> None:
+        self._findings = findings
+        self.problems.show_problems(
+            [ProblemRow(i.severity.value, i.message, i.path, i.line, i.column) for i in findings]
+        )
+        self._marks = node_marks(findings, self._nodes)
+        self._apply_marks()
+        if self.form is not None:
+            self.form.mark(findings)
+
+    def _apply_marks(self) -> None:
+        pending = [self.tree_model.item(row) for row in range(self.tree_model.rowCount())]
+        while pending:
+            item = pending.pop()
+            pending.extend(item.child(row) for row in range(item.rowCount()))
+            path = path_of(item.data(PATH_ROLE))
+            label = str(item.data(LABEL_ROLE))
+            detail = str(item.data(DETAIL_ROLE) or "")
+            severity = self._marks.get(path) if path is not None else None
+            if severity is None:
+                item.setText(label)
+                item.setToolTip(detail or label)
+                item.setAccessibleText(f"{label} {detail}".strip())
+                item.setData(None, Qt.ItemDataRole.ForegroundRole)
+                continue
+            item.setText(f"{SEVERITY_MARKS[severity]} {label}")
+            item.setToolTip(f"{detail or label}\n{severity.value} here or below")
+            item.setAccessibleText(f"{label} {detail}, {severity.value}".strip())
+            colour = "#b00020" if severity is Severity.ERROR else "#8a5a00"
+            item.setForeground(
+                QBrush(QColor(colour)) if severity is not Severity.NOTE else QBrush()
+            )
 
     def set_schema(self, schema: Mapping[str, Any]) -> None:
         """Use a complete model schema: the forms appear."""
@@ -264,9 +370,14 @@ class MainWindow(QMainWindow):
         self._text_timer.stop()
         self._nodes = outline(self._document.data)
         self._fill_tree()
-        self._show_syntax_problem()
+        problem = self._document.syntax_problem
+        if problem is not None:  # at once; the check that follows says the same
+            self._show_findings(
+                (Finding(Severity.ERROR, problem.message, (), problem.line, problem.column),)
+            )
         self._show_selected(force=True)
         self._update_title()
+        self._schedule_validation()
 
     def select_path(self, path: KeyPath) -> None:
         """Select the deepest tree node that holds ``path``."""
@@ -309,6 +420,8 @@ class MainWindow(QMainWindow):
         root = self.tree_model.invisibleRootItem()
         for node in self._nodes:
             root.appendRow(_item(node))
+        self._marks = node_marks(self._findings, self._nodes)
+        self._apply_marks()
         self.tree.expandToDepth(1)
         if selected is not None:
             index = self._index_of(selected)
@@ -354,6 +467,7 @@ class MainWindow(QMainWindow):
                 lambda picks: known_names(self._document.data, picks),
             )
             form.edited.connect(self._form_edited)
+            form.mark(self._findings)
         self.settings.show_node(node, value, form, help_text)
 
     def _form_edited(self, path: KeyPath, value: Any) -> None:
@@ -368,6 +482,7 @@ class MainWindow(QMainWindow):
         self._nodes = outline(self._document.data)
         self._fill_tree()
         self._update_title()
+        self._schedule_validation()
         if reshaped:
             QTimer.singleShot(0, lambda: self._show_selected(force=True))
 
@@ -383,7 +498,10 @@ class MainWindow(QMainWindow):
 
     def _show_document(self) -> None:
         self._sync_text()
+        self._findings = ()
+        self._result = None
         self.refresh()
+        self.validate_now()
 
     def _sync_text(self) -> None:
         """Show the document's text in the YAML tab, keeping the scroll position."""
@@ -393,13 +511,6 @@ class MainWindow(QMainWindow):
         self.yaml_editor.setPlainText(self._document.text)
         self.yaml_editor.blockSignals(False)
         bar.setValue(position)
-
-    def _show_syntax_problem(self) -> None:
-        problem = self._document.syntax_problem
-        rows = []
-        if problem is not None:
-            rows.append(ProblemRow("error", problem.message, (), problem.line, problem.column))
-        self.problems.show_problems(rows)
 
     # ------------------------------------------------------------------ window
     def _dock(self, title: str, widget: QWidget, area: Qt.DockWidgetArea) -> QDockWidget:
@@ -456,6 +567,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt's name)
         """Ask to save a changed model before closing."""
         if self.confirm_discard():
+            self._validation_timer.stop()
+            if self._validator is not None:
+                self._validator.shutdown()
             event.accept()
         else:
             event.ignore()
@@ -465,6 +579,8 @@ def _item(node: OutlineNode) -> QStandardItem:
     item = QStandardItem(node.label)
     item.setEditable(False)
     item.setData(json.dumps(list(node.path)), PATH_ROLE)
+    item.setData(node.label, LABEL_ROLE)
+    item.setData(node.detail, DETAIL_ROLE)
     item.setToolTip(node.detail or node.label)
     item.setAccessibleText(f"{node.label} {node.detail}".strip())
     for child in node.children:

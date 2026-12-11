@@ -5,7 +5,7 @@
 preview on, PyVista. It is being built in the milestones of that ADR and is a **preview**:
 this page grows with each step of milestone M1 (build, validate and run a model).
 
-What it does now (M1, steps 1 and 2):
+What it does now (M1, steps 1 to 3):
 
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
   and its indentation; a model nobody edited is saved byte for byte;
@@ -15,8 +15,13 @@ What it does now (M1, steps 1 and 2):
   (no form is written per physics): every physics, boundary condition, source, material,
   study step, mesh and geometry setting, with help on every field (tooltip);
 - edits the whole model as text in the **YAML** tab; the tree follows 0.3 s after the last
-  keystroke, and a YAML syntax error appears in the **Problems** panel with its line
-  (double-click it to go there);
+  keystroke;
+- **checks the model as you edit** (as `omphys validate`, 0.3 s after the last edit, in the
+  background): each error, warning and note appears in the **Problems** panel with its place
+  and line (double-click it to go there), on its node of the tree and on every node above it
+  (✖ error, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
+  in its tooltip and accessible description); a problem of the node itself shows on top of
+  the form; the status bar sums up (`1 error (0.12 s)`); the markers go when it is fixed;
 - keeps a **Log** of what it did.
 
 ## The forms

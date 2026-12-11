@@ -599,6 +599,17 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   about 4 s to build (importing the modules), so the GUI reads it in a thread and shows the
   node's YAML until it is ready. Measured: forms for the 47 conditions and sources of the 7
   installed physics, and for every node of the 25 examples.
+- **M1 PR 8 (2026-12-11):** live validation in the GUI's process, as §4 says: one worker
+  thread (`ThreadPoolExecutor` of one, so two checks never run at once) runs
+  `api.validate_text` 300 ms after the last edit (form or YAML tab) with the model's folder
+  for its materials; each request carries a generation and only the latest is shown. A YAML
+  syntax error shows at once (the check says the same a moment later). Chosen here: a
+  finding marks its node of the tree and every node above it with the worst severity (so a
+  folded section still shows it), with the sign, the word in the tooltip and accessible
+  text, and a colour only as a third cue; at the form, the finding goes to the field whose
+  path is the longest start of its location, and findings of the node itself go to a
+  banner on top. Measured: the first check of a session takes about 1.3 s (imports), later
+  ones 0.1-0.25 s on the bio example.
 
 ## References
 

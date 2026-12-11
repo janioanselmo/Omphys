@@ -24,6 +24,9 @@ from ruamel.yaml import YAML
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.outline import OutlineNode
 
+SEVERITY_MARKS: Mapping[str, str] = {"error": "✖", "warning": "⚠", "note": "ℹ"}  # noqa: RUF001
+"""The sign of each severity, shown with its word: never colour alone (ADR 0036 §8)."""
+
 
 def monospace() -> QFont:
     """Return the system's fixed-width font, at the system's size (ADR 0036 §8)."""
@@ -166,7 +169,7 @@ class ProblemsPanel(QTreeWidget):
 
     activated_problem = Signal(object)
 
-    SEVERITY_ICONS: Mapping[str, str] = {"error": "✖", "warning": "⚠", "note": "ℹ"}  # noqa: RUF001
+    SEVERITY_ICONS: Mapping[str, str] = SEVERITY_MARKS
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)

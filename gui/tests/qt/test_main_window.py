@@ -35,7 +35,8 @@ def test_yaml_tab_edits_reach_the_tree_after_the_debounce(
 ) -> None:
     window.yaml_editor.setPlainText("schema_version: 1\nname: renamed\nphysics: {}\n")
     assert window.document.value(("name",)) == "renamed"
-    qtbot.waitUntil(lambda: window.tree_model.item(0).text() == "renamed", timeout=3000)
+    # The model node may carry a marker: the model is incomplete.
+    qtbot.waitUntil(lambda: window.tree_model.item(0).text().endswith("renamed"), timeout=3000)
     window.yaml_editor.setPlainText("name: [broken\n")
     qtbot.waitUntil(lambda: len(window.problems.rows) == 1, timeout=3000)
     assert window.problems.rows[0].severity == "error"
