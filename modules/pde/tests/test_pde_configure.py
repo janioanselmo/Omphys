@@ -198,9 +198,9 @@ def test_configure_directly() -> None:
     )
     configured = configure(block, Space.PLANE)
     assert isinstance(configured.specification, CoefficientForm)
-    with pytest.raises(Exception, match="form 'weak' is not available"):
+    with pytest.raises(Exception, match="form 'strong' is not available"):
         configure(
-            EquationBlock(tuple((k, "weak" if k == "form" else v) for k, v in block.entries)),
+            EquationBlock(tuple((k, "strong" if k == "form" else v) for k, v in block.entries)),
             Space.PLANE,
         )
     with pytest.raises(Exception, match=r"unknown coefficient 'diffusion'.*general form"):
