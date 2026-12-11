@@ -548,6 +548,29 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   write. With `--jobs` above 1 a sweep reports only `point_end` for the points run in
   other processes. Measured: no event costs anything without the flag (one context
   variable lookup); `radiant_oven/warm_up` gives 973 lines in 17 s.
+- **M0 PR 5 (2026-12-11):** the package `omphys-runner` in `runner/` (import
+  `omphys_runner`), a workspace member as §5 says, not a module of the core: it must run in
+  FreeCAD's Python 3.11 and import nothing of Omphys, so it sits outside the core's hexagonal
+  layers, and import-linter forbids it any `omphys*` import, YAML, Pydantic and any Qt binding
+  (and forbids the core to import it). Modules: `engine_file` (moved from the add-on),
+  `engine` (the add-on's command builder without FreeCAD's preferences, plus `mpirun` and the
+  translation of the paths the engine writes back to the caller's: WSL and Docker), `process`
+  (the add-on's runner, now with standard error read apart and the stop sent to a process
+  group of its own on POSIX, so `mpirun` and its ranks end together), `progress` (one frozen
+  dataclass per event of version 1; the fields, their JSON types and which are optional are
+  read from the annotations and are the check; a test compares them with the core's
+  `EVENTS`, since the runner cannot import the core) and `session` (`run_engine` with
+  callbacks, `EngineRun` to iterate, cancel and wait; `RunOutcome`). Chosen here: an unknown
+  event of version 1 is kept as `UnknownEvent` (new events keep the version), a line of
+  another version or with a bad field becomes `InvalidEvent` with the reason, and anything
+  that is not a JSON object with `progress` is an output line. The add-on's copy is
+  `omphys_freecad/_runner/`, byte-identical (relative imports only), written by
+  `scripts/vendor_runner.py` and checked by a unit test; the add-on's FreeCAD part
+  (`config_from_parameters`) stays in its `runner.py`. Not on PyPI yet (`Private :: Do Not
+  Upload` until its trusted publisher exists). The result readers of `results.py` stay in the
+  add-on for now (the GUI's results come in M2). Measured in WSL: a serial run, a run under
+  `mpirun -n 2` (one stream), a sweep, and an `mpirun -n 2` run cancelled after validation
+  with no process left.
 
 ## References
 

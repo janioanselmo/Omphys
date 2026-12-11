@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
-from omphys_freecad import process
-from omphys_freecad.process import (
+from omphys_runner import process
+from omphys_runner.process import (
     NOT_FOUND,
     Cancellation,
     ProcessResult,
@@ -151,6 +151,7 @@ def test_child_environment_from_a_mapping() -> None:
     assert child_environment({"PATH": "/bin", "PYTHONHOME": "/x"}) == {
         "PATH": "/bin",
         "PYTHONUNBUFFERED": "1",
+        "PYTHONIOENCODING": "utf-8",
     }
 
 

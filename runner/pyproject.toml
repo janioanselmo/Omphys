@@ -1,0 +1,57 @@
+# The engine runner shared by the FreeCAD add-on and the future GUI (ADR 0036 §5): standard
+# library only and Python >= 3.11, so FreeCAD's own Python can run it. The add-on keeps a copy
+# (omphys_freecad/_runner, written by scripts/vendor_runner.py and checked by a test).
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-runner"
+version = "0.1.0"
+description = "Run the Omphys engine as a separate process and follow its progress events."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Jânio Anselmo" },
+  { name = "Afrânio de Castro Antônio Júnior" },
+  { name = "Thiago Anselmo" },
+  { name = "Guilherme Brasil Pintarelli" },
+  { name = "Daniela Ota Hisayasu Suzuki" },
+]
+keywords = ["multiphysics", "simulation", "subprocess", "progress", "mpi"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    # Not published yet: remove this line when the package joins scripts/release.py PACKAGES
+    # (after its PyPI trusted publisher is set up).
+    "Private :: Do Not Upload",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+# None: the standard library only (FreeCAD's Python has no pip step, ADR 0030).
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/janioanselmo/Omphys"
+Documentation = "https://janioanselmo.github.io/Omphys/"
+Source = "https://github.com/janioanselmo/Omphys"
+Issues = "https://github.com/janioanselmo/Omphys/issues"
+Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_runner"]
+
+[tool.ruff]
+extend = "../pyproject.toml"
+# FreeCAD's Python: keep the runner readable by 3.11.
+target-version = "py311"

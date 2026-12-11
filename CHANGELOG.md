@@ -18,6 +18,18 @@ All notable changes to this project are documented here. The format follows
   ODE (RK4), backward Euler 0.98 in T and 1.00 in Ω, Crank-Nicolson 1.95 and 1.96; one step's
   perfusion fraction equals e^(−Ω*) to 2e-14; `stasis` stops the perfusion in the expected
   step and T then rises at Q/(ρc_p) to 1e-8 K.
+- `omphys-runner` (`runner/`, import `omphys_runner`; ADR 0036 §5, GUI milestone M0 PR 5): the
+  engine runner of the FreeCAD add-on and the future GUI, standard library only (Python ≥
+  3.11), no GUI toolkit. Starts `omphys run`/`sweep --progress jsonl`, serial or `mpirun -n N`,
+  natively, through WSL or Docker (engine file or settings); reads standard error line by line
+  into typed progress events checked against format version 1 (unknown events kept, invalid
+  lines reported with the reason, other lines passed on as output); `EngineRun` (iterate,
+  `cancel`, `wait`) and `run_engine` (callbacks); cancel and timeout stop the whole process
+  tree (process group on POSIX: `mpirun` and its ranks); `RunOutcome` with the `done` event and
+  the manifest (or `sweep.json`) as a path the caller can open (`/mnt/f/...` → `F:\...`). The
+  add-on's `engine_file.py`, `process.py` and command builder moved there; the add-on keeps a
+  byte-identical copy in `omphys_freecad/_runner/` (`scripts/vendor_runner.py`, checked by a
+  test). Not on PyPI yet. How-to: *Run the engine from Python*.
 - Validation case `benchmarks/validation/pef_flow_chamber_comsol` (stages 0 and 1): a plane
   flow chamber between parallel-plate electrodes, with the electric field of
   `electric_currents`, temperature in the `pde` physics (prescribed Poiseuille convection,

@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from omphys_freecad import __version__
-from omphys_freecad.engine_file import EngineFile
-from omphys_freecad.process import ProcessResult, run_process
+from omphys_freecad._runner.engine_file import EngineFile
+from omphys_freecad._runner.process import ProcessResult, run_process
 from omphys_freecad.runner import (
     RunnerConfig,
     container_name,

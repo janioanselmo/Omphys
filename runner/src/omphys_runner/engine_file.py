@@ -2,9 +2,9 @@
 
 Every Omphys installer writes a small JSON file saying how to reach the
 engine it installed (``omphys engine-file write``, in the core:
-``omphys.infrastructure.io.engine_file`` documents the schema). The add-on
-reads it when FreeCAD's ``Mode`` preference is empty; preferences win
-(:func:`omphys_freecad.runner.config_from_parameters`).
+``omphys.infrastructure.io.engine_file`` documents the schema). The FreeCAD
+add-on reads it when FreeCAD's ``Mode`` preference is empty, and the GUI reads
+it for its engine settings (:func:`omphys_runner.engine.config_from_engine_file`).
 
 Schema version 1, keys:
 
@@ -22,9 +22,10 @@ Schema version 1, keys:
 ``docker_image``
     ``docker`` mode only (required there).
 
-The add-on cannot import Omphys (ADR 0021), so this reader is written again
-here with the standard library; a test writes with the core and reads with
-this module, so the two cannot drift apart unnoticed.
+The runner cannot import Omphys (it runs in FreeCAD's Python, ADR 0021), so
+this reader is written again here with the standard library; a test writes
+with the core and reads with this module, so the two cannot drift apart
+unnoticed.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ SCHEMA_VERSION = 1
 """The schema version this reader understands."""
 
 MODES = ("native", "wsl", "docker")
-"""How the add-on reaches the engine."""
+"""How the engine is reached."""
 
 FILE_NAME = "engine.json"
 """Name of the engine file."""
@@ -153,7 +154,7 @@ def parse(data: object, source: str = "engine file") -> EngineFile:
     if schema != SCHEMA_VERSION or isinstance(schema, bool):
         raise fail(
             f"schema_version {schema!r} is not {SCHEMA_VERSION}; "
-            "this add-on is older or newer than the installer that wrote it"
+            "this program is older or newer than the installer that wrote it"
         )
     mode = data.get("mode")
     if mode not in MODES:
@@ -173,7 +174,7 @@ def parse(data: object, source: str = "engine file") -> EngineFile:
             if not _absolute(values[key]):
                 raise fail(
                     f"in native mode {key!r} must be an absolute path, got {values[key]!r} "
-                    "(FreeCAD started from a shortcut does not see the shell's PATH)"
+                    "(a program started from a shortcut does not see the shell's PATH)"
                 )
     return EngineFile(**values, path=source)
 

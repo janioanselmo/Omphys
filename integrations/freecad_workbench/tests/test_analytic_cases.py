@@ -36,7 +36,7 @@ from typing import Any
 import pytest
 
 from omphys_freecad import tasks
-from omphys_freecad.process import run_process
+from omphys_freecad._runner.process import run_process
 from omphys_freecad.results import (
     field_name,
     manifest_summary,

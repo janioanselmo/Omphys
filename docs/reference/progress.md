@@ -13,7 +13,9 @@ $ omphys run examples/thermal/copper_slab/model.yaml --progress jsonl 2> progres
 
 From Python, pass any object with an `emit(event, data)` method (a
 `omphys.application.ports.progress.ProgressReporter`) as `progress=` to `api.run` or
-`api.sweep`, or `api.progress_stream(stream)` for the same JSON lines.
+`api.sweep`, or `api.progress_stream(stream)` for the same JSON lines. To start the engine
+as a separate process and read the events as typed objects, use the engine runner:
+[Run the engine from Python](../how-to/run-the-engine-from-python.md).
 
 ## Rules of the stream
 

@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
+from omphys_freecad._runner.engine_file import parse
 from omphys_freecad.check import check_engine, release, version_warning
 from omphys_freecad.commands import check_summary
-from omphys_freecad.engine_file import parse
 from omphys_freecad.runner import RunnerConfig
 
 
