@@ -14,6 +14,14 @@
 # Assumption (not stated by the sources): the values hold at body temperature, so the validity
 # range is the single point 37 degC; a model away from it is warned (ablation heats far above
 # it: a temperature-dependent model is a later step of ADR 0032).
+#
+# Arrhenius thermal damage (read 11/12/2026): A = 7.39e39 1/s and E_a = 2.577e5 J/mol,
+# "characterized for liver tissues by Jacques et al." as read in Chang and Nguyen (2004), who cite Kim, Jacques,
+# Rastegar, Thomsen and Motamedi (1996) for them (that paper is not open; not read). The
+# species is not given in the source read. Chang and Nguyen used them for RF ablation of liver
+# and matched measured lesions within 5 %. Assumption (not stated by the sources): the validity
+# range is written as body temperature to 100 degC (above it tissue water boils). The range is
+# advice only: the damage integral does not check it.
 schema_version: 1
 id: bio/liver
 name: Liver (human)
@@ -44,8 +52,25 @@ properties:
     value: "0.07 S/m"
     valid_for: {frequency: ["0 Hz", "100 Hz"]}
     reference: gabriel
+  damage_frequency_factor:
+    value: "7.39e39 1/s"
+    valid_for: {temperature: ["37 degC", "100 degC"]}
+    reference: jacques_damage
+  damage_activation_energy:
+    value: "2.577e5 J/mol"
+    valid_for: {temperature: ["37 degC", "100 degC"]}
+    reference: jacques_damage
 
 references:
+  jacques_damage:
+    citation: >-
+      I. A. Chang and U. D. Nguyen, "Thermal modeling of lesion growth with radiofrequency
+      ablation devices", BioMedical Engineering OnLine 3:27, 2004: for liver A = 7.39e39 1/s and Delta E = 2.577e5 J/mol, from B.-M. Kim, S. L.
+      Jacques, S. Rastegar, S. Thomsen, M. Motamedi, "Nonlinear finite-element analysis of the
+      role of dynamic changes in blood perfusion and optical properties in laser coagulation
+      of tissue", IEEE J. Sel. Top. Quantum Electron. 2(4):922-933, 1996, doi
+      10.1109/2944.577317 (primary source, not read). Read 11/12/2026.
+    doi: "10.1186/1475-925X-3-27"
   holmes_conductivity:
     citation: >-
       K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human liver

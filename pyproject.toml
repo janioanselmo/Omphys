@@ -249,6 +249,8 @@ forbidden_modules = [
     # The add-on uses its vendored copy (omphys_freecad._runner): no pip step inside FreeCAD.
     "omphys_runner",
 ]
+# ExtraYaml reads YAML with FreeCAD's PyYAML when it is there, JSON otherwise (ADR 0039).
+ignore_imports = ["omphys_freecad.extra_yaml -> yaml"]
 
 [[tool.importlinter.contracts]]
 name = "Omphys never imports the FreeCAD add-on"

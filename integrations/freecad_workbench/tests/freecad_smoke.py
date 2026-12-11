@@ -32,10 +32,23 @@ then reads the result pipelines back:
   displacement and u_y = (1 + nu) alpha dT y (0.0312 mm at y = 20 mm);
 - **current**: a ``ConstraintCurrentDensity`` (mode Normal, 1e7 A/m^2 into the
   body) on x = 0 and 0 V on x = 100 mm: 0 to 1 V, and the current density
-  pipeline (``current_density``, J = -sigma grad V) is (1e7, 0, 0) A/m^2.
+  pipeline (``current_density``, J = -sigma grad V) is (1e7, 0, 0) A/m^2;
+- **bioheat** (ADR 0039): an *Omphys physics* ``bioheat`` (Pennes, k = 5 W/m/K,
+  perfusion 5e-4 1/s, metabolism 700 W/m^3, blood at 37 degC) with the skin at
+  34 degC on x = 0: T = T_eq + (T_s - T_eq) cosh(m (L - x)) / cosh(m L), 307.15 K
+  to 309.12 K, and the solver's ``ExtraYaml`` adds a probe the summary lists;
+- **pde** (ADR 0039): an *Omphys physics* ``pde`` (-c u'' = f, c = 50 W/(m*K),
+  f = 1e5 W/m^3) with two *Omphys boundary conditions* (u = 0 K on x = 0, an
+  inward flux of 1000 W/m^2 on x = 100 mm): u from 0 to 12 K, P2 exact.
+
+The ``bioheat`` case needs an engine with the ``bio`` module (Omphys after 0.1.0).
+``OMPHYS_SMOKE_EXECUTABLE`` sets the add-on's ``Executable`` preference (another
+``omphys`` in the engine's environment). Run it with ``FREECAD_USER_HOME`` set to a
+scratch folder to keep your own FreeCAD settings untouched.
 
 Prints ``SMOKE OK`` and exits 0, or prints what failed and exits 1. Pass case
-names as arguments to run only some (``heat solid joule thermal_stress current``).
+names as arguments to run only some (``heat solid joule thermal_stress current
+bioheat pde``).
 """
 
 from __future__ import annotations
@@ -54,6 +67,7 @@ if str(ADDON) not in sys.path:
 import FreeCAD  # noqa: E402
 import ObjectsFem  # noqa: E402
 
+from omphys_freecad import objects as omphys_objects  # noqa: E402
 from omphys_freecad import solver as omphys_solver  # noqa: E402
 from omphys_freecad.runner import PARAMETER_GROUP  # noqa: E402
 
@@ -75,6 +89,8 @@ def _configure() -> None:
         parameters.SetString("Mode", os.environ["OMPHYS_SMOKE_MODE"])
     if os.environ.get("OMPHYS_SMOKE_WSL"):
         parameters.SetString("WslDistribution", os.environ["OMPHYS_SMOKE_WSL"])
+    if os.environ.get("OMPHYS_SMOKE_EXECUTABLE"):
+        parameters.SetString("Executable", os.environ["OMPHYS_SMOKE_EXECUTABLE"])
 
 
 def _analysis(document: Any) -> tuple[Any, Any]:
@@ -196,6 +212,60 @@ def _build_current(document: Any) -> tuple[Any, Any]:
     ground.PotentialEnabled = True
     analysis.addObject(ground)
     return analysis, _finish(document, analysis, box)
+
+
+TISSUE = {
+    "ThermalConductivity": "5 W/m/K",
+    "Density": "1090 kg/m^3",
+    "SpecificHeat": "3421 J/kg/K",
+}
+BIO_SKIN = 307.15  # K
+
+
+def _build_bioheat(document: Any) -> tuple[Any, Any]:
+    box, analysis = _analysis(document)
+    material = next(o for o in analysis.Group if o.Name == "MaterialSolid")
+    card = dict(material.Material)
+    card.update(TISSUE)
+    material.Material = card
+    skin = ObjectsFem.makeConstraintTemperature(document, "Skin")
+    skin.References = [(box, "Face1")]
+    skin.Temperature = BIO_SKIN
+    analysis.addObject(skin)
+    tissue = omphys_objects.create_physics(document, "bioheat")
+    tissue.BloodDensity = "1050 kg/m^3"
+    tissue.BloodHeatCapacity = "3617 J/(kg*K)"
+    tissue.ArterialTemperature = "37 degC"
+    tissue.BloodPerfusionRate = "5e-4 1/s"
+    tissue.MetabolicHeat = "700 W/m^3"
+    analysis.addObject(tissue)
+    solver = _finish(document, analysis, box, degree=2)
+    solver.ExtraYaml = ["probes:", "  deep: {point: [100 mm, 10 mm, 10 mm]}"]
+    return analysis, solver
+
+
+def _build_pde(document: Any) -> tuple[Any, Any]:
+    box = document.addObject("Part::Box", "Box")
+    box.Length, box.Width, box.Height = 100.0, 20.0, 20.0
+    document.recompute()
+    analysis = ObjectsFem.makeAnalysis(document, "Analysis")
+    equation = omphys_objects.create_physics(document, "pde", "Poisson")
+    equation.Unit = "K"
+    equation.SourceUnit = "W/m^3"
+    equation.Diffusion = "50 W/(m*K)"
+    equation.Source = "1e5 W/m^3"
+    analysis.addObject(equation)
+    left = omphys_objects.create_boundary(document, "Left")
+    left.References = [(box, "Face1")]
+    left.Value = "0 K"
+    analysis.addObject(left)
+    right = omphys_objects.create_boundary(document, "Right")
+    right.References = [(box, "Face2")]
+    right.Kind = "flux"
+    right.Value = "1000 W/m^2"
+    right.Physics = equation
+    analysis.addObject(right)
+    return analysis, _finish(document, analysis, box, degree=2)
 
 
 def _solve(name: str, build: Callable[[Any], tuple[Any, Any]]) -> tuple[Any, list[str]]:
@@ -347,12 +417,48 @@ def _check_current(analysis: Any) -> list[str]:
     return problems
 
 
+def _check_bioheat(analysis: Any) -> list[str]:
+    import math
+
+    pipelines = _pipelines(analysis)
+    heat = next((p for n, p in pipelines.items() if n.endswith("main_bioheat")), None)
+    note = _note(analysis)
+    if heat is None or not note:
+        return [f"bioheat: expected a main_bioheat pipeline and a note, got {sorted(pipelines)}"]
+    h_v = 5e-4 * 1050.0 * 3617.0
+    m = math.sqrt(h_v / 5.0)
+    t_eq = 310.15 + 700.0 / h_v
+    deep = t_eq + (BIO_SKIN - t_eq) / math.cosh(m * 0.1)
+    low, high = _range(heat, "temperature")
+    print(f"bioheat: temperature {low:.6f} to {high:.6f} K (expected {BIO_SKIN} to {deep:.6f})")
+    problems = []
+    if abs(low - BIO_SKIN) > 1e-6 or abs(high - deep) > 2e-3:
+        problems.append(f"bioheat: temperature {low} to {high} K, expected {BIO_SKIN} to {deep}")
+    if "bioheat.temperature at deep" not in note:
+        problems.append("bioheat: the ExtraYaml probe is not in the run summary")
+    return problems
+
+
+def _check_pde(analysis: Any) -> list[str]:
+    pipelines = _pipelines(analysis)
+    field = next((p for n, p in pipelines.items() if n.endswith("main_Poisson")), None)
+    if field is None or not _note(analysis):
+        return [f"pde: expected a main_Poisson pipeline and a note, got {sorted(pipelines)}"]
+    low, high = _range(field, "u")
+    print(f"pde: u {low:.9g} to {high:.9g} K (expected 0 to 12)")
+    if abs(low) > 1e-6 or abs(high - 12.0) > 1e-6:
+        return [f"pde: u {low} to {high} K, expected 0 to 12 K"]
+    return []
+
+
 CASES: dict[str, tuple[Callable[[Any], tuple[Any, Any]], Callable[[Any], list[str]]]] = {
     "heat": (_build_heat, _check_heat),
     "solid": (_build_solid, _check_solid),
     "joule": (_build_joule, _check_joule),
     "thermal_stress": (_build_thermal_stress, _check_thermal_stress),
     "current": (_build_current, _check_current),
+    "bioheat": (_build_bioheat, _check_bioheat),
+    "pde": (_build_pde, _check_pde),
 }
 
 

@@ -160,3 +160,58 @@ def check_engine(
             f"`omphys modules` reported problems (exit code {result.code}); see above"
         )
     return check
+
+
+MODULE_HINTS = {
+    "bio": (
+        "omphys-bio joins the engine with the release after Omphys 0.1.0: update the engine "
+        "(run the installer of a newer release), or install omphys-bio in its environment"
+    ),
+}
+"""What to do when the engine lacks a module, for modules that need more than an install."""
+
+
+def engine_physics(lines: list[str]) -> set[str]:
+    """Physics types ``omphys modules`` lists under *Physics interfaces*."""
+    found: set[str] = set()
+    inside = False
+    for line in lines:
+        text = line.rstrip()
+        if text.startswith("Physics interfaces:"):
+            inside = True
+            continue
+        if inside:
+            if not text.startswith("    ") or text.startswith("      "):
+                if text and not text.startswith(" "):
+                    inside = False
+                continue
+            found.add(text.split()[0])
+    return found
+
+
+def missing_modules(needed: tuple[tuple[str, str], ...], lines: list[str]) -> list[str]:
+    """Return one error per module physics the model uses and the engine lacks.
+
+    Parameters
+    ----------
+    needed : tuple of (str, str)
+        ``(module, physics type)`` pairs (:attr:`Translation.modules`).
+    lines : list of str
+        The output of ``omphys modules``.
+
+    Returns
+    -------
+    list of str
+        Empty when the engine has every physics.
+    """
+    available = engine_physics(lines)
+    errors = []
+    for module, physics in needed:
+        if physics in available:
+            continue
+        hint = MODULE_HINTS.get(module, f"install omphys-{module} in the engine's environment")
+        errors.append(
+            f"the Omphys engine has no physics {physics} (module {module}, package "
+            f"omphys-{module}); {hint}. `omphys modules` lists what the engine has"
+        )
+    return errors

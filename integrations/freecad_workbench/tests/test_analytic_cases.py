@@ -25,6 +25,7 @@ Skipped under ``mpirun``: each case starts its own engine process.
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 from collections.abc import Callable
@@ -38,6 +39,7 @@ from omphys_freecad import tasks
 from omphys_freecad._runner.process import run_process
 from omphys_freecad.results import (
     field_name,
+    manifest_summary,
     pieces,
     read_collection,
     read_manifest,
@@ -152,15 +154,20 @@ def _run_tasks(
     material: Any,
     constraints: Callable[[Any], list[Any]],
     degree: int = 1,
+    mesh_size: float = 10.0,
     **solver_properties: Any,
 ) -> dict[str, Any]:
-    """Run Check, Prepare, Solve and Results on the box; return the run manifest."""
+    """Run Check, Prepare, Solve and Results on the box; return the run manifest.
+
+    ``material`` may be ``None`` (a ``pde`` alone needs none); ``mesh_size`` is in mm.
+    """
     monkeypatch.setattr(tasks, "runner_config", lambda: engine)
+    monkeypatch.setattr(tasks, "runner_settings", lambda: (engine, None))
     box = fc.Part(solid_volume=100.0 * 20.0 * 20.0, brep=brep, face_area=20.0 * 20.0)  # mm
     solver = fc.solver(ElementDegree=str(degree), **solver_properties)
     members = [
-        fc.mesh(box, CharacteristicLengthMax=fc.Quantity(10.0, "mm")),
-        material,
+        fc.mesh(box, CharacteristicLengthMax=fc.Quantity(mesh_size, "mm")),
+        *([] if material is None else [material]),
         *constraints(box),
         solver,
     ]
@@ -605,3 +612,201 @@ def test_current_density_into_a_bar(
     assert field_name(copy / "main_electric_current_density.pvd") == "current_density"
     points, values = _field(copy / "main_electric_current_density.pvd", "current_density")
     _assert_vectors(points, values, lambda p: (density, 0.0, 0.0), 1e-6 * density, "J (A/m^2)")
+
+
+# ------------------------------------------------------------- Omphys physics (ADR 0039)
+
+
+class _Obj:
+    """What the proxies of :mod:`omphys_freecad.objects` use of a ``Fem::ConstraintPython``."""
+
+    def __init__(self, name: str, **values: Any) -> None:
+        self.Name = name
+        self.Label = name
+        self.References: list[Any] = []
+        self.PropertiesList: list[str] = []
+        self._values = values
+
+    def addProperty(self, kind: str, name: str, group: str, doc: str) -> None:  # noqa: N802
+        self.PropertiesList.append(name)
+
+
+def _omphys_physics(kind: str, name: str, **values: Any) -> Any:
+    from omphys_freecad import objects
+
+    obj = _Obj(name)
+    objects.PhysicsProxy(obj, kind)
+    for key, value in values.items():
+        setattr(obj, key, value)
+    return obj
+
+
+def _omphys_boundary(name: str, refs: list[Any], **values: Any) -> Any:
+    from omphys_freecad import objects
+
+    obj = _Obj(name)
+    objects.BoundaryProxy(obj)
+    obj.References = refs
+    for key, value in values.items():
+        setattr(obj, key, value)
+    return obj
+
+
+# Pennes in a 100 mm bar held at the skin temperature at x = 0, insulated elsewhere:
+# theta = T - T_eq = theta_0 cosh(m (L - x)) / cosh(m L), m^2 = omega_b rho_b c_b / k,
+# T_eq = T_a + Q_met / (omega_b rho_b c_b) (modules/bio/tests: test_bioheat_analytic.py,
+# with k = 5 W/(m*K) here so that the profile spans the bar, m L = 1.38).
+BIO_K, BIO_OMEGA, BIO_QMET = 5.0, 5.0e-4, 700.0  # W/(m*K), 1/s, W/m^3
+BIO_RHO_B, BIO_C_B, BIO_T_A = 1050.0, 3617.0, 310.15  # kg/m^3, J/(kg*K), K
+BIO_SKIN = 307.15  # K
+BLOOD = {
+    "BloodDensity": f"{BIO_RHO_B} kg/m^3",
+    "BloodHeatCapacity": f"{BIO_C_B} J/(kg*K)",
+    "ArterialTemperature": "37 degC",
+}
+
+
+def _tissue(fc: Any, conductivity: float) -> Any:
+    return fc.material(
+        "MaterialSolid",
+        card={
+            "Name": "Tissue",
+            "ThermalConductivity": f"{conductivity} W/m/K",
+            "Density": "1090 kg/m^3",
+            "SpecificHeat": "3421 J/kg/K",
+        },
+    )
+
+
+def test_bioheat_slab_against_pennes_closed_form(
+    fc: Any, engine: RunnerConfig, box_brep: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h_v = BIO_OMEGA * BIO_RHO_B * BIO_C_B
+    m = math.sqrt(h_v / BIO_K)
+    t_eq = BIO_T_A + BIO_QMET / h_v
+    theta_0 = BIO_SKIN - t_eq
+
+    def constraints(box: Any) -> list[Any]:
+        tissue = _omphys_physics(
+            "bioheat",
+            "Tissue",
+            **BLOOD,
+            BloodPerfusionRate=f"{BIO_OMEGA} 1/s",
+            MetabolicHeat=f"{BIO_QMET} W/m^3",
+        )
+        return [fc.temperature("Skin", [(box, ("Face1",))], BIO_SKIN), tissue]
+
+    manifest = _run_tasks(
+        fc,
+        engine,
+        box_brep,
+        tmp_path,
+        monkeypatch,
+        _tissue(fc, BIO_K),
+        constraints,
+        degree=2,
+        mesh_size=5.0,
+    )
+    assert manifest["physics"]["bioheat"]["parameters"]["arterial_temperature"] == {
+        "value": pytest.approx(BIO_T_A),
+        "unit": "K",
+    }
+    points, values = _field(tmp_path / "results" / "freecad" / "main_bioheat.pvd", "temperature")
+    xs = [point[0] for point in points]
+
+    def exact(x: float) -> float:
+        return t_eq + theta_0 * math.cosh(m * (LENGTH - x)) / math.cosh(m * LENGTH)
+
+    _assert_profile(xs, [value[0] for value in values], exact, 1e-4)
+    # Heat leaves through the skin (outward positive): -k theta_0 m tanh(m L) per m^2.
+    flow = -BIO_K * theta_0 * m * math.tanh(m * LENGTH) * AREA
+    assert _flow(manifest, "Skin") == pytest.approx(flow, rel=1e-3)
+
+
+def test_bioheat_lesion_volume_of_a_uniformly_heated_bar(
+    fc: Any, engine: RunnerConfig, box_brep: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Insulated, no perfusion nor metabolism, started at 52 degC: the temperature stays
+    # uniform, so Omega = A exp(-E_a/(R T)) t everywhere (1 at 247 s, 2.4 at 600 s) and
+    # the lesion is the whole bar at the end: 4e-5 m^3 (modules/bio/tests:
+    # test_bioheat_lesion_volume.py).
+    hot = 52.0 + 273.15
+
+    def constraints(box: Any) -> list[Any]:
+        tissue = _omphys_physics(
+            "bioheat",
+            "Tissue",
+            **BLOOD,
+            BloodPerfusionRate="0 1/s",
+            ThermalDamage="arrhenius",
+            DamageFrequencyFactor="3.1e98 1/s",
+            DamageActivationEnergy="628 kJ/mol",
+        )
+        return [tissue, fc.initial(hot)]
+
+    manifest = _run_tasks(
+        fc,
+        engine,
+        box_brep,
+        tmp_path,
+        monkeypatch,
+        _tissue(fc, 0.5),
+        constraints,
+        AnalysisType="Transient",
+        EndTime=fc.Quantity(600.0, "s"),
+        TimeStep=fc.Quantity(60.0, "s"),
+    )
+    entries = [e for e in manifest["region_quantities"] if e["name"] == "lesion_volume"]
+    last = {e["region"]: e["value"] for e in entries if e["time"] == pytest.approx(600.0)}
+    volume = LENGTH * AREA
+    assert last == {"MaterialSolid": pytest.approx(volume, rel=1e-9), None: pytest.approx(volume)}
+    # Before Omega reaches 1 (t < 247 s) no lesion, at any instant the manifest lists.
+    assert all(e["value"] == 0.0 for e in entries if e["time"] < 240.0)
+    summary = manifest_summary(manifest)
+    print(summary)
+    assert "bioheat.lesion_volume in MaterialSolid: 4e-05" in summary
+
+
+# -u'' c = f on the bar, u(0) = 0 and an inward flux g at x = L:
+# u = -f x^2 / (2 c) + (g + f L) x / c (a quadratic: exact with P2), in both forms.
+PDE_C, PDE_F, PDE_G = 50.0, 1.0e5, 1000.0  # W/(m*K), W/m^3, W/m^2
+
+
+@pytest.mark.parametrize("form", ["coefficient", "general"])
+def test_pde_quadratic_in_both_forms(
+    form: str,
+    fc: Any,
+    engine: RunnerConfig,
+    box_brep: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    flux = ", ".join(f"-{PDE_C}[W/(m*K)]*diff(u, {axis})" for axis in "xyz")
+    terms = {"Diffusion": f"{PDE_C} W/(m*K)"} if form == "coefficient" else {"Flux": f"[{flux}]"}
+
+    def constraints(box: Any) -> list[Any]:
+        equation = _omphys_physics(
+            "pde",
+            "Poisson",
+            Form=form,
+            Unit="K",
+            SourceUnit="W/m^3",
+            Source=f"{PDE_F} W/m^3",
+            **terms,
+        )
+        return [
+            equation,
+            _omphys_boundary("Left", [(box, ("Face1",))], Value="0 K"),
+            _omphys_boundary("Right", [(box, ("Face2",))], Kind="flux", Value=f"{PDE_G} W/m^2"),
+        ]
+
+    _run_tasks(fc, engine, box_brep, tmp_path, monkeypatch, None, constraints, degree=2)
+    pvd = tmp_path / "results" / "freecad" / "main_Poisson.pvd"
+    assert field_name(pvd) == "u"
+    points, values = _field(pvd, "u")
+
+    def exact(x: float) -> float:
+        return -PDE_F * x * x / (2 * PDE_C) + (PDE_G + PDE_F * LENGTH) * x / PDE_C
+
+    _assert_profile([p[0] for p in points], [v[0] for v in values], exact, 1e-6)
+    assert max(v[0] for v in values) == pytest.approx(exact(LENGTH), abs=1e-6)  # 12 K

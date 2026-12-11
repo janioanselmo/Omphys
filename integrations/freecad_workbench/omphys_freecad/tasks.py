@@ -8,7 +8,8 @@ tests, documentation) they subclass a small stand-in with the same attributes
 ``fail``, ``signalAbort``), so that their logic is tested without FreeCAD.
 
 - **Check** translates the analysis, names the physics and couplings it found,
-  and lists warnings and errors.
+  and lists warnings and errors; when the model uses a module physics (``bioheat``,
+  ``pde``: ADR 0039) it asks the engine (``omphys modules``) whether it has it.
 - **Prepare** writes ``model.yaml``, exports the shape (``shape.brep``) and
   ``mesh.geo``, meshes with the engine's Gmsh into ``mesh.msh`` and runs
   ``omphys validate``.
@@ -29,7 +30,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from omphys_freecad import __version__, gui_thread, meshing, results
+from omphys_freecad import __version__, check, gui_thread, meshing, results
 from omphys_freecad._runner import engine_file
 from omphys_freecad._runner.engine_file import EngineFile
 from omphys_freecad._runner.process import Cancellation, ProcessResult, run_process
@@ -244,6 +245,33 @@ class Check(_CheckBase):  # type: ignore[misc,valid-type]
         report(self, translation)
         if not translation.ok:
             self.fail()
+            return
+        if translation.modules and not self.engine_has_modules(config, translation):
+            self.fail()
+
+    def engine_has_modules(self, config: RunnerConfig, translation: Translation) -> bool:
+        """Ask the engine (``omphys modules``) for the module physics the model uses."""
+        names = ", ".join(physics for _, physics in translation.modules)
+        self.pushStatus(f"Asking the engine for the module physics ({names})...\n")
+        lines: list[str] = []
+        try:
+            command, cwd = omphys_command(config, ["modules"], str(self.directory))
+        except ValueError as refused:
+            self.pushStatus(f"Error: how to reach Omphys: {refused}\n")
+            return False
+        outcome = run_process(
+            command, cwd, lines.append, timeout=config.timeout or check.TIMEOUT_S
+        )
+        if not outcome.ok and not check.engine_physics(lines):
+            self.pushStatus(
+                f"Warning: `omphys modules` did not answer (exit code {outcome.code}); "
+                "Prepare will tell whether the engine has them.\n"
+            )
+            return True
+        missing = check.missing_modules(translation.modules, lines)
+        for problem in missing:
+            self.pushStatus(f"Error: {problem}.\n")
+        return not missing
 
 
 class Prepare(_PrepareBase):  # type: ignore[misc,valid-type]

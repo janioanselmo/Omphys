@@ -12,6 +12,7 @@ PyPI (`PACKAGES` in `scripts/release.py`), one folder per package:
 | `omphys-species/` | `omphys-species` | `omphys` |
 | `omphys-pde/` | `omphys-pde` | `omphys` |
 | `omphys-multiphysics/` | `omphys-multiphysics` | `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid` |
+| `omphys-bio/` | `omphys-bio` | `omphys`, `omphys-heat` (on PyPI from the release after 0.1.0: submit it then, as a separate staged-recipes PR) |
 
 Required before v1.0 (ADR 0030, Decision 4 and answer 4): with them,
 `conda install -c conda-forge omphys-heat` (or `pixi global install omphys-heat`) brings the
@@ -67,7 +68,8 @@ uv run --no-project python packaging/conda-forge/update_sha.py
    `uv run --no-project python packaging/conda-forge/update_sha.py`.
 2. Fork <https://github.com/conda-forge/staged-recipes>, create a branch, and copy each
    folder here to `recipes/<name>/` (only `recipe.yaml`; leave `recipes/example-v1`
-   alone). Submit **all seven in one pull request**: staged-recipes builds them in
+   alone). Submit **all the 0.1.0 packages in one pull request** (every
+   recipe except `omphys-bio`, which is not in 0.1.0): staged-recipes builds them in
    dependency order, so `omphys-heat` finds `omphys`.
 3. Optionally, before pushing, build locally on Linux or WSL:
    `python build-locally.py` in the fork (Docker), or
