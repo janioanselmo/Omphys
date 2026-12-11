@@ -17,6 +17,14 @@ All notable changes to this project are documented here. The format follows
   properties with the physics that read them (`x-omphys-needed-by`); and `geometry.source` as
   the Gmsh adapters' models (CAD, STL, mesh file, primitives). Every example validates
   against it.
+- State variables (ADR 0038, proposed): a formulation may return fields it accumulates in
+  time from its solution (`StateVariable`, `state_variables`); the backend starts them, advances
+  them after every accepted step (single physics and coupled clusters), writes them to
+  `<stem>_<name>`, reports their range and carries them to the next step.
+- `bioheat`: Arrhenius thermal damage (ADR 0032 item 5.2), option `thermal_damage: arrhenius`,
+  material properties `damage_frequency_factor` (1/s) and `damage_activation_energy` (J/mol),
+  field `thermal_damage` (nodal or `damage_field: cellwise`); exact at constant temperature,
+  order 2 on a ramp.
 - FreeCAD add-on (ticket `FREECAD_FEM_SOLVER`): thermal stress and current density checked
   through the interface. Analytic cases `test_thermal_stress_of_a_bar_held_at_both_ends`
   (heat + solid + `thermal_expansion`, bar heated by 100 K and held in x at both ends:

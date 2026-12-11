@@ -25,6 +25,13 @@ built by composition, not copied) plus:
 The perfusion term is linear in :math:`T`: a volumetric exchange
 :math:`h_v (T - T_a)` with :math:`h_v = \omega_b \rho_b c_b` (W/(m³·K)). The weak
 form lives in ``omphys_bio.infrastructure.fenicsx``. This module is pure Python.
+
+Thermal damage (ADR 0032 item 5.2, ADR 0038): with the option
+``thermal_damage: arrhenius`` a transient step also accumulates the Arrhenius
+damage integral :math:`\Omega = \int A e^{-E_a/(R T)} dt` from the material
+properties ``damage_frequency_factor`` :math:`A` (1/s) and
+``damage_activation_energy`` :math:`E_a` (J/mol); see
+:mod:`omphys_bio.domain.damage`.
 """
 
 from __future__ import annotations
@@ -32,7 +39,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from omphys.domain.expressions import Dependence
-from omphys.domain.physics import ParameterSpec
+from omphys.domain.physics import ParameterSpec, PhysicsOption
 from omphys.domain.shared import Identifier, Quantity
 from omphys_heat.domain import HEAT_TRANSFER
 
@@ -74,6 +81,43 @@ ARTERIAL_TEMPERATURE = ParameterSpec(
     description="Temperature of the arterial blood entering the capillaries, T_a.",
 )
 
+DAMAGE_FREQUENCY_FACTOR = ParameterSpec(
+    Identifier("damage_frequency_factor"),
+    "1/s",
+    required=False,
+    minimum=Quantity.of(0, "1/s"),
+    exclusive_minimum=True,
+    description=(
+        "Arrhenius frequency (pre-exponential) factor A of the tissue's thermal damage; "
+        "used with thermal_damage: arrhenius."
+    ),
+)
+DAMAGE_ACTIVATION_ENERGY = ParameterSpec(
+    Identifier("damage_activation_energy"),
+    "J/mol",
+    required=False,
+    minimum=Quantity.of(0, "J/mol"),
+    exclusive_minimum=True,
+    description=(
+        "Arrhenius activation energy E_a of the tissue's thermal damage; used with "
+        "thermal_damage: arrhenius."
+    ),
+)
+THERMAL_DAMAGE = PhysicsOption(
+    Identifier("thermal_damage"),
+    ("none", "arrhenius"),
+    "none",
+    "none: no damage; arrhenius: accumulate Omega = integral of A exp(-E_a/(R T)) dt in "
+    "transient steps, written as the field thermal_damage (ADR 0032 item 5.2).",
+)
+DAMAGE_FIELD = PhysicsOption(
+    Identifier("damage_field"),
+    ("nodal", "cellwise"),
+    "nodal",
+    "nodal: Omega at the nodes of the temperature's space (exact for the pointwise ODE); "
+    "cellwise: one value per cell (DG0), from the temperature at the cell's midpoint.",
+)
+
 BIOHEAT = replace(
     HEAT_TRANSFER,
     name=Identifier("bioheat"),
@@ -81,7 +125,14 @@ BIOHEAT = replace(
         "Pennes bioheat transfer: heat transfer plus blood perfusion "
         "omega_b rho_b c_b (T_a - T) and metabolic heat."
     ),
-    material_properties=(*HEAT_TRANSFER.material_properties, PERFUSION, METABOLIC_HEAT),
+    material_properties=(
+        *HEAT_TRANSFER.material_properties,
+        PERFUSION,
+        METABOLIC_HEAT,
+        DAMAGE_FREQUENCY_FACTOR,
+        DAMAGE_ACTIVATION_ENERGY,
+    ),
     parameters=(BLOOD_DENSITY, BLOOD_HEAT_CAPACITY, ARTERIAL_TEMPERATURE),
+    options=(*HEAT_TRANSFER.options, THERMAL_DAMAGE, DAMAGE_FIELD),
 )
 """The ``bioheat`` physics, published in the ``omphys.physics`` entry-point group."""

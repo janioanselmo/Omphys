@@ -45,6 +45,8 @@ __all__ = [
     "NonlinearTerms",
     "Nonlocal",
     "NonlocalTerm",
+    "StateVariable",
+    "StateVariables",
     "Storage",
     "WeightedMeasure",
     "interpolate_table",
@@ -348,6 +350,68 @@ class DerivedFields(Protocol):
         ...
 
 
+class StateVariable(Protocol):
+    """A field a physics accumulates in time from its solution (ADR 0038).
+
+    Not solved by a PDE: an ordinary differential equation at every point,
+    driven by the solution (the Arrhenius damage of a tissue, a cure degree).
+    The backend calls :meth:`start` at the start of a transient step's span and
+    :meth:`advance` after every accepted step (never after a rejected adaptive
+    attempt), writes :attr:`function` to ``<stem>_<name>`` at the output
+    instants, reports its range among the field summaries and carries its
+    values to the next step of the study.
+
+    Attributes
+    ----------
+    name : str
+        Field name, e.g. ``thermal_damage``.
+    unit : str
+        SI unit of its values, e.g. ``1`` for a dimensionless one.
+    function : Any
+        dolfinx function holding the values, on the physics' mesh; the backend
+        may overwrite them with those of the previous step before :meth:`start`.
+    """
+
+    name: str
+    unit: str
+    function: Any
+
+    def start(self, time: float, u: Any) -> None:
+        """Record the solution ``u`` at the start of the span, ``time`` in s."""
+        ...
+
+    def advance(self, time: float, u: Any) -> None:
+        """Integrate from the last recorded instant to ``time`` (s); ``u`` is the solution then.
+
+        ``u`` must not be changed. A call with the last recorded time adds nothing.
+        """
+        ...
+
+
+class StateVariables(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: state variables (ADR 0038)."""
+
+    def state_variables(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[StateVariable]:
+        """Return the state variables of a transient step; an empty list if none is asked for.
+
+        Called once per transient step of a first-order physics, after the
+        solution function exists and holds the initial value, before the march.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The context the forms were built with.
+        setup : PhysicsSetup
+            The physics being solved.
+        u : Any
+            dolfinx function that holds the solution during the march (the
+            values change in place; the variable may keep a reference).
+        """
+        ...
+
+
 class BoundaryQuantities(Protocol):
     """Optional part of a :class:`FenicsxFormulation`: quantities integrated over boundaries."""
 
@@ -494,6 +558,10 @@ class FenicsxFormulation(Protocol):
 
     A formulation may also define ``derived_fields`` (see :class:`DerivedFields`):
     fields computed from the solution (a stress), written next to it.
+
+    A formulation may also define ``state_variables`` (see :class:`StateVariables`):
+    fields accumulated in time from the solution (a thermal damage), advanced by
+    the backend after every accepted step of a transient step (ADR 0038).
 
     A formulation may also define ``nonlocal_terms`` (see :class:`Nonlocal`): terms of
     the residual computed from the field everywhere at once (the irradiation of a

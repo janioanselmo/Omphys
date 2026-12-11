@@ -110,6 +110,51 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | | long transient | reaches $T_{eq}$ to 1e-9 K |
 | | sine decay, Crank-Nicolson, 2 s steps | max error 1.5e-5 K on an amplitude of 2 K |
 | `test_bio_muscle_slab_example.py` | `examples/bio/muscle_slab` with library values | closed form to 1e-6 K at 31 points; surface flow 92.63 W/m² |
+| `test_bioheat_damage.py` | Arrhenius damage at constant 50 °C, 600 s (P1, P2 nodal; P1 cellwise; two steps; coupled with `joule_heating`) | $\Omega = A e^{-E_a/RT} t$ = 0.5758 to 1e-11 (relative) |
+| | linear ramp 37 → 57 °C over 600 s, steps 60/30/15 s | relative errors 0.157, 0.040, 0.010: order 1.97, 1.99 |
+
+## Thermal damage (Arrhenius)
+
+With `options: {thermal_damage: arrhenius}` a transient step also accumulates
+the damage integral of Henriques and Moritz (1947), reviewed by Pearce (2013),
+
+$$
+\Omega(\mathbf{x}, t) = \Omega(\mathbf{x}, t_0)
+  + \int_{t_0}^{t} A \, e^{-E_a / (R \, T(\mathbf{x}, \tau))} \, d\tau ,
+$$
+
+with the material properties `damage_frequency_factor` $A$ (1/s) and
+`damage_activation_energy` $E_a$ (J/mol) of each tissue and $R$ = 8.314462618
+J/(mol·K). $\Omega = 1$ (63 % of the cells damaged) is the usual lesion boundary.
+$\Omega$ is a state variable (ADR 0038): after every accepted time step,
+
+$$
+\Omega^{n+1} = \Omega^n + \tfrac{\Delta t}{2}\,\bigl(k(T^n) + k(T^{n+1})\bigr),
+\qquad k(T) = A e^{-E_a/(RT)},
+$$
+
+exact for a constant temperature and of order 2 in $\Delta t$ otherwise (the
+temperature's own time error adds to it). It is written as the field
+`thermal_damage` (dimensionless) at the output instants, its range is in the
+run manifest, and a later transient step continues from it.
+
+- `damage_field: nodal` (default): $\Omega$ at the nodes of the temperature's
+  Lagrange space, from the nodal temperatures (the ODE is pointwise, so no
+  projection). A node shared by tissues with different $A$, $E_a$ takes the
+  larger rate.
+- `damage_field: cellwise`: one value per cell (DG0), from the temperature at the
+  cell's midpoint.
+
+A region whose material gives neither property (an electrode) accumulates no
+damage, with a note; giving only one of them is an error. The damage does not
+feed back into the perfusion yet (ADR 0038, point 4), and the tissue library
+does not carry $A$ and $E_a$ yet: give them in the model, with their source.
+
+**Closed forms used in the tests.** At constant $T$: $\Omega = A e^{-c/T} t$,
+$c = E_a/R$. For a ramp $T = T_0 + b t$:
+$\Omega = (A/b)\,[F(T_1) - F(T_0)]$, $F(T) = T e^{-c/T} - c\,E_1(c/T)$, and for
+$x = c/T$ of a few hundred (tissue damage) the asymptotic series of the
+exponential integral gives $F(T) = T e^{-x} \sum_{n \ge 1} (-1)^{n+1} n!/x^n$.
 
 ## Tissue values
 
@@ -144,3 +189,9 @@ See [Material library](../reference/materials.md) for the values.
   parameters of biological tissues, V5.0, 2025. <https://doi.org/10.13099/VIP21000-05-0>
 - COMSOL Multiphysics 6.4, *Heat Transfer Module User's Guide*, "Theory for
   Bioheat Transfer".
+- F. C. Henriques, A. R. Moritz, "Studies of thermal injury. I. The conduction
+  of heat to and through skin and the temperatures attained therein", *Am. J.
+  Pathol.* 23(4):531–549, 1947.
+- J. A. Pearce, "Comparative analysis of mathematical models of cell death and
+  thermal damage processes", *Int. J. Hyperthermia* 29(4):262–280, 2013.
+  <https://doi.org/10.3109/02656736.2013.786140>

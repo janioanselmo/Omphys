@@ -25,6 +25,8 @@ def test_bioheat_is_heat_transfer_plus_perfusion_metabolism_and_blood() -> None:
         *(str(p.name) for p in HEAT_TRANSFER.material_properties),
         "blood_perfusion_rate",
         "metabolic_heat",
+        "damage_frequency_factor",
+        "damage_activation_energy",
     }
     assert properties["blood_perfusion_rate"].required
     assert properties["blood_perfusion_rate"].unit == "1/s"

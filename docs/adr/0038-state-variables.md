@@ -1,0 +1,87 @@
+# ADR 0038: State variables: fields a physics accumulates in time from its solution, updated by the backend after every accepted step
+
+- **Status:** Proposed (pre-approval, Jânio, 2026-12-09: "até chegar a primeira versão,
+  fica TUDO pré-aprovado!"; the recommendation is followed)
+- **Date:** 2026-12-10
+- **Ticket:** `BIO_MODULE`
+
+## Context
+
+ADR 0032 (item 5.2, accepted) asks for Arrhenius thermal damage in `bioheat`:
+
+```text
+dΩ/dt = A exp(−E_a / (R T)),   Ω(x, 0) = Ω₀(x)
+```
+
+an ordinary differential equation at every point, driven by the solved
+temperature, integrated after each accepted time step and written with the
+results. It also says: "This needs an internal state variable updated by the
+backend between steps: if the core has none when this starts, a short ADR adds
+it (it serves plasticity and cure models too)".
+
+What the core has:
+
+- **Derived fields** (`DerivedFields.derived_fields`): computed once from the
+  final solution of a step and written next to it. A damage integral needs the
+  whole temperature history, not the last value.
+- **`observe(time, state)`** in `integrate` (single physics) and `observe()` in
+  the coupled loop: called at the start and after every *accepted* step (fixed
+  or adaptive, ADR 0023; Crank-Nicolson's start-up half-steps count as one; a
+  rejected adaptive attempt is never observed). Today only the table-range
+  monitor uses it.
+- **`states`**: the solutions by physics label, carried from one study step to
+  the next (with `<label>.velocity` for ADR 0028).
+
+## Decision
+
+1. **`StateVariable`** (core, `omphys.infrastructure.fenicsx`), a protocol: a
+   `name`, an SI `unit`, a dolfinx `function` holding the values, and two
+   methods, `start(time, u)` (record the starting solution) and
+   `advance(time, u)` (integrate from the last recorded instant to `time`, with
+   `u` the solution at `time`). How it integrates (trapezoid, exact update,
+   sub-steps) is the module's choice.
+2. **`StateVariables`**, a new optional part of a `FenicsxFormulation`:
+   `state_variables(context, setup, u) -> list[StateVariable]`, called by the
+   backend in a transient step of a first-order physics, after the solution
+   function `u` exists and before the march; an empty list when the setup asks
+   for none (the module reads its own options, ADR 0034).
+3. **The backend** (single physics and coupled clusters):
+   - copies into each variable the value it had at the end of the previous
+     step of the study (`states["<label>:<name>"]`; `:` cannot appear in a
+     label), so the accumulation continues across steps; otherwise it keeps the
+     value the formulation gave (the initial condition);
+   - calls `start` at the start of the span, `advance` after every accepted
+     step (from the same place as `observe`), never after a rejected attempt;
+   - writes each variable to `<stem>_<name>` at the output instants of the
+     field, in the model's output formats, and adds its range at the end of the
+     step to the field summaries (as derived fields);
+   - keeps it in `states` for the next step.
+4. **Not in this ADR:** stationary steps (no time, no accumulation: the
+   variables are neither advanced nor written), second-order (dynamic) physics
+   and fields broken by contact (refused with a clear message when a variable
+   is asked for), and a variable that feeds back into the forms (perfusion
+   stopped where `Ω ≥ Ω_c`): the linear stepper factorises the matrix once, so a
+   coefficient that changes between steps would be silently ignored. That
+   feedback needs the stepper to reassemble (or the term moved to Newton's
+   residual) and gets its own decision with the perfusion models of ADR 0032.
+
+## Alternatives considered
+
+- **A derived field over the history** (the backend keeps every solution and
+  the formulation integrates at the end): memory grows with the steps, and the
+  adaptive march discards rejected attempts in place.
+- **A second "physics" for Ω** with a time derivative and no spatial operator:
+  a global linear system per step for a pointwise ODE, and a mass matrix that
+  couples neighbouring nodes unless lumped; and the ODE's right-hand side is
+  nonlinear in another field.
+- **The module wraps `write` or `observe` itself**: those callbacks are
+  internal to the backend; a formulation cannot reach them without the core
+  publishing a hook, which is this ADR.
+
+## Consequences
+
+- `bioheat` gets Arrhenius damage (ADR 0032, item 5.2) without the core knowing
+  biology; plasticity, cure degree and fatigue counters can use the same hook.
+- The variable's values are the module's: the core only copies, writes and
+  summarises them.
+- Feedback of a state variable into the forms stays open (point 4).

@@ -22,15 +22,22 @@ set up and it joins `scripts/release.py` `PACKAGES`); install from the repositor
 - Verification: MMS (P1 2.10, P2 3.10), 1D steady closed forms (fixed
   temperature, deep tissue, convection), lumped and sine decay in time
   (backward Euler order 1, Crank-Nicolson order 2), serial and `mpirun -n 2`.
+- Arrhenius thermal damage (`options: {thermal_damage: arrhenius}`): Ω
+  accumulated in transient steps from each tissue's `damage_frequency_factor`
+  (1/s) and `damage_activation_energy` (J/mol), as the field `thermal_damage`,
+  nodal (default) or cellwise; a state variable of the core (ADR 0038).
+  Verified at constant temperature (exact) and on a ramp (order 2).
   Theory page: [`docs/theory/bioheat.md`](../../docs/theory/bioheat.md);
   example: [`examples/bio/muscle_slab`](../../examples/bio/muscle_slab/README.md).
 
 ## Next, in order (ADR 0032)
 
 1. Temperature-dependent perfusion ω_b(T) (tables and expressions; Newton).
-2. Arrhenius thermal damage Ω, lesion volume, perfusion stopped or scaled by Ω
-   (may need a state variable in the core); cross-comparison with a COMSOL
-   ablation case from the author's thesis.
+2. Arrhenius thermal damage: done (Ω, ADR 0038). Still to do: lesion volume,
+   perfusion stopped or scaled by Ω (needs a state variable that feeds the
+   forms, ADR 0038 point 4), A and E_a in the tissue library with primary
+   sources, and the cross-comparison with a COMSOL ablation case from the
+   author's thesis.
 3. SAR / Joule heating from the electric field: the existing `joule_heating`
    coupling with `bioheat` as the heat role, plus the output
    `specific_absorption_rate` and the RF ablation example.

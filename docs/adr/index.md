@@ -44,5 +44,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0035-setup-field-names
 0036-own-graphical-interface
 0037-mixed-element-in-one-physics
+0038-state-variables
 template
 ```
