@@ -292,7 +292,14 @@ def test_material_model_options() -> None:
     plate = SOLID_MECHANICS_PLANE_STRESS.option("material_model")
     assert plate.choices == ("linear_elastic", "saint_venant_kirchhoff", "neo_hookean")
     assert plate.default == "linear_elastic"
-    assert [str(o.name) for o in SOLID_MECHANICS_PLANE_STRESS.options] == ["material_model"]
+    assert [str(o.name) for o in SOLID_MECHANICS_PLANE_STRESS.options] == [
+        "material_model",
+        "stress_field",
+    ]
+    for interface in (SOLID_MECHANICS, SOLID_MECHANICS_PLANE_STRESS):
+        stress = interface.option("stress_field")
+        assert stress.choices == ("continuous", "discontinuous")
+        assert stress.default == "continuous"
 
 
 OPTIONS_MODEL = """\
