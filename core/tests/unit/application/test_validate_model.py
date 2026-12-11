@@ -1046,6 +1046,41 @@ def test_output_acceleration_on_request() -> None:
     assert not OutputSettings().acceleration
 
 
+@pytest.mark.parametrize(
+    ("given", "expected", "asked", "not_asked"),
+    [
+        (
+            ["temperature", "electric_field_norm"],
+            ("temperature", "electric_field_norm"),
+            "electric_field_norm",
+            "von_mises_stress",
+        ),
+        ("all", ("all",), "von_mises_stress", None),
+    ],
+)
+def test_output_region_aggregates(
+    given: Any, expected: tuple[str, ...], asked: str, not_asked: str | None
+) -> None:
+    data = base()
+    data["output"] = {"region_aggregates": given}
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.output.region_aggregates == expected
+    assert report.model.output.aggregates(asked)
+    if not_asked is not None:
+        assert not report.model.output.aggregates(not_asked)
+    assert OutputSettings().region_aggregates == ()
+
+
+def test_output_region_aggregates_problems() -> None:
+    data = base()
+    data["output"] = {"region_aggregates": ["temperature", "temperature"]}
+    assert "output.region_aggregates repeats a field" in messages(run(data))
+    data["output"] = {"region_aggregates": "some"}
+    assert "output.region_aggregates" in messages(run(data))
+
+
 def test_output_problems_point_to_the_formats() -> None:
     data = base()
     data["output"] = {"formats": ["vtk", "vtk"]}

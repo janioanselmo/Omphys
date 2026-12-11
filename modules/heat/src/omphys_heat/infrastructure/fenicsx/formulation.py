@@ -88,13 +88,62 @@ couples them with
 which makes the flux continuous and equal to :math:`h_c (T_a - T_b)` from
 :math:`a` into :math:`b`. The other methods (``mass``, ``storage``, ``nonlinear``)
 are then called once per group as well, so transient and nonlinear problems
-with contact need nothing more here (ADR 0020, PR 7). dolfinx and ufl are
-imported inside the methods.
+with contact need nothing more here (ADR 0020, PR 7).
+
+**Advection** (ADR 0040). An ``advection`` source with a given velocity
+:math:`\mathbf{u}` (m/s) adds the non-conservative transport term
+
+.. math::
+
+    \int_{\Omega_u} \rho c_p \, (\mathbf{u} \cdot \nabla T) \, v \, dx
+
+over its regions :math:`\Omega_u`, so the natural condition of an outlet stays a zero
+*conductive* flux, :math:`-k \nabla T \cdot \mathbf{n} = 0`, and ``heat_flow`` stays
+the conductive flow. With ``streamline_stabilization: s > 0`` (1 by default) the
+streamline-upwind Petrov-Galerkin method (SUPG; Brooks and Hughes 1982, Donea and
+Huerta 2003, §2.3 and §5.4) tests the strong residual
+
+.. math::
+
+    r(T) = \rho c_p (\partial_t T + \mathbf{u} \cdot \nabla T) - \nabla \cdot (k \nabla T) - Q
+
+with :math:`\tau \, \mathbf{u} \cdot \nabla v` on every cell, which keeps the method
+consistent. :math:`\tau` is that of the 1D optimal scheme (exact at the nodes for P1
+in 1D at any Péclet number), on the element size :math:`h_e = h / p` (cell diameter
+over the degree) and the thermal diffusivity :math:`\alpha = k / (\rho c_p)`:
+
+.. math::
+
+    \tau = s \, \frac{h_e}{2 |\mathbf{u}|}
+    \left( \coth \mathrm{Pe} - \frac{1}{\mathrm{Pe}} \right),
+    \qquad \mathrm{Pe} = \frac{|\mathbf{u}| h_e}{2 \alpha},
+
+which tends to :math:`s h_e^2 / (12 \alpha)` where conduction dominates, so the
+stabilisation fades there; it does not depend on the time step. It is the same
+choice as ``species_transport`` (ADR 0040 explains why). The run notes the largest
+cell Péclet number :math:`\rho c_p |\mathbf{u}| h / (2 k)` of the advection and
+whether SUPG is on. Axisymmetric models add the cylindrical term of the
+diffusive residual. A velocity that depends on time multiplies the unknown, so
+its terms go to :meth:`HeatFenicsxFormulation.nonlinear` (Newton's method
+converges in one iteration); in a transient step SUPG is then off by default and
+refused when asked for (the stabilised mass would change in time). Advection
+refuses :math:`\rho` or :math:`c_p` tabulated in the temperature (the enthalpy form of
+ADR 0024 has no advective counterpart yet).
+
+With advection, ``enthalpy_flow`` reports, for each named boundary, the outward
+flow of enthalpy carried by the velocity,
+:math:`\int_\Gamma \rho c_p T \, \mathbf{u} \cdot \mathbf{n} \, ds` (relative to 0 K;
+in the unit of ``heat_flow``). For a divergence-free velocity the energy balance
+of a stationary solution is then exact: the sum over the boundaries of
+``heat_flow`` plus ``enthalpy_flow`` equals the heat generated.
+
+dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -103,6 +152,7 @@ from omphys.domain.materials import TabulatedModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.study import Stationary
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -111,6 +161,7 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
     NonlocalTerm,
 )
+from omphys_heat.domain.heat_transfer import DEFAULT_STREAMLINE_STABILIZATION
 from omphys_heat.infrastructure.fenicsx.enclosure import STEFAN_BOLTZMANN, radiation_enclosures
 
 FIELD = "temperature"
@@ -122,6 +173,8 @@ REFERENCE_TEMPERATURE = 298.15
 """Temperature where the enthalpy H(T) of a tabulated heat capacity is zero, in K (ADR 0024)."""
 CAPACITY = ("density", "heat_capacity")
 """Material properties whose product is the heat capacity per unit volume, in J/(m^3*K)."""
+SMALL_PECLET = 1e-2
+"""Cell Péclet number below which tau takes its series expansion (avoids 1/Pe - coth Pe)."""
 
 
 def _own(tables: Iterable[TabulatedModel]) -> tuple[TabulatedModel, ...]:
@@ -141,6 +194,27 @@ def _convection_is_nonlinear(h: ParameterValue, t_ext: ParameterValue) -> bool:
     the bilinear form change in time; Newton's method takes it instead.
     """
     return _on_field(h, t_ext) or Dependence.TIME in FenicsxContext.depends_on(h)
+
+
+def _timed(*values: ParameterValue) -> bool:
+    """Whether any of the values depends on time."""
+    return any(Dependence.TIME in FenicsxContext.depends_on(v) for v in values)
+
+
+@dataclass(slots=True)
+class _Advection:
+    """The advection source of a setup, in UFL (ADR 0040).
+
+    ``velocity`` in m/s, ``capacity`` the heat capacity per unit volume
+    ``rho c_p`` in J/(m^3*K), ``regions`` where it applies, ``factor`` the SUPG
+    factor ``s`` and ``timed`` whether the velocity depends on time.
+    """
+
+    velocity: Any
+    capacity: Any
+    regions: tuple[Identifier, ...]
+    factor: float
+    timed: bool
 
 
 class HeatFenicsxFormulation:
@@ -200,6 +274,11 @@ class HeatFenicsxFormulation:
                 else context.material_field("thermal_conductivity")
             )
             a = k * ufl.inner(ufl.grad(t), ufl.grad(v)) * dx
+        advection = self._advection(context, setup)
+        test = self._streamline_test(context, setup, advection, v)
+        if advection is not None and not advection.timed:
+            for term in self._advection_terms(context, setup, advection, test, t, v, own=False):
+                a = a + term
         rhs: Any = zero * v * dx
         bcs = []
         for condition in setup.boundary_conditions:
@@ -233,9 +312,16 @@ class HeatFenicsxFormulation:
                 )
                 raise SimulationError(msg)
         for source in setup.sources:
+            if str(source.type) != "heat_source":
+                continue
             power = source.parameters.value("power_density")
             if not _on_field(power):
                 rhs += context.value(power) * v * context.dx(source.regions)
+                shared = _shared(context, advection, source.regions)
+                if test is not None and shared:  # the source in the SUPG residual
+                    rhs += context.value(power) * test * context.dx(shared)
+        if advection is not None:
+            context.notes.append(_peclet_note(context, setup, advection))
         return LinearForms(FIELD, space, a, rhs, bcs)
 
     def contact(
@@ -272,17 +358,32 @@ class HeatFenicsxFormulation:
         Used when ``rho`` and ``c_p`` are constant; tabulated ones go through
         :meth:`storage`, and the backend then does not call this method.
 
+        With SUPG (ADR 0040) the stabilised mass ``rho c_p T tau u . grad v dx`` is
+        added over the advection's regions.
+
         Raises
         ------
         SimulationError
-            If a material lacks ``density`` or ``heat_capacity``.
+            If a material lacks ``density`` or ``heat_capacity``, or SUPG is asked
+            for with a velocity that depends on time.
         """
         import ufl
 
         t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         rho = context.material_field("density")
         c_p = context.material_field("heat_capacity")
-        return rho * c_p * t * v * context.dx()
+        form = rho * c_p * t * v * context.dx()
+        advection = self._advection(context, setup)
+        test = self._streamline_test(context, setup, advection, v)
+        if advection is not None and test is not None:
+            if advection.timed:
+                msg = (
+                    f"physics {setup.label}: SUPG (streamline_stabilization) in a transient "
+                    "step needs a velocity that does not depend on time"
+                )
+                raise SimulationError(msg)
+            form = form + advection.capacity * t * test * context.dx(advection.regions)
+        return form
 
     def storage(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
         """Build ``S(T; v) = H(T) v dx`` when ``rho`` or ``c_p`` is tabulated; else ``None``.
@@ -320,7 +421,9 @@ class HeatFenicsxFormulation:
         flux or source that depends on the temperature gives ``-q(T) v ds``
         or ``-Q(T) v dx``; a convection whose coefficient depends on the
         temperature or on time, or whose external temperature depends on the
-        temperature, gives ``h (T - T_ext) v ds``.
+        temperature, gives ``h (T - T_ext) v ds``. Advection (ADR 0040) with a
+        velocity that depends on time gives ``rho c_p u . grad T v dx`` and its SUPG
+        terms; with ``k(T)`` the diffusive part of the SUPG residual is here too.
 
         Newton starts, when nothing better is known, from the highest
         temperature given in the boundary conditions (T^4 is convex, so Newton
@@ -356,10 +459,20 @@ class HeatFenicsxFormulation:
                 if _convection_is_nonlinear(h, t_ext):
                     h_ufl = context.value(h, fields)
                     terms.append(h_ufl * (u - context.value(t_ext, fields)) * v * ds)
+        advection = self._advection(context, setup)
+        test = self._streamline_test(context, setup, advection, v)
         for source in setup.sources:
+            if str(source.type) != "heat_source":
+                continue
             power = source.parameters.value("power_density")
             if _on_field(power):
-                terms.append(-context.value(power, fields) * v * context.dx(source.regions))
+                power_ufl = context.value(power, fields)
+                terms.append(-power_ufl * v * context.dx(source.regions))
+                shared = _shared(context, advection, source.regions)
+                if test is not None and shared:
+                    terms.append(-power_ufl * test * context.dx(shared))
+        if advection is not None:
+            terms.extend(self._advection_terms(context, setup, advection, test, u, v, own=True))
         terms.extend(e.residual(u, v) for e in radiation_enclosures(context, setup, u))
         if not terms:
             return None
@@ -389,6 +502,147 @@ class HeatFenicsxFormulation:
             )
             for e in radiation_enclosures(context, setup, u)
         ]
+
+    # ------------------------------------------------------------------ advection
+
+    def streamline_test(self, context: FenicsxContext, setup: PhysicsSetup, v: Any) -> Any | None:
+        """Return the SUPG perturbation ``tau u . grad v`` of the test function, or ``None``.
+
+        ``None`` without an advection source or with ``streamline_stabilization``
+        zero. It holds on the regions of the advection source. For scripts and
+        tests that add terms to the forms by hand (a manufactured source must be
+        tested with ``v`` plus this perturbation to keep the method consistent).
+        """
+        return self._streamline_test(context, setup, self._advection(context, setup), v)
+
+    def _streamline_test(
+        self,
+        context: FenicsxContext,
+        setup: PhysicsSetup,
+        advection: _Advection | None,
+        v: Any,
+    ) -> Any | None:
+        import ufl
+
+        if advection is None or advection.factor == 0:
+            return None
+        u = advection.velocity
+        h = ufl.CellDiameter(context.mesh) / _degree_of(v)
+        diffusivity = self._reference_conductivity(context) / advection.capacity
+        speed = ufl.sqrt(ufl.dot(u, u))
+        peclet = speed * h / (2 * diffusivity)
+        small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
+        large = h / (2 * speed) * (1 / ufl.tanh(peclet) - 1 / peclet)
+        tau = advection.factor * ufl.conditional(ufl.lt(peclet, SMALL_PECLET), small, large)
+        return tau * ufl.dot(u, ufl.grad(v))
+
+    def _advection_terms(
+        self,
+        context: FenicsxContext,
+        setup: PhysicsSetup,
+        advection: _Advection,
+        test: Any | None,
+        t: Any,
+        v: Any,
+        *,
+        own: bool,
+    ) -> list[Any]:
+        """Advective term and SUPG residual terms, bilinear (``own=False``) or in ``u``.
+
+        ``own=False`` (for :meth:`stationary`, ``t`` a trial function): the
+        terms of a velocity that does not depend on time, with the diffusive
+        residual when ``k`` is not tabulated in the temperature. ``own=True``
+        (for :meth:`nonlinear`, ``t`` the solution): the terms of a velocity
+        that depends on time, and the diffusive residual with ``k(T)``.
+        """
+        import ufl
+
+        terms: list[Any] = []
+        dx = context.dx(advection.regions)
+        u = advection.velocity
+        transport = advection.capacity * ufl.dot(u, ufl.grad(t))
+        k_of_t = bool(_own(context.material_tables("thermal_conductivity")))
+        if advection.timed == own:
+            terms.append(transport * v * dx)
+        if test is None:
+            return terms
+        if advection.timed == own:
+            terms.append(transport * test * dx)
+        if not k_of_t and advection.timed == own:
+            k = self._reference_conductivity(context)
+            terms.append(_diffusive_residual(context, k, t) * test * dx)
+        elif k_of_t and own:
+            k = context.material_expression("thermal_conductivity", {FIELD: t})
+            terms.append(_diffusive_residual(context, k, t) * test * dx)
+        return terms
+
+    @staticmethod
+    def _reference_conductivity(context: FenicsxContext) -> Any:
+        """K for SUPG: the DG0 field, or its tables at Newton's start when it depends on T.
+
+        A conductivity tabulated in another physics' field reads that field.
+        """
+        tables = context.material_tables("thermal_conductivity")
+        if not tables:
+            return context.material_field("thermal_conductivity")
+        if not _own(tables):
+            return context.material_expression("thermal_conductivity", {})
+        points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
+        middle = context.constant(Quantity.of(0.5 * (min(points) + max(points)), "K"))
+        return context.material_expression("thermal_conductivity", {FIELD: middle})
+
+    @staticmethod
+    def _advection(context: FenicsxContext, setup: PhysicsSetup) -> _Advection | None:
+        """Read the advection source; ``None`` without one.
+
+        Raises
+        ------
+        SimulationError
+            With more than one advection source, a velocity component along a
+            coordinate the model's space lacks, or ``rho`` or ``c_p`` tabulated
+            in the temperature.
+        """
+        import ufl
+
+        sources = [s for s in setup.sources if str(s.type) == "advection"]
+        if not sources:
+            return None
+        if len(sources) > 1:
+            msg = f"physics {setup.label}: at most one advection source, got {len(sources)}"
+            raise SimulationError(msg)
+        [source] = sources
+        p = source.parameters
+        allowed = [f"velocity_{name}" for name in context.coordinates]
+        given = [str(name) for name in p.names if str(name).startswith("velocity_")]
+        if wrong := [name for name in given if name not in allowed]:
+            msg = (
+                f"physics {setup.label}: advection: {', '.join(wrong)} not in the model's "
+                f"space; velocity components: {', '.join(allowed)}"
+            )
+            raise SimulationError(msg)
+        values = [p.value(name) if name in given else None for name in allowed]
+        if _on_field(*(value for value in values if value is not None)):
+            msg = f"physics {setup.label}: advection: the velocity may not depend on {FIELD}"
+            raise SimulationError(msg)
+        components = [
+            context.constant(Quantity.of(0, "m/s")) if value is None else context.value(value)
+            for value in values
+        ]
+        timed = _timed(*(value for value in values if value is not None))
+        if "streamline_stabilization" in p:
+            stabilization = p.value("streamline_stabilization")
+            assert isinstance(stabilization, Quantity)  # constants only (no varies_in)
+            factor = stabilization.si_value
+        else:  # on by default, save where the stabilised mass would change in time
+            transient = not isinstance(context.step, Stationary)
+            factor = 0.0 if timed and transient else DEFAULT_STREAMLINE_STABILIZATION
+        return _Advection(
+            ufl.as_vector(components),
+            _capacity(context, setup),
+            tuple(source.regions) or context.regions(),
+            factor,
+            timed,
+        )
 
     @staticmethod
     def _guess(
@@ -424,6 +678,10 @@ class HeatFenicsxFormulation:
         With surface-to-surface radiation, also ``net_radiation`` on each radiating
         boundary: the net radiation leaving it, ``eps (sigma T^4 - G)`` integrated, in
         the same unit (it is part of ``heat_flow``).
+
+        With advection (ADR 0040), also ``enthalpy_flow``: the outward enthalpy
+        flow ``rho c_p T u . n`` integrated over each boundary (relative to 0 K),
+        in the same unit; it is not part of ``heat_flow``, which is conductive.
         """
         unit = HEAT_FLOW_UNITS[context.boundary_measure_unit]
         items: list[BoundaryIntegrand | BoundaryReaction] = [BoundaryReaction("heat_flow", unit)]
@@ -432,6 +690,15 @@ class HeatFenicsxFormulation:
             net.update(enclosure.net_radiation(u))
         if net:
             items.append(BoundaryIntegrand("net_radiation", unit, net))
+        advection = self._advection(context, setup)
+        if advection is not None:
+            import ufl
+
+            n = ufl.FacetNormal(context.mesh)
+            carried = advection.capacity * u * ufl.dot(advection.velocity, n)
+            if set(advection.regions) != set(context.regions()):
+                carried = _indicator(context, advection.regions) * carried
+            items.append(BoundaryIntegrand("enthalpy_flow", unit, carried))
         return items
 
     @staticmethod
@@ -453,6 +720,104 @@ class HeatFenicsxFormulation:
         n = ufl.FacetNormal(context.mesh)
         flux = -k * ufl.dot(ufl.grad(u), n)
         return BoundaryIntegrand(name, HEAT_FLOW_UNITS[context.boundary_measure_unit], flux)
+
+
+def _capacity(context: FenicsxContext, setup: PhysicsSetup) -> Any:
+    """Heat capacity per unit volume ``rho c_p`` for advection, in J/(m^3*K).
+
+    Raises
+    ------
+    SimulationError
+        If ``rho`` or ``c_p`` is missing, or tabulated in the temperature.
+    """
+    parts = []
+    for name in CAPACITY:
+        tables = context.material_tables(name)
+        if _own(tables):
+            msg = (
+                f"physics {setup.label}: advection needs {name} that does not depend on "
+                "the temperature (ADR 0040)"
+            )
+            raise SimulationError(msg)
+        parts.append(
+            context.material_expression(name, {}) if tables else context.material_field(name)
+        )
+    return parts[0] * parts[1]
+
+
+def _shared(
+    context: FenicsxContext, advection: _Advection | None, regions: Iterable[Identifier]
+) -> tuple[Identifier, ...]:
+    """Regions of a source that the advection also covers (empty without advection)."""
+    if advection is None:
+        return ()
+    mine = tuple(regions) or context.regions()
+    return tuple(r for r in advection.regions if r in mine)
+
+
+def _diffusive_residual(context: FenicsxContext, k: Any, t: Any) -> Any:
+    """Diffusive part of the strong residual, ``-div(k grad T)``, in W/m^3.
+
+    Axisymmetric models add the cylindrical term: (1/r) d/dr (r k dT/dr) = ... + k (dT/dr) / r.
+    """
+    import ufl
+
+    grad = ufl.grad(t)
+    residual = -ufl.div(k * grad)
+    if context.axisymmetric:
+        residual = residual - k * grad[0] / context.radius
+    return residual
+
+
+def _degree_of(v: Any) -> int:
+    """Polynomial degree of the space of the test function ``v``."""
+    return int(v.ufl_function_space().ufl_element().embedded_superdegree)
+
+
+def _indicator(context: FenicsxContext, regions: Iterable[Identifier]) -> Any:
+    """DG0 field equal to 1 on the cells of ``regions`` and 0 elsewhere."""
+    from dolfinx import fem
+
+    space = fem.functionspace(context.mesh, ("DG", 0))
+    chi = fem.Function(space)
+    for region in regions:
+        chi.x.array[context.cell_tags.find(context.region_tag(region))] = 1.0
+    chi.x.scatter_forward()
+    return chi
+
+
+def _peclet_note(context: FenicsxContext, setup: PhysicsSetup, advection: _Advection) -> str:
+    """Return the run's note on the largest cell Péclet number rho c_p |u| h / (2 k) (ADR 0040).
+
+    Over the owned cells of the advection's regions, at the context's time,
+    with the conductivity SUPG uses.
+    """
+    import numpy as np
+    import ufl
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    space = fem.functionspace(context.mesh, ("DG", 0))
+    u = advection.velocity
+    k = HeatFenicsxFormulation._reference_conductivity(context)
+    number = advection.capacity * ufl.sqrt(ufl.dot(u, u)) * ufl.CellDiameter(context.mesh)
+    values = fem.Function(space)
+    values.interpolate(fem.Expression(number / (2 * k), space.element.interpolation_points))
+    owned = context.mesh.topology.index_map(context.mesh.topology.dim).size_local
+    tags = [context.region_tag(r) for r in advection.regions]
+    cells = np.concatenate([context.cell_tags.find(tag) for tag in tags])
+    local = values.x.array[cells[cells < owned]]
+    largest = context.mesh.comm.allreduce(float(local.max(initial=0.0)), op=MPI.MAX)
+    if advection.factor > 0:
+        how = f"SUPG on (streamline_stabilization {advection.factor:g})"
+    elif largest > 1:
+        how = "SUPG off: the solution may oscillate where it is above 1; refine or turn SUPG on"
+    else:
+        how = "SUPG off"
+    return (
+        f"physics {setup.label}: advection, largest cell Péclet number {largest:.3g} "
+        f"(rho c_p |u| h / 2k); {how}"
+    )
 
 
 def _known_value(

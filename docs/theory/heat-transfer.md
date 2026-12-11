@@ -205,6 +205,62 @@ $10^{-11}$ W, while its gradient surface integrals still miss it by 0.06 % and
 A `heat_source` adds $Q$ (W/m³), constant, on the regions it names (all the
 regions of the physics when none are named).
 
+### Advection by a given velocity (ADR 0040)
+
+An `advection` source carries the heat with a prescribed velocity $\mathbf{u}$
+(m/s), so the equation becomes
+
+$$
+\rho c_p \left( \frac{\partial T}{\partial t} + \mathbf{u} \cdot \nabla T \right)
+- \nabla \cdot (k \nabla T) = Q .
+$$
+
+Its components are named after the coordinates of the space (`velocity_x`,
+`velocity_y`, `velocity_z`; `velocity_r`, `velocity_z` on axisymmetric models;
+those not given are zero); each may be an expression in space and time or read
+another physics' field, never the temperature itself. A flow solver is not
+needed: a laminar profile is written in closed form (Poiseuille, plug flow).
+At most one per physics; it needs `density` and `heat_capacity` also in
+stationary studies, constant or tabulated in another field (not in $T$).
+
+The term is written in the *non-conservative* form
+$\int_{\Omega_u} \rho c_p (\mathbf{u} \cdot \nabla T) v \, dx$, so the natural
+condition of an outlet without a condition is a zero *conductive* flux,
+$-k \nabla T \cdot \mathbf{n} = 0$ (the usual outflow condition of heat transfer
+in a fluid), and `heat_flow` stays the conductive flow.
+
+**SUPG.** Where advection dominates (cell Péclet number
+$\mathrm{Pe}_h = \rho c_p |\mathbf{u}| h / (2k) > 1$) Galerkin's method oscillates.
+The streamline-upwind Petrov-Galerkin method (Brooks and Hughes 1982; Donea and
+Huerta 2003, §2.3 and §5.4) adds, on every cell, the strong residual
+$r(T) = \rho c_p (\partial_t T + \mathbf{u} \cdot \nabla T) - \nabla \cdot (k \nabla T) - Q$
+tested with $\tau \, \mathbf{u} \cdot \nabla v$; $r$ vanishes for the exact
+solution, so the method stays consistent (the convergence orders are kept). The
+parameter is that of the 1D optimal scheme, with the element size $h_e = h/p$
+and the diffusivity $\alpha = k / (\rho c_p)$:
+
+$$
+\tau = s \, \frac{h_e}{2 |\mathbf{u}|} \left( \coth \mathrm{Pe} - \frac{1}{\mathrm{Pe}} \right),
+\qquad \mathrm{Pe} = \frac{|\mathbf{u}| h_e}{2 \alpha},
+$$
+
+which makes P1 exact at the nodes in 1D for any Péclet number and tends to
+$s h_e^2 / (12 \alpha)$ where conduction dominates, so the stabilisation fades
+there. `streamline_stabilization` sets $s$ (0 to 2; 1 by default, as in
+`species_transport`). In a transient step the mass term gets the same test
+function; $\tau$ does not depend on the time step. A velocity that depends on
+time multiplies the unknown, so its terms go to Newton's method (one iteration);
+in a transient step SUPG is then off by default and refused if asked for. The run
+notes the largest cell Péclet number of the advection and whether SUPG is on.
+
+**Enthalpy flow.** With advection the run also reports, per named boundary,
+`enthalpy_flow` $= \int_\Gamma \rho c_p T \, \mathbf{u} \cdot \mathbf{n} \, ds$
+(outward, relative to 0 K, in the unit of `heat_flow`). For a divergence-free
+velocity, testing the discrete equations with $v = 1$ (the SUPG term vanishes)
+gives the energy balance exactly: the sum over the boundaries of `heat_flow`
+plus `enthalpy_flow` equals the heat generated. The mixing-cup outlet temperature
+follows as $T_{in} + \Delta$ `enthalpy_flow` $/ (\rho c_p \dot V)$.
+
 ## Weak form
 
 Let $V = \{ v \in H^1(\Omega) : v = 0 \text{ on } \Gamma_D \}$. Multiplying by
@@ -962,6 +1018,20 @@ out.
 - `test_heat_transient.py::test_transient_without_density_is_reported`: a
   transient model without `density` is rejected before solving.
 
+### Advection (ADR 0040)
+
+`test_heat_advection.py`: MMS with a velocity in space (with and without SUPG,
+moderate Péclet numbers) gives L2 rates 1.98–2.01 (P1) and 2.92–3.03 (P2) in 2D,
+3D and axisymmetric; in time, backward Euler 0.98 and Crank-Nicolson 2.11. The
+1D boundary layer between two fixed temperatures,
+$T = (1 - e^{\mathrm{Pe}(x - 1)}) / (1 - e^{-\mathrm{Pe}})$, is exact at the nodes
+with SUPG (4e-14 at Pe = 20, 1e-15 at Pe = 200 on 20 cells), within 1.2e-3 with
+Galerkin on a fine mesh, and Galerkin oscillates at Pe = 200 on the coarse mesh. A
+channel with a Poiseuille profile (plane and pipe, P1 and P2), a uniform source,
+a fixed inlet temperature and a free outlet closes the energy balance
+`heat_flow` + `enthalpy_flow` = generated heat to 1e-8 (to round-off). A velocity
+in time through Newton's method equals the linear path to 1e-10.
+
 ## References
 
 1. F. P. Incropera, D. P. DeWitt, T. L. Bergman, A. S. Lavine. *Fundamentals of
@@ -990,3 +1060,10 @@ out.
 9. T. J. R. Hughes, G. Engel, L. Mazzei, M. G. Larson. The continuous Galerkin
    method is locally conservative. *Journal of Computational Physics*
    163(2):467–488, 2000.
+10. A. N. Brooks, T. J. R. Hughes. Streamline upwind/Petrov-Galerkin formulations
+    for convection dominated flows with particular emphasis on the incompressible
+    Navier-Stokes equations. *Computer Methods in Applied Mechanics and
+    Engineering* 32(1–3):199–259, 1982.
+11. J. Donea, A. Huerta. *Finite Element Methods for Flow Problems*. Wiley, 2003.
+    (Chapters 2 and 5: SUPG for steady and transient convection-diffusion, the
+    optimal parameter.)

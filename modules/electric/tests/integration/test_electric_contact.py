@@ -469,7 +469,7 @@ def _solve(path: Path) -> tuple[Any, Any, Any]:
     )
     setup, step = model.physics[0], model.studies[0].steps[0]
     context = FenicsxContext(model, meshed, setup, step)
-    [density] = ElectricFenicsxFormulation().derived_fields(context, setup, states["electric"])
+    density, *_ = ElectricFenicsxFormulation().derived_fields(context, setup, states["electric"])
     return states["electric"], result, density.function
 
 

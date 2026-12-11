@@ -235,3 +235,36 @@ def test_cli_warns_about_coupling_settings_with_the_monolithic_strategy(tmp_path
         "(tolerance, max_iterations) are those of the segregated loop; the monolithic "
         "strategy (set by the step) ignores them"
     ) in result.output, result.output
+
+
+@pytest.mark.parametrize(
+    ("duty", "problem"),
+    [
+        ("0.1", None),
+        ("100 us * 1 kHz", None),  # pulse width times repetition rate: 0.1
+        ('{expression: "0.5 + 0.5*sin(t/1[s])"}', None),
+        ("1.5", "duty_factor"),
+        ("-0.1", "duty_factor"),
+        ("1 s", "duty_factor"),
+        ('{expression: "temperature/300[K]"}', "duty_factor"),
+    ],
+)
+def test_duty_factor_is_a_fraction_in_space_and_time(
+    tmp_path: Path, duty: str, problem: str | None
+) -> None:
+    couplings = JOULE.replace("heat: heat}}", f"heat: heat}}, duty_factor: {duty}}}")
+    steps = "      - {type: transient, span: {end: 1 s, step: 0.5 s}}"
+    capacity = MODEL.replace("50 W/(m*K)", "50 W/(m*K)" + CAPACITY)
+    path = tmp_path / "model.yaml"
+    text = capacity.format(sigma="1e6 S/m", couplings=couplings, steps=steps)
+    text = text.replace(
+        "  heat:\n    type: heat_transfer\n",
+        "  heat:\n    type: heat_transfer\n    initial: {temperature: 300 K}\n",
+    )
+    path.write_text(text, encoding="utf-8")
+    report = validate(path)
+    problems = [str(p) for p in report.problems]
+    if problem is None:
+        assert report.ok, problems
+    else:
+        assert any(problem in p for p in problems), problems

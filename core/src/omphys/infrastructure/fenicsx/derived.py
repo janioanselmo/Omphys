@@ -1,4 +1,4 @@
-"""Write the fields a formulation derives from its solution (a stress from a displacement).
+r"""Write the fields a formulation derives from its solution (a stress from a displacement).
 
 A formulation that defines ``derived_fields`` (see
 :class:`~omphys.infrastructure.fenicsx.context.DerivedFields`) gets each of
@@ -6,7 +6,17 @@ them written after the solve to ``<stem>_<name>``, in the model's output
 formats, the way the solved field is written
 (:class:`~omphys.infrastructure.fenicsx.output.FieldOutput`), and its range
 added to the field summaries of the run. In a transient step they are
-evaluated once, at the final time. dolfinx is imported lazily.
+evaluated once, at the final time. With probes they are sampled too, to
+``<stem>_<name>_probes.csv`` (ADR 0040).
+
+Region aggregates (``output.region_aggregates``, ADR 0040): for each scalar
+field asked for, the solved one or a derived one, the minimum and maximum of
+its values at the degrees of freedom of the cells of each region of the physics
+(the exact extremes for P1 and DG0 fields; at the nodes otherwise) and its mean
+:math:`\int_R f \, dx / \int_R dx` (with the weight :math:`2 \pi r` on
+axisymmetric models), and the same over all the regions (``region: None``), as
+``<field>_min``, ``<field>_max`` and ``<field>_mean`` region quantities, at the
+final time of the step. dolfinx is imported lazily.
 """
 
 from __future__ import annotations
@@ -19,31 +29,39 @@ from typing import Any
 from omphys.application.ports.simulation import FieldSummary, MeshedGeometry, SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
+from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Step
 from omphys.infrastructure.fenicsx.context import DerivedField, FenicsxContext
 from omphys.infrastructure.fenicsx.output import FieldOutput
+from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints, ProbeSummaryValues
 
 RegionEntry = tuple[str, str | None, str, float, float | None]
 """A region quantity before it is labelled: name, region (``None``: total), unit, value, time."""
+ProbeEntry = tuple[str, str, Path, list[ProbeSummaryValues]]
+"""A derived field sampled on the probes: name, unit, CSV file and the last values."""
 
 
 @dataclass(slots=True)
 class DerivedOutput:
     """What :func:`write_derived_fields` wrote: files and one summary per field.
 
-    ``quantities`` holds the region quantities of the state variables (ADR 0038):
-    name, region (``None`` for the total), unit, value and time.
+    ``quantities`` holds the region quantities of the state variables (ADR 0038)
+    and the region aggregates (ADR 0040): name, region (``None`` for the total),
+    unit, value and time. ``probes`` holds the derived fields sampled on the
+    probes.
     """
 
     files: list[Path] = field(default_factory=list)
     summaries: list[FieldSummary] = field(default_factory=list)
     quantities: list[RegionEntry] = field(default_factory=list)
+    probes: list[ProbeEntry] = field(default_factory=list)
 
     def extend(self, other: DerivedOutput) -> None:
-        """Add the files, summaries and quantities of another output."""
+        """Add the files, summaries, quantities and probes of another output."""
         self.files.extend(other.files)
         self.summaries.extend(other.summaries)
         self.quantities.extend(other.quantities)
+        self.probes.extend(other.probes)
 
 
 def write_derived_fields(
@@ -59,8 +77,9 @@ def write_derived_fields(
     fields: Mapping[str, Any] | None = None,
     store: Mapping[str, Any] | None = None,
     entity_maps: list[Any] | None = None,
+    points: ProbePoints | None = None,
 ) -> DerivedOutput:
-    """Write the derived fields of one physics in one step, if its formulation has any.
+    """Write the derived fields of one physics in one step, and its region aggregates.
 
     Parameters
     ----------
@@ -88,6 +107,9 @@ def write_derived_fields(
         Cell entity maps of the sub-meshes (ADR 0025): a derived field that reads
         a field on another mesh (sigma(T) with the temperature on a sub-mesh)
         compiles its forms with them (``FenicsxContext.entity_maps``).
+    points : ProbePoints, optional
+        The model's probes located on the physics' mesh; each derived field is
+        sampled on them.
 
     Raises
     ------
@@ -101,21 +123,25 @@ def write_derived_fields(
     formulation = load_formulation(str(setup.interface.name))
     derive = getattr(formulation, "derived_fields", None)
     result = DerivedOutput()
-    if derive is None:
+    wanted = model.output.region_aggregates
+    if derive is None and not wanted:
         return result
     context = FenicsxContext(model, mesh, setup, step)
     context.fields = dict(fields or {})
     context.store.update(store or {})
     context.entity_maps = list(entity_maps or [])
     context.time.value = summary.time if summary.time is not None else now
-    try:
-        items: list[DerivedField] = derive(context, setup, states[str(setup.label)])
-    except SimulationError as error:
-        raise SimulationError(f"physics {setup.label}: {error}") from error
+    solution = states[str(setup.label)]
+    items: list[DerivedField] = []
+    if derive is not None:
+        try:
+            items = derive(context, setup, solution)
+        except SimulationError as error:
+            raise SimulationError(f"physics {setup.label}: {error}") from error
+    at = summary.time if summary.time is not None else 0.0
     for item in items:
         function = item.function
         function.name = item.name
-        at = summary.time if summary.time is not None else 0.0
         with FieldOutput(
             output_dir,
             f"{stem}_{item.name}",
@@ -125,6 +151,13 @@ def write_derived_fields(
         ) as output:
             output.write(function, at)
         result.files.extend(output.files)
+        if points is not None:
+            with ProbeOutput(
+                output_dir, f"{stem}_{item.name}", points, item.name, item.unit
+            ) as sampler:
+                sampler.write(function, at)
+            result.files.append(sampler.file)
+            result.probes.append((item.name, item.unit, sampler.file, sampler.summaries()))
         space = function.function_space
         local = function.x.array[: space.dofmap.index_map.size_local * space.dofmap.index_map_bs]
         comm = space.mesh.comm
@@ -133,4 +166,56 @@ def write_derived_fields(
         result.summaries.append(
             FieldSummary(summary.physics, item.name, item.unit, low, high, summary.time)
         )
+    if wanted:
+        candidates = [(summary.name, summary.unit, solution)]
+        candidates += [(item.name, item.unit, item.function) for item in items]
+        for name, unit, function in candidates:
+            if model.output.aggregates(name) and _is_scalar(function):
+                result.quantities.extend(
+                    region_aggregates(context, name, unit, function, summary.time)
+                )
     return result
+
+
+def _is_scalar(function: Any) -> bool:
+    """Whether a dolfinx function holds a scalar field (not a vector or a mixed one)."""
+    return getattr(function, "ufl_shape", None) == ()
+
+
+def region_aggregates(
+    context: FenicsxContext, name: str, unit: str, function: Any, time: float | None
+) -> list[RegionEntry]:
+    """Minimum, maximum and mean of a scalar field over each region of the physics, and in total.
+
+    The extremes are over the degrees of freedom of the cells of the region
+    (owned and ghost cells, reduced over the processes); the mean is the
+    integral over the region divided by its measure, both with the context's
+    measure (weighted by ``2 pi r`` on axisymmetric models). See the module's
+    docstring.
+    """
+    import numpy as np
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    space = function.function_space
+    comm = space.mesh.comm
+    dofmap = space.dofmap.list
+    values = function.x.array
+    one = context.constant(Quantity.dimensionless(1))
+    entries: list[RegionEntry] = []
+    regions = context.regions()
+    groups: list[tuple[str | None, tuple[Identifier, ...]]] = [(str(r), (r,)) for r in regions]
+    groups.append((None, tuple(regions)))
+    for label, members in groups:
+        found = [context.cell_tags.find(context.region_tag(r)) for r in members]
+        cells = np.concatenate(found).astype(np.int32) if found else np.empty(0, np.int32)
+        local = values[np.unique(dofmap[cells].ravel())] if len(cells) else np.empty(0)
+        low = comm.allreduce(float(local.min(initial=np.inf)), op=MPI.MIN)
+        high = comm.allreduce(float(local.max(initial=-np.inf)), op=MPI.MAX)
+        dx = context.dx(members)
+        total = comm.allreduce(fem.assemble_scalar(context.form(function * dx)), op=MPI.SUM)
+        measure = comm.allreduce(fem.assemble_scalar(context.form(one * dx)), op=MPI.SUM)
+        mean = float(total / measure) if measure > 0 else float("nan")
+        for suffix, value in (("min", low), ("max", high), ("mean", mean)):
+            entries.append((f"{name}_{suffix}", label, unit, value, time))
+    return entries
