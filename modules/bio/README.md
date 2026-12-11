@@ -27,6 +27,11 @@ set up and it joins `scripts/release.py` `PACKAGES`); install from the repositor
   (1/s) and `damage_activation_energy` (J/mol), as the field `thermal_damage`,
   nodal (default) or cellwise; a state variable of the core (ADR 0038).
   Verified at constant temperature (exact) and on a ramp (order 2).
+- Lesion volume: with damage, the run manifest's `region_quantities` hold
+  `lesion_volume = ∫[Ω ≥ 1] dx` per damaged region and in total, at the end of
+  each transient step.
+- Perfusion tabulated in temperature, ω_b(T): the exchange goes to Newton's
+  residual (MMS P1 2.11, P2 3.09; deep-tissue closed form; lumped cooling).
 - SAR: source `specific_absorption_rate` (W/kg, times each tissue's density),
   and the output `specific_absorption_rate = σ|∇V|²/ρ` when a `joule_heating`
   coupling heats the `bioheat` physics.
@@ -35,9 +40,9 @@ set up and it joins `scripts/release.py` `PACKAGES`); install from the repositor
 
 ## Next, in order (ADR 0032)
 
-1. Temperature-dependent perfusion ω_b(T) (tables and expressions; Newton).
-2. Arrhenius thermal damage: done (Ω, ADR 0038). Still to do: lesion volume,
-   perfusion stopped or scaled by Ω (needs a state variable that feeds the
+1. Temperature-dependent perfusion ω_b(T): done (tables in temperature; Newton).
+2. Arrhenius thermal damage: done (Ω, ADR 0038), with the lesion volume. Still
+   to do: perfusion stopped or scaled by Ω (needs a state variable that feeds the
    forms, ADR 0038 point 4), A and E_a in the tissue library with primary
    sources, and the cross-comparison with a COMSOL ablation case from the
    author's thesis.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from omphys.application.ports.simulation import (
     MeshedGeometry,
     ProbeSummary,
     RangeWarning,
+    RegionQuantity,
     SimulationError,
     SolveResult,
 )
@@ -235,6 +237,55 @@ def test_boundary_lines_name_the_step_only_when_there_are_several() -> None:
     flow = BoundaryQuantity("main", 1, "heat", "heat_flow", "hot", "W", -2.5)
     assert _boundary_lines([flow]) == ["heat.heat_flow through hot: -2.5 W"]
     assert _boundary_lines([]) == []
+
+
+class LesionSolver(FakeSolver):
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        result = super().solve(model, mesh, output_dir)
+        volumes = (
+            RegionQuantity("main", 1, "heat", "lesion_volume", "bar", "m", 0.25, 600.0),
+            RegionQuantity("main", 1, "heat", "lesion_volume", None, "m", 0.25, 600.0),
+        )
+        return replace(result, region_quantities=volumes)
+
+
+def test_region_quantities_go_to_the_manifest_and_the_report(
+    model_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api, "GmshMesher", FakeMesher)
+    monkeypatch.setattr(api, "FenicsxSolverBackend", LesionSolver)
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["run", str(model_file), "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert "heat.lesion_volume in bar: 0.25 m at t = 600 s\n" in result.stdout
+    assert "heat.lesion_volume in total: 0.25 m at t = 600 s\n" in result.stdout
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["region_quantities"] == [
+        {
+            "study": "main",
+            "step": 1,
+            "physics": "heat",
+            "name": "lesion_volume",
+            "region": region,
+            "unit": "m",
+            "value": 0.25,
+            "time": 600.0,
+        }
+        for region in ("bar", None)
+    ]
+
+
+def test_region_lines_name_the_step_only_when_there_are_several() -> None:
+    from omphys.interfaces.cli.main import _region_lines
+
+    first = RegionQuantity("main", 1, "bio", "lesion_volume", "liver", "m^3", 2e-6)
+    second = RegionQuantity("main", 2, "bio", "lesion_volume", None, "m^3", 3e-6, 60.0)
+    assert _region_lines([first]) == ["bio.lesion_volume in liver: 2e-06 m^3"]
+    assert _region_lines([first, second]) == [
+        "bio.lesion_volume in liver: 2e-06 m^3 (main, step 1)",
+        "bio.lesion_volume in total: 3e-06 m^3 at t = 60 s (main, step 2)",
+    ]
+    assert _region_lines([]) == []
 
 
 def test_probe_lines_give_points_lines_and_steps() -> None:

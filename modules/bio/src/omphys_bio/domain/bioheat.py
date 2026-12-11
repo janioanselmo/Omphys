@@ -22,9 +22,11 @@ built by composition, not copied) plus:
   every tissue, written once under the physics. No default is built in (ADR
   0032, decision 2): the model gives them, e.g. from ``bio/blood``.
 
-The perfusion term is linear in :math:`T`: a volumetric exchange
-:math:`h_v (T - T_a)` with :math:`h_v = \omega_b \rho_b c_b` (W/(m³·K)). The weak
-form lives in ``omphys_bio.infrastructure.fenicsx``. This module is pure Python.
+The perfusion term is a volumetric exchange :math:`h_v (T - T_a)` with
+:math:`h_v = \omega_b \rho_b c_b` (W/(m³·K)): linear in :math:`T`, unless a material
+tabulates the perfusion in temperature, :math:`\omega_b(T)` (ADR 0032 item 5.1).
+The weak form lives in ``omphys_bio.infrastructure.fenicsx``. This module is
+pure Python.
 
 Thermal damage (ADR 0032 item 5.2, ADR 0038): with the option
 ``thermal_damage: arrhenius`` a transient step also accumulates the Arrhenius

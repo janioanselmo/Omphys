@@ -16,6 +16,7 @@ from omphys.application.ports.simulation import (
     ModeSummary,
     ProbeSummary,
     RangeWarning,
+    RegionQuantity,
     SimulationError,
     SolveResult,
 )
@@ -186,6 +187,11 @@ class FenicsxSolverBackend:
     formats, with its range among the field summaries (see
     :func:`~omphys.infrastructure.fenicsx.derived.write_derived_fields`).
 
+    A formulation with ``state_variables`` (ADR 0038) gets them advanced in its
+    transient steps (see :mod:`~omphys.infrastructure.fenicsx.state`); a
+    variable's ``region_quantities`` (a lesion volume) are recorded at the end
+    of each step as :class:`RegionQuantity` entries.
+
     A formulation with ``boundary_quantities`` gets them evaluated on each
     named boundary of the model after the solve and summed over the MPI
     processes: a :class:`BoundaryIntegrand` is integrated (at the final time of
@@ -305,6 +311,7 @@ class FenicsxSolverBackend:
         nonlocal_entries: list[dict[str, Any]] = []
         dynamics_entries: list[dict[str, Any]] = []
         modes: list[ModeSummary] = []
+        regions: list[RegionQuantity] = []  # of the state variables (ADR 0038)
         for study in model.studies:
             states: dict[str, Any] = {}
             numbered = len(study.steps) > 1
@@ -378,8 +385,7 @@ class FenicsxSolverBackend:
                                     member.store,
                                     subdomains.entity_maps,
                                 )
-                                derived.files.extend(member.accumulated.files)
-                                derived.summaries.extend(member.accumulated.summaries)
+                                derived.extend(member.accumulated)
                                 solved.append(
                                     (
                                         member.setup,
@@ -443,8 +449,7 @@ class FenicsxSolverBackend:
                             frozen,
                             entity_maps=subdomains.entity_maps,
                         )
-                        derived.files.extend(accumulated.files)
-                        derived.summaries.extend(accumulated.summaries)
+                        derived.extend(accumulated)
                     nonlocal_entries.extend(
                         {"study": str(study.name), "step": number, **entry} for entry in reports
                     )
@@ -521,6 +526,10 @@ class FenicsxSolverBackend:
                     fields.append(summary)
                     files.extend(derived.files)
                     fields.extend(derived.summaries)
+                    regions.extend(
+                        RegionQuantity(str(study.name), number, summary.physics, *q)
+                        for q in derived.quantities
+                    )
                     unknowns += dofs
                     if isinstance(step, Transient) and step.adaptive is None:
                         time_steps += step.span.number_of_steps
@@ -568,6 +577,7 @@ class FenicsxSolverBackend:
             tuple(probes),
             tuple(warnings),
             tuple(modes),
+            tuple(regions),
         )
 
     def _solve_modes(
@@ -938,8 +948,7 @@ class FenicsxSolverBackend:
                         instant = step.span.end.si_value
                         kept = tracked.keep(instant)
                     if accumulated is not None:
-                        accumulated.files.extend(kept.files)
-                        accumulated.summaries.extend(kept.summaries)
+                        accumulated.extend(kept)
                     if extra and nonlocal_reports is not None:
                         exact = all(term.jacobian is not None for term in extra)
                         nonlocal_reports.extend(

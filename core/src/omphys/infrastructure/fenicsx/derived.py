@@ -23,13 +23,27 @@ from omphys.domain.study import Step
 from omphys.infrastructure.fenicsx.context import DerivedField, FenicsxContext
 from omphys.infrastructure.fenicsx.output import FieldOutput
 
+RegionEntry = tuple[str, str | None, str, float, float | None]
+"""A region quantity before it is labelled: name, region (``None``: total), unit, value, time."""
+
 
 @dataclass(slots=True)
 class DerivedOutput:
-    """What :func:`write_derived_fields` wrote: files and one summary per field."""
+    """What :func:`write_derived_fields` wrote: files and one summary per field.
+
+    ``quantities`` holds the region quantities of the state variables (ADR 0038):
+    name, region (``None`` for the total), unit, value and time.
+    """
 
     files: list[Path] = field(default_factory=list)
     summaries: list[FieldSummary] = field(default_factory=list)
+    quantities: list[RegionEntry] = field(default_factory=list)
+
+    def extend(self, other: DerivedOutput) -> None:
+        """Add the files, summaries and quantities of another output."""
+        self.files.extend(other.files)
+        self.summaries.extend(other.summaries)
+        self.quantities.extend(other.quantities)
 
 
 def write_derived_fields(

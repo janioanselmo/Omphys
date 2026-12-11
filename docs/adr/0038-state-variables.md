@@ -56,6 +56,12 @@ What the core has:
      field, in the model's output formats, and adds its range at the end of the
      step to the field summaries (as derived fields);
    - keeps it in `states` for the next step.
+   - if the variable defines `region_quantities() -> list[StateQuantity]`
+     (name, region or `None` for a total, SI unit, value already summed over
+     the processes), records them at the end of the step in the run manifest
+     under `region_quantities` (`RegionQuantity`: study, step, physics, name,
+     region, unit, value, time). Added 10/12/2026 for the lesion volume of
+     `bioheat` (`∫[Ω ≥ 1] dx`), ticket `BIO_MODULE`.
 4. **Not in this ADR:** stationary steps (no time, no accumulation: the
    variables are neither advanced nor written), second-order (dynamic) physics
    and fields broken by contact (refused with a clear message when a variable

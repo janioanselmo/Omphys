@@ -5,7 +5,9 @@ A formulation that defines ``state_variables`` (see
 it accumulates from the solution (a thermal damage). :class:`StateVariableOutput`
 does for them what the backend does for the solved field: it starts them from
 the previous step of the study, advances them after every accepted step, writes
-them at the output instants to ``<stem>_<name>`` and reports their range. Used
+them at the output instants to ``<stem>_<name>`` and reports their range and,
+if they define ``region_quantities``, those quantities at the end of the step
+(a lesion volume). Used
 by the single-physics path and by coupled clusters. dolfinx is imported lazily.
 """
 
@@ -158,7 +160,7 @@ class StateVariableOutput:
             output.write(variable.function, time)
 
     def keep(self, instant: float | None) -> DerivedOutput:
-        """Store the variables in the states for the next step; return their files and ranges.
+        """Store the variables in the states for the next step; return files, ranges, quantities.
 
         Parameters
         ----------
@@ -181,4 +183,9 @@ class StateVariableOutput:
             result.summaries.append(
                 FieldSummary(self._label, variable.name, variable.unit, low, high, instant)
             )
+            report = getattr(variable, "region_quantities", None)
+            if report is not None:
+                result.quantities.extend(
+                    (q.name, q.region, q.unit, q.value, instant) for q in report()
+                )
         return result

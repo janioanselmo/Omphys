@@ -73,9 +73,53 @@ perfusion term is part of $a$, the consistent heat flow through each boundary
 (`heat_flow`, from the residual) accounts for it: boundary flows, storage,
 perfusion and sources balance to round-off.
 
-In this first piece the perfusion is constant per material; a perfusion that
-depends on temperature, thermal damage (Arrhenius) and the SAR/Joule source are
-the next steps of ADR 0032.
+### Perfusion that depends on temperature
+
+Perfusion rises with heating (vasodilation) and falls once the vessels
+coagulate. A material may give `blood_perfusion_rate` as a table in
+`temperature` (ADR 0015), linear between its points and held at the end values
+outside them:
+
+```yaml
+materials:
+  muscle:
+    properties:
+      blood_perfusion_rate:
+        table:
+          temperature: [37 degC, 45 degC, 60 degC]
+          value: [4.7e-4 1/s, 1.4e-3 1/s, 1.4e-3 1/s]
+```
+
+The exchange is then nonlinear in $T$: it leaves $a$ and $L$ for Newton's
+residual,
+
+$$
+N(T; v) \mathrel{+}= \int_\Omega \omega_b(T) \rho_b c_b \, (T - T_a) \, v \, dx ,
+$$
+
+in stationary and transient steps (the path of a conductivity $k(T)$; regions
+with a constant perfusion are in the same term with their value). The
+temperature's range against the table is reported in the manifest's warnings
+like any other material table. A table in another physics' field is linear in
+$T$ and stays in $a$. The damage does not switch the perfusion off yet (ADR 0038,
+point 4).
+
+With $\omega_b$ linear in $T$ and no metabolic heat, $h(\theta) = h_0 + h_1\theta$
+with $\theta = T - T_a$, and the steady 1D equation
+$k\theta'' = h_0\theta + h_1\theta^2$ has, for deep tissue below a surface held at
+$\theta_s$, the decaying solution
+
+$$
+\theta = \frac{A}{\sinh^2(\kappa (x + x_0))}, \qquad
+\kappa = \tfrac{1}{2}\sqrt{h_0/k}, \quad A = \frac{3 h_0}{2 h_1}, \quad
+\sinh^2(\kappa x_0) = A / \theta_s ,
+$$
+
+and the heat flow out through the surface is
+$-\sqrt{k\,(h_0\theta_s^2 + \tfrac{2}{3} h_1 \theta_s^3)}$ (first integral). With no
+gradient, $\dot\theta = -(a + b\theta)\theta$ ($a = h_0/(\rho c_p)$,
+$b = h_1/(\rho c_p)$) gives
+$\theta = a\theta_0 e^{-at} / (a + b\theta_0 (1 - e^{-at}))$.
 
 ## Closed forms
 
@@ -112,6 +156,11 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | `test_bio_muscle_slab_example.py` | `examples/bio/muscle_slab` with library values | closed form to 1e-6 K at 31 points; surface flow 92.63 W/m² |
 | `test_bioheat_damage.py` | Arrhenius damage at constant 50 °C, 600 s (P1, P2 nodal; P1 cellwise; two steps; coupled with `joule_heating`) | $\Omega = A e^{-E_a/RT} t$ = 0.5758 to 1e-11 (relative) |
 | | linear ramp 37 → 57 °C over 600 s, steps 60/30/15 s | relative errors 0.157, 0.040, 0.010: order 1.97, 1.99 |
+| `test_bioheat_lesion_volume.py` | uniform 52 °C, 600 s, two layers of 10 mm with $A$ and $A/100$ | lesion = the first layer (0.01 m) to 1e-12; second layer 0 cellwise, under one cell nodal; 0 before $\Omega$ reaches 1; also coupled |
+| | linear $T$ 40 → 70 °C over 20 mm, held 60 s; $V = L - x^*$ with $T(x^*) = E_a/(R\ln(At))$ | errors at 20/40/80/160 cells: P1 nodal 2.1e-4, 9.2e-6, 9.2e-6, 1.2e-8 m; P2 2.7e-5, then as P1; cellwise 3.3e-4, 1.7e-4, 8.0e-5, 4.5e-5 m (all under half a cell) |
+| `test_bioheat_perfusion_table.py` | MMS, 2D, $\omega_b(T)$ a five-point table, Newton | L2 rate P1 2.11, P2 3.09 |
+| | deep tissue, $\omega_b$ linear in $T$, surface at 45 °C (P2, 0.25 mm) | max error 1.2e-7 K against the $\sinh^{-2}$ solution; surface flow to 1e-6 (−354.376 W/m²) |
+| | lumped cooling from 330 K, $\omega_b$ linear in $T$, 1000 s, steps 100/50/25 s | backward Euler order 0.98, Crank-Nicolson 1.93 |
 | `test_bioheat_sar.py` | uniform SAR 4 W/kg, slab 20 mm, surface at 34 °C (P2) | max error 1.8e-9 K against the closed form with $T_{eq} = T_a + (Q_{met} + \rho\,SAR)/h_v$ |
 | | SAR in $x$ and in $T$ against `heat_source` with $\rho\,SAR$ | identical temperatures (difference 0 K) |
 | | Joule heating, 10 V over 20 mm, $\sigma$ = 0.2 S/m | derived SAR = $\sigma (V_0/L)^2/\rho$ = 45.8716 W/kg to 1e-9; $\int \rho\,SAR$ = `joule_power` |
@@ -140,6 +189,23 @@ exact for a constant temperature and of order 2 in $\Delta t$ otherwise (the
 temperature's own time error adds to it). It is written as the field
 `thermal_damage` (dimensionless) at the output instants, its range is in the
 run manifest, and a later transient step continues from it.
+
+**Lesion volume.** At the end of each transient step the manifest records, under
+`region_quantities`, the `lesion_volume`
+
+$$
+V_{les} = \int_{R} [\Omega \ge 1] \, dx
+$$
+
+over each damaged region $R$ and their total (`region: null`), in m³ (m²
+per metre of depth on plane 2D models, m in 1D; with $2\pi r$ on axisymmetric
+ones), summed over the MPI processes; `omphys run` prints it. The indicator is
+integrated with a quadrature rule of degree 8: cellwise it is constant per cell
+and the volume is that of the cells reached; nodal, it is the interpolant's, so
+the volume converges at order 1 in the mesh size, within half a cell of the
+exact one along the lesion boundary (see Verification). At a node between two
+tissues with different parameters the larger rate is taken, so the lesion of
+the faster tissue may enter the other by less than one cell.
 
 - `damage_field: nodal` (default): $\Omega$ at the nodes of the temperature's
   Lagrange space, from the nodal temperatures (the ODE is pointwise, so no
