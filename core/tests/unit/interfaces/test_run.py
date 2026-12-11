@@ -56,6 +56,9 @@ class FakeMesher:
 
 
 class FakeSolver:
+    def __init__(self, progress: object = None) -> None:
+        self.progress = progress
+
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
         output_dir.mkdir(parents=True, exist_ok=True)
         xdmf = output_dir / "heat.xdmf"
@@ -71,6 +74,9 @@ class FakeSolver:
 
 
 class FailingSolver:
+    def __init__(self, progress: object = None) -> None:
+        self.progress = progress
+
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
         msg = "linear solver did not converge"
         raise SimulationError(msg)

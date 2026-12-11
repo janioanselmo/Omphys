@@ -18,6 +18,7 @@ from omphys.application.ports.catalogs import (
     PhysicsCatalog,
 )
 from omphys.application.ports.documents import DocumentReader
+from omphys.application.ports.progress import NullProgress, ProgressReporter
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
     FieldSummary,
@@ -215,6 +216,22 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     return entry
 
 
+def range_warning_text(warning: RangeWarning) -> str:
+    """One line for a material table or validity range left by a field (progress events)."""
+    low, high = warning.limits
+    regions = ", ".join(warning.regions)
+    left = (
+        f"the table of {warning.property} ({low:g} to {high:g} {warning.unit}); end values held"
+        if warning.kind == "extrapolated"
+        else f"the valid_for range of {warning.property} ({low:g} to {high:g} {warning.unit})"
+    )
+    return (
+        f"{warning.physics}.{warning.field} {warning.minimum:.6g} to {warning.maximum:.6g} "
+        f"{warning.unit} in material {warning.material} (regions {regions}) left {left} "
+        f"({warning.study}, step {warning.step})"
+    )
+
+
 RANGE_KEYS = {"extrapolated": "range_of_table", "outside_valid_for": "valid_for"}
 """Manifest key of the property's range, by kind of :class:`RangeWarning`."""
 
@@ -255,6 +272,7 @@ def run_model(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     couplings: CouplingCatalog | None = None,
     overrides: Mapping[str, Quantity] | None = None,
+    progress: ProgressReporter | None = None,
 ) -> RunReport:
     """Validate, mesh and solve a model, then write a manifest of the run (RNF-02).
 
@@ -282,12 +300,85 @@ def run_model(
     overrides : mapping of str to Quantity, optional
         Values of model parameters that replace the file's (ADR 0031); the
         manifest records the values used under ``parameters``.
+    progress : ProgressReporter, optional
+        Receives the events of the run (ADR 0036 §5): ``start``, ``validated``,
+        ``mesh_start``, ``mesh_end``, the warnings, the problems as ``error``, and
+        ``done`` last, also when an unexpected exception ends the run. The steps,
+        time steps and iterations come from the solver backend, which the
+        composition root gives the same reporter.
 
     Returns
     -------
     RunReport
         The outcome; ``report.ok`` tells whether it succeeded.
     """
+    events = progress if progress is not None else NullProgress()
+    events.emit("start", {"file": str(path)})
+    try:
+        report = _run_model(
+            path,
+            output_dir,
+            reader=reader,
+            catalog=catalog,
+            materials=materials,
+            mesher=mesher,
+            solver=solver,
+            manifest_writer=manifest_writer,
+            core_version=core_version,
+            clock=clock,
+            couplings=couplings,
+            overrides=overrides,
+            events=events,
+        )
+    except Exception as error:
+        events.emit("error", {"message": f"{type(error).__name__}: {error}"})
+        events.emit("done", {"ok": False, "output_dir": _text(output_dir), "manifest": None})
+        raise
+    for problem in report.problems:
+        events.emit("error", problem_event(problem))
+    manifest = report.output_dir / MANIFEST_NAME if report.ok and report.output_dir else None
+    done: dict[str, Any] = {
+        "ok": report.ok,
+        "output_dir": _text(report.output_dir),
+        "manifest": _text(manifest),
+    }
+    if report.ok:
+        done["elapsed"] = report.manifest.get("elapsed_s")
+    events.emit("done", done)
+    return report
+
+
+def _text(path: Path | None) -> str | None:
+    return None if path is None else str(path)
+
+
+def problem_event(problem: Problem) -> dict[str, Any]:
+    """Fields of an ``error`` or ``warning`` progress event for a problem."""
+    entry: dict[str, Any] = {"message": problem.message}
+    if problem.location:
+        entry["location"] = list(problem.location)
+    if problem.line is not None:
+        entry["line"] = problem.line
+    return entry
+
+
+def _run_model(
+    path: Path,
+    output_dir: Path | None,
+    *,
+    reader: DocumentReader,
+    catalog: PhysicsCatalog,
+    materials: MaterialRepository,
+    mesher: GeometryMesher,
+    solver: SolverBackend,
+    manifest_writer: ManifestWriter,
+    core_version: str,
+    clock: Callable[[], datetime],
+    couplings: CouplingCatalog | None,
+    overrides: Mapping[str, Quantity] | None,
+    events: ProgressReporter,
+) -> RunReport:
+    """Body of :func:`run_model`; problems go to ``events`` from there."""
     validation = validate_model(path, reader, catalog, materials, couplings, overrides)
     if not validation.ok or validation.model is None or validation.document is None:
         return RunReport(validation, output_dir, problems=validation.problems)
@@ -296,17 +387,32 @@ def run_model(
         return RunReport(validation, output_dir, problems=refused)
     if output_dir is None:
         output_dir = path.parent / RESULTS_FOLDER / str(model.name)
+    events.emit(
+        "validated",
+        {
+            "model": str(model.name),
+            "physics": [str(setup.label) for setup in model.physics],
+            "studies": [{"name": str(s.name), "steps": len(s.steps)} for s in model.studies],
+            "output_dir": str(output_dir),
+        },
+    )
+    for problem in validation.warnings:
+        events.emit("warning", problem_event(problem))
     started = clock()
+    events.emit("mesh_start", {})
     try:
         mesh = mesher.mesh(model, validation.document.geometry.source, path.parent)
     except SimulationError as error:
         return RunReport(validation, output_dir, problems=(Problem(f"meshing: {error}"),))
+    events.emit("mesh_end", {"cells": mesh.cells, "vertices": mesh.vertices})
     try:
         result = solver.solve(model, mesh, output_dir)
     except SimulationError as error:
         problem = Problem(f"solving: {error}")
         return RunReport(validation, output_dir, mesh, problems=(problem,))
     finished = clock()
+    for warning in result.warnings:
+        events.emit("warning", {"message": range_warning_text(warning)})
     probes = {str(p.name): p for p in model.probes}
     manifest: dict[str, Any] = {
         "omphys_version": core_version,

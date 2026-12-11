@@ -135,6 +135,7 @@ from omphys.domain.study import (
     StepStatistics,
     Transient,
 )
+from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.blocks import block_norms, contact_interfaces
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
@@ -1266,6 +1267,7 @@ def solve_cluster(
                             advance(after, half, 1.0)
                         else:
                             advance(after, after - before, scheme)
+                        progress.time_step(number, last, after, after - before, times[-1])
                         observe()
                         if number % step.output_every == 0 or number == last:
                             write(after)
@@ -1496,6 +1498,12 @@ def _iterate(
         statistics.iterations += 1
         statistics.residuals.update(residuals)
         statistics.changes.update(changes)
+        progress.emit(
+            "coupling_iteration",
+            iteration=sweep,
+            residual=max(residuals.values(), default=0.0),
+            change=max(changes.values(), default=0.0),
+        )
         converged = all(
             changes[m.label] <= settings.tolerance
             and (residuals[m.label] <= settings.tolerance or norms[m.label] <= floor)
@@ -1853,6 +1861,7 @@ def _march_adaptive(
                 if controller.judge(dt, error_estimate, order):
                     now = new
                     history.append(dt)
+                    progress.time_step(controller.statistics.accepted, None, now, dt, times[-1])
                     accepted()
                     continue
                 restore(start)

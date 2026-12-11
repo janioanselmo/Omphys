@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Progress events (ADR 0036, M0 PR 4): `omphys run --progress jsonl` and
+  `omphys sweep --progress jsonl` also write one JSON object per line to standard error
+  (rank 0 only under MPI, flushed per line): `start`, `validated`, `mesh_start`/`mesh_end`,
+  `step_start`/`step_end`, `time_step` (index, count, `t`, `dt`), `newton_iteration`
+  (residual), `coupling_iteration`, `warning`, `error`, and `done` last with the manifest;
+  sweeps add `sweep_start`, `point_start` and `point_end`. Python: `progress=` on `api.run`
+  and `api.sweep`, `api.progress_stream`. The format (version 1) is documented in
+  `docs/reference/progress.md`, with its JSON Schema (`omphys schema --progress`). Without
+  the flag the output is unchanged.
 - Geometry preview (ADR 0036, M0 PR 3): `api.preview(path, output)` and
   `omphys mesh model.yaml --preview out.vtu` build the geometry with Gmsh alone (no dolfinx,
   MPI or PETSc), named as in a run, and write a coarse tessellation as VTK XML (`.vtu`) with
