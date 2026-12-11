@@ -431,6 +431,12 @@ class _Member:
 
         A member solved with inertia starts at rest unless given (ADR 0028); its
         velocity is the previous dynamic step's, else its initial rate, else zero.
+
+        A member integrated in time with the θ scheme keeps its start as given,
+        without the Dirichlet values of the first instant, as in a step of one
+        physics (``backend.integrate``): the start is the old level of the first
+        step, and an electroquasistatic potential switched on at the first instant
+        must start uncharged (ADR 0044). The first step puts the values in.
         """
         from omphys.infrastructure.fenicsx.backend import _apply_initial, _set_start
 
@@ -439,7 +445,8 @@ class _Member:
             guess = self.terms.guess if self.terms is not None else 0.0
         _set_start(self.u, self.context, previous, guess)
         self.u.x.scatter_forward()
-        self.fix()
+        if self.quasi_static or self.dynamic:
+            self.fix()
         if self.inertia is not None:
             velocity = self.inertia.velocity
             if previous is not None and previous_velocity is not None:
@@ -1001,6 +1008,7 @@ def solve_cluster(
     from mpi4py import MPI
 
     from omphys.infrastructure.fenicsx.backend import (
+        RATE_KEY,
         VELOCITY_KEY,
         integrate_over_boundaries,
         load_formulation,
@@ -1094,12 +1102,13 @@ def solve_cluster(
                 continue
             _iterate(active, settings, step.solver.absolute_floor, statistics)
 
-    def set_time(new: float) -> None:
+    def set_time(new: float, start: bool = False) -> None:
         clock.value = new
         for member in members.values():
             if member.context.time_dependent_conditions:
                 member.context.update()
-            member.fix()
+            if not start or member.quasi_static or member.dynamic:
+                member.fix()  # a member integrated with theta keeps its start (see start)
 
     outputs: dict[str, FieldOutput] = {}
     rates: dict[str, list[tuple[FieldOutput, str]]] = {}  # velocity, acceleration
@@ -1215,7 +1224,7 @@ def solve_cluster(
             else:
                 times = step.span.times
                 last = len(times) - 1
-                set_time(times[0])
+                set_time(times[0], start=True)
                 solve_instant(lambda m: m.quasi_static)  # the others hold their initial values
                 for member in members.values():
                     if member.inertia is not None:
@@ -1318,6 +1327,7 @@ def solve_cluster(
     dynamics: list[dict[str, Any]] = []
     for label, member in members.items():
         states[label] = member.u
+        states.pop(label + RATE_KEY, None)  # not kept in coupled groups yet (ADR 0044)
         if member.inertia is not None:
             states[label + VELOCITY_KEY] = member.inertia.velocity
             a_m, b_k = member.inertia.rayleigh

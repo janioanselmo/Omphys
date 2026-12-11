@@ -8,7 +8,8 @@ the code:
 - declarative interface (unknown, conditions, property, units):
   `modules/electric/src/omphys_electric/domain/electric_currents.py`;
 - weak form (FEniCSx): `modules/electric/src/omphys_electric/infrastructure/fenicsx/formulation.py`;
-- transient steps (quasi-static): `core/src/omphys/infrastructure/fenicsx/transient.py`.
+- transient steps (quasi-static, or integrated in time with the electroquasistatic
+  formulation): `core/src/omphys/infrastructure/fenicsx/transient.py`.
 
 ## Strong form
 
@@ -190,7 +191,7 @@ are refused with a message.
 
 ## Time: quasi-static
 
-The physics has no time derivative: charge relaxation in a conductor
+By default the physics has no time derivative: charge relaxation in a conductor
 ($\varepsilon / \sigma$, about $10^{-19}$ s in copper) is far faster than any
 thermal or mechanical time scale. In a transient step (for instance one shared
 with heat transfer) it is solved as a stationary problem at each instant of the
@@ -198,6 +199,67 @@ span, the first included, with the potentials and currents of that instant. It
 needs no initial value; the scheme and `adaptive` of the step do not apply to
 it. Displacement currents and induction are neglected (DC, or AC well below the
 frequencies where they matter).
+
+## Time: electroquasistatic (ADR 0044)
+
+A thin dielectric layer (a cell membrane, an oxide, a coating) charges with a
+time constant of its own, which a pulse may not outlast. The option
+`formulation: electroquasistatic` keeps the displacement current
+$\partial \mathbf{D} / \partial t$, $\mathbf{D} = -\varepsilon \nabla V$, and still
+neglects induction:
+
+$$
+-\nabla \cdot (\sigma \nabla V)
+- \nabla \cdot \left(\varepsilon \nabla \frac{\partial V}{\partial t}\right) = Q_j,
+\qquad \varepsilon = \varepsilon_0 \varepsilon_r .
+$$
+
+| Symbol | Meaning | SI unit | Model file name |
+| --- | --- | --- | --- |
+| $\varepsilon_r$ | relative permittivity | 1 | `relative_permittivity` (material, $> 0$; needed by transient steps of this formulation) |
+| $\varepsilon_0$ | electric constant, 8.8541878188e-12 | F/m | (CODATA 2022) |
+
+The weak form adds the mass $m(V, v) = \int_\Omega \varepsilon \nabla V \cdot \nabla v \, dx$
+to $m(\partial_t V, v) + a(V, v) = L(v)$, which the step integrates like any
+first-order physics: backward Euler or Crank-Nicolson (with its backward Euler
+start-up), fixed or adaptive steps (ADR 0023). $\varepsilon_r$ may be constant per
+region or a table in a field; a table in the potential itself goes through the
+stored quantity $\int \varepsilon(V) \nabla V \cdot \nabla v \, dx$ and Newton's
+method (ADR 0024).
+
+```yaml
+materials:
+  membrane: {regions: membrane, properties: {electrical_conductivity: 1e-7 S/m, relative_permittivity: 5}}
+physics:
+  electric:
+    type: electric_currents
+    options: {formulation: electroquasistatic}
+    boundary_conditions:
+      - type: electric_potential
+        boundaries: top
+        electric_potential: {expression: "40[V]*min(t/10[ns], 1)"}
+      - {type: ground, boundaries: bottom}
+    initial: {electric_potential: 0 V}
+```
+
+- **Initial value.** Needed, like any first-order field (`0 V`: uncharged), or the
+  result of a previous step; a stationary step before the transient gives the
+  steady state (conduction only). A voltage applied at the first instant that
+  differs from the initial potential is a step: the first time step gives the
+  capacitive division, $\nabla \cdot (\varepsilon \nabla V) = 0$, and the system
+  relaxes from there.
+- **Conditions** may depend on time. `normal_current_density` is then the inward
+  *total* current density, $(\sigma \nabla V + \varepsilon \nabla \partial_t V) \cdot \mathbf{n}$;
+  no condition means no total current. The contact conditions are refused with this
+  formulation for now: mesh the layer as a region.
+- **Outputs.** The `current` through a boundary is the total one (conduction plus
+  displacement, from the residual of the last step, at $t_n + \theta \Delta t$).
+  `current_density` stays the conduction current; after a transient step the derived
+  fields add `displacement_current_density`, $-\varepsilon \nabla \partial_t V$ with
+  the rate of the last step, and `total_current_density`.
+- **Joule heating** (`joule_heating`) stays $\sigma |\nabla V|^2$: only the conduction
+  current dissipates.
+- **Stationary steps** solve the conduction problem (the steady state).
 
 ## Verification
 
@@ -257,6 +319,31 @@ with `mpirun -n 2`.
 - **Quasi-static** (`test_electric_quasi_static.py`): a terminal ramped in time,
   followed exactly at every written instant, the first included, with backward
   Euler and Crank-Nicolson alike.
+- **Electroquasistatic** (ADR 0044):
+  - manufactured solutions (`test_electric_eqs_mms.py`): in space,
+    $V = (1 + t) f(\mathbf{x})$, L2 rates P1 2.00 and P2 3.01 (plane 2D), 2.00 and
+    2.98 (axisymmetric); in time, $V = 50 \sin(\pi x) \cos t$ (1D, P2), backward
+    Euler 0.98 and Crank-Nicolson 2.08;
+  - two lossy layers in series under a step voltage (`test_electric_eqs_capacitor.py`):
+    $E_1$ relaxes from the capacitive division $\varepsilon_2 U / (\varepsilon_1 d_2 + \varepsilon_2 d_1)$
+    to the resistive one $\sigma_2 U / (\sigma_1 d_2 + \sigma_2 d_1)$ with
+    $\tau = (\varepsilon_1 d_2 + \varepsilon_2 d_1)/(\sigma_1 d_2 + \sigma_2 d_1)$;
+    P1 is exact in space, the interface potential converges at 0.99 (backward Euler)
+    and 2.00 (Crank-Nicolson), the terminal current matches
+    $\sigma_1 E_1 + \varepsilon_1 \dot E_1$ to $3.5 \times 10^{-4}$ and is the same at both
+    ends, adaptive steps stay within $3 \times 10^{-4}$ V of 10 V;
+  - Schwan's single-shell cell in a step field (`test_electric_eqs_schwan.py`,
+    axisymmetric, P2, membrane 50 nm on a 9 µm cell, $\tau$ = 19.9 ns): the
+    transmembrane voltage at the pole against the exact electroquasistatic solution
+    of concentric spheres (Laplace domain, Talbot inversion) to $3.4 \times 10^{-4}$ V
+    of 1.35 V, and Schwan's
+    $\Delta V = \tfrac{3}{2} E R \cos\theta (1 - e^{-t/\tau})$,
+    $\tau = R C_m (\sigma_i + 2\sigma_e)/(2\sigma_i\sigma_e)$, within 2 % from $t \ge \tau$
+    (before, the electrolytes' own capacitance shows); the quasi-static solve is at the
+    steady value at once, 4 times the electroquasistatic one at $\tau/4$;
+  - with Joule heating (`modules/multiphysics/.../test_joule_electroquasistatic.py`):
+    the Joule power is that of the conduction current of the relaxing capacitor,
+    segregated and monolithic.
 
 ## Tutorial: a copper busbar
 
@@ -300,6 +387,14 @@ current density over the terminal face (298 A over 50 mm² is 5.96 MA/m²):
 ```
 
 ## References
+
+- H. P. Schwan, "Electrical properties of tissue and cell suspensions", *Advances in
+  Biological and Medical Physics* 5 (1957) 147-209 (induced transmembrane voltage).
+- T. Kotnik, D. Miklavčič, T. Slivnik, "Time course of transmembrane voltage induced
+  by time-varying electric fields", *Bioelectrochemistry and Bioenergetics* 45 (1998)
+  3-16.
+- J. Abate, P. P. Valkó, "Multi-precision Laplace transform inversion", *Int. J.
+  Numer. Meth. Eng.* 60 (2004) 979-993 (fixed Talbot method).
 
 - J. D. Jackson, *Classical Electrodynamics*, 3rd ed., Wiley, 1999, §5.1 and
   §7.5 (Ohm's law, charge relaxation in conductors).

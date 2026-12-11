@@ -569,6 +569,7 @@ def integrate(
     storage: Any = None,
     observe: Callable[[float, Any], None] | None = None,
     nonlocal_terms: Sequence[NonlocalTerm] = (),
+    rate: Any = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -624,6 +625,12 @@ def integrate(
     nonlocal_terms : sequence of NonlocalTerm, optional
         Non-local terms of ``nonlinear`` (ADR 0022): see :class:`NewtonThetaStepper`;
         the forms are compiled with the context's entity maps.
+    rate : Any, optional
+        dolfinx function on the field's space that receives, at the end, the
+        rate of change of the last step, ``(u1 - u0) / dt``
+        (ADR 0044: the displacement current of the electroquasistatic
+        formulation). Left untouched for a quasi-static physics or a broken
+        field.
 
     Returns
     -------
@@ -723,9 +730,24 @@ def integrate(
                     write(new, state)
         if last_step is not None:
             last_step(stepper.residual, stepper.instant)
+        if rate is not None and not quasi_static and not isinstance(forms, BlockForms):
+            last_rate(stepper, state, rate)
     if statistics is not None and isinstance(stepper, NewtonThetaStepper):
         statistics.add(stepper.newton.statistics)
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
+
+
+def last_rate(stepper: ThetaStepper | NewtonThetaStepper, state: Any, rate: Any) -> None:
+    r"""Set ``rate`` to :math:`(u^{n+1} - u^n)/\Delta t` of the stepper's last step (ADR 0044).
+
+    The backward difference of the last step (of its last half-step with
+    adaptive steps or the Crank-Nicolson start-up): the rate at the new level
+    to first order in the step, at its middle to second order. ``state`` and
+    ``rate`` live on the same space, as does the stepper's :attr:`previous`.
+    """
+    previous = stepper.previous
+    factor = float(stepper.rate.value)
+    rate.x.array[:] = (state.x.array - previous.x.array) * factor
 
 
 def _zero_mass(space: Any) -> Any:

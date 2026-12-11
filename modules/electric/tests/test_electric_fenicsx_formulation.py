@@ -35,7 +35,9 @@ def test_entry_point_points_to_the_formulation() -> None:
 
 
 def test_no_mass_and_current_units() -> None:
-    assert ELECTRIC_FENICSX.mass(None, None, None) is None  # type: ignore[arg-type,func-returns-value]
+    plain = PhysicsSetup(Identifier("e"), ELECTRIC_CURRENTS)  # quasi-static: no mass
+    assert ELECTRIC_FENICSX.mass(None, plain, None) is None  # type: ignore[arg-type]
+    assert ELECTRIC_FENICSX.storage(None, plain, None) is None  # type: ignore[arg-type]
     assert ELECTRIC_FENICSX.supports_axisymmetric
     assert CURRENT_UNITS == {"m^2": "A", "m": "A/m", "1": "A/m^2"}
     assert POWER_UNITS == {"m^2": "W", "m": "W/m", "1": "W/m^2"}
@@ -71,3 +73,11 @@ def test_newton_starts_from_the_mean_given_potential() -> None:
     )
     assert _guess(setup) == pytest.approx(5.0)
     assert _guess(PhysicsSetup(Identifier("e"), ELECTRIC_CURRENTS)) == 0.0
+
+
+def test_vacuum_permittivity_is_codata() -> None:
+    from omphys.domain.shared import Quantity
+    from omphys_electric.infrastructure.fenicsx.formulation import VACUUM_PERMITTIVITY
+
+    expected = Quantity.of(1, "vacuum_permittivity").si_value
+    assert abs(VACUUM_PERMITTIVITY / expected - 1) < 1e-9
