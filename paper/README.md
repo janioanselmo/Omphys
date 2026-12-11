@@ -49,4 +49,5 @@ therefore change slightly when Open Journals updates the image.
 python -c "import re;t=open('paper/paper.md',encoding='utf-8').read().split('---',2)[2];print(len(re.sub(r'<!--.*?-->','',t,flags=re.S).split()))"
 ```
 
-(Body without the YAML header and the HTML comments; 1557 words on 2026-12-09.)
+(Body without the YAML header and the HTML comments; 1557 words on 2026-12-09, 1703 on
+2026-12-11 with the tables and acknowledgements.)
