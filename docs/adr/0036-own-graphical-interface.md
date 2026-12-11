@@ -571,6 +571,18 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   add-on for now (the GUI's results come in M2). Measured in WSL: a serial run, a run under
   `mpirun -n 2` (one stream), a sweep, and an `mpirun -n 2` run cancelled after validation
   with no process left.
+- **M1 PR 6 (2026-12-11):** the workspace member `gui/` (`omphys-gui`, `Private :: Do Not
+  Upload` until the preview is published) with `PySide6-Essentials` rather than the `PySide6`
+  meta-package (Widgets, Gui and Core are enough; abi3 wheels cover Python 3.14) and
+  `ruamel.yaml`. Chosen here: the YAML text is the document's truth; a form's edit changes
+  the round-trip tree and writes the text again with the indentation guessed from the file,
+  never folding a line and keeping `[{type: stationary}]` braced; an unchanged file is saved
+  byte for byte (line ends included). The one change a rewrite makes, measured on the 25
+  examples: a flow list the file folded over two lines (`radiant_oven`'s `boundaries`) is
+  written on one. The model tree carries the same key paths as `Problem.location`. The Qt
+  tests (marker `qt`) run in a job of their own (Ubuntu with Qt's system libraries, and
+  Windows); the unit job runs the document model with pytest-qt turned off, since the plugin
+  loads `QtGui` (libEGL) at start. The new job is not yet a required check.
 
 ## References
 
