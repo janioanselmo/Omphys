@@ -224,6 +224,117 @@ is **240 MPa** everywhere; no displacement along x; u_y = (1 + ν) α ΔT y, up 
 Face2 one (the walls push the bar inwards, |σ_xx| × 400 mm²). Removing the
 Face2 support gives free expansion: no stress, 0.012 mm of growth per 100 mm.
 
+### Physics FreeCAD's solvers do not have (ADR 0039)
+
+Two analysis objects bring Omphys's own modules into FEM, from the FEM
+*Solve* menu (after *Check Omphys engine*):
+
+- **Omphys physics: bioheat** and **Omphys physics: PDE** add an *Omphys
+  physics* object; the solids selected when you run the command (or its
+  `References` later) limit it to those materials, none means all. Its
+  properties come from what the module declares (`physics_catalog.json`,
+  generated from the Omphys schema), each with its unit in the tooltip.
+- **Omphys boundary condition** adds a condition of a PDE on the selected faces.
+
+Values are text: a number and its unit (`1050 kg/m^3`, `37 degC`), a list
+for a vector (`[1 m/s, 0 m/s, 0 m/s]`), or an **expression** with the units in
+brackets (`1e5[W/m^3]*(1 - x/0.1[m])`, `-50[W/(m*K)]*diff(u, x)`). An empty
+property is not written. FEM's own *Equation* objects (Elmer's heat, elasticity,
+electrostatic... equations under a solver) are **not used** by Omphys: the
+physics come from the constraints and from these objects.
+
+#### Biotransfer (Pennes bioheat)
+
+Needs an engine with the `bio` module: **Omphys after 0.1.0** (`omphys-bio`
+joins the engine with the next release). *Check* asks the engine
+(`omphys modules`) and stops with a clear message if it lacks it.
+
+1. Build a heat transfer analysis as above (material with thermal
+   conductivity, thermal constraints: skin temperature, convection to the air,
+   a heat source...).
+2. Add **Omphys physics: bioheat**. The heat transfer of the analysis becomes
+   Pennes bioheat, ρc ∂T/∂t − ∇·(k∇T) = ω_b ρ_b c_b (T_a − T) + Q_met + Q: every
+   thermal constraint applies to it, and Joule heating or thermal expansion
+   couple to it.
+3. Set its properties:
+   - *Parameters* (required): `BloodDensity`, `BloodHeatCapacity`,
+     `ArterialTemperature` (e.g. 1050 kg/m^3, 3617 J/(kg*K), 37 degC);
+   - *Tissue (every material)*: `BloodPerfusionRate` (1/s, required),
+     `MetabolicHeat` (W/m^3), and for damage `DamageFrequencyFactor` (1/s) and
+     `DamageActivationEnergy` (J/mol). A material whose card has the key
+     (`blood_perfusion_rate` or `BloodPerfusionRate`) keeps its own value, so
+     tissues can differ;
+   - *Options*: `ThermalDamage` `arrhenius` accumulates the damage Ω in a
+     transient analysis (field `thermal_damage`), `DamageField` `nodal` or
+     `cellwise`;
+   - *Sources*: `SpecificAbsorptionRate` (W/kg, times each tissue's density,
+     so the material needs a density).
+4. Run. Results: the temperature (`SolverOmphys_main_bioheat`), the damage
+   (`SolverOmphys_main_bioheat_thermal_damage`) and, in `SolverOmphys_Output`
+   under *Region quantities*, the **lesion volume** (where Ω ≥ 1) per material
+   and in total at the last instant.
+
+Checked against closed forms through the add-on (`test_analytic_cases.py`,
+`freecad_smoke.py bioheat`): a 100 mm bar held at 34 °C at one end matches
+θ = θ₀ cosh(m(L − x))/cosh(mL) to 2e-5 K (P2), and a bar held at 52 °C has the
+whole bar as lesion after 600 s (Ω = 2.4).
+
+#### PDE (coefficient and general form)
+
+1. Add **Omphys physics: PDE** (no FEM material is needed for a PDE alone).
+   Its label names the physics (and its result pipeline,
+   `SolverOmphys_main_<label>`).
+2. *Equation*: `Form` (`coefficient`, `general` or `weak`), `Field` (the unknown's
+   name, `u`), `Unit` ([u], e.g. `K`) and `SourceUnit` ([f], the unit of every
+   term, e.g. `W/m^3`).
+3. *Coefficients* (empty: zero), each with its unit rule in the tooltip:
+   - coefficient form,
+     e_a ∂²u/∂t² + d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f:
+     `Mass`, `Damping`, `Diffusion` (c: a number, a diagonal list or a matrix),
+     `ConservativeConvection` (α), `ConservativeSource` (γ), `Convection` (β),
+     `Absorption` (a), `Source` (f);
+   - general form, e_a ∂²u/∂t² + d_a ∂u/∂t + ∂S/∂t + ∇·Γ = F: `Flux` (Γ, a
+     list of expressions of x, t, u and `diff(u, x)`...), `Source` (F),
+     `Storage` (S), `Mass`, `Damping`.
+
+   - weak form: `Weak`, the domain terms that sum to zero, as expressions of
+     the field and `test(u)` (a list sums them:
+     `[-50[W/(m*K)]*inner(grad(u), grad(test(u))), 1e5[W/m^3]*test(u)]`), with
+     `Mass`, `Damping`, `Storage`; boundary terms of the weak form go in
+     `ExtraYaml` (`weak_contribution` conditions).
+
+   A coefficient of another form is ignored with a warning.
+   `InitialValue` starts a transient.
+4. Add **Omphys boundary condition** on faces: `Kind` `dirichlet` (u =
+   `Value`) or `flux` (−n·Γ = `Value` − `Absorption` u, `Value` an **inward**
+   flux in [f]·m); a face without a condition has zero flux. With several PDEs,
+   set its `Physics` to the one it belongs to.
+
+Checked through the add-on: −c u″ = f on the 100 mm bar with u = 0 at x = 0 and
+an inward flux of 1000 W/m² at x = L gives u = −f x²/(2c) + (g + fL) x/c, 0 to
+12 K, to 1e-6 K in both forms (P2; `freecad_smoke.py pde`).
+
+### Anything else: `ExtraYaml`
+
+The solver's `ExtraYaml` (a list of lines; the property editor opens it as a
+text box) is YAML laid over the model the add-on writes: a mapping merges key
+by key, any other value replaces, `null` removes. For example a probe and a
+physics option no object offers:
+
+```yaml
+probes:
+  deep: {point: [100 mm, 10 mm, 10 mm]}
+physics:
+  bioheat:
+    discretization: {degree: 3}
+```
+
+Use the names the add-on writes (`model.yaml` in the working folder shows
+them: regions and boundaries are the FEM objects' names, the physics labels
+`heat`, `bioheat`, a PDE's label...). *Check* names the keys `ExtraYaml` set;
+*Prepare* runs `omphys validate` on the merged model, so a mistake stops
+there with its line. Without PyYAML in FreeCAD, write it as JSON.
+
 ### Run it
 
 1. Double-click the solver and press *Write*, then *Run* in its task panel

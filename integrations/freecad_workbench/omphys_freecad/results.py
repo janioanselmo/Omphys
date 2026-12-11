@@ -319,7 +319,8 @@ def manifest_summary(manifest: Mapping[str, Any], extra: Sequence[str] = ()) -> 
     -------
     str
         Model, mesh, engine, field ranges, boundary quantities (with a note on
-        the sign of heat flows, reactions and currents), natural modes and probes.
+        the sign of heat flows, reactions and currents), region quantities (the
+        lesion volume of a bioheat run with damage), natural modes and probes.
     """
     model = manifest.get("model", {})
     mesh = manifest.get("mesh", {})
@@ -354,6 +355,10 @@ def manifest_summary(manifest: Mapping[str, Any], extra: Sequence[str] = ()) -> 
     ]
     for note in filter(None, notes):
         lines.insert(len(lines) - 1, note)
+    lines += _lines(
+        "Region quantities (at the last instant; lesion_volume: where the damage is >= 1):",
+        (_region(item) for item in _latest(manifest.get("region_quantities", ()))),
+    )
     lines += _lines("Natural modes:", (_mode(item) for item in manifest.get("modes", ())))
     lines += _lines("Probes:", (_probe(item) for item in manifest.get("probes", ())))
     lines += _lines(
@@ -374,6 +379,24 @@ def _boundary(item: Mapping[str, Any]) -> str:
     where = f"through {item.get('boundary')}"
     if "from" in item and "to" in item:
         where = f"across {item.get('boundary')}, from {item['from']} to {item['to']}"
+    return (
+        f"{item.get('physics')}.{item.get('name')} {where}: "
+        f"{_number(item.get('value'))} {item.get('unit', '')}{_where(item)}"
+    )
+
+
+def _latest(items: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Keep the last entry of each (physics, name, region): the end of a transient."""
+    last: dict[tuple[str, str, str], Mapping[str, Any]] = {}
+    for item in items:
+        key = (str(item.get("physics")), str(item.get("name")), str(item.get("region")))
+        last[key] = item
+    return list(last.values())
+
+
+def _region(item: Mapping[str, Any]) -> str:
+    region = item.get("region")
+    where = f"in {region}" if region is not None else "in all regions"
     return (
         f"{item.get('physics')}.{item.get('name')} {where}: "
         f"{_number(item.get('value'))} {item.get('unit', '')}{_where(item)}"
