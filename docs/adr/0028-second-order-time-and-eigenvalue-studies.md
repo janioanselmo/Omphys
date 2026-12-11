@@ -773,3 +773,43 @@ to be checked against COMSOL 6.4 in the verification PRs.
   the work of the reactions of a moving prescribed displacement; `zero_field_energy` for
   couplings other than `thermal_expansion` (their terms count as loads); the Zienkiewicz–Xie
   estimate in place of the halves when a mixed group's first-order members are cheap.
+- 2026-12-11 (nonlinear dynamics: hyperelasticity; choices taken under the author's
+  pre-approval; ticket `SOLID_MECHANICS_MODULE`): a lone physics with nonlinear terms and
+  inertia is solved by `NewtonAlphaStepper` (`transient.py`): the step balances
+  `M a_{n+1−α_m} + C v_{n+1−α_f} + R(u_{n+1−α_f}; t_{n+1−α_f}) = 0` for `u_{n+1}`
+  (Newmark's updates affine in it), as § 3 planned, by the backend's Newton solver (exact
+  UFL Jacobian, continuation off in adaptive steps), started from `u_n` with the new
+  Dirichlet values (the constant-acceleration prediction inverted P1 cells of the MMS at
+  its first step). It reduces to `GeneralizedAlphaStepper` for `N = 0`. Rayleigh `b_K`
+  uses `K_0`, the tangent of the undeformed body (a constant, linear viscous damping).
+  **Energy.** The midpoint rule of ρ∞ = 1 does not conserve the energy of a nonlinear
+  physics and is not unconditionally stable (Simo and Tarnow 1992): on a cantilever
+  1 m × 50 mm (plane stress, neo-Hookean, P2) started with its first mode's velocity, tip
+  swinging about 0.2 m, the energy grew 6.3 % in 20 periods at T/80, faster every period,
+  and at T/40 Newton failed after 19.5 periods (`ln J` of NaN); at 0.05 m it stayed within
+  7e-4. Two new optional formulation hooks (`context.py`): `stored_energy(u)`, the
+  functional `E(u)` whose derivative is `N` (the manifest's `strain_J` is then
+  `½ u·K u + E(u)`; without it, the internal work done), and `discrete_gradient(u,
+  previous)`, a form `N̄` with `Δu·N̄ = E(u_{n+1}) − E(u_n)`; with ρ∞ = 1 the step uses
+  `N̄` in place of `N(u_{n+1/2})` and conserves the energy to Newton's tolerance; below 1,
+  the generalized midpoint (its own dissipation). The solid's `N̄` is `F_m S̄`, `S̄` the
+  second Piola–Kirchhoff stress averaged along the straight path from `C_n` to `C_{n+1}`
+  (Gauss–Legendre in the path parameter: 1 point for Saint Venant-Kirchhoff, exact, the
+  energy-momentum method; 3 for neo-Hookean, `O(|ΔC|⁷)`), with `ΔC = F_mᵀ ΔF + ΔFᵀ F_m`
+  from `ΔF = ∇(u_{n+1} − u_n)`. Rejected: Gonzalez's correction `(Δψ − ∂ψ(C_m):ΔC) ΔC /
+  (ΔC:ΔC)`: the difference of nearly equal energies divided by `ΔC:ΔC` amplified round-off
+  until Newton stalled on a small vibration (strains 3e-5). The manifest's `dynamics` entry
+  adds `nonlinear` and `energy_conserving`. Measured (WSL, serial and `mpirun -n 2`): MMS
+  in time with a homogeneous large deformation (`u = sin(ωt) G x`, gradients up to 0.4; P1
+  exact in space; `E = 1 Pa` so the steps resolve the mesh's modes, with 10 Pa the coarse
+  steps scattered about the `Δt²` line), L2 rates 2.03 (neo-Hookean, conserving and
+  midpoint), 2.07 (Saint Venant-Kirchhoff, both), 2.06 (ρ∞ = 0.5); MMS in space of the
+  static MMS displacement growing linearly in time (midpoint, exact in time for it),
+  plane strain P1 1.98–2.02, P2 2.97, 3D P1 1.98; the fixed–fixed bar at small amplitude
+  (strains 3e-5) moves as the linear one, 1.76e-3 of the amplitude over a period at T/100
+  (as linear), energies at the start within 1e-7 of the linear closed forms; the swinging cantilever above with the discrete
+  gradient, 20 periods at T/40: `kinetic + strain` within 1.9e-13 of its start (8676 Newton
+  iterations, about 11 per step).
+  **Not yet:** a hyperelastic solid with inertia in a coupled group (`_Inertia` still
+  refuses nonlinear terms: its balance and θ-like old level would need the same hooks),
+  the mixed formulation with inertia, the work of a follower pressure in `work_J`.

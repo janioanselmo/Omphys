@@ -103,4 +103,5 @@ The conversion checks each key and choice and reports a problem at
 - **Plane stress hyperelasticity** needs the out-of-plane stretch as a local
   unknown (σ₃₃ = 0 at each point; closed form only for incompressible
   neo-Hookean).
-- **Nonlinear dynamics** needs Newton on the generalized-α update (ADR 0028).
+- **Nonlinear dynamics** needs Newton on the generalized-α update (ADR 0028). Done
+  2026-12-11 (ADR 0028, note of that date), with an energy-conserving step for ρ∞ = 1.

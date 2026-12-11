@@ -204,6 +204,22 @@ loads and the energy the damping took out, which balance exactly with
 $\rho_\infty = 1$. With `thermal_expansion` the solid is a dynamic member of the coupled
 loop (thermal shock).
 
+The hyperelastic models (`saint_venant_kirchhoff`, `neo_hookean`; 3D, plane strain, plane
+stress, axisymmetric) are solved with inertia too: each step of generalized-α is solved by
+Newton's method on
+$\mathbf{M} \mathbf{a}_{n+1-\alpha_m} + \mathbf{C} \mathbf{v}_{n+1-\alpha_f} +
+\mathbf{R}(\mathbf{u}_{n+1-\alpha_f}) = \mathbf{0}$ (generalized midpoint). With
+$\rho_\infty = 1$ the internal force of the step is instead a discrete gradient of the
+strain energy, $\mathbf{F}_m \bar{\mathbf{S}}$ with the second Piola-Kirchhoff stress
+averaged along the straight path from $\mathbf{C}_n$ to $\mathbf{C}_{n+1}$ (Gonzalez 2000;
+for Saint Venant-Kirchhoff the energy-momentum method of Simo and Tarnow 1992), which
+conserves the energy of a free body to Newton's tolerance: the
+plain midpoint rule does not, and on a large-amplitude swinging cantilever its energy grew
+every period until it blew up. The manifest's `strain_J` is then $\int \psi \, dX$ and its
+entry says `nonlinear: true` and `energy_conserving`. Rayleigh stiffness damping uses the
+tangent stiffness of the undeformed body. Not yet: a hyperelastic solid with inertia in a
+coupled group (`thermal_expansion`), the mixed formulation with inertia.
+
 ## Large deformations (hyperelasticity)
 
 `solid_mechanics` takes the option `material_model` (ADR 0034):
@@ -280,8 +296,10 @@ $$
   with moderate compressibility.
 - **Thermal expansion**: with the coupling `thermal_expansion`, see
   [Thermal expansion of a hyperelastic solid](#thermal-expansion-of-a-hyperelastic-solid).
-- **Not available** (refused with a message): inertia and natural modes of a hyperelastic solid (Newton on the generalized-α
-  update, prestressed modes). Incompressible materials: see the next section.
+- **Dynamics** (`dynamics: dynamic`): see [Elastodynamics](#elastodynamics).
+- **Not available** (refused with a message): natural modes of a hyperelastic solid
+  (prestressed modes), and its inertia in a coupled group. Incompressible materials: see
+  the next section.
 
 ### Hyperelastic plane stress (thin plates)
 
@@ -510,6 +528,16 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     3.38e-4 against 3.29e-4 at T/100);
   - suddenly heated bar (`thermal_expansion`, `omphys-multiphysics`): mean tip +0.12 %
     from $\alpha \Delta T L$, peak 1.96 times it.
+- **Hyperelastic dynamics** (`test_solid_hyperelastic_dynamics.py`):
+  - MMS in time, homogeneous large deformation `u = sin(ωt) G x` (P1 exact in space):
+    L2 rates 2.03 (neo-Hookean), 2.07 (Saint Venant-Kirchhoff) with ρ∞ = 1 (discrete
+    gradient and midpoint), 2.06 with ρ∞ = 0.5;
+  - MMS in space, large displacement growing linearly in time: plane strain P1 1.98–2.02,
+    P2 2.97, 3D P1 1.98;
+  - fixed–fixed bar at small amplitude: as the linear one (1.76e-3 of the amplitude over a
+    period at T/100), energies at the start within 1e-7 of the linear closed forms;
+  - cantilever swinging its tip about 0.2 m, 20 periods at T/40: energy within 1.9e-13
+    of its start (the midpoint rule's grew 6.3 % in 20 periods at T/80 and blew up at T/40).
 - **Hyperelasticity** (`test_solid_hyperelastic.py`):
   - manufactured large displacements (gradients up to about 0.5), body force
     $-\nabla_X \cdot \mathbf{P}$ and traction $\mathbf{P} \mathbf{N}$ of the test's own
