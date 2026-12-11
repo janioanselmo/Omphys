@@ -34,7 +34,7 @@ declaration order along x from the origin::
 
 Consecutive layers share their end point, so the mesh is conforming and the
 interfaces between them are found on it (``common.tag_interfaces``).
-Gmsh, dolfinx and mpi4py are imported inside the methods (infrastructure rule).
+Gmsh, dolfinx and mpi4py are imported inside the functions (infrastructure rule).
 """
 
 from __future__ import annotations
@@ -58,14 +58,14 @@ from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError
-from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.common import (
+    GmshPlan,
     apply_mesh_settings,
     check_mesh_settings,
+    mesh_plan,
     model_tags,
     outer_boundary_names,
     tag_interfaces,
-    to_dolfinx,
 )
 
 Side = Literal["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"]
@@ -243,6 +243,20 @@ class GmshPrimitiveMesher:
         SimulationError
             If the source is invalid or a mesh setting is not supported yet.
         """
+        plan = self.plan(model, source, base_dir)
+        meshed = mesh_plan(plan, model)
+        return tag_interfaces(meshed, model, model_tags(model)[2])
+
+    def plan(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> GmshPlan:
+        """Check ``source`` and return how to build the named primitive in Gmsh.
+
+        Raises
+        ------
+        SimulationError
+            If the source is invalid or a mesh setting is not supported yet.
+        """
         spec = parse_source(model, source)
         dimension = _DIMENSION[spec.primitive]
         origin = _lengths(spec.origin, "origin", dimension) if spec.origin else [0.0] * dimension
@@ -254,53 +268,44 @@ class GmshPrimitiveMesher:
         else:
             layers = list(zip(regions, _thicknesses(spec), strict=True))
             size = [sum(thickness for _, thickness in layers)]
-        return _build(spec, size, origin, layers, model)
+
+        def build(gmsh: Any, generate: int) -> dict[str, Any]:
+            _build(gmsh, spec, size, origin, layers, model)
+            gmsh.model.mesh.generate(generate)
+            return {}
+
+        return GmshPlan(dimension, build)
 
 
 def _build(
+    gmsh: Any,
     spec: PrimitiveSource,
     size: list[float],
     origin: list[float],
     layers: list[tuple[str, float]],
     model: SimulationModel,
-) -> MeshedGeometry:
-    """Build, tag and mesh the primitive on rank 0, distribute it and tag its interfaces.
+) -> None:
+    """Build the primitive in Gmsh and tag its regions and named sides.
 
     ``layers`` (region and thickness in m, along x) describes an interval; it
     is empty for a rectangle or a box, which are the model's single region.
     """
-    try:
-        import gmsh
-        from mpi4py import MPI
-    except ImportError as error:
-        raise engine_missing(error) from error
-
-    comm = MPI.COMM_WORLD
     dimension = len(size)
-    region_tags, boundary_tags, interface_tags = model_tags(model)
-    gmsh.initialize()
-    try:
-        gmsh.option.setNumber("General.Terminal", 0)
-        if comm.rank == 0:
-            gmsh.model.add(str(model.name))
-            if layers:
-                entities, sides = _add_layers(gmsh, origin[0], layers)
-            else:
-                entity = _add_primitive(gmsh, spec.primitive, origin, size)
-                gmsh.model.occ.synchronize()
-                entities = {next(iter(region_tags)): [entity]}
-                sides = _sides(gmsh, dimension, entity, origin, size)
-            for region, tags in entities.items():
-                gmsh.model.addPhysicalGroup(dimension, tags, region_tags[region], name=region)
-            for name, side_list in spec.sides.items():
-                tags = [sides[side] for side in side_list]
-                gmsh.model.addPhysicalGroup(dimension - 1, tags, boundary_tags[name], name=name)
-            apply_mesh_settings(gmsh, model)
-            gmsh.model.mesh.generate(dimension)
-        meshed = to_dolfinx(gmsh, comm, dimension, region_tags, boundary_tags)
-    finally:
-        gmsh.finalize()
-    return tag_interfaces(meshed, model, interface_tags)
+    region_tags, boundary_tags, _ = model_tags(model)
+    gmsh.model.add(str(model.name))
+    if layers:
+        entities, sides = _add_layers(gmsh, origin[0], layers)
+    else:
+        entity = _add_primitive(gmsh, spec.primitive, origin, size)
+        gmsh.model.occ.synchronize()
+        entities = {next(iter(region_tags)): [entity]}
+        sides = _sides(gmsh, dimension, entity, origin, size)
+    for region, tags in entities.items():
+        gmsh.model.addPhysicalGroup(dimension, tags, region_tags[region], name=region)
+    for name, side_list in spec.sides.items():
+        tags = [sides[side] for side in side_list]
+        gmsh.model.addPhysicalGroup(dimension - 1, tags, boundary_tags[name], name=name)
+    apply_mesh_settings(gmsh, model)
 
 
 def _add_layers(

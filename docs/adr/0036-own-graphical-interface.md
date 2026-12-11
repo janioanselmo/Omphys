@@ -515,6 +515,16 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
 - **M0 PR 2 (2026-12-10):** `api.validate_text(text, base_folder)`; measured 0.06-0.12 s on
   the three largest examples (target under 0.5 s). Problems of every kind found by the tests
   carry a key path and a line; YAML syntax errors carry a line and a column but no key path.
+- **M0 PR 3 (2026-12-10):** `api.preview(path, output)` and `omphys mesh --preview out.vtu`.
+  Every Gmsh adapter now returns a plan (`GmshPlan`: the named Gmsh model, built on demand)
+  that the run meshes fully and hands to dolfinx, and the preview meshes up to dimension 2
+  and tessellates without dolfinx, so the names come from the same physical groups. An
+  interface without a selector is found from the adjacency of the CAD entities (a mesh file:
+  from its cells). The VTU file is ASCII VTK XML written without VTK; the names travel as
+  field data (`region_names`, `region_tags`, ...), which PyVista reads. Measured 0.1-0.6 s on
+  the examples (1.4 s for `pde/boundary_layer`, a 2D model of 37 000 triangles, where the
+  preview is the whole 2D mesh). `api.preview` reads a model file; a variant for text (as
+  `validate_text`) is left for the GUI if it needs one.
 
 ## References
 

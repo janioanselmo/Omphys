@@ -1,0 +1,224 @@
+"""``GeometryPreviewer`` adapter: the solver's named Gmsh geometry, tessellated without dolfinx.
+
+The geometry is built by the same plan as for a run
+(:class:`~omphys.infrastructure.gmsh.common.GmshPlan`), so the regions, the
+outer boundaries and the restricted interfaces are the same physical groups;
+only the mesh stops at the surfaces (3D) or the regions (1D, 2D), and nothing
+is handed to dolfinx (ADR 0036 §6). An interface without a selector takes, as
+in the solver, every facet between its two regions: here the faces (2D:
+edges; 1D: points) of the geometry next to one entity of each region.
+
+A mesh file (``source.mesh``) is already meshed: its outer facets and the
+facets between regions are found from the cells, as the solver finds them.
+
+Gmsh is imported inside the functions (infrastructure rule); neither MPI nor
+dolfinx is needed.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from itertools import combinations
+from pathlib import Path
+from typing import Any
+
+from omphys.application.ports.preview import NO_TAG, GeometryPreview
+from omphys.application.ports.simulation import SimulationError
+from omphys.domain.model import SimulationModel
+from omphys.infrastructure.gmsh.common import GmshPlan, model_tags
+from omphys.infrastructure.gmsh.mesher import builder_for
+from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
+
+_NODES = {15: 1, 1: 2, 2: 3, 4: 4}
+"""Gmsh first-order simplex element types (point, line, triangle, tetrahedron) and their nodes."""
+
+_Cell = tuple[tuple[int, ...], int, int, int, int, int]
+"""Gmsh node tags, entity dimension, entity tag, region, boundary and interface tags."""
+
+
+def gmsh_missing(error: ImportError) -> SimulationError:
+    """Turn a failed import of Gmsh into a message for the user."""
+    name = error.name or str(error)
+    return SimulationError(
+        f"the geometry preview needs Gmsh ({name} is not installed); "
+        "install it with `pip install gmsh` or conda (environment.yml)"
+    )
+
+
+class GmshPreviewer:
+    """Build a model's geometry as the solver does and tessellate it with its names."""
+
+    def preview(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> GeometryPreview:
+        """Tessellate the geometry of ``source`` with the solver's names.
+
+        Raises
+        ------
+        SimulationError
+            If the source is invalid or cannot be built (the same messages as
+            a run), or Gmsh is missing.
+        """
+        builder = builder_for(source)
+        plan = builder.plan(model, source, base_dir)
+        try:
+            import gmsh
+        except ImportError as error:
+            raise gmsh_missing(error) from error
+        gmsh.initialize()
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            report = plan.build(gmsh, min(plan.dimension, 2))
+            if isinstance(builder, GmshMeshFileReader):
+                cells = _mesh_cells(gmsh, model, plan)
+            else:
+                cells = _geometry_cells(gmsh, model, plan)
+            return _preview(gmsh, model, plan, cells, report)
+        finally:
+            gmsh.finalize()
+
+
+def _groups(gmsh: Any, dim: int, tags: Iterable[int]) -> dict[int, int]:
+    """Physical tag of each entity of dimension ``dim`` in a group whose tag is in ``tags``."""
+    wanted = set(tags)
+    owner: dict[int, int] = {}
+    for group_dim, tag in gmsh.model.getPhysicalGroups(dim):
+        if group_dim == dim and tag in wanted:
+            for entity in gmsh.model.getEntitiesForPhysicalGroup(dim, tag):
+                owner[int(entity)] = int(tag)
+    return owner
+
+
+def _pairs(model: SimulationModel, restricted: Iterable[str]) -> dict[frozenset[int], int]:
+    """Tag of each interface without a selector, by the tags of its two regions."""
+    region_tags, _, interface_tags = model_tags(model)
+    skip = set(restricted)
+    pairs: dict[frozenset[int], int] = {}
+    for name, tag in interface_tags.items():
+        if name in skip:
+            continue
+        first, second = model.geometry.boundary(name).sides or ("", "")
+        pairs[frozenset((region_tags[str(first)], region_tags[str(second)]))] = tag
+    return pairs
+
+
+def _elements(gmsh: Any, dim: int, tag: int) -> list[tuple[int, ...]]:
+    """Node tags of the first-order simplices of an entity."""
+    found: list[tuple[int, ...]] = []
+    types, _, nodes = gmsh.model.mesh.getElements(dim, tag)
+    for kind, flat in zip(types, nodes, strict=True):
+        size = _NODES.get(int(kind))
+        if size is None:
+            continue
+        values = [int(n) for n in flat]
+        found.extend(tuple(values[i : i + size]) for i in range(0, len(values), size))
+    return found
+
+
+def _geometry_cells(gmsh: Any, model: SimulationModel, plan: GmshPlan) -> list[_Cell]:
+    """Cells of a built geometry, on its entities: the regions (1D, 2D) and their facets."""
+    tdim = plan.dimension
+    region_tags, boundary_tags, interface_tags = model_tags(model)
+    region_of = _groups(gmsh, tdim, region_tags.values())
+    boundary_of = _groups(gmsh, tdim - 1, boundary_tags.values())
+    interface_of = _groups(gmsh, tdim - 1, interface_tags.values())
+    pairs = _pairs(model, plan.selectors)
+    cells: list[_Cell] = []
+    if tdim <= 2:
+        for _, tag in gmsh.model.getEntities(tdim):
+            region = region_of.get(int(tag), NO_TAG)
+            for nodes in _elements(gmsh, tdim, tag):
+                cells.append((nodes, tdim, int(tag), region, NO_TAG, NO_TAG))
+    for _, tag in gmsh.model.getEntities(tdim - 1):
+        entity = int(tag)
+        up = gmsh.model.getAdjacencies(tdim - 1, entity)[0]
+        regions = {region_of[int(u)] for u in up if int(u) in region_of}
+        if not regions:
+            continue  # a face of no region (e.g. inside a solid that no region takes)
+        interface = interface_of.get(entity, NO_TAG)
+        if interface == NO_TAG and len(up) == 2:
+            interface = pairs.get(frozenset(regions), NO_TAG)
+        boundary = boundary_of.get(entity, NO_TAG)
+        if len(up) == 2 and len(regions) == 1 and boundary == interface == NO_TAG:
+            continue  # between two entities of one region: inside it, as for the solver
+        for nodes in _elements(gmsh, tdim - 1, entity):
+            cells.append((nodes, tdim - 1, entity, min(regions), boundary, interface))
+    return cells
+
+
+def _mesh_cells(gmsh: Any, model: SimulationModel, plan: GmshPlan) -> list[_Cell]:
+    """Cells of a mesh file: its regions' cells (1D, 2D), outer facets and facets between regions.
+
+    A facet is outer when one cell has it, and between regions when its two
+    cells are in different regions; the boundary and interface groups name
+    the facets that are elements of their entities.
+    """
+    tdim = plan.dimension
+    region_tags, boundary_tags, interface_tags = model_tags(model)
+    region_of = _groups(gmsh, tdim, region_tags.values())
+    named: dict[tuple[int, ...], tuple[int, int]] = {}
+    for kind_tags in (boundary_tags, interface_tags):
+        for entity, tag in _groups(gmsh, tdim - 1, kind_tags.values()).items():
+            for nodes in _elements(gmsh, tdim - 1, entity):
+                named[tuple(sorted(nodes))] = (entity, tag)
+    boundary_values = set(boundary_tags.values())
+    pairs = _pairs(model, plan.selectors)
+    cells: list[_Cell] = []
+    sides: dict[tuple[int, ...], list[int]] = {}
+    for entity, region in region_of.items():
+        for nodes in _elements(gmsh, tdim, entity):
+            if tdim <= 2:
+                cells.append((nodes, tdim, entity, region, NO_TAG, NO_TAG))
+            for facet in combinations(sorted(nodes), tdim):
+                sides.setdefault(facet, []).append(region)
+    for facet, regions in sides.items():
+        entity, tag = named.get(facet, (NO_TAG, NO_TAG))
+        outer = len(regions) == 1
+        if not outer and regions[0] == regions[1] and tag == NO_TAG:
+            continue  # inside a region
+        boundary = tag if tag in boundary_values else NO_TAG
+        interface = tag if tag != NO_TAG and tag not in boundary_values else NO_TAG
+        if interface == NO_TAG and not outer:
+            interface = pairs.get(frozenset(regions), NO_TAG)
+        cells.append((facet, tdim - 1, entity, min(regions), boundary, interface))
+    return cells
+
+
+def _preview(
+    gmsh: Any,
+    model: SimulationModel,
+    plan: GmshPlan,
+    cells: list[_Cell],
+    report: Mapping[str, Any],
+) -> GeometryPreview:
+    """Gather the points of the cells, numbered from 0, and the cell data."""
+    tags, coordinates, _ = gmsh.model.mesh.getNodes()
+    flat = [float(c) * plan.scale for c in coordinates]
+    where = {int(t): i for i, t in enumerate(tags)}
+    index: dict[int, int] = {}
+    points: list[tuple[float, float, float]] = []
+    connectivity: list[tuple[int, ...]] = []
+    for nodes, *_ in cells:
+        local = []
+        for node in nodes:
+            if node not in index:
+                i = 3 * where[node]
+                index[node] = len(points)
+                points.append((flat[i], flat[i + 1], flat[i + 2]))
+            local.append(index[node])
+        connectivity.append(tuple(local))
+    region_tags, boundary_tags, interface_tags = model_tags(model)
+    return GeometryPreview(
+        dimension=plan.dimension,
+        points=tuple(points),
+        cells=tuple(connectivity),
+        cell_dimension=tuple(c[1] for c in cells),
+        entity=tuple(c[2] for c in cells),
+        region=tuple(c[3] for c in cells),
+        boundary=tuple(c[4] for c in cells),
+        interface=tuple(c[5] for c in cells),
+        region_tags=region_tags,
+        boundary_tags=boundary_tags,
+        interface_tags=interface_tags,
+        report=dict(report),
+    )
