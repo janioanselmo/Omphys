@@ -16,6 +16,15 @@ All notable changes to this project are documented here. The format follows
 - `solid_mechanics` and `solid_mechanics_plane_stress`: option `stress_field: discontinuous`,
   which writes the von Mises (and Cauchy) stresses in discontinuous Lagrange elements of one
   degree less than the displacement, keeping the stress jump between materials.
+- Progress events (ADR 0036, M0 PR 4): `omphys run --progress jsonl` and
+  `omphys sweep --progress jsonl` also write one JSON object per line to standard error
+  (rank 0 only under MPI, flushed per line): `start`, `validated`, `mesh_start`/`mesh_end`,
+  `step_start`/`step_end`, `time_step` (index, count, `t`, `dt`), `newton_iteration`
+  (residual), `coupling_iteration`, `warning`, `error`, and `done` last with the manifest;
+  sweeps add `sweep_start`, `point_start` and `point_end`. Python: `progress=` on `api.run`
+  and `api.sweep`, `api.progress_stream`. The format (version 1) is documented in
+  `docs/reference/progress.md`, with its JSON Schema (`omphys schema --progress`). Without
+  the flag the output is unchanged.
 - `pde`: the general form (ADR 0026, item 6): `form: general` with `flux` (Γ, a vector in
   [f]·m), `source` (F) and `storage` (S, [f]·s), as expressions of x, t, the field and its
   `diff`; `storage` makes a transient step difference `S(u)` in time (ADR 0024's protocol,
