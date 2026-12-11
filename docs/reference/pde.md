@@ -57,8 +57,9 @@ diffusion that grows with the gradient:
         diffusion: {expression: "1e-3[m^2/s]*(1 + 1[m^8/mol^2]*(diff(c, x)^2 + diff(c, y)^2))"}
 ```
 
-`diff` is not offered in boundary conditions, nor of the fields of other
-physics (ADR 0026, PR 7).
+`diff` may also take the field of another physics, `diff(temperature, x)`
+(ADR 0026, PR 7; see [Systems](#systems-of-equations)). It is not offered in
+boundary conditions, nor in `storage`.
 
 Units are checked by `omphys validate`: a wrong one is reported at its key
 with the rule, e.g. `diffusion (c) must have the dimension of m**2/s
@@ -112,6 +113,60 @@ $$
   flux. `omphys verify` works on the general form too (`--per-term` gives only
   the whole equation: the flux is one expression).
 
+## Systems of equations
+
+A system is several `pde` physics, one field each, whose coefficients read one
+another's fields and their derivatives (ADR 0026, N2). Each read makes the
+physics need the other field (ADR 0018): physics that read each other form a
+coupled group, solved with the study's `coupling_strategy`, `segregated`
+(fixed point) or `monolithic` (one Newton's method, every Jacobian block by
+UFL, so a coefficient reading `diff(w, x)` gives the block of `w`'s gradient).
+A coefficient that reads only other fields keeps its term in `a` or `L`
+(linear in the own field). For example two equations that read each other's
+gradients (cross-diffusion and a drift along ∇w):
+
+```yaml
+physics:
+  u:
+    type: pde
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/m^2
+      coefficients:
+        diffusion: {expression: "1 + w^2"}
+        convection: [{expression: "diff(w, x)"}, {expression: "diff(w, y)"}]
+        absorption: 1 1/m^2
+  w:
+    type: pde
+    equation:
+      form: coefficient
+      field: w
+      unit: 1
+      source_unit: 1/m^2
+      coefficients:
+        diffusion: 1
+        conservative_source: [{expression: "0.5*diff(u, x)"}, {expression: "0.5*diff(u, y)"}]
+studies:
+  main: {steps: [{type: stationary, coupling_strategy: monolithic}]}
+```
+
+A field read but solved by no physics, or a `diff` with the wrong unit, is
+reported by `omphys validate` at the coefficient (`diff of 'c': no such field
+here; fields: w, u`; `convection (beta, source_unit * m / unit): ...`). The
+field of a dedicated module reads the same way: a concentration drifting along
+a temperature gradient (Soret effect) is
+`conservative_convection: [{expression: "1e-11[m^2/(s*K)]*diff(temperature, x)"}]`
+next to a `heat_transfer` physics.
+
+A `pde` may also be bound to a coupling role (roles match fields by name and
+dimension). When the coupling writes into that role, the `pde`'s `source_unit`
+must have the dimension of the role's residual: `joule_heating` adds W/m³ to
+its `heat` role, so a `pde` for the temperature bound to it needs
+`source_unit: W/m^3` (ρc_p as `damping`), not the same equation divided by
+ρc_p in K/s (ADR 0026, section 6).
+
 ## Conditions
 
 | Type | Meaning | Parameters |
@@ -135,8 +190,8 @@ metre of depth on plane 2D models, [f]·m in 1D).
   key, naming the study and step; stationary steps get a note that it is
   ignored.
 - With `convection` or `conservative_convection` and a `diffusion` that do not
-  depend on the field, `omphys run` measures the largest cell Péclet number
-  |α + β| h / (2 c_v) (c_v the diffusion along the flow, h the cell diameter)
+  depend on a field (the own or another physics'), `omphys run` measures the
+  largest cell Péclet number |α + β| h / (2 c_v) (c_v the diffusion along the flow, h the cell diameter)
   and leaves a note when it exceeds 1: the solution may oscillate, as no
   stabilisation is offered yet. The note is printed and kept in `manifest.json`
   (`engine.notes`), also when the physics is solved in a coupled group.

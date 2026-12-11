@@ -228,7 +228,7 @@ class _Checker:
             else:
                 msg = (
                     "derivatives (diff) are not allowed here; they are available in the "
-                    "coefficients of a pde physics, of its own field"
+                    "coefficients of a pde physics (ADR 0026)"
                 )
             raise self.fail(msg, node)
         if node.coordinate not in self.scope.coordinates:

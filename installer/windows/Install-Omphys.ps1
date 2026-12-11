@@ -662,8 +662,8 @@ function Invoke-Install {
     Write-Step 'Omphys is installed.'
     Write-Info 'Next steps:'
     Write-Info '  1. In FreeCAD (26.3 or later): Tools > Addon manager, find "Omphys", install, restart'
-    Write-Info '     FreeCAD. The add-on finds this engine by itself (engine file above); "Check engine"'
-    Write-Info "     in its preferences confirms it. Guide: $script:AddonHelp"
+    Write-Info '     FreeCAD. The add-on finds this engine by itself (engine file above); in the FEM'
+    Write-Info "     workbench, Solve > Check Omphys engine confirms it. Guide: $script:AddonHelp"
     Write-Info "  2. A Linux shell in the engine, if you want one: wsl -d $script:DistributionName"
     Write-Info '     (the first time it asks for a Linux user name; Enter keeps "omphys").'
     Write-Info '  3. Keep models and results on Windows drives (C:\, D:\...): updating Omphys (running'
