@@ -14,6 +14,7 @@ and ``mpirun -n 2``.
 from __future__ import annotations
 
 import csv
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -91,7 +92,7 @@ def test_a_sawtooth_reset_by_events(
     from mpi4py import MPI
 
     text = MODEL.format(where=where, **carrier)
-    name = f"saw_{abs(hash(text)) % 10**8}"
+    name = f"saw_{zlib.crc32(text.encode()):08x}"  # the same on every process
     report = run(write_model(name, text), shared_dir / name)
     assert report.ok, [str(p) for p in report.problems]
     assert report.result is not None
