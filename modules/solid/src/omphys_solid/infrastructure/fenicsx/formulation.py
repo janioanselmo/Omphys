@@ -133,6 +133,12 @@ equations (:class:`~omphys.infrastructure.fenicsx.mixed.FieldView`); the pressur
 the derived field ``pressure`` (Pa), next to the von Mises stress (and the Cauchy
 components of the neo-Hookean). Inertia, natural modes, eigenstrains (couplings)
 and contact interfaces are refused with the mixed form for now.
+
+Every form reads :math:`E`, :math:`\nu` and :math:`\rho` as cell-wise (DG0) fields
+of the regions' materials (``FenicsxContext.material_field``), so each region of the
+physics may have its own material; the displacement is continuous across their
+interfaces. The projected stresses and the mixed form's pressure are continuous
+too, so they smear a jump of the exact ones at an interface.
 """
 
 from __future__ import annotations
