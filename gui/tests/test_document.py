@@ -127,3 +127,17 @@ def test_every_example_round_trips_with_an_edit(examples: Path) -> None:
         assert [c for c in original.splitlines() if c.lstrip().startswith("#")] == [
             c for c in document.text.splitlines() if c.lstrip().startswith("#")
         ], file
+
+
+def test_a_key_added_at_the_end_of_a_block_stays_in_it() -> None:
+    """The blank line after a block stays after it (ruamel keeps it on the last value)."""
+    text = "physics:\n  heat:\n    type: heat_transfer\n    regions: [a]\n\nstudies: {}\n"
+    document = ModelDocument(text)
+    document.set_value(("physics", "heat", "field"), "T")
+    assert document.text == (
+        "physics:\n  heat:\n    type: heat_transfer\n    regions: [a]\n    field: T\n\n"
+        "studies: {}\n"
+    )
+    listed = ModelDocument("a:\n  - x: 1\n\nb: 2\n")
+    listed.set_value(("a", 1), "y")
+    assert listed.text == "a:\n  - x: 1\n  - y\n\nb: 2\n"

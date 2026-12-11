@@ -50,3 +50,11 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 @pytest.fixture
 def examples() -> Path:
     return Path(__file__).resolve().parents[2] / "examples"
+
+
+@pytest.fixture(scope="session")
+def complete_schema() -> dict[str, object]:
+    """The complete model schema of the installed modules (read once: it takes seconds)."""
+    from omphys.interfaces.api import model_schema
+
+    return model_schema(modules=True)

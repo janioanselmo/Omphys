@@ -1165,6 +1165,7 @@ source = { editable = "gui" }
 dependencies = [
     { name = "omphys" },
     { name = "omphys-runner" },
+    { name = "pint" },
     { name = "pyside6-essentials" },
     { name = "ruamel-yaml" },
 ]
@@ -1173,6 +1174,7 @@ dependencies = [
 requires-dist = [
     { name = "omphys", editable = "core" },
     { name = "omphys-runner", editable = "runner" },
+    { name = "pint", specifier = ">=0.24" },
     { name = "pyside6-essentials", specifier = ">=6.8" },
     { name = "ruamel-yaml", specifier = ">=0.18" },
 ]

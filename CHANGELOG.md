@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-gui` forms generated from the complete schema (ADR 0036 M1 PR 7): quantities with a converting unit box, expressions, tables, choices, name pickers, `type` variants, YAML blocks; schema loaded in a worker.
 - `omphys-gui` (`gui/`, ADR 0036 M1 PR 6, preview): main window (model tree, settings, YAML tab, problems, log, 3D placeholder), open/save keeping comments with `ruamel.yaml`, CI job *GUI* (pytest-qt offscreen, Linux and Windows).
 - `bioheat`: thermal damage feeding back into the blood perfusion (vascular stasis), option
   `perfusion_damage` (needs `thermal_damage: arrhenius`): `exponential`, ω_b = ω_b0 e^(−Ω)

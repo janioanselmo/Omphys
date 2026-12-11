@@ -10,8 +10,10 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import (
+    QFrame,
     QLabel,
     QPlainTextEdit,
+    QScrollArea,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -29,10 +31,10 @@ def monospace() -> QFont:
 
 
 class SettingsPanel(QWidget):
-    """What the selected node of the tree holds.
+    """What the selected node of the tree holds: its form, generated from the schema.
 
-    M1 PR 6 shows the node's YAML, read only; the forms generated from the schema take
-    this place in PR 7.
+    Until the schema is loaded (a few seconds at start, in a worker) or for a node without
+    a form, the node's YAML is shown, read only.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -45,28 +47,55 @@ class SettingsPanel(QWidget):
         self.title.setFont(font)
         self.detail = QLabel(self)
         self.detail.setTextFormat(Qt.TextFormat.PlainText)
+        self.detail.setWordWrap(True)
         self.fragment = QPlainTextEdit(self)
         self.fragment.setReadOnly(True)
         self.fragment.setFont(monospace())
         self.fragment.setAccessibleName(self.tr("Settings of the selected node (YAML)"))
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setVisible(False)
+        self.form: QWidget | None = None
         layout = QVBoxLayout(self)
         layout.addWidget(self.title)
         layout.addWidget(self.detail)
         layout.addWidget(self.fragment, 1)
+        layout.addWidget(self.scroll_area, 1)
         self.setAccessibleName(self.tr("Settings"))
 
-    def show_node(self, node: OutlineNode | None, value: Any) -> None:
-        """Show a node of the tree and its value."""
+    def show_node(
+        self,
+        node: OutlineNode | None,
+        value: Any,
+        form: QWidget | None = None,
+        help_text: str = "",
+    ) -> None:
+        """Show a node of the tree: its form when there is one, else its value as YAML."""
+        old = self.scroll_area.takeWidget()
+        if old is not None:
+            old.hide()
+            old.deleteLater()  # not now: one of its editors may be emitting
+        self.form = form
         if node is None:
             self.title.setText(self.tr("No selection"))
             self.detail.setText("")
             self.fragment.setPlainText("")
+            self.fragment.setVisible(True)
+            self.scroll_area.setVisible(False)
             return
         self.title.setText(node.label)
-        self.detail.setText(node.detail)
+        self.detail.setText(" - ".join(text for text in (node.detail, help_text) if text))
+        if form is not None:
+            self.scroll_area.setWidget(form)
+            self.scroll_area.setVisible(True)
+            self.fragment.setVisible(False)
+            return
         if node.path == ():
             value = _scalars(value)
         self.fragment.setPlainText(yaml_fragment(value))
+        self.fragment.setVisible(True)
+        self.scroll_area.setVisible(False)
 
 
 def yaml_fragment(value: Any) -> str:

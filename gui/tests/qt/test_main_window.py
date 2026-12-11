@@ -12,7 +12,7 @@ from omphys_gui.qt.panels import ProblemRow
 
 @pytest.fixture
 def window(qtbot: QtBot) -> MainWindow:
-    main = MainWindow()
+    main = MainWindow(load_schema=False)
     qtbot.addWidget(main)
     main.confirm_discard = lambda: True  # type: ignore[method-assign]
     return main

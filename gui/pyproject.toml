@@ -39,6 +39,7 @@ classifiers = [
 dependencies = [
     "omphys",
     "omphys-runner",
+    "pint>=0.24",
     "PySide6-Essentials>=6.8",
     "ruamel.yaml>=0.18",
 ]

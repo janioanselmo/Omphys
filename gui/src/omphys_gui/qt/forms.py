@@ -1,0 +1,565 @@
+"""Qt widgets for the forms generated from the schema (ADR 0036 §3): one per field kind."""
+
+from __future__ import annotations
+
+import io
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QAction, QDoubleValidator, QIntValidator
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPlainTextEdit,
+    QPushButton,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
+
+from omphys_gui.model.document import KeyPath
+from omphys_gui.model.forms import (
+    REMOVE,
+    FieldKind,
+    FieldSpec,
+    FormSpec,
+    names_of,
+    names_value,
+)
+from omphys_gui.model.units import (
+    convert,
+    display_unit,
+    join_quantity,
+    split_quantity,
+    unit_choices,
+)
+
+NamesProvider = Callable[[str], tuple[str, ...]]
+"""Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
+
+PROBLEM_MARK = "✖ "
+
+
+class FieldEditor(QWidget):
+    """The editor of one field.
+
+    Signals
+    -------
+    committed(object)
+        The user finished an edit: the new value, or ``REMOVE``.
+    """
+
+    committed = Signal(object)
+
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.spec = spec
+        self._value: Any = None
+        self.setToolTip(spec.description)
+        self.setAccessibleName(spec.title)
+        self.setAccessibleDescription(spec.description)
+
+    @property
+    def value(self) -> Any:
+        """The value the editor holds (as last set or committed)."""
+        return self._value
+
+    def set_value(self, value: Any) -> None:
+        """Show a value of the model."""
+        self._value = value
+
+    def _commit(self, value: Any) -> None:
+        if value is REMOVE and self._value is None:
+            return
+        if value == self._value and value is not REMOVE:
+            return
+        self._value = None if value is REMOVE else value
+        self.committed.emit(value)
+
+
+class TextEditor(FieldEditor):
+    """A text (and a number, where the schema allows both, e.g. ``mesh.max_size``)."""
+
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(spec, parent)
+        self.line = QLineEdit(self)
+        self.line.setAccessibleName(spec.title)
+        if spec.default is not None:
+            self.line.setPlaceholderText(str(spec.default))
+        self.line.editingFinished.connect(self._finished)
+        _single(self, self.line)
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        super().set_value(value)
+        self.line.setText("" if value is None else str(value))
+
+    def _finished(self) -> None:
+        text = self.line.text().strip()
+        if not text:
+            self._commit(REMOVE)
+        elif self.spec.allows_number:
+            self._commit(join_quantity(text, "") if _is_number(text) else text)
+        else:
+            self._commit(text)
+
+
+class NumberEditor(FieldEditor):
+    """An integer or a real number."""
+
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(spec, parent)
+        self.line = QLineEdit(self)
+        self.line.setAccessibleName(spec.title)
+        integer = spec.kind is FieldKind.INTEGER
+        self.line.setValidator(QIntValidator(self) if integer else QDoubleValidator(self))
+        if spec.default is not None:
+            self.line.setPlaceholderText(str(spec.default))
+        self.line.editingFinished.connect(self._finished)
+        _single(self, self.line)
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        super().set_value(value)
+        self.line.setText("" if value is None else str(value))
+
+    def _finished(self) -> None:
+        text = self.line.text().strip()
+        if not text:
+            self._commit(REMOVE)
+            return
+        number = join_quantity(text, "")
+        if self.spec.kind is FieldKind.INTEGER and isinstance(number, float):
+            number = int(number)
+        self._commit(number)
+
+
+class BooleanEditor(FieldEditor):
+    """A yes or no."""
+
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(spec, parent)
+        self.box = QCheckBox(self)
+        self.box.setAccessibleName(spec.title)
+        self.box.toggled.connect(lambda checked: self._commit(bool(checked)))
+        _single(self, self.box)
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        super().set_value(value)
+        self.box.blockSignals(True)
+        self.box.setChecked(bool(self.spec.default if value is None else value))
+        self.box.blockSignals(False)
+
+
+class ChoiceEditor(FieldEditor):
+    """One of a list of values (``enum``); a ``type`` changes the form's shape."""
+
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(spec, parent)
+        self.combo = QComboBox(self)
+        self.combo.setAccessibleName(spec.title)
+        self._items: list[Any] = []
+        if not spec.required:
+            default = "" if spec.default is None else f" ({spec.default})"
+            self._add(self.tr("default") + default, REMOVE)
+        for choice in spec.choices:
+            self._add(str(choice), choice)
+        self.combo.activated.connect(self._chosen)
+        _single(self, self.combo)
+
+    @property
+    def items(self) -> tuple[Any, ...]:
+        """The values offered, ``REMOVE`` first for an optional field."""
+        return tuple(self._items)
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        super().set_value(value)
+        wanted = REMOVE if value is None else value
+        index = next((i for i, item in enumerate(self._items) if _same(item, wanted)), -1)
+        if index < 0:
+            self._add(str(value), value)
+            index = len(self._items) - 1
+        self.combo.setCurrentIndex(index)
+
+    def choose(self, value: Any) -> None:
+        """Pick a value as the user would."""
+        index = next(i for i, item in enumerate(self._items) if _same(item, value))
+        self.combo.setCurrentIndex(index)
+        self._chosen(index)
+
+    def _add(self, text: str, value: Any) -> None:
+        self.combo.addItem(text)
+        self._items.append(value)
+
+    def _chosen(self, index: int) -> None:
+        self._commit(self._items[index])
+
+
+class NamesEditor(FieldEditor):
+    """Names of regions, boundaries, interfaces or physics: typed, or picked from a menu."""
+
+    def __init__(
+        self, spec: FieldSpec, names: NamesProvider, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(spec, parent)
+        self._names = names
+        self.line = QLineEdit(self)
+        self.line.setAccessibleName(spec.title)
+        self.line.setPlaceholderText(self.tr("names, separated by commas"))
+        self.line.editingFinished.connect(self._finished)
+        self.pick = QToolButton(self)
+        self.pick.setText("…")
+        self.pick.setAccessibleName(self.tr("Pick {0}").format(spec.picks or spec.title))
+        self.pick.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.menu = QMenu(self)
+        self.menu.aboutToShow.connect(self._fill_menu)
+        self.pick.setMenu(self.menu)
+        self.pick.setVisible(bool(spec.picks))
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.line, 1)
+        layout.addWidget(self.pick)
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        super().set_value(value)
+        self.line.setText(", ".join(names_of(value)))
+
+    def choices(self) -> tuple[str, ...]:
+        """Return the names this field may pick, as the model declares them."""
+        return self._names(self.spec.picks) if self.spec.picks else ()
+
+    def toggle(self, name: str, on: bool) -> None:
+        """Add or take out one name (what the menu and, later, the 3D view do)."""
+        names = [n for n in names_of(self.line.text()) if n != name]
+        if on:
+            names.append(name)
+        self.line.setText(", ".join(names))
+        self._finished()
+
+    def _fill_menu(self) -> None:
+        self.menu.clear()
+        chosen = set(names_of(self.line.text()))
+        for name in self.choices():
+            action = QAction(name, self.menu)
+            action.setCheckable(True)
+            action.setChecked(name in chosen)
+            action.toggled.connect(lambda on, name=name: self.toggle(name, on))
+            self.menu.addAction(action)
+        if not self.menu.actions():
+            empty = QAction(self.tr("(none declared in the geometry)"), self.menu)
+            empty.setEnabled(False)
+            self.menu.addAction(empty)
+
+    def _finished(self) -> None:
+        names = names_of(self.line.text())
+        self._commit(names_value(names) if names else REMOVE)
+
+
+class QuantityEditor(FieldEditor):
+    """A value with a unit; or an expression, a table, where the quantity may vary (ADR 0015)."""
+
+    VALUE, EXPRESSION, YAML_TEXT = "value", "expression", "yaml"
+
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(spec, parent)
+        self.mode = QComboBox(self)
+        self.mode.setAccessibleName(self.tr("{0}: form").format(spec.title))
+        self.mode.addItem(self.tr("value"), self.VALUE)
+        if spec.varies_in:
+            self.mode.addItem(self.tr("expression"), self.EXPRESSION)
+        self.mode.addItem(self.tr("YAML"), self.YAML_TEXT)
+        self.mode.activated.connect(self._mode_changed)
+        self.number = QLineEdit(self)
+        self.number.setAccessibleName(spec.title)
+        if spec.default is not None:
+            self.number.setPlaceholderText(str(spec.default))
+        self.number.editingFinished.connect(self._finished)
+        self.unit = QComboBox(self)
+        self.unit.setEditable(True)
+        self.unit.setAccessibleName(self.tr("{0}: unit").format(spec.title))
+        for choice in unit_choices(spec.unit):
+            self.unit.addItem(choice)
+        self._unit = self.unit.currentText()
+        self.unit.currentTextChanged.connect(self._unit_changed)
+        self.expression = QLineEdit(self)
+        self.expression.setAccessibleName(self.tr("{0}: expression").format(spec.title))
+        self.expression.setPlaceholderText(self.tr("e.g. 20[degC] + 5[K/min]*t"))
+        self.expression.editingFinished.connect(self._finished)
+        self.yaml = YamlEditor(spec, self)
+        self.yaml.committed.connect(self._yaml_committed)
+        tip = spec.description
+        if spec.dimension:
+            tip = f"{tip}\n[{spec.dimension}]".strip()
+        if spec.varies_in:
+            tip += "\n" + self.tr("May vary in: {0}").format(", ".join(spec.varies_in))
+        self.setToolTip(tip)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.mode)
+        row.addWidget(self.number, 2)
+        row.addWidget(self.unit, 1)
+        row.addWidget(self.expression, 3)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(row)
+        layout.addWidget(self.yaml)
+        self._show_mode(self.VALUE)
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        super().set_value(value)
+        self.unit.blockSignals(True)
+        if isinstance(value, Mapping) and set(value) == {"expression"} and self.spec.varies_in:
+            self.expression.setText(str(value["expression"]))
+            self._show_mode(self.EXPRESSION)
+        elif isinstance(value, Mapping):
+            self.yaml.set_value(value)
+            self._show_mode(self.YAML_TEXT)
+        else:
+            split = split_quantity(value)
+            if split is None:
+                self.number.setText("" if value is None else str(value))
+                self.unit.setCurrentText("")
+            else:
+                self.number.setText(split.number)
+                self.unit.setCurrentText(split.unit)
+            if value is None:
+                self.unit.setCurrentText(display_unit(self.spec.unit))
+            self._show_mode(self.VALUE)
+        self._unit = self.unit.currentText()
+        self.unit.blockSignals(False)
+
+    def current_mode(self) -> str:
+        """``value``, ``expression`` or ``yaml``."""
+        return str(self.mode.currentData())
+
+    def _show_mode(self, mode: str) -> None:
+        self.mode.setCurrentIndex(max(self.mode.findData(mode), 0))
+        self.number.setVisible(mode == self.VALUE)
+        self.unit.setVisible(mode == self.VALUE)
+        self.expression.setVisible(mode == self.EXPRESSION)
+        self.yaml.setVisible(mode == self.YAML_TEXT)
+
+    def _mode_changed(self, _index: int) -> None:
+        self._show_mode(self.current_mode())
+
+    def _unit_changed(self, unit: str) -> None:
+        converted = convert(self.number.text(), self._unit, unit) if self.number.text() else None
+        if converted is not None:
+            self.number.setText(converted)
+        self._unit = unit
+        self._finished()
+
+    def _finished(self) -> None:
+        mode = self.current_mode()
+        if mode == self.EXPRESSION:
+            text = self.expression.text().strip()
+            self._commit({"expression": text} if text else REMOVE)
+            return
+        number = self.number.text().strip()
+        if not number:
+            self._commit(REMOVE)
+        elif split_quantity(number) is None or not _is_number(number):
+            self._commit(number)  # a parameter ($k), an expression in $(...) or a full text
+        else:
+            self._commit(join_quantity(number, self.unit.currentText()))
+
+    def _yaml_committed(self, value: Any) -> None:
+        self._commit(value)
+
+
+class YamlEditor(FieldEditor):
+    """Any value as a YAML text, read when the editor loses focus or *Apply* is pressed."""
+
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(spec, parent)
+        self.text = QPlainTextEdit(self)
+        self.text.setAccessibleName(self.tr("{0} (YAML)").format(spec.title))
+        self.text.setTabChangesFocus(True)
+        self.text.setFixedHeight(self.text.fontMetrics().lineSpacing() * 4 + 12)
+        self.apply = QPushButton(self.tr("Apply"), self)
+        self.apply.setAccessibleName(self.tr("Apply {0}").format(spec.title))
+        self.apply.clicked.connect(self.read)
+        self.error = QLabel(self)
+        self.error.setWordWrap(True)
+        self.error.setVisible(False)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.text, 1)
+        row.addWidget(self.apply, 0, Qt.AlignmentFlag.AlignTop)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(row)
+        layout.addWidget(self.error)
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        super().set_value(value)
+        self.text.setPlainText(_yaml_text(value))
+        self.error.setVisible(False)
+
+    def read(self) -> None:
+        """Read the text and commit it (or show why it cannot be read)."""
+        text = self.text.toPlainText()
+        if not text.strip():
+            self._commit(REMOVE)
+            return
+        try:
+            value = YAML(typ="rt").load(text)
+        except YAMLError as error:
+            self.error.setText(PROBLEM_MARK + str(error).splitlines()[0])
+            self.error.setVisible(True)
+            return
+        self.error.setVisible(False)
+        if _yaml_text(value) != _yaml_text(self._value):
+            self._value = value
+            self.committed.emit(value)
+
+
+class FormWidget(QWidget):
+    """A form drawn from a :class:`FormSpec`.
+
+    Parameters
+    ----------
+    spec : FormSpec
+        The fields.
+    values : Callable
+        Gives the model's value at a key path.
+    names : NamesProvider
+        Gives the names a ``NAMES`` field may pick.
+
+    Signals
+    -------
+    edited(object, object)
+        A field was edited: its key path and the new value (or ``REMOVE``).
+    """
+
+    edited = Signal(object, object)
+
+    def __init__(
+        self,
+        spec: FormSpec,
+        values: Callable[[KeyPath], Any],
+        names: NamesProvider,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.spec = spec
+        self.editors: dict[KeyPath, FieldEditor] = {}
+        self._labels: dict[KeyPath, QLabel] = {}
+        self._values = values
+        self._names = names
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self._build(spec.fields, layout)
+        layout.addStretch(1)
+        self.setAccessibleName(self.tr("Form: {0}").format(spec.title))
+
+    def editor(self, path: KeyPath) -> FieldEditor | None:
+        """Return the editor of the field at ``path``."""
+        return self.editors.get(path)
+
+    def label(self, path: KeyPath) -> QLabel | None:
+        """Return the label of the field at ``path``."""
+        return self._labels.get(path)
+
+    def _build(self, fields: tuple[FieldSpec, ...], layout: QVBoxLayout) -> None:
+        plain = [f for f in fields if not f.advanced and not f.group]
+        groups: dict[str, list[FieldSpec]] = {}
+        for spec in fields:
+            if spec.group and not spec.advanced:
+                groups.setdefault(spec.group, []).append(spec)
+        advanced = [f for f in fields if f.advanced]
+        layout.addLayout(self._rows(plain))
+        for title, specs in groups.items():
+            box = QGroupBox(title, self)
+            box_layout = QVBoxLayout(box)
+            box_layout.addLayout(self._rows(specs))
+            layout.addWidget(box)
+        if advanced:
+            box = QGroupBox(self.tr("Advanced"), self)
+            box.setCheckable(True)
+            box.setChecked(False)
+            inner = QWidget(box)
+            inner_layout = QVBoxLayout(inner)
+            inner_layout.setContentsMargins(0, 0, 0, 0)
+            inner_layout.addLayout(self._rows(advanced))
+            inner.setVisible(False)
+            box.toggled.connect(inner.setVisible)
+            box_layout = QVBoxLayout(box)
+            box_layout.addWidget(inner)
+            layout.addWidget(box)
+
+    def _rows(self, fields: list[FieldSpec]) -> QFormLayout:
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        for spec in fields:
+            if spec.kind is FieldKind.GROUP:
+                box = QGroupBox(spec.title, self)
+                box.setToolTip(spec.description)
+                box.setAccessibleName(spec.title)
+                inner = QVBoxLayout(box)
+                self._build(spec.fields, inner)
+                form.addRow(box)
+                continue
+            editor = self._editor(spec)
+            editor.set_value(self._values(spec.path))
+            editor.committed.connect(lambda value, path=spec.path: self.edited.emit(path, value))
+            label = QLabel(spec.title + (" *" if spec.required else ""), self)
+            label.setToolTip(spec.description)
+            label.setBuddy(editor)
+            self.editors[spec.path] = editor
+            self._labels[spec.path] = label
+            form.addRow(label, editor)
+        return form
+
+    def _editor(self, spec: FieldSpec) -> FieldEditor:
+        if spec.kind is FieldKind.TEXT:
+            return TextEditor(spec, self)
+        if spec.kind in (FieldKind.NUMBER, FieldKind.INTEGER):
+            return NumberEditor(spec, self)
+        if spec.kind is FieldKind.BOOLEAN:
+            return BooleanEditor(spec, self)
+        if spec.kind is FieldKind.CHOICE:
+            return ChoiceEditor(spec, self)
+        if spec.kind is FieldKind.NAMES:
+            return NamesEditor(spec, self._names, self)
+        if spec.kind is FieldKind.QUANTITY:
+            return QuantityEditor(spec, self)
+        return YamlEditor(spec, self)
+
+
+def _single(owner: QWidget, widget: QWidget) -> None:
+    layout = QHBoxLayout(owner)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.addWidget(widget)
+
+
+def _same(a: Any, b: Any) -> bool:
+    if a is REMOVE or b is REMOVE:
+        return a is b
+    return bool(type(a) is type(b) and a == b) or str(a) == str(b)
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _yaml_text(value: Any) -> str:
+    if value is None:
+        return ""
+    yaml = YAML(typ="rt")
+    yaml.width = 4096
+    stream = io.StringIO()
+    yaml.dump(value, stream)
+    text = stream.getvalue()
+    return text[:-5] if text.endswith("\n...\n") else text

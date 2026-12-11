@@ -10,6 +10,7 @@ one line (same YAML).
 
 from __future__ import annotations
 
+import copy
 import io
 from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from typing import Any
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import YAMLError
+from ruamel.yaml.tokens import CommentToken
 
 KeyPath = tuple[str | int, ...]
 """Where a value is in the model: keys of maps and indices of lists, as ``Problem.location``."""
@@ -212,9 +214,15 @@ class ModelDocument:
             if not isinstance(key, int) or not -len(parent) <= key <= len(parent):
                 raise DocumentError(f"no item {key!r} in the list at {_dotted(path[:-1])}")
             if key == len(parent):
+                blank = _take_trailing_lines(parent)
                 parent.append(value)
+                _give_trailing_lines(parent, key, blank)
             else:
                 parent[key] = value
+        elif key not in parent:
+            blank = _take_trailing_lines(parent)
+            parent[key] = value
+            _give_trailing_lines(parent, key, blank)
         else:
             parent[key] = value
         self._write()
@@ -264,6 +272,78 @@ def _child(node: Any, key: str | int) -> Any:
     if isinstance(node, Sequence) and not isinstance(node, str) and isinstance(key, int):
         return node[key] if -len(node) <= key < len(node) else _MISSING
     return _MISSING
+
+
+def _take_trailing_lines(node: Any) -> CommentToken | None:
+    """Detach the blank lines and comments after a map's or list's last value.
+
+    ruamel.yaml keeps the lines that follow a block (the blank line between two sections)
+    as a comment of its last value; a key added at the end would come after them, away
+    from its block. They are taken here and given to the new last value.
+    """
+    holder = _last_comment(node)
+    if holder is None:
+        return None
+    slots, slot = holder
+    token = slots[slot]
+    head, newline, rest = str(token.value).partition("\n")
+    if not rest:
+        return None
+    token.value = head + newline
+    moved: CommentToken = copy.copy(token)
+    moved.value = "\n" + rest
+    return moved
+
+
+def _give_trailing_lines(node: Any, key: str | int, token: CommentToken | None) -> None:
+    if token is None:
+        return
+    value = node[key]
+    target = _last_comment_slot(value)
+    if target is not None:
+        slots, slot = target
+        slots[slot] = token
+        return
+    slot = 2 if isinstance(node, CommentedMap) else 0
+    slots = node.ca.items.setdefault(key, [None, None, None, None] if slot == 2 else [None, None])
+    slots[slot] = token
+
+
+def _block(node: Any) -> bool:
+    """Whether ``node`` is a non-empty map or list written in block style (comments go inside)."""
+    return (
+        isinstance(node, CommentedMap | CommentedSeq)
+        and len(node) > 0
+        and not node.fa.flow_style()
+    )
+
+
+def _last_comment(node: Any) -> tuple[list[Any], int] | None:
+    """Find the comment slot after the deepest last value of ``node``, if it holds one."""
+    chain: list[tuple[Any, str | int]] = []
+    current = node
+    while _block(current):
+        key = next(reversed(current)) if isinstance(current, CommentedMap) else len(current) - 1
+        chain.append((current, key))
+        current = current[key]
+    for container, key in reversed(chain):
+        slots = container.ca.items.get(key)
+        slot = 2 if isinstance(container, CommentedMap) else 0
+        if slots and len(slots) > slot and slots[slot] is not None:
+            return slots, slot
+    return None
+
+
+def _last_comment_slot(node: Any) -> tuple[list[Any], int] | None:
+    current = node
+    target: tuple[list[Any], int] | None = None
+    while _block(current):
+        key = next(reversed(current)) if isinstance(current, CommentedMap) else len(current) - 1
+        slot = 2 if isinstance(current, CommentedMap) else 0
+        size = 4 if slot == 2 else 2
+        target = current.ca.items.setdefault(key, [None] * size), slot
+        current = current[key]
+    return target
 
 
 def _yaml(style: _Style | None = None) -> YAML:

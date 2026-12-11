@@ -1,0 +1,138 @@
+"""Values with units in the forms: split, join, convert and the units offered (ADR 0005, 0036).
+
+A quantity field shows a number and a unit box. The model keeps the text the user gave
+(``"25 degC"``), so a value is never rewritten in SI; changing the unit box converts the
+number (pint) when the units are compatible.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from functools import cache
+from typing import Any
+
+_NUMBER = re.compile(r"^\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*?)\s*$")
+
+COMMON_UNITS = (
+    "K", "degC", "degF",
+    "m", "cm", "mm", "um", "km",
+    "s", "ms", "min", "h",
+    "kg", "g",
+    "Pa", "kPa", "MPa", "GPa", "bar",
+    "N", "kN", "N/m^2",
+    "J", "kJ", "J/mol", "kJ/mol",
+    "W", "mW", "kW", "W/m^2", "W/m^3", "kW/m^3", "MW/m^3",
+    "W/(m*K)", "W/(m^2*K)", "J/(kg*K)", "kg/m^3", "g/cm^3",
+    "V", "mV", "kV", "A", "mA", "S/m", "ohm*m", "A/m^2",
+    "mol/m^3", "mmol/L", "mol/(m^2*s)", "mol/(m^3*s)", "m^2/s", "mm^2/s", "m/s", "mm/s",
+    "1/s", "1/min", "Hz", "kHz", "MHz",
+    "rad", "degree",
+)  # fmt: skip
+"""Units offered in a unit box when they fit the field's dimension."""
+
+
+@dataclass(frozen=True, slots=True)
+class SplitQuantity:
+    """A value with a unit, split for the form.
+
+    Parameters
+    ----------
+    number : str
+        The number as written.
+    unit : str
+        The unit as written (``""`` for a dimensionless value).
+    """
+
+    number: str
+    unit: str
+
+
+def split_quantity(value: Any) -> SplitQuantity | None:
+    """Split ``"25 degC"`` into number and unit; ``None`` for anything else (``$k``, maps).
+
+    Examples
+    --------
+    >>> split_quantity("1.5e3 W/(m^2*K)")
+    SplitQuantity(number='1.5e3', unit='W/(m^2*K)')
+    >>> split_quantity(0.3)
+    SplitQuantity(number='0.3', unit='')
+    >>> split_quantity("$(L/10)") is None
+    True
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return SplitQuantity(repr(value) if isinstance(value, float) else str(value), "")
+    if not isinstance(value, str):
+        return None
+    match = _NUMBER.match(value)
+    if match is None:
+        return None
+    return SplitQuantity(match.group(1), match.group(2))
+
+
+def join_quantity(number: str, unit: str) -> str | float | int:
+    """Write a number and a unit as the model does: ``"25 degC"``, or a bare number."""
+    number = number.strip()
+    unit = unit.strip()
+    if unit:
+        return f"{number} {unit}"
+    try:
+        return int(number)
+    except ValueError:
+        try:
+            return float(number)
+        except ValueError:
+            return number
+
+
+def display_unit(unit: str) -> str:
+    """Write a pint unit the way model files do: ``m**2`` as ``m^2``."""
+    return unit.replace("**", "^")
+
+
+def convert(number: str, source: str, target: str) -> str | None:
+    """Convert a number between two units; ``None`` if either is unknown or they do not fit.
+
+    Examples
+    --------
+    >>> convert("25", "degC", "K")
+    '298.15'
+    >>> convert("1", "m", "s") is None
+    True
+    """
+    registry = _registry()
+    try:
+        value = registry.Quantity(float(number), source or "dimensionless")
+        converted = value.to(target or "dimensionless").magnitude
+    except Exception:  # noqa: BLE001 (pint raises many kinds for an unknown or unfit unit)
+        return None
+    return f"{float(converted):.12g}"
+
+
+def unit_choices(unit: str) -> tuple[str, ...]:
+    """Return the units offered for a field whose SI unit is ``unit``, that one first."""
+    first = display_unit(unit)
+    if not unit:
+        return ("",)
+    registry = _registry()
+    try:
+        dimensionality = registry.Unit(unit).dimensionality
+    except Exception:  # noqa: BLE001 (an unknown unit: offer only its own)
+        return (first,)
+    found = [first]
+    for candidate in COMMON_UNITS:
+        try:
+            if registry.Unit(candidate).dimensionality == dimensionality:
+                found.append(candidate)
+        except Exception:  # noqa: BLE001 (a unit this pint does not know)
+            continue
+    return tuple(dict.fromkeys(found))
+
+
+@cache
+def _registry() -> Any:
+    import pint
+
+    return pint.UnitRegistry(autoconvert_offset_to_baseunit=True)

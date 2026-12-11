@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +22,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from omphys_gui.model.document import KeyPath, ModelDocument
+from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
+from omphys_gui.model.forms import apply_edit, form_at, known_names
 from omphys_gui.model.outline import OutlineNode, find, outline
+from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.qt.forms import FormWidget
 from omphys_gui.qt.panels import (
     LogPanel,
     ProblemRow,
@@ -31,6 +35,7 @@ from omphys_gui.qt.panels import (
     ViewPlaceholder,
     monospace,
 )
+from omphys_gui.qt.workers import SchemaLoader
 
 PATH_ROLE = Qt.ItemDataRole.UserRole + 1
 """Item data role of the tree holding the node's key path (JSON: Qt makes tuples lists)."""
@@ -48,13 +53,29 @@ class MainWindow(QMainWindow):
     ----------
     document : ModelDocument, optional
         The model to show; a new model by default.
+    schema : Mapping, optional
+        The complete model schema (``api.model_schema(modules=True)``). When omitted it is
+        loaded in a worker thread (a few seconds: the modules are imported), and the forms
+        appear when it is ready.
+    load_schema : bool, optional
+        Whether to load the schema when ``schema`` is not given (tests turn it off).
     """
 
-    def __init__(self, document: ModelDocument | None = None) -> None:
+    def __init__(
+        self,
+        document: ModelDocument | None = None,
+        schema: Mapping[str, Any] | None = None,
+        *,
+        load_schema: bool = True,
+    ) -> None:
         super().__init__()
         self._document = document or ModelDocument()
         self._nodes: tuple[OutlineNode, ...] = ()
         self._selected: KeyPath | None = ()
+        self._shown: KeyPath | bool | None = False
+        self._filling = False
+        self._index: SchemaIndex | None = SchemaIndex(schema) if schema is not None else None
+        self._loader: SchemaLoader | None = None
 
         self.tree_model = QStandardItemModel(self)
         self.tree = QTreeView(self)
@@ -103,6 +124,14 @@ class MainWindow(QMainWindow):
         self._make_menus()
         self.resize(1200, 800)
         self._show_document()
+        if self._index is None and load_schema:
+            self._loader = SchemaLoader(self)
+            self._loader.loaded.connect(self.set_schema)
+            self._loader.failed.connect(
+                lambda message: self.log.write(self.tr("No forms: {0}").format(message))
+            )
+            self.log.write(self.tr("Reading the installed modules..."))
+            self._loader.start()
 
     # ------------------------------------------------------------------ state
     @property
@@ -119,6 +148,23 @@ class MainWindow(QMainWindow):
     def selected_path(self) -> KeyPath | None:
         """The key path of the selected tree node, or ``None``."""
         return self._selected
+
+    @property
+    def schema_index(self) -> SchemaIndex | None:
+        """The complete model schema, once loaded."""
+        return self._index
+
+    @property
+    def form(self) -> FormWidget | None:
+        """The form shown for the selected node, if any."""
+        form = self.settings.form
+        return form if isinstance(form, FormWidget) else None
+
+    def set_schema(self, schema: Mapping[str, Any]) -> None:
+        """Use a complete model schema: the forms appear."""
+        self._index = SchemaIndex(schema)
+        self.log.write(self.tr("Forms ready."))
+        self._show_selected(force=True)
 
     # ------------------------------------------------------------------ files
     def new_model(self) -> None:
@@ -219,7 +265,7 @@ class MainWindow(QMainWindow):
         self._nodes = outline(self._document.data)
         self._fill_tree()
         self._show_syntax_problem()
-        self._show_selected()
+        self._show_selected(force=True)
         self._update_title()
 
     def select_path(self, path: KeyPath) -> None:
@@ -247,6 +293,18 @@ class MainWindow(QMainWindow):
 
     def _fill_tree(self) -> None:
         selected = self._selected
+        self._filling = True
+        try:
+            self._fill_tree_items(selected)
+        finally:
+            self._filling = False
+        self._selected = self._current_path()
+
+    def _current_path(self) -> KeyPath | None:
+        index = self.tree.currentIndex()
+        return path_of(index.data(PATH_ROLE)) if index.isValid() else None
+
+    def _fill_tree_items(self, selected: KeyPath | None) -> None:
         self.tree_model.clear()
         root = self.tree_model.invisibleRootItem()
         for node in self._nodes:
@@ -270,17 +328,48 @@ class MainWindow(QMainWindow):
         return None
 
     def _tree_current_changed(self, current: QModelIndex, _previous: QModelIndex) -> None:
+        if self._filling:
+            return
         self._selected = path_of(current.data(PATH_ROLE)) if current.isValid() else None
         self._show_selected()
 
-    def _show_selected(self) -> None:
+    def _show_selected(self, *, force: bool = False) -> None:
+        if not force and self._shown == self._selected:
+            return
+        self._shown = self._selected
         node = None
         if self._selected is not None:
             node = next(
                 (n for root in self._nodes for n in root.walk() if n.path == self._selected), None
             )
         value = self._document.value(node.path) if node is not None else None
-        self.settings.show_node(node, value)
+        form = None
+        help_text = ""
+        if node is not None and self._index is not None and self._document.data is not None:
+            spec = form_at(self._index, self._document.data, node.path)
+            help_text = spec.description
+            form = FormWidget(
+                spec,
+                lambda path: self._document.value(path),
+                lambda picks: known_names(self._document.data, picks),
+            )
+            form.edited.connect(self._form_edited)
+        self.settings.show_node(node, value, form, help_text)
+
+    def _form_edited(self, path: KeyPath, value: Any) -> None:
+        if self._index is None:
+            return
+        try:
+            reshaped = apply_edit(self._document, self._index, path, value)
+        except DocumentError as error:
+            self.report_error(str(error))
+            return
+        self._sync_text()
+        self._nodes = outline(self._document.data)
+        self._fill_tree()
+        self._update_title()
+        if reshaped:
+            QTimer.singleShot(0, lambda: self._show_selected(force=True))
 
     # ------------------------------------------------------------------ YAML tab
     def _yaml_edited(self) -> None:
@@ -293,10 +382,17 @@ class MainWindow(QMainWindow):
             self.refresh()
 
     def _show_document(self) -> None:
+        self._sync_text()
+        self.refresh()
+
+    def _sync_text(self) -> None:
+        """Show the document's text in the YAML tab, keeping the scroll position."""
+        bar = self.yaml_editor.verticalScrollBar()
+        position = bar.value()
         self.yaml_editor.blockSignals(True)
         self.yaml_editor.setPlainText(self._document.text)
         self.yaml_editor.blockSignals(False)
-        self.refresh()
+        bar.setValue(position)
 
     def _show_syntax_problem(self) -> None:
         problem = self._document.syntax_problem

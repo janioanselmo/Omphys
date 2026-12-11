@@ -583,6 +583,22 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   tests (marker `qt`) run in a job of their own (Ubuntu with Qt's system libraries, and
   Windows); the unit job runs the document model with pytest-qt turned off, since the plugin
   loads `QtGui` (libEGL) at start. The new job is not yet a required check.
+- **M1 PR 7 (2026-12-11):** forms generated from `api.model_schema(modules=True)`, read at a
+  key path with the document's values (`SchemaIndex`: `$ref`, the `if`/`then` of a physics'
+  `type`, the `oneOf` of a condition's, source's or step's `type`, the `anyOf` of
+  `geometry.source` by the keys present). Chosen here: a field is a quantity when it has
+  `x-omphys-kind: quantity` *or* `x-omphys-unit` (material properties carry only the unit);
+  the unit box offers the field's SI unit and the common units of the same dimension (pint)
+  and converts the number when changed, while the model keeps the text the user gave (never
+  rewritten in SI); a material's form lists only the properties a physics of the model reads
+  (`x-omphys-needed-by`); a new `type` for a list item removes the keys the new variant does
+  not know, keeping the rest with their comments; a key added at the end of a block takes
+  the blank line that ruamel had kept on the block's last value, so it stays inside the
+  block. UI hints are read as `x-omphys-group` and `x-omphys-advanced` on a property; no
+  module publishes them yet (a core change left for when a form needs it). The schema takes
+  about 4 s to build (importing the modules), so the GUI reads it in a thread and shows the
+  node's YAML until it is ready. Measured: forms for the 47 conditions and sources of the 7
+  installed physics, and for every node of the 25 examples.
 
 ## References
 
