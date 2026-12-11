@@ -14,6 +14,7 @@ A 1ª linha de todo `.md` desta pasta diz o que ele é:
 | :--- | :--- | :--- |
 | [`FILA.md`](FILA.md) | `<!-- doc: fila -->` | **trabalho aberto**, e é o único que declara |
 | [`HISTORICO.md`](HISTORICO.md) | `<!-- doc: registro -->` | o que foi feito; nunca prova que algo continua aberto |
+| [`AGENTES.md`](AGENTES.md) | `<!-- doc: registro -->` | o que todo briefing de agente cita: ambiente, MPI, PR, relatório |
 | `README.md` (este) | `<!-- doc: registro -->` | a forma e as regras |
 
 O `CLAUDE.md` da raiz guarda as instruções permanentes e o bloco **COMECE AQUI**: a data e a
