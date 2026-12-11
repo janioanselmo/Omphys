@@ -1,0 +1,84 @@
+# Macro-scale model of a pulsed-electric-field flow chamber, stage 2a of the benchmark.
+#
+# The same problem as model.template.yaml (stage 1), written with the physics instead
+# of the generic `pde`: `heat_transfer` with an `advection` source (the fully
+# developed plane Poiseuille profile, SUPG on; ADR 0040), and the `joule_heating`
+# coupling with a `duty_factor` w_pulse * f_rep (the pulse train averaged over a
+# repetition period), so that the equation is again
+#     rho c_p (dT/dt + u(y) dT/dx) - div(k grad T) = D sigma |grad V|^2,
+#     u(y) = 6 u_mean y (H - y) / H^2,   D = w_pulse f_rep.
+# The Joule source comes from the solved potential (stationary step 1), held in the
+# transient step 2. Every value is a parameter ($name); build_models.py writes the
+# runnable models to runs/. Do not run this file directly.
+schema_version: 1
+name: pef_flow_chamber_ht
+description: Plane flow chamber, heat_transfer with Poiseuille advection (SUPG) and duty-averaged Joule heating.
+
+geometry:
+  space: 2d
+  regions: [chamber]
+  boundaries: [inlet, outlet, electrode_ground, electrode_hv]
+  source:
+    primitive: rectangle
+    size: [$L_channel, $H_channel]
+    origin: [$x_inlet, 0 m]
+    sides: {inlet: xmin, outlet: xmax, electrode_ground: ymin, electrode_hv: ymax}
+
+mesh:
+  max_size: $mesh_size
+
+materials:
+  liquid:
+    regions: chamber
+    properties:
+      electrical_conductivity: $sigma
+      thermal_conductivity: $k_liquid
+      density: $rho
+      heat_capacity: $c_p
+
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: electrode_hv, electric_potential: $V_applied}
+      - {type: ground, boundaries: electrode_ground}
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: inlet, temperature: $T_inlet}
+      - type: convection
+        boundaries: [electrode_ground, electrode_hv]
+        heat_transfer_coefficient: $h_cool
+        external_temperature: $T_coolant
+    sources:
+      - type: advection
+        velocity_x: {expression: "6*u_mean*y*(H_channel - y)/H_channel^2"}
+        streamline_stabilization: $supg
+    initial: {temperature: $T_inlet}
+    discretization: {degree: $degree}
+
+couplings:
+  joule:
+    type: joule_heating
+    physics: {electric: electric, heat: heat}
+    duty_factor: $(w_pulse*f_rep)
+
+studies:
+  macro:
+    steps:
+      - type: stationary
+        physics: [electric]
+      - type: transient
+        physics: [heat]
+        span: {end: $t_res, step: $dt}
+        scheme: crank_nicolson
+        output_every: 1
+
+probes:
+  outlet: {line: {from: [$x_outlet, 0 m], to: [$x_outlet, $H_channel], points: 201}}
+  inlet: {line: {from: [$x_inlet, 0 m], to: [$x_inlet, $H_channel], points: 201}}
+  centre_line: {line: {from: [$x_inlet, $(H_channel/2)], to: [$x_outlet, $(H_channel/2)], points: 201}}
+
+output:
+  formats: [xdmf, vtk]

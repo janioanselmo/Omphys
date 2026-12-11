@@ -26,6 +26,11 @@ Stage 1 (macro thermal, ``omphys sweep`` of each numerical variant):
 Run it in the FEM environment (it needs PyVista to read the VTK output)::
 
     OMPHYS_THESIS_DATA=/path/to/reference python compare.py [--no-stage0] [variant ...]
+
+E3 (optional, the folder in the environment variable ``OMPHYS_COMSOL_E3``): the
+reference re-solved with a fully developed inlet, on its mesh and on a mesh twice
+as fine with a tight tolerance; each variant is then also compared with it,
+within the reference's own spread (at least 0.02 K), at every output time.
 """
 
 from __future__ import annotations
@@ -40,11 +45,15 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from build_models import VARIANTS
 
 CASE_DIR = Path(__file__).resolve().parent
 LOCAL = CASE_DIR / "parameters.local.yaml"
 RESULTS = CASE_DIR / "results"
-VARIANTS = ("p1_h100", "p1_h50", "p2_h100", "p2_h50", "p2_h50_dt005")
+E3_ROOT = "OMPHYS_COMSOL_E3"  # folder of the reference re-solved by E3 (see the README)
+E3_FINE = "dev_m2_r6"  # developed inlet, mesh 2x finer, relative tolerance 1e-6
+E3_BASE = "dev_m1_r2"  # developed inlet, the reference's mesh and tolerance
+E3_FLOOR = 0.02  # K: the smallest tolerance against E3, whatever the reference's spread
 
 # Reference column names (macro time series).
 COL_TIME = "Time (s)"
@@ -217,15 +226,21 @@ def stage0(params: dict, cases: dict, data_root: Path, lines: list[str]) -> None
 # --------------------------------------------------------------------------- stage 1
 
 
-def outlet_series(point: Path, params: dict, flow: float) -> dict[float, tuple[float, float]]:
-    """Flow-weighted and mean outlet temperature at each output time, from the probe CSV."""
+def line_series(point: Path, params: dict, probe: str) -> dict[float, tuple[float, float]]:
+    """Flow-weighted and mean temperature on a line probe across the gap, at each output time.
+
+    The temperature column is ``T [K]`` (``pde``) or ``temperature [K]``
+    (``heat_transfer``).
+    """
     height = si(params["H_channel"])
     by_time: dict[float, list[tuple[float, float]]] = {}
     with (point / "macro_step2_heat_probes.csv").open() as handle:
-        for row in csv.DictReader(handle):
-            if row["probe"] == "outlet":
+        reader = csv.DictReader(handle)
+        column = next(c for c in reader.fieldnames or () if c in ("T [K]", "temperature [K]"))
+        for row in reader:
+            if row["probe"] == probe:
                 by_time.setdefault(float(row["time [s]"]), []).append(
-                    (float(row["y [m]"]), float(row["T [K]"]))
+                    (float(row["y [m]"]), float(row[column]))
                 )
     out = {}
     for t, pairs in by_time.items():
@@ -233,6 +248,12 @@ def outlet_series(point: Path, params: dict, flow: float) -> dict[float, tuple[f
         u = y * (height - y)  # the Poiseuille shape; the scale cancels
         out[t] = (simpson(u * temp, y) / simpson(u, y), simpson(temp, y) / height)
     return out
+
+
+def outlet_series(point: Path, params: dict, flow: float) -> dict[float, tuple[float, float]]:
+    """Flow-weighted and mean outlet temperature at each output time, from the probe CSV."""
+    del flow  # the velocity profile's scale cancels
+    return line_series(point, params, "outlet")
 
 
 def simpson(f: np.ndarray, x: np.ndarray) -> float:
@@ -246,7 +267,7 @@ def field_integrals(vtu: Path) -> tuple[float, float]:
     import pyvista as pv
 
     mesh = pv.read(vtu)
-    temp = np.asarray(mesh.point_data["T"])
+    temp = np.asarray(mesh.point_data["T" if "T" in mesh.point_data else "temperature"])
     pts = np.asarray(mesh.points)[:, :2]
     cells = np.asarray(mesh.cells).reshape(mesh.n_cells, -1)
     n = cells[0, 0]
@@ -269,12 +290,16 @@ def energy_balance(point: Path, params: dict, case: dict) -> dict[str, float]:
     outflow - advected inflow + boundary flows (n + 1/2) = Joule power. The
     advection integral of the non-conservative term equals the boundary
     integral of rho c_p u T because the prescribed velocity is divergence-free.
+    The inflow is the flow-weighted temperature of the inlet probe (``T_inlet``
+    with a Dirichlet inlet, a little above it with Danckwerts's). The boundary
+    flows are ``flow`` (``pde``) or the conductive ``heat_flow``
+    (``heat_transfer``).
     """
     manifest = json.loads((point / "manifest.json").read_text())
     flows = {
         b["boundary"]: b["value"]
         for b in manifest["boundary_quantities"]
-        if b["physics"] == "heat" and b["name"] == "flow"
+        if b["physics"] == "heat" and b["name"] in ("flow", "heat_flow")
     }
     t_half = next(b["time"] for b in manifest["boundary_quantities"] if b["physics"] == "heat")
     vtus = sorted(point.glob("macro_step2_heat_p0_*.vtu"))
@@ -300,8 +325,9 @@ def energy_balance(point: Path, params: dict, case: dict) -> dict[str, float]:
     series = outlet_series(point, params, flow)
     t_out = sorted(series)
     flux_half = 0.5 * (series[t_out[-1]][0] + series[t_out[-2]][0])
+    inflow = line_series(point, params, "inlet")
+    t_in = 0.5 * (inflow[t_out[-1]][0] + inflow[t_out[-2]][0])
     flow_rate_2d = flow / width  # m^2/s per metre of depth
-    t_in = si(params["T_inlet"])
     advected = rho_cp * flow_rate_2d * (flux_half - t_in)
     storage = rho_cp * (e1 - e0) / dt
     electrodes = flows["electrode_ground"] + flows["electrode_hv"]
@@ -318,6 +344,83 @@ def energy_balance(point: Path, params: dict, case: dict) -> dict[str, float]:
     }
 
 
+def omphys_series(point: Path, params: dict) -> tuple[np.ndarray, ...]:
+    """Return times, flow-weighted and mean outlet, mean inlet and largest temperature."""
+    out = line_series(point, params, "outlet")
+    inl = line_series(point, params, "inlet")
+    times = np.array(sorted(out))
+    flux = np.array([out[t][0] for t in times])
+    mean = np.array([out[t][1] for t in times])
+    inlet = np.array([inl[t][1] for t in times])
+    tmax = np.array(
+        [field_integrals(v)[0] for v in sorted(point.glob("macro_step2_heat_p0_*.vtu"))]
+    )
+    return times, flux, mean, inlet, tmax
+
+
+def read_e3(path: Path) -> dict[str, np.ndarray]:
+    """Read one E3 table (``t (s)``, ``T_in_avg (K)``, ... written by the E3 script)."""
+    with path.open(encoding="utf-8") as handle:
+        reader = csv.reader(handle)
+        header = next(reader)
+        data = np.array([[float(v) for v in row] for row in reader])
+    return {name: data[:, i] for i, name in enumerate(header)}
+
+
+def stage_e3(variant: str, params: dict, cases: dict, e3_root: Path, lines: list[str]) -> None:
+    """Compare one variant with the reference re-solved with a fully developed inlet (E3).
+
+    The reference's own spread at each output time is the difference between
+    its E3 solution on its original mesh and tolerance (``E3_BASE``) and on a
+    mesh twice as fine with a relative tolerance of 1e-6 (``E3_FINE``). Omphys
+    passes when, at every output time, it is within max(spread, ``E3_FLOOR``)
+    of ``E3_FINE`` in the flow-weighted outlet temperature, its rise above the
+    mean inlet temperature and the largest temperature.
+    """
+    folder = RESULTS / variant
+    if not (folder / "sweep.json").exists():
+        return
+    lines.append(f"## E3 (fully developed inlet), {variant}\n")
+    lines.append(
+        f"Largest |Omphys - reference {E3_FINE}| over the output times, in K, and the "
+        f"reference's largest spread |{E3_BASE} - {E3_FINE}|; pass = within "
+        f"max(spread(t), {E3_FLOOR} K) at every time.\n"
+    )
+    lines.append(
+        "| case | T_flux err | T_flux spread | dT_flux err | dT_flux spread "
+        "| T_max err | T_max spread | T_in ref - T_in Omphys @t_res | pass |"
+    )
+    lines.append("|---|---|---|---|---|---|---|---|---|")
+    for i, name in enumerate(cases):
+        fine_path = e3_root / f"{E3_FINE}_{name}.csv"
+        base_path = e3_root / f"{E3_BASE}_{name}.csv"
+        if not (fine_path.exists() and base_path.exists()):
+            lines.append(f"| {name} | E3 table missing | | | | | | | |")
+            continue
+        fine, base = read_e3(fine_path), read_e3(base_path)
+        times, flux, _, inlet, tmax = omphys_series(folder / f"point_{i:03d}", params)
+        ref_t = fine["t (s)"]
+        idx = [int(np.argmin(abs(times - t))) for t in ref_t]
+        assert max(abs(times[idx] - ref_t)) < 1e-9, "output times differ from E3"
+        ours = {
+            "T_out_flux (K)": flux[idx],
+            "DeltaT_flux (K)": flux[idx] - inlet[idx],
+            "T_max_active (K)": tmax[idx],
+        }
+        cells = []
+        passed = True
+        for key, value in ours.items():
+            err = abs(value - fine[key])
+            spread = abs(base[key] - fine[key])
+            passed &= bool((err <= np.maximum(spread, E3_FLOOR)).all())
+            cells += [f"{err.max():.4f}", f"{spread.max():.4f}"]
+        t_in_gap = fine["T_in_avg (K)"][-1] - inlet[idx][-1]
+        lines.append(
+            f"| {name} | {' | '.join(cells)} | {t_in_gap:+.4f} | {'yes' if passed else 'NO'} |"
+        )
+    lines.append("")
+
+
 def stage1(variant: str, params: dict, cases: dict, data_root: Path, lines: list[str]) -> dict:
     """Compare one numerical variant with the reference; return the rises at t_res."""
     folder = RESULTS / variant
@@ -327,27 +430,22 @@ def stage1(variant: str, params: dict, cases: dict, data_root: Path, lines: list
     sweep = json.loads((folder / "sweep.json").read_text())
     lines.append(f"## Stage 1, {variant}\n")
     lines.append(
-        "Errors as % of the reference rise dT_flux(t_res). Omphys's inlet is at T_inlet "
-        "(Dirichlet); the reference's Danckwerts inlet sits a little above it.\n"
+        "Errors as % of the reference rise dT_flux(t_res). The rise is above the mean "
+        "inlet temperature (T_inlet with a Dirichlet inlet; the reference's Danckwerts "
+        "inlet sits a little above it).\n"
     )
     lines.append(
         "| case | dT ref (K) | dT Omphys (K) | T_flux @t_res | dT_flux @t_res | T_out_avg "
-        "| T_max | RMS T_flux(t) | max T_flux(t) | T_in ref - T_inlet (K) | balance | wall s |"
+        "| T_max | RMS T_flux(t) | max T_flux(t) | T_in ref - T_in Omphys (K) | balance | wall s |"
     )
     lines.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
     rises = {}
     balances = []
-    t_in = si(params["T_inlet"])
     for i, (name, case) in enumerate(cases.items()):
         point = folder / f"point_{i:03d}"
         ref = read_table(data_root / case["macro_csv"])
-        series = outlet_series(point, params, si(case["Q"]))
-        times = np.array(sorted(series))
-        flux = np.array([series[t][0] for t in times])
-        mean = np.array([series[t][1] for t in times])
-        tmax = np.array(
-            [field_integrals(v)[0] for v in sorted(point.glob("macro_step2_heat_p0_*.vtu"))]
-        )
+        times, flux, mean, inlet, tmax = omphys_series(point, params)
+        t_in = inlet[-1]
         ref_t = ref[COL_TIME]
         idx = [int(np.argmin(abs(times - t))) for t in ref_t]
         assert max(abs(times[idx] - ref_t)) < 1e-9, "output times differ from the reference"
@@ -420,8 +518,11 @@ def main(variants: list[str]) -> None:
         variants = [v for v in variants if v != "--no-stage0"]
     else:
         stage0(params, cases, data_root, lines)
+    e3 = os.environ.get(E3_ROOT)
     for variant in variants or VARIANTS:
         stage1(variant, params, cases, data_root, lines)
+        if e3 and Path(e3).is_dir():
+            stage_e3(variant, params, cases, Path(e3), lines)
     lines.append(f"Comparison computed in {time.perf_counter() - start:.0f} s.")
     report = "\n".join(lines) + "\n"
     print(report)

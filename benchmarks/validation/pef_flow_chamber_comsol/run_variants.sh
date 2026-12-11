@@ -9,7 +9,7 @@ cd "$case_dir"
 python build_models.py "$@"
 variants=("$@")
 if [ ${#variants[@]} -eq 0 ]; then
-  variants=(p1_h100 p1_h50 p2_h100 p2_h50 p2_h50_dt005)
+  variants=(p1_h100 p1_h50 p2_h100 p2_h50 p2_h50_dt005)  # stage 1; stage 2a: ht_* (slower)
 fi
 for name in "${variants[@]}"; do
   start=$SECONDS

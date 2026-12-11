@@ -1,11 +1,13 @@
 """Write the runnable models of the flow-chamber benchmark to ``runs/``.
 
-The committed ``model.template.yaml`` refers to every value as a parameter. This
-script adds the ``parameters`` block (the private values of
-``parameters.local.yaml``, a few formulas and the numerical settings of each
-variant) and a ``sweep`` block over the cases (``combine: zip``), and writes one
-model per numerical variant to ``runs/<variant>.yaml``. Both ``runs/`` and the
-local file are git-ignored.
+The committed templates refer to every value as a parameter:
+``model.template.yaml`` (stage 1, the generic ``pde``) and
+``model_heat_transfer.template.yaml`` (stage 2a, ``heat_transfer`` with advection
+and ``joule_heating`` with a duty factor; variants ``ht_*``). This script adds
+the ``parameters`` block (the private values of ``parameters.local.yaml``, a few
+formulas and the numerical settings of each variant) and a ``sweep`` block over
+the cases (``combine: zip``), and writes one model per numerical variant to
+``runs/<variant>.yaml``. Both ``runs/`` and the local file are git-ignored.
 
 Usage (any Python with PyYAML)::
 
@@ -15,23 +17,45 @@ Usage (any Python with PyYAML)::
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
 import yaml
 
 CASE_DIR = Path(__file__).resolve().parent
-TEMPLATE = CASE_DIR / "model.template.yaml"
+TEMPLATES = {
+    "pde": CASE_DIR / "model.template.yaml",
+    "ht": CASE_DIR / "model_heat_transfer.template.yaml",
+}
 LOCAL = CASE_DIR / "parameters.local.yaml"
 
-# name: (element degree of the temperature, mesh max_size, time step)
-VARIANTS: dict[str, tuple[int, str, str]] = {
-    "p1_h100": (1, "0.1 mm", "0.01 s"),
-    "p1_h50": (1, "0.05 mm", "0.01 s"),
-    "p2_h100": (2, "0.1 mm", "0.01 s"),
-    "p2_h50": (2, "0.05 mm", "0.01 s"),
-    "p2_h50_dt005": (2, "0.05 mm", "0.005 s"),
+# name: (template, element degree of the temperature, mesh max_size, time step, SUPG
+# factor of the heat_transfer advection, inlet condition). Stage 1 (pde) has no
+# stabilisation and a Dirichlet inlet; stage 2a (ht) has SUPG, and either the
+# Dirichlet inlet or Danckwerts's ("dw": the conductive inflow equals
+# rho c_p u (T_inlet - T), the "Inflow" condition of the reference).
+VARIANTS: dict[str, tuple[str, int, str, str, float, str]] = {
+    "p1_h100": ("pde", 1, "0.1 mm", "0.01 s", 0.0, "dirichlet"),
+    "p1_h50": ("pde", 1, "0.05 mm", "0.01 s", 0.0, "dirichlet"),
+    "p2_h100": ("pde", 2, "0.1 mm", "0.01 s", 0.0, "dirichlet"),
+    "p2_h50": ("pde", 2, "0.05 mm", "0.01 s", 0.0, "dirichlet"),
+    "p2_h50_dt005": ("pde", 2, "0.05 mm", "0.005 s", 0.0, "dirichlet"),
+    "ht_p1_h100": ("ht", 1, "0.1 mm", "0.01 s", 1.0, "dirichlet"),
+    # SUPG off: the same discrete problem as p2_h50 (equivalence of the formulations).
+    "ht_p2_h50_nosupg": ("ht", 2, "0.05 mm", "0.01 s", 0.0, "dirichlet"),
+    "ht_p1_h100_dw": ("ht", 1, "0.1 mm", "0.01 s", 1.0, "danckwerts"),
+    "ht_p1_h50_dw": ("ht", 1, "0.05 mm", "0.01 s", 1.0, "danckwerts"),
+    "ht_p2_h50_dw": ("ht", 2, "0.05 mm", "0.01 s", 1.0, "danckwerts"),
 }
+DIRICHLET_INLET = "      - {type: temperature, boundaries: inlet, temperature: $T_inlet}\n"
+DANCKWERTS_INLET = (
+    "      - type: convection\n"
+    "        boundaries: inlet\n"
+    '        heat_transfer_coefficient: {expression: "rho*c_p*6*u_mean*y*(H_channel - y)'
+    '/H_channel^2"}\n'
+    "        external_temperature: $T_inlet\n"
+)
 
 # Formulas of the model (no data): mean velocity, residence time, outlet position.
 DERIVED = {
@@ -51,19 +75,24 @@ def load_local() -> dict:
 
 def build(name: str, local: dict) -> str:
     """Return the text of variant ``name``: the template with parameters and sweep."""
-    degree, mesh_size, dt = VARIANTS[name]
+    template, degree, mesh_size, dt, supg, inlet = VARIANTS[name]
     cases = local["cases"]
     first = next(iter(cases.values()))
     parameters = dict(local["parameters"])
     parameters.update({key: first[key] for key in SWEPT})
     parameters.update(DERIVED)
     parameters.update({"mesh_size": mesh_size, "degree": degree, "dt": dt})
+    if template == "ht":
+        parameters["supg"] = supg
     sweep = {
         "parameters": {key: [case[key] for case in cases.values()] for key in SWEPT},
         "combine": "zip",
     }
-    text = TEMPLATE.read_text(encoding="utf-8")
-    text = text.replace("name: pef_flow_chamber\n", f"name: {name}\n", 1)
+    text = TEMPLATES[template].read_text(encoding="utf-8")
+    text = re.sub(r"^name: \S+$", f"name: {name}", text, count=1, flags=re.MULTILINE)
+    if inlet == "danckwerts":
+        assert DIRICHLET_INLET in text, "the template's inlet condition changed"
+        text = text.replace(DIRICHLET_INLET, DANCKWERTS_INLET, 1)
     block = yaml.safe_dump({"parameters": parameters}, sort_keys=False, allow_unicode=True)
     text = text.replace("\ngeometry:\n", f"\n{block}\ngeometry:\n", 1)
     text += "\n" + yaml.safe_dump({"sweep": sweep}, sort_keys=False, allow_unicode=True)
