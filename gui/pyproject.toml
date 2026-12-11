@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-gui"
+version = "0.1.0"
+description = "Desktop interface of Omphys: build, validate and run a model (preview, ADR 0036)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Jânio Anselmo" },
+  { name = "Afrânio de Castro Antônio Júnior" },
+  { name = "Thiago Anselmo" },
+  { name = "Guilherme Brasil Pintarelli" },
+  { name = "Daniela Ota Hisayasu Suzuki" },
+]
+keywords = ["multiphysics", "simulation", "gui", "qt", "finite-elements"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    # Not published yet: a preview after M1 (ADR 0036, answer 8). Remove this line when the
+    # package joins scripts/release.py PACKAGES (after its PyPI trusted publisher is set up).
+    "Private :: Do Not Upload",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+# PySide6-Essentials: the Qt modules the GUI uses (Widgets, Gui, Core), without the add-ons
+# (WebEngine, 3D, Multimedia) of the PySide6 meta-package. The 3D view (PyVista) comes in M1 PR 9.
+dependencies = [
+    "omphys",
+    "omphys-runner",
+    "PySide6-Essentials>=6.8",
+    "ruamel.yaml>=0.18",
+]
+
+[project.gui-scripts]
+omphys-gui = "omphys_gui.qt.app:main"
+
+[project.urls]
+Homepage = "https://github.com/janioanselmo/Omphys"
+Documentation = "https://janioanselmo.github.io/Omphys/"
+Source = "https://github.com/janioanselmo/Omphys"
+Issues = "https://github.com/janioanselmo/Omphys/issues"
+Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_gui"]
+
+[tool.ruff]
+extend = "../pyproject.toml"

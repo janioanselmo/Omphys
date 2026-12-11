@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.outline import NodeKind, find, outline
+
+
+def test_outline_of_the_bio_example(examples: Path) -> None:
+    document = ModelDocument.open(examples / "bio" / "muscle_slab" / "model.yaml")
+    nodes = outline(document.data)
+    labels = [node.label for node in nodes]
+    assert labels == [
+        "muscle_slab",
+        "Geometry",
+        "Mesh",
+        "Materials",
+        "Physics",
+        "Studies",
+        "Probes",
+    ]
+    physics = nodes[4].children[0]
+    assert (physics.label, physics.detail, physics.kind) == ("tissue", "bioheat", NodeKind.ENTRY)
+    conditions = physics.children[0]
+    assert conditions.path == ("physics", "tissue", "boundary_conditions")
+    assert [(c.label, c.detail) for c in conditions.children] == [("1. convection", "surface")]
+    assert nodes[3].children[0].detail == "bio/muscle"
+
+
+def test_find_gives_the_deepest_node() -> None:
+    data = {
+        "physics": {
+            "heat": {"type": "heat_transfer", "boundary_conditions": [{"type": "temperature"}]}
+        }
+    }
+    nodes = outline(data)
+    node = find(nodes, ("physics", "heat", "boundary_conditions", 0, "value"))
+    assert node is not None
+    assert node.path == ("physics", "heat", "boundary_conditions", 0)
+    root = find(nodes, ("unknown",))
+    assert root is not None
+    assert root.kind is NodeKind.MODEL
+
+
+def test_outline_of_nothing_still_has_the_main_sections() -> None:
+    labels = [node.label for node in outline(None)]
+    assert labels == ["Model", "Geometry", "Mesh", "Materials", "Physics", "Studies"]
+
+
+def test_every_example_has_an_outline(examples: Path) -> None:
+    for file in sorted(examples.rglob("*.yaml")):
+        nodes = outline(ModelDocument.open(file).data)
+        physics = next(node for node in nodes if node.label == "Physics")
+        assert physics.children, file

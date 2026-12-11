@@ -1,0 +1,208 @@
+"""The panels of the main window: settings, problems, log and the 3D view's place."""
+
+from __future__ import annotations
+
+import io
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtWidgets import (
+    QLabel,
+    QPlainTextEdit,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+from ruamel.yaml import YAML
+
+from omphys_gui.model.document import KeyPath
+from omphys_gui.model.outline import OutlineNode
+
+
+def monospace() -> QFont:
+    """Return the system's fixed-width font, at the system's size (ADR 0036 §8)."""
+    return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+
+
+class SettingsPanel(QWidget):
+    """What the selected node of the tree holds.
+
+    M1 PR 6 shows the node's YAML, read only; the forms generated from the schema take
+    this place in PR 7.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.title = QLabel(self)
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
+        font = self.title.font()
+        font.setBold(True)
+        font.setPointSizeF(font.pointSizeF() * 1.2)
+        self.title.setFont(font)
+        self.detail = QLabel(self)
+        self.detail.setTextFormat(Qt.TextFormat.PlainText)
+        self.fragment = QPlainTextEdit(self)
+        self.fragment.setReadOnly(True)
+        self.fragment.setFont(monospace())
+        self.fragment.setAccessibleName(self.tr("Settings of the selected node (YAML)"))
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.title)
+        layout.addWidget(self.detail)
+        layout.addWidget(self.fragment, 1)
+        self.setAccessibleName(self.tr("Settings"))
+
+    def show_node(self, node: OutlineNode | None, value: Any) -> None:
+        """Show a node of the tree and its value."""
+        if node is None:
+            self.title.setText(self.tr("No selection"))
+            self.detail.setText("")
+            self.fragment.setPlainText("")
+            return
+        self.title.setText(node.label)
+        self.detail.setText(node.detail)
+        if node.path == ():
+            value = _scalars(value)
+        self.fragment.setPlainText(yaml_fragment(value))
+
+
+def yaml_fragment(value: Any) -> str:
+    """Write a value as YAML (block style, comments kept), for display."""
+    if value is None:
+        return ""
+    if not isinstance(value, Mapping | Sequence) or isinstance(value, str):
+        return str(value)
+    yaml = YAML(typ="rt")
+    yaml.width = 4096
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    stream = io.StringIO()
+    yaml.dump(value, stream)
+    return stream.getvalue()
+
+
+def _scalars(value: Any) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        return {}
+    return {
+        str(key): item
+        for key, item in value.items()
+        if not isinstance(item, Mapping | Sequence) or isinstance(item, str)
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class ProblemRow:
+    """One line of the problems panel.
+
+    Parameters
+    ----------
+    severity : str
+        ``error``, ``warning`` or ``note``.
+    message : str
+        What is wrong.
+    path : KeyPath, optional
+        Where in the model (empty for the model as a whole).
+    line : int or None, optional
+        1-based line of the text.
+    column : int or None, optional
+        1-based column, when known.
+    """
+
+    severity: str
+    message: str
+    path: KeyPath = ()
+    line: int | None = None
+    column: int | None = None
+
+    @property
+    def where(self) -> str:
+        """The key path as a dotted text, e.g. ``physics.heat.boundary_conditions[0]``."""
+        text = ""
+        for key in self.path:
+            text += f"[{key}]" if isinstance(key, int) else (f".{key}" if text else str(key))
+        return text
+
+
+class ProblemsPanel(QTreeWidget):
+    """The problems of the model: severity (icon and text, never colour alone), place, message.
+
+    Signals
+    -------
+    activated_problem(ProblemRow)
+        A problem was double-clicked or chosen with Enter: go to its place.
+    """
+
+    activated_problem = Signal(object)
+
+    SEVERITY_ICONS: Mapping[str, str] = {"error": "✖", "warning": "⚠", "note": "ℹ"}  # noqa: RUF001
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setColumnCount(4)
+        self.setHeaderLabels(
+            [self.tr("Severity"), self.tr("Where"), self.tr("Line"), self.tr("Message")]
+        )
+        self.setRootIsDecorated(False)
+        self.setAlternatingRowColors(True)
+        self.setAccessibleName(self.tr("Problems"))
+        self._rows: list[ProblemRow] = []
+        self.itemActivated.connect(self._activated)
+
+    @property
+    def rows(self) -> tuple[ProblemRow, ...]:
+        """The problems shown, in order."""
+        return tuple(self._rows)
+
+    def show_problems(self, rows: Sequence[ProblemRow]) -> None:
+        """Replace the problems shown."""
+        self.clear()
+        self._rows = list(rows)
+        for row in self._rows:
+            icon = self.SEVERITY_ICONS.get(row.severity, "")
+            item = QTreeWidgetItem(
+                [
+                    f"{icon} {row.severity}".strip(),
+                    row.where,
+                    "" if row.line is None else str(row.line),
+                    row.message,
+                ]
+            )
+            item.setToolTip(3, row.message)
+            self.addTopLevelItem(item)
+        for column in range(3):
+            self.resizeColumnToContents(column)
+
+    def _activated(self, item: QTreeWidgetItem, _column: int) -> None:
+        index = self.indexOfTopLevelItem(item)
+        if 0 <= index < len(self._rows):
+            self.activated_problem.emit(self._rows[index])
+
+
+class LogPanel(QPlainTextEdit):
+    """Messages of the GUI and, from PR 10, the engine's output."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setReadOnly(True)
+        self.setFont(monospace())
+        self.setMaximumBlockCount(20_000)
+        self.setAccessibleName(self.tr("Log"))
+
+    def write(self, line: str) -> None:
+        """Add a line at the end."""
+        self.appendPlainText(line)
+
+
+class ViewPlaceholder(QLabel):
+    """The place of the 3D view, which comes with the geometry preview (M1 PR 9)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setText(self.tr("3D view: comes with the geometry preview"))
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setWordWrap(True)
+        self.setMinimumWidth(200)
+        self.setAccessibleName(self.tr("3D view"))

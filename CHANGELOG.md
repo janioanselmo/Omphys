@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-gui` (`gui/`, ADR 0036 M1 PR 6, preview): main window (model tree, settings, YAML tab, problems, log, 3D placeholder), open/save keeping comments with `ruamel.yaml`, CI job *GUI* (pytest-qt offscreen, Linux and Windows).
 - `bioheat`: thermal damage feeding back into the blood perfusion (vascular stasis), option
   `perfusion_damage` (needs `thermal_damage: arrhenius`): `exponential`, ω_b = ω_b0 e^(−Ω)
   = ω_b0 (1 − F_d), or `stasis`, ω_b = 0 from Ω ≥ Ω_c (physics parameter `stasis_damage`,
