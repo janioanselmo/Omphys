@@ -82,7 +82,7 @@ studies:
 probes:
   outlet: {line: {from: [$x_outlet, 0 m], to: [$x_outlet, $H_channel], points: 201}}
   inlet: {line: {from: [$x_inlet, 0 m], to: [$x_inlet, $H_channel], points: 201}}
-  centre_line: {line: {from: [$x_inlet, $(H_channel/2)], to: [$x_outlet, $(H_channel/2)], points: 261}}
+  centre_line: {line: {from: [$x_inlet, $(H_channel/2)], to: [$x_outlet, $(H_channel/2)], points: 201}}
 
 output:
   formats: [xdmf, vtk]
