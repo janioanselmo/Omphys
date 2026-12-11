@@ -7,6 +7,7 @@
 ![status](https://img.shields.io/badge/status-pre--alpha-orange)
 [![PyPI](https://img.shields.io/pypi/v/omphys)](https://pypi.org/project/omphys/)
 ![python](https://img.shields.io/badge/python-3.12%2B-blue)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25076339.svg)](https://doi.org/10.5281/zenodo.25076339)
 ![license](https://img.shields.io/badge/license-BSD--3--Clause-green)
 ![CI](https://github.com/janioanselmo/Omphys/actions/workflows/ci.yml/badge.svg)
 
@@ -200,8 +201,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## Citing
 
-See [CITATION.cff](CITATION.cff). Each release is archived on Zenodo with a DOI (from the
-first release, 0.1.0, on).
+See [CITATION.cff](CITATION.cff). Each release is archived on Zenodo with a DOI: all versions
+at [10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339); 0.1.0 at
+[10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340).
 
 ## License
 
