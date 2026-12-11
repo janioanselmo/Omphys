@@ -11,7 +11,9 @@ Building the forms
 Each formulation builds its forms once per step with a context whose
 ``fields`` hold the other members' fields. A member's space exists only after
 its ``stationary`` has run, so the forms are first built on placeholders
-(cell-wise constants of the right shape) and the placeholders are then
+(continuous P1 functions of the right shape, not cell-wise constants, whose
+gradient UFL folds to zero, which would drop a ``diff`` of another field,
+ADR 0026) and the placeholders are then
 replaced (``ufl.replace``) by the members' functions; the contexts then hold
 the functions themselves, for the coupling terms, the boundary quantities and
 the derived fields. All members share one time constant. A coupling term
@@ -909,13 +911,19 @@ def _row_scales(zero: Sequence[float], current: Callable[[], Sequence[float]]) -
 
 
 def _placeholder(context: FenicsxContext, rank: FieldRank) -> Any:
-    """Return a cell-wise constant standing for a member's field until its space exists."""
+    """Return a function standing for a member's field until its space exists.
+
+    Continuous P1, not a cell-wise constant: UFL simplifies the gradient of a
+    cell-wise constant to zero when the form is written, so a coefficient
+    reading ``diff`` of another member's field would lose it before the
+    placeholder is replaced (ADR 0026, PR 7).
+    """
     from dolfinx import fem
 
     mesh = context.mesh
     if rank is FieldRank.VECTOR:
-        return fem.Function(fem.functionspace(mesh, ("DG", 0, (mesh.geometry.dim,))))
-    return fem.Function(fem.functionspace(mesh, ("DG", 0)))
+        return fem.Function(fem.functionspace(mesh, ("Lagrange", 1, (mesh.geometry.dim,))))
+    return fem.Function(fem.functionspace(mesh, ("Lagrange", 1)))
 
 
 def _others(
