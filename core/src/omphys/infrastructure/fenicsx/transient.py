@@ -1287,6 +1287,317 @@ class GeneralizedAlphaStepper:
         return self._total(self.kinetic), self._total(self.strain)
 
 
+class NewtonAlphaStepper:
+    r"""Advance a nonlinear second-order physics in time by generalized-alpha and Newton.
+
+    The nonlinear counterpart of :class:`GeneralizedAlphaStepper` (ADR 0028, its
+    note of 2026-12-11): each step solves, for the unknown displacement
+    :math:`u = u_{n+1}`,
+
+    .. math::
+
+        M a_{n+1-\alpha_m} + C v_{n+1-\alpha_f}
+        + R(u_{n+1-\alpha_f}; t_{n+1-\alpha_f}) = 0,
+        \qquad R(u) = a(u, \cdot) - L + N(u),
+
+    with Newmark's updates (:math:`a_{n+1}` and :math:`v_{n+1}` affine in
+    :math:`u`) and :math:`u_{n+1-\alpha_f} = (1 - \alpha_f) u + \alpha_f u_n`: the
+    generalized midpoint rule, which is :class:`GeneralizedAlphaStepper` when
+    :math:`N = 0`. ``rho_inf = 1`` gives the implicit midpoint rule
+    (:math:`\alpha_m = \alpha_f = 1/2`, Newmark's average acceleration), second
+    order, but for a nonlinear physics it does not conserve the energy and is not
+    unconditionally stable: the change of strain energy over a step is only the
+    midpoint quadrature of the internal work, and stiff modes the step does not
+    resolve can feed energy in (Simo and Tarnow, 1992). Measured on a cantilever
+    swinging its tip 0.2 m (neo-Hookean, plane stress, P2): the energy grew 6.3 % in
+    20 periods at T/80, faster every period, and blew up at T/40. So with
+    ``rho_inf = 1`` and a formulation that gives a discrete gradient
+    (``conserving``), the internal force of the step is
+    :math:`\bar N(u_n, u_{n+1})`, with :math:`(u_{n+1} - u_n) \cdot \bar N =
+    E(u_{n+1}) - E(u_n)` (Gonzalez, 2000): the step then conserves
+    :math:`\tfrac12 v \cdot M v + E(u)` exactly up to Newton's tolerance, still to
+    second order. Below 1, the generalized midpoint rule above. Newton's method
+    (:class:`~.nonlinear.NewtonSolver`, with the Jacobian UFL derives) starts each
+    step from :math:`u_n` with the Dirichlet values of :math:`t_{n+1}`: a
+    configuration known to be admissible. (A prediction with the old acceleration,
+    :math:`u_n + \Delta t v_n + \tfrac12 \Delta t^2 a_n`, inverted cells of the P1
+    space MMS at its first step, where the initial acceleration of the interpolated
+    state is large: ``ln J`` of NaN.)
+
+    Rayleigh damping is :math:`C = a_M M + b_K K_0`, with :math:`K_0` the tangent
+    stiffness of the reference configuration (:math:`a` plus the derivative of
+    :math:`N` at :math:`u = 0`): a constant matrix, so the damping stays linear
+    viscous and matches that of the linearised physics.
+
+    Parameters
+    ----------
+    forms, mass, time, velocity, spectral_radius, update, rayleigh
+        As in :class:`GeneralizedAlphaStepper`.
+    state : Any
+        The dolfinx function ``nonlinear`` is built on, with :math:`u^n`; each
+        step overwrites it with :math:`u^{n+1}`.
+    nonlinear : Any
+        UFL form ``N(u; v)`` built on ``state``.
+    options : Mapping
+        PETSc SNES options (see ``newton_options``).
+    prefix : str
+        PETSc options prefix, unique per solve.
+    energy : Any, optional
+        UFL functional :math:`E(u)` built on ``state`` whose derivative is the
+        conservative part of ``nonlinear`` (the strain energy of a hyperelastic
+        solid): :meth:`energies` reports :math:`\tfrac12 u \cdot K u + E(u)`.
+        Without it the stored energy is the internal work done so far,
+        :math:`\sum \Delta u \cdot N_{step}`.
+    conserving : callable, optional
+        ``conserving(previous)`` returns the formulation's discrete gradient
+        :math:`\bar N(u_n, u_{n+1}; v)` (or ``None``), built on ``state`` and ``previous``, with
+        :math:`(u_{n+1} - u_n) \cdot \bar N = E(u_{n+1}) - E(u_n)` exactly. With
+        ``rho_inf = 1`` it replaces :math:`N(u_{n+1/2})`, and the step conserves
+        the energy to Newton's tolerance (see the class docstring); otherwise it is
+        not used.
+    """
+
+    def __init__(
+        self,
+        forms: LinearForms,
+        mass: Any,
+        time: Any,
+        state: Any,
+        velocity: Any,
+        nonlinear: Any,
+        spectral_radius: float,
+        options: Mapping[str, Any],
+        prefix: str,
+        update: Callable[[], None] | None = None,
+        rayleigh: tuple[float, float] = (0.0, 0.0),
+        energy: Any = None,
+        conserving: Callable[[Any], Any] | None = None,
+    ) -> None:
+        """Build the residual of a step, its Newton solver and the energy forms."""
+        import ufl
+        from dolfinx import default_scalar_type, fem
+
+        space = forms.space
+        mesh = space.mesh
+        self.comm = mesh.comm
+        self.time = time
+        self.state = state
+        self.velocity = velocity
+        self.acceleration = fem.Function(space, name="acceleration")
+        self.update = update
+        self.options = dict(options)
+        self.prefix = prefix
+        self.bcs = list(forms.bcs)
+        self.alpha_m, self.alpha_f, self.beta, self.gamma = alpha_parameters(spectral_radius)
+        self.damping_mass, self.damping_stiffness = (float(c) for c in rayleigh)
+        self.previous = fem.Function(space)  # u_n
+        self.mass_weight = fem.Constant(mesh, default_scalar_type(1.0))
+        self.velocity_weight = fem.Constant(mesh, default_scalar_type(1.0))
+        self.on_mass = fem.Function(space)  # known part of a_{n+1-alpha_m}
+        self.on_damping = fem.Function(space)  # known part of v_{n+1-alpha_f}
+        self.increment = fem.Function(space)  # u_{n+1} - u_n
+        self.mid_velocity = fem.Function(space)  # v_{n+1-alpha_f}
+        u = state
+        internal = ufl.action(forms.a, u) + nonlinear
+        spatial = internal - forms.L
+        middle = {u: (1 - self.alpha_f) * u + self.alpha_f * self.previous}
+        stiffness = forms.a
+        if self.damping_stiffness:  # K_0: the tangent at the reference configuration
+            tangent = ufl.derivative(nonlinear, u, ufl.TrialFunction(space))
+            stiffness = forms.a + ufl.replace(tangent, {u: fem.Function(space)})
+        residual = self.mass_weight * ufl.action(mass, u) + ufl.action(mass, self.on_mass)
+        start = -spatial
+        dissipation = None
+        for coefficient, form in ((self.damping_mass, mass), (self.damping_stiffness, stiffness)):
+            if not coefficient:
+                continue
+            residual += coefficient * (
+                self.velocity_weight * ufl.action(form, u) + ufl.action(form, self.on_damping)
+            )
+            start -= coefficient * ufl.action(form, velocity)
+            term = coefficient * ufl.action(ufl.action(form, self.mid_velocity), self.increment)
+            dissipation = term if dissipation is None else dissipation + term
+        gradient = None
+        if conserving is not None and spectral_radius == 1:
+            gradient = conserving(self.previous)
+        self.conserving = gradient is not None
+        """Whether the step uses the formulation's discrete gradient (see the class docstring)."""
+        internal_step = ufl.replace(nonlinear, middle) if gradient is None else gradient
+        linear_part = ufl.action(forms.a, u) - forms.L
+        residual += ufl.replace(linear_part, middle) + internal_step
+        self.newton = NewtonSolver(residual, u, self.bcs, self.options, prefix)
+        self.mass_form = fem.form(mass)
+        self.initial_rhs = fem.form(start)
+        self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
+        quadratic = 0.5 * ufl.action(ufl.action(forms.a, u), u)
+        self.stored = fem.form(quadratic + energy if energy is not None else quadratic)
+        self.internal_work = None
+        if energy is None:  # the internal work of the nonlinear terms, step by step
+            self.internal_work = fem.form(ufl.action(internal_step, self.increment))
+        self.accumulated = 0.0
+        self.load_work = fem.form(ufl.action(forms.L, self.increment))
+        self.dissipation = None if dissipation is None else fem.form(dissipation)
+        self.work = 0.0
+        """Work of the loads of ``L`` since the start, in J (J/m in plane 2D)."""
+        self.dissipated = 0.0
+        """Energy taken out by the Rayleigh damping since the start, in J (J/m in plane 2D)."""
+        self.residual = spatial
+        """UFL residual ``a(u) - L + N(u)`` at the state, for the boundary reactions."""
+
+    def __enter__(self) -> NewtonAlphaStepper:
+        """Return the stepper."""
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        """Free the PETSc objects."""
+        self.close()
+
+    def close(self) -> None:
+        """Free the PETSc objects of the Newton solver."""
+        self.newton.close()
+
+    @property
+    def statistics(self) -> NewtonStatistics:
+        """Counts of Newton's method over every step."""
+        return self.newton.statistics
+
+    def start(self, at: float) -> None:
+        """Compute the initial acceleration from ``M a0 = L(t0) - a(u0) - N(u0) - C v0``.
+
+        ``at`` is the initial time, in s. Constrained degrees of freedom start
+        with zero acceleration.
+
+        Raises
+        ------
+        SimulationError
+            If the linear solver does not converge.
+        """
+        from dolfinx.fem.petsc import assemble_matrix, assemble_vector, create_vector
+        from petsc4py import PETSc
+
+        self.time.value = at
+        if self.update is not None:
+            self.update()
+        space = self.acceleration.function_space
+        matrix = assemble_matrix(self.mass_form, bcs=self.bcs)
+        matrix.assemble()
+        vector = create_vector(space)
+        solution = vector.duplicate()
+        with vector.localForm() as local:
+            local.set(0.0)
+        assemble_vector(vector, self.initial_rhs)
+        vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+        with vector.localForm() as local:
+            for bc in self.bcs:
+                local.array[bc.dof_indices()[0]] = 0.0
+        solver = PETSc.KSP().create(self.comm)
+        solver.setOptionsPrefix(self.prefix + "initial_")
+        settings = PETSc.Options()
+        linear = {k: v for k, v in self.options.items() if not k.startswith("snes_")}
+        for key, value in linear.items():
+            settings[f"{self.prefix}initial_{key}"] = value
+        solver.setFromOptions()
+        for key in linear:
+            del settings[f"{self.prefix}initial_{key}"]
+        solver.setOperators(matrix)
+        try:
+            solver.solve(vector, solution)
+            reason = solver.getConvergedReason()
+            if reason < 0:
+                msg = f"linear solver did not converge at t = {at:g} s (PETSc reason {reason})"
+                raise SimulationError(msg)
+            solution.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
+            with solution.localForm() as local:
+                self.acceleration.x.array[:] = local.array_r
+        finally:
+            solver.destroy()
+            matrix.destroy()
+            vector.destroy()
+            solution.destroy()
+
+    def advance(self, new_time: float, dt: float) -> Any:
+        r"""Solve for the state at ``new_time`` (s), one step ``dt`` (s) after the current one.
+
+        Returns
+        -------
+        Any
+            The state function, now holding :math:`u^{n+1}`; :attr:`velocity` and
+            :attr:`acceleration` hold :math:`\dot u^{n+1}` and :math:`\ddot u^{n+1}`.
+
+        Raises
+        ------
+        SimulationError
+            If Newton's method does not converge.
+        """
+        a_m, a_f, beta, gamma = self.alpha_m, self.alpha_f, self.beta, self.gamma
+        u0 = self.state.x.array.copy()
+        v0 = self.velocity.x.array.copy()
+        a0 = self.acceleration.x.array.copy()
+        c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
+        g0, g1, g2 = gamma / (beta * dt), 1 - gamma / beta, dt * (1 - gamma / (2 * beta))
+        self.mass_weight.value = (1 - a_m) * c0
+        self.velocity_weight.value = (1 - a_f) * g0
+        self.on_mass.x.array[:] = (1 - a_m) * (-c0 * u0 - c1 * v0 - c2 * a0) + a_m * a0
+        self.on_damping.x.array[:] = (1 - a_f) * (-g0 * u0 + g1 * v0 + g2 * a0) + a_f * v0
+        self.previous.x.array[:] = u0
+        self.time.value = new_time
+        if self.update is not None:  # Dirichlet data at the new time level
+            self.update()
+        for bc in self.bcs:  # Newton starts from u_n with the new Dirichlet values
+            bc.set(self.state.x.array)
+        self.state.x.scatter_forward()
+        self.time.value = new_time - a_f * dt  # loads at t_{n+1-alpha_f}
+        try:
+            self.newton.solve()
+        except SimulationError as error:
+            self.state.x.array[:] = u0
+            raise SimulationError(f"at t = {new_time:g} s: {error}") from error
+        u = self.state.x.array
+        a = self.acceleration.x.array
+        a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
+        v = self.velocity.x.array
+        v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+        self.increment.x.array[:] = u - u0
+        self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
+        self.work += self._total(self.load_work)  # with the loads still at t_{n+1-alpha_f}
+        if self.internal_work is not None:
+            self.accumulated += self._total(self.internal_work)
+        if self.dissipation is not None:
+            self.dissipated += self._total(self.dissipation)
+        self.time.value = new_time
+        return self.state
+
+    def _total(self, form: Any) -> float:
+        """Assemble a scalar form over every process."""
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        return float(self.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM))
+
+    def energies(self) -> tuple[float, float]:
+        r"""Return the kinetic and stored energies, in J (J/m in plane 2D), over every process.
+
+        ``1/2 v.M v`` and ``1/2 u.K u + E(u)`` (or the internal work done, without
+        ``energy``). With :attr:`work` and :attr:`dissipated` the balance
+        ``kinetic + stored + dissipated = kinetic_0 + stored_0 + work`` holds to the
+        scheme's accuracy: the step's change of :math:`E` is approximated by the
+        internal work at :math:`u_{n+1-\alpha_f}` (see the class docstring).
+        """
+        stored = self._total(self.stored)
+        if self.internal_work is not None:
+            stored += self.accumulated
+        return self._total(self.kinetic), stored
+
+
+SecondOrderStepper = GeneralizedAlphaStepper | NewtonAlphaStepper
+"""A stepper of :func:`integrate_second_order`: linear, or with Newton's method."""
+
+
 def integrate_second_order(
     context: FenicsxContext,
     forms: LinearForms,
@@ -1296,12 +1607,15 @@ def integrate_second_order(
     step: Transient,
     petsc_options: Mapping[str, Any],
     prefix: str,
-    write: Callable[[float, GeneralizedAlphaStepper], None] | None = None,
+    write: Callable[[float, SecondOrderStepper], None] | None = None,
     rayleigh: tuple[float, float] = (0.0, 0.0),
     observe: Callable[[float, Any], None] | None = None,
     steps: StepStatistics | None = None,
-) -> GeneralizedAlphaStepper:
-    """Integrate a linear second-order physics over a transient step (ADR 0028).
+    nonlinear: NonlinearTerms | None = None,
+    energy: Any = None,
+    conserving: Callable[[Any], Any] | None = None,
+) -> SecondOrderStepper:
+    """Integrate a second-order physics over a transient step (ADR 0028).
 
     Parameters
     ----------
@@ -1324,10 +1638,17 @@ def integrate_second_order(
         Called with ``(time, state)`` at the start and after every accepted step.
     steps : StepStatistics, optional
         Receives the counts of adaptive time stepping (see :func:`_march_second_order`).
+    nonlinear : NonlinearTerms, optional
+        Nonlinear terms of the formulation, built on ``state``: each step is then
+        solved by Newton's method (:class:`NewtonAlphaStepper`, with the SNES
+        options of ``step.solver``).
+    energy, conserving : optional
+        The functional ``E(u)`` of the nonlinear terms, built on ``state``, and the
+        discrete gradient (see :class:`NewtonAlphaStepper`).
 
     Returns
     -------
-    GeneralizedAlphaStepper
+    SecondOrderStepper
         The closed stepper (its PETSc objects freed; its dolfinx functions,
         such as the final acceleration, stay usable).
 
@@ -1340,18 +1661,37 @@ def integrate_second_order(
     times = step.span.times
     last = len(times) - 1
     update = context.update if context.time_dependent_conditions else None
-    stepper = GeneralizedAlphaStepper(
-        forms,
-        mass,
-        context.time,
-        state,
-        velocity,
-        step.spectral_radius,
-        petsc_options,
-        prefix,
-        update,
-        rayleigh,
-    )
+    stepper: SecondOrderStepper
+    if nonlinear is not None:
+        stepper = NewtonAlphaStepper(
+            forms,
+            mass,
+            context.time,
+            state,
+            velocity,
+            nonlinear.form,
+            step.spectral_radius,
+            newton_options(step.solver, petsc_options),
+            prefix,
+            update,
+            rayleigh,
+            energy,
+            conserving,
+        )
+        stepper.newton.continuation = step.adaptive is None  # adaptive: shrink the step
+    else:
+        stepper = GeneralizedAlphaStepper(
+            forms,
+            mass,
+            context.time,
+            state,
+            velocity,
+            step.spectral_radius,
+            petsc_options,
+            prefix,
+            update,
+            rayleigh,
+        )
     with stepper:
         stepper.start(times[0])
         if observe is not None:
@@ -1374,9 +1714,9 @@ def integrate_second_order(
 
 
 def _march_second_order(
-    stepper: GeneralizedAlphaStepper,
+    stepper: SecondOrderStepper,
     step: Transient,
-    write: Callable[[float, GeneralizedAlphaStepper], None] | None,
+    write: Callable[[float, SecondOrderStepper], None] | None,
     observe: Callable[[float, Any], None] | None,
 ) -> StepStatistics:
     r"""Integrate over ``step.span`` with adaptive steps and the Zienkiewicz-Xie estimate.
@@ -1413,13 +1753,13 @@ def _march_second_order(
             new = controller.propose(now, target)
             dt = new - now
             start = [f.x.array.copy() for f in functions]
-            totals = stepper.work, stepper.dissipated
+            totals = _totals(stepper)
             try:
                 stepper.advance(new, dt)
             except SimulationError as error:
                 for f, values in zip(functions, start, strict=True):
                     f.x.array[:] = values
-                stepper.work, stepper.dissipated = totals
+                _restore_totals(stepper, totals)
                 controller.fail(dt)
                 if controller.exhausted:
                     msg = (
@@ -1450,7 +1790,7 @@ def _march_second_order(
                 continue
             for f, values in zip(functions, start, strict=True):
                 f.x.array[:] = values
-            stepper.work, stepper.dissipated = totals
+            _restore_totals(stepper, totals)
             if controller.exhausted:
                 msg = (
                     f"adaptive time step fell below min_step ({controller.min_step:g} s) "
@@ -1461,3 +1801,15 @@ def _march_second_order(
         if write is not None and (number % step.output_every == 0 or number == last):
             write(target, stepper)
     return controller.statistics
+
+
+def _totals(stepper: SecondOrderStepper) -> tuple[float, float, float]:
+    """Return the running work, dissipation and (Newton) internal work of a stepper."""
+    return stepper.work, stepper.dissipated, getattr(stepper, "accumulated", 0.0)
+
+
+def _restore_totals(stepper: SecondOrderStepper, totals: tuple[float, float, float]) -> None:
+    """Put back the totals of :func:`_totals` after a rejected step."""
+    stepper.work, stepper.dissipated = totals[0], totals[1]
+    if isinstance(stepper, NewtonAlphaStepper):
+        stepper.accumulated = totals[2]
