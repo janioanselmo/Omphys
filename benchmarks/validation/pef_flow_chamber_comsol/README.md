@@ -159,13 +159,18 @@ or kelvin differences, which give none of the reference's values.
   moves up by 2.4–3.1 % of the rise in the outlet temperature (2.7–3.3 % in the rise,
   3.2–3.5 % in the largest temperature); most of it is the relative tolerance 0.01 of its
   time stepping. The uniform inlet itself adds only 0.4–0.6 % of the rise over the
-  developed one (`plug_m2_r6` against `dev_m2_r6`). The reference is converged at
-  `dev_m2_r6`: 4× finer moves it by at most 0.015 K.
+  developed one (`plug_m2_r6` against `dev_m2_r6`). Convergence of the reference, checked
+  in all seven cases with a mesh 4× finer each way (400 × 160, tolerance 1e-6), at every
+  output time: the developed-inlet model moves by at most 0.035 K (0.08 % of the rise),
+  the uniform-inlet one by at most 0.074 K (0.20 %). The published run is the only one
+  that is not converged.
 - **Stage 2a against E3 (`dev_m2_r6`), every output time, every case:**
   - `ht_p2_h50_dw` (P2, 0.05 mm, SUPG, Danckwerts inlet): largest difference 0.019 K in
     the outlet temperature, 0.022 K in the rise and 0.019 K in the largest temperature;
     **passes max(spread, 0.02 K) in all seven cases.** Its mean inlet temperature matches
-    the reference's to 0.002 K.
+    the reference's to 0.002 K. Against the 4× mesh (`dev_m4_r6`) it is within 0.029 K
+    (0.08 % of the rise) everywhere; there the reference's own spread is smaller, and four
+    cases exceed the 0.02 K floor by at most 0.009 K.
   - With the Dirichlet inlet (`p2_h50`, `ht_p2_h50_nosupg`) the outlet and largest
     temperatures are as close (≤ 0.016 K), but the rise is off by the reference's inlet
     excess (0.02–0.08 K): a difference of the inlet condition, not of the solution.
