@@ -21,6 +21,7 @@ from omphys.application.use_cases.list_modules import (
 from omphys.application.use_cases.run_model import RunReport, run_model
 from omphys.application.use_cases.sweep_model import SerialPointRunner, SweepReport, sweep_model
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.application.use_cases.validate_model import validate_text as validate_text_use_case
 from omphys.application.use_cases.verify_model import VerificationReport, verify_model
 from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
@@ -111,6 +112,64 @@ def validate(
         YamlDocumentReader(),
         EntryPointPhysicsCatalog(),
         _material_library(model_file, material_folders),
+        EntryPointCouplingCatalog(),
+        parameter_overrides(parameters),
+    )
+
+
+def validate_text(
+    text: str,
+    base_folder: str | Path | None = None,
+    material_folders: Iterable[str | Path] = (),
+    *,
+    origin: str = "<text>",
+    parameters: ParameterValues | None = None,
+) -> ValidationReport:
+    """Check a model given as text, without a file: the live validation of an editor (ADR 0036).
+
+    The same checks as :func:`validate`, with every problem located by key
+    path (``problem.location``, ``problem.field``), line and, for YAML syntax
+    and expressions, column.
+
+    Parameters
+    ----------
+    text : str
+        The model, in YAML.
+    base_folder : str or Path, optional
+        The folder the model belongs to: its ``materials/`` and
+        ``data/materials/`` are searched for library materials, as next to a
+        model file. The current folder when omitted.
+    material_folders : iterable of str or Path, optional
+        Material library folders, searched first.
+    origin : str, optional
+        Name of the model in the problems (e.g. the path of the file being
+        edited); ``"<text>"`` by default.
+    parameters : mapping, optional
+        Values that replace those of the model's ``parameters`` block (ADR 0031).
+
+    Returns
+    -------
+    ValidationReport
+        As :func:`validate`.
+
+    Raises
+    ------
+    DomainError
+        If a value of ``parameters`` cannot be read.
+
+    Examples
+    --------
+    >>> from omphys.interfaces.api import validate_text
+    >>> report = validate_text("schema_version: 1" + chr(10) + "name: [")
+    >>> report.ok, report.problems[0].line
+    (False, 2)
+    """
+    return validate_text_use_case(
+        text,
+        origin,
+        YamlDocumentReader(),
+        EntryPointPhysicsCatalog(),
+        _material_library_in(Path(base_folder or Path.cwd()), material_folders),
         EntryPointCouplingCatalog(),
         parameter_overrides(parameters),
     )
@@ -364,8 +423,14 @@ def mesh_groups(path: str | Path) -> tuple[MeshGroup, ...]:
 def _material_library(
     model_file: Path, material_folders: Iterable[str | Path]
 ) -> YamlMaterialLibrary:
+    return _material_library_in(model_file.parent, material_folders)
+
+
+def _material_library_in(
+    base_folder: Path, material_folders: Iterable[str | Path]
+) -> YamlMaterialLibrary:
     folders = [Path(f) for f in material_folders]
-    for base in (model_file.parent, Path.cwd()):
+    for base in (base_folder, Path.cwd()):
         folders.extend(base / folder for folder in DEFAULT_MATERIAL_FOLDERS)
     return YamlMaterialLibrary(dict.fromkeys(folders))
 

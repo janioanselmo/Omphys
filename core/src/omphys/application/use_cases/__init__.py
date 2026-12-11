@@ -13,7 +13,12 @@ from omphys.application.use_cases.list_modules import (
     list_modules,
 )
 from omphys.application.use_cases.run_model import RunReport, run_model
-from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.application.use_cases.validate_model import (
+    ValidationReport,
+    validate_document,
+    validate_model,
+    validate_text,
+)
 
 __all__ = [
     "InterfaceReport",
@@ -24,5 +29,7 @@ __all__ = [
     "list_interfaces",
     "list_modules",
     "run_model",
+    "validate_document",
     "validate_model",
+    "validate_text",
 ]

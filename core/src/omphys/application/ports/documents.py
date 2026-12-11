@@ -22,12 +22,26 @@ class DocumentError(Exception):
         File or other source of the document.
     line : int or None, optional
         1-based line of the problem, when known.
+    column : int or None, optional
+        1-based column of the problem in that line, when known.
+    location : Location, optional
+        Path to the value at fault (e.g. a repeated key), when known.
     """
 
-    def __init__(self, message: str, origin: str, line: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        origin: str,
+        line: int | None = None,
+        *,
+        column: int | None = None,
+        location: Location = (),
+    ) -> None:
         self.message = message
         self.origin = origin
         self.line = line
+        self.column = column
+        self.location = location
         where = f"{origin}:{line}" if line is not None else origin
         super().__init__(f"{where}: {message}")
 
@@ -69,5 +83,19 @@ class DocumentReader(Protocol):
         ------
         DocumentError
             If the file is missing or malformed.
+        """
+        ...
+
+
+class DocumentParser(Protocol):
+    """Something that parses a document from its text (e.g. an editor's buffer, ADR 0036)."""
+
+    def parse(self, text: str, origin: str) -> SourceDocument:
+        """Parse a document; ``origin`` names it in messages.
+
+        Raises
+        ------
+        DocumentError
+            If the text is malformed.
         """
         ...

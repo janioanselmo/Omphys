@@ -674,7 +674,7 @@ class _Converter:
         context = str(doc.type)
         scope = self.scope_of(interface, label)
         if specs is None and interface is not None:  # unknown type: say that, not more
-            return self.attempt(where, partial(build, scope=scope), doc, interface)
+            return self.attempt((*where, "type"), partial(build, scope=scope), doc, interface)
         good = True
         for name, value in (doc.model_extra or {}).items():
             checked = self.attempt(
@@ -685,7 +685,10 @@ class _Converter:
                 self.warn((*where, name), checked, scope)
         if not good:
             return None
-        return self.attempt(where, partial(build, scope=scope), doc, interface)
+        # The build reports unknown parameters first: point at the first of them.
+        unknown = [name for name in doc.model_extra or {} if specs and name not in by_name]
+        at = (*where, unknown[0]) if unknown and interface is not None else where
+        return self.attempt(at, partial(build, scope=scope), doc, interface)
 
     def configure(
         self, label: str, doc: PhysicsDoc, physics: ConfigurablePhysics
@@ -910,7 +913,7 @@ class _Converter:
                 _parameters(doc.model_extra, interface.parameters),
             )
 
-        return self.attempt(where, build)
+        return self.attempt(_coupling_location(where, doc, interface), build)
 
     def discretization(
         self,
@@ -1084,6 +1087,21 @@ def _initial(
     if interface is not None:
         check_initial_value(interface.initial_target(variable), v, scope=scope)
     return InitialCondition(Identifier(variable), v)
+
+
+def _coupling_location(
+    where: Location, doc: CouplingDoc, interface: CouplingInterface
+) -> Location:
+    """Where the check of a whole coupling points: its roles, regions or first unknown key."""
+    roles = {str(role.name) for role in interface.roles}
+    bound = list(doc.physics.values())
+    if set(doc.physics) != roles or len(set(bound)) != len(bound):
+        return (*where, "physics")
+    if len(set(doc.regions)) != len(doc.regions):
+        return (*where, "regions")
+    names = {str(spec.name) for spec in interface.parameters}
+    unknown = [name for name in doc.model_extra or {} if name not in names]
+    return (*where, unknown[0]) if unknown else where
 
 
 def _parameter(
