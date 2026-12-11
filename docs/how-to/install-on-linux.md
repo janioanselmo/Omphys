@@ -61,7 +61,7 @@ each form with the environment's C compiler, which it finds on the `PATH`.
 
 `<prefix>/share/omphys/licences.md` (also attached to the release as
 `Omphys-<version>-Linux-x86_64-licences.md`) lists every package, version and licence; the
-licence texts are in `<prefix>/share/licenses/conda/<package>/` and in each Python package's
+licence texts are in `<prefix>/share/licenses/conda/<package>-<version>-<build>/` and in each Python package's
 `*.dist-info` folder. The inventory says where the sources are (ADR 0030, section 5).
 
 ## macOS
