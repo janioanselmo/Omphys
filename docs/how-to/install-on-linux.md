@@ -8,7 +8,8 @@ It holds the same locked environment as the engine image and the WSL distributio
 (`conda-lock.yml`) plus the released Omphys packages.
 
 Needs a 64-bit x86 Linux (glibc 2.28 or later, as conda-forge's packages) and about
-INSTALLED_SIZE of disk. On Windows, see [Use Omphys on Windows](use-on-windows.md).
+3.3 GB of disk (measured 11/12/2026 for 0.1.0 in WSL Ubuntu 26.04: a 730 MB installer,
+64 s to install). On Windows, see [Use Omphys on Windows](use-on-windows.md).
 
 ## Install
 

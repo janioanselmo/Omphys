@@ -481,6 +481,10 @@ same inputs as the engine image (Decision 1), so that Linux users get one file n
   solved with 1 and 2 MPI processes. `release.yml` attaches the installer and its inventory
   after the `.wsl` and appends their SHA-256 to `Omphys-<version>-SHA256SUMS.txt`; the
   installer job does not gate the PyPI upload (the image does).
+- **Measured** (2026-12-11, 0.1.0 wheels, WSL Ubuntu 26.04, constructor 3.17.3): installer
+  **730 MB** (the *≈ 0.66 GB* estimate of Option A); batch install **64 s**; installed size
+  **3.3 GB**; `examples/thermal/heated_plate` solved through the launcher from `env -i` in
+  5 s (322.011 K, 2000 W/m, as its README). CI numbers in the run summary of `installer.yml`.
 - **macOS: not built.** `conda-lock.yml` covers `linux-64` only (`metadata.platforms`), and
   the installer is built from the lock. Next: add `osx-arm64` (and `osx-64` while
   conda-forge builds it) to the lock (*To measure*), then run the same job on a macOS runner
