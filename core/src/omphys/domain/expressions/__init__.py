@@ -34,9 +34,17 @@ from omphys.domain.expressions.nodes import (
     Variable,
     dependence_of,
 )
-from omphys.domain.expressions.parser import FUNCTIONS, MAX_DEPTH, MAX_LENGTH, MAX_NESTING, parse
+from omphys.domain.expressions.parser import (
+    CHAIN_LIMIT,
+    FUNCTIONS,
+    MAX_DEPTH,
+    MAX_LENGTH,
+    MAX_NESTING,
+    parse,
+)
 
 __all__ = [
+    "CHAIN_LIMIT",
     "CONSTANTS",
     "COORDINATES",
     "DIFF",

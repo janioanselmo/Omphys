@@ -22,6 +22,18 @@ node; ``grad``, ``dot`` and ``inner`` are calls. The checker allows these four
 only in a weak form (ADR 0026, item 8).
 
 So ``-2^2`` is ``-(2^2)``, ``2^3^2`` is ``2^(3^2)`` and ``t/30[s]`` is ``t/(30 s)``.
+
+**Long expressions** (ADR 0041). The text may hold up to :data:`MAX_LENGTH`
+characters, enough for a train of a thousand pulses written as a sum. The
+parser, the checker and the translation to UFL walk the tree recursively, so
+what bounds their work and their stack is the depth of the tree, not the length
+of the text: a chain of more than :data:`CHAIN_LIMIT` operands of one level
+(``a + b - c + ...``, ``a*b/c*...``, ``p or q or ...``) is built as a balanced
+tree, with the same value (``a - b + c - d`` is ``(a - b) + (c - d)``; a right
+half that starts with ``-`` or ``/`` is subtracted or divided as a whole, with
+its signs flipped), so its depth grows as the logarithm of its length and
+:data:`MAX_DEPTH` still holds. Shorter chains are built from left to right, as
+written. Only the order of the floating-point operations of long chains changes.
 """
 
 from __future__ import annotations
@@ -30,6 +42,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import lru_cache
 
 from omphys.domain.expressions.errors import ExpressionError
 from omphys.domain.expressions.nodes import (
@@ -50,10 +63,17 @@ from omphys.domain.expressions.nodes import (
     Variable,
     children,
 )
-from omphys.domain.shared import DIMENSIONLESS, DomainError, Quantity
+from omphys.domain.shared import DIMENSIONLESS, Dimension, DomainError, Quantity
 
-MAX_LENGTH = 2000
-"""Longest expression accepted, in characters."""
+MAX_LENGTH = 500_000
+"""Longest expression accepted, in characters (ADR 0041; 2000 before).
+
+About five seconds to parse and check at the limit; the work grows linearly with
+the text and the stack with the depth of the tree, which :data:`MAX_DEPTH` bounds.
+"""
+
+CHAIN_LIMIT = 32
+"""Most operands of one level built from left to right; longer chains are balanced (ADR 0041)."""
 
 MAX_DEPTH = 200
 """Deepest expression tree accepted; each operator or call is one level."""
@@ -203,6 +223,32 @@ def parse(text: str) -> Node:
     return _Parser(text, tokenize(text)).parse()
 
 
+@lru_cache(maxsize=4096)
+def _literal_value(number: str, unit: str | None) -> tuple[float, Dimension, bool]:
+    """SI value, dimension and absoluteness of a number with an optional unit, cached.
+
+    A long expression repeats a few literals many times; pint reads each unit once.
+
+    Raises
+    ------
+    DomainError
+        If the unit is unknown or the value is not finite.
+    """
+    if unit is None:
+        return Quantity.dimensionless(float(number)).si_value, DIMENSIONLESS, False
+    value = Quantity.of(float(number), unit)
+    absolute = value != Quantity.of(float(number), unit, difference=True)
+    return value.si_value, value.dimension, absolute
+
+
+@dataclass(frozen=True, slots=True)
+class _Term:
+    """An operand of a chain and the operator before it (``None`` for the first)."""
+
+    token: Token | None
+    node: Node
+
+
 class _Parser:
     """Recursive-descent parser over a token list."""
 
@@ -275,12 +321,53 @@ class _Parser:
         return self.logical("and", self.negation)
 
     def logical(self, word: str, operand: Callable[[], Node]) -> Node:
-        left = operand()
-        while self.at(word):
+        return self.chain(operand, word, word)
+
+    def chain(self, operand: Callable[[], Node], direct: str, inverse: str) -> Node:
+        """Read ``operand (op operand)*`` with ``op`` one of ``direct`` and ``inverse``.
+
+        Up to :data:`CHAIN_LIMIT` operands the tree is built from left to right;
+        a longer chain is balanced (see the module's docstring).
+        """
+        terms: list[_Term] = [_Term(None, operand())]
+        while self.at(direct, inverse):
             token = self.advance()
-            right = operand()
-            left = self.node(Binary(word, left, right, left.start, right.end, token.start))
-        return left
+            terms.append(_Term(token, operand()))
+        if len(terms) <= CHAIN_LIMIT:
+            left = terms[0].node
+            for term in terms[1:]:
+                assert term.token is not None
+                right = term.node
+                left = self.node(
+                    Binary(term.token.text, left, right, left.start, right.end, term.token.start)
+                )
+            return left
+        signed = [
+            (direct != inverse and term.token is not None and term.token.text == inverse, term)
+            for term in terms
+        ]
+        return self.balanced(signed, direct, inverse)
+
+    def balanced(self, terms: list[tuple[bool, _Term]], direct: str, inverse: str) -> Node:
+        """Build ``t0 op1 t1 op2 t2 ...`` as a balanced tree; the first term is not inverted.
+
+        Each term carries whether it is inverted (follows ``inverse``). The right
+        half is joined with ``direct`` if its first term is not inverted, else with
+        ``inverse`` and its own inversions flipped, which keeps the value.
+        """
+        if len(terms) == 1:
+            return terms[0][1].node
+        middle = len(terms) // 2
+        left = self.balanced(terms[:middle], direct, inverse)
+        rest = terms[middle:]
+        flipped = rest[0][0]
+        if flipped:
+            rest = [(not inverted, term) for inverted, term in rest]
+        right = self.balanced(rest, direct, inverse)
+        token = terms[middle][1].token
+        assert token is not None
+        operator = inverse if flipped else direct
+        return self.node(Binary(operator, left, right, left.start, right.end, token.start))
 
     def negation(self) -> Node:
         if self.at("not"):
@@ -301,20 +388,10 @@ class _Parser:
         return self.node(Binary(token.text, left, right, left.start, right.end, token.start))
 
     def sum(self) -> Node:
-        left = self.product()
-        while self.at("+", "-"):
-            token = self.advance()
-            right = self.product()
-            left = self.node(Binary(token.text, left, right, left.start, right.end, token.start))
-        return left
+        return self.chain(self.product, "+", "-")
 
     def product(self) -> Node:
-        left = self.unary()
-        while self.at("*", "/"):
-            token = self.advance()
-            right = self.unary()
-            left = self.node(Binary(token.text, left, right, left.start, right.end, token.start))
-        return left
+        return self.chain(self.unary, "*", "/")
 
     def unary(self) -> Node:
         if self.at("-", "+"):
@@ -362,20 +439,11 @@ class _Parser:
         raise self.fail(f"expected a value, got {self.describe(token)}")
 
     def literal(self, token: Token) -> Literal:
-        number = float(token.text)
-        if token.unit is None:
-            try:
-                value = Quantity.dimensionless(number)
-            except DomainError as error:
-                raise self.fail(str(error), token) from error
-            return Literal(value.si_value, DIMENSIONLESS, token.start, token.end)
         try:
-            value = Quantity.of(number, token.unit)
-            absolute = value != Quantity.of(number, token.unit, difference=True)
-            dimension = value.dimension
+            value, dimension, absolute = _literal_value(token.text, token.unit)
         except DomainError as error:
             raise self.fail(str(error), token) from error
-        return Literal(value.si_value, dimension, token.start, token.end, token.unit, absolute)
+        return Literal(value, dimension, token.start, token.end, token.unit or "", absolute)
 
     def derivative(self, arguments: list[Node], start: int, end: int) -> Derivative:
         """Read ``diff(field, coordinate)``: two bare names, a field and a spatial coordinate."""

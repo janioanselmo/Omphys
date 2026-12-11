@@ -1335,9 +1335,12 @@ degree is a difference, and `[delta_degC]` writes a difference explicitly. So
 a temperature difference, and suggests `5[K]` or `5[delta_degC]`; the model is
 still valid.
 
-**Limits.** At most 2000 characters, 50 nested parentheses, calls or prefix
+**Limits.** At most 500 000 characters, 50 nested parentheses, calls or prefix
 operators, and a tree 200 operations deep. Line breaks and tabs count as spaces,
-so long expressions may use YAML block scalars.
+so long expressions may use YAML block scalars. A chain of more than 32 operands
+of one level (`a + b - c + ...`, `a*b/c*...`, `p or q or ...`), such as a train
+of pulses written as a sum of one term per pulse, is read as a balanced tree with
+the same value, so its depth grows only as the logarithm of its length (ADR 0041).
 
 ### Tables
 

@@ -5,6 +5,7 @@ import math
 import pytest
 
 from omphys.domain.expressions import (
+    CHAIN_LIMIT,
     MAX_DEPTH,
     MAX_LENGTH,
     MAX_NESTING,
@@ -16,6 +17,8 @@ from omphys.domain.expressions import (
     Literal,
     Unary,
     Variable,
+    check,
+    constant_value,
     excerpt,
     parse,
 )
@@ -202,10 +205,71 @@ def test_nesting_limit_on_parentheses() -> None:
     assert caught.value.column == MAX_NESTING + 1
 
 
-def test_depth_limit_on_long_sums() -> None:
-    parse("+".join(["1"] * MAX_DEPTH))
+def test_depth_limit_on_nested_chains() -> None:
+    def nested(levels: int) -> str:
+        text = "1"
+        for _ in range(levels):  # each level: a chain of CHAIN_LIMIT, the inner one first
+            text = "+".join([f"({text})"] + ["1"] * (CHAIN_LIMIT - 1))
+        return text
+
+    parse(nested(MAX_DEPTH // CHAIN_LIMIT - 1))
     with pytest.raises(ExpressionError, match=f"more than {MAX_DEPTH} levels"):
-        parse("+".join(["1"] * (MAX_DEPTH + 2)))
+        parse(nested(MAX_DEPTH // CHAIN_LIMIT + 1))
+
+
+def depth(node: object) -> int:
+    """Depth of a tree (a leaf is 1)."""
+    from omphys.domain.expressions.nodes import children
+
+    return 1 + max((depth(c) for c in children(node)), default=0)  # type: ignore[arg-type]
+
+
+def test_short_chains_are_built_left_to_right() -> None:
+    text = "-".join(["x"] * CHAIN_LIMIT)
+    tree = parse(text)
+    assert depth(tree) == CHAIN_LIMIT
+    assert shape(parse("a - b + c")) == ("+", ("-", "a", "b"), "c")
+
+
+@pytest.mark.parametrize("operators", [("+", "-"), ("*", "/")])
+def test_long_chains_are_balanced_with_the_same_value(operators: tuple[str, str]) -> None:
+    count = 1000
+    values = [1.0 + (k % 7) / 10 for k in range(count)]
+    signs = [k % 3 == 1 for k in range(count)]  # every third operator is the inverse one
+    pieces = [repr(values[0])]
+    expected = values[0]
+    for value, inverted in zip(values[1:], signs[1:], strict=True):
+        pieces.append(operators[1] if inverted else operators[0])
+        pieces.append(repr(value))
+        if operators[0] == "+":
+            expected = expected - value if inverted else expected + value
+        else:
+            expected = expected / value if inverted else expected * value
+    tree = parse(" ".join(pieces))
+    assert depth(tree) <= 2 + math.ceil(math.log2(count))
+    folded = constant_value(Expression.parse(" ".join(pieces)))
+    assert folded == pytest.approx(expected, rel=1e-12)
+
+
+def test_long_logical_chains_are_balanced() -> None:
+    text = " or ".join(f"t > {k}[s]" for k in range(500))
+    assert depth(parse(text)) < 20
+    check(Expression.parse(f"if({text}, 1, 0)"))
+
+
+def test_a_long_pulse_train_parses_and_checks() -> None:
+    def step(start: str) -> str:
+        x = f"min(1, max(-1, (t - ({start}))/1[us]))"
+        return f"(0.5 + {x}*(15/16 - {x}^2*(5/8 - 3/16*{x}^2)))"
+
+    pulses = [
+        f"{step(f'{k}[ms]')} - {step(f'{k}[ms] + 100[us]')}" for k in range(100)
+    ]  # a hundred pulses of 100 us at 1 kHz
+    text = " + ".join(pulses)
+    assert 2000 < len(text) <= MAX_LENGTH
+    expression = Expression.parse(text)
+    assert depth(expression.root) <= MAX_DEPTH
+    assert check(expression).dimension == DIMENSIONLESS
 
 
 @pytest.mark.parametrize(
@@ -213,7 +277,6 @@ def test_depth_limit_on_long_sums() -> None:
     [
         "-" * (MAX_NESTING + 5) + "1",
         "not " * (MAX_NESTING + 5) + "x < 1",
-        "*".join(["x"] * (MAX_DEPTH + 5)),
         "exp(" * (MAX_NESTING + 5) + "1" + ")" * (MAX_NESTING + 5),
         "2^" * (MAX_NESTING + 5) + "2",
         "2^" * 999 + "2",
