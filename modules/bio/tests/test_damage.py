@@ -149,3 +149,43 @@ def test_bad_damage_input_is_refused(tmp_path: Path, energy: str, choice: str, w
     report = validate(path)
     assert not report.ok
     assert any(where in str(p) for p in report.problems), [str(p) for p in report.problems]
+
+
+LIBRARY_MODEL = """\
+schema_version: 1
+name: liver-damage
+geometry:
+  space: 1d
+  regions: [liver]
+  boundaries: [probe, far]
+  source: {primitive: interval, size: [20 mm], sides: {probe: xmin, far: xmax}}
+materials:
+  liver: {library: bio/liver, regions: liver}   # perfusion, metabolic heat, A, E_a
+physics:
+  tissue:
+    type: bioheat
+    options: {thermal_damage: arrhenius}
+    parameters:
+      blood_density: 1050 kg/m^3
+      blood_heat_capacity: 3617 J/(kg*K)
+      arterial_temperature: 37 degC
+    boundary_conditions:
+      - {type: temperature, boundaries: probe, temperature: 90 degC}
+    initial: {temperature: 37 degC}
+studies:
+  main: {steps: [{type: transient, span: {end: 60 s, step: 1 s}}]}
+"""
+
+
+@pytest.mark.parametrize("tissue", ["liver", "skin"])
+def test_library_tissues_bring_their_damage_parameters(tmp_path: Path, tissue: str) -> None:
+    """``bio/liver`` and ``bio/skin`` carry A and E_a: nothing else is needed for the damage."""
+    path = tmp_path / "damage.yaml"
+    path.write_text(LIBRARY_MODEL.replace("bio/liver", f"bio/{tissue}"), encoding="utf-8")
+    library = Path(__file__).resolve().parents[3] / "data" / "materials"
+    report = validate(path, [library])
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.model is not None
+    material = report.model.materials[0].material
+    assert material.has_property("damage_frequency_factor")
+    assert material.has_property("damage_activation_energy")

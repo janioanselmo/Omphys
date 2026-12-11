@@ -31,6 +31,39 @@ All notable changes to this project are documented here. The format follows
 - `output.region_aggregates` (a list of scalar fields, or `all`): minimum, maximum and mean
   (weighted by 2πr on axisymmetric models) per region and in total, in `region_quantities` of
   the manifest. Checked on layers in series (1e-9) and the coaxial |E| mean (5e-8).
+- `omphys-bio` joins the release (`scripts/release.py` `PACKAGES`): no longer marked
+  `Private :: Do Not Upload`; a `pypi` job in `release.yml` with its own environment
+  `pypi-omphys-bio` (reviewer and `v*.*.*` tags, as the others; PyPI pending publisher
+  registered by the author on 2026-12-11), a conda-forge recipe, and the engine image now runs
+  its integration tests. First upload at the next tag. `update_sha.py` leaves the sha256 of a
+  package that is not on PyPI at that version.
+- Tissue library: Arrhenius damage parameters `damage_frequency_factor` and
+  `damage_activation_energy` for `bio/skin` (Henriques 1947, A = 3.1e98 1/s,
+  E_a = 6.27e5 J/mol, read in Ye and De 2017) and `bio/liver` (Kim, Jacques et al. 1996,
+  A = 7.39e39 1/s, E_a = 2.577e5 J/mol, read in Chang and Nguyen 2004), so
+  `{library: bio/liver}` is enough for `thermal_damage: arrhenius`. Muscle, fat and blood have
+  none yet (no primary source could be read).
+- Material library: carbon steel AISI 1020 (`metals/carbon_steel_aisi_1020`, ticket
+  `MATERIALS_AISI1020`), tabulated in temperature: thermal conductivity (100-700 °C),
+  electrical conductivity (100 and 200 °C) and density from the Lucefin C22E technical card
+  (AISI/SAE 1020 equivalent); true specific heat, mean thermal expansion about 20 °C and
+  dynamic Young's modulus and Poisson's ratio (20/50-600 °C) from Richter's measured
+  "100 steels programme" values for unalloyed steels (TU Graz). Test checks the values against
+  the sources.
+- FreeCAD add-on (ADR 0039, ticket `FREECAD_BIO_PDE`): the physics FreeCAD's solvers lack.
+  An *Omphys physics* analysis object, `bioheat` (Pennes: blood parameters, tissue perfusion
+  and metabolism, Arrhenius damage options, SAR source; every FEM thermal constraint applies
+  to it and the couplings take it as their heat physics) or `pde` (coefficient or general
+  form with units, coefficients as quantities, vectors or expressions), with properties
+  generated from what the modules declare (`physics_catalog.json`, written by
+  `scripts/freecad_catalog.py` from `api.model_schema(modules=True)`); an *Omphys boundary
+  condition* (`dirichlet`, `flux`) for a PDE; the solver's `ExtraYaml`, YAML merged over the
+  model and checked by `omphys validate`; *Check* asks the engine (`omphys modules`) for the
+  module physics and stops with a clear message without them (bioheat needs Omphys after
+  0.1.0); the run summary lists the lesion volume (`region_quantities`). Verified through the
+  add-on: a Pennes slab against its closed form (2e-5 K, P2), the lesion volume of a
+  uniformly heated bar (exact), a PDE quadratic in both forms (1e-6 K), also in a real
+  FreeCAD 1.1.4 headless (`freecad_smoke.py bioheat pde`).
 - `solid_mechanics` and `solid_mechanics_plane_stress`: hyperelastic dynamics. With
   `dynamics: dynamic`, `neo_hookean` and `saint_venant_kirchhoff` are solved with inertia
   (3D, plane strain, plane stress, axisymmetric): generalized-α with Newton's method at every

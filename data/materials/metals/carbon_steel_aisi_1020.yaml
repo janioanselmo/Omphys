@@ -1,0 +1,105 @@
+# Plain carbon steel AISI/SAE 1020 (UNS G10200; European equivalent C22E, 1.1151, EN 10083-2),
+# ferrite-pearlite, below the Ac1 transformation (730 degC per the Lucefin card).
+# Sources (the ASM Handbook and MatWeb pages were not reachable; the author accepted another
+# citable, openly available source on 11/12/2026):
+# - Lucefin technical card of C22E, which lists USA AISI/SAE 1020 as the equivalent grade:
+#   thermal conductivity (100-700 degC), electrical resistivity (100 and 200 degC) and density.
+# - Richter's "100 steels programme" (measured data): heat capacity, mean thermal expansion,
+#   Young's modulus and Poisson's ratio. Richter gives these as one set of values for the whole
+#   group of unalloyed, micro-alloyed and low-alloy steels (the differences between grades are
+#   within the measurement scatter); AISI 1020 is an unalloyed steel, so the group values apply
+#   to it. Values the source puts in parentheses (less certain) were left out.
+# Assumptions and notes:
+# - Lucefin card, page 2: the values sit in temperature columns 20, 100, ..., 700 degC (column
+#   positions checked in the PDF text layer). Density (7.85 kg/dm^3) is in the 20 degC column;
+#   thermal conductivity starts at 100 degC and resistivity is given at 100 and 200 degC only
+#   (0.219 and 0.293 Ohm*mm^2/m), here as conductivity 1/rho: 4.566e6 and 3.413e6 S/m.
+# - Thermal expansion: Richter's MEAN (secant) coefficient about 20 degC, which is what the
+#   thermal-expansion coupling reads (secant about reference_temperature); use
+#   reference_temperature = 20 degC with this table. Scatter +/- 0.6e-6 1/K.
+# - Heat capacity: Richter's TRUE (instantaneous) specific heat; scatter +/- 15 J/(kg*K).
+# - Young's modulus and Poisson's ratio: DYNAMIC values (resonance of free bars); scatter
+#   +/- 3 GPa and +/- 0.020. The card gives a static 210 GPa at room temperature.
+schema_version: 1
+id: metals/carbon_steel_aisi_1020
+name: Carbon steel AISI 1020
+description: >-
+  Plain carbon steel AISI/SAE 1020 (C22E), ferrite-pearlite; properties tabulated in temperature
+  up to 600 degC (thermal conductivity up to 700 degC).
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["100 degC", "200 degC", "300 degC", "400 degC", "500 degC", "600 degC",
+                    "700 degC"]
+      value: ["51.1 W/(m*K)", "49.0 W/(m*K)", "46.1 W/(m*K)", "42.7 W/(m*K)", "39.4 W/(m*K)",
+              "35.6 W/(m*K)", "31.8 W/(m*K)"]
+    valid_for: {temperature: ["100 degC", "700 degC"]}
+    reference: lucefin_c22e
+  electrical_conductivity:
+    table:
+      temperature: ["100 degC", "200 degC"]
+      value: ["4.566e6 S/m", "3.413e6 S/m"]
+    valid_for: {temperature: ["100 degC", "200 degC"]}
+    reference: lucefin_c22e
+  density:
+    value: "7850 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: lucefin_c22e
+  heat_capacity:
+    table:
+      temperature: ["50 degC", "100 degC", "150 degC", "200 degC", "250 degC", "300 degC",
+                    "350 degC", "400 degC", "450 degC", "500 degC", "550 degC", "600 degC"]
+      value: ["475 J/(kg*K)", "496 J/(kg*K)", "515 J/(kg*K)", "533 J/(kg*K)", "550 J/(kg*K)",
+              "568 J/(kg*K)", "589 J/(kg*K)", "611 J/(kg*K)", "639 J/(kg*K)", "677 J/(kg*K)",
+              "724 J/(kg*K)", "778 J/(kg*K)"]
+    valid_for: {temperature: ["50 degC", "600 degC"]}
+    reference: richter_steels
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["20 degC", "50 degC", "100 degC", "150 degC", "200 degC", "250 degC",
+                    "300 degC", "350 degC", "400 degC", "450 degC", "500 degC", "550 degC",
+                    "600 degC"]
+      value: ["11.9e-6 1/K", "12.1e-6 1/K", "12.5e-6 1/K", "12.8e-6 1/K", "13.0e-6 1/K",
+              "13.3e-6 1/K", "13.6e-6 1/K", "13.8e-6 1/K", "14.1e-6 1/K", "14.3e-6 1/K",
+              "14.5e-6 1/K", "14.7e-6 1/K", "14.9e-6 1/K"]
+    valid_for: {temperature: ["20 degC", "600 degC"]}
+    reference: richter_steels
+  youngs_modulus:
+    table:
+      temperature: ["20 degC", "50 degC", "100 degC", "150 degC", "200 degC", "250 degC",
+                    "300 degC", "350 degC", "400 degC", "450 degC", "500 degC", "550 degC",
+                    "600 degC"]
+      value: ["212 GPa", "210 GPa", "207 GPa", "203 GPa", "199 GPa", "196 GPa", "192 GPa",
+              "188 GPa", "184 GPa", "179 GPa", "175 GPa", "170 GPa", "164 GPa"]
+    valid_for: {temperature: ["20 degC", "600 degC"]}
+    reference: richter_steels
+  poissons_ratio:
+    table:
+      temperature: ["20 degC", "50 degC", "100 degC", "150 degC", "200 degC", "250 degC",
+                    "300 degC", "350 degC", "400 degC", "450 degC", "500 degC", "550 degC",
+                    "600 degC"]
+      value: [0.285, 0.286, 0.287, 0.288, 0.290, 0.291, 0.293, 0.295, 0.297, 0.299, 0.302,
+              0.306, 0.311]
+    valid_for: {temperature: ["20 degC", "600 degC"]}
+    reference: richter_steels
+
+references:
+  lucefin_c22e:
+    citation: >-
+      Lucefin Group, "C22E Quenching and Tempering Steel", technical card, number 1.1151,
+      according to EN 10083-2:2006, rev. 2018, page 2 (equivalent grades: USA AISI/SAE 1020):
+      thermal conductivity 51.1, 49.0, 46.1, 42.7, 39.4, 35.6, 31.8 W/(m*K) at 100, 200, 300,
+      400, 500, 600, 700 degC; electrical resistivity 0.219 and 0.293 Ohm*mm^2/m at 100 and
+      200 degC; density 7.85 kg/dm^3 at 20 degC. Read 11/12/2026.
+    url: "https://www.lucefin.com/wp-content/files_mf/1523536185C22E.pdf"
+  richter_steels:
+    citation: >-
+      F. Richter, "Die physikalischen Eigenschaften der Stähle: Das 100-Stähle-Programm, Teil I:
+      Tafeln und Bilder" (The Physical Properties of Steels: The 100 Steels Programme, Part I),
+      Mülheim an der Ruhr, undated PDF hosted by the Thermophysics Group of TU Graz, read
+      11/12/2026. Values for unalloyed, micro-alloyed and low-alloy steels: Tafel 27.1, p. 61
+      (mean linear thermal expansion, reference temperature 20 degC, steels 1-21); Tafel 32.1,
+      p. 78 (dynamic Young's modulus and Poisson's ratio); Tafel 37.1, p. 87 (true specific heat
+      capacity, "usable for all unalloyed, micro-alloyed and low-alloy steels").
+    url: "https://www.tugraz.at/fileadmin/user_upload/Institute/IEP/Thermophysics_Group/Files/Staehle-Richter.pdf"

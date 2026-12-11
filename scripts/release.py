@@ -41,6 +41,7 @@ PACKAGES: tuple[str, ...] = (
     "modules/species",
     "modules/pde",
     "modules/multiphysics",
+    "modules/bio",
 )
 
 LICENSE = "BSD-3-Clause"

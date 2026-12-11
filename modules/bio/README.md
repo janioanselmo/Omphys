@@ -1,12 +1,16 @@
 # omphys-bio
 
+[![PyPI](https://img.shields.io/pypi/v/omphys-bio)](https://pypi.org/project/omphys-bio/)
+
 Application module (`ModuleKind.APPLICATION`): biomedical engineering. Plan and
-decisions: [ADR 0032](../../docs/adr/0032-biomedical-module.md) (accepted
+decisions: [ADR 0032](https://github.com/janioanselmo/Omphys/blob/main/docs/adr/0032-biomedical-module.md) (accepted
 2026-12-10, ticket `BIO_MODULE`). Depends on `omphys-heat`.
 
-Not on PyPI yet (marked `Private :: Do Not Upload` until its trusted publisher is
-set up and it joins `scripts/release.py` `PACKAGES`); install from the repository:
-`pip install -e modules/bio`.
+Install: `pip install omphys-bio` (it brings `omphys` and `omphys-heat`); the FEM
+stack that `omphys run` needs (dolfinx, PETSc, MPI, Gmsh) comes from conda-forge, see
+the [Omphys README](https://github.com/janioanselmo/Omphys#readme). Published to PyPI
+from the release after 0.1.0 (it joined `scripts/release.py` `PACKAGES` on
+2026-12-11); until then, install from the repository: `pip install -e modules/bio`.
 
 ## Status: Pennes bioheat
 
@@ -35,16 +39,16 @@ set up and it joins `scripts/release.py` `PACKAGES`); install from the repositor
 - SAR: source `specific_absorption_rate` (W/kg, times each tissue's density),
   and the output `specific_absorption_rate = σ|∇V|²/ρ` when a `joule_heating`
   coupling heats the `bioheat` physics.
-  Theory page: [`docs/theory/bioheat.md`](../../docs/theory/bioheat.md);
-  example: [`examples/bio/muscle_slab`](../../examples/bio/muscle_slab/README.md).
+  Theory page: [`docs/theory/bioheat.md`](https://janioanselmo.github.io/Omphys/theory/bioheat.html);
+  example: [`examples/bio/muscle_slab`](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/muscle_slab/README.md).
 
 ## Next, in order (ADR 0032)
 
 1. Temperature-dependent perfusion ω_b(T): done (tables in temperature; Newton).
 2. Arrhenius thermal damage: done (Ω, ADR 0038), with the lesion volume. Still
    to do: perfusion stopped or scaled by Ω (needs a state variable that feeds the
-   forms, ADR 0038 point 4), A and E_a in the tissue library with primary
-   sources, and the cross-comparison with a COMSOL ablation case from the
+   forms, ADR 0038 point 4), A and E_a for muscle, fat and blood (skin and
+   liver are in the library since 2026-12-11), and the cross-comparison with a COMSOL ablation case from the
    author's thesis.
 3. SAR / Joule heating: done (source per unit mass, output
    `specific_absorption_rate`). Still to do: the RF ablation example (needs

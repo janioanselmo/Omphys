@@ -17,6 +17,16 @@
 # Assumption (not stated by the sources): the values hold at body temperature, so the validity
 # range is the single point 37 degC; a model away from it is warned. Electrical conductivity:
 # wet skin; dry skin conducts far less.
+#
+# Arrhenius thermal damage (read 11/12/2026): Henriques 1947, the classic burn model, from
+# experiments on pig skin (end point: transepidermal necrosis); not human skin. Henriques'
+# paper (Arch. Pathol., 1947) is not online; the values were read in the review of Ye and De
+# (2017), Table 8: Delta E = 6.27e8 J/kmol = 6.27e5 J/mol and A = 3.1e98 1/s, listed there for
+# "All T". The same table gives two-branch fits (Fugitt 1955, Stoll and Greene 1959, Takata
+# 1974, Wu 1982) that one constant pair cannot hold. Assumption (not stated by the sources):
+# the validity range is written as body temperature to 100 degC (above it tissue water boils,
+# which the model does not describe). The range is advice only: the damage integral does not
+# check it.
 schema_version: 1
 id: bio/skin
 name: Skin (human)
@@ -47,8 +57,25 @@ properties:
     value: "0.1 S/m"
     valid_for: {frequency: ["0 Hz", "100 Hz"]}
     reference: gabriel
+  damage_frequency_factor:
+    value: "3.1e98 1/s"
+    valid_for: {temperature: ["37 degC", "100 degC"]}
+    reference: henriques
+  damage_activation_energy:
+    value: "6.27e5 J/mol"
+    valid_for: {temperature: ["37 degC", "100 degC"]}
+    reference: henriques
 
 references:
+  henriques:
+    citation: >-
+      F. C. Henriques Jr., "Studies of thermal injury; the predictability and the significance
+      of thermally induced rate processes leading to irreversible epidermal injury", Arch.
+      Pathol. 43(5):489-502, 1947 (primary source, no DOI, not read). Values read in H. Ye and
+      S. De, "Thermal injury of skin and subcutaneous tissues: A review of experimental
+      approaches and numerical models", Burns 43(5):909-932, 2017, Table 8 (Henriques: all T,
+      Delta E 6.27e8 J/kmol, A 3.1e98 1/s). Read 11/12/2026.
+    doi: "10.1016/j.burns.2016.11.014"
   holmes_perfusion:
     citation: >-
       K. R. Holmes, "Thermal Properties", Appendix B (blood perfusion), pp. 11-12: human forearm

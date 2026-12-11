@@ -11,14 +11,15 @@ outside the range, or for another grade, temper or cure, check the source.
 | --- | --- | --- |
 | `bio/blood` | Blood (human, whole) | `density`, `heat_capacity`, `thermal_conductivity`, `electrical_conductivity` |
 | `bio/fat` | Fat (human adipose tissue) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
-| `bio/liver` | Liver (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/liver` | Liver (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
 | `bio/muscle` | Skeletal muscle (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
-| `bio/skin` | Skin (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/skin` | Skin (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
 | `ceramics/alumina_995` | Alumina (sintered, 99.5 %) | `thermal_conductivity`, `density`, `heat_capacity`, `youngs_modulus`, `poissons_ratio`, `thermal_expansion_coefficient` |
 | `ceramics/borosilicate_glass` | Borosilicate glass (SCHOTT BOROFLOAT 33) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio`, `electrical_conductivity` |
 | `fluids/air` | Dry air (1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `fluids/water` | Water (liquid, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `metals/aluminium_6061_t6` | Aluminium alloy 6061-T6 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/carbon_steel_aisi_1020` | Carbon steel AISI 1020 | `thermal_conductivity`, `electrical_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/copper` | Copper (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/stainless_steel_aisi_304` | Stainless steel AISI 304 (annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/titanium_ti6al4v` | Titanium alloy Ti-6Al-4V (Grade 5, annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
@@ -75,9 +76,12 @@ References:
 | `blood_perfusion_rate` | 0.0154657 1/s | temperature 310.15 K | `itis` |
 | `metabolic_heat` | 10714.5 W/m^3 | temperature 310.15 K | `itis` |
 | `electrical_conductivity` | 0.07 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+| `damage_frequency_factor` | 7.39e+39 1/s | temperature 310.15 K to 373.15 K | `jacques_damage` |
+| `damage_activation_energy` | 257700 kg*m**2/mol/s**2 | temperature 310.15 K to 373.15 K | `jacques_damage` |
 
 References:
 
+- `jacques_damage`: I. A. Chang and U. D. Nguyen, "Thermal modeling of lesion growth with radiofrequency ablation devices", BioMedical Engineering OnLine 3:27, 2004: for liver A = 7.39e39 1/s and Delta E = 2.577e5 J/mol, from B.-M. Kim, S. L. Jacques, S. Rastegar, S. Thomsen, M. Motamedi, "Nonlinear finite-element analysis of the role of dynamic changes in blood perfusion and optical properties in laser coagulation of tissue", IEEE J. Sel. Top. Quantum Electron. 2(4):922-933, 1996, doi 10.1109/2944.577317 (primary source, not read). Read 11/12/2026. <https://doi.org/10.1186/1475-925X-3-27>
 - `holmes_conductivity`: K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human liver 0.469 W/(m*K), which Holmes takes from J. W. Valvano, J. R. Cochran, K. R. Diller, "Thermal conductivity and diffusivity of biomaterials measured with self-heated thermistors", Int. J. Thermophys. 6:301-311, 1985 (not read). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
 - `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Liver", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (Duck 1990; McIntosh and Anderson 2010; Williams and Leggett 1989) could not be read online, and it lists none for the density or the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
 - `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, liver, "this study" 0.07 S/m (Duck 1990 gives 0.12). Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
@@ -114,9 +118,12 @@ References:
 | `blood_perfusion_rate` | 0.00073933 1/s | temperature 310.15 K | `holmes_perfusion` |
 | `metabolic_heat` | 1829.85 W/m^3 | temperature 310.15 K | `itis` |
 | `electrical_conductivity` | 0.1 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+| `damage_frequency_factor` | 3.1e+98 1/s | temperature 310.15 K to 373.15 K | `henriques` |
+| `damage_activation_energy` | 627000 kg*m**2/mol/s**2 | temperature 310.15 K to 373.15 K | `henriques` |
 
 References:
 
+- `henriques`: F. C. Henriques Jr., "Studies of thermal injury; the predictability and the significance of thermally induced rate processes leading to irreversible epidermal injury", Arch. Pathol. 43(5):489-502, 1947 (primary source, no DOI, not read). Values read in H. Ye and S. De, "Thermal injury of skin and subcutaneous tissues: A review of experimental approaches and numerical models", Burns 43(5):909-932, 2017, Table 8 (Henriques: all T, Delta E 6.27e8 J/kmol, A 3.1e98 1/s). Read 11/12/2026. <https://doi.org/10.1016/j.burns.2016.11.014>
 - `holmes_perfusion`: K. R. Holmes, "Thermal Properties", Appendix B (blood perfusion), pp. 11-12: human forearm skin at thermoneutrality 0.04-0.05 mL/(min*g), which Holmes takes from J. M. Johnson et al., Fed. Proc. 45:2841-2850, 1986 (not read). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
 - `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Skin", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (McIntosh and Anderson 2010; Collins 2004; Bernardi 2003; Van Leeuwen 1999) could not be read online, and it lists none for the density or the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
 - `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, "Skin-Wet", "this study" 0.1 S/m. Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
@@ -205,6 +212,25 @@ References:
 References:
 
 - `asm_6061_t6`: ASM Aerospace Specification Metals, "Aluminum 6061-T6; 6061-T651" material data sheet (asm.matweb.com, bassnum=ma6061t6; Aluminum Association typical values): density 2.70 g/cm^3; thermal conductivity 167 W/(m*K) at 77 degF; specific heat 0.896 J/(g*degC); electrical resistivity 3.99 microOhm*cm at 68 degF, here as conductivity 1/(39.9 nOhm*m) = 2.506e7 S/m; mean thermal expansion 23.6e-6 1/degC (68-212 degF); modulus of elasticity 68.9 GPa; Poisson's ratio 0.33 (estimated by ASM from similar Al alloys). Printout of 12/05/2023 read at the URL below. <https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf>
+
+## Carbon steel AISI 1020
+
+`metals/carbon_steel_aisi_1020`: Plain carbon steel AISI/SAE 1020 (C22E), ferrite-pearlite; properties tabulated in temperature up to 600 degC (thermal conductivity up to 700 degC).
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 7 points: 51.1 W/(m*K) at 373.15 K to 31.8 W/(m*K) at 973.15 K | temperature 373.15 K to 973.15 K | `lucefin_c22e` |
+| `electrical_conductivity` | table in temperature, 2 points: 4.566e+06 S/m at 373.15 K to 3.413e+06 S/m at 473.15 K | temperature 373.15 K to 473.15 K | `lucefin_c22e` |
+| `density` | 7850 kg/m^3 | temperature 293.15 K | `lucefin_c22e` |
+| `heat_capacity` | table in temperature, 12 points: 475 J/(kg*K) at 323.15 K to 778 J/(kg*K) at 873.15 K | temperature 323.15 K to 873.15 K | `richter_steels` |
+| `thermal_expansion_coefficient` | table in temperature, 13 points: 1.19e-05 1/K at 293.15 K to 1.49e-05 1/K at 873.15 K | temperature 293.15 K to 873.15 K | `richter_steels` |
+| `youngs_modulus` | table in temperature, 13 points: 212 GPa at 293.15 K to 164 GPa at 873.15 K | temperature 293.15 K to 873.15 K | `richter_steels` |
+| `poissons_ratio` | table in temperature, 13 points: 0.285 at 293.15 K to 0.311 at 873.15 K | temperature 293.15 K to 873.15 K | `richter_steels` |
+
+References:
+
+- `lucefin_c22e`: Lucefin Group, "C22E Quenching and Tempering Steel", technical card, number 1.1151, according to EN 10083-2:2006, rev. 2018, page 2 (equivalent grades: USA AISI/SAE 1020): thermal conductivity 51.1, 49.0, 46.1, 42.7, 39.4, 35.6, 31.8 W/(m*K) at 100, 200, 300, 400, 500, 600, 700 degC; electrical resistivity 0.219 and 0.293 Ohm*mm^2/m at 100 and 200 degC; density 7.85 kg/dm^3 at 20 degC. Read 11/12/2026. <https://www.lucefin.com/wp-content/files_mf/1523536185C22E.pdf>
+- `richter_steels`: F. Richter, "Die physikalischen Eigenschaften der Stähle: Das 100-Stähle-Programm, Teil I: Tafeln und Bilder" (The Physical Properties of Steels: The 100 Steels Programme, Part I), Mülheim an der Ruhr, undated PDF hosted by the Thermophysics Group of TU Graz, read 11/12/2026. Values for unalloyed, micro-alloyed and low-alloy steels: Tafel 27.1, p. 61 (mean linear thermal expansion, reference temperature 20 degC, steels 1-21); Tafel 32.1, p. 78 (dynamic Young's modulus and Poisson's ratio); Tafel 37.1, p. 87 (true specific heat capacity, "usable for all unalloyed, micro-alloyed and low-alloy steels"). <https://www.tugraz.at/fileadmin/user_upload/Institute/IEP/Thermophysics_Group/Files/Staehle-Richter.pdf>
 
 ## Copper (annealed, high purity)
 
