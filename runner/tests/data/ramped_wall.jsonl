@@ -1,0 +1,11 @@
+{"progress":1,"event":"start","elapsed_s":0.000329,"file":"ramped.yaml"}
+{"progress":1,"event":"validated","elapsed_s":0.902339,"model":"ramped_wall","physics":["heat"],"studies":[{"name":"heating","steps":1}],"output_dir":"r_ramped"}
+{"progress":1,"event":"mesh_start","elapsed_s":0.903554}
+{"progress":1,"event":"mesh_end","elapsed_s":2.573817,"cells":40,"vertices":41}
+{"progress":1,"event":"step_start","elapsed_s":2.576964,"study":"heating","step":1,"steps":1,"kind":"transient","physics":["heat"],"t_start":0.0,"t_end":600.0,"time_steps":120}
+{"progress":1,"event":"time_step","elapsed_s":3.305669,"study":"heating","step":1,"physics":["heat"],"index":1,"count":120,"t":5.0,"dt":5.0,"t_end":600.0}
+{"progress":1,"event":"time_step","elapsed_s":3.306984,"study":"heating","step":1,"physics":["heat"],"index":2,"count":120,"t":10.0,"dt":5.0,"t_end":600.0}
+{"progress":1,"event":"time_step","elapsed_s":3.308554,"study":"heating","step":1,"physics":["heat"],"index":3,"count":120,"t":15.0,"dt":5.0,"t_end":600.0}
+{"progress":1,"event":"time_step","elapsed_s":3.50868,"study":"heating","step":1,"physics":["heat"],"index":120,"count":120,"t":600.0,"dt":5.0,"t_end":600.0}
+{"progress":1,"event":"step_end","elapsed_s":3.587624,"study":"heating","step":1,"files":["r_ramped/heating_heat.xdmf","r_ramped/heating_heat.h5"]}
+{"progress":1,"event":"done","elapsed_s":3.597724,"ok":true,"output_dir":"r_ramped","manifest":"r_ramped/manifest.json","elapsed":2.685}

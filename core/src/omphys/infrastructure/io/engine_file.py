@@ -3,8 +3,9 @@
 Every installer (the Windows ``Install-Omphys.ps1``, the constructor
 ``post_install`` on Linux and macOS) records how to reach the engine it
 installed in a small JSON file, at a fixed place per operating system
-(:func:`default_path`). The FreeCAD add-on reads it when FreeCAD's own
-preferences are empty (``omphys_freecad.engine_file``); preferences win.
+(:func:`default_path`). The engine runner reads it (``omphys_runner.engine_file``,
+of which the FreeCAD add-on keeps a copy): the add-on when FreeCAD's own
+preferences are empty (preferences win), the GUI for its engine settings.
 
 Schema, version 1 (:data:`SCHEMA_VERSION`)::
 

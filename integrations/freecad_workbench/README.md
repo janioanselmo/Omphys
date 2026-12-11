@@ -26,7 +26,7 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | Translator FEM → `model.yaml`: heat (ADR 0021 table), **solid mechanics, electric currents and their couplings** (`thermal_expansion`, `joule_heating`; 09/12/2026) | done, unit tests with fake FEM objects; output checked by `omphys validate` |
 | Solver object `Fem::SolverOmphys` and the four machine tasks | done; run headless in real FreeCADs (`tests/freecad_smoke.py`, 09/12/2026): **1.1.4** on Windows (engine in WSL2) and **26.3.0** from conda-forge on Linux; **with the GUI** (`tests/freecad_gui_smoke.py`, 10/12/2026: *Run solver* and the task panel) in 1.1.4 on Windows, after fixing a freeze at the Results step; **26.3 with its GUI by hand: to test (author)** |
 | Command builder (native, WSL2, Docker) | done, tested |
-| Running the engine (`process.py`): output streamed line by line, *Abort*, exit code, timeout | done, tested with fake and real processes; run end to end from Windows through WSL2 |
+| Running the engine (`_runner/process.py`, a copy of `omphys-runner`, ADR 0036 §5, 11/12/2026): output streamed line by line, *Abort*, exit code, timeout | done, tested with fake and real processes; run end to end from Windows through WSL2 |
 | Gmsh mesh (`shape.brep` + `mesh.geo` → `mesh.msh`, one physical group per material and constraint, settings of the user's Gmsh mesh object) | done; meshed by the **engine's** Gmsh (WSL2, Docker or native) |
 | Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 and 26.3.0 headless, and in 1.1.4 with its GUI (`freecad_gui_smoke.py`; the objects are made in the GUI thread); how it looks: to test (author) |
 | One analytic case per constraint (temperature, heat flux and its sign, convection, radiation, body heat source in both modes) | done, `tests/test_analytic_cases.py` (integration) |
@@ -193,8 +193,10 @@ integrations/freecad_workbench/
 │   ├── naming.py         # region/boundary/physical group names
 │   ├── values.py         # FreeCAD quantities -> numbers and text with units
 │   ├── yamlio.py         # YAML writer with the standard library only
-│   ├── runner.py         # omphys and gmsh commands: native, WSL2, Docker
-│   ├── process.py        # run a command: stream, abort, timeout, exit code
+│   ├── runner.py         # FreeCAD preferences + engine file -> RunnerConfig
+│   ├── _runner/          # copy of omphys-runner (scripts/vendor_runner.py; do not edit):
+│   │                     #   engine commands (native, WSL2, Docker), engine file, process
+│   │                     #   (stream, abort, timeout, exit code), progress events
 │   ├── meshing.py        # shape.brep + mesh.geo with the physical groups
 │   ├── results.py        # .pvd/.vtu (to mm) and manifest.json, without FreeCAD
 │   ├── solver.py         # Fem::SolverOmphys (Proxy, ViewProxy, create)

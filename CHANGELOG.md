@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-runner` (`runner/`, import `omphys_runner`; ADR 0036 §5, GUI milestone M0 PR 5): the
+  engine runner of the FreeCAD add-on and the future GUI, standard library only (Python ≥
+  3.11), no GUI toolkit. Starts `omphys run`/`sweep --progress jsonl`, serial or `mpirun -n N`,
+  natively, through WSL or Docker (engine file or settings); reads standard error line by line
+  into typed progress events checked against format version 1 (unknown events kept, invalid
+  lines reported with the reason, other lines passed on as output); `EngineRun` (iterate,
+  `cancel`, `wait`) and `run_engine` (callbacks); cancel and timeout stop the whole process
+  tree (process group on POSIX: `mpirun` and its ranks); `RunOutcome` with the `done` event and
+  the manifest (or `sweep.json`) as a path the caller can open (`/mnt/f/...` → `F:\...`). The
+  add-on's `engine_file.py`, `process.py` and command builder moved there; the add-on keeps a
+  byte-identical copy in `omphys_freecad/_runner/` (`scripts/vendor_runner.py`, checked by a
+  test). Not on PyPI yet. How-to: *Run the engine from Python*.
 - `heat_transfer`: advection by a given velocity (ADR 0040), source `advection` with
   `velocity_<coordinate>` (m/s, expressions in x, t or another physics' field) and SUPG on by
   default (`streamline_stabilization`, the 1D optimal τ, as in `species_transport`); the run

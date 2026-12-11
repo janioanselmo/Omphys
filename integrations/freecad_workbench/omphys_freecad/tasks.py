@@ -19,7 +19,7 @@ tests, documentation) they subclass a small stand-in with the same attributes
   objects in FreeCAD's GUI thread (:mod:`omphys_freecad.gui_thread`): with the
   GUI, they appear once the machine has ended.
 
-Every external program goes through :func:`omphys_freecad.process.run_process`:
+Every external program goes through :func:`omphys_freecad._runner.process.run_process`:
 its output streams to the task panel, *Abort* stops it, and the runner's
 ``Timeout`` preference bounds it.
 """
@@ -29,9 +29,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from omphys_freecad import __version__, engine_file, gui_thread, meshing, results
-from omphys_freecad.engine_file import EngineFile
-from omphys_freecad.process import Cancellation, ProcessResult, run_process
+from omphys_freecad import __version__, gui_thread, meshing, results
+from omphys_freecad._runner import engine_file
+from omphys_freecad._runner.engine_file import EngineFile
+from omphys_freecad._runner.process import Cancellation, ProcessResult, run_process
 from omphys_freecad.runner import (
     PARAMETER_GROUP,
     RunnerConfig,
@@ -118,7 +119,7 @@ def runner_settings() -> tuple[RunnerConfig, EngineFile | None]:
     ------
     ValueError
         If a preference is not allowed, or the engine file is broken
-        (:class:`omphys_freecad.engine_file.EngineFileError`).
+        (:class:`omphys_freecad._runner.engine_file.EngineFileError`).
     """
     try:
         import FreeCAD
