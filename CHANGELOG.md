@@ -91,6 +91,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- README (English and Portuguese) and the documentation's landing page: a section "What
+  Omphys adds" with the differentiators (user-written PDE, bioheat with Arrhenius damage,
+  reactive species, built-in verification, run manifest, units, use without a GUI, modules)
+  and a factual comparison with FreeCAD + Elmer/CalculiX and COMSOL; the status line says
+  phase 1 is complete.
 - Problems point to the value at fault (ADR 0036, M0 PR 2): an unknown condition or source
   type at its `type`, an unknown parameter at its key, a coupling's unbound or unknown role at
   its `physics`, and every material property problem (missing, wrong dimension, table read

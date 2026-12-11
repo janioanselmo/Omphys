@@ -15,16 +15,65 @@ Ele se apoia em ferramentas abertas consolidadas
 área entra como um pacote que se conecta a um núcleo que não conhece nenhuma
 física específica.
 
-> **Situação: pré-alfa (fase 0).** Arquitetura, ferramentas e sistema de
-> módulos estão prontos; a primeira física (transferência de calor) está em
-> implementação. Ainda não serve para uso em pesquisa.
+> **Situação: pré-alfa.** A fase 1 está concluída: núcleo, arquivo de modelo, adaptadores
+> do Gmsh e do FEniCSx e transferência de calor rodam de ponta a ponta, estão verificados e
+> concordam com casos de referência do COMSOL. Os demais módulos abaixo rodam e estão
+> verificados, mas o arquivo de modelo e as APIs ainda podem mudar; ainda não serve para
+> uso em pesquisa.
 
-## Por quê
+## Por que o Omphys: o que ele acrescenta
 
-Suítes multifísicas comerciais são poderosas, mas caras, fechadas e difíceis de
-reproduzir. Bibliotecas FEM abertas são excelentes, mas exigem que cada usuário
-escreva formas fracas. O omphys fica no meio: um arquivo de modelo declarativo
-sobre um motor FEM moderno, com **verificação obrigatória para todo módulo**.
+O Omphys é **simulação multifísica baseada em equações, verificada e reprodutível, em
+código aberto**. Na abordagem, fica mais perto do COMSOL (físicas escolhidas numa descrição
+do modelo, equações que o próprio usuário escreve, acoplamentos entre elas) do que de um
+conjunto fixo de solvers; na licença e na transparência, é código aberto sobre o FEniCSx.
+O que ele acrescenta:
+
+- **Sua própria EDP no arquivo de modelo.** A física `pde` recebe uma equação escalar em
+  *forma de coeficientes* ou *forma geral* (fluxo, fonte, armazenamento), escrita como
+  expressões com unidades, conferidas contra o campo e traduzidas para UFL pelo módulo. Uma
+  forma fraca restrita está planejada ([ADR 0026](docs/adr/0026-generic-pde.md)), ainda não
+  disponível. Veja a [referência da `pde`](docs/reference/pde.md).
+- **Biotransferência de calor** (`omphys-bio`): equação de Pennes com dano térmico de
+  Arrhenius, volume da lesão (volume danificado) informado em cada execução e SAR como
+  fonte, dada ou derivada do aquecimento Joule ([teoria](docs/theory/bioheat.md)).
+- **Transporte de espécies com reações:** várias espécies diluídas, cinéticas de primeira
+  ordem, lei de potência e Michaelis–Menten com fator de Arrhenius, estabilização SUPG
+  ([teoria](docs/theory/species-transport.md)).
+- **Verificação embutida.** Toda física traz taxas de convergência pelo método das soluções
+  manufaturadas e casos analíticos, rodados no CI e documentados nas
+  [páginas de teoria](docs/theory/index.md); `omphys verify` faz o mesmo estudo de
+  convergência numa equação escrita pelo usuário
+  ([guia](docs/how-to/verify-your-own-equation.md)); casos de transferência de calor são
+  comparados com o COMSOL 6.4 em [`benchmarks/validation`](benchmarks/validation/README.md).
+- **Execuções reprodutíveis.** Cada `omphys run` grava um `manifest.json` com o SHA-256 do
+  modelo (e do arquivo CAD), as versões do Omphys, do Python e da plataforma, a malha
+  (células, vértices), o grau dos elementos e os parâmetros de cada física em unidades SI
+  (e, na `pde`, a equação), e os resumos dos campos com suas unidades.
+- **Unidades explícitas, conferidas cedo.** Todo valor tem unidade; `omphys validate`
+  confere dimensões (também dentro de expressões) sem o motor FEM, também no Windows, e
+  aponta cada problema com arquivo, linha, campo e coluna.
+- **Independente de interface gráfica.** Linha de comando (`validate`, `run`, `sweep`,
+  `verify`, `mesh`), API Python, varreduras de parâmetros, MPI
+  (`mpirun -n 4 omphys run ...`), elementos de Lagrange de ordem alta (até grau 3 onde a
+  física oferece) e passo de tempo adaptativo. O FreeCAD é opcional: uma bancada
+  (workbench) complementar usa o Omphys a partir do FreeCAD, mas nada no núcleo depende dele.
+- **Física nova como pacote.** Cada física ou acoplamento é um pacote Python instalável à
+  parte, encontrado por entry points, sob as mesmas regras de verificação
+  ([criar um módulo](docs/how-to/create-a-module.md)).
+
+Onde o Omphys se sobrepõe ao que já existe, ele diz. Transferência de calor, mecânica dos
+sólidos, campos elétricos e acoplamentos termomecânicos também existem na bancada FEM do
+FreeCAD, pelo Elmer e pelo CalculiX, que são maduros e mais amplos em vários aspectos.
+Nesses problemas, a contribuição do Omphys é a verificação, o manifesto da execução e o uso
+por scripts, pela linha de comando ou pelo Python, sem interface gráfica.
+
+| | Omphys | FreeCAD FEM + Elmer / CalculiX | COMSOL Multiphysics |
+| --- | --- | --- | --- |
+| Licença | Código aberto (BSD-3-Clause) | Código aberto (LGPL / GPL) | Comercial, código fechado |
+| Problema descrito em | Um arquivo de texto YAML, rodado pela linha de comando ou pela API Python | Um documento do FreeCAD, montado na interface ou por script Python | Um modelo `.mph`, montado na interface ou pelas APIs dele |
+| Transferência de calor, mecânica dos sólidos, acoplamento termomecânico | Sim | Sim | Sim |
+| Equações escritas pelo usuário | Forma de coeficientes e forma geral; forma fraca planejada | Não (equações prontas) | Forma de coeficientes, geral e fraca |
 
 ## Arquitetura em resumo
 
