@@ -7,6 +7,7 @@ The Qt tests are marked ``qt``; the GUI job runs them with ``QT_QPA_PLATFORM=off
 from __future__ import annotations
 
 import os
+from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -15,12 +16,29 @@ import pytest
 collect_ignore_glob: list[str] = []
 if find_spec("ruamel") is None or find_spec("omphys_gui") is None:
     collect_ignore_glob.append("*")
-elif find_spec("PySide6") is None or find_spec("pytestqt") is None:
-    collect_ignore_glob.append("qt/*")
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 QT_FOLDER = Path(__file__).parent / "qt"
+
+
+@cache
+def qt_loads() -> bool:
+    """Whether Qt's GUI module loads (it needs libEGL and friends on Linux)."""
+    try:
+        import PySide6.QtGui  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    """Leave the Qt tests out where pytest-qt is off (``-p no:pytest-qt``) or Qt cannot load."""
+    if collection_path != QT_FOLDER and QT_FOLDER not in collection_path.parents:
+        return None
+    if not config.pluginmanager.has_plugin("pytest-qt") or not qt_loads():
+        return True
+    return None
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

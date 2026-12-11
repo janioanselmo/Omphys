@@ -74,8 +74,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      # The GUI's Qt tests run in the GUI job (ADR 0036 §8); its document model runs here.
-      - run: uv run pytest -m "not integration and not mpi and not qt" --cov --cov-report=term --cov-report=xml
+      # The GUI's Qt tests run in the GUI job (ADR 0036 §8); its document model runs here. The
+      # runner has no libEGL, which pytest-qt would load at start: the plugin is turned off.
+      - run: uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov --cov-report=term --cov-report=xml
       - run: uv run omphys modules
 
   # The GUI's widgets with pytest-qt and no display (ADR 0036 §8), on Linux and Windows.
