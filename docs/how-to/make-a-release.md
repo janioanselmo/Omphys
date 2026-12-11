@@ -35,6 +35,8 @@ Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`
 | `Omphys-X.Y.Z-licences.md` | release asset | licence inventory: conda packages, pip packages, Debian packages (ADR 0030, section 5) |
 | `Omphys-X.Y.Z-SHA256SUMS.txt` | release asset | SHA-256 of the two files above |
 | `Install-Omphys.ps1` | release asset | the Windows installer from the tag, unsigned for now; its SHA-256 goes into the release notes |
+| `Omphys-X.Y.Z-Linux-x86_64.sh` | release asset | Linux installer (conda constructor, `installer.yml`): the same lock plus the released wheels, installed offline into a new prefix; writes the engine file ([how-to](install-on-linux.md)) |
+| `Omphys-X.Y.Z-Linux-x86_64-licences.md` | release asset | licence inventory of the Linux installer (also on its licence page); both files' SHA-256 are added to `Omphys-X.Y.Z-SHA256SUMS.txt` |
 
 Order (Jânio, 09/12/2026): `build` → `image` (build the image from the release's wheels,
 integration tests inside it with 1 and 2 MPI processes, export the `.wsl`) → `pypi` →
@@ -42,7 +44,11 @@ integration tests inside it with 1 and 2 MPI processes, export the `.wsl`) → `
 so nothing is published; the `ghcr` job pushes the very image that was tested (saved as a
 run artifact, not rebuilt), and nothing reaches GHCR or the release before PyPI succeeds.
 If the image fails, fix on `main`, delete and recreate the tag (below), as for any failure
-before publishing.
+before publishing. The Linux installer (`installer` job, `installer.yml`) is built and
+smoke-tested from the release's wheels in parallel with the image; the `installer-asset`
+job attaches it after `release-assets` and adds its SHA-256 to the same SHA256SUMS file. It
+does not gate the PyPI upload: if it fails, re-run the failed jobs (or attach the artifact of
+a manual *Linux installer* run by hand).
 
 The FreeCAD add-on (`integrations/freecad_workbench`) is never published to PyPI (ADR 0021);
 it is distributed through FreeCAD's Addon Manager and versioned in `package.xml`.
@@ -113,6 +119,13 @@ the run artifact `engine-assets` (kept 7 days) holds `Omphys-dev-<sha>.wsl`, its
 the licence inventory, to try the distribution on Windows before tagging
 (`wsl --install --from-file Omphys-dev-<sha>.wsl`; WSL 2.4.4 or later).
 
+Pull requests that touch `installer/constructor/`, `conda-lock.yml`, `uv.lock` or
+`installer.yml` build the Linux installer, install it in batch mode and solve an example with
+it (*Actions → Linux installer → Run workflow* on any branch); the run artifact
+`installer-linux` holds `Omphys-dev-<sha>-Linux-x86_64.sh`, its inventory and SHA-256, and
+the summary gives the build time, the installer size, the install time and the installed
+size ([Install on Linux](install-on-linux.md)).
+
 Locally, from the repository root (about 10 GB of disk while building):
 
 ```bash
@@ -151,8 +164,9 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    the engine image (measured on a pull request, 09/12/2026: about 25 minutes, most of it the
    integration tests inside the image; the `pypi` approval is asked after that), publishes the
    distributions to PyPI, creates the GitHub release with the files attached, pushes the
-   image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256, the licence inventory and
-   `Install-Omphys.ps1`.
+   image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256, the licence inventory,
+   `Install-Omphys.ps1` and the Linux installer `Omphys-X.Y.Z-Linux-x86_64.sh` with its
+   inventory (their SHA-256 appended to `Omphys-X.Y.Z-SHA256SUMS.txt`).
 6. Nothing to do for the Windows installer: the `release-assets` job attaches
    `installer/windows/Install-Omphys.ps1` from the tag (ADR 0030, Decision 2), after the WSL
    distribution, and appends its SHA-256 and a link to the

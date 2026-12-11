@@ -134,6 +134,8 @@ omphys modules
 
 `omphys validate` works with that alone; `omphys run` also needs the FEM stack (dolfinx,
 PETSc, MPI, Gmsh) from conda-forge or Docker, as below. On Windows, use WSL2 or Docker.
+On Linux, `Omphys-<version>-Linux-x86_64.sh` from a release installs everything in one step
+([how-to](https://janioanselmo.github.io/Omphys/how-to/install-on-linux.html)).
 
 ## Getting started (development)
 
