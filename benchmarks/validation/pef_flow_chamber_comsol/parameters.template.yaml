@@ -1,0 +1,39 @@
+# Template of parameters.local.yaml: the values of the reference case.
+#
+# The reference case is unpublished: its values and its results stay out of the
+# repository until the author decides otherwise. Copy this file to
+# parameters.local.yaml (git-ignored, pattern *.local.yaml) and fill in every
+# value with its unit, e.g. `L_channel: 30 mm`. build_models.py reads it.
+parameters:
+  # Geometry: a plane channel, x along the flow, y across the gap (0 to H_channel).
+  L_channel: <length>              # channel length along the flow
+  H_channel: <length>              # channel height = electrode gap
+  W_channel: <length>              # width out of the plane (sets the mean velocity)
+  x_inlet: <length>                # x of the inlet (the reference geometry's origin)
+  # Liquid (constant properties).
+  rho: <kg/m^3>                    # density
+  c_p: <J/(kg*K)>                  # specific heat capacity
+  k_liquid: <W/(m*K)>              # thermal conductivity
+  sigma: <S/m>                     # electrical conductivity
+  # Thermal conditions.
+  T_inlet: <temperature>           # inlet and initial temperature
+  T_coolant: <temperature>         # temperature of the electrode coolant
+  h_cool: <W/(m^2*K)>              # heat transfer coefficient on both electrodes
+  # Pulses (the macro model uses only their duty cycle w_pulse * f_rep).
+  w_pulse: <time>                  # duration of one pulse
+  # Stage 0 only (checks of the reference's scalar outputs and pulse shape).
+  E_threshold: <V/m>               # field threshold of the "excess above threshold" output
+  micro_distance: <length>         # height of the cell-scale domain (pulse voltage = E * height)
+  t_start: <time>                  # start of the first pulse in the cell-scale model
+  edge_smoothing: <time>           # half-width of the smoothed pulse edges
+  n_pulses: <integer>              # pulses in the cell-scale model
+
+# One entry per case: the swept values and the reference files, relative to the
+# folder in the environment variable OMPHYS_THESIS_DATA.
+cases:
+  case01:
+    V_applied: <voltage>           # electrode potential difference
+    f_rep: <frequency>             # pulse repetition rate
+    Q: <volume/time>               # volumetric flow rate
+    macro_csv: <relative path of the macro time-series table>
+    micro_csv: <relative path of the cell-scale pulse table>

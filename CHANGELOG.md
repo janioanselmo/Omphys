@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Validation case `benchmarks/validation/pef_flow_chamber_comsol` (stages 0 and 1): a plane
+  flow chamber between parallel-plate electrodes, with the electric field of
+  `electric_currents`, temperature in the `pde` physics (prescribed Poiseuille convection,
+  constant duty-averaged Joule source, Robin electrodes) and `omphys sweep` over the cases.
+  The reference is the author's unpublished COMSOL model: values stay in a git-ignored
+  `parameters.local.yaml` (template committed) and `compare.py` reads the reference tables
+  from `OMPHYS_THESIS_DATA`, skipping cleanly without them.
 - `heat_transfer`: advection by a given velocity (ADR 0040), source `advection` with
   `velocity_<coordinate>` (m/s, expressions in x, t or another physics' field) and SUPG on by
   default (`streamline_stabilization`, the 1D optimal τ, as in `species_transport`); the run

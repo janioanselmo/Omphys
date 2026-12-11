@@ -50,3 +50,6 @@ runs/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Private values of benchmark cases (unpublished reference data; see each case README)
+*.local.yaml

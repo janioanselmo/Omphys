@@ -1,0 +1,88 @@
+# Macro-scale model of a pulsed-electric-field flow chamber (stage 1 of the benchmark).
+#
+# A plane channel between two parallel-plate electrodes: a DC potential difference
+# gives a uniform field; a laminar flow carries the liquid through; the pulsed Joule
+# heating is replaced by its average over a repetition period (duty cycle w * f);
+# the electrodes lose heat to a coolant by a heat transfer coefficient.
+#
+# This file holds no numbers of the reference case: every value is a parameter ($name),
+# and build_models.py writes the runnable models to runs/ with the `parameters` and
+# `sweep` blocks taken from parameters.local.yaml (git-ignored; see
+# parameters.template.yaml). Do not run this file directly.
+#
+# Temperature is solved with the generic `pde` physics (coefficient form), the flow
+# being prescribed as the fully developed plane Poiseuille profile
+#     u(y) = 6 u_mean y (H - y) / H^2,   u_mean = Q / (W H),
+# so that the equation is
+#     rho c_p dT/dt + rho c_p u(y) dT/dx - div(k grad T) = sigma (V/H)^2 w f.
+schema_version: 1
+name: pef_flow_chamber
+description: Plane flow chamber between parallel-plate electrodes, duty-averaged Joule heating, Poiseuille convection.
+
+geometry:
+  space: 2d
+  regions: [chamber]
+  boundaries: [inlet, outlet, electrode_ground, electrode_hv]
+  source:
+    primitive: rectangle
+    size: [$L_channel, $H_channel]
+    origin: [$x_inlet, 0 m]
+    sides: {inlet: xmin, outlet: xmax, electrode_ground: ymin, electrode_hv: ymax}
+
+mesh:
+  max_size: $mesh_size
+
+materials:
+  liquid:
+    regions: chamber
+    properties:
+      electrical_conductivity: $sigma
+
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: electrode_hv, electric_potential: $V_applied}
+      - {type: ground, boundaries: electrode_ground}
+  heat:
+    type: pde
+    equation:
+      form: coefficient
+      field: T
+      unit: K
+      source_unit: W/m^3
+      coefficients:
+        damping: $(rho*c_p)
+        diffusion: $k_liquid
+        convection:
+          - {expression: "rho*c_p*6*u_mean*y*(H_channel - y)/H_channel^2"}
+          - 0 W/(m^2*K)
+        source: $(sigma*(V_applied/H_channel)^2*w_pulse*f_rep)
+    boundary_conditions:
+      - {type: dirichlet, boundaries: inlet, T: $T_inlet}
+      - type: flux
+        boundaries: [electrode_ground, electrode_hv]
+        flux: $(h_cool*T_coolant)
+        absorption: $h_cool
+    initial: {T: $T_inlet}
+    discretization: {degree: $degree}
+
+studies:
+  macro:
+    steps:
+      - type: stationary
+        physics: [electric]
+      - type: transient
+        physics: [heat]
+        span: {end: $t_res, step: $dt}
+        scheme: crank_nicolson
+        output_every: 1
+
+probes:
+  outlet: {line: {from: [$x_outlet, 0 m], to: [$x_outlet, $H_channel], points: 201}}
+  inlet: {line: {from: [$x_inlet, 0 m], to: [$x_inlet, $H_channel], points: 201}}
+  centre_line: {line: {from: [$x_inlet, $(H_channel/2)], to: [$x_outlet, $(H_channel/2)], points: 201}}
+
+output:
+  formats: [xdmf, vtk]
