@@ -8,6 +8,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Linux installer (ADR 0030, Decision 4 and order of work 5): `Omphys-<version>-Linux-x86_64.sh`,
+  built with conda `constructor` from `conda-lock.yml` (as an explicit list: nothing solved,
+  the same lock as the engine image) plus the release's wheels and the PyPI dependencies
+  pinned by `uv.lock`, bundled and installed offline by its `post_install`. It shows `LICENSE`
+  and the licence inventory on its licence page, installs per user into a new prefix
+  (`~/omphys-<version>`), creates `<prefix>/launchers/` (`omphys`, `gmsh`, `mpirun`, ...,
+  activating the environment first) and writes the engine file in `native` mode with their
+  absolute paths. `.github/workflows/installer.yml` builds it on pull requests that touch it
+  (run artifact) and in `release.yml`, installs it in batch mode and solves
+  `examples/thermal/heated_plate` from a bare `PATH` (1 and 2 MPI processes); the release
+  attaches it and its inventory, their SHA-256 added to `Omphys-<version>-SHA256SUMS.txt`.
+  `docker/licence_inventory.py --prefix <env> --installer linux-64` writes the installer's
+  inventory. macOS waits for an `osx-arm64` lock. How-to: *Install on Linux (and macOS)*.
 - `pde`: the general form (ADR 0026, item 6): `form: general` with `flux` (Γ, a vector in
   [f]·m), `source` (F) and `storage` (S, [f]·s), as expressions of x, t, the field and its
   `diff`; `storage` makes a transient step difference `S(u)` in time (ADR 0024's protocol,
