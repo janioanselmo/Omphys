@@ -229,6 +229,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys-runner` joins the release (`scripts/release.py` PACKAGES, `release.yml` matrix with environment `pypi-omphys-runner`, conda-forge recipe): first PyPI upload at the next tag, once its trusted publisher is registered.
 - conda-forge recipes (`packaging/conda-forge/`): `sha256` of the 0.1.0 sdists from PyPI
   (checked against the downloaded files), `omphys --help` in the core's tests; all seven built
   and tested with rattler-build, ready for `conda-forge/staged-recipes`.
