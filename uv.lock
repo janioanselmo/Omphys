@@ -1154,7 +1154,7 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-freecad"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "integrations/freecad_workbench" }
 
 [[package]]

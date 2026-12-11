@@ -53,3 +53,12 @@ def test_installed_manifests_match_the_packages() -> None:
 def test_relative_readme_links_are_found() -> None:
     text = "[a](../docs/x.md) [b](https://x.org) [c](#anchor) ![d](img.png)"
     assert release.RE_RELATIVE_LINK.findall(text) == ["../docs/x.md", "img.png"]
+
+
+def test_freecad_addon_follows_the_packages_version() -> None:
+    """*Check Omphys engine* warns on a major.minor mismatch: the add-on moves with the engine."""
+    version = release.packages()[0].version
+    assert release.check_addon(version) == []
+    problems = release.check_addon("99.0.0")
+    assert len(problems) == len(release.ADDON_VERSION_FILES)
+    assert all("FreeCAD add-on version" in problem for problem in problems)
