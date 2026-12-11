@@ -175,8 +175,9 @@ every output instant, about 1.5 times COMSOL's own spread.
 courses, theses or papers that used Omphys, downloads, external contributors). Do not
 submit with this placeholder. -->
 
-Omphys is at an early stage: its first release, 0.1.0, is being prepared for PyPI and
-Zenodo (TODO(author): version and Zenodo DOI at submission).
+Omphys is at an early stage: its first release, 0.1.0 (10 December 2026), is on PyPI as
+seven packages and archived on Zenodo (doi:10.5281/zenodo.25076340; all versions:
+doi:10.5281/zenodo.25076339).
 Its immediate use is the authors' research and teaching (TODO(author): describe). The
 COMSOL cross-comparison, the theory manual and the `omphys verify` command are written so
 that a thesis committee or reviewer can audit a result without access to a commercial

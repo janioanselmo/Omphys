@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "omphys-pde"
 version = "0.1.0"
-description = "Omphys physics module: a PDE written in the model file, in coefficient form."
+description = "Omphys physics module: a PDE written in the model file, in coefficient or general form."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
@@ -17,7 +17,7 @@ authors = [
   { name = "Guilherme Brasil Pintarelli" },
   { name = "Daniela Ota Hisayasu Suzuki" },
 ]
-keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "pde", "coefficient form"]
+keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "pde", "coefficient form", "general form"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Education",

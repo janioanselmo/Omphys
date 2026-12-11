@@ -155,6 +155,45 @@ class BoundaryQuantity:
 
 
 @dataclass(frozen=True, slots=True)
+class RegionQuantity:
+    """A quantity integrated over a region of a physics, for the run report.
+
+    For example the volume of a tissue where the thermal damage reached 1
+    (``lesion_volume``, ADR 0038). Reported by the physics' state variables at
+    the end of each transient step.
+
+    Parameters
+    ----------
+    study : str
+        Name of the study.
+    step : int
+        Number of the step in the study, from 1.
+    physics : str
+        Label of the physics setup.
+    name : str
+        Quantity name, chosen by the physics (e.g. ``lesion_volume``).
+    region : str or None
+        Name of the region; ``None`` for the total over the regions reported.
+    unit : str
+        SI unit of ``value``: m^3 for a volume in 3D and axisymmetric models, m^2
+        (per metre of depth) on plane 2D models, m in 1D.
+    value : float
+        The value, summed over all processes.
+    time : float or None, optional
+        Instant of the value, in s (the end of a transient step).
+    """
+
+    study: str
+    step: int
+    physics: str
+    name: str
+    region: str | None
+    unit: str
+    value: float
+    time: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ProbeSummary:
     """A field sampled on a probe at the last instant written, for the run report (ADR 0019).
 
@@ -333,6 +372,8 @@ class SolveResult:
         Material tables and validity ranges that the solved fields left.
     modes : tuple of ModeSummary, optional
         The modes of the eigenvalue steps (ADR 0028).
+    region_quantities : tuple of RegionQuantity, optional
+        Quantities integrated over regions (e.g. a lesion volume), per region and in total.
     """
 
     files: tuple[Path, ...]
@@ -342,6 +383,7 @@ class SolveResult:
     probes: tuple[ProbeSummary, ...] = ()
     warnings: tuple[RangeWarning, ...] = ()
     modes: tuple[ModeSummary, ...] = ()
+    region_quantities: tuple[RegionQuantity, ...] = ()
 
 
 class SolverBackend(Protocol):

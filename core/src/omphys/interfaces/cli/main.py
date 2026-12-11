@@ -18,6 +18,7 @@ from omphys.application.ports.simulation import (
     ModeSummary,
     ProbeSummary,
     RangeWarning,
+    RegionQuantity,
     SimulationError,
 )
 from omphys.application.ports.sweep import PointOutcome
@@ -296,6 +297,8 @@ def run_command(
         typer.echo(f"    {line}")
     for line in _boundary_lines(report.result.boundary_quantities):
         typer.echo(f"    {line}")
+    for line in _region_lines(report.result.region_quantities):
+        typer.echo(f"    {line}")
     for line in _probe_lines(report.result.probes):
         typer.echo(f"    {line}")
     for line in _coupling_lines(report.result.info.get("coupling", ())):
@@ -495,6 +498,19 @@ def _boundary_lines(quantities: Iterable[BoundaryQuantity]) -> list[str]:
             f"{q.physics}.{q.name} through {q.boundary}{_sides(q)}: "
             f"{q.value:.6g} {q.unit}{at}{where}"
         )
+    return lines
+
+
+def _region_lines(quantities: Iterable[RegionQuantity]) -> list[str]:
+    """Lines with each quantity integrated over a region, or in total; the step when it matters."""
+    quantities = tuple(quantities)
+    steps = {(q.study, q.step) for q in quantities}
+    lines = []
+    for q in quantities:
+        where = f" ({q.study}, step {q.step})" if len(steps) > 1 else ""
+        at = "" if q.time is None else f" at t = {q.time:g} s"
+        place = "in total" if q.region is None else f"in {q.region}"
+        lines.append(f"{q.physics}.{q.name} {place}: {q.value:.6g} {q.unit}{at}{where}")
     return lines
 
 

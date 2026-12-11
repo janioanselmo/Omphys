@@ -6,6 +6,11 @@ that have no dedicated module yet. Physics type `pde`, coefficient form
 
     d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f
 
+or general form, with the flux Γ, the source F and a stored quantity S(u)
+written as expressions of x, t, u and ∇u:
+
+    d_a ∂u/∂t + ∂S(u)/∂t + ∇·Γ = F
+
 The model gives the field's name and unit (`unit`) and the unit of the
 equation (`source_unit`); the unit of every coefficient follows and is checked.
 Conditions: `dirichlet` and `flux` (`−n·Γ = g − q u`). Stationary, first-order
@@ -20,5 +25,5 @@ above 1.
 - How-to: <https://janioanselmo.github.io/Omphys/how-to/write-your-own-equation.html>
   and <https://janioanselmo.github.io/Omphys/how-to/verify-your-own-equation.html>
 
-Later (ADR 0026): general form, systems through coupling,
+Later (ADR 0026): systems through coupling (`diff` of other physics' fields),
 restricted weak form; second-order time (`mass`, e_a) has its own ADR.

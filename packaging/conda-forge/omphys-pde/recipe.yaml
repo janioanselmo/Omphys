@@ -48,7 +48,7 @@ about:
   homepage: https://github.com/janioanselmo/Omphys
   repository: https://github.com/janioanselmo/Omphys
   documentation: https://janioanselmo.github.io/Omphys/
-  summary: "Omphys physics module: a PDE written in the model file, in coefficient form."
+  summary: "Omphys physics module: a PDE written in the model file, in coefficient or general form."
   license: BSD-3-Clause
   license_file: LICENSE
 
