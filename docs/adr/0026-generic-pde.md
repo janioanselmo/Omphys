@@ -1208,5 +1208,6 @@ to this note; the choices:
   3.26/2.13 (P2); equivalence (V3) through `omphys run`: heat with a
   convection term in coefficient form against weak form, stationary P1/P2 and
   Crank–Nicolson P2, probes to 1.6e-14 relative, flows to 5e-12; a nonlinear
-  general form against its weak form, 3e-16.
+  general form against its weak form, 3e-16; axisymmetric P2 (the weak form
+  written without a factor r, the measures carry 2πr), 3e-15.
 - Still open: `by_region` and vector literals in the weak form, COMSOL's `ut`.

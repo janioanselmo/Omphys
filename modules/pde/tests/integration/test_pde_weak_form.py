@@ -296,3 +296,72 @@ def test_a_weak_form_equal_to_another_form_gives_its_solution(
     scale = max(abs(f) for f in flows_expected.values())
     for boundary, flow in flows_expected.items():
         assert flows_got[boundary] == pytest.approx(flow, abs=1e-9 * scale)
+
+
+AXISYMMETRIC = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 2d_axisymmetric
+  regions: [plate]
+  boundaries: [base, walls]
+  source: {{primitive: rectangle, size: [1 m, 0.5 m], sides: {{base: ymin, walls: xmax}}}}
+mesh: {{max_size: 0.05 m}}
+probes:
+  line: {{line: {{from: [0 m, 0.25 m], to: [1 m, 0.25 m], points: 11}}}}
+materials: {{}}
+physics:
+  heat:
+    type: pde
+    discretization: {{degree: 2}}
+    equation:
+      field: temperature
+      unit: K
+      source_unit: W/m^3
+{body}studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+AXIS_COEFFICIENT = """\
+      form: coefficient
+      coefficients:
+        diffusion: 45 W/(m*K)
+        convection: [0 W/(m^2*K), {expression: "100[W/(m^3*K)]*r"}]
+        source: 1 kW/m^3
+    boundary_conditions:
+      - {type: dirichlet, boundaries: base, temperature: 80 degC}
+      - {type: flux, boundaries: walls, flux: 2931.5 W/m^2, absorption: 10 W/(m^2*K)}
+"""
+
+AXIS_WEAK = """\
+      form: weak
+      weak:
+        - {expression: "-45[W/(m*K)]*inner(grad(temperature), grad(test(temperature)))"}
+        - {expression: "-100[W/(m^3*K)]*r*diff(temperature, z)*test(temperature)"}
+        - {expression: "1[kW/m^3]*test(temperature)"}
+    boundary_conditions:
+      - {type: dirichlet, boundaries: base, temperature: 80 degC}
+      - type: weak_contribution
+        boundaries: walls
+        contribution: {expression: "(2931.5[W/m^2] - 10[W/(m^2*K)]*temperature)*test(temperature)"}
+"""
+
+
+def test_an_axisymmetric_weak_form_needs_no_factor_r(
+    shared_dir: Path,
+    write_model: Callable[[str, str], Path],
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    found: list[tuple[list[float], dict[str, float]]] = []
+    for name, body in (("axis_coefficient", AXIS_COEFFICIENT), ("axis_weak", AXIS_WEAK)):
+        out = shared_dir / f"out_{name}"
+        report = run(write_model(name, AXISYMMETRIC.format(name=name, body=body)), out)
+        assert report.ok, [str(p) for p in report.problems]
+        found.append((_column(probe_rows(out), "temperature"), _flows(report)))
+    (expected, flows_expected), (got, flows_got) = found
+    worst = max(abs(a - b) / abs(a) for a, b in zip(expected, got, strict=True))
+    print(f"axisymmetric weak form: worst relative probe difference {worst:.2e}")
+    assert worst < 1e-10
+    scale = max(abs(f) for f in flows_expected.values())
+    for boundary, flow in flows_expected.items():
+        assert flows_got[boundary] == pytest.approx(flow, abs=1e-9 * scale)

@@ -199,7 +199,8 @@ Tests in `modules/pde/tests/integration/`, serial and `mpirun -n 2`:
   and in weak form (stationary P1, P2; Crank–Nicolson P2) agree on the probes
   to $1.6\times10^{-14}$ relative and on the boundary flows to $5\times10^{-12}$;
   a nonlinear diffusion with a field-dependent source in general form and in
-  weak form, to $3\times10^{-16}$.
+  weak form, to $3\times10^{-16}$; on an axisymmetric model (the weak form
+  written without a factor $r$), to $3\times10^{-15}$.
 
 ## References
 

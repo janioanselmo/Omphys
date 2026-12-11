@@ -16,8 +16,8 @@ All notable changes to this project are documented here. The format follows
   shapes and that every term is linear in the test function, with the column of the problem.
   Verified, serial and `mpirun -n 2`: strong-form MMS of a nonlinear weak form, L2 rates 2.00
   (P1), 3.08 (P2); `omphys verify` (residual MMS) 2.17/1.08 and 3.26/2.13; heat in
-  coefficient form against weak form to 1.6e-14, a nonlinear general form against its weak
-  form to 3e-16. The core gains `Scope.tests`, `ParameterSpec.tests`/`derivatives` and
+  coefficient form against weak form to 1.6e-14 (3e-15 axisymmetric), a nonlinear general
+  form against its weak form to 3e-16. The core gains `Scope.tests`, `ParameterSpec.tests`/`derivatives` and
   `PhysicsSetup.value_scope`; `test`, `grad`, `dot` and `inner` are now reserved names.
 - `solid_mechanics` and `solid_mechanics_plane_stress`: thermal expansion with the hyperelastic
   models (`neo_hookean`, `saint_venant_kirchhoff`) through `thermal_expansion`, by the
