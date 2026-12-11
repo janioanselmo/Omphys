@@ -9,6 +9,7 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
+from omphys.application.ports.progress import ProgressReporter
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
     FieldSummary,
@@ -35,6 +36,7 @@ from omphys.domain.study import (
     Transient,
 )
 from omphys.infrastructure.engine import engine_missing, single_threaded
+from omphys.infrastructure.fenicsx import progress as events
 from omphys.infrastructure.fenicsx.blocks import (
     BlockForms,
     BrokenField,
@@ -261,7 +263,21 @@ class FenicsxSolverBackend:
     quasi-static transient steps (``mixed(setup)`` on the formulation says which
     setups are mixed; coupled groups, eigenvalue steps, contact interfaces and
     inertia are refused for now).
+
+    With a ``progress`` reporter (ADR 0036 §5), the solve sends ``step_start``
+    and ``step_end`` for every step of every study, ``time_step`` for every
+    accepted time step, ``newton_iteration`` for every iteration of Newton's
+    method and ``coupling_iteration`` for every sweep of a segregated loop (see
+    :mod:`omphys.infrastructure.fenicsx.progress`).
+
+    Parameters
+    ----------
+    progress : ProgressReporter, optional
+        Receives the events of the solve; none are made without it.
     """
+
+    def __init__(self, progress: ProgressReporter | None = None) -> None:
+        self._progress = progress
 
     def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
         """Solve every study of the model.
@@ -271,6 +287,13 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
+        with events.reporting(self._progress):
+            return self._solve_all(model, mesh, output_dir)
+
+    def _solve_all(
+        self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path
+    ) -> SolveResult:
+        """Body of :meth:`solve`, with the progress reporter current."""
         if model.geometry.space is Space.AXISYMMETRIC:
             for setup in model.physics:
                 formulation = load_formulation(str(setup.interface.name))
@@ -319,9 +342,12 @@ class FenicsxSolverBackend:
             for number, step in enumerate(study.steps, start=1):
                 where = f"{study.name}_step{number}" if numbered else str(study.name)
                 plan = model.solve_plan(study, step)
+                first_file = len(files)
+                _step_started(study.name, number, len(study.steps), step, plan.groups)
                 solved: list[tuple[PhysicsSetup, Any, Any, int, Any, Any, Any, Any, Any]] = []
                 for cluster in clusters(plan):
                     labels = [label for group in cluster for label in group]
+                    events.update(physics=labels)
                     frozen = known_fields(model, states, labels)
                     if isinstance(step, EigenStep):  # ADR 0028: each physics on its own
                         found = self._solve_modes(
@@ -535,6 +561,8 @@ class FenicsxSolverBackend:
                         time_steps += step.span.number_of_steps
                 if isinstance(step, Transient):
                     now = step.span.end.si_value
+                events.update(physics=None)
+                events.emit("step_end", files=[str(f) for f in files[first_file:]])
         info: dict[str, Any] = {
             "engine": "fenicsx",
             "dolfinx": dolfinx.__version__,
@@ -1463,6 +1491,27 @@ class _Subdomains:
         view = self._view(setup)
         self.entries.append(view.report(setup, unknowns, self.unit))
         self.notes.append(view.summary(setup, self.unit))
+
+
+def _step_started(study: object, number: int, steps: int, step: object, groups: Any) -> None:
+    """Send ``step_start`` and make the study and step the fields of the next events."""
+    events.update(study=str(study), step=number, physics=None)
+    if not events.active():
+        return
+    labels = [str(label) for group in groups for label in group]
+    extra: dict[str, Any] = {}
+    if isinstance(step, EigenStep):
+        kind = "eigen"
+    elif isinstance(step, Transient):
+        kind = "transient"
+        extra = {
+            "t_start": step.span.start.si_value,
+            "t_end": step.span.end.si_value,
+            "time_steps": None if step.adaptive is not None else step.span.number_of_steps,
+        }
+    else:
+        kind = "stationary"
+    events.emit("step_start", steps=steps, kind=kind, physics=labels, **extra)
 
 
 def _nonlocal_terms(

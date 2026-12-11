@@ -525,6 +525,29 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   the examples (1.4 s for `pde/boundary_layer`, a 2D model of 37 000 triangles, where the
   preview is the whole 2D mesh). `api.preview` reads a model file; a variant for text (as
   `validate_text`) is left for the GUI if it needs one.
+- **M0 PR 4 (2026-12-10):** `omphys run --progress jsonl` and `omphys sweep --progress jsonl`
+  (`api.run(..., progress=)`, `api.sweep(..., progress=)`, `api.progress_stream(stream)`).
+  As §5 says, the lines go to **standard error**; stdout keeps the human report unchanged,
+  and standard error may also carry the human `ERR` lines and messages of Python, PETSc or
+  MPI, so a reader keeps only the lines that parse as JSON with a `progress` field. Every
+  line is `{"progress": 1, "event": ..., "elapsed_s": ..., <fields>}`, flushed at once;
+  under MPI only rank 0 writes. Events (version 1): `start`, `validated`, `mesh_start`,
+  `mesh_end`, `step_start` (kind, physics, `t_start`, `t_end`, `time_steps`), `time_step`
+  (index of count, `t`, `dt`, `t_end`; adaptive steps have `count: null`), `newton_iteration`
+  (iteration from 0, absolute residual), `coupling_iteration`, `step_end` (files written),
+  `warning`, `error`, `done` (ok, manifest, or `sweep.json` for a sweep) last; a sweep adds
+  `sweep_start`, `point_start` and `point_end`, and the events of each point's run carry
+  `point`. Chosen here, as §5 gives no format: the names and fields, the version rule (new
+  events and optional fields keep the version) and the published JSON Schema
+  (`docs/reference/progress.schema.json`, `omphys schema --progress`), generated from the
+  port `omphys.application.ports.progress`. The use cases report through that port; the
+  FEniCSx backend gets the reporter at construction and makes it current for the solve
+  through a context variable, so the time loops, the segregated loop and Newton's method
+  (a SNES monitor, installed only when a reporter is current) send events without the
+  reporter in their signatures. Files are reported per step (`step_end`), not at each
+  write. With `--jobs` above 1 a sweep reports only `point_end` for the points run in
+  other processes. Measured: no event costs anything without the flag (one context
+  variable lookup); `radiant_oven/warm_up` gives 973 lines in 17 s.
 
 ## References
 

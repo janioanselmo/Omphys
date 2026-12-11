@@ -470,3 +470,6 @@ left open were settled with these defaults, which later ADRs may revisit:
   scope lists the field in `Scope.derivatives` (today the coefficients of a
   `pde` physics, of its own field); everywhere else it is refused with the
   column. Translated to `ufl.grad(u)[i]`.
+- 2026-12-11 (ADR 0026, item 7): the coefficients of a `pde` physics (not its
+  `storage`) list every field of the model in `Scope.derivatives`, so they may
+  read `diff` of other physics' fields too; other parameters still refuse it.

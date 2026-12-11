@@ -16,6 +16,26 @@ All notable changes to this project are documented here. The format follows
 - `solid_mechanics` and `solid_mechanics_plane_stress`: option `stress_field: discontinuous`,
   which writes the von Mises (and Cauchy) stresses in discontinuous Lagrange elements of one
   degree less than the displacement, keeping the stress jump between materials.
+- Progress events (ADR 0036, M0 PR 4): `omphys run --progress jsonl` and
+  `omphys sweep --progress jsonl` also write one JSON object per line to standard error
+  (rank 0 only under MPI, flushed per line): `start`, `validated`, `mesh_start`/`mesh_end`,
+  `step_start`/`step_end`, `time_step` (index, count, `t`, `dt`), `newton_iteration`
+  (residual), `coupling_iteration`, `warning`, `error`, and `done` last with the manifest;
+  sweeps add `sweep_start`, `point_start` and `point_end`. Python: `progress=` on `api.run`
+  and `api.sweep`, `api.progress_stream`. The format (version 1) is documented in
+  `docs/reference/progress.md`, with its JSON Schema (`omphys schema --progress`). Without
+  the flag the output is unchanged.
+- `pde`: systems through coupling (ADR 0026, item 7). The coefficients of a `pde` may read
+  `diff(<field>, <coordinate>)` of any physics' field (cross-diffusion, chemotaxis, a drift
+  along a temperature gradient), checked by `omphys validate` like the own field's; physics
+  that read each other are one coupled group, solved segregated or monolithic. A coupling role
+  written into now checks the residual unit of the physics bound to it
+  (`PhysicsInterface.residual_unit`; a `pde` declares its `source_unit`): a `pde` temperature
+  in K/s bound to `joule_heating` is refused. Verified, serial and `mpirun -n 2`: two
+  equations reading each other's field and gradient, P1 1.98/2.01, P2 3.02/3.28 with both
+  strategies; a Soret equilibrium driven by a `heat_transfer` temperature to 4e-10; Joule
+  heating into a `pde` heat equation to 7e-12.
+
 - `pde`: the general form (ADR 0026, item 6): `form: general` with `flux` (Γ, a vector in
   [f]·m), `source` (F) and `storage` (S, [f]·s), as expressions of x, t, the field and its
   `diff`; `storage` makes a transient step difference `S(u)` in time (ADR 0024's protocol,
@@ -91,6 +111,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- README (English and Portuguese) and the documentation's landing page: a section "What
+  Omphys adds" with the differentiators (user-written PDE, bioheat with Arrhenius damage,
+  reactive species, built-in verification, run manifest, units, use without a GUI, modules)
+  and a factual comparison with FreeCAD + Elmer/CalculiX and COMSOL; the status line says
+  phase 1 is complete.
 - Problems point to the value at fault (ADR 0036, M0 PR 2): an unknown condition or source
   type at its `type`, an unknown parameter at its key, a coupling's unbound or unknown role at
   its `physics`, and every material property problem (missing, wrong dimension, table read
@@ -113,6 +138,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Coupled groups (ADR 0018) built their forms on DG0 placeholders, whose gradient UFL folds
+  to zero, so a `diff` of another member's field vanished silently; the placeholders are now
+  continuous P1.
+- FreeCAD add-on: *Solver Omphys* and *Check Omphys engine* did not appear in the FEM
+  workbench in FreeCAD 1.1 (the manipulator asked for the active workbench, which is not yet
+  FEM when its menus are built); the entries are now anchored on FEM-only commands, and the
+  GUI smoke test checks the menu and toolbar. The installer's closing note points to
+  *Solve > Check Omphys engine*.
 - The JSON Schema from `omphys schema` refused a lone name where a list of names is
   expected (`regions: plate`), which the validation accepts; it now allows both, also in
   `output.formats` and the geometry source models. Name lists carry `x-omphys-picks`
