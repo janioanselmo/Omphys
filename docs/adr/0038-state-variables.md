@@ -1,7 +1,7 @@
 # ADR 0038: State variables: fields a physics accumulates in time from its solution, updated by the backend after every accepted step
 
-- **Status:** Proposed (pre-approval, Jânio, 2026-12-09: "até chegar a primeira versão,
-  fica TUDO pré-aprovado!"; the recommendation is followed)
+- **Status:** Accepted (Jânio, 2026-12-11, all recommendations; before that pre-approved,
+  2026-12-09)
 - **Date:** 2026-12-10
 - **Ticket:** `BIO_MODULE`
 
@@ -91,3 +91,7 @@ What the core has:
 - The variable's values are the module's: the core only copies, writes and
   summarises them.
 - Feedback of a state variable into the forms stays open (point 4).
+
+## Author's answers
+
+Jânio, 2026-12-11: *"sim, aceito tudo, pode seguir"*: every question above is answered with its recommendation.

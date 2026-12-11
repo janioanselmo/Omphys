@@ -22,6 +22,19 @@ All notable changes to this project are documented here. The format follows
   add-on: a Pennes slab against its closed form (2e-5 K, P2), the lesion volume of a
   uniformly heated bar (exact), a PDE quadratic in both forms (1e-6 K), also in a real
   FreeCAD 1.1.4 headless (`freecad_smoke.py bioheat pde`).
+- Linux installer (ADR 0030, Decision 4 and order of work 5): `Omphys-<version>-Linux-x86_64.sh`,
+  built with conda `constructor` from `conda-lock.yml` (as an explicit list: nothing solved,
+  the same lock as the engine image) plus the release's wheels and the PyPI dependencies
+  pinned by `uv.lock`, bundled and installed offline by its `post_install`. It shows `LICENSE`
+  and the licence inventory on its licence page, installs per user into a new prefix
+  (`~/omphys-<version>`), creates `<prefix>/launchers/` (`omphys`, `gmsh`, `mpirun`, ...,
+  activating the environment first) and writes the engine file in `native` mode with their
+  absolute paths. `.github/workflows/installer.yml` builds it on pull requests that touch it
+  (run artifact) and in `release.yml`, installs it in batch mode and solves
+  `examples/thermal/heated_plate` from a bare `PATH` (1 and 2 MPI processes); the release
+  attaches it and its inventory, their SHA-256 added to `Omphys-<version>-SHA256SUMS.txt`.
+  `docker/licence_inventory.py --prefix <env> --installer linux-64` writes the installer's
+  inventory. macOS waits for an `osx-arm64` lock. How-to: *Install on Linux (and macOS)*.
 - `solid_mechanics` and `solid_mechanics_plane_stress`: thermal expansion with the hyperelastic
   models (`neo_hookean`, `saint_venant_kirchhoff`) through `thermal_expansion`, by the
   multiplicative split `F = F_e F_θ`, `F_θ = (1 + αΔT) I` (3D, plane strain, plane stress,
@@ -125,6 +138,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- README (English and Portuguese) and the documentation's landing page: a section "What
+  Omphys adds" with the differentiators (user-written PDE, bioheat with Arrhenius damage,
+  reactive species, built-in verification, run manifest, units, use without a GUI, modules)
+  and a factual comparison with FreeCAD + Elmer/CalculiX and COMSOL; the status line says
+  phase 1 is complete.
 - Problems point to the value at fault (ADR 0036, M0 PR 2): an unknown condition or source
   type at its `type`, an unknown parameter at its key, a coupling's unbound or unknown role at
   its `physics`, and every material property problem (missing, wrong dimension, table read

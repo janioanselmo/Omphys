@@ -440,3 +440,52 @@ escolhas, pode seguir"*).
 9. **FreeCAD inside the bundle:** keep FreeCAD a separate install (proposed), or also
    offer a "FreeCAD + Omphys" bundle on Linux and macOS (one conda environment, 4.4 GB
    measured for FreeCAD alone)?
+
+## Note (2026-12-11): the Linux constructor installer (order of work, item 5)
+
+Built before the conda-forge recipes are accepted (Decision 4 put it after them), from the
+same inputs as the engine image (Decision 1), so that Linux users get one file now:
+
+- **Conda packages:** `conda-lock.yml` turned into an explicit list (`@EXPLICIT`, URL and
+  MD5 of each file; `installer/constructor/make_construct.py`) and given to constructor as
+  `environment_file`: nothing is solved, the installer holds the lock CI tests.
+- **Omphys packages (the case Option A left open):** neither a pip step that downloads at
+  install time (the *Against* of Option A: network, outside the lock) nor locally built
+  conda packages. The release's wheels and the PyPI dependencies pinned with their hashes
+  in `uv.lock` (`docker/export-requirements.sh`) are **bundled in the installer** as extra
+  files and installed by `post_install.sh` with `pip --no-index --no-deps`: offline, and
+  exactly the set the engine image installs, so the image, the `.wsl` and the installer
+  hold the same packages. Locally built conda packages (rattler-build from
+  `packaging/conda-forge/`) were set aside: they would need conda packages of the PyPI
+  dependencies too (`pint`, `pydantic`, `typer`... are not in the lock), i.e. a solve
+  outside the lock, and a second build path to keep green. Cost: conda does not know the
+  pip-installed packages (`conda update` inside the prefix does not update Omphys; updating
+  is a new installer, Decision 6). When the recipes are on conda-forge, the wheels give way
+  to the conda packages in the explicit list and `post_install` keeps only the engine file.
+- **Licence page:** `LICENSE` followed by the licence inventory of a scratch environment
+  built from the same lock and wheels (`docker/licence_inventory.py --installer linux-64`);
+  the inventory is also installed as `<prefix>/share/omphys/licences.md` and attached to the
+  release, and `post_install` copies the conda packages' licence texts to
+  `<prefix>/share/licenses/conda/`.
+- **Launchers and engine file:** `<prefix>/bin/omphys` run with a bare `PATH` (FreeCAD from a
+  menu) cannot compile forms: the Python's `CC` is `gcc`, found on the `PATH`.
+  `post_install` writes `<prefix>/launchers/{omphys,gmsh,mpirun,mpiexec,python}`, which
+  activate the environment (`PATH`, `CONDA_PREFIX`, `activate.d`) first, and the engine file
+  (`omphys engine-file write --mode native`) points to them (Decision 3, item 2).
+- **Prefix:** per user, `~/omphys-<version>` by default; conda refuses spaces in a prefix on
+  Linux and macOS.
+- **CI:** `.github/workflows/installer.yml` (pull requests that touch it; `release.yml` with
+  the release's wheels): build, batch install (`-b -p`) into a new prefix with a separate
+  `HOME`, then from `env -i` with `PATH=/usr/bin:/bin`: the engine file's contents,
+  `omphys --version`, `gmsh --version`, `omphys modules`, and `examples/thermal/heated_plate`
+  solved with 1 and 2 MPI processes. `release.yml` attaches the installer and its inventory
+  after the `.wsl` and appends their SHA-256 to `Omphys-<version>-SHA256SUMS.txt`; the
+  installer job does not gate the PyPI upload (the image does).
+- **Measured** (2026-12-11, 0.1.0 wheels, WSL Ubuntu 26.04, constructor 3.17.3): installer
+  **730 MB** (the *≈ 0.66 GB* estimate of Option A); batch install **64 s**; installed size
+  **3.3 GB**; `examples/thermal/heated_plate` solved through the launcher from `env -i` in
+  5 s (322.011 K, 2000 W/m, as its README). CI numbers in the run summary of `installer.yml`.
+- **macOS: not built.** `conda-lock.yml` covers `linux-64` only (`metadata.platforms`), and
+  the installer is built from the lock. Next: add `osx-arm64` (and `osx-64` while
+  conda-forge builds it) to the lock (*To measure*), then run the same job on a macOS runner
+  for `Omphys-<version>-MacOSX-arm64.sh`. No `.pkg` (answer 5: no Apple signing for v1.0).
