@@ -1,0 +1,712 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Omphys progress event",
+  "description": "One line of `omphys run --progress jsonl` or `omphys sweep --progress jsonl` (ADR 0036): a JSON object written to standard error.",
+  "type": "object",
+  "required": [
+    "progress",
+    "event",
+    "elapsed_s"
+  ],
+  "oneOf": [
+    {
+      "title": "start",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "file"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "start",
+          "description": "First event of a run or a sweep, before the model is read."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "file": {
+          "type": "string",
+          "description": "The model file."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "validated",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "model",
+        "physics",
+        "studies",
+        "output_dir"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "validated",
+          "description": "The model is valid: what will be solved."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "model": {
+          "type": "string",
+          "description": "Model name."
+        },
+        "physics": {
+          "type": "array",
+          "description": "Labels of the physics setups."
+        },
+        "studies": {
+          "type": "array",
+          "description": "One object per study: name and number of steps."
+        },
+        "output_dir": {
+          "type": "string",
+          "description": "Folder of the results."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "mesh_start",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "mesh_start",
+          "description": "Building and meshing the geometry starts."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "mesh_end",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "cells",
+        "vertices"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "mesh_end",
+          "description": "The mesh is ready."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "cells": {
+          "type": "integer",
+          "description": "Number of cells (all processes)."
+        },
+        "vertices": {
+          "type": "integer",
+          "description": "Number of vertices (all processes)."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "step_start",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "study",
+        "step",
+        "steps",
+        "kind",
+        "physics"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "step_start",
+          "description": "A step of a study starts."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "study": {
+          "type": "string",
+          "description": "Study name."
+        },
+        "step": {
+          "type": "integer",
+          "description": "Step number in the study, from 1."
+        },
+        "steps": {
+          "type": "integer",
+          "description": "Number of steps of the study."
+        },
+        "kind": {
+          "type": "string",
+          "description": "``stationary``, ``transient`` or ``eigen``."
+        },
+        "physics": {
+          "type": "array",
+          "description": "Labels of the physics solved in the step."
+        },
+        "t_start": {
+          "type": "number",
+          "description": "Transient: first instant, in s."
+        },
+        "t_end": {
+          "type": "number",
+          "description": "Transient: last instant, in s."
+        },
+        "time_steps": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Transient: number of time steps; ``null`` with adaptive steps."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "time_step",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "study",
+        "step",
+        "index",
+        "count",
+        "t",
+        "dt",
+        "t_end"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "time_step",
+          "description": "A time step was accepted (one per step of the span with a fixed step)."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "study": {
+          "type": "string",
+          "description": "Study name."
+        },
+        "step": {
+          "type": "integer",
+          "description": "Step number in the study, from 1."
+        },
+        "index": {
+          "type": "integer",
+          "description": "Number of the time step in the step, from 1."
+        },
+        "count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Number of time steps of the step; ``null`` with adaptive steps."
+        },
+        "t": {
+          "type": "number",
+          "description": "Time reached, in s."
+        },
+        "dt": {
+          "type": "number",
+          "description": "Size of the time step, in s."
+        },
+        "t_end": {
+          "type": "number",
+          "description": "Last instant of the step, in s."
+        },
+        "physics": {
+          "type": "array",
+          "description": "Labels of the physics solved together."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "newton_iteration",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "iteration",
+        "residual"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "newton_iteration",
+          "description": "An iteration of Newton's method (iteration 0: the starting residual)."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "iteration": {
+          "type": "integer",
+          "description": "Iteration number, from 0."
+        },
+        "residual": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Norm of the residual (l2, absolute)."
+        },
+        "study": {
+          "type": "string",
+          "description": "Study name."
+        },
+        "step": {
+          "type": "integer",
+          "description": "Step number in the study, from 1."
+        },
+        "physics": {
+          "type": "array",
+          "description": "Labels of the physics solved together."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "coupling_iteration",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "iteration",
+        "residual",
+        "change"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "coupling_iteration",
+          "description": "A sweep of the segregated loop of coupled physics (ADR 0018)."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "iteration": {
+          "type": "integer",
+          "description": "Sweep number, from 1."
+        },
+        "residual": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Largest relative residual of the members."
+        },
+        "change": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Largest relative change of the members' fields."
+        },
+        "study": {
+          "type": "string",
+          "description": "Study name."
+        },
+        "step": {
+          "type": "integer",
+          "description": "Step number in the study, from 1."
+        },
+        "physics": {
+          "type": "array",
+          "description": "Labels of the physics solved together."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "step_end",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "study",
+        "step",
+        "files"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "step_end",
+          "description": "A step of a study is solved and its files written."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "study": {
+          "type": "string",
+          "description": "Study name."
+        },
+        "step": {
+          "type": "integer",
+          "description": "Step number in the study, from 1."
+        },
+        "files": {
+          "type": "array",
+          "description": "Files written by the step."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "warning",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "message"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "warning",
+          "description": "Something legal but suspicious; the run goes on."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "message": {
+          "type": "string",
+          "description": "What happened."
+        },
+        "location": {
+          "type": "array",
+          "description": "Key path in the model file."
+        },
+        "line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "1-based line in the model file."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "error",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "message"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "error",
+          "description": "A problem that stops the run (validation, meshing or solving)."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "message": {
+          "type": "string",
+          "description": "What is wrong."
+        },
+        "location": {
+          "type": "array",
+          "description": "Key path in the model file."
+        },
+        "line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "1-based line in the model file."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "done",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "ok",
+        "output_dir"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "done",
+          "description": "Last event of a run or a sweep."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "Whether it finished without problems."
+        },
+        "output_dir": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Folder of the results."
+        },
+        "manifest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Run: the manifest written; ``null`` on failure."
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sweep: ``sweep.json``; ``null`` on failure."
+        },
+        "elapsed": {
+          "type": "number",
+          "description": "Run: seconds from start to done."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "sweep_start",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "points",
+        "pending",
+        "output_dir"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "sweep_start",
+          "description": "The sweep and every point validated; points are about to be solved."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "points": {
+          "type": "integer",
+          "description": "Number of points of the sweep."
+        },
+        "pending": {
+          "type": "integer",
+          "description": "Points to solve (the others finished earlier)."
+        },
+        "output_dir": {
+          "type": "string",
+          "description": "Folder of the sweep."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the sweep point the event belongs to."
+        }
+      }
+    },
+    {
+      "title": "point_start",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "point",
+        "points",
+        "folder",
+        "parameters"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "point_start",
+          "description": "A point of a sweep starts (points solved in this process only)."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the point, from 0."
+        },
+        "points": {
+          "type": "integer",
+          "description": "Number of points of the sweep."
+        },
+        "folder": {
+          "type": "string",
+          "description": "Folder of the point's results."
+        },
+        "parameters": {
+          "type": "object",
+          "description": "Swept values: SI ``value`` and ``unit`` by name."
+        }
+      }
+    },
+    {
+      "title": "point_end",
+      "type": "object",
+      "required": [
+        "progress",
+        "event",
+        "elapsed_s",
+        "point",
+        "points",
+        "folder",
+        "parameters",
+        "status"
+      ],
+      "properties": {
+        "progress": {
+          "const": 1
+        },
+        "event": {
+          "const": "point_end",
+          "description": "A point of a sweep ended."
+        },
+        "elapsed_s": {
+          "type": "number",
+          "description": "Seconds since the stream started (monotonic clock)."
+        },
+        "point": {
+          "type": "integer",
+          "description": "Index of the point, from 0."
+        },
+        "points": {
+          "type": "integer",
+          "description": "Number of points of the sweep."
+        },
+        "folder": {
+          "type": "string",
+          "description": "Folder of the point's results."
+        },
+        "parameters": {
+          "type": "object",
+          "description": "Swept values: SI ``value`` and ``unit`` by name."
+        },
+        "status": {
+          "type": "string",
+          "description": "``done``, ``skipped`` (finished earlier) or ``failed``."
+        },
+        "problems": {
+          "type": "array",
+          "description": "Why the point failed."
+        }
+      }
+    }
+  ]
+}

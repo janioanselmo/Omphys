@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Iterable, Mapping
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -38,6 +40,8 @@ from omphys.interfaces.api import (
     mesh_groups,
     model_schema,
     preview,
+    progress_json_schema,
+    progress_stream,
     run,
     sweep,
     validate,
@@ -158,6 +162,22 @@ SetOption = Annotated[
 ]
 
 
+class ProgressFormat(StrEnum):
+    """Machine-readable progress formats of ``--progress``."""
+
+    JSONL = "jsonl"
+
+
+ProgressOption = Annotated[
+    ProgressFormat | None,
+    typer.Option(
+        "--progress",
+        help="Also write progress events to standard error, one JSON object per line "
+        "(jsonl), for a GUI or script; see the progress events reference.",
+    ),
+]
+
+
 def _settings(options: list[str] | None) -> dict[str, str]:
     """Read ``--set name=value`` options."""
     settings = {}
@@ -237,13 +257,20 @@ def run_command(
         typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
     ] = None,
     settings: SetOption = None,
+    progress: ProgressOption = None,
 ) -> None:
     """Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json.
 
     In parallel (``mpirun -n 4 omphys run ...``) only the first process prints.
     A sweep block is ignored here (omphys sweep runs it); --set changes a parameter.
+    With --progress jsonl, standard error also gets one JSON event per line.
     """
-    report = _guarded(lambda: run(model, output, materials or (), parameters=_settings(settings)))
+    events = progress_stream(sys.stderr) if progress is not None else None
+    report = _guarded(
+        lambda: run(
+            model, output, materials or (), parameters=_settings(settings), progress=events
+        )
+    )
     quiet = _mpi_rank() != 0
     origin = report.validation.origin
     if not report.ok or report.result is None or report.mesh is None:
@@ -312,6 +339,7 @@ def sweep_command(
     restart: Annotated[
         bool, typer.Option("--restart", help="Solve every point again, even finished ones.")
     ] = False,
+    progress: ProgressOption = None,
 ) -> None:
     """Solve a model at every point of its sweep block (ADR 0031).
 
@@ -320,11 +348,12 @@ def sweep_command(
     quantities, field ranges, modes) go to sweep.csv and sweep.json. Points
     finished by an earlier sweep of the same model are skipped, so an
     interrupted sweep resumes where it stopped. Under mpirun every point runs
-    on all processes, one after another.
+    on all processes, one after another. With --progress jsonl, standard error
+    also gets one JSON event per line.
     """
     quiet = _mpi_rank() != 0
 
-    def progress(outcome: PointOutcome) -> None:
+    def echo_point(outcome: PointOutcome) -> None:
         if quiet:
             return
         values = ", ".join(f"{name} = {value}" for name, value in outcome.task.point.values)
@@ -333,7 +362,16 @@ def sweep_command(
         for problem in outcome.problems:
             typer.echo("  " + problem.replace("\n", "\n  "), err=True)
 
-    report = sweep(model, output, materials or (), jobs=jobs, restart=restart, on_point=progress)
+    events = progress_stream(sys.stderr) if progress is not None else None
+    report = sweep(
+        model,
+        output,
+        materials or (),
+        jobs=jobs,
+        restart=restart,
+        on_point=echo_point,
+        progress=events,
+    )
     if quiet:
         raise typer.Exit(code=0 if report.ok else 1)
     if report.problems:
@@ -728,9 +766,17 @@ def schema(
             ),
         ),
     ] = False,
+    progress: Annotated[
+        bool,
+        typer.Option(
+            "--progress",
+            help="Print instead the JSON Schema of a line of --progress jsonl (ADR 0036).",
+        ),
+    ] = False,
 ) -> None:
     """Print the JSON Schema of model files, for editor autocompletion."""
-    text = json.dumps(model_schema(modules=modules), indent=2)
+    document = progress_json_schema() if progress else model_schema(modules=modules)
+    text = json.dumps(document, indent=2)
     if output is None:
         typer.echo(text)
     else:
