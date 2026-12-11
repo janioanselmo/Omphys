@@ -36,8 +36,9 @@ def test_bioheat_is_heat_transfer_plus_perfusion_metabolism_and_blood() -> None:
     assert properties["blood_perfusion_rate"].unit == "1/s"
     assert not properties["metabolic_heat"].required
     parameters = {str(p.name): p for p in BIOHEAT.parameters}
-    assert set(parameters) == {"blood_density", "blood_heat_capacity", "arterial_temperature"}
-    assert all(p.required and p.default is None for p in parameters.values())  # no built-in blood
+    blood = {"blood_density", "blood_heat_capacity", "arterial_temperature"}
+    assert set(parameters) == {*blood, "stasis_damage"}  # stasis_damage: perfusion_damage
+    assert all(parameters[n].required and parameters[n].default is None for n in blood)
 
 
 MODEL = """\

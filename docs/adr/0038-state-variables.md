@@ -95,3 +95,25 @@ What the core has:
 ## Author's answers
 
 Jânio, 2026-12-11: *"sim, aceito tudo, pode seguir"*: every question above is answered with its recommendation.
+
+## Notes
+
+- **Feedback into the forms (11/12/2026, agent, ticket `BIO_MODULE`; pre-approval of
+  2026-12-09).** Point 4 left open how a state variable feeds back into the forms. Decided
+  for `bioheat`'s perfusion (option `perfusion_damage`), without touching the core: the term
+  that reads the variable goes to Newton's residual, which is reassembled at every
+  iteration, so nothing is factorised with a stale coefficient. The formulation builds the
+  variable in `nonlinear` (it needs the function before the forms) and hands the same object
+  to the backend in `state_variables`. The variable enters explicitly through the predictor
+  `Ω*(t) = Ωⁿ + (t − tₙ) k(Tⁿ)`, written with the forms' time constant: the θ scheme replaces
+  `t` by `tₙ` in the old level (giving `Ωⁿ`) and uses `tₙ₊₁` in the new one (the forward
+  Euler value of `Ωⁿ⁺¹`, error O(Δt²) per step), so backward Euler stays order 1 and
+  Crank-Nicolson order 2 (measured 1.95–1.96); plain lagging (`Ωⁿ` at both levels) would cut
+  Crank-Nicolson to order 1. `advance` updates `Ωⁿ`, `k(Tⁿ)` and `tₙ` only after an accepted
+  step, so a rejected adaptive attempt reuses them. Models: `exponential`,
+  `f = e^(−Ω) = 1 − F_d` (default choice when feedback is wanted; Pearce 2013), and
+  `stasis`, `f = [Ω < Ω_c]` with `stasis_damage` (1 by default), the threshold model compared
+  by Schutt and Haemmerich (2008); `none` stays the option's default so existing models are
+  unchanged. Full references: `docs/theory/bioheat.md`. Plasticity or cure models that feed
+  their forms can follow the same pattern; a linear (non-Newton) path for such terms would
+  need the stepper to reassemble, which is still not offered.

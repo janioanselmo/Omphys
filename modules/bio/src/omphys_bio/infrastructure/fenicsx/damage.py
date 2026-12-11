@@ -99,6 +99,11 @@ class ArrheniusDamageField:
         Each damaged region's name and the compiled form of its lesion volume.
     volume_unit : str
         SI unit of the volumes (that of the context's volume measure).
+    last_rate : Any, optional
+        dolfinx function (same space as ``function``) holding the rate at the
+        last recorded instant, :math:`k(T^n)` in 1/s; zero until :meth:`start`.
+    last_time : Any, optional
+        dolfinx constant holding that instant, :math:`t_n` in s.
     """
 
     function: Any
@@ -108,8 +113,29 @@ class ArrheniusDamageField:
     volume_unit: str = "m^3"
     name: str = NAME
     unit: str = "1"
+    last_rate: Any = None
+    last_time: Any = None
     _time: float = 0.0
     _rate: Any = field(default=None)
+
+    def _record(self, time: float, rate: Any) -> None:
+        """Keep the instant and the rate, also in ``last_time`` and ``last_rate`` (the forms')."""
+        self._time, self._rate = time, rate
+        if self.last_rate is not None:
+            self.last_rate.x.array[:] = rate
+        if self.last_time is not None:
+            self.last_time.value = time
+
+    def predicted(self, time: Any) -> Any:
+        r"""UFL of the damage predicted at ``time``: :math:`\Omega^n + (t - t_n) k(T^n)`.
+
+        ``time`` is the forms' time constant (:attr:`FenicsxContext.time`). At
+        :math:`t = t_n` it is the recorded :math:`\Omega^n`; at
+        :math:`t_{n+1}` the explicit (forward Euler) predictor of
+        :math:`\Omega^{n+1}`, whose error is :math:`O(\Delta t^2)` per step
+        (see :mod:`omphys_bio.infrastructure.fenicsx.formulation`).
+        """
+        return self.function + (time - self.last_time) * self.last_rate
 
     def rates(self, temperature: Any) -> Any:
         """Damage rate in 1/s at every entry: the larger over the regions sharing it."""
@@ -127,8 +153,7 @@ class ArrheniusDamageField:
 
     def start(self, time: float, u: Any) -> None:
         """Record the rate at the start of the span."""
-        self._time = time
-        self._rate = self.rates(self.sample(u))
+        self._record(time, self.rates(self.sample(u)))
 
     def advance(self, time: float, u: Any) -> None:
         """Add ``dt/2 (k_old + k_new)`` and record the new rate."""
@@ -137,7 +162,7 @@ class ArrheniusDamageField:
         if dt != 0.0:
             self.function.x.array[:] += 0.5 * dt * (self._rate + rate)
             self.function.x.scatter_forward()
-        self._time, self._rate = time, rate
+        self._record(time, rate)
 
     def region_quantities(self) -> list[StateQuantity]:
         """Return the lesion volume of each damaged region and the total (see the module)."""
@@ -227,7 +252,7 @@ def arrhenius_damage(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Ar
         As :func:`damage_parameters`.
     """
     import numpy as np
-    from dolfinx import fem
+    from dolfinx import default_scalar_type, fem
 
     parameters = damage_parameters(context)
     cellwise = setup.option("damage_field") == "cellwise"
@@ -251,7 +276,17 @@ def arrhenius_damage(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Ar
             return temperature.x.array.copy()
 
     volumes = [(str(region), lesion_form(context, omega, region)) for region in parameters]
-    return ArrheniusDamageField(omega, parts, sample, volumes, context.volume_measure_unit)
+    last_rate = fem.Function(space, name=f"{NAME}_rate")
+    last_time = fem.Constant(context.mesh, default_scalar_type(context.time.value))
+    return ArrheniusDamageField(
+        omega,
+        parts,
+        sample,
+        volumes,
+        context.volume_measure_unit,
+        last_rate=last_rate,
+        last_time=last_time,
+    )
 
 
 def lesion_form(context: FenicsxContext, omega: Any, region: Any) -> Any:

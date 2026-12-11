@@ -33,7 +33,10 @@ Thermal damage (ADR 0032 item 5.2, ADR 0038): with the option
 damage integral :math:`\Omega = \int A e^{-E_a/(R T)} dt` from the material
 properties ``damage_frequency_factor`` :math:`A` (1/s) and
 ``damage_activation_energy`` :math:`E_a` (J/mol); see
-:mod:`omphys_bio.domain.damage`.
+:mod:`omphys_bio.domain.damage`. With ``perfusion_damage: exponential`` (or
+``stasis``) the damage feeds back into the perfusion,
+:math:`\omega_b = \omega_{b,0}(T) e^{-\Omega}` (or zero where
+:math:`\Omega \geq \Omega_c`, the parameter ``stasis_damage``, 1 by default).
 
 Specific absorption rate (ADR 0032 item 5.3): the source
 ``specific_absorption_rate`` gives a heat source per unit mass (W/kg), turned
@@ -50,6 +53,7 @@ from dataclasses import replace
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import ParameterSpec, PhysicsOption, SourceType
 from omphys.domain.shared import Identifier, Quantity
+from omphys_bio.domain.damage import NO_FEEDBACK, PERFUSION_DAMAGE_MODELS
 from omphys_heat.domain import HEAT_TRANSFER
 
 PERFUSION = ParameterSpec(
@@ -143,6 +147,27 @@ DAMAGE_FIELD = PhysicsOption(
     "cellwise: one value per cell (DG0), from the temperature at the cell's midpoint.",
 )
 
+PERFUSION_DAMAGE = PhysicsOption(
+    Identifier("perfusion_damage"),
+    PERFUSION_DAMAGE_MODELS,
+    NO_FEEDBACK,
+    "Thermal damage feeding back into the blood perfusion (vascular stasis; needs "
+    "thermal_damage: arrhenius): none: the perfusion ignores the damage; exponential: "
+    "omega_b = omega_b0 exp(-Omega); stasis: omega_b = 0 where Omega >= stasis_damage.",
+)
+STASIS_DAMAGE = ParameterSpec(
+    Identifier("stasis_damage"),
+    "",
+    required=False,
+    minimum=Quantity.of(0, ""),
+    exclusive_minimum=True,
+    default=Quantity.of(1, ""),
+    description=(
+        "Damage Omega_c from which the perfusion stops, with perfusion_damage: stasis "
+        "(dimensionless; 1 by default, the usual lesion boundary)."
+    ),
+)
+
 BIOHEAT = replace(
     HEAT_TRANSFER,
     name=Identifier("bioheat"),
@@ -158,7 +183,7 @@ BIOHEAT = replace(
         DAMAGE_ACTIVATION_ENERGY,
     ),
     source_types=(*HEAT_TRANSFER.source_types, SAR_SOURCE),
-    parameters=(BLOOD_DENSITY, BLOOD_HEAT_CAPACITY, ARTERIAL_TEMPERATURE),
-    options=(*HEAT_TRANSFER.options, THERMAL_DAMAGE, DAMAGE_FIELD),
+    parameters=(BLOOD_DENSITY, BLOOD_HEAT_CAPACITY, ARTERIAL_TEMPERATURE, STASIS_DAMAGE),
+    options=(*HEAT_TRANSFER.options, THERMAL_DAMAGE, DAMAGE_FIELD, PERFUSION_DAMAGE),
 )
 """The ``bioheat`` physics, published in the ``omphys.physics`` entry-point group."""
