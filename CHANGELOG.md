@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `pde`: the general form (ADR 0026, item 6): `form: general` with `flux` (Γ, a vector in
+  [f]·m), `source` (F) and `storage` (S, [f]·s), as expressions of x, t, the field and its
+  `diff`; `storage` makes a transient step difference `S(u)` in time (ADR 0024's protocol,
+  Newton per step, `damping` folded in) and is recorded in the manifest with its SI unit and
+  `term: storage`. A field-dependent `damping` now points to it. Verified: regularised
+  p-Laplacian P1 1.97 / P2 3.07; storage `(2 + x) u` P1 2.00 / P2 3.08; nonlinear storage
+  backward Euler 0.98 / Crank-Nicolson 2.02; `c u_t = D u_xx` against `exp(-t/τ)`,
+  `τ = cL²/(Dπ²)`, to 4e-5 relative (c = 1 and 4).
 - Complete model schema (ADR 0036, M0 PR 1): `api.model_schema(modules=True)` and
   `omphys schema --modules` compose, in JSON Schema 2020-12, the plain schema with what the
   installed modules declare: per physics type, its boundary conditions and sources (a `oneOf`

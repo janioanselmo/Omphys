@@ -1,4 +1,4 @@
-r"""The coefficient-form PDE for FEniCSx, stationary, transient and quasi-static (ADR 0026).
+r"""The user-written PDE for FEniCSx, stationary, transient and quasi-static (ADR 0026).
 
 Weak form, for every test function :math:`v` vanishing where the field is
 fixed (the flux :math:`\Gamma = -c\nabla u - \alpha u + \gamma` is integrated
@@ -12,6 +12,20 @@ by parts, so the boundary terms are outflows, ADR 0013):
     L(v)    &= \int_\Omega \gamma \cdot \nabla v + f v \, dx
               + \sum_{\text{flux}} \int_\Gamma g v \, ds \\
     m(u, v) &= \int_\Omega d_a u v \, dx
+
+**General form.** The flux :math:`\Gamma` and the source :math:`F` are
+written directly; their terms :math:`-\int \Gamma \cdot \nabla v \, dx` and
+:math:`-\int F v \, dx` of the residual go to ``L`` when they do not read the
+field and to ``N`` otherwise (a flux always reads it). A ``storage``
+:math:`S(u)` makes a transient step solve
+
+.. math::
+
+    \int_\Omega \frac{S(u^{n+1}) - S(u^n)}{\Delta t} v \, dx + \dots = 0
+
+through the backend's ``storage`` protocol (ADR 0024), with ``damping`` folded
+into it as :math:`d_a u + S(u)`; without ``storage``, ``damping`` gives the
+mass form as in the coefficient form.
 
 On ``2d_axisymmetric`` models the context's measures carry :math:`2\pi r`, so
 the same integrals are the weak form of the physical divergence in
@@ -160,6 +174,41 @@ class PdeFenicsxFormulation:
                 m = m + context.value(damping) * u * v * context.dx(regions)
         return m
 
+    def storage(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
+        r"""Build :math:`S(u; v) = \int (d_a u + S(u)) v \, dx` when ``storage`` is given.
+
+        ``None`` otherwise, so the backend uses :meth:`mass`. The backend
+        takes :math:`(S(u^{n+1}; v) - S(u^n; v)) / \Delta t` and solves each
+        step with Newton's method (ADR 0024).
+
+        Raises
+        ------
+        SimulationError
+            With a ``mass`` coefficient (second-order time, not available yet).
+        """
+        import ufl
+        from dolfinx import default_scalar_type, fem
+
+        form = _form(setup)
+        if not form.given("storage"):
+            return None
+        self.mass(context, setup, u.function_space)  # the same refusal of mass (e_a)
+        fields = {str(form.field): u}
+        v = ufl.TestFunction(u.function_space)
+        zero = fem.Constant(context.mesh, default_scalar_type(0.0))
+        stored: Any = zero * v * context.dx()
+        for regions, coefficients in _pieces(context, form):
+            dx = context.dx(regions)
+            damping = coefficients.get("damping")
+            if damping is not None:
+                assert not isinstance(damping, tuple)
+                stored = stored + context.value(damping) * u * v * dx
+            amount = coefficients.get("storage")
+            if amount is not None:
+                assert not isinstance(amount, tuple)
+                stored = stored + context.value(amount, fields) * v * dx
+        return stored
+
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:
@@ -186,6 +235,9 @@ class PdeFenicsxFormulation:
         self, context: FenicsxContext, setup: PhysicsSetup, exact: Any, v: Any
     ) -> Any:
         r"""Return :math:`M(v)`, the residual at a manufactured solution, from the strong form.
+
+        In the general form :math:`\Gamma_m = \Gamma(u_m)` and the strong
+        operator is :math:`\nabla \cdot \Gamma_m - F(u_m)`; otherwise
 
         .. math::
 
@@ -248,13 +300,17 @@ class PdeFenicsxFormulation:
             return ufl.as_matrix([[value(x) for x in row] for row in items])  # type: ignore[union-attr]
 
         grad = ufl.grad(exact)
-        flux = -tensor() * grad - vector("conservative_convection") * exact
-        flux = flux + vector("conservative_source")
+        if form.form == "general":
+            flux = vector("flux")
+        else:
+            flux = -tensor() * grad - vector("conservative_convection") * exact
+            flux = flux + vector("conservative_source")
         divergence = ufl.div(flux)
         if context.axisymmetric:
             divergence = divergence + flux[0] / context.radius
-        strong = divergence + ufl.dot(vector("convection"), grad)
-        strong = strong + scalar("absorption") * exact - scalar("source")
+        strong = divergence - scalar("source")
+        if form.form != "general":
+            strong = strong + ufl.dot(vector("convection"), grad) + scalar("absorption") * exact
         weight = 2 * math.pi * context.radius if context.axisymmetric else 1.0
         boundary = ufl.Measure("ds", domain=context.mesh)
         n = ufl.FacetNormal(context.mesh)
@@ -327,7 +383,7 @@ class PdeFenicsxFormulation:
                     add(c, True, lambda c=c, dx=dx: ufl.dot(vector(c), grad_u) * v * dx)
                 elif name == "absorption":
                     add(c, True, lambda c=c, dx=dx: tensor(c) * u * v * dx)
-                elif name == "conservative_source":
+                elif name in ("conservative_source", "flux"):  # +gamma, or the whole Gamma
                     add(c, False, lambda c=c, dx=dx: ufl.dot(vector(c), grad_v) * dx)
                 elif name == "source":
                     add(c, False, lambda c=c, dx=dx: tensor(c) * v * dx)
@@ -410,7 +466,7 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
 
 def _form(setup: PhysicsSetup) -> CoefficientForm:
     if not isinstance(setup.specification, CoefficientForm):
-        msg = f"physics {setup.label}: the pde formulation needs a coefficient-form equation"
+        msg = f"physics {setup.label}: the pde formulation needs an equation of the pde module"
         raise SimulationError(msg)
     return setup.specification
 

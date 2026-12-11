@@ -1,4 +1,4 @@
-# A PDE written in the model file (coefficient form)
+# A PDE written in the model file (coefficient and general forms)
 
 Module `omphys-pde`, physics type `pde` (ADR 0026). This page states the
 equation, its weak form, the assumptions and the verification.
@@ -27,6 +27,21 @@ Boundary conditions: $u = r$ (`dirichlet`) and
 $-\mathbf{n}\cdot\Gamma = g - q u$ (`flux`, $\mathbf{n}$ the outward normal, so
 $g$ is an inward flux); elsewhere $\Gamma\cdot\mathbf{n} = 0$.
 
+### General form
+
+With `form: general` the model writes $\Gamma$ and $F$ as expressions of
+$x$, $t$, $u$ and $\nabla u$ (`diff`), and may add a stored quantity $S(u)$:
+
+$$
+d_a \frac{\partial u}{\partial t} + \frac{\partial S(u)}{\partial t}
++ \nabla\cdot\Gamma = F ,
+$$
+
+with $[\Gamma] = [f]\,\mathrm{m}$, $[F] = [f]$, $[S] = [f]\,\mathrm{s}$
+(COMSOL's general form, eq. 16-1, without $e_a$, plus the conservative time
+term of ADR 0024). The same boundary conditions hold with the written
+$\Gamma$.
+
 ## Weak form
 
 Multiplying by $v$ (zero where $u$ is fixed) and integrating $\nabla\cdot\Gamma$ by parts:
@@ -47,6 +62,28 @@ cylindrical coordinates (unlike COMSOL's PDE interfaces, where the user
 multiplies by $r$). The consistent boundary flow (`flow`) is taken from the
 residual of the weak form.
 
+In the general form the residual is
+
+$$
+R(u; v) = \int_\Omega \Big(d_a \partial_t u + \partial_t S(u)\Big) v
+- \int_\Omega \Gamma\cdot\nabla v + F v
+- \sum \int_{\Gamma_\text{flux}} (g - q u) v ;
+$$
+
+$\int \Gamma\cdot\nabla v$ and $\int F v$ go to $L$ when they do not read
+$u$ and to $N$ otherwise. With a storage, a transient step of the θ scheme
+solves
+
+$$
+\int_\Omega \frac{\hat S(u^{n+1}) - \hat S(u^n)}{\Delta t} v
++ \theta\, \mathcal{R}(u^{n+1}) + (1 - \theta)\, \mathcal{R}(u^n) = 0 ,
+\qquad \hat S(u) = d_a u + S(u),
+$$
+
+with $\mathcal{R}$ the spatial part of the residual: the difference of the
+stored quantity is not θ-weighted, so it is conserved exactly from step to
+step (ADR 0024), and Crank–Nicolson stays second order.
+
 ## Assumptions and limits
 
 - One scalar field per physics; systems are several `pde` physics coupled
@@ -54,6 +91,8 @@ residual of the weak form.
 - No stabilisation: a cell Péclet number $|\beta| h / (2c)$ above 1 gives
   oscillations; `omphys run` notes the largest one when it exceeds 1.
 - `damping` may vary in space only; `mass` is refused in transient steps.
+- `storage` may vary in space and with the physics' own field only (not in
+  time, not with `diff`, not with other physics' fields).
 
 ## Verification
 
@@ -99,6 +138,23 @@ Tests in `modules/pde/tests/integration/`, serial and `mpirun -n 2`:
   model; a weak form that counts `g` twice fails the whole equation (L2 rate
   −0.06) and the condition's run only (L2 rate −0.06), every term passing at
   2.13–2.14 (P1).
+
+- **General form** (`test_pde_general_form.py`, serial and `mpirun -n 2`):
+  a regularised p-Laplacian ($p = 3$),
+  $\Gamma = -(1 + x + \sqrt{1 + |\nabla u|^2})\nabla u$, $F = 1 - u^3$,
+  Dirichlet and `flux` with absorption, source and boundary flux from the
+  strong operator $\nabla\cdot\Gamma(u_m) - F(u_m)$: L2 rates 1.97 (P1),
+  3.07 (P2). A storage $S = (2 + x)u$ with
+  $\Gamma = -(1 + u^2/2)\nabla u$ and $u_m$ linear in $t$ (integrated
+  exactly in time, so the error is spatial): 2.00 (P1), 3.08 (P2). A
+  nonlinear storage $S = (2 + x)u + 0.1u^2$ with a conservative convection in
+  $\Gamma$ and $F = -u/2$, P2 on 200 cells: backward Euler 0.98,
+  Crank–Nicolson 2.02. Closed form through `omphys run`: $c\,u_t = D u_{xx}$
+  written as `storage: c*u`, `flux: -D diff(u, x)`, $u(x, 0) = \sin(\pi x)$
+  decays as $e^{-t/\tau}$ with $\tau = cL^2/(D\pi^2)$; $c = 1$: measured
+  $\tau$ 1.013253 s against 1.013212 s; $c = 4$: 4.052858 s against
+  4.052847 s, the probe within $5\times10^{-5}$ of the closed form; the
+  manifest records `storage` with its SI unit and `term: storage`.
 
 ## References
 
