@@ -1,6 +1,7 @@
 # Workspace root (not published). Each package lives in its own folder:
 #   core/            -> omphys        (physics-agnostic core)
 #   modules/<name>/  -> omphys-<name> (physics, coupling and application modules)
+#   runner/          -> omphys-runner (engine runner of the add-on and the GUI, ADR 0036 §5)
 #   integrations/freecad_workbench/ -> omphys-freecad (FreeCAD add-on; a member only for the
 #                    tools, never published, never imports omphys: ADR 0021)
 # Tool configuration shared by every package lives here.
@@ -10,7 +11,7 @@ name = "omphys-workspace"
 version = "0.0.0"
 description = "Workspace root for omphys and its official modules (not published)."
 requires-python = ">=3.12"
-dependencies = ["omphys", "omphys-heat", "omphys-electric", "omphys-solid", "omphys-species", "omphys-pde", "omphys-multiphysics", "omphys-bio", "omphys-freecad"]
+dependencies = ["omphys", "omphys-heat", "omphys-electric", "omphys-solid", "omphys-species", "omphys-pde", "omphys-multiphysics", "omphys-bio", "omphys-runner", "omphys-freecad"]
 
 [dependency-groups]
 dev = [
@@ -38,7 +39,7 @@ default-groups = ["dev"]
 [tool.uv.workspace]
 members = [
     "core", "modules/heat", "modules/electric", "modules/solid", "modules/species",
-    "modules/pde", "modules/multiphysics", "modules/bio", "integrations/freecad_workbench",
+    "modules/pde", "modules/multiphysics", "modules/bio", "runner", "integrations/freecad_workbench",
 ]
 
 [tool.uv.sources]
@@ -50,6 +51,7 @@ omphys-species = { workspace = true }
 omphys-pde = { workspace = true }
 omphys-multiphysics = { workspace = true }
 omphys-bio = { workspace = true }
+omphys-runner = { workspace = true }
 omphys-freecad = { workspace = true }
 
 # --------------------------------------------------------------------- Ruff (PEP 8)
@@ -58,7 +60,7 @@ line-length = 99
 target-version = "py312"
 src = [
     "core/src", "modules/heat/src", "modules/electric/src", "modules/solid/src", "modules/species/src",
-    "modules/pde/src", "modules/multiphysics/src", "modules/bio/src",
+    "modules/pde/src", "modules/multiphysics/src", "modules/bio/src", "runner/src",
     "integrations/freecad_workbench",
 ]
 extend-exclude = ["docs/conf.py", ".claude"]
@@ -94,10 +96,10 @@ docstring-code-format = true
 python_version = "3.12"
 mypy_path = [
     "core/src", "modules/heat/src", "modules/electric/src", "modules/solid/src", "modules/species/src",
-    "modules/pde/src", "modules/multiphysics/src", "modules/bio/src",
+    "modules/pde/src", "modules/multiphysics/src", "modules/bio/src", "runner/src",
     "integrations/freecad_workbench",
 ]
-packages = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde", "omphys_multiphysics", "omphys_bio", "omphys_freecad"]
+packages = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde", "omphys_multiphysics", "omphys_bio", "omphys_runner", "omphys_freecad"]
 strict = true
 warn_unreachable = true
 
@@ -113,17 +115,17 @@ ignore_missing_imports = true
 
 # --------------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
-testpaths = ["core/tests", "modules", "scripts/tests", "integrations/freecad_workbench/tests"]
+testpaths = ["core/tests", "modules", "scripts/tests", "runner/tests", "integrations/freecad_workbench/tests"]
 addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
 # The FreeCAD add-on needs no install to be tested (the FEM CI job installs only core and heat).
-pythonpath = ["integrations/freecad_workbench"]
+pythonpath = ["runner/src", "integrations/freecad_workbench"]
 markers = [
     "integration: needs the FEM stack (dolfinx, gmsh); run inside the Docker image",
     "mpi: needs MPI; run with mpirun",
 ]
 
 [tool.coverage.run]
-source = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde", "omphys_multiphysics", "omphys_bio", "omphys_freecad"]
+source = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde", "omphys_multiphysics", "omphys_bio", "omphys_runner", "omphys_freecad"]
 branch = true
 
 [tool.coverage.report]
@@ -134,7 +136,7 @@ exclude_also = ["if TYPE_CHECKING:", "\\.\\.\\."]
 # --------------------------------------------------------------------- Architecture (DDD)
 # Run with: uv run lint-imports
 [tool.importlinter]
-root_packages = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde", "omphys_multiphysics", "omphys_bio", "omphys_freecad"]
+root_packages = ["omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde", "omphys_multiphysics", "omphys_bio", "omphys_runner", "omphys_freecad"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -244,6 +246,8 @@ source_modules = ["omphys_freecad"]
 forbidden_modules = [
     "omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde",
     "omphys_multiphysics", "omphys_bio", "yaml", "pydantic", "pint", "typer",
+    # The add-on uses its vendored copy (omphys_freecad._runner): no pip step inside FreeCAD.
+    "omphys_runner",
 ]
 # ExtraYaml reads YAML with FreeCAD's PyYAML when it is there, JSON otherwise (ADR 0039).
 ignore_imports = ["omphys_freecad.extra_yaml -> yaml"]
@@ -256,3 +260,24 @@ source_modules = [
     "omphys_multiphysics", "omphys_bio",
 ]
 forbidden_modules = ["omphys_freecad"]
+
+[[tool.importlinter.contracts]]
+name = "The engine runner stands alone: standard library, no Omphys, no GUI toolkit (ADR 0036)"
+type = "forbidden"
+source_modules = ["omphys_runner"]
+# It runs in FreeCAD's Python and under the GUI; the progress format is checked against the
+# core by a test, not by an import.
+forbidden_modules = [
+    "omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde",
+    "omphys_multiphysics", "omphys_bio", "omphys_freecad", "yaml", "pydantic", "pint", "typer",
+    "PySide6", "PySide", "PyQt5", "PyQt6", "FreeCAD", "FreeCADGui",
+]
+
+[[tool.importlinter.contracts]]
+name = "Omphys never imports the engine runner (the runner drives Omphys, not the reverse)"
+type = "forbidden"
+source_modules = [
+    "omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde",
+    "omphys_multiphysics", "omphys_bio",
+]
+forbidden_modules = ["omphys_runner"]
