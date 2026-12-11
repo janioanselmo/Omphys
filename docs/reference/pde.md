@@ -1,4 +1,4 @@
-# The `pde` physics (coefficient and general forms)
+# The `pde` physics (coefficient, general and weak forms)
 
 Module `omphys-pde` (ADR 0026). A physics of type `pde` solves one scalar
 equation written in the model file, for problems no dedicated module covers.
@@ -9,7 +9,7 @@ physics:
   drug:
     type: pde
     equation:
-      form: coefficient               # coefficient or general (below)
+      form: coefficient               # coefficient, general or weak (below)
       field: concentration            # the unknown's name, unique in the model
       unit: mol/m^3                   # [u]; 1 for a dimensionless field
       source_unit: mol/(m^3*s)        # [f]: the unit of every term; 1 if dimensionless
@@ -57,8 +57,9 @@ diffusion that grows with the gradient:
         diffusion: {expression: "1e-3[m^2/s]*(1 + 1[m^8/mol^2]*(diff(c, x)^2 + diff(c, y)^2))"}
 ```
 
-`diff` is not offered in boundary conditions, nor of the fields of other
-physics (ADR 0026, PR 7).
+`diff` may also take the field of another physics, `diff(temperature, x)`
+(ADR 0026, PR 7; see [Systems](#systems-of-equations)). It is not offered in
+boundary conditions, nor in `storage`.
 
 Units are checked by `omphys validate`: a wrong one is reported at its key
 with the rule, e.g. `diffusion (c) must have the dimension of m**2/s
@@ -112,12 +113,126 @@ $$
   flux. `omphys verify` works on the general form too (`--per-term` gives only
   the whole equation: the flux is one expression).
 
+## The weak form
+
+With `form: weak` the integrand itself is written (COMSOL's Weak Form PDE,
+ADR 0026 section 9), in COMSOL's convention: the contributions sum to zero,
+
+$$
+\sum \int_\Omega W \,dx + \sum \int_{\Gamma} W_b \,ds = 0 ,
+$$
+
+so an expression copied from COMSOL's weak form works as is. `test(<field>)` is
+the test function, with the unit of the field; `grad(a)` is a gradient (a
+vector with one entry per coordinate), `dot(a, b)` and `inner(a, b)` the
+products of two vectors (`inner` also of two scalars), with UFL's names.
+
+```yaml
+    equation:
+      form: weak
+      field: c
+      unit: mol/m^3
+      source_unit: mol/(m^3*s)
+      weak:                           # domain contributions W, each in [f]·[u]
+        - {expression: "-2e-10[m^2/s]*inner(grad(c), grad(test(c)))"}
+        - {expression: "-1e-4[1/s]*(1 + c/1[mol/m^3])*c*test(c)"}
+        - {expression: "1e-6[mol/(m^3*s)]*test(c)"}
+      coefficients: {damping: 1}      # the time terms: mass, damping, storage
+    boundary_conditions:
+      - type: weak_contribution       # a boundary contribution W_b, in [f]·m·[u]
+        boundaries: coating
+        contribution: {expression: "(1e-7[mol/(m^2*s)] - 1e-6[m/s]*c)*test(c)"}
+      - {type: dirichlet, boundaries: outer, c: 0 mol/m^3}
+```
+
+- **Linear in the test function.** Every additive term must hold `test(u)`
+  exactly once: `omphys validate` refuses, with the column, a term without it
+  (`u*test(u) + 1`), a product of two (`test(u)*test(u)`), and a test function
+  in a denominator, a power, a function (`exp(test(u))`) or `if`. A
+  contribution is a scalar (`grad(u)` alone is refused: use `dot` or `inner`).
+- **Units.** A domain contribution has the unit `source_unit` × `unit`, a
+  boundary one `source_unit` × m × `unit`; both are checked like any value.
+- **What may appear.** The coordinates, `t`, the field and the fields of other
+  physics, `diff`, and `grad` of the field, of other fields and of the test
+  function (no second derivatives). `test`, `grad`, `dot` and `inner` are
+  refused everywhere else.
+- **Time.** The time terms are not written in `weak`: `damping` (d_a),
+  `storage` (S) and `mass` (e_a) under `coefficients:` mean what they mean in
+  the general form (the residual gains ∫ d_a ∂u/∂t v or ∫ ∂S(u)/∂t v).
+- **Solving.** A contribution that reads the field goes to Newton's residual
+  (one iteration when the form is linear in the field), one that does not to
+  the right-hand side. At least one contribution must read the field. On
+  axisymmetric models the measures carry 2πr (as in the other forms), so
+  `-inner(grad(u), grad(test(u)))` is the cylindrical Laplacian and nothing
+  is multiplied by r.
+- **Conditions.** `dirichlet`, `flux` (−n·Γ = g − q u, with Γ the flux whose
+  divergence the weak form integrated by parts) and `weak_contribution`. A
+  boundary without a condition adds nothing.
+- `by_region` is not available in the weak form; `omphys verify` runs the
+  residual MMS (the manufactured residual comes from the weak form itself, so
+  it checks convergence, not the translation).
+
+## Systems of equations
+
+A system is several `pde` physics, one field each, whose coefficients read one
+another's fields and their derivatives (ADR 0026, N2). Each read makes the
+physics need the other field (ADR 0018): physics that read each other form a
+coupled group, solved with the study's `coupling_strategy`, `segregated`
+(fixed point) or `monolithic` (one Newton's method, every Jacobian block by
+UFL, so a coefficient reading `diff(w, x)` gives the block of `w`'s gradient).
+A coefficient that reads only other fields keeps its term in `a` or `L`
+(linear in the own field). For example two equations that read each other's
+gradients (cross-diffusion and a drift along ∇w):
+
+```yaml
+physics:
+  u:
+    type: pde
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/m^2
+      coefficients:
+        diffusion: {expression: "1 + w^2"}
+        convection: [{expression: "diff(w, x)"}, {expression: "diff(w, y)"}]
+        absorption: 1 1/m^2
+  w:
+    type: pde
+    equation:
+      form: coefficient
+      field: w
+      unit: 1
+      source_unit: 1/m^2
+      coefficients:
+        diffusion: 1
+        conservative_source: [{expression: "0.5*diff(u, x)"}, {expression: "0.5*diff(u, y)"}]
+studies:
+  main: {steps: [{type: stationary, coupling_strategy: monolithic}]}
+```
+
+A field read but solved by no physics, or a `diff` with the wrong unit, is
+reported by `omphys validate` at the coefficient (`diff of 'c': no such field
+here; fields: w, u`; `convection (beta, source_unit * m / unit): ...`). The
+field of a dedicated module reads the same way: a concentration drifting along
+a temperature gradient (Soret effect) is
+`conservative_convection: [{expression: "1e-11[m^2/(s*K)]*diff(temperature, x)"}]`
+next to a `heat_transfer` physics.
+
+A `pde` may also be bound to a coupling role (roles match fields by name and
+dimension). When the coupling writes into that role, the `pde`'s `source_unit`
+must have the dimension of the role's residual: `joule_heating` adds W/m³ to
+its `heat` role, so a `pde` for the temperature bound to it needs
+`source_unit: W/m^3` (ρc_p as `damping`), not the same equation divided by
+ρc_p in K/s (ADR 0026, section 6).
+
 ## Conditions
 
 | Type | Meaning | Parameters |
 | --- | --- | --- |
 | `dirichlet` | u = r | `<field>`: [u], may vary in space and time; outer boundaries and interfaces |
 | `flux` | −n·Γ = g − q u, Γ = −c∇u − αu + γ | `flux` (g, [f]·m, inward), `absorption` (q, [f]·m/[u]); at least one; outer boundaries |
+| `weak_contribution` | ∫ W_b ds added to the weak form (weak form only) | `contribution` (W_b, [f]·m·[u]), linear in `test(<field>)`; outer boundaries |
 
 A boundary without a condition has zero flux. After solving, `flow` is the
 consistent outward flow of Γ through each boundary, in [f]·m³ (× m⁻¹ per
@@ -135,8 +250,8 @@ metre of depth on plane 2D models, [f]·m in 1D).
   key, naming the study and step; stationary steps get a note that it is
   ignored.
 - With `convection` or `conservative_convection` and a `diffusion` that do not
-  depend on the field, `omphys run` measures the largest cell Péclet number
-  |α + β| h / (2 c_v) (c_v the diffusion along the flow, h the cell diameter)
+  depend on a field (the own or another physics'), `omphys run` measures the
+  largest cell Péclet number |α + β| h / (2 c_v) (c_v the diffusion along the flow, h the cell diameter)
   and leaves a note when it exceeds 1: the solution may oscillate, as no
   stabilisation is offered yet. The note is printed and kept in `manifest.json`
   (`engine.notes`), also when the physics is solved in a coupled group.
@@ -157,7 +272,8 @@ solved: `form`, `field`, `unit`, `source_unit`, every coefficient as written
 (`value`, a text or lists of texts) with its `symbol`, its SI `unit` and the
 form its `term` went to, the same for each `by_region` entry (with its
 `regions`) and for the terms of each `flux` condition (`flux_conditions`),
-and `linear`:
+and `linear`. The weak form adds `weak` (each contribution as written, with its
+unit and `term`, `N` or `L`) and `weak_conditions`:
 
 | `term` | Meaning |
 | --- | --- |
@@ -189,7 +305,8 @@ diffusion alone, so a failure names the term or the condition. See [Verify your 
 Unknown keys and coefficients, units, vector lengths, a positive (definite)
 constant diffusion, a spatial term (`diffusion` or `conservative_convection`;
 `flux` in the general form) on every region, a general-form `flux` that reads
-the field and a `storage` that reads only its own field, `by_region` regions that exist, lie in the physics' regions
+the field and a `storage` that reads only its own field, weak contributions
+linear in the test function with a term that reads the field, `by_region` regions that exist, lie in the physics' regions
 and appear once, a field name free for expressions (not `x, y, z, r, t, pi` or a
 function name) and solved by no other physics; a warning when a quasi-static
 equation has no Dirichlet condition and no absorption (the solution is then

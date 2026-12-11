@@ -470,3 +470,19 @@ left open were settled with these defaults, which later ADRs may revisit:
   scope lists the field in `Scope.derivatives` (today the coefficients of a
   `pde` physics, of its own field); everywhere else it is refused with the
   column. Translated to `ufl.grad(u)[i]`.
+- 2026-12-11 (ADR 0026, item 7): the coefficients of a `pde` physics (not its
+  `storage`) list every field of the model in `Scope.derivatives`, so they may
+  read `diff` of other physics' fields too; other parameters still refuse it.
+- 2026-12-11 (ADR 0026, item 8): the weak form. `test(<field>)` (a
+  `TestFunction` node, which does not read the field), `grad`, `dot` and
+  `inner` join the grammar, allowed only in a scope that lists test functions
+  (`Scope.tests`: a domain contribution of a `pde` weak form, or a parameter
+  whose `ParameterSpec.tests` lends them, the `weak_contribution` condition);
+  everywhere else they are refused with the column. In such a scope the
+  checker also tracks each node's shape (scalar or vector) and its degree in
+  the test function, and proves that the whole expression is a scalar linear
+  in it (every additive term holds the test function once; none in a
+  denominator, power, function or `if`). `grad` of a value reading a field
+  needs that field in `Scope.derivatives`; `grad` of a derivative is refused.
+  Translated to `ufl.TestFunction` (given by the formulation), `ufl.grad`,
+  `ufl.dot` and `ufl.inner`.

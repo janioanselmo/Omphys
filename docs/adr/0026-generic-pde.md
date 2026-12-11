@@ -1099,3 +1099,115 @@ Done under the author's pre-approval, in one PR:
   c = 4), with the storage recorded in the manifest.
 - Still open: `diff` of other physics' fields and systems through coupling
   (PR 7), the restricted weak form (PR 8).
+
+## Note (2026-12-11): systems through coupling (implementation plan item 7)
+
+Done under the author's pre-approval, in one PR:
+
+- **`diff` of other physics' fields (answer 4).** The coefficients of a `pde`
+  (both forms, `by_region` too) list every field of the model in
+  `Scope.derivatives`, so `diff(w, x)` of another physics' field is checked
+  like the own field's (dimension [w]/m, a `FIELD` dependence) and translated
+  to `ufl.grad(w)[i]` of that physics' function. Not offered, by choice: in
+  the `flux` condition's parameters (as for the own field), in `storage` (ADR
+  0024's scheme differences `S(u)` alone), in Dirichlet and initial values,
+  and in the parameters of other modules (ADR 0018, section 5 still holds
+  there). A coefficient reading only other fields, gradients included, keeps
+  its term in `a` or `L` (it is linear in the own field), and its read is a
+  need of the solve plan (`u reads w from w (equation: convection)`), so
+  physics that read each other are one coupled group, solved `segregated` or
+  `monolithic` with no change to the backend's loops.
+- **A bug this exposed in the coupled path.** A cluster builds its forms on
+  placeholders that `ufl.replace` later swaps for the members' functions;
+  they were DG0, and UFL folds the gradient of a cell-wise constant to zero
+  when the form is written, so a `diff` of another member's field vanished
+  silently. They are now continuous P1 (note to ADR 0018).
+- **Péclet note.** It is not measured for a `convection`,
+  `conservative_convection` or `diffusion` that reads any field (other fields
+  are not solved yet when a cluster builds its forms).
+- **Residual-dimension rule (section 6, rule 9).** `PhysicsInterface` gains
+  `residual_unit` (`None` by default: the dedicated modules satisfy their
+  roles by construction); the generated interface of a `pde` sets it to its
+  `source_unit`. A coupling role written into checks it against its own
+  `residual_unit`: a `pde` temperature in `source_unit: K/s` bound to
+  `joule_heating`'s `heat` role (W/m³) is refused at
+  `couplings.<label>.physics.heat`, naming both units.
+- **Verification** (`test_pde_system.py`, serial and `mpirun -n 2`, same
+  numbers): two equations reading each other's field and gradient,
+  `-∇·((1 + w²)∇u) + ∇w·∇u + u = f_u` and `∇·(−∇w + ½∇u) + (1 + u²)w = f_w`,
+  manufactured `u = sin πX sin πY`, `w = X e^Y` with the sources written by
+  hand from the strong form; the error is the RMS of the pointwise errors on a
+  20 × 20 grid of points off the nodes (the meshes are unstructured and not
+  nested, so the largest pointwise error was too noisy for a rate): P1
+  1.98 (u) / 2.01 (w), P2 3.02 / 3.28, the same with both strategies to
+  1e-12, 18 sweeps against 6 Newton iterations. Analytic: a concentration
+  drifting along the gradient of a `heat_transfer` temperature (Soret,
+  `conservative_convection: D_T diff(temperature, x)`, zero flux):
+  `c = c₀ exp(−(D_T/D)(T − T₀))` to 4e-10 relative (P2). Joule heating written
+  into a `pde` heat equation (`source_unit: W/m^3`): the parabola
+  `σE²x(L − x)/(2k)` to 7e-12 of its peak (P2). Validation: the reads and the
+  group, `diff` of a field no physics solves (two located messages: the
+  unsolved read and `diff of 'c': no such field here`), `diff` of another
+  field with the wrong unit, `diff` in a condition and in `storage`, and the
+  residual-dimension rule.
+- Still open: the restricted weak form (PR 8). A system on one mixed element
+  (N3) stays out until a case needs off-diagonal time terms.
+
+## Note (2026-12-11): the restricted weak form (implementation plan item 8)
+
+Done under the author's pre-approval, in one PR. Section 9 left the details
+to this note; the choices:
+
+- **Keys.** `form: weak` takes `weak:` (a list of `{expression: ...}`, the
+  domain contributions; one alone may be written without the list) and
+  `coefficients:` with only the time terms (`mass`, `damping`, `storage`, as in
+  the general form). `by_region` is refused in the weak form (a region cannot
+  be named inside an expression; it can follow when a case needs it). Each
+  form now lists its own keys, and a key of another form is refused at the key.
+- **Convention** (question 5): COMSOL's sign, the contributions sum to zero;
+  the residual is their negative. `test(u)` has the dimension of `u`, so a
+  domain contribution has `[f]·[u]` and a boundary one `[f]·m·[u]`.
+- **Grammar and checker** (core, note to ADR 0015): `test`, `grad`, `dot`,
+  `inner`, refused outside a weak scope. Shapes are scalar or vector (no
+  vector literals, no components, no tensors: a convection is written with
+  `diff`, as `(b1*diff(u, x) + b2*diff(u, y))*test(u)`). The linearity proof
+  is a degree count: `test` has degree 1, `*`, `dot` and `inner` add degrees
+  (at most 1), both sides of `+`/`-` must have the same degree, and the test
+  function may not appear in a denominator, a power, a function or `if`; the
+  whole expression is a scalar of degree 1. So the four refusals asked for are
+  located at a column: an unknown symbol (parser/checker), a wrong dimension
+  (the whole expression), a missing test function (the operator of the sum, or
+  the whole expression when there is none), a nonlinear one (the operator of
+  the product).
+- **Boundary contributions.** A condition type `weak_contribution` (kind
+  ROBIN, outer boundaries) with one parameter, `contribution`. Its expression
+  needs test functions in a core check of condition parameters, so
+  `ParameterSpec` gains `tests` and `derivatives` (fields whose test function
+  and derivatives an expression of that parameter may use) and
+  `PhysicsSetup.value_scope` gives the model's checks of varying values the
+  extended scope. The weak form keeps `dirichlet` and `flux`.
+- **Time** ("how the time derivative is written"): not in the expression; the
+  general form's `damping` and `storage` are the time terms (the mass form and
+  ADR 0024's storage protocol, unchanged). COMSOL's `ut` would need a
+  linearity analysis in the time derivative and a mass form extracted from the
+  expression; nothing needs it yet.
+- **Split.** No linearity analysis in the trial function: a contribution
+  that reads the field goes to `N` (Newton's method; a linear form converges
+  in one iteration), one that does not to `L`. The record gives `term` per
+  contribution (`weak`, `weak_conditions`), and `linear`.
+- **Well-posedness.** At least one contribution must read the field (else
+  "no operator"); the "up to a constant" warning counts a contribution or a
+  `weak_contribution` that reads the field itself (not only through `grad` or
+  `diff`) as holding it.
+- **Verification.** `omphys verify` on a weak form runs the residual MMS (V2):
+  the manufactured right-hand side is the weak form's residual at `u_m`.
+  Integration tests (`test_pde_weak_form.py`, serial and `mpirun -n 2`):
+  strong-form MMS of the nonlinear `-(1 + u²)∇u·∇v - (u³ + u_x)v` with a
+  boundary `(g - q u)v`, source and boundary data built in UFL from the strong
+  operator: L2 rates 2.00 (P1), 3.08 (P2); `omphys verify` 2.17/1.08 (P1),
+  3.26/2.13 (P2); equivalence (V3) through `omphys run`: heat with a
+  convection term in coefficient form against weak form, stationary P1/P2 and
+  Crank–Nicolson P2, probes to 1.6e-14 relative, flows to 5e-12; a nonlinear
+  general form against its weak form, 3e-16; axisymmetric P2 (the weak form
+  written without a factor r, the measures carry 2πr), 3e-15.
+- Still open: `by_region` and vector literals in the weak form, COMSOL's `ut`.

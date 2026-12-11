@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from omphys.domain.coupling import CouplingSetup, coupled_groups
+from omphys.domain.coupling import CouplingRole, CouplingSetup, coupled_groups
 from omphys.domain.expressions import (
     TABLE_TIME,
     Dependence,
@@ -33,6 +33,7 @@ from omphys.domain.physics import (
     FieldVariable,
     Finding,
     ParameterSpec,
+    PhysicsInterface,
     PhysicsSetup,
     PlacedSpecification,
     Placement,
@@ -132,6 +133,26 @@ def _repeated(items: Iterable[object]) -> list[str]:
 
 def _listing(names: Iterable[object]) -> str:
     return ", ".join(str(name) for name in names) or "(none)"
+
+
+def _residual_problem(
+    where: str, role: CouplingRole, label: Identifier, interface: PhysicsInterface
+) -> str | None:
+    """Residual-dimension rule of a written role (ADR 0026, section 6), or ``None`` if it holds.
+
+    A role a coupling writes into declares the unit of the residual its terms
+    add to; a physics that declares its own (a ``pde``'s ``source_unit``)
+    must match it, so that a source in W/m^3 is not added to an equation in
+    K/s. A physics that declares none satisfies its roles by construction.
+    """
+    wanted, own = role.residual_unit, interface.residual_unit
+    if wanted is None or own is None or Quantity.of(1, own).has_dimension_of(wanted):
+        return None
+    return (
+        f"{where}: role {role.name} adds terms in {wanted}, but the equation of {label} is "
+        f"in {own}; bind a physics whose equation is in {wanted} (for a pde, source_unit: "
+        f"{wanted})"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -813,6 +834,8 @@ class SimulationModel:
                             )
                         )
                         bound = False
+                if problem := _residual_problem(where, role, label, setup.interface):
+                    problems.append((problem, path))
             key = (interface.name, frozenset(coupling.physics))
             if key in seen:
                 problems.append(
@@ -1034,7 +1057,7 @@ class SimulationModel:
                 where = f"physics {setup.label}, {item.owner}: {item.name}"
                 path: ProblemPath = ("physics", str(setup.label), *item.path)
                 try:
-                    checked = check(item.value, scope)
+                    checked = check(item.value, setup.value_scope(item, scope))
                 except ExpressionError as error:
                     problems.append((f"{where}: {error}", path))
                     continue

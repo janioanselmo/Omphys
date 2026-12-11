@@ -6,11 +6,15 @@ scripts, the CLI and future GUIs rely on.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+import warnings
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any, TextIO
 
 from omphys import __version__
 from omphys.application.dto.convert import Problem, quantity
+from omphys.application.ports.progress import ProgressReporter, ScopedProgress, progress_schema
 from omphys.application.ports.sweep import PointOutcome, PointRunner, PointTask
 from omphys.application.use_cases.list_modules import (
     InterfaceReport,
@@ -39,6 +43,7 @@ from omphys.infrastructure.io.manifest import (
     JsonManifestWriter,
 )
 from omphys.infrastructure.io.processes import ProcessPointRunner
+from omphys.infrastructure.io.progress import JsonLinesProgress
 from omphys.infrastructure.io.vtu import VtuPreviewWriter
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
@@ -198,6 +203,7 @@ def run(
     material_folders: Iterable[str | Path] = (),
     *,
     parameters: ParameterValues | None = None,
+    progress: ProgressReporter | None = None,
 ) -> RunReport:
     """Validate, mesh and solve a model file, writing the fields and a run manifest.
 
@@ -215,6 +221,10 @@ def run(
         As in :func:`validate`.
     parameters : mapping, optional
         As in :func:`validate`; the manifest records the values used.
+    progress : ProgressReporter, optional
+        Receives the progress events of the run (ADR 0036 §5; see
+        :func:`progress_stream` and ``docs/reference/progress.md``), Python
+        warnings raised during the run included.
 
     Returns
     -------
@@ -223,19 +233,53 @@ def run(
         ranges), ``report.manifest`` and ``report.problems``.
     """
     model_file = Path(path)
-    return run_model(
-        model_file,
-        Path(output_dir) if output_dir is not None else None,
-        reader=YamlDocumentReader(),
-        catalog=EntryPointPhysicsCatalog(),
-        materials=_material_library(model_file, material_folders),
-        mesher=GmshMesher(),
-        solver=FenicsxSolverBackend(),
-        manifest_writer=JsonManifestWriter(),
-        core_version=__version__,
-        couplings=EntryPointCouplingCatalog(),
-        overrides=parameter_overrides(parameters),
-    )
+    with _warnings_to(progress):
+        return run_model(
+            model_file,
+            Path(output_dir) if output_dir is not None else None,
+            reader=YamlDocumentReader(),
+            catalog=EntryPointPhysicsCatalog(),
+            materials=_material_library(model_file, material_folders),
+            mesher=GmshMesher(),
+            solver=FenicsxSolverBackend(progress),
+            manifest_writer=JsonManifestWriter(),
+            core_version=__version__,
+            couplings=EntryPointCouplingCatalog(),
+            overrides=parameter_overrides(parameters),
+            progress=progress,
+        )
+
+
+def progress_stream(stream: TextIO) -> ProgressReporter:
+    """Return a reporter writing one JSON object per line to ``stream`` (``--progress jsonl``).
+
+    Every line is flushed as it is written. Under MPI only the process of rank
+    0 writes, so a parallel run gives one stream. The format is in
+    ``docs/reference/progress.md`` and :func:`progress_json_schema`.
+    """
+    return JsonLinesProgress(stream, enabled=_mpi_rank() == 0)
+
+
+def progress_json_schema() -> dict[str, Any]:
+    """JSON Schema of a line of the progress stream (ADR 0036 §5)."""
+    return progress_schema()
+
+
+@contextmanager
+def _warnings_to(progress: ProgressReporter | None) -> Iterator[None]:
+    """Also send the Python warnings raised inside the block as ``warning`` events."""
+    if progress is None:
+        yield
+        return
+    with warnings.catch_warnings():
+        shown = warnings.showwarning
+
+        def show(message: Warning | str, category: type[Warning], *args: Any, **kw: Any) -> None:
+            progress.emit("warning", {"message": f"{category.__name__}: {message}"})
+            shown(message, category, *args, **kw)
+
+        warnings.showwarning = show
+        yield
 
 
 def preview(
@@ -295,6 +339,7 @@ def sweep(
     jobs: int = 1,
     restart: bool = False,
     on_point: Callable[[PointOutcome], None] | None = None,
+    progress: ProgressReporter | None = None,
 ) -> SweepReport:
     """Solve a model at every point of its ``sweep`` block and tabulate the results (ADR 0031).
 
@@ -321,6 +366,10 @@ def sweep(
         Solve every point again, even those finished earlier.
     on_point : callable, optional
         Called with each point's outcome as it ends (progress).
+    progress : ProgressReporter, optional
+        Receives the progress events of the sweep (ADR 0036 §5): ``sweep_start``,
+        ``point_start`` and ``point_end`` per point, and, for points solved in
+        this process (``jobs`` 1), the events of each run with its ``point``.
 
     Returns
     -------
@@ -337,6 +386,9 @@ def sweep(
     if jobs > 1:
         if _mpi_size() > 1:
             msg = "--jobs cannot be used under mpirun: every point already runs on all processes"
+            if progress is not None:
+                progress.emit("error", {"message": msg})
+                progress.emit("done", {"ok": False, "output_dir": None, "summary": None})
             return SweepReport(
                 validate(model_file, material_folders), folder, problems=(Problem(msg),)
             )
@@ -344,6 +396,9 @@ def sweep(
     else:
 
         def solve(task: PointTask) -> PointOutcome:
+            scoped = (
+                None if progress is None else ScopedProgress(progress, {"point": task.point.index})
+            )
             report = run_model(
                 model_file,
                 task.folder,
@@ -351,32 +406,44 @@ def sweep(
                 catalog=catalog,
                 materials=library,
                 mesher=GmshMesher(),
-                solver=FenicsxSolverBackend(),
+                solver=FenicsxSolverBackend(scoped),
                 manifest_writer=JsonManifestWriter(),
                 core_version=__version__,
                 couplings=couplings,
                 overrides=task.point.overrides,
+                progress=scoped,
             )
             if report.ok:
                 return PointOutcome(task, report.manifest)
             return PointOutcome(task, None, tuple(str(p) for p in report.problems))
 
-        runner = SerialPointRunner(solve)
-    return sweep_model(
-        model_file,
-        folder,
-        reader=reader,
-        catalog=catalog,
-        materials=library,
-        runner=runner,
-        manifests=JsonManifestReader(),
-        manifest_writer=JsonManifestWriter(),
-        table_writer=CsvTableWriter(),
-        core_version=__version__,
-        couplings=couplings,
-        restart=restart,
-        on_point=on_point,
-    )
+        runner = SerialPointRunner(solve, progress)
+    with _warnings_to(progress):
+        return sweep_model(
+            model_file,
+            folder,
+            reader=reader,
+            catalog=catalog,
+            materials=library,
+            runner=runner,
+            manifests=JsonManifestReader(),
+            manifest_writer=JsonManifestWriter(),
+            table_writer=CsvTableWriter(),
+            core_version=__version__,
+            couplings=couplings,
+            restart=restart,
+            on_point=on_point,
+            progress=progress,
+        )
+
+
+def _mpi_rank() -> int:
+    """Return the rank of this process; 0 without MPI."""
+    try:
+        from mpi4py import MPI
+    except ImportError:
+        return 0
+    return int(MPI.COMM_WORLD.rank)
 
 
 def _mpi_size() -> int:

@@ -47,6 +47,7 @@ from omphys.domain.physics.variables import (
 from omphys.domain.shared import (
     Identifier,
     InvariantViolationError,
+    Quantity,
     UnitError,
     UnknownEntityError,
 )
@@ -257,6 +258,13 @@ class PhysicsInterface:
         blood properties of a bioheat physics); unique names. A parameter left
         out takes its ``default``, if the specification has one; the
         formulation reads them with :meth:`PhysicsSetup.parameter`.
+    residual_unit : str or None, optional
+        Unit of the physics' residual per unit volume (the unit of every term
+        of its equation, e.g. ``W/m^3`` for a heat balance), when it is not
+        fixed by the physics type: a ``pde`` physics declares its
+        ``source_unit``. A coupling role written into checks it against its own
+        ``residual_unit`` (ADR 0026, section 6). ``None`` (the default) for
+        the dedicated modules, which satisfy their roles by construction.
 
     Raises
     ------
@@ -281,9 +289,12 @@ class PhysicsInterface:
     options: tuple[PhysicsOption, ...] = ()
     step_rules: tuple[StepRule, ...] = ()
     parameters: tuple[ParameterSpec, ...] = ()
+    residual_unit: str | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        if self.residual_unit is not None:
+            Quantity.of(1, self.residual_unit)  # raises UnitError if unknown
         object.__setattr__(self, "degrees", tuple(self.degrees))
         object.__setattr__(self, "parameters", tuple(self.parameters))
         object.__setattr__(self, "options", tuple(self.options))
@@ -718,6 +729,28 @@ class PhysicsSetup:
         fields = {str(f.name): f.dimension for f in self.other_fields}
         fields.update({str(v.name): v.dimension for v in self.interface.variables})
         return Scope.of(fields, coordinates)
+
+    def value_scope(self, item: SetupValue, scope: Scope) -> Scope:
+        """Return the scope ``item`` (from :meth:`values`) is checked in.
+
+        ``scope`` extended with the test functions and derivatives the
+        parameter's specification allows (:meth:`ParameterSpec.scope_for`, a
+        weak contribution of ADR 0026); ``scope`` itself for other values.
+        """
+        try:
+            if item.path[0] == "boundary_conditions":
+                bc = self.boundary_conditions[int(item.path[1])]
+                bc_type = self.interface.boundary_condition_type(bc.type)
+                specs = bc_type.parameters
+            elif item.path[0] == "sources":
+                source = self.sources[int(item.path[1])]
+                specs = self.interface.source_type(source.type).parameters
+            else:
+                return scope
+        except (UnknownEntityError, IndexError, ValueError):
+            return scope
+        spec = next((s for s in specs if s.name == item.name), None)
+        return scope if spec is None else spec.scope_for(scope)
 
     def _check_boundary_conditions(self) -> None:
         applied: defaultdict[Identifier, list[BoundaryConditionType]] = defaultdict(list)

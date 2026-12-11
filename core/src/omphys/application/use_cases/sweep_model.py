@@ -17,6 +17,7 @@ from omphys.application.ports.catalogs import (
     PhysicsCatalog,
 )
 from omphys.application.ports.documents import DocumentReader
+from omphys.application.ports.progress import NullProgress, ProgressReporter
 from omphys.application.ports.simulation import ManifestWriter
 from omphys.application.ports.sweep import (
     ManifestReader,
@@ -29,6 +30,7 @@ from omphys.application.use_cases.run_model import (
     MANIFEST_NAME,
     RESULTS_FOLDER,
     model_fingerprint,
+    problem_event,
     source_fingerprint,
 )
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
@@ -86,15 +88,43 @@ class SerialPointRunner:
     solve : callable
         Solves one task and returns its outcome (the composition root binds
         it to :func:`~omphys.application.use_cases.run_model.run_model`).
+    progress : ProgressReporter, optional
+        Gets a ``point_start`` event before each point is solved.
     """
 
-    def __init__(self, solve: Callable[[PointTask], PointOutcome]) -> None:
+    def __init__(
+        self,
+        solve: Callable[[PointTask], PointOutcome],
+        progress: ProgressReporter | None = None,
+    ) -> None:
         self._solve = solve
+        self._progress = progress if progress is not None else NullProgress()
 
     def run(self, tasks: Sequence[PointTask]) -> Iterator[PointOutcome]:
         """Solve every task in order."""
         for task in tasks:
+            self._progress.emit("point_start", point_fields(task))
             yield self._solve(task)
+
+
+def point_fields(task: PointTask) -> dict[str, Any]:
+    """Fields of the ``point_start`` and ``point_end`` progress events of a task."""
+    return {
+        "point": task.point.index,
+        "points": task.points,
+        "folder": str(task.folder),
+        "parameters": {
+            name: {"value": value.si_value, "unit": si_symbol(value.si_unit)}
+            for name, value in task.point.values
+        },
+    }
+
+
+def _point_end(outcome: PointOutcome) -> dict[str, Any]:
+    entry = {**point_fields(outcome.task), "status": outcome.status}
+    if outcome.problems:
+        entry["problems"] = list(outcome.problems)
+    return entry
 
 
 def sweep_model(
@@ -113,6 +143,7 @@ def sweep_model(
     couplings: CouplingCatalog | None = None,
     restart: bool = False,
     on_point: Callable[[PointOutcome], None] | None = None,
+    progress: ProgressReporter | None = None,
 ) -> SweepReport:
     """Validate a model and every point of its sweep, solve the points, tabulate the results.
 
@@ -146,12 +177,68 @@ def sweep_model(
         Solve every point again, even those finished earlier.
     on_point : callable, optional
         Called with each outcome as it comes (progress output).
+    progress : ProgressReporter, optional
+        Receives ``sweep_start``, a ``point_end`` per point (skipped ones
+        included), the problems as ``error`` and ``done`` last (ADR 0036 §5).
+        The runner sends ``point_start`` and the events of each point's run.
 
     Returns
     -------
     SweepReport
         The outcome; ``report.ok`` tells whether every point has results.
     """
+    events = progress if progress is not None else NullProgress()
+    events.emit("start", {"file": str(path)})
+    report = _sweep_model(
+        path,
+        output_dir,
+        reader=reader,
+        catalog=catalog,
+        materials=materials,
+        runner=runner,
+        manifests=manifests,
+        manifest_writer=manifest_writer,
+        table_writer=table_writer,
+        core_version=core_version,
+        clock=clock,
+        couplings=couplings,
+        restart=restart,
+        on_point=on_point,
+        events=events,
+    )
+    for problem in report.problems:
+        events.emit("error", problem_event(problem))
+    folder = report.output_dir
+    events.emit(
+        "done",
+        {
+            "ok": report.ok,
+            "output_dir": None if folder is None else str(folder),
+            "summary": str(folder / SUMMARY_JSON) if report.summary and folder else None,
+        },
+    )
+    return report
+
+
+def _sweep_model(
+    path: Path,
+    output_dir: Path | None,
+    *,
+    reader: DocumentReader,
+    catalog: PhysicsCatalog,
+    materials: MaterialRepository,
+    runner: PointRunner,
+    manifests: ManifestReader,
+    manifest_writer: ManifestWriter,
+    table_writer: TableWriter,
+    core_version: str,
+    clock: Callable[[], datetime],
+    couplings: CouplingCatalog | None,
+    restart: bool,
+    on_point: Callable[[PointOutcome], None] | None,
+    events: ProgressReporter,
+) -> SweepReport:
+    """Body of :func:`sweep_model`; problems go to ``events`` from there."""
     validation = validate_model(path, reader, catalog, materials, couplings)
     if not validation.ok or validation.model is None:
         return SweepReport(validation, output_dir, problems=validation.problems)
@@ -182,17 +269,23 @@ def sweep_model(
     outcomes: dict[int, PointOutcome] = {}
     pending = []
     for point in points:
-        task = PointTask(point, output_dir / sweep.folder(point))
+        task = PointTask(point, output_dir / sweep.folder(point), len(points))
         finished = None if restart else manifests.read(task.folder / MANIFEST_NAME)
         if finished is not None and _same_point(finished, base, point):
-            outcome = PointOutcome(task, finished, skipped=True)
-            outcomes[point.index] = outcome
-            if on_point is not None:
-                on_point(outcome)
+            outcomes[point.index] = PointOutcome(task, finished, skipped=True)
         else:
             pending.append(task)
+    events.emit(
+        "sweep_start",
+        {"points": len(points), "pending": len(pending), "output_dir": str(output_dir)},
+    )
+    for outcome in outcomes.values():  # finished earlier
+        events.emit("point_end", _point_end(outcome))
+        if on_point is not None:
+            on_point(outcome)
     for outcome in runner.run(pending):
         outcomes[outcome.task.point.index] = outcome
+        events.emit("point_end", _point_end(outcome))
         if on_point is not None:
             on_point(outcome)
     ordered = tuple(outcomes[p.index] for p in points if p.index in outcomes)

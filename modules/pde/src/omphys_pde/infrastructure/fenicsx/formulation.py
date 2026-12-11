@@ -27,6 +27,20 @@ through the backend's ``storage`` protocol (ADR 0024), with ``damping`` folded
 into it as :math:`d_a u + S(u)`; without ``storage``, ``damping`` gives the
 mass form as in the coefficient form.
 
+**Weak form.** The contributions are written in COMSOL's sign (they sum to
+zero), so the residual is their negative:
+
+.. math::
+
+    R(u; v) = -\sum \int_\Omega W(u, v) \, dx
+              - \sum_{\text{weak\_contribution}} \int_\Gamma W_b(u, v) \, ds
+              + \text{(flux conditions)}
+
+with ``test(u)`` translated to the test function :math:`v`. A contribution
+that reads the field goes to ``N`` (Newton's method; one iteration if it is
+linear), one that does not to ``L``; the time terms are ``damping`` and
+``storage`` as in the general form.
+
 On ``2d_axisymmetric`` models the context's measures carry :math:`2\pi r`, so
 the same integrals are the weak form of the physical divergence in
 :math:`(r, z)`.
@@ -35,12 +49,15 @@ the same integrals are the weak form of the physical divergence in
 :meth:`PdeFenicsxFormulation.nonlinear` (Newton, Jacobian by UFL); so does a
 term of ``a`` whose coefficient depends on time (the backend assembles ``a``
 once). Coefficients that read only fields of other physics stay in ``a`` and
-``L`` (ADR 0018). ``mass`` (:math:`e_a`) is ignored by stationary steps and
+``L`` (ADR 0018), including those that read their gradients, ``diff(w, x)``
+(ADR 0026, PR 7): a system is several ``pde`` physics solved as a coupled
+group, segregated or monolithic. ``mass`` (:math:`e_a`) is ignored by stationary steps and
 refused by transient ones until Omphys has a second-order time scheme.
 
 **Cell Péclet number.** With ``convection`` or ``conservative_convection``
-that does not depend on the field, :meth:`PdeFenicsxFormulation.stationary`
-measures :math:`Pe_h = |\mathbf{v}| h / (2 c_v)` on every cell, with
+that does not depend on a field (its own or another physics'),
+:meth:`PdeFenicsxFormulation.stationary` measures
+:math:`Pe_h = |\mathbf{v}| h / (2 c_v)` on every cell, with
 :math:`\mathbf{v} = \alpha + \beta`, :math:`h` the cell diameter and
 :math:`c_v = \mathbf{v} \cdot c \mathbf{v} / |\mathbf{v}|^2` the diffusion
 along the flow, and leaves a note above 1: the plain Galerkin method
@@ -58,7 +75,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.expressions import Expression, constant_value
+from omphys.domain.expressions import Dependence, Expression, constant_value
 from omphys.domain.physics import ParameterValue, PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import (
@@ -68,7 +85,13 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
-from omphys_pde.domain import CoefficientForm, Coefficients, CoefficientValue, destination
+from omphys_pde.domain import (
+    CoefficientForm,
+    Coefficients,
+    CoefficientValue,
+    destination,
+    weak_destination,
+)
 
 BILINEAR = ("diffusion", "conservative_convection", "convection", "absorption")
 """Coefficients of terms that multiply the field (those of ``a``)."""
@@ -268,6 +291,8 @@ class PdeFenicsxFormulation:
                 "makes them jump between regions (ADR 0026)"
             )
             raise SimulationError(msg)
+        if form.form == "weak":
+            return self._weak_residual(context, setup, exact, v)
         fields = {str(form.field): exact}
         coefficients = form.coefficients
         dim = context.mesh.geometry.dim
@@ -328,6 +353,34 @@ class PdeFenicsxFormulation:
 
     # ------------------------------------------------------------------ helpers
 
+    def _weak_residual(
+        self, context: FenicsxContext, setup: PhysicsSetup, exact: Any, v: Any
+    ) -> Any:
+        r"""Residual of the weak form at ``exact``: the residual MMS of ADR 0026 (V2).
+
+        :math:`M(v) = R(u_m; v)`, every contribution and flux condition
+        evaluated at :math:`u_m`, so :math:`u_m` solves :math:`R(u; v) = M(v)`
+        exactly. It checks convergence, not the translation of the form (a
+        wrong form is wrong on both sides).
+        """
+        form = _form(setup)
+        own = str(form.field)
+        fields, tests = {own: exact}, {own: v}
+        result: Any = 0
+        for contribution in form.weak:
+            result = result - context.value(contribution, fields, tests) * context.dx()
+        for bc in setup.boundary_conditions:
+            ds = context.ds(bc.boundaries)
+            p = bc.parameters
+            if str(bc.type) == "weak_contribution":
+                result = result - context.value(p.value("contribution"), fields, tests) * ds
+            elif str(bc.type) == "flux":
+                if "absorption" in p:
+                    result = result + context.value(p.value("absorption"), fields) * exact * v * ds
+                if "flux" in p:
+                    result = result - context.value(p.value("flux"), fields) * v * ds
+        return result
+
     def _terms(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any, v: Any, *, nonlinear: bool
     ) -> _Terms:
@@ -387,7 +440,24 @@ class PdeFenicsxFormulation:
                     add(c, False, lambda c=c, dx=dx: ufl.dot(vector(c), grad_v) * dx)
                 elif name == "source":
                     add(c, False, lambda c=c, dx=dx: tensor(c) * v * dx)
+        tests = {own: v}
+
+        def weak(contribution: ParameterValue, measure: Any) -> None:
+            """Add a weak contribution W, in COMSOL's sign: the residual takes -W."""
+            goes_to_n = weak_destination(contribution, own) == "N"
+            if goes_to_n != nonlinear:
+                return
+            term = context.value(contribution, fields, tests) * measure
+            if nonlinear:
+                terms.N.append(-term)
+            else:
+                terms.L.append(term)
+
+        for contribution in form.weak:
+            weak(contribution, context.dx())
         for bc in setup.boundary_conditions:
+            if str(bc.type) == "weak_contribution":
+                weak(bc.parameters.value("contribution"), context.ds(bc.boundaries))
             if str(bc.type) != "flux":
                 continue
             ds = context.ds(bc.boundaries)
@@ -405,7 +475,9 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
     """Largest cell Péclet number of the convection terms, or ``None`` if there is none.
 
     ``None`` too when a convection or diffusion coefficient depends on the
-    physics' own field (the number would change with the solution).
+    physics' own field (the number would change with the solution) or on the
+    field of another physics (in a coupled group the forms are built before
+    that field is solved, ADR 0018, so its values are not known here).
     """
     import numpy as np
     import ufl
@@ -429,7 +501,7 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
         if not flows or diffusion is None:
             continue
         scalars = [s for item in (*flows, diffusion) for s in _scalars(item)]
-        if any("own" in _depends(s, own) for s in scalars):
+        if any(Dependence.FIELD in _depends(s, own) for s in scalars):
             return None
         velocity: Any = ufl.as_vector([0.0] * dim)
         for flow in flows:

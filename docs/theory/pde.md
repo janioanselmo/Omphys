@@ -1,4 +1,4 @@
-# A PDE written in the model file (coefficient and general forms)
+# A PDE written in the model file (coefficient, general and weak forms)
 
 Module `omphys-pde`, physics type `pde` (ADR 0026). This page states the
 equation, its weak form, the assumptions and the verification.
@@ -41,6 +41,27 @@ with $[\Gamma] = [f]\,\mathrm{m}$, $[F] = [f]$, $[S] = [f]\,\mathrm{s}$
 (COMSOL's general form, eq. 16-1, without $e_a$, plus the conservative time
 term of ADR 0024). The same boundary conditions hold with the written
 $\Gamma$.
+
+### Weak form written by the model
+
+With `form: weak` the model writes the integrands $W$ (domain) and $W_b$
+(boundary, `weak_contribution`) in COMSOL's sign (*Reference Manual* 6.4,
+eq. 16-9), with $v$ written `test(u)`:
+
+$$
+\int_\Omega W(u, v)\,dx + \sum \int_{\Gamma_b} W_b(u, v)\,ds = 0
+\quad \text{for every } v ,
+$$
+
+and the time terms $d_a$, $S$ of the general form. Omphys solves the residual
+$R(u; v) = \int d_a \partial_t u\, v + \int \partial_t S(u)\, v - \int W -
+\sum \int W_b$ (plus the `flux` conditions). The checker proves that $W$ is
+linear in $v$ (each additive term holds $v$ once, never inside a function,
+power, denominator or condition) and that its unit is $[f][u]$ ($[f]\,\mathrm{m}\,[u]$
+on a boundary). There is no strong form, so no sign convention for boundary
+flows is guaranteed by construction: `flow` is still the consistent reaction
+of the residual, and it is the outward flow of Γ when the weak form is the
+integration by parts of $\nabla\cdot\Gamma$.
 
 ## Weak form
 
@@ -87,7 +108,8 @@ step (ADR 0024), and Crank–Nicolson stays second order.
 ## Assumptions and limits
 
 - One scalar field per physics; systems are several `pde` physics coupled
-  through their expressions (ADR 0018), not yet tested here.
+  through their expressions, which may read the other fields and their
+  gradients (ADR 0018; ADR 0026, item 7). No off-diagonal time terms.
 - No stabilisation: a cell Péclet number $|\beta| h / (2c)$ above 1 gives
   oscillations; `omphys run` notes the largest one when it exceeds 1.
 - `damping` may vary in space only; `mass` is refused in transient steps.
@@ -155,6 +177,30 @@ Tests in `modules/pde/tests/integration/`, serial and `mpirun -n 2`:
   $\tau$ 1.013253 s against 1.013212 s; $c = 4$: 4.052858 s against
   4.052847 s, the probe within $5\times10^{-5}$ of the closed form; the
   manifest records `storage` with its SI unit and `term: storage`.
+- **Systems** (`test_pde_system.py`, serial and `mpirun -n 2`): two `pde`
+  physics reading each other's field and gradient,
+  $-\nabla\cdot((1 + w^2)\nabla u) + \nabla w\cdot\nabla u + u = f_u$ and
+  $\nabla\cdot(-\nabla w + \tfrac12\nabla u) + (1 + u^2)w = f_w$, with
+  $u_m = \sin\pi X \sin\pi Y$, $w_m = X e^Y$ and the sources written by hand
+  from the strong form; RMS of the pointwise errors on a 20 × 20 grid: P1
+  1.98 ($u$) / 2.01 ($w$), P2 3.02 / 3.28, segregated and monolithic alike.
+  A concentration drifting along the gradient of a `heat_transfer`
+  temperature (Soret equilibrium) against $c_0 e^{-(D_T/D)(T - T_0)}$: 4e-10
+  relative; Joule heating written into a `pde` heat equation against the
+  parabola $\sigma E^2 x(L - x)/(2k)$: 7e-12 of its peak.
+
+- **Weak form** (`test_pde_weak_form.py`, serial and `mpirun -n 2`): the
+  nonlinear $-\int (1 + u^2)\nabla u\cdot\nabla v - \int (u^3 + u_x) v$ with a
+  `weak_contribution` $(g - q u) v$ on one side, the source and the boundary
+  data built in UFL from the strong operator $-\nabla\cdot((1 + u^2)\nabla u)
+  + u^3 + u_x$: L2 rates 2.00 (P1), 3.08 (P2). `omphys verify` (residual MMS)
+  on the same model: 2.17/1.08 (P1), 3.26/2.13 (P2). Equivalence through
+  `omphys run`: the heat problem with a convection term in coefficient form
+  and in weak form (stationary P1, P2; Crank–Nicolson P2) agree on the probes
+  to $1.6\times10^{-14}$ relative and on the boundary flows to $5\times10^{-12}$;
+  a nonlinear diffusion with a field-dependent source in general form and in
+  weak form, to $3\times10^{-16}$; on an axisymmetric model (the weak form
+  written without a factor $r$), to $3\times10^{-15}$.
 
 ## References
 

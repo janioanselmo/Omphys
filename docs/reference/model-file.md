@@ -1300,7 +1300,8 @@ error) and no attribute access.
 | `sqrt(a)` | halves the exponents of the dimension: `sqrt(1[m^2])` is in m |
 | `exp`, `log`, `sin`, `cos`, `tan`, `tanh` | dimensionless argument and result (`log` is the natural logarithm) |
 | `atan2(y, x)` | two values of the same dimension; dimensionless result (radians) |
-| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field (ADR 0026) |
+| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field or of another physics' field (ADR 0026) |
+| `test(u)`, `grad(a)`, `dot(a, b)`, `inner(a, b)` | the test function of `u` (dimension of `u`), the gradient (a vector, dimension of `a` per metre), and the products of two vectors (`inner` also of two scalars); only in the [weak form of a `pde` physics](pde.md#the-weak-form), which must be linear in `test(u)` (ADR 0026) |
 
 **Unit rules.** Every expression is checked before anything is solved:
 
