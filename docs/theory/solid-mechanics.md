@@ -110,9 +110,11 @@ aluminium, or of layers, is one physics with one material per region, for every
 material model (linear, hyperelastic, mixed); natural modes and dynamics read the
 same fields (verified below for stationary steps). The displacement is
 continuous across the interface (perfect bond) and the strain and stress jump
-there. Two cautions: the projected `von_mises_stress` (and `cauchy_stress_<ij>`) is
-continuous, so it smears a stress jump over the cells next to the interface (read
-the stress inside each region, not on the interface); and the pressure of the mixed
+there. Two cautions: by default the projected `von_mises_stress` (and
+`cauchy_stress_<ij>`) is continuous, so it smears a stress jump over the cells next
+to the interface and overshoots on both sides (13 % for layers of 1 and 3 MPa); the
+option `stress_field: discontinuous` writes them cell by cell instead (below), which
+keeps the jump. And the pressure of the mixed
 form is continuous too (Taylor-Hood), so where the exact pressure jumps (materials
 of different stiffness side by side, loaded along the interface) it is only
 approximate near the interface (1.4 % in the reaction of two layers in parallel,
@@ -146,6 +148,25 @@ to the displacement (`<study>_<physics>_von_mises_stress.xdmf`); its range is in
 the run report and `manifest.json`. The projection smooths the jumps of the
 stress between cells, so peaks at re-entrant corners and supports depend on the
 mesh.
+
+The option `stress_field` (both physics) chooses those elements:
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    options: {stress_field: discontinuous}   # continuous (default) | discontinuous
+```
+
+`discontinuous` projects the von Mises stress (and, with a hyperelastic model, the
+`cauchy_stress_<ij>` and `out_of_plane_stretch`) onto discontinuous Lagrange
+elements of one degree less than the displacement's: DG0 (one value per cell) for
+P1, DG1 for P2, the space in which the stress of linear elasticity lives on
+straight-sided cells. The field then keeps the jump of the stress between two
+materials (and between cells): read the value of each region up to the
+interface. XDMF holds a DG1 field as its value at each cell's midpoint (the VTX
+file at its own degree, ADR 0019). The pressure of the mixed form is its P1
+unknown and stays continuous.
 
 ## Natural frequencies and mode shapes
 
@@ -257,8 +278,9 @@ $$
   strains: in compression its stress has a maximum and it softens (it admits
   inverted solutions). Neo-Hookean is the usual choice for rubber-like solids
   with moderate compressibility.
-- **Not available** (refused with a message): thermal expansion (needs the split $\mathbf{F} = \mathbf{F}_e \mathbf{F}_\theta$),
-  inertia and natural modes of a hyperelastic solid (Newton on the generalized-α
+- **Thermal expansion**: with the coupling `thermal_expansion`, see
+  [Thermal expansion of a hyperelastic solid](#thermal-expansion-of-a-hyperelastic-solid).
+- **Not available** (refused with a message): inertia and natural modes of a hyperelastic solid (Newton on the generalized-α
   update, prestressed modes). Incompressible materials: see the next section.
 
 ### Hyperelastic plane stress (thin plates)
@@ -305,6 +327,44 @@ Outputs: the Cauchy `von_mises_stress`, `cauchy_stress_xx`, `_yy`, `_xy` ($\sigm
 = 0$) and the derived field `out_of_plane_stretch` ($\lambda_3$, dimensionless). The
 plane stress hypothesis needs a thin plate and in-plane loads; Saint Venant-Kirchhoff
 needs $\lambda_3^2 > 0$ (moderate strains), as for its other uses.
+
+### Thermal expansion of a hyperelastic solid
+
+With the coupling `thermal_expansion` (module `omphys-multiphysics`), a hyperelastic
+solid (`neo_hookean` or `saint_venant_kirchhoff`, in 3D, plane strain, plane stress
+and axisymmetric) takes the thermal strain by the **multiplicative split** of the
+deformation gradient (Lu and Pister 1975; Holzapfel, *Nonlinear Solid Mechanics*,
+2000, §6.10; Vujošević and Lubarda 2002):
+
+$$
+\mathbf{F} = \mathbf{F}_e \, \mathbf{F}_\theta, \qquad
+\mathbf{F}_\theta = (1 + \alpha \, (T - T_{ref})) \, \mathbf{I} .
+$$
+
+$\mathbf{F}_\theta$ is the stress-free thermal stretch; only the elastic part
+$\mathbf{F}_e$ stores energy, $J_\theta \psi(\mathbf{F}_e)$ per unit of reference
+volume, so
+
+$$
+\mathbf{P} = J_\theta \, \mathbf{P}_e(\mathbf{F} \mathbf{F}_\theta^{-1}) \,
+\mathbf{F}_\theta^{-T}, \qquad
+\boldsymbol{\sigma} = J^{-1} \mathbf{P} \mathbf{F}^T = J_e^{-1} \mathbf{P}_e \mathbf{F}_e^T ,
+$$
+
+with $\mathbf{P}_e$ the model's stress (tables above). The stretch is the **linear**
+law $1 + \alpha \Delta T$ (not $e^{\alpha \Delta T}$ nor $J_\theta^{1/3}$ of a
+volumetric law): with the secant coefficient $\alpha$ (constant or tabulated in $T$,
+as in linear thermal stress) it is the definition of $\alpha$, $\Delta L / L_0 =
+\alpha \Delta T$, so a free body stretches by $1 + \alpha \Delta T$ exactly and,
+for small strains, the result is that of linear thermal stress. In plane strain
+$F_{zz} = 1$ while $F_{\theta,zz} = 1 + \alpha \Delta T$ (the thickness is held);
+in plane stress $S_{33} = 0$ is solved for the elastic thickness stretch of
+$\mathbf{F}_{e2} = \mathbf{F}_2 / (1 + \alpha \Delta T)$ and the written
+`out_of_plane_stretch` is $(1 + \alpha \Delta T)$ times it. The Cauchy stresses, the
+von Mises stress and the reactions include the thermal stretch; Newton's Jacobian
+is again UFL's derivative (in a monolithic coupling, also with respect to the
+temperature). One `thermal_expansion` coupling per hyperelastic solid; the mixed
+form (`formulation: mixed`) does not take it yet.
 
 ## Nearly incompressible and incompressible solids (mixed form)
 
@@ -527,6 +587,29 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     plane strain: reaction $-(P_{11}^{(1)} H_1 + P_{11}^{(2)} H_2)$ and the lateral
     contraction to 1e-9, linear (stretch 1.001), neo-Hookean and Saint
     Venant-Kirchhoff (stretch 1.3).
+  - The same layers with `stress_field: discontinuous`: the range of the von Mises
+    stress (and of the Cauchy $\sigma_{11}$, $\sigma_{33}$ of the hyperelastic models)
+    is exactly the two layers' values, to 1e-12 (linear P1 and P2, neo-Hookean and
+    Saint Venant-Kirchhoff P1); the continuous projection of the same runs overshoots
+    both by about 13 % (linear P1: 594 to 3306 Pa for 977 and 2930 Pa).
+- **Hyperelastic thermal expansion** (`test_solid_hyperelastic_eigenstrain.py`;
+  coupled runs in `omphys-multiphysics`, `test_thermal_expansion_hyperelastic.py`),
+  serial and `mpirun -n 2`:
+  - manufactured large displacement with a given thermal strain $s(\mathbf{x}) =
+    \alpha \Delta T$ from 0.05 to 0.2, through the couplings' extension point, body
+    force and traction of the test's own $\mathbf{P} = J_\theta \mathbf{P}_e
+    \mathbf{F}_\theta^{-T}$; L2 rates: neo-Hookean plane strain P1 1.98, P2 2.97; plane stress P1 1.98, P2 2.96; 3D P1 1.89, P2 2.93; axisymmetric P1 2.03, P2 3.08; Saint Venant-Kirchhoff plane strain P1 1.99, P2 2.96, plane stress P1 1.98;
+  - free expansion of a rubber-like block ($E$ = 1 MPa, $\alpha \Delta T$ = 0.1) on
+    rollers, heat transfer coupled, both strategies, neo-Hookean and Saint
+    Venant-Kirchhoff: stretch $1.1$ and no stress to round-off in 3D, plane stress
+    (`out_of_plane_stretch` 1.1) and axisymmetric; in plane strain the in-plane stretch
+    (1.13154 neo-Hookean, 1.12827 Saint Venant-Kirchhoff) and $\sigma_{zz}$ of the
+    closed form to 1e-13;
+  - bar held at both ends, sides free (3D): lateral stretch, Cauchy $\sigma_{11}$
+    (−92 645.5 Pa neo-Hookean, −74 983.9 Pa Saint Venant-Kirchhoff), von Mises and the
+    reactions $P_{11} A_0$ against the closed form to 1e-13;
+  - thick cylinder with the logarithmic temperature (steel, strains ~1e-3,
+    neo-Hookean P2): $u_r$ within 8.7e-4 of the linear closed form.
 
 ## Tutorial: a steel cantilever
 

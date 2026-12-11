@@ -19,7 +19,11 @@ on the diagonal; plane stress: :math:`E \alpha \Delta T / (1 - \nu)`). The coupl
 hands the strain to the solid through the extension point it publishes in its
 context's ``store`` (key ``solid.eigenstrain``; the coupling does not import the
 solid module, ADR 0018), and the solid's von Mises stress and reactions then
-include it.
+include it. With a hyperelastic solid the integrand is that of the
+multiplicative split :math:`\mathbf{F} = \mathbf{F}_e \mathbf{F}_\theta`,
+:math:`\mathbf{F}_\theta = (1 + \alpha \Delta T) \mathbf{I}` (the solid's
+formulation documents it), integrated with the measure the solid publishes under
+``solid.eigenstrain.measure`` (the quadrature of its nonlinear forms).
 
 alpha is zero outside the coupling's regions; in each region it is the
 material's constant, or its table in the temperature (a secant coefficient
@@ -40,6 +44,8 @@ from omphys.infrastructure.fenicsx.expressions import interpolate_table
 
 EIGENSTRAIN_KEY = "solid.eigenstrain"
 """Where the solid formulation publishes its eigenstrain function (``omphys_solid``)."""
+MEASURE_KEY = EIGENSTRAIN_KEY + ".measure"
+"""Where it publishes ``measure(regions)``, the measure of its integrand (optional)."""
 EXPANSION = "thermal_expansion_coefficient"
 PLANE_STRESS = "solid_mechanics_plane_stress"
 """The solid interface in plane stress, whose restrained thermal strain stores less energy."""
@@ -119,7 +125,9 @@ class ThermalExpansionFenicsx:
             raise SimulationError(msg)
         regions = solid.context.model.coupling_regions(setup)
         integrand = add(self.thermal_strain(group, setup), solid.test)
-        return [CouplingTerm("solid", -integrand * solid.context.dx(regions))]
+        measure_of = solid.context.store.get(MEASURE_KEY)
+        dx = solid.context.dx(regions) if measure_of is None else measure_of(regions)
+        return [CouplingTerm("solid", -integrand * dx)]
 
     def zero_field_energy(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingEnergy]:
         r"""Return the elastic energy of the fully restrained thermal strain, in J (J/m in 2D).

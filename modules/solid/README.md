@@ -25,8 +25,10 @@ plane 2D).
 
 Several materials (ticket `SOLID_MECHANICS_MODULE`): each region of the physics takes its
 own material (`E`, `ν`, `density` are cell-wise fields), for every material model (verified in stationary steps);
-the projected stresses and the mixed form's pressure are continuous, so they smear a jump at
-an interface (theory page, "Several materials").
+the projected stresses are continuous by default, so they smear a jump at an interface;
+`options: {stress_field: discontinuous}` writes them cell by cell (DG of one degree less than
+the displacement), keeping the jump; the mixed form's pressure stays continuous (theory page,
+"Several materials").
 
 Thermal stress comes from the coupling `thermal_expansion` of the module
 `omphys-multiphysics` (PR #111): the temperature of heat transfer enters this
@@ -49,6 +51,8 @@ time for every material model. `solid_mechanics_plane_stress` takes `material_mo
 neo_hookean` or `saint_venant_kirchhoff` too (thin plates): the out-of-plane stretch comes,
 at each point, from `S33 = 0` (closed form for Saint Venant-Kirchhoff, a local Newton
 iteration in the UFL expression for neo-Hookean) and is written as `out_of_plane_stretch`.
+With `thermal_expansion`, a hyperelastic model takes the thermal strain by the split `F = F_e
+F_θ`, `F_θ = (1 + αΔT) I` (3D, plane strain, plane stress, axisymmetric).
 
 Nearly incompressible and incompressible materials (ADR 0037): `options: {formulation:
 mixed}` with `discretization: {degree: 2}` solves the displacement and the pressure on
@@ -57,8 +61,8 @@ Taylor-Hood P2-P1 elements, which do not lock as `ν → 0.5` (`ν = 0.5` allowe
 + K/2 (J − 1)²`, large deformations); outputs the derived field `pressure` (Pa) too. Example:
 `examples/solid/rubber_pad`.
 
-Not yet: prestressed modes and buckling, thermal expansion and
-dynamics with a hyperelastic or mixed model, natural modes and couplings with the mixed form,
+Not yet: prestressed modes and buckling, dynamics with a hyperelastic or mixed model,
+thermal expansion with the mixed model, natural modes and couplings with the mixed form,
 anisotropic materials.
 
 ## Decisions (Jânio, 2026-12-09)
@@ -107,6 +111,13 @@ Answers to the questions of PR #82 (`SOLID_PR82_QUESTIONS`):
   contraction, reaction, von Mises; mixed pressure 1e-8); layers in parallel in plane
   strain (linear, neo-Hookean, Saint Venant-Kirchhoff at stretch 1.3): reaction and
   contraction to 1e-9.
+  With `stress_field: discontinuous` the von Mises (and Cauchy) range is exactly the two
+  layers' values (1e-12; linear P1 and P2, both hyperelastic models), where the continuous
+  projection overshoots both by about 13 %.
+- Hyperelastic thermal expansion (`test_solid_hyperelastic_eigenstrain.py`; coupled runs
+  in `omphys-multiphysics`): MMS with a given thermal strain up to 0.2, L2 rates P1 1.89–2.03, P2 2.93–3.08 (plane strain, plane stress, 3D, axisymmetric); free
+  expansion (stretch 1 + αΔT, no stress; plane strain σ_zz of the closed form) and a bar
+  held at both ends (σ11, von Mises, reactions) to 1e-13, heat coupled, both strategies.
 - Hyperelastic plane stress (`test_solid_hyperelastic_plane_stress.py`): MMS with large
   displacements, neo-Hookean P1 1.98 / P2 2.97, Saint Venant-Kirchhoff P1 1.96 /
   P2 2.97; uniaxial tension of a thin plate (the 3D uniaxial state: lateral stretch =

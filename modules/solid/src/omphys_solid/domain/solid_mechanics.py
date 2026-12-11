@@ -78,6 +78,11 @@ modulus :math:`K = E / (3 (1 - 2 \nu))`) and to ``incompressible_neo_hookean``, 
 uncoupled neo-Hookean :math:`\psi = \tfrac{\mu}{2} (\bar I_1 - 3) + \tfrac{K}{2}
 (J - 1)^2` for rubber-like materials, which needs it. The pressure is written as
 the derived field ``pressure``.
+
+Both interfaces offer ``stress_field``: ``continuous`` (the default) projects the
+written stresses onto continuous Lagrange elements of the displacement's degree;
+``discontinuous`` onto discontinuous Lagrange elements of one degree less (DG0 for
+P1), cell by cell, so a stress that jumps between two materials keeps its jump.
 """
 
 from __future__ import annotations
@@ -329,6 +334,18 @@ FORMULATION = PhysicsOption(
 )
 """The ``formulation`` option of ``solid_mechanics`` (ADR 0037)."""
 
+STRESS_FIELD = PhysicsOption(
+    Identifier("stress_field"),
+    ("continuous", "discontinuous"),
+    "continuous",
+    description=(
+        "Elements of the written stresses (von_mises_stress, cauchy_stress_<ij>): continuous "
+        "Lagrange of the displacement's degree (smooth), or discontinuous Lagrange of one "
+        "degree less (cell by cell), which keeps the stress jumps between materials."
+    ),
+)
+"""The ``stress_field`` option of both interfaces: how the derived stresses are projected."""
+
 MIXED_MODELS = ("linear_elastic", "incompressible_neo_hookean")
 """Material models the mixed formulation solves."""
 
@@ -384,7 +401,7 @@ SOLID_MECHANICS = PhysicsInterface(
     degrees=(1, 2),
     quasi_static=True,
     rules=(solid_rules, mixed_rules),
-    options=(MATERIAL_MODEL, FORMULATION),
+    options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
 )
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
@@ -400,5 +417,5 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     degrees=(1, 2),
     quasi_static=True,
     rules=(solid_rules,),
-    options=(PLANE_STRESS_MATERIAL_MODEL,),
+    options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
 )
