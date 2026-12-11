@@ -11,7 +11,7 @@ ADR 0022).
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from omphys.domain.expressions import (
@@ -105,6 +105,14 @@ class ParameterSpec:
         (:meth:`PhysicsSetup.parameter
         <omphys.domain.physics.PhysicsSetup.parameter>`, ADR 0027 section 2);
         ``None`` by default (no value: the formulation decides).
+    tests : tuple of str, optional
+        Fields whose test function ``test(field)`` an expression of this
+        parameter may use: the parameter is a weak contribution, which must be
+        linear in it (ADR 0026, item 8). Empty by default.
+    derivatives : tuple of str, optional
+        Fields whose derivatives (``diff``, ``grad``) an expression of this
+        parameter may use, besides those of the scope it is checked in (ADR
+        0026). Empty by default.
 
     Raises
     ------
@@ -129,10 +137,14 @@ class ParameterSpec:
     exclusive_minimum: bool = False
     kind: ParameterKind = ParameterKind.QUANTITY
     default: Quantity | None = None
+    tests: tuple[str, ...] = ()
+    derivatives: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "varies_in", frozenset(self.varies_in))
+        object.__setattr__(self, "tests", tuple(self.tests))
+        object.__setattr__(self, "derivatives", tuple(self.derivatives))
         if self.kind is ParameterKind.IDENTIFIER:
             extras = [
                 what
@@ -240,6 +252,22 @@ class ParameterSpec:
             )
             raise InvariantViolationError(msg)
 
+    def scope_for(self, scope: Scope | None = None) -> Scope:
+        """Return the scope an expression of this parameter is checked in.
+
+        ``scope`` (every coordinate and no field by default) with the test
+        functions and derivatives this parameter allows (:attr:`tests`,
+        :attr:`derivatives`).
+        """
+        base = scope or Scope()
+        if not self.tests and not self.derivatives:
+            return base
+        derivatives = (
+            *base.derivatives,
+            *(d for d in self.derivatives if d not in base.derivatives),
+        )
+        return replace(base, derivatives=derivatives, tests=self.tests)
+
     def _check_expression(self, value: Expression, where: str, scope: Scope | None) -> None:
         if not self.varies_in:
             msg = (
@@ -247,7 +275,7 @@ class ParameterSpec:
                 f"'1 {self.unit}'; it does not take expressions or tables"
             )
             raise ExpressionError(msg)
-        checked = check(value, scope)
+        checked = check(value, self.scope_for(scope))
         expected = Quantity.of(1, self.unit, difference=True).dimension
         if checked.dimension != expected:
             got = "its values have" if value.table else "the expression gives"

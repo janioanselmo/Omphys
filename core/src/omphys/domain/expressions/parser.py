@@ -17,6 +17,9 @@ can come out of it. Grammar, from the loosest binding to the tightest::
 
 ``diff(<field>, <coordinate>)`` is read as a call but must take two bare names,
 a field and a coordinate; it becomes a :class:`Derivative` node (ADR 0026).
+``test(<field>)`` takes one bare field name and becomes a :class:`TestFunction`
+node; ``grad``, ``dot`` and ``inner`` are calls. The checker allows these four
+only in a weak form (ADR 0026, item 8).
 
 So ``-2^2`` is ``-(2^2)``, ``2^3^2`` is ``2^(3^2)`` and ``t/30[s]`` is ``t/(30 s)``.
 """
@@ -34,6 +37,7 @@ from omphys.domain.expressions.nodes import (
     COORDINATES,
     DIFF,
     TABLE_TIME,
+    TEST,
     TIME,
     Binary,
     Call,
@@ -41,6 +45,7 @@ from omphys.domain.expressions.nodes import (
     Derivative,
     Literal,
     Node,
+    TestFunction,
     Unary,
     Variable,
     children,
@@ -70,6 +75,10 @@ FUNCTIONS: dict[str, tuple[int, int | None]] = {
     "tanh": (1, 1),
     "atan2": (2, 2),
     DIFF: (2, 2),
+    TEST: (1, 1),
+    "grad": (1, 1),
+    "dot": (2, 2),
+    "inner": (2, 2),
 }
 """Built-in functions and their numbers of arguments (least, most; ``None``: no limit)."""
 
@@ -407,6 +416,12 @@ class _Parser:
             raise ExpressionError(msg, self.text, name.start, close.end)
         if name.text == DIFF:
             return self.node(self.derivative(arguments, name.start, close.end))
+        if name.text == TEST:
+            (field,) = arguments
+            if not isinstance(field, Variable) or field.name in (*COORDINATES, TIME, TABLE_TIME):
+                msg = "the argument of test must be the name of a solved field, as in test(u)"
+                raise ExpressionError(msg, self.text, field.start, max(field.end, field.start + 1))
+            return self.node(TestFunction(field.name, name.start, close.end))
         if name.text == "if":
             condition, if_true, if_false = arguments
             return self.node(Conditional(condition, if_true, if_false, name.start, close.end))

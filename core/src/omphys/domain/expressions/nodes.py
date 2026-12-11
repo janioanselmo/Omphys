@@ -28,6 +28,12 @@ CONSTANTS = {"pi": 3.141592653589793}
 DIFF = "diff"
 """Name of the partial derivative, ``diff(<field>, <coordinate>)`` (ADR 0026, item 2)."""
 
+TEST = "test"
+"""Name of the test function of a field, ``test(<field>)``, in a weak form (ADR 0026, item 8)."""
+
+VECTOR_FUNCTIONS = ("grad", "dot", "inner")
+"""Vector operators of a weak form (ADR 0026, item 8): ``grad``, ``dot`` and ``inner``."""
+
 
 class Dependence(Enum):
     """What a value may depend on (``ParameterSpec.varies_in``).
@@ -163,6 +169,28 @@ class Derivative:
 
 
 @dataclass(frozen=True, slots=True)
+class TestFunction:
+    """``test(field)``: the test function of a solved field, in a weak form (ADR 0026, item 8).
+
+    It does not read the field: an expression whose only mention of ``u`` is
+    ``test(u)`` does not depend on ``u``.
+
+    Parameters
+    ----------
+    field : str
+        The solved field, by name.
+    start, end : int
+        Position in the text (the whole call).
+    """
+
+    __test__ = False  # not a pytest class
+
+    field: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
 class Conditional:
     """``if(condition, if_true, if_false)``."""
 
@@ -237,7 +265,7 @@ class Table:
         return 0
 
 
-Node = Literal | Variable | Unary | Binary | Call | Derivative | Conditional | Table
+Node = Literal | Variable | Unary | Binary | Call | Derivative | TestFunction | Conditional | Table
 """Any node of an expression tree."""
 
 
@@ -322,6 +350,11 @@ class Expression:
         """Every ``diff(field, coordinate)`` used, as sorted (field, coordinate) pairs."""
         found = {(n.field, n.coordinate) for n in walk(self.root) if isinstance(n, Derivative)}
         return tuple(sorted(found))
+
+    @property
+    def tests(self) -> tuple[str, ...]:
+        """Fields whose test function ``test(field)`` is used, sorted (ADR 0026, item 8)."""
+        return tuple(sorted({n.field for n in walk(self.root) if isinstance(n, TestFunction)}))
 
     @property
     def fields(self) -> tuple[str, ...]:
