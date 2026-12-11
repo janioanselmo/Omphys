@@ -31,6 +31,13 @@ from the release after 0.1.0 (it joined `scripts/release.py` `PACKAGES` on
   (1/s) and `damage_activation_energy` (J/mol), as the field `thermal_damage`,
   nodal (default) or cellwise; a state variable of the core (ADR 0038).
   Verified at constant temperature (exact) and on a ramp (order 2).
+- Damage feeding back into the perfusion (vascular stasis), option
+  `perfusion_damage`: `exponential`, ω_b = ω_b0 e^(−Ω) (the default choice when
+  feedback is wanted), or `stasis`, ω_b = 0 from Ω ≥ `stasis_damage` (1 by
+  default); `none` by default. Newton's residual with an explicit damage
+  predictor, order kept: against the coupled ODE, backward Euler 1.00, Crank-
+  Nicolson 1.95; perfusion fraction e^(−Ω) to round-off (ADR 0038 note of
+  2026-12-11).
 - Lesion volume: with damage, the run manifest's `region_quantities` hold
   `lesion_volume = ∫[Ω ≥ 1] dx` per damaged region and in total, at the end of
   each transient step.
@@ -46,8 +53,8 @@ from the release after 0.1.0 (it joined `scripts/release.py` `PACKAGES` on
 
 1. Temperature-dependent perfusion ω_b(T): done (tables in temperature; Newton).
 2. Arrhenius thermal damage: done (Ω, ADR 0038), with the lesion volume. Still
-   to do: perfusion stopped or scaled by Ω (needs a state variable that feeds the
-   forms, ADR 0038 point 4), A and E_a for muscle, fat and blood (skin and
+   to do: a separate vascular-stasis Arrhenius pair (the perfusion now
+   follows the tissue's own Ω, done 2026-12-11), A and E_a for muscle, fat and blood (skin and
    liver are in the library since 2026-12-11), and the cross-comparison with a COMSOL ablation case from the
    author's thesis.
 3. SAR / Joule heating: done (source per unit mass, output

@@ -29,6 +29,13 @@
      "description": "Temperature of the arterial blood entering the capillaries, T_a."
     },
     {
+     "key": "stasis_damage",
+     "property": "StasisDamage",
+     "place": "parameter",
+     "required": false,
+     "description": "Damage Omega_c from which the perfusion stops, with perfusion_damage: stasis (dimensionless; 1 by default, the usual lesion boundary)."
+    },
+    {
      "key": "thermal_damage",
      "property": "ThermalDamage",
      "place": "option",
@@ -49,6 +56,18 @@
      ],
      "default": "nodal",
      "description": "nodal: Omega at the nodes of the temperature's space (exact for the pointwise ODE); cellwise: one value per cell (DG0), from the temperature at the cell's midpoint."
+    },
+    {
+     "key": "perfusion_damage",
+     "property": "PerfusionDamage",
+     "place": "option",
+     "choices": [
+      "none",
+      "exponential",
+      "stasis"
+     ],
+     "default": "none",
+     "description": "Thermal damage feeding back into the blood perfusion (vascular stasis; needs thermal_damage: arrhenius): none: the perfusion ignores the damage; exponential: omega_b = omega_b0 exp(-Omega); stasis: omega_b = 0 where Omega >= stasis_damage."
     },
     {
      "key": "blood_perfusion_rate",

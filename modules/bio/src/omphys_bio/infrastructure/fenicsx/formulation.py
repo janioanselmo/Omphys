@@ -39,8 +39,34 @@ which the backend solves with Newton's method (stationary and transient steps),
 as heat does with :math:`k(T)`; the range of the temperature against the table
 is reported like any other material table. Regions with a constant perfusion
 keep their DG0 value in the same term. A perfusion tabulated in another
-physics' field is linear in :math:`T` and stays in the bilinear form. The
-damage does not feed back into the perfusion yet (ADR 0038, point 4).
+physics' field is linear in :math:`T` and stays in the bilinear form.
+
+**Damage feeding back into the perfusion** (vascular stasis; option
+``perfusion_damage``, which needs ``thermal_damage: arrhenius``): the
+perfusion becomes :math:`\omega_b = \omega_{b,0}(T) \, f(\Omega)`, with
+:math:`f = e^{-\Omega}` (``exponential``) or :math:`f = [\Omega < \Omega_c]`
+(``stasis``, :math:`\Omega_c` the parameter ``stasis_damage``), see
+:func:`omphys_bio.domain.damage.perfusion_factor`. The linear stepper
+factorises its matrix once, so the term goes to Newton's residual (ADR 0038
+point 4; note of 11/12/2026), whose forms are reassembled at every iteration:
+
+.. math::
+
+    N(T; v) \mathrel{+}= \int_{\Omega} \omega_{b,0}(T) \rho_b c_b \,
+    f(\Omega^*(t)) \, (T - T_a) \, v \, dx, \qquad
+    \Omega^*(t) = \Omega^n + (t - t_n) \, k(T^n),
+
+with :math:`\Omega^n`, :math:`k(T^n)` and :math:`t_n` the damage, its rate
+and the instant of the last accepted step (the state variable keeps them). The
+time scheme evaluates :math:`N` at both of its levels: at :math:`t_n` the
+predictor is the stored :math:`\Omega^n`, at :math:`t_{n+1}` the forward Euler
+predictor of :math:`\Omega^{n+1}`, wrong by :math:`O(\Delta t^2)`; the damage
+itself is still advanced by the trapezoid after the step. The coupling is
+therefore explicit in :math:`\Omega` (no damage term in the Jacobian; the
+stasis step is no obstacle to Newton) and keeps the order of the scheme:
+backward Euler 1, Crank-Nicolson 2 (measured, see the tests). A rejected
+adaptive attempt leaves the recorded values untouched. In a stationary step
+there is no damage history: :math:`\Omega` is its initial value, 0.
 dolfinx and ufl are imported inside the methods.
 """
 
@@ -48,6 +74,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Dependence
@@ -60,7 +87,12 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
     StateVariable,
 )
-from omphys_bio.infrastructure.fenicsx.damage import arrhenius_damage, check_damage
+from omphys_bio.domain.damage import EXPONENTIAL, NO_FEEDBACK, STASIS
+from omphys_bio.infrastructure.fenicsx.damage import (
+    ArrheniusDamageField,
+    arrhenius_damage,
+    check_damage,
+)
 from omphys_bio.infrastructure.fenicsx.sar import joule_sar, power_density, sar_sources
 from omphys_heat.infrastructure.fenicsx import HeatFenicsxFormulation
 
@@ -71,6 +103,11 @@ BLOOD = ("blood_density", "blood_heat_capacity")
 ARTERIAL_TEMPERATURE = "arterial_temperature"
 THERMAL_DAMAGE = "thermal_damage"
 ARRHENIUS = "arrhenius"
+PERFUSION_DAMAGE = "perfusion_damage"
+STASIS_DAMAGE = "stasis_damage"
+
+_DAMAGE_FIELDS: WeakKeyDictionary[FenicsxContext, ArrheniusDamageField] = WeakKeyDictionary()
+"""The damage field of each context whose perfusion reads it (built by ``nonlinear``)."""
 
 
 class BioheatFenicsxFormulation(HeatFenicsxFormulation):
@@ -103,7 +140,7 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         q_met = metabolic_heat(context)
         a = forms.a
         rhs = forms.L + q_met * v * dx
-        if not perfusion_tables(context):  # omega_b(T) goes to :meth:`nonlinear`
+        if not _perfusion_in_residual(context, setup):  # else in :meth:`nonlinear`
             h_v = perfusion_coefficient(context, setup)
             t_a = context.value(_parameter(setup, ARTERIAL_TEMPERATURE))
             a = a + h_v * t * v * dx
@@ -113,17 +150,24 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
                 rhs += power_density(context, source) * v * context.dx(source.regions)
         if setup.option(THERMAL_DAMAGE) == ARRHENIUS:
             check_damage(context, setup)  # fail before the solve, note undamaged regions
+        elif _feedback(setup):
+            msg = (
+                f"physics {setup.label}: {PERFUSION_DAMAGE}: {setup.option(PERFUSION_DAMAGE)} "
+                f"needs the option {THERMAL_DAMAGE}: {ARRHENIUS}"
+            )
+            raise SimulationError(msg)
         return replace(forms, a=a, L=rhs)
 
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:
-        """Return heat's nonlinear terms, the perfusion if it is tabulated in T, and SAR(T).
+        """Return heat's nonlinear terms, the perfusion if in T or damaged, and SAR(T).
 
         A perfusion tabulated in temperature gives ``h_v(T) (T - T_a) v dx``
-        (constant regions included); a SAR that reads a field gives
-        ``-rho SAR v dx``. Without heat's own terms, Newton starts as heat's
-        would, with the perfusion tables in place of the conductivity's.
+        (constant regions included), times ``f(Omega*)`` with ``perfusion_damage``;
+        a SAR that reads a field gives ``-rho SAR v dx``. Without heat's own
+        terms, Newton starts as heat's would, with the perfusion tables in
+        place of the conductivity's.
         """
         import ufl
 
@@ -135,8 +179,10 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
             if _on_temperature(source)
         ]
         tables = perfusion_tables(context)
-        if tables:
+        if _perfusion_in_residual(context, setup):
             h_v = perfusion_coefficient(context, setup, u)
+            if _feedback(setup):
+                h_v = h_v * damage_factor(context, setup, u)
             t_a = context.value(_parameter(setup, ARTERIAL_TEMPERATURE), {FIELD: u})
             extra.append(h_v * (u - t_a) * v * context.dx())
         if not extra:
@@ -168,7 +214,49 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         """
         if setup.option(THERMAL_DAMAGE) != ARRHENIUS:
             return []
+        known = _DAMAGE_FIELDS.get(context)
+        if known is not None and known.function.function_space == u.function_space:
+            return [known]  # the one the perfusion reads (see :meth:`nonlinear`)
+        if known is not None and _feedback(setup):  # pragma: no cover - same space by design
+            msg = f"physics {setup.label}: {PERFUSION_DAMAGE} needs the damage on the field"
+            raise SimulationError(msg)
         return [arrhenius_damage(context, setup, u)]
+
+
+def _feedback(setup: PhysicsSetup) -> bool:
+    """Whether the damage feeds back into the perfusion (option ``perfusion_damage``)."""
+    return setup.option(PERFUSION_DAMAGE) != NO_FEEDBACK
+
+
+def _perfusion_in_residual(context: FenicsxContext, setup: PhysicsSetup) -> bool:
+    """Whether the perfusion goes to Newton's residual: tabulated in T, or damaged."""
+    return bool(perfusion_tables(context)) or _feedback(setup)
+
+
+def damage_factor(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any:
+    r"""UFL of :math:`f(\Omega^*)`, the fraction of the perfusion the damage leaves.
+
+    Builds the damage field on ``u``'s space (kept for
+    :meth:`BioheatFenicsxFormulation.state_variables`, so the backend advances
+    the very function the forms read) and returns :math:`e^{-\Omega^*}` or
+    :math:`[\Omega^* < \Omega_c]`, :math:`\Omega^*` its predictor at the
+    forms' time (:meth:`ArrheniusDamageField.predicted`).
+    """
+    import ufl
+
+    damage = _DAMAGE_FIELDS.get(context)
+    if damage is None:
+        damage = arrhenius_damage(context, setup, u)
+        _DAMAGE_FIELDS[context] = damage
+    omega = damage.predicted(context.time)
+    model = setup.option(PERFUSION_DAMAGE)
+    if model == EXPONENTIAL:
+        return ufl.exp(-omega)
+    if model == STASIS:
+        critical = context.value(_parameter(setup, STASIS_DAMAGE))
+        return ufl.conditional(ufl.lt(omega, critical), 1.0, 0.0)
+    msg = f"physics {setup.label}: unknown {PERFUSION_DAMAGE} model {model!r}"  # pragma: no cover
+    raise SimulationError(msg)  # pragma: no cover
 
 
 def _heat_only(setup: PhysicsSetup) -> PhysicsSetup:

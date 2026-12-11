@@ -8,6 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `bioheat`: thermal damage feeding back into the blood perfusion (vascular stasis), option
+  `perfusion_damage` (needs `thermal_damage: arrhenius`): `exponential`, ω_b = ω_b0 e^(−Ω)
+  = ω_b0 (1 − F_d), or `stasis`, ω_b = 0 from Ω ≥ Ω_c (physics parameter `stasis_damage`,
+  1 by default); `none` (default) leaves results unchanged. The perfusion term goes to
+  Newton's residual with the damage predicted explicitly over the step,
+  Ω* = Ωⁿ + (t − tₙ) k(Tⁿ), which keeps the order of the scheme (note of 11/12/2026 in
+  ADR 0038, point 4). Verified, serial and `mpirun -n 2`: uniform heating against the coupled
+  ODE (RK4), backward Euler 0.98 in T and 1.00 in Ω, Crank-Nicolson 1.95 and 1.96; one step's
+  perfusion fraction equals e^(−Ω*) to 2e-14; `stasis` stops the perfusion in the expected
+  step and T then rises at Q/(ρc_p) to 1e-8 K.
 - `omphys-runner` (`runner/`, import `omphys_runner`; ADR 0036 §5, GUI milestone M0 PR 5): the
   engine runner of the FreeCAD add-on and the future GUI, standard library only (Python ≥
   3.11), no GUI toolkit. Starts `omphys run`/`sweep --progress jsonl`, serial or `mpirun -n N`,

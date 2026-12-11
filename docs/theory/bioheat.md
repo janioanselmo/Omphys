@@ -161,6 +161,9 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | `test_bioheat_perfusion_table.py` | MMS, 2D, $\omega_b(T)$ a five-point table, Newton | L2 rate P1 2.11, P2 3.09 |
 | | deep tissue, $\omega_b$ linear in $T$, surface at 45 °C (P2, 0.25 mm) | max error 1.2e-7 K against the $\sinh^{-2}$ solution; surface flow to 1e-6 (−354.376 W/m²) |
 | | lumped cooling from 330 K, $\omega_b$ linear in $T$, 1000 s, steps 100/50/25 s | backward Euler order 0.98, Crank-Nicolson 1.93 |
+| `test_bioheat_perfusion_damage.py` (11/12/2026) | insulated slab, uniform source $Q = 10 h_{v,0}$ from the undamaged equilibrium $T_a + 10$ K, `exponential`, 300 s, steps 20/10/5/2.5 s, against the coupled ODE $\rho c_p \dot T = Q - h_{v,0} e^{-\Omega}(T - T_a)$, $\dot\Omega = k(T)$ (RK4, 30 000 steps) | $T$ = 327.4649 K, $\Omega$ = 2.8899; backward Euler order 0.93, 0.97, 0.98 in $T$ and 1.00 in $\Omega$; Crank-Nicolson 1.83, 1.91, 1.95 in $T$ and 1.88, 1.93, 1.96 in $\Omega$ (errors at 2.5 s: 6.4e-4 K, 5.3e-4) |
+| | one backward Euler step of 300 s from the equilibrium, $\Omega^* = \Delta t\,k(T_{eq})$ = 1.4042 | perfusion fraction from the step's balance 0.245559177459738 vs $e^{-\Omega^*}$ = 0.245559177459734 |
+| | `stasis`, $\Omega_c$ = 1 and `stasis_damage: 2`, steps of 10 s | perfusion stops in the step ending at 220 s and 430 s; then $T$ rises at $Q/(\rho c_p)$, to 1e-8 K; below $\Omega_c$ the equilibrium holds to 1e-9 K |
 | `test_bioheat_sar.py` | uniform SAR 4 W/kg, slab 20 mm, surface at 34 °C (P2) | max error 1.8e-9 K against the closed form with $T_{eq} = T_a + (Q_{met} + \rho\,SAR)/h_v$ |
 | | SAR in $x$ and in $T$ against `heat_source` with $\rho\,SAR$ | identical temperatures (difference 0 K) |
 | | Joule heating, 10 V over 20 mm, $\sigma$ = 0.2 S/m | derived SAR = $\sigma (V_0/L)^2/\rho$ = 45.8716 W/kg to 1e-9; $\int \rho\,SAR$ = `joule_power` |
@@ -215,8 +218,68 @@ the faster tissue may enter the other by less than one cell.
   cell's midpoint.
 
 A region whose material gives neither property (an electrode) accumulates no
-damage, with a note; giving only one of them is an error. The damage does not
-feed back into the perfusion yet (ADR 0038, point 4).
+damage, with a note; giving only one of them is an error.
+
+**Damage feeding back into the perfusion (vascular stasis).** Heated vessels
+coagulate and blood flow stops inside the lesion, which then loses its
+perfusion cooling. The option `perfusion_damage` (it needs
+`thermal_damage: arrhenius`; default `none`, the perfusion ignores the damage)
+scales the perfusion of every tissue by a factor of the damage,
+
+$$
+\omega_b = \omega_{b,0}(T) \, f(\Omega),
+$$
+
+with $\omega_{b,0}$ the material's `blood_perfusion_rate` (constant or tabulated
+in $T$):
+
+- `exponential`: $f = e^{-\Omega} = 1 - F_d$, the fraction of vessels still
+  undamaged when the vascular damage follows the same first-order Arrhenius
+  process, $F_d = 1 - e^{-\Omega}$ being the damaged fraction (Pearce 2013). The
+  perfusion fades smoothly: 37 % is left at the lesion boundary $\Omega = 1$,
+  1 % at $\Omega = 4.6$. **The model to use by default** when feedback is wanted
+  (decision note of 11/12/2026 in ADR 0038).
+- `stasis`: $f = 1$ while $\Omega < \Omega_c$ and $0$ from it on, $\Omega_c$
+  the physics parameter `stasis_damage` (dimensionless, 1 by default): the
+  threshold model in which perfusion is assumed absent past the damage
+  threshold, used by earlier radiofrequency ablation models and compared with
+  other perfusion models by Schutt and Haemmerich (2008), who found that the
+  choice of perfusion model changes the computed ablation zone considerably.
+
+```yaml
+physics:
+  tissue:
+    type: bioheat
+    options: {thermal_damage: arrhenius, perfusion_damage: exponential}
+    # with perfusion_damage: stasis, optionally: parameters: {stasis_damage: 1, ...}
+```
+
+Both use the tissue's own damage $\Omega$ (its $A$, $E_a$); a separate
+vascular-stasis damage with its own Arrhenius pair (as in the models with
+hyperaemia reviewed by Schutt and Haemmerich) is not offered. Regions without
+damage parameters keep $f = 1$.
+
+*Time discretisation.* The linear stepper factorises its matrix once, so the
+perfusion term moves to Newton's residual (as for $\omega_b(T)$), which is
+reassembled at every iteration (ADR 0038, point 4, closed by the note of
+11/12/2026). The damage enters explicitly, through the predictor
+
+$$
+\Omega^*(t) = \Omega^n + (t - t_n) \, k(T^n),
+$$
+
+with $\Omega^n$, $k(T^n)$ and $t_n$ those of the last accepted step. The time
+scheme evaluates the residual at both of its levels: at $t_n$ the predictor is
+the stored $\Omega^n$, at $t_{n+1}$ the forward Euler value of $\Omega^{n+1}$,
+wrong by $O(\Delta t^2)$ per step. Hence the coupling keeps the order of the
+scheme: backward Euler 1, Crank-Nicolson 2 (measured, see Verification).
+Simply lagging, $f(\Omega^n)$ at both levels, would make an $O(\Delta t)$ error
+in the perfusion and drop Crank-Nicolson to order 1. $\Omega$ itself is still
+advanced after the step by the trapezoid above; the Jacobian has no damage
+term (so the jump of `stasis` does not trouble Newton), and a rejected adaptive
+attempt leaves $\Omega^n$, $k(T^n)$ and $t_n$ untouched. With `stasis`, the
+perfusion stops in the step at whose end the predicted damage reaches
+$\Omega_c$. A stationary step has no damage history: there $f = f(0) = 1$.
 
 **Damage parameters in the tissue library.** Two tissues carry $A$ and $E_a$,
 each with its source and the paper it was read in (`docs/reference/materials.md`):
@@ -307,6 +370,9 @@ See [Material library](../reference/materials.md) for the values.
 - J. A. Pearce, "Comparative analysis of mathematical models of cell death and
   thermal damage processes", *Int. J. Hyperthermia* 29(4):262–280, 2013.
   <https://doi.org/10.3109/02656736.2013.786140>
+- D. J. Schutt, D. Haemmerich, "Effects of variation in perfusion rates and of
+  perfusion models in computational models of radio frequency tumor ablation",
+  *Med. Phys.* 35(8):3462–3470, 2008. <https://doi.org/10.1118/1.2948388>
 - E. J. Berjano, "Theoretical modeling for radiofrequency ablation:
   state-of-the-art and challenges for the future", *BioMed. Eng. OnLine* 5:24,
   2006. <https://doi.org/10.1186/1475-925X-5-24>
