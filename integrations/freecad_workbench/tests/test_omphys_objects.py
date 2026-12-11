@@ -616,3 +616,14 @@ def test_the_summary_shows_the_lesion_volume_at_the_last_instant() -> None:
     assert "bioheat.lesion_volume in MaterialSolid: 4e-05 m**3 (main, step 0, t = 600 s)" in text
     assert "bioheat.lesion_volume in all regions: 4e-05 m**3" in text
     assert "t = 60 s" not in text
+
+
+def test_the_object_commands_follow_check_engine_in_the_solve_menu() -> None:
+    from omphys_freecad import commands, object_commands
+
+    entries = object_commands.ObjectsManipulator().modifyMenuBar()
+    assert [e["insert"] for e in entries] == list(object_commands.COMMANDS)
+    assert entries[0]["menuItem"] == commands.CHECK_COMMAND_NAME
+    assert [e["menuItem"] for e in entries[1:]] == list(object_commands.COMMANDS)[:-1]
+    resources = object_commands.AddBioheatCommand().GetResources()
+    assert resources["MenuText"] == "Omphys physics: bioheat"
