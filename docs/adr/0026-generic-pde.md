@@ -1062,3 +1062,40 @@ Done under the author's pre-approval, in one PR:
   coefficient's key.
 - Still open: `storage` in the record waits for the general form (PR 6), as
   does `diff` of other physics' fields (PR 7).
+
+## Note (2026-12-10): the general form (implementation plan item 6)
+
+Done under the author's pre-approval, in one PR:
+
+- **Where the keys go.** The example of section 1 writes `flux` and `source`
+  directly under `equation`; the general form instead takes them, with
+  `mass`, `damping` and `storage`, under `coefficients:` (and in `by_region`
+  entries), as the coefficient form does. Section 1's "coefficient names"
+  list them that way, and one place for them keeps `by_region`, the record
+  and the messages the same for both forms. The p-Laplacian of section 1
+  becomes `coefficients: {flux: [...], source: 1 1/m^2}`.
+- **Terms.** `flux` (Γ, [f]·m, a vector) and `source` (F, [f]) go to `L` when
+  they do not read the field and to `N` otherwise; a `flux` that does not read
+  the field is refused (it leaves the field without a spatial operator), which
+  is rule 6's "spatial term" for this form. `omphys verify` builds the strong
+  operator `∇·Γ(u_m) − F(u_m)`; `--per-term` gives the whole equation only.
+- **Storage (section 4, question 6).** `storage` (S, [f]·s) may read space and
+  the physics' own field only: not time, not `diff`, not other physics'
+  fields, because ADR 0024's protocol differences `S(u^{n+1}) − S(u^n)` by
+  replacing the own field alone; a storage that reads no field is warned (its
+  derivative is zero). The formulation's `storage` returns
+  `∫ (d_a u + S(u)) v dx` (so `damping` beside `storage` is folded in, and
+  `mass` keeps its refusal); without `storage` it returns `None` and `damping`
+  gives the mass form. The record gives `term: storage` to `storage` and to
+  a `damping` folded into it (section 7); the backend lists the physics in
+  `engine.nonlinear_storage`.
+- **Verification** (`test_pde_general_form.py`, serial and `mpirun -n 2`):
+  regularised p-Laplacian (p = 3) with F = 1 − u³, L2 rates 1.97 (P1) and
+  3.07 (P2); S = (2 + x)u with a field-dependent flux, manufactured solution
+  linear in time: 2.00 (P1), 3.08 (P2); nonlinear S = (2 + x)u + 0.1u² with a
+  conservative convection in Γ: backward Euler 0.98, Crank–Nicolson 2.02;
+  `c u_t = D u_xx` as `storage: c*u` through `omphys run`: τ = cL²/(Dπ²)
+  measured 1.013253 s (1.013212 s exact, c = 1) and 4.052858 s (4.052847 s,
+  c = 4), with the storage recorded in the manifest.
+- Still open: `diff` of other physics' fields and systems through coupling
+  (PR 7), the restricted weak form (PR 8).

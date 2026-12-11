@@ -1145,6 +1145,26 @@ geometry:
 
 FreeCAD files come later (ADR 0009, 0021).
 
+### Geometry preview (`omphys mesh --preview`)
+
+`omphys mesh model.yaml --preview preview.vtu` (Python: `omphys.interfaces.api.preview`)
+builds the geometry from `geometry.source` with Gmsh alone, named exactly as in a run, and
+writes a coarse tessellation without meshing for the solver and without dolfinx (ADR 0036
+§6): in 3D the triangles of the geometry's faces, in 2D the triangles of the regions and the
+segments of their edges, in 1D the segments and their end points. The same checks as a run
+apply (a selector that takes nothing is an error), and the command lists how many cells
+carry each name. The `.vtu` file (VTK XML; ParaView, `pyvista.read`) has the cell data
+
+- `region`, `boundary`, `interface`: the tags the solver uses (0 for none). A face (3D) or
+  edge (2D) carries the region it bounds (the one with the lower tag between two regions);
+- `entity`: the Gmsh tag of the CAD face (2D: face or edge) the cell lies on, the face to
+  pick; for a mesh file, the mesh entity of the boundary element (0 if there is none);
+- `dimension`: the dimension of that entity;
+
+and the field data `region_names` with `region_tags` (likewise for `boundary` and
+`interface`) to turn tags into names. An interface without a selector takes, as in a run,
+the faces between its two regions.
+
 ## Values that vary: expressions and tables
 
 A parameter of a boundary condition or source, and an initial value, is written

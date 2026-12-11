@@ -27,6 +27,7 @@ from omphys.application.ports.simulation import (
     ModeSummary,
     ProbeSummary,
     RangeWarning,
+    RegionQuantity,
     SimulationError,
     SolverBackend,
     SolveResult,
@@ -136,6 +137,22 @@ def _boundary_entry(quantity: BoundaryQuantity) -> dict[str, Any]:
         entry["time"] = quantity.time
     if quantity.sides is not None:
         entry["from"], entry["to"] = quantity.sides
+    return entry
+
+
+def _region_entry(quantity: RegionQuantity) -> dict[str, Any]:
+    """Manifest entry of a region quantity; ``region`` is ``None`` for the total."""
+    entry: dict[str, Any] = {
+        "study": quantity.study,
+        "step": quantity.step,
+        "physics": quantity.physics,
+        "name": quantity.name,
+        "region": quantity.region,
+        "unit": quantity.unit,
+        "value": quantity.value,
+    }
+    if quantity.time is not None:
+        entry["time"] = quantity.time
     return entry
 
 
@@ -338,6 +355,11 @@ def run_model(
         **(
             {"boundary_quantities": [_boundary_entry(q) for q in result.boundary_quantities]}
             if result.boundary_quantities
+            else {}
+        ),
+        **(
+            {"region_quantities": [_region_entry(q) for q in result.region_quantities]}
+            if result.region_quantities
             else {}
         ),
         **({"probes": [_probe_entry(s, probes) for s in result.probes]} if result.probes else {}),

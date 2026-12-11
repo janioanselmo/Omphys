@@ -16,6 +16,7 @@ from omphys.application.ports.simulation import (
     ModeSummary,
     ProbeSummary,
     RangeWarning,
+    RegionQuantity,
     SimulationError,
 )
 from omphys.application.ports.sweep import PointOutcome
@@ -36,6 +37,7 @@ from omphys.interfaces.api import (
     installed_modules,
     mesh_groups,
     model_schema,
+    preview,
     run,
     sweep,
     validate,
@@ -268,6 +270,8 @@ def run_command(
         typer.echo(f"    {line}")
     for line in _boundary_lines(report.result.boundary_quantities):
         typer.echo(f"    {line}")
+    for line in _region_lines(report.result.region_quantities):
+        typer.echo(f"    {line}")
     for line in _probe_lines(report.result.probes):
         typer.echo(f"    {line}")
     for line in _coupling_lines(report.result.info.get("coupling", ())):
@@ -459,6 +463,19 @@ def _boundary_lines(quantities: Iterable[BoundaryQuantity]) -> list[str]:
     return lines
 
 
+def _region_lines(quantities: Iterable[RegionQuantity]) -> list[str]:
+    """Lines with each quantity integrated over a region, or in total; the step when it matters."""
+    quantities = tuple(quantities)
+    steps = {(q.study, q.step) for q in quantities}
+    lines = []
+    for q in quantities:
+        where = f" ({q.study}, step {q.step})" if len(steps) > 1 else ""
+        at = "" if q.time is None else f" at t = {q.time:g} s"
+        place = "in total" if q.region is None else f"in {q.region}"
+        lines.append(f"{q.physics}.{q.name} {place}: {q.value:.6g} {q.unit}{at}{where}")
+    return lines
+
+
 def _coupling_lines(entries: Iterable[Mapping[str, Any]]) -> list[str]:
     """Lines on each coupled solve (ADR 0018): groups, settings, iterations and quantities."""
     lines = []
@@ -636,6 +653,55 @@ def _list_groups(path: Path) -> None:
     for g in groups:
         name = g.name or "-"
         typer.echo(f"  {kinds[g.dim]:<8} #{g.tag:<4} {name:<20} {g.elements} element(s)")
+
+
+@app.command(name="mesh")
+def mesh_command(
+    model: Annotated[Path, typer.Argument(help="Model file (YAML).")],
+    preview_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--preview",
+            "-p",
+            help="Write a coarse tessellation of the geometry with the solver's region, "
+            "boundary and interface tags to this .vtu file (needs Gmsh only).",
+        ),
+    ] = None,
+    materials: Annotated[
+        list[Path] | None,
+        typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
+    ] = None,
+    settings: SetOption = None,
+) -> None:
+    """Build a model's geometry with the names the solver uses, without solving (ADR 0036)."""
+    if preview_file is None:
+        typer.echo("ERR give --preview out.vtu (the preview is the only output for now)", err=True)
+        raise typer.Exit(code=1)
+    report = _guarded(
+        lambda: preview(model, preview_file, materials or (), parameters=_settings(settings))
+    )
+    if not report.ok or report.preview is None:
+        typer.echo(f"ERR {model}: {len(report.problems)} problem(s)", err=True)
+        for problem in report.problems:
+            typer.echo(_indented(problem), err=True)
+        raise typer.Exit(code=1)
+    shown = report.preview
+    typer.echo(
+        f"ok  {model}: {len(shown.cells)} cell(s), {len(shown.points)} point(s) "
+        f"written to {report.output}"
+    )
+    sections = (
+        ("region", "Regions", shown.region_tags),
+        ("boundary", "Boundaries", shown.boundary_tags),
+        ("interface", "Interfaces", shown.interface_tags),
+    )
+    for kind, title, tags in sections:
+        counts = shown.names(kind)
+        if not counts:
+            continue
+        typer.echo(f"{title}:")
+        for name, count in counts.items():
+            typer.echo(f"  {kind} {tags[name]:<4} {name:<20} {count} cell(s)")
 
 
 def _mpi_rank() -> int:

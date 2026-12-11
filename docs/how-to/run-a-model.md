@@ -187,6 +187,21 @@ Heat reports `heat_flow`, the heat crossing the boundary,
 ]
 ```
 
+A physics may also report quantities integrated over its regions, under
+`region_quantities` (study, step, physics, name, region, unit, value, and the
+`time` in s at the end of the transient step); `region` is `null` for the total.
+`bioheat` with `thermal_damage: arrhenius` reports `lesion_volume`, the volume
+where the damage reached 1 (m³; m² per metre of depth in plane 2D, m in 1D):
+
+```json
+"region_quantities": [
+  {"study": "main", "step": 1, "physics": "tissue", "name": "lesion_volume",
+   "region": "liver", "unit": "m^3", "value": 2.1e-06, "time": 600.0},
+  {"study": "main", "step": 1, "physics": "tissue", "name": "lesion_volume",
+   "region": null, "unit": "m^3", "value": 2.1e-06, "time": 600.0}
+]
+```
+
 ## From Python
 
 ```python

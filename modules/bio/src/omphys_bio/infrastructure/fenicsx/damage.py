@@ -25,8 +25,28 @@ arrays. :math:`A` and :math:`E_a` are the material properties
   the cell's midpoint; cheaper on coarse 3D meshes.
 
 Regions whose material gives neither property accumulate no damage (an
-electrode); a material giving only one of them is an error. dolfinx and numpy
-are imported inside the functions.
+electrode); a material giving only one of them is an error.
+
+At the end of each transient step the variable reports the **lesion volume**
+``lesion_volume``, the measure of the set where the damage reached 1
+(:math:`1 - e^{-1} \approx 63\%` of the cells dead, the usual lesion boundary):
+
+.. math::
+
+    V_{les} = \int_{R} [\Omega \geq 1] \, dx
+
+in each damaged region :math:`R` and in total (their sum), in m³ (per
+metre of depth, m², on plane 2D models; m in 1D; with the weight :math:`2 \pi r`
+on axisymmetric ones), summed over the MPI processes. The indicator is
+evaluated at the quadrature points of a rule of degree
+:data:`LESION_QUADRATURE_DEGREE`: cellwise it is constant per cell and the
+volume is that of the cells reached; nodal it is that of the field's
+interpolant. Either way the volume converges at order 1 in the mesh size, from
+below or above (the cut cells), within half a cell layer along the lesion
+boundary. A
+node on the interface between two damaged tissues carries the larger rate, so
+the lesion of the faster tissue may enter the cells of the other by less than
+one cell. dolfinx, ufl and numpy are imported inside the functions.
 """
 
 from __future__ import annotations
@@ -37,13 +57,20 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.materials import ConstantModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.infrastructure.fenicsx import FenicsxContext
+from omphys.infrastructure.fenicsx import FenicsxContext, StateQuantity
+from omphys.infrastructure.fenicsx.context import WeightedMeasure
 from omphys_bio.domain.damage import ArrheniusDamage
 
 NAME = "thermal_damage"
 """Name of the damage field in the results."""
 FREQUENCY_FACTOR = "damage_frequency_factor"
 ACTIVATION_ENERGY = "damage_activation_energy"
+LESION_VOLUME = "lesion_volume"
+"""Name of the lesion volume in the run manifest's ``region_quantities``."""
+LESION_THRESHOLD = 1.0
+"""Damage at the lesion boundary (dimensionless)."""
+LESION_QUADRATURE_DEGREE = 8
+"""Degree of the quadrature rule of the lesion volume's indicator (see the module)."""
 
 
 @dataclass(slots=True)
@@ -68,11 +95,17 @@ class ArrheniusDamageField:
     sample : Any
         Callable returning the temperature, in K, at the degrees of freedom of
         ``function`` (all local entries), from the solution.
+    volumes : list of (str, Any)
+        Each damaged region's name and the compiled form of its lesion volume.
+    volume_unit : str
+        SI unit of the volumes (that of the context's volume measure).
     """
 
     function: Any
     parts: list[_Part]
     sample: Any
+    volumes: list[tuple[str, Any]] = field(default_factory=list)
+    volume_unit: str = "m^3"
     name: str = NAME
     unit: str = "1"
     _time: float = 0.0
@@ -105,6 +138,22 @@ class ArrheniusDamageField:
             self.function.x.array[:] += 0.5 * dt * (self._rate + rate)
             self.function.x.scatter_forward()
         self._time, self._rate = time, rate
+
+    def region_quantities(self) -> list[StateQuantity]:
+        """Return the lesion volume of each damaged region and the total (see the module)."""
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        comm = self.function.function_space.mesh.comm
+        quantities = []
+        total = 0.0
+        for region, form in self.volumes:
+            value = float(comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM))
+            total += value
+            quantities.append(StateQuantity(LESION_VOLUME, region, self.volume_unit, value))
+        if quantities:
+            quantities.append(StateQuantity(LESION_VOLUME, None, self.volume_unit, total))
+        return quantities
 
 
 def damage_parameters(context: FenicsxContext) -> dict[Any, ArrheniusDamage]:
@@ -201,4 +250,18 @@ def arrhenius_damage(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Ar
         def sample(temperature: Any) -> Any:
             return temperature.x.array.copy()
 
-    return ArrheniusDamageField(omega, parts, sample)
+    volumes = [(str(region), lesion_form(context, omega, region)) for region in parameters]
+    return ArrheniusDamageField(omega, parts, sample, volumes, context.volume_measure_unit)
+
+
+def lesion_form(context: FenicsxContext, omega: Any, region: Any) -> Any:
+    """Compile ``[omega >= 1] dx`` over one region (see the module), weighted if axisymmetric."""
+    import ufl
+
+    indicator = ufl.conditional(ufl.ge(omega, LESION_THRESHOLD), 1.0, 0.0)
+    metadata = {"quadrature_degree": LESION_QUADRATURE_DEGREE}
+    measure = context.dx([region])
+    if isinstance(measure, WeightedMeasure):
+        weighted = measure.measure.reconstruct(metadata=metadata)
+        return context.form(indicator * measure.weight * weighted)
+    return context.form(indicator * measure.reconstruct(metadata=metadata))

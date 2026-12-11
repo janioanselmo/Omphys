@@ -25,9 +25,23 @@ returns the Arrhenius damage :math:`\Omega` (``thermal_damage``), which the
 backend accumulates in transient steps (ADR 0038; see
 :mod:`~omphys_bio.infrastructure.fenicsx.damage`).
 
-The perfusion is constant per material in this first piece (ADR 0032); a
-perfusion tabulated in temperature (item 5.1 of the ADR) is refused with a
-clear message. dolfinx and ufl are imported inside the methods.
+A perfusion tabulated in temperature, :math:`\omega_b(T)` (ADR 0032 item 5.1;
+a ``table`` of the material property in ``temperature``, linear between its
+points and held at its end values outside), makes the exchange nonlinear: its
+term leaves the linear forms and :meth:`BioheatFenicsxFormulation.nonlinear`
+returns
+
+.. math::
+
+    N(T; v) \mathrel{+}= \int_{\Omega} \omega_b(T) \rho_b c_b \, (T - T_a) \, v \, dx,
+
+which the backend solves with Newton's method (stationary and transient steps),
+as heat does with :math:`k(T)`; the range of the temperature against the table
+is reported like any other material table. Regions with a constant perfusion
+keep their DG0 value in the same term. A perfusion tabulated in another
+physics' field is linear in :math:`T` and stays in the bilinear form. The
+damage does not feed back into the perfusion yet (ADR 0038, point 4).
+dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
@@ -37,7 +51,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Dependence
-from omphys.domain.materials import ConstantModel
+from omphys.domain.materials import ConstantModel, TabulatedModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.infrastructure.fenicsx import (
     DerivedField,
@@ -78,19 +92,22 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         Raises
         ------
         SimulationError
-            If a region's material lacks ``blood_perfusion_rate`` or tabulates
-            it or ``metabolic_heat``, or a blood parameter is missing.
+            If a region's material lacks ``blood_perfusion_rate``, tabulates
+            ``metabolic_heat``, or a blood parameter is missing.
         """
         import ufl
 
         forms = super().stationary(context, _heat_only(setup))
         t, v = ufl.TrialFunction(forms.space), ufl.TestFunction(forms.space)
         dx = context.dx()
-        h_v = perfusion_coefficient(context, setup)
-        t_a = context.value(_parameter(setup, ARTERIAL_TEMPERATURE))
         q_met = metabolic_heat(context)
-        a = forms.a + h_v * t * v * dx
-        rhs = forms.L + (h_v * t_a + q_met) * v * dx
+        a = forms.a
+        rhs = forms.L + q_met * v * dx
+        if not perfusion_tables(context):  # omega_b(T) goes to :meth:`nonlinear`
+            h_v = perfusion_coefficient(context, setup)
+            t_a = context.value(_parameter(setup, ARTERIAL_TEMPERATURE))
+            a = a + h_v * t * v * dx
+            rhs = rhs + h_v * t_a * v * dx
         for source in sar_sources(setup):
             if not _on_temperature(source):
                 rhs += power_density(context, source) * v * context.dx(source.regions)
@@ -101,7 +118,13 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:
-        """Return heat's nonlinear terms plus ``-rho SAR v dx`` for a SAR that reads a field."""
+        """Return heat's nonlinear terms, the perfusion if it is tabulated in T, and SAR(T).
+
+        A perfusion tabulated in temperature gives ``h_v(T) (T - T_a) v dx``
+        (constant regions included); a SAR that reads a field gives
+        ``-rho SAR v dx``. Without heat's own terms, Newton starts as heat's
+        would, with the perfusion tables in place of the conductivity's.
+        """
         import ufl
 
         terms = super().nonlinear(context, _heat_only(setup), u)
@@ -111,12 +134,17 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
             for source in sar_sources(setup)
             if _on_temperature(source)
         ]
+        tables = perfusion_tables(context)
+        if tables:
+            h_v = perfusion_coefficient(context, setup, u)
+            t_a = context.value(_parameter(setup, ARTERIAL_TEMPERATURE), {FIELD: u})
+            extra.append(h_v * (u - t_a) * v * context.dx())
         if not extra:
             return terms
         form = extra[0] if terms is None else terms.form + extra[0]
         for term in extra[1:]:
             form = form + term
-        guess = terms.guess if terms is not None else self._guess(context, setup, ())
+        guess = terms.guess if terms is not None else self._guess(context, setup, tables)
         return NonlinearTerms(form, guess)
 
     def derived_fields(
@@ -165,9 +193,25 @@ def _parameter(setup: PhysicsSetup, name: str) -> Any:
     return value
 
 
-def perfusion_coefficient(context: FenicsxContext, setup: PhysicsSetup) -> Any:
-    """``h_v = omega_b rho_b c_b`` in W/(m^3*K): a DG0 field times the blood constants."""
-    omega = context.material_field(PERFUSION)
+def perfusion_tables(context: FenicsxContext) -> tuple[TabulatedModel, ...]:
+    """Return the perfusion tables in the temperature itself (they make the problem nonlinear)."""
+    tables = context.material_tables(PERFUSION)
+    return tuple(table for table in tables if str(table.variable) == FIELD)
+
+
+def perfusion_coefficient(context: FenicsxContext, setup: PhysicsSetup, u: Any = None) -> Any:
+    """``h_v = omega_b rho_b c_b`` in W/(m^3*K): the perfusion times the blood constants.
+
+    The perfusion is a DG0 field where every material gives it constant;
+    otherwise the UFL expression of its tables, in the temperature ``u`` (a
+    dolfinx function, for :meth:`BioheatFenicsxFormulation.nonlinear`) or in
+    another physics' field.
+    """
+    if context.material_tables(PERFUSION):
+        fields = {} if u is None else {FIELD: u}
+        omega = context.material_expression(PERFUSION, fields)
+    else:
+        omega = context.material_field(PERFUSION)
     rho_b, c_b = (context.value(_parameter(setup, name)) for name in BLOOD)
     return omega * rho_b * c_b
 

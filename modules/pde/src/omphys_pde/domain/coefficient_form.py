@@ -1,4 +1,4 @@
-r"""A scalar PDE in coefficient form, written in the model file (ADR 0026).
+r"""A scalar PDE in coefficient or general form, written in the model file (ADR 0026).
 
 For one scalar field :math:`u` (unit :math:`[u]`, the model's ``unit``) the
 physics solves, in its regions,
@@ -23,6 +23,31 @@ Key                         Symbol  Unit                   Shape
 ``absorption``              a       [f]/[u]                scalar
 ``source``                  f       [f]                    scalar
 ==========================  ======  =====================  =========
+
+The **general form** (``form: general``) writes the flux and the source
+directly, as expressions of :math:`x, t, u` and :math:`\nabla u` (``diff``),
+with an optional conserved quantity :math:`S(u)` whose rate is the time term:
+
+.. math::
+
+    e_a \frac{\partial^2 u}{\partial t^2} + d_a \frac{\partial u}{\partial t}
+    + \frac{\partial S(u)}{\partial t} + \nabla \cdot \Gamma = F
+
+==========================  ======  =====================  =========
+Key                         Symbol  Unit                   Shape
+==========================  ======  =====================  =========
+``mass``                    e_a     [f]·s²/[u]             scalar
+``damping``                 d_a     [f]·s/[u]              scalar
+``flux``                    Gamma   [f]·m                  vector
+``source``                  F       [f]                    scalar
+``storage``                 S       [f]·s                  scalar
+==========================  ======  =====================  =========
+
+``storage`` may depend on space and on the physics' own field (not on time,
+not on ``diff``, not on other physics' fields); it is the conservative way to
+write a time term that depends on the field (ADR 0024's ``storage``: the time
+scheme takes :math:`(S(u^{n+1}) - S(u^n)) / \Delta t`). In both forms the
+coefficients sit under ``coefficients:`` (and ``by_region``).
 
 Boundary conditions: ``dirichlet`` (:math:`u = r`, the parameter is named after
 the field) and ``flux``, :math:`-\mathbf{n} \cdot \Gamma = g - q u` with
@@ -68,11 +93,11 @@ from omphys.domain.study import Step, Transient
 NAME = Identifier("pde")
 """Physics type of the module."""
 
-FORMS = ("coefficient",)
-"""Forms a model may write today; ``general`` and ``weak`` come later (ADR 0026, PRs 6 and 8)."""
+FORMS = ("coefficient", "general")
+"""Forms a model may write today; ``weak`` comes later (ADR 0026, PR 8)."""
 
 KEYS = ("form", "field", "unit", "source_unit", "coefficients", "by_region")
-"""Keys of the ``equation`` block of the coefficient form."""
+"""Keys of the ``equation`` block (both forms)."""
 
 RESERVED = frozenset({*COORDINATES, TIME, "pi", "test", "diff", *FUNCTIONS})
 """Names a field may not take: coordinates, time, constants and function names."""
@@ -80,6 +105,7 @@ RESERVED = frozenset({*COORDINATES, TIME, "pi", "test", "diff", *FUNCTIONS})
 SPACE = frozenset({Dependence.SPACE})
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
 ANY = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
+SPACE_FIELD = frozenset({Dependence.SPACE, Dependence.FIELD})
 
 DEGREES = (1, 2, 3)
 """Lagrange degrees offered; each is verified by MMS (ADR 0017)."""
@@ -138,8 +164,27 @@ COEFFICIENTS = (
     Coefficient("source", "f", "scalar", "1", False, ANY, "Right-hand side f."),
 )
 BY_NAME = {c.name: c for c in COEFFICIENTS}
-SPATIAL = ("diffusion", "conservative_convection")
-"""Coefficients of which at least one must act on every region (well-posedness)."""
+"""Coefficients of the coefficient form, by name."""
+
+GENERAL = (
+    COEFFICIENTS[0],
+    COEFFICIENTS[1],
+    Coefficient("flux", "Gamma", "vector", "m", False, ANY, "Flux Gamma: the term div Gamma."),
+    Coefficient("source", "F", "scalar", "1", False, ANY, "Right-hand side F."),
+    Coefficient(
+        "storage", "S", "scalar", "s", False, SPACE_FIELD, "Stored quantity: the term dS/dt."
+    ),
+)
+"""Coefficients of the general form (ADR 0026, PR 6)."""
+
+TABLES = {
+    "coefficient": {c.name: c for c in COEFFICIENTS},
+    "general": {c.name: c for c in GENERAL},
+}
+"""Coefficients by form and name."""
+
+SPATIAL = {"coefficient": ("diffusion", "conservative_convection"), "general": ("flux",)}
+"""Coefficients of which at least one must act on every region (well-posedness), by form."""
 
 type CoefficientValue = (
     ParameterValue | tuple[ParameterValue, ...] | tuple[tuple[ParameterValue, ...], ...]
@@ -197,7 +242,7 @@ class RegionCoefficients:
 
 @dataclass(frozen=True, slots=True)
 class CoefficientForm:
-    """The specification of a ``pde`` physics in coefficient form.
+    """The specification of a ``pde`` physics, in coefficient or general form.
 
     Parameters
     ----------
@@ -211,6 +256,8 @@ class CoefficientForm:
         Coefficients of the equation.
     by_region : tuple of RegionCoefficients, optional
         Replacements on some regions; a region appears at most once.
+    form : str, optional
+        ``coefficient`` (the default) or ``general``: which coefficients exist.
     """
 
     field: Identifier
@@ -218,10 +265,16 @@ class CoefficientForm:
     source_unit: str
     coefficients: Coefficients
     by_region: tuple[RegionCoefficients, ...] = ()
+    form: str = "coefficient"
+
+    @property
+    def table(self) -> dict[str, Coefficient]:
+        """The coefficients of this form, by name."""
+        return TABLES[self.form]
 
     def unit_of(self, name: str) -> str:
         """Return the unit of a coefficient in SI base units (``m**2/s`` for a diffusivity)."""
-        info = BY_NAME[name]
+        info = self.table[name]
         unit = f"({_si(self.source_unit)})*{info.length}"
         return f"{unit}/({_si(self.unit)})" if info.per_field else unit
 
@@ -251,11 +304,11 @@ class CoefficientForm:
         ``diffusion`` alone first, then ``diffusion`` with each other spatial
         coefficient (the diffusion keeps every variant well posed); ``mass``
         and ``damping`` are left out (a verification is stationary). Empty
-        without ``diffusion``, with ``by_region`` entries, or when diffusion is
-        the only term.
+        without ``diffusion``, with ``by_region`` entries, when diffusion is
+        the only term, or in the general form (its flux is one expression).
         """
         diffusion = self.coefficients.get("diffusion")
-        if diffusion is None or self.by_region:
+        if self.form != "coefficient" or diffusion is None or self.by_region:
             return ()
         others = [
             (name, value)
@@ -277,8 +330,11 @@ class CoefficientForm:
         form its term goes to: ``a`` (bilinear, assembled once), ``L``
         (right-hand side), ``m`` (the mass form of ``damping``), ``N``
         (Newton's residual: the coefficient reads the field, or a bilinear
-        one reads time) or ``none`` (``mass``, not solved); the same for the
-        terms of the ``flux`` conditions; and whether the problem is linear.
+        one reads time), ``storage`` (the stored quantity of the general form,
+        and ``damping`` with it: the time scheme differences
+        :math:`d_a u + S(u)`, ADR 0024) or ``none`` (``mass``, not solved);
+        the same for the terms of the ``flux`` conditions; and whether the
+        problem is linear (no ``N`` term).
         """
         found: list[str] = []
 
@@ -289,7 +345,7 @@ class CoefficientForm:
         def entries(coefficients: Coefficients) -> dict[str, object]:
             return {
                 name: {
-                    "symbol": BY_NAME[name].symbol,
+                    "symbol": self.table[name].symbol,
                     **term(value, self.unit_of(name), self.destination(name, value)),
                 }
                 for name, value in coefficients.entries
@@ -313,7 +369,7 @@ class CoefficientForm:
                     entry[name] = term(value, unit, where)
             conditions.append(entry)
         record: dict[str, object] = {
-            "form": "coefficient",
+            "form": self.form,
             "field": str(self.field),
             "unit": self.unit,
             "source_unit": self.source_unit,
@@ -330,12 +386,14 @@ class CoefficientForm:
         return record
 
     def destination(self, name: str, value: CoefficientValue) -> str:
-        """Return the form a coefficient's term goes to: ``a``, ``L``, ``m``, ``N`` or ``none``."""
+        """Return where its term goes: ``a``, ``L``, ``m``, ``N``, ``storage`` or ``none``."""
         if name == "mass":
             return "none"
+        if name == "storage" or (name == "damping" and self.given("storage")):
+            return "storage"
         if name == "damping":
             return "m"
-        return destination(value, str(self.field), bilinear=BY_NAME[name].per_field)
+        return destination(value, str(self.field), bilinear=self.table[name].per_field)
 
     def values(self) -> Iterator[tuple[ValuePath, str, ParameterValue]]:
         """Every scalar value: its path under the setup, its coefficient and the value."""
@@ -413,7 +471,7 @@ def _scalars(
 
 def spec_of(form: CoefficientForm, name: str) -> ParameterSpec:
     """Return the parameter specification of a coefficient (its unit and dependences)."""
-    info = BY_NAME[name]
+    info = form.table[name]
     return ParameterSpec(
         Identifier(name),
         form.unit_of(name),
@@ -492,7 +550,7 @@ def _coefficient(node: EquationValue, path: ValuePath, info: Coefficient, n: int
 
 def _check_constants(form: CoefficientForm, path: ValuePath, coefficients: Coefficients) -> None:
     for name, value in coefficients.entries:
-        info = BY_NAME[name]
+        info = form.table[name]
         spec = spec_of(form, name)
         for where, _, scalar in _scalars((*path, name), name, value):
             if isinstance(scalar, Expression):
@@ -550,7 +608,9 @@ def _positive_definite(matrix: list[list[float]]) -> bool:
     return True
 
 
-def _coefficients(node: EquationValue | None, path: ValuePath, space: Space) -> Coefficients:
+def _coefficients(
+    node: EquationValue | None, path: ValuePath, space: Space, form: str
+) -> Coefficients:
     if node is None:
         return Coefficients()
     if not isinstance(node, EquationBlock):
@@ -558,11 +618,12 @@ def _coefficients(node: EquationValue | None, path: ValuePath, space: Space) -> 
         raise SettingsError(msg, path)
     entries: list[tuple[str, CoefficientValue]] = []
     n = len(space.coordinates)
+    table = TABLES[form]
     for name in node.keys:
-        info = BY_NAME.get(name)
+        info = table.get(name)
         if info is None:
-            known = ", ".join(f"{c.name} ({c.symbol})" for c in COEFFICIENTS)
-            msg = f"unknown coefficient {name!r}; coefficients: {known}"
+            known = ", ".join(f"{c.name} ({c.symbol})" for c in table.values())
+            msg = f"unknown coefficient {name!r}; coefficients of the {form} form: {known}"
             raise SettingsError(msg, (*path, name))
         value = node.get(name)
         assert value is not None
@@ -571,7 +632,7 @@ def _coefficients(node: EquationValue | None, path: ValuePath, space: Space) -> 
 
 
 def _by_region(
-    node: EquationValue | None, space: Space
+    node: EquationValue | None, space: Space, form: str
 ) -> tuple[tuple[RegionCoefficients, ...], tuple[tuple[Identifier, ValuePath], ...]]:
     if node is None:
         return (), ()
@@ -605,13 +666,15 @@ def _by_region(
             raise SettingsError(msg, (*where, "regions"))
         seen.update(regions)
         named += [(r, ("equation", *where, "regions")) for r in regions]
-        coefficients = _coefficients(item.get("coefficients"), (*where, "coefficients"), space)
+        coefficients = _coefficients(
+            item.get("coefficients"), (*where, "coefficients"), space, form
+        )
         entries.append(RegionCoefficients(regions, coefficients))
     return tuple(entries), tuple(named)
 
 
 def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
-    """Read a coefficient-form ``equation`` block and build the physics.
+    """Read an ``equation`` block (coefficient or general form) and build the physics.
 
     Raises
     ------
@@ -620,13 +683,13 @@ def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
     """
     for key in equation.keys:
         if key not in KEYS:
-            msg = f"unknown key {key!r}; the coefficient form takes: {', '.join(KEYS)}"
+            msg = f"unknown key {key!r}; the equation takes: {', '.join(KEYS)}"
             raise SettingsError(msg, (key,))
     form_name = _text(equation.get("form"), ("form",), "form")
     if form_name not in FORMS:
         msg = (
             f"form {form_name!r} is not available; forms: {', '.join(FORMS)} "
-            "(general and weak forms come later, ADR 0026)"
+            "(the weak form comes later, ADR 0026)"
         )
         raise SettingsError(msg, ("form",))
     name = _text(equation.get("field"), ("field",), "field (the unknown's name)")
@@ -642,9 +705,9 @@ def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
         raise SettingsError(msg, ("field",))
     unit = _unit(equation.get("unit"), ("unit",), "unit")
     source_unit = _unit(equation.get("source_unit"), ("source_unit",), "source_unit")
-    coefficients = _coefficients(equation.get("coefficients"), ("coefficients",), space)
-    by_region, named = _by_region(equation.get("by_region"), space)
-    form = CoefficientForm(field, unit, source_unit, coefficients, by_region)
+    coefficients = _coefficients(equation.get("coefficients"), ("coefficients",), space, form_name)
+    by_region, named = _by_region(equation.get("by_region"), space, form_name)
+    form = CoefficientForm(field, unit, source_unit, coefficients, by_region, form_name)
     _check_constants(form, ("coefficients",), coefficients)
     for index, entry in enumerate(by_region):
         _check_constants(form, ("by_region", index, "coefficients"), entry.coefficients)
@@ -652,12 +715,12 @@ def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
 
 
 def interface(form: CoefficientForm) -> PhysicsInterface:
-    """Generate the physics interface of a coefficient form."""
+    """Generate the physics interface of an equation."""
     field = str(form.field)
-    timed = form.given("damping") or form.given("mass")
+    timed = any(form.given(name) for name in ("damping", "mass", "storage"))
     return PhysicsInterface(
         name=NAME,
-        description=f"PDE in coefficient form for {field} [{form.unit}].",
+        description=f"PDE in {form.form} form for {field} [{form.unit}].",
         variables=(
             FieldVariable(
                 form.field,
@@ -706,7 +769,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         ),
         degrees=DEGREES,
         quasi_static=not timed,
-        rules=(_expressions_rule, _well_posed_rule, _flux_rule),
+        rules=(_expressions_rule, _well_posed_rule, _flux_rule, _general_rule),
         step_rules=(_second_order_rule,),
     )
 
@@ -722,19 +785,20 @@ def _form(setup: PhysicsSetup) -> CoefficientForm:
 def _expressions_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     """Check each coefficient given as an expression or table (dimension, dependences)."""
     form = _form(setup)
-    scope = replace(setup.scope(space.coordinates), derivatives=(str(form.field),))
+    base = setup.scope(space.coordinates)
+    scope = replace(base, derivatives=(str(form.field),))
     for path, name, value in form.values():
         if not isinstance(value, Expression):
             continue
-        info = BY_NAME[name]
+        info = form.table[name]
         try:
-            spec_of(form, name).check(value, scope=scope)
+            spec_of(form, name).check(value, scope=base if name == "storage" else scope)
         except DomainError as error:
             hint = ""
             if name in ("damping", "mass") and Dependence.FIELD in value.depends_on():
                 hint = (
                     "; a time term that depends on the field is written as a storage S(u) in "
-                    "the general form (ADR 0026, later)"
+                    "the general form, d S(u)/dt (ADR 0026)"
                 )
             yield Finding(f"{name} ({info.symbol}, {info.formula}): {error}{hint}", path)
 
@@ -743,18 +807,23 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     """Require a spatial term on every region; give notes on ``mass`` and a floating solution."""
     del space
     form = _form(setup)
-    spatial = any(name in form.coefficients for name in SPATIAL)
+    names = SPATIAL[form.form]
+    spatial = any(name in form.coefficients for name in names)
     if not spatial:
         covered = {
             r
             for entry in form.by_region
-            if any(name in entry.coefficients for name in SPATIAL)
+            if any(name in entry.coefficients for name in names)
             for r in entry.regions
         }
         if not setup.regions or not set(setup.regions) <= covered:
+            needed = (
+                "flux (Gamma)"
+                if form.form == "general"
+                else "diffusion (c) or conservative_convection (alpha)"
+            )
             yield Finding(
-                "the equation needs diffusion (c) or conservative_convection (alpha) on every "
-                "region of the physics",
+                f"the equation needs {needed} on every region of the physics",
                 ("equation", "coefficients"),
             )
     if form.given("mass"):
@@ -767,10 +836,18 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
         )
     fixed = any(str(bc.type) == "dirichlet" for bc in setup.boundary_conditions)
     held = any("absorption" in bc.parameters for bc in setup.boundary_conditions)
-    if setup.interface.quasi_static and not (fixed or held or form.given("absorption")):
+    if form.form == "general":  # a source that reads the field may hold it
+        own = str(form.field)
+        absorbs = any(
+            name == "source" and isinstance(value, Expression) and own in value.fields
+            for _, name, value in form.values()
+        )
+    else:
+        absorbs = form.given("absorption")
+    if setup.interface.quasi_static and not (fixed or held or absorbs):
         yield Finding(
-            "no dirichlet condition, no boundary absorption and no absorption (a): the "
-            "solution is determined only up to a constant",
+            "no dirichlet condition, no boundary absorption and no absorption (a, or a "
+            "source F that reads the field): the solution is determined only up to a constant",
             ("equation",),
             Severity.WARNING,
         )
@@ -797,6 +874,56 @@ def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
         )
 
 
+def _general_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """General form: the flux reads the field; the storage reads only the field (ADR 0026, PR 6).
+
+    A flux that does not read the physics' field leaves the field without a
+    spatial operator (the problem is singular). A storage that reads another
+    physics' field would change in time with it, which the time scheme does
+    not difference (it replaces only the own field by its old value); one that
+    does not read the field has no time derivative at all.
+    """
+    del space
+    form = _form(setup)
+    if form.form != "general":
+        return
+    own = str(form.field)
+    groups: list[tuple[ValuePath, Coefficients]] = [
+        (("equation", "coefficients"), form.coefficients)
+    ]
+    groups += [
+        (("equation", "by_region", index, "coefficients"), entry.coefficients)
+        for index, entry in enumerate(form.by_region)
+    ]
+    for base, coefficients in groups:
+        flux = coefficients.get("flux")
+        if flux is not None:
+            reads = [s for s in _flat(flux) if isinstance(s, Expression) and own in s.fields]
+            if not reads:
+                yield Finding(
+                    f"flux (Gamma) must read the field {own}, as in -c*diff({own}, x): a flux "
+                    f"that does not depend on {own} leaves it without a spatial operator",
+                    (*base, "flux"),
+                )
+        storage = coefficients.get("storage")
+        if storage is None:
+            continue
+        assert not isinstance(storage, tuple)
+        fields = set(storage.fields) if isinstance(storage, Expression) else set()
+        if others := sorted(fields - {own}):
+            yield Finding(
+                f"storage (S) may read only the field {own} of its own physics, not "
+                f"{', '.join(others)}: the time scheme differences S({own}) alone (ADR 0024)",
+                (*base, "storage"),
+            )
+        elif own not in fields:
+            yield Finding(
+                f"storage (S) does not read the field {own}: its time derivative is zero",
+                (*base, "storage"),
+                Severity.WARNING,
+            )
+
+
 def _flux_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     """Require a flux, an absorption or both in a flux condition."""
     del space
@@ -812,6 +939,8 @@ def _flux_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 PDE = ConfigurablePhysics(
     NAME,
     configure,
-    description="A scalar PDE written in the model file, in coefficient form (ADR 0026).",
+    description=(
+        "A scalar PDE written in the model file, in coefficient or general form (ADR 0026)."
+    ),
 )
 """Published in the ``omphys.physics`` entry-point group."""

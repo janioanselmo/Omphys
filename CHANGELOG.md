@@ -16,6 +16,21 @@ All notable changes to this project are documented here. The format follows
 - `solid_mechanics` and `solid_mechanics_plane_stress`: option `stress_field: discontinuous`,
   which writes the von Mises (and Cauchy) stresses in discontinuous Lagrange elements of one
   degree less than the displacement, keeping the stress jump between materials.
+- `pde`: the general form (ADR 0026, item 6): `form: general` with `flux` (Γ, a vector in
+  [f]·m), `source` (F) and `storage` (S, [f]·s), as expressions of x, t, the field and its
+  `diff`; `storage` makes a transient step difference `S(u)` in time (ADR 0024's protocol,
+  Newton per step, `damping` folded in) and is recorded in the manifest with its SI unit and
+  `term: storage`. A field-dependent `damping` now points to it. Verified: regularised
+  p-Laplacian P1 1.97 / P2 3.07; storage `(2 + x) u` P1 2.00 / P2 3.08; nonlinear storage
+  backward Euler 0.98 / Crank-Nicolson 2.02; `c u_t = D u_xx` against `exp(-t/τ)`,
+  `τ = cL²/(Dπ²)`, to 4e-5 relative (c = 1 and 4).
+- Geometry preview (ADR 0036, M0 PR 3): `api.preview(path, output)` and
+  `omphys mesh model.yaml --preview out.vtu` build the geometry with Gmsh alone (no dolfinx,
+  MPI or PETSc), named as in a run, and write a coarse tessellation as VTK XML (`.vtu`) with
+  the cell data `region`, `boundary`, `interface` (the solver's tags), `entity` (the CAD face
+  to pick) and `dimension`, and the names in the field data. The Gmsh meshers now share one
+  plan (`GmshPlan`) for the run and the preview; for every example, a mesh file and STL files,
+  the tags and the facet counts of each name equal the solver's (serial and `mpirun -n 2`).
 - Complete model schema (ADR 0036, M0 PR 1): `api.model_schema(modules=True)` and
   `omphys schema --modules` compose, in JSON Schema 2020-12, the plain schema with what the
   installed modules declare: per physics type, its boundary conditions and sources (a `oneOf`
@@ -33,6 +48,18 @@ All notable changes to this project are documented here. The format follows
   material properties `damage_frequency_factor` (1/s) and `damage_activation_energy` (J/mol),
   field `thermal_damage` (nodal or `damage_field: cellwise`); exact at constant temperature,
   order 2 on a ramp.
+- `bioheat`: lesion volume. With `thermal_damage: arrhenius`, the run manifest records under
+  the new `region_quantities` the `lesion_volume` ∫[Ω ≥ 1] dx of each damaged region and in
+  total, at the end of each transient step (m³; m² on plane 2D, m in 1D), summed over the MPI
+  processes; `omphys run` prints it. Core: a state variable may define `region_quantities()`
+  (`StateQuantity`), recorded as `RegionQuantity` entries of `SolveResult.region_quantities`;
+  `FenicsxContext.volume_measure_unit`. Verified all-or-nothing at uniform temperature and
+  within half a cell of the closed form on a linear profile (P1, P2, cellwise), serial and
+  `mpirun -n 2`.
+- `bioheat`: blood perfusion tabulated in temperature, ω_b(T) (ADR 0032 item 5.1): the exchange
+  moves to Newton's residual. MMS with a five-point table (P1 2.11, P2 3.09), a deep-tissue
+  closed form with ω_b linear in T (1.2e-7 K, surface flow to 1e-6) and lumped cooling
+  (backward Euler order 0.98, Crank-Nicolson 1.93).
 - `bioheat`: source `specific_absorption_rate` (W/kg, times each tissue's density) and, with a
   `joule_heating` coupling into it, the derived field `specific_absorption_rate = σ|∇V|²/ρ`
   (ADR 0032 item 5.3).

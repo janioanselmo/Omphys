@@ -1,4 +1,4 @@
-# The `pde` physics (coefficient form)
+# The `pde` physics (coefficient and general forms)
 
 Module `omphys-pde` (ADR 0026). A physics of type `pde` solves one scalar
 equation written in the model file, for problems no dedicated module covers.
@@ -9,7 +9,7 @@ physics:
   drug:
     type: pde
     equation:
-      form: coefficient               # the only form for now
+      form: coefficient               # coefficient or general (below)
       field: concentration            # the unknown's name, unique in the model
       unit: mol/m^3                   # [u]; 1 for a dimensionless field
       source_unit: mol/(m^3*s)        # [f]: the unit of every term; 1 if dimensionless
@@ -64,6 +64,54 @@ Units are checked by `omphys validate`: a wrong one is reported at its key
 with the rule, e.g. `diffusion (c) must have the dimension of m**2/s
 (source_unit * m**2 / unit)`.
 
+## The general form
+
+With `form: general` the flux and the source are written directly, and a
+conserved quantity may carry the time term (COMSOL's General Form PDE, plus
+the conservative storage of ADR 0024):
+
+$$
+d_a \frac{\partial u}{\partial t} + \frac{\partial S(u)}{\partial t} + \nabla\cdot\Gamma = F
+$$
+
+| Key | Symbol (COMSOL) | Unit | Shape | May depend on |
+| --- | --- | --- | --- | --- |
+| `mass` | e_a | [f]·s²/[u] | scalar | space (refused in transient steps, as above) |
+| `damping` | d_a | [f]·s/[u] | scalar | space |
+| `flux` | Γ | [f]·m | vector | space, time, fields, `diff` of the field; must read the field |
+| `source` | F | [f] | scalar | space, time, fields, `diff` of the field |
+| `storage` | S | [f]·s | scalar | space and the physics' own field only |
+
+```yaml
+    equation:
+      form: general
+      field: T
+      unit: K
+      source_unit: W/m^3
+      coefficients:                   # also in by_region entries
+        storage: {expression: "3.9e6[J/(m^3*K)] * (T + 1e-3[1/K]*T^2/2)"}   # an enthalpy H(T)
+        flux:
+          - {expression: "-45[W/(m*K)] * diff(T, x)"}
+          - {expression: "-45[W/(m*K)] * diff(T, y)"}
+        source: 1 MW/m^3
+```
+
+- `flux` must read the field (usually through `diff(<field>, <coordinate>)`):
+  a flux that does not leaves the field without a spatial operator. Both
+  `flux` and `source` go to Newton's residual when they read the field, else
+  to the right-hand side.
+- `storage` S(u) is the conservative way to write a time term that depends on
+  the field (a `damping` that reads the field is refused and points here). A
+  transient step takes (S(uⁿ⁺¹) − S(uⁿ))/Δt, not θ-weighted, and solves each
+  step by Newton's method (ADR 0024); `damping`, when given with it, is added
+  as d_a u + S(u). `storage` may not read time, `diff` or the fields of other
+  physics (the scheme replaces only the own field by its old value); one that
+  does not read the field is warned (its time derivative is zero).
+- Without `mass`, `damping` and `storage` the physics is quasi-static.
+- The conditions are those of the coefficient form below, with Γ the written
+  flux. `omphys verify` works on the general form too (`--per-term` gives only
+  the whole equation: the flux is one expression).
+
 ## Conditions
 
 | Type | Meaning | Parameters |
@@ -117,11 +165,16 @@ and `linear`:
 | `L` | right-hand side |
 | `m` | the mass form of `damping` (transient steps) |
 | `N` | Newton's residual: the coefficient reads the field (or, multiplying it, time) |
+| `storage` | the general form's `storage`, and `damping` with it: differenced in time (ADR 0024) |
 | `none` | `mass`, not solved |
 
 ```json
 "convection": {"symbol": "beta", "value": ["1 m/s"], "unit": "m/s", "term": "a"}
+"storage": {"symbol": "S", "value": "4*u", "unit": "1", "term": "storage"}
 ```
+
+A physics solved through its storage is also listed in
+`engine.nonlinear_storage`.
 
 ## Verification of your own equation
 
@@ -134,8 +187,9 @@ diffusion alone, so a failure names the term or the condition. See [Verify your 
 ## Validation rules
 
 Unknown keys and coefficients, units, vector lengths, a positive (definite)
-constant diffusion, a spatial term (`diffusion` or `conservative_convection`)
-on every region, `by_region` regions that exist, lie in the physics' regions
+constant diffusion, a spatial term (`diffusion` or `conservative_convection`;
+`flux` in the general form) on every region, a general-form `flux` that reads
+the field and a `storage` that reads only its own field, `by_region` regions that exist, lie in the physics' regions
 and appear once, a field name free for expressions (not `x, y, z, r, t, pi` or a
 function name) and solved by no other physics; a warning when a quasi-static
 equation has no Dirichlet condition and no absorption (the solution is then
