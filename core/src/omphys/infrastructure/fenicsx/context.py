@@ -1014,7 +1014,12 @@ class FenicsxContext:
         names = self.model.geometry.space.coordinates
         return {name: x[i] for i, name in enumerate(names)}
 
-    def value(self, value: ParameterValue, fields: Mapping[str, Any] | None = None) -> Any:
+    def value(
+        self,
+        value: ParameterValue,
+        fields: Mapping[str, Any] | None = None,
+        tests: Mapping[str, Any] | None = None,
+    ) -> Any:
         """UFL expression of a parameter value, in SI units (ADR 0015).
 
         A constant becomes a dolfinx constant, as :meth:`constant` gives; an
@@ -1036,6 +1041,9 @@ class FenicsxContext:
         fields : Mapping[str, Any], optional
             UFL objects of the solved fields by name, e.g. ``{"temperature": u}``,
             in SI units.
+        tests : Mapping[str, Any], optional
+            UFL test functions by field name, for ``test(field)`` in a weak
+            contribution (ADR 0026, item 8).
 
         Raises
         ------
@@ -1045,7 +1053,8 @@ class FenicsxContext:
         """
         if isinstance(value, Quantity):
             return self.constant(value)
-        return to_ufl(value, UflScope(self.coordinates, self.time, self._merged(fields)))
+        scope = UflScope(self.coordinates, self.time, self._merged(fields), dict(tests or {}))
+        return to_ufl(value, scope)
 
     def _merged(self, fields: Mapping[str, Any] | None) -> dict[str, Any]:
         """Return the fields a formulation passes, over the other physics' (:attr:`fields`)."""
