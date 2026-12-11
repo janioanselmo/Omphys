@@ -1057,7 +1057,7 @@ class SimulationModel:
                 where = f"physics {setup.label}, {item.owner}: {item.name}"
                 path: ProblemPath = ("physics", str(setup.label), *item.path)
                 try:
-                    checked = check(item.value, scope)
+                    checked = check(item.value, setup.value_scope(item, scope))
                 except ExpressionError as error:
                     problems.append((f"{where}: {error}", path))
                     continue

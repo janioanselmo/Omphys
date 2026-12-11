@@ -18,7 +18,10 @@ transient and quasi-static steps; coefficients may be constants, expressions or
 tables, per region (`by_region`), and may depend on the field and its
 derivatives `diff(u, x)` (Newton), and on the fields of other physics and their
 derivatives: a system is several `pde` physics reading each other's fields,
-solved segregated or monolithic (ADR 0018). `omphys verify` checks a model's own
+solved segregated or monolithic (ADR 0018). The weak form (`form: weak`) writes
+the integrand itself, in COMSOL's sign, with `test(u)`, `grad`, `dot` and
+`inner`, checked for units and for linearity in the test function; boundary
+terms are `weak_contribution` conditions. `omphys verify` checks a model's own
 equation with a manufactured solution; `omphys run` notes a cell Péclet number
 above 1.
 
@@ -27,5 +30,4 @@ above 1.
 - How-to: <https://janioanselmo.github.io/Omphys/how-to/write-your-own-equation.html>
   and <https://janioanselmo.github.io/Omphys/how-to/verify-your-own-equation.html>
 
-Later (ADR 0026): the restricted weak form; second-order time (`mass`, e_a)
-has its own ADR.
+Later: second-order time (`mass`, e_a) has its own ADR.

@@ -15,6 +15,17 @@ All notable changes to this project are documented here. The format follows
   The reference is the author's unpublished COMSOL model: values stay in a git-ignored
   `parameters.local.yaml` (template committed) and `compare.py` reads the reference tables
   from `OMPHYS_THESIS_DATA`, skipping cleanly without them.
+- `pde`: the restricted weak form (ADR 0026, item 8). `form: weak` writes the integrand in
+  COMSOL's sign (the contributions sum to zero) under `weak:`, with `test(<field>)`, `grad`,
+  `dot` and `inner`, and boundary terms as `weak_contribution` conditions; the time terms are
+  `damping`, `storage` and `mass` under `coefficients:`. Parsed by the expression grammar (no
+  `eval`): `omphys validate` checks the unit (`source_unit` × `unit`, × m on a boundary), the
+  shapes and that every term is linear in the test function, with the column of the problem.
+  Verified, serial and `mpirun -n 2`: strong-form MMS of a nonlinear weak form, L2 rates 2.00
+  (P1), 3.08 (P2); `omphys verify` (residual MMS) 2.17/1.08 and 3.26/2.13; heat in
+  coefficient form against weak form to 1.6e-14 (3e-15 axisymmetric), a nonlinear general
+  form against its weak form to 3e-16. The core gains `Scope.tests`, `ParameterSpec.tests`/`derivatives` and
+  `PhysicsSetup.value_scope`; `test`, `grad`, `dot` and `inner` are now reserved names.
 - Linux installer (ADR 0030, Decision 4 and order of work 5): `Omphys-<version>-Linux-x86_64.sh`,
   built with conda `constructor` from `conda-lock.yml` (as an explicit list: nothing solved,
   the same lock as the engine image) plus the release's wheels and the PyPI dependencies
