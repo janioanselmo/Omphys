@@ -112,7 +112,7 @@ as a discontinuous field of the mesh's degree, each cell with its own nodal valu
 as point data. Its range is in the run report and `manifest.json`. The current
 through a boundary is `current` (consistent), not an integral of this field.
 
-### Electric field (ADR 0039)
+### Electric field (ADR 0040)
 
 The electric field $\mathbf{E} = -\nabla V$ and its norm $|\mathbf{E}|$ (V/m) are
 written next to it as `electric_field` and `electric_field_norm`, in the same

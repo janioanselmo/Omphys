@@ -1,4 +1,4 @@
-"""Heat carried by a given velocity, with SUPG (ADR 0039; CLAUDE.md, rule 6).
+"""Heat carried by a given velocity, with SUPG (ADR 0040; CLAUDE.md, rule 6).
 
 - **MMS in space:** the forms come from the formulation (conduction and advection
   by a velocity given as an expression, from the model file); the test adds the

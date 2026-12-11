@@ -90,7 +90,7 @@ which makes the flux continuous and equal to :math:`h_c (T_a - T_b)` from
 are then called once per group as well, so transient and nonlinear problems
 with contact need nothing more here (ADR 0020, PR 7).
 
-**Advection** (ADR 0039). An ``advection`` source with a given velocity
+**Advection** (ADR 0040). An ``advection`` source with a given velocity
 :math:`\mathbf{u}` (m/s) adds the non-conservative transport term
 
 .. math::
@@ -120,7 +120,7 @@ over the degree) and the thermal diffusivity :math:`\alpha = k / (\rho c_p)`:
 
 which tends to :math:`s h_e^2 / (12 \alpha)` where conduction dominates, so the
 stabilisation fades there; it does not depend on the time step. It is the same
-choice as ``species_transport`` (ADR 0039 explains why). The run notes the largest
+choice as ``species_transport`` (ADR 0040 explains why). The run notes the largest
 cell Péclet number :math:`\rho c_p |\mathbf{u}| h / (2 k)` of the advection and
 whether SUPG is on. Axisymmetric models add the cylindrical term of the
 diffusive residual. A velocity that depends on time multiplies the unknown, so
@@ -203,7 +203,7 @@ def _timed(*values: ParameterValue) -> bool:
 
 @dataclass(slots=True)
 class _Advection:
-    """The advection source of a setup, in UFL (ADR 0039).
+    """The advection source of a setup, in UFL (ADR 0040).
 
     ``velocity`` in m/s, ``capacity`` the heat capacity per unit volume
     ``rho c_p`` in J/(m^3*K), ``regions`` where it applies, ``factor`` the SUPG
@@ -358,7 +358,7 @@ class HeatFenicsxFormulation:
         Used when ``rho`` and ``c_p`` are constant; tabulated ones go through
         :meth:`storage`, and the backend then does not call this method.
 
-        With SUPG (ADR 0039) the stabilised mass ``rho c_p T tau u . grad v dx`` is
+        With SUPG (ADR 0040) the stabilised mass ``rho c_p T tau u . grad v dx`` is
         added over the advection's regions.
 
         Raises
@@ -421,7 +421,7 @@ class HeatFenicsxFormulation:
         flux or source that depends on the temperature gives ``-q(T) v ds``
         or ``-Q(T) v dx``; a convection whose coefficient depends on the
         temperature or on time, or whose external temperature depends on the
-        temperature, gives ``h (T - T_ext) v ds``. Advection (ADR 0039) with a
+        temperature, gives ``h (T - T_ext) v ds``. Advection (ADR 0040) with a
         velocity that depends on time gives ``rho c_p u . grad T v dx`` and its SUPG
         terms; with ``k(T)`` the diffusive part of the SUPG residual is here too.
 
@@ -679,7 +679,7 @@ class HeatFenicsxFormulation:
         boundary: the net radiation leaving it, ``eps (sigma T^4 - G)`` integrated, in
         the same unit (it is part of ``heat_flow``).
 
-        With advection (ADR 0039), also ``enthalpy_flow``: the outward enthalpy
+        With advection (ADR 0040), also ``enthalpy_flow``: the outward enthalpy
         flow ``rho c_p T u . n`` integrated over each boundary (relative to 0 K),
         in the same unit; it is not part of ``heat_flow``, which is conductive.
         """
@@ -736,7 +736,7 @@ def _capacity(context: FenicsxContext, setup: PhysicsSetup) -> Any:
         if _own(tables):
             msg = (
                 f"physics {setup.label}: advection needs {name} that does not depend on "
-                "the temperature (ADR 0039)"
+                "the temperature (ADR 0040)"
             )
             raise SimulationError(msg)
         parts.append(
@@ -787,7 +787,7 @@ def _indicator(context: FenicsxContext, regions: Iterable[Identifier]) -> Any:
 
 
 def _peclet_note(context: FenicsxContext, setup: PhysicsSetup, advection: _Advection) -> str:
-    """Return the run's note on the largest cell Péclet number rho c_p |u| h / (2 k) (ADR 0039).
+    """Return the run's note on the largest cell Péclet number rho c_p |u| h / (2 k) (ADR 0040).
 
     Over the owned cells of the advection's regions, at the context's time,
     with the conductivity SUPG uses.

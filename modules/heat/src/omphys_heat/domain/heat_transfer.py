@@ -7,7 +7,7 @@ Strong form, for temperature :math:`T` in K:
     \rho c_p \left( \frac{\partial T}{\partial t} + \mathbf{u} \cdot \nabla T \right)
     - \nabla \cdot (k \nabla T) = Q
 
-with :math:`\mathbf{u}` a given velocity (m/s, source ``advection``, ADR 0039; zero
+with :math:`\mathbf{u}` a given velocity (m/s, source ``advection``, ADR 0040; zero
 without one: conduction only) and fixed temperature, heat flux, convection and
 surface radiation on the outer boundaries, and a fixed temperature or a surface heat source on the
 interfaces between regions (ADR 0020; the field stays continuous across
@@ -27,7 +27,7 @@ here (:mod:`omphys_heat.domain.surface_to_surface`) and solved by the heat formu
 with one patch per facet, per agglomerated group of facets or per named boundary
 (ADR 0022 PRs 4 to 6).
 
-The ``advection`` source (ADR 0039) carries the heat with a prescribed velocity,
+The ``advection`` source (ADR 0040) carries the heat with a prescribed velocity,
 whose components are named after the coordinates of the model's space
 (``velocity_x``, ``velocity_y``, ``velocity_z``; ``velocity_r`` and ``velocity_z`` on
 ``2d_axisymmetric`` models); components not given are zero. A component may be an
@@ -78,7 +78,7 @@ SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
 ANYTHING = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
 
 DEFAULT_STREAMLINE_STABILIZATION = 1.0
-"""SUPG factor when the advection source gives none (ADR 0039), dimensionless.
+"""SUPG factor when the advection source gives none (ADR 0040), dimensionless.
 
 Off (0) instead in a transient step whose velocity depends on time.
 """
@@ -99,7 +99,7 @@ def _velocity(name: str) -> ParameterSpec:
 
 
 def advection_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
-    """Check the advection sources (ADR 0039).
+    """Check the advection sources (ADR 0040).
 
     At most one per physics; velocity components only along the coordinates of
     the model's space; a velocity that does not read the temperature itself
@@ -313,7 +313,7 @@ HEAT_TRANSFER = PhysicsInterface(
             ),
             description=(
                 "Heat carried by a given velocity u, rho c_p u . grad T (at most one per "
-                "physics), stabilised by SUPG by default (ADR 0039)."
+                "physics), stabilised by SUPG by default (ADR 0040)."
             ),
         ),
     ),

@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- `heat_transfer`: advection by a given velocity (ADR 0039), source `advection` with
+- `heat_transfer`: advection by a given velocity (ADR 0040), source `advection` with
   `velocity_<coordinate>` (m/s, expressions in x, t or another physics' field) and SUPG on by
   default (`streamline_stabilization`, the 1D optimal τ, as in `species_transport`); the run
   notes the largest cell Péclet number, and `enthalpy_flow` (∫ρc_p T u·n ds) is reported per

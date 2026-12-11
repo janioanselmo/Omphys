@@ -9,7 +9,7 @@ temperature needs nothing here: a table of ``electrical_conductivity`` in
 ``temperature`` makes the electric physics read the temperature, and the two
 physics become one coupled group.
 
-``duty_factor`` (dimensionless, in [0, 1], 1 by default; ADR 0039) multiplies the
+``duty_factor`` (dimensionless, in [0, 1], 1 by default; ADR 0040) multiplies the
 source: the heat of a pulsed field averaged over its cycle, ``D sigma |grad V|^2``
 with ``V`` the potential *during* a pulse. Over times much longer than the period
 the temperature follows that mean source. It may be written as the product of the

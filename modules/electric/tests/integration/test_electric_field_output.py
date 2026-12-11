@@ -1,4 +1,4 @@
-"""The electric field as derived fields, sampled on probes, and region aggregates (ADR 0039).
+"""The electric field as derived fields, sampled on probes, and region aggregates (ADR 0040).
 
 - Two layers in series (1D, P1 and P2): the field is uniform in each layer,
   E_i = j / sigma_i with j = U / (L1 / sigma1 + L2 / sigma2); ``electric_field``

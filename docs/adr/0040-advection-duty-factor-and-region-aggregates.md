@@ -1,4 +1,4 @@
-# ADR 0039: Heat advection with a given velocity, a duty factor for Joule heating, the electric field and region aggregates
+# ADR 0040: Heat advection with a given velocity, a duty factor for Joule heating, the electric field and region aggregates
 
 - **Status:** Accepted (pre-approval, Jânio, 2026-12-09: "até chegar a primeira versão,
   fica TUDO pré-aprovado!"; decisions D8 and "flow is v1.1", Jânio, 2026-12-11)

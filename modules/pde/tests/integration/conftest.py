@@ -44,7 +44,8 @@ def probe_rows() -> Callable[[Path], list[dict[str, str]]]:
         comm = MPI.COMM_WORLD
         rows = None
         if comm.rank == 0:
-            [path] = sorted(folder.glob("*_probes.csv"))
+            # The solved field's file; derived fields add <stem>_<name>_probes.csv (ADR 0040).
+            path = min(folder.glob("*_probes.csv"), key=lambda p: len(p.name))
             with path.open(encoding="utf-8", newline="") as stream:
                 rows = list(csv.DictReader(stream))
         result: list[dict[str, str]] = comm.bcast(rows, root=0)

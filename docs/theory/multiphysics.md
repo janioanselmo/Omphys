@@ -250,7 +250,7 @@ reports `joule_power`, ∫σ|∇V|² dx per region and in total (W, or W/m on pl
 2D models), which equals the electric power Σ V I of the terminals when the
 other sides are insulated.
 
-**Duty factor** (ADR 0039). A pulsed field heats, over times much longer than its
+**Duty factor** (ADR 0040). A pulsed field heats, over times much longer than its
 period, as its cycle mean: `duty_factor` $D \in [0, 1]$ (1 by default) multiplies
 the source, $D \sigma |\nabla V|^2$, with $V$ the potential *during* a pulse. It is
 dimensionless, so it may be written as the pulse width times the repetition rate

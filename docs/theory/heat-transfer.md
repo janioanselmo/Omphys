@@ -205,7 +205,7 @@ $10^{-11}$ W, while its gradient surface integrals still miss it by 0.06 % and
 A `heat_source` adds $Q$ (W/m³), constant, on the regions it names (all the
 regions of the physics when none are named).
 
-### Advection by a given velocity (ADR 0039)
+### Advection by a given velocity (ADR 0040)
 
 An `advection` source carries the heat with a prescribed velocity $\mathbf{u}$
 (m/s), so the equation becomes
@@ -1018,7 +1018,7 @@ out.
 - `test_heat_transient.py::test_transient_without_density_is_reported`: a
   transient model without `density` is rejected before solving.
 
-### Advection (ADR 0039)
+### Advection (ADR 0040)
 
 `test_heat_advection.py`: MMS with a velocity in space (with and without SUPG,
 moderate Péclet numbers) gives L2 rates 1.98–2.01 (P1) and 2.92–3.03 (P2) in 2D,

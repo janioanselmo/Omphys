@@ -818,7 +818,7 @@ discontinuous derived field (the current density) keeps its jumps: XDMF holds it
 as cell values (and, above degree 0, also in the lossless `.bp` folder), VTK as a
 discontinuous field, each cell with its own nodal values.
 
-`output.region_aggregates` (ADR 0039) lists scalar fields, solved or derived, or
+`output.region_aggregates` (ADR 0040) lists scalar fields, solved or derived, or
 `all` for every one: for each, the run records in `manifest.json`
 (`region_quantities`) and prints `<field>_min`, `<field>_max` and `<field>_mean`
 over each region of its physics and over all of them (`region: null`), at the end
@@ -1436,7 +1436,7 @@ couplings:
 | `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
 
 `joule_heating` takes the optional `duty_factor` D (dimensionless, in [0, 1], 1 by
-default; ADR 0039): the source is the mean over a pulse cycle, D σ|∇V|², with V the
+default; ADR 0040): the source is the mean over a pulse cycle, D σ|∇V|², with V the
 potential during a pulse. Write it as a fraction, as the pulse width times the
 repetition rate (`duty_factor: 100 us * 1 kHz`), or as an expression in x and t.
 

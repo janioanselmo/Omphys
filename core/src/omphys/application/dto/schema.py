@@ -543,7 +543,7 @@ class OutputDoc(_Strict):
     ``acceleration: true`` also writes the acceleration of fields solved with
     inertia (ADR 0028); their velocity is always written. ``region_aggregates``
     lists scalar fields (solved or derived) whose minimum, maximum and mean over
-    each region go to the run manifest, or ``all`` for every one (ADR 0039).
+    each region go to the run manifest, or ``all`` for every one (ADR 0040).
     """
 
     formats: Annotated[list[FormatName], BeforeValidator(_as_list), OneOrList] = Field(

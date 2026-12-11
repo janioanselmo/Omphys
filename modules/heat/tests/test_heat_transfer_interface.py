@@ -62,7 +62,7 @@ def test_varies_in_follows_adr_0015() -> None:
         # On an interface, a value may not depend on the temperature (ADR 0020, rule 6).
         ("surface_heat_source", "heat_flux"): {space, time},
         ("thermal_contact", "contact_resistance"): {space, time},
-        # A velocity may read another physics' field, never the temperature (ADR 0039).
+        # A velocity may read another physics' field, never the temperature (ADR 0040).
         **{("advection", f"velocity_{a}"): {space, time, field} for a in ("x", "y", "z", "r")},
         ("advection", "streamline_stabilization"): set(),
     }

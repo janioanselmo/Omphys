@@ -16,7 +16,7 @@ unknown of the heat physics, and Newton's method has its derivative). On
 ``2d_axisymmetric`` models the heat context's measure carries the weight
 :math:`2 \pi r`.
 
-A ``duty_factor`` :math:`D` (ADR 0039) multiplies the source: the heat of a
+A ``duty_factor`` :math:`D` (ADR 0040) multiplies the source: the heat of a
 pulsed field averaged over its cycle, :math:`D \sigma |\nabla V|^2`, with
 :math:`V` the potential during a pulse. It may depend on space and time
 (evaluated by the heat context).

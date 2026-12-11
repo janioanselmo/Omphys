@@ -5,7 +5,7 @@ of the step, in each format listed in the model (``output.formats``). The
 default is XDMF alone. Where the files go is not part of the model: it is a
 run setting (``omphys run -o``).
 
-``region_aggregates`` (ADR 0039) asks for the minimum, maximum and mean of scalar
+``region_aggregates`` (ADR 0040) asks for the minimum, maximum and mean of scalar
 fields over each region of their physics, recorded in the run manifest.
 """
 
@@ -17,7 +17,7 @@ from enum import Enum
 from omphys.domain.shared import InvariantViolationError
 
 ALL_FIELDS = "all"
-"""``region_aggregates`` value that asks for every scalar field (ADR 0039)."""
+"""``region_aggregates`` value that asks for every scalar field (ADR 0040)."""
 
 
 class OutputFormat(Enum):
@@ -55,7 +55,7 @@ class OutputSettings:
         Names of the scalar fields (solved or derived, e.g. ``temperature``,
         ``electric_field_norm``) whose minimum, maximum and mean over each region
         of their physics, and over all of them, go to the run manifest (ADR
-        0039); :data:`ALL_FIELDS` alone asks for every scalar field. None by
+        0040); :data:`ALL_FIELDS` alone asks for every scalar field. None by
         default.
 
     Raises

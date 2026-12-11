@@ -1,4 +1,4 @@
-"""Joule heating averaged over a pulse cycle: ``duty_factor`` (ADR 0039; CLAUDE.md, rule 6).
+"""Joule heating averaged over a pulse cycle: ``duty_factor`` (ADR 0040; CLAUDE.md, rule 6).
 
 The wire of ``test_joule_analytic`` (radius R, length L, a voltage U between its
 ends, its surface at T_s, ends insulated) with a duty factor D: the mean source

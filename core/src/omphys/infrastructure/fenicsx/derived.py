@@ -7,9 +7,9 @@ formats, the way the solved field is written
 (:class:`~omphys.infrastructure.fenicsx.output.FieldOutput`), and its range
 added to the field summaries of the run. In a transient step they are
 evaluated once, at the final time. With probes they are sampled too, to
-``<stem>_<name>_probes.csv`` (ADR 0039).
+``<stem>_<name>_probes.csv`` (ADR 0040).
 
-Region aggregates (``output.region_aggregates``, ADR 0039): for each scalar
+Region aggregates (``output.region_aggregates``, ADR 0040): for each scalar
 field asked for, the solved one or a derived one, the minimum and maximum of
 its values at the degrees of freedom of the cells of each region of the physics
 (the exact extremes for P1 and DG0 fields; at the nodes otherwise) and its mean
@@ -46,7 +46,7 @@ class DerivedOutput:
     """What :func:`write_derived_fields` wrote: files and one summary per field.
 
     ``quantities`` holds the region quantities of the state variables (ADR 0038)
-    and the region aggregates (ADR 0039): name, region (``None`` for the total),
+    and the region aggregates (ADR 0040): name, region (``None`` for the total),
     unit, value and time. ``probes`` holds the derived fields sampled on the
     probes.
     """
