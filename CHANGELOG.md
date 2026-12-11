@@ -36,6 +36,13 @@ All notable changes to this project are documented here. The format follows
   A = 7.39e39 1/s, E_a = 2.577e5 J/mol, read in Chang and Nguyen 2004), so
   `{library: bio/liver}` is enough for `thermal_damage: arrhenius`. Muscle, fat and blood have
   none yet (no primary source could be read).
+- Material library: carbon steel AISI 1020 (`metals/carbon_steel_aisi_1020`, ticket
+  `MATERIALS_AISI1020`), tabulated in temperature: thermal conductivity (100-700 °C),
+  electrical conductivity (100 and 200 °C) and density from the Lucefin C22E technical card
+  (AISI/SAE 1020 equivalent); true specific heat, mean thermal expansion about 20 °C and
+  dynamic Young's modulus and Poisson's ratio (20/50-600 °C) from Richter's measured
+  "100 steels programme" values for unalloyed steels (TU Graz). Test checks the values against
+  the sources.
 - `solid_mechanics` and `solid_mechanics_plane_stress`: hyperelastic dynamics. With
   `dynamics: dynamic`, `neo_hookean` and `saint_venant_kirchhoff` are solved with inertia
   (3D, plane strain, plane stress, axisymmetric): generalized-α with Newton's method at every

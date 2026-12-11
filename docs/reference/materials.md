@@ -19,6 +19,7 @@ outside the range, or for another grade, temper or cure, check the source.
 | `fluids/air` | Dry air (1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `fluids/water` | Water (liquid, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `metals/aluminium_6061_t6` | Aluminium alloy 6061-T6 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/carbon_steel_aisi_1020` | Carbon steel AISI 1020 | `thermal_conductivity`, `electrical_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/copper` | Copper (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/stainless_steel_aisi_304` | Stainless steel AISI 304 (annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/titanium_ti6al4v` | Titanium alloy Ti-6Al-4V (Grade 5, annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
@@ -211,6 +212,25 @@ References:
 References:
 
 - `asm_6061_t6`: ASM Aerospace Specification Metals, "Aluminum 6061-T6; 6061-T651" material data sheet (asm.matweb.com, bassnum=ma6061t6; Aluminum Association typical values): density 2.70 g/cm^3; thermal conductivity 167 W/(m*K) at 77 degF; specific heat 0.896 J/(g*degC); electrical resistivity 3.99 microOhm*cm at 68 degF, here as conductivity 1/(39.9 nOhm*m) = 2.506e7 S/m; mean thermal expansion 23.6e-6 1/degC (68-212 degF); modulus of elasticity 68.9 GPa; Poisson's ratio 0.33 (estimated by ASM from similar Al alloys). Printout of 12/05/2023 read at the URL below. <https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf>
+
+## Carbon steel AISI 1020
+
+`metals/carbon_steel_aisi_1020`: Plain carbon steel AISI/SAE 1020 (C22E), ferrite-pearlite; properties tabulated in temperature up to 600 degC (thermal conductivity up to 700 degC).
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 7 points: 51.1 W/(m*K) at 373.15 K to 31.8 W/(m*K) at 973.15 K | temperature 373.15 K to 973.15 K | `lucefin_c22e` |
+| `electrical_conductivity` | table in temperature, 2 points: 4.566e+06 S/m at 373.15 K to 3.413e+06 S/m at 473.15 K | temperature 373.15 K to 473.15 K | `lucefin_c22e` |
+| `density` | 7850 kg/m^3 | temperature 293.15 K | `lucefin_c22e` |
+| `heat_capacity` | table in temperature, 12 points: 475 J/(kg*K) at 323.15 K to 778 J/(kg*K) at 873.15 K | temperature 323.15 K to 873.15 K | `richter_steels` |
+| `thermal_expansion_coefficient` | table in temperature, 13 points: 1.19e-05 1/K at 293.15 K to 1.49e-05 1/K at 873.15 K | temperature 293.15 K to 873.15 K | `richter_steels` |
+| `youngs_modulus` | table in temperature, 13 points: 212 GPa at 293.15 K to 164 GPa at 873.15 K | temperature 293.15 K to 873.15 K | `richter_steels` |
+| `poissons_ratio` | table in temperature, 13 points: 0.285 at 293.15 K to 0.311 at 873.15 K | temperature 293.15 K to 873.15 K | `richter_steels` |
+
+References:
+
+- `lucefin_c22e`: Lucefin Group, "C22E Quenching and Tempering Steel", technical card, number 1.1151, according to EN 10083-2:2006, rev. 2018, page 2 (equivalent grades: USA AISI/SAE 1020): thermal conductivity 51.1, 49.0, 46.1, 42.7, 39.4, 35.6, 31.8 W/(m*K) at 100, 200, 300, 400, 500, 600, 700 degC; electrical resistivity 0.219 and 0.293 Ohm*mm^2/m at 100 and 200 degC; density 7.85 kg/dm^3 at 20 degC. Read 11/12/2026. <https://www.lucefin.com/wp-content/files_mf/1523536185C22E.pdf>
+- `richter_steels`: F. Richter, "Die physikalischen Eigenschaften der Stähle: Das 100-Stähle-Programm, Teil I: Tafeln und Bilder" (The Physical Properties of Steels: The 100 Steels Programme, Part I), Mülheim an der Ruhr, undated PDF hosted by the Thermophysics Group of TU Graz, read 11/12/2026. Values for unalloyed, micro-alloyed and low-alloy steels: Tafel 27.1, p. 61 (mean linear thermal expansion, reference temperature 20 degC, steels 1-21); Tafel 32.1, p. 78 (dynamic Young's modulus and Poisson's ratio); Tafel 37.1, p. 87 (true specific heat capacity, "usable for all unalloyed, micro-alloyed and low-alloy steels"). <https://www.tugraz.at/fileadmin/user_upload/Institute/IEP/Thermophysics_Group/Files/Staehle-Richter.pdf>
 
 ## Copper (annealed, high purity)
 
