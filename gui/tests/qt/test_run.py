@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,9 @@ def fake_engine(tmp_path: Path, pause: float = 0.0, hang: float = 0.0) -> Any:
     def popen(command: list[str], **options: Any) -> Any:
         seen.append(list(command))
         program = [sys.executable, str(script), str(RECORDED), str(pause), str(hang)]
+        if os.name == "posix":
+            # As the runner does for its own Popen: the stop goes to this process group.
+            options["start_new_session"] = True
         return subprocess.Popen(program, **options)
 
     popen.seen = seen  # type: ignore[attr-defined]
