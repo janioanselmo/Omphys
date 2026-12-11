@@ -321,3 +321,87 @@ def test_layers_of_two_materials_in_parallel(
     assert u.minimum == pytest.approx((lateral - 1) * (H1 + H2), rel=1e-9)
     [row] = probe_rows(shared_dir / name / "main_solid_probes.csv")
     assert float(row["displacement[1] [m]"]) == pytest.approx((lateral - 1) * H1, rel=1e-9)
+
+
+# --------------------------------------------------------------------------- stress jump
+
+
+def _cauchy(model: str, young: float, stretch: float) -> tuple[float, float]:
+    """Cauchy sigma_11 and the out-of-plane sigma_33 (Pa) of uniaxial plane strain."""
+    lam, _ = _lame(young, NU)
+    nominal, lateral = _plane_strain(model, young, stretch)
+    if model == "linear_elastic":
+        return nominal, NU * nominal
+    volume = stretch * lateral
+    if model == "neo_hookean":
+        return nominal / lateral, lam * math.log(volume) / volume
+    e11, e22 = (stretch**2 - 1) / 2, (lateral**2 - 1) / 2
+    return nominal / lateral, lam * (e11 + e22) / volume
+
+
+def _von_mises(s11: float, s33: float) -> float:
+    return math.sqrt(s11**2 + s33**2 - s11 * s33)
+
+
+@pytest.mark.parametrize(
+    ("model", "stretch", "degree"),
+    [
+        ("linear_elastic", 1.001, 1),
+        ("linear_elastic", 1.001, 2),
+        ("neo_hookean", 1.3, 1),
+        ("saint_venant_kirchhoff", 1.3, 1),
+    ],
+)
+def test_discontinuous_stress_keeps_the_jump_between_layers(
+    model: str,
+    stretch: float,
+    degree: int,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """Layers in parallel: each carries its own stress, which jumps at the interface.
+
+    With ``stress_field: discontinuous`` the stresses are cell by cell (DG0 for
+    P1, DG1 for P2): their range is exactly the two layers' values. The
+    continuous projection (the default) smears the jump and overshoots both.
+    """
+    name = f"jump_{model}_p{degree}"
+    end = (stretch - 1) * LENGTH
+    conditions = [
+        "{type: prescribed_displacement, boundaries: xmin, displacement_x: 0 m}",
+        "{type: prescribed_displacement, boundaries: ymin, displacement_y: 0 m}",
+        f"{{type: prescribed_displacement, boundaries: xmax, displacement_x: {end!r} m}}",
+    ]
+    soft = _cauchy(model, E_SOFT, stretch)
+    stiff = _cauchy(model, E_STIFF, stretch)
+    ranges = {}
+    for field in ("continuous", "discontinuous"):
+        label = f"{name}_{field}"
+        _write_mesh(shared_dir / f"{label}.msh", 2, 1, (H1, H2), [LENGTH])
+        options = (
+            f"    options: {{material_model: {model}, stress_field: {field}}}\n"
+            f"    discretization: {{degree: {degree}}}\n"
+        )
+        text = _model(
+            label, "2d", "solid_mechanics", ["xmin", "xmax", "ymin"], conditions,
+            f"[{LENGTH} m, {H1} m]", (E_SOFT, NU, E_STIFF, NU), options,
+            f"{{type: stationary, {SOLVER}}}",
+        )  # fmt: skip
+        _, fields = _run(write_model(label, text), shared_dir / label)
+        ranges[field] = fields
+    vm_soft, vm_stiff = _von_mises(*soft), _von_mises(*stiff)
+    jumped = ranges["discontinuous"]["von_mises_stress"]
+    smeared = ranges["continuous"]["von_mises_stress"]
+    print(
+        f"stress jump {model} P{degree}: von Mises exact {vm_soft!r} | {vm_stiff!r}; "
+        f"discontinuous {jumped.minimum!r} .. {jumped.maximum!r}; "
+        f"continuous {smeared.minimum!r} .. {smeared.maximum!r}"
+    )
+    assert (jumped.minimum, jumped.maximum) == pytest.approx((vm_soft, vm_stiff), rel=1e-9)
+    assert smeared.minimum < vm_soft * (1 - 1e-3)  # the continuous projection overshoots
+    assert smeared.maximum > vm_stiff * (1 + 1e-3)
+    if model != "linear_elastic":
+        xx = ranges["discontinuous"]["cauchy_stress_xx"]
+        zz = ranges["discontinuous"]["cauchy_stress_zz"]
+        assert (xx.minimum, xx.maximum) == pytest.approx((soft[0], stiff[0]), rel=1e-9)
+        assert (zz.minimum, zz.maximum) == pytest.approx((soft[1], stiff[1]), rel=1e-9)

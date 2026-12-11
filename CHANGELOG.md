@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `solid_mechanics` and `solid_mechanics_plane_stress`: thermal expansion with the hyperelastic
+  models (`neo_hookean`, `saint_venant_kirchhoff`) through `thermal_expansion`, by the
+  multiplicative split `F = F_e F_θ`, `F_θ = (1 + αΔT) I` (3D, plane strain, plane stress,
+  axisymmetric); MMS with a given thermal strain (P1 ≈ 2, P2 ≈ 3), free expansion and a bar
+  held at both ends exact to 1e-13, coupled with heat transfer.
+- `solid_mechanics` and `solid_mechanics_plane_stress`: option `stress_field: discontinuous`,
+  which writes the von Mises (and Cauchy) stresses in discontinuous Lagrange elements of one
+  degree less than the displacement, keeping the stress jump between materials.
 - Complete model schema (ADR 0036, M0 PR 1): `api.model_schema(modules=True)` and
   `omphys schema --modules` compose, in JSON Schema 2020-12, the plain schema with what the
   installed modules declare: per physics type, its boundary conditions and sources (a `oneOf`
