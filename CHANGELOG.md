@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Material library: carbon steel AISI 1020 (`metals/carbon_steel_aisi_1020`, ticket
+  `MATERIALS_AISI1020`), tabulated in temperature: thermal conductivity (100-700 °C),
+  electrical conductivity (100 and 200 °C) and density from the Lucefin C22E technical card
+  (AISI/SAE 1020 equivalent); true specific heat, mean thermal expansion about 20 °C and
+  dynamic Young's modulus and Poisson's ratio (20/50-600 °C) from Richter's measured
+  "100 steels programme" values for unalloyed steels (TU Graz). Test checks the values against
+  the sources.
 - `solid_mechanics` and `solid_mechanics_plane_stress`: thermal expansion with the hyperelastic
   models (`neo_hookean`, `saint_venant_kirchhoff`) through `thermal_expansion`, by the
   multiplicative split `F = F_e F_θ`, `F_θ = (1 + αΔT) I` (3D, plane strain, plane stress,

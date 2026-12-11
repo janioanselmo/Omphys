@@ -53,6 +53,7 @@ def test_library_has_the_initial_materials() -> None:
         "metals/aluminium_6061_t6",
         "metals/stainless_steel_aisi_304",
         "metals/titanium_ti6al4v",
+        "metals/carbon_steel_aisi_1020",
         "ceramics/borosilicate_glass",
         "ceramics/alumina_995",
         "polymers/pdms_sylgard_184",
@@ -112,3 +113,23 @@ def test_water_at_300_k_matches_the_nist_table() -> None:
     assert not isinstance(conductivity, ConstantModel)
     k = conductivity.evaluate(Quantity.of(305, "K"))
     assert k.to("W/(m*K)") == pytest.approx((0.60950 + 0.62427) / 2)
+
+
+def test_aisi_1020_matches_its_sources() -> None:
+    steel = _load("metals/carbon_steel_aisi_1020")
+    at_100 = Quantity.of(100, "degC")
+    at_20 = Quantity.of(20, "degC")
+
+    def value(name: str, temperature: Quantity, unit: str) -> float:
+        model = steel.get_property(name).model
+        if isinstance(model, ConstantModel):
+            return model.value.to(unit)
+        return model.evaluate(temperature).to(unit)
+
+    assert value("thermal_conductivity", at_100, "W/(m*K)") == pytest.approx(51.1)
+    assert value("electrical_conductivity", at_100, "S/m") == pytest.approx(1 / 0.219e-6, rel=1e-3)
+    assert value("heat_capacity", at_100, "J/(kg*K)") == pytest.approx(496)
+    assert value("thermal_expansion_coefficient", at_20, "1/K") == pytest.approx(11.9e-6)
+    assert value("youngs_modulus", at_20, "GPa") == pytest.approx(212)
+    assert value("poissons_ratio", at_20, "") == pytest.approx(0.285)
+    assert value("density", at_20, "kg/m^3") == pytest.approx(7850)
