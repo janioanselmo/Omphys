@@ -24,7 +24,7 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 
 ### Onde paramos
 
-**COMECE AQUI (10/12/2026), ORDEM:** (1) `FIRST_RELEASE_SETUP`: PR de release (CHANGELOG 0.1.0), tag `v0.1.0`, o Jânio aprovar em Actions → Review deployments; cadastros restantes do PyPI em rodadas com *Re-run failed jobs*; (2) `INSTALLER_DISTRIBUTION`: teste do instalador neste PC com os arquivos da release; (3) `JOSS_PAPER`: versão e DOI do Zenodo depois da release; (4) `OWN_GUI`: M0 depois da tag; (5) `BIO_MODULE`: dano de Arrhenius e SAR. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (10/12/2026), ORDEM:** (1) `FIRST_RELEASE_SETUP`: 3 de 7 pacotes no PyPI; o Jânio cadastrar `omphys-solid`, `-species`, `-pde` (depois `-multiphysics`), e a sessão fazer *Re-run failed jobs* do run 48495584165 e aprovar; (2) `INSTALLER_DISTRIBUTION`: teste do instalador neste PC com os arquivos da release; (3) `JOSS_PAPER`: versão e DOI do Zenodo depois da release; (4) `OWN_GUI`: M0 PRs 3 a 5 (preview só Gmsh, `--progress jsonl`, `omphys-runner`); (5) `BIO_MODULE`: volume da lesão no manifesto e perfusão dependente de T. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
