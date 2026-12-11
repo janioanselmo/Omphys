@@ -24,7 +24,7 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 
 ### Onde paramos
 
-**COMECE AQUI (10/12/2026), ORDEM:** (1) `FIRST_RELEASE_SETUP`: 3 de 7 pacotes no PyPI; o Jânio cadastrar `omphys-solid`, `-species`, `-pde` (depois `-multiphysics`), e a sessão fazer *Re-run failed jobs* do run 48495584165 e aprovar; (2) `INSTALLER_DISTRIBUTION`: teste do instalador neste PC com os arquivos da release; (3) `JOSS_PAPER`: versão e DOI do Zenodo depois da release; (4) `OWN_GUI`: M0 PRs 3 a 5 (preview só Gmsh, `--progress jsonl`, `omphys-runner`); (5) `BIO_MODULE`: volume da lesão no manifesto e perfusão dependente de T. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (10/12/2026), ORDEM:** (1) `INSTALLER_DISTRIBUTION`: release 0.1.0 completa (7 pacotes no PyPI, GHCR, Zenodo); teste do instalador neste PC com os arquivos da release; (2) `OWN_GUI`: M0 PRs 3 a 5 (preview só Gmsh, `--progress jsonl`, `omphys-runner`); (3) `BIO_MODULE`: PR #188 (volume da lesão, perfusão com T), depois `omphys-bio` no PyPI; (4) `SOLID_MECHANICS_MODULE` e `PDE_MODULE` (agentes em 10/12/2026: hiperelástico com dilatação térmica, tensão por região; `storage` do PR 6); (5) `JOSS_PAPER`: campos do Jânio. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
