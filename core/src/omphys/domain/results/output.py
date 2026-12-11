@@ -6,7 +6,10 @@ default is XDMF alone. Where the files go is not part of the model: it is a
 run setting (``omphys run -o``).
 
 ``region_aggregates`` (ADR 0040) asks for the minimum, maximum and mean of scalar
-fields over each region of their physics, recorded in the run manifest.
+fields over each region of their physics, recorded in the run manifest; those of
+the solved fields at every instant written, to a CSV file (ADR 0041).
+``region_integrals`` (ADR 0041) asks for the integral or the mean of an
+expression over regions, at the same instants.
 """
 
 from __future__ import annotations
@@ -14,7 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from omphys.domain.shared import InvariantViolationError
+from omphys.domain.expressions import Expression
+from omphys.domain.shared import Identifier, InvariantViolationError
 
 ALL_FIELDS = "all"
 """``region_aggregates`` value that asks for every scalar field (ADR 0040)."""
@@ -38,6 +42,63 @@ class OutputFormat(Enum):
     VTK = "vtk"
 
 
+class IntegralOperation(Enum):
+    """What a region integral reports (ADR 0041).
+
+    Attributes
+    ----------
+    INTEGRAL
+        The integral of the expression over the region (weighted by 2 pi r on
+        axisymmetric models).
+    MEAN
+        The integral divided by the measure of the region.
+    """
+
+    INTEGRAL = "integral"
+    MEAN = "mean"
+
+
+@dataclass(frozen=True, slots=True)
+class RegionIntegral:
+    """An expression integrated over regions at every output instant (ADR 0041).
+
+    Parameters
+    ----------
+    name : Identifier
+        Name of the quantity in the run manifest and the CSV file.
+    expression : Expression
+        Scalar; may read coordinates, ``t``, the fields of every physics and
+        their gradients (``norm(grad(V))``).
+    regions : tuple of Identifier, optional
+        Regions reported one by one and in total; every region of the physics
+        when empty.
+    physics : Identifier or None, optional
+        Physics at whose output instants the integral is evaluated, with the
+        fields it sees; when ``None``, the only physics whose fields the
+        expression reads (the model checks that there is one).
+    operation : IntegralOperation, optional
+        The integral (default) or the mean.
+
+    Raises
+    ------
+    InvariantViolationError
+        If a region repeats.
+    """
+
+    name: Identifier
+    expression: Expression
+    regions: tuple[Identifier, ...] = ()
+    physics: Identifier | None = None
+    operation: IntegralOperation = IntegralOperation.INTEGRAL
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        object.__setattr__(self, "regions", tuple(self.regions))
+        if len(set(self.regions)) != len(self.regions):
+            msg = f"region integral {self.name}: a region repeats"
+            raise InvariantViolationError(msg)
+
+
 @dataclass(frozen=True, slots=True)
 class OutputSettings:
     """How the solved fields are written.
@@ -57,22 +118,31 @@ class OutputSettings:
         of their physics, and over all of them, go to the run manifest (ADR
         0040); :data:`ALL_FIELDS` alone asks for every scalar field. None by
         default.
+    region_integrals : tuple of RegionIntegral, optional
+        Expressions integrated over regions at every output instant (ADR 0041);
+        unique names. None by default.
 
     Raises
     ------
     InvariantViolationError
         If there is no format or one repeats, or a field repeats in
-        ``region_aggregates``.
+        ``region_aggregates``, or a name in ``region_integrals``.
     """
 
     formats: tuple[OutputFormat, ...] = (OutputFormat.XDMF,)
     acceleration: bool = False
     region_aggregates: tuple[str, ...] = ()
+    region_integrals: tuple[RegionIntegral, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "formats", tuple(self.formats))
         object.__setattr__(self, "region_aggregates", tuple(self.region_aggregates))
+        object.__setattr__(self, "region_integrals", tuple(self.region_integrals))
+        names = [item.name for item in self.region_integrals]
+        if len(set(names)) != len(names):
+            msg = "output.region_integrals repeats a name"
+            raise InvariantViolationError(msg)
         if len(set(self.region_aggregates)) != len(self.region_aggregates):
             msg = "output.region_aggregates repeats a field"
             raise InvariantViolationError(msg)

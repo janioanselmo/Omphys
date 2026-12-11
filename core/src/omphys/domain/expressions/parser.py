@@ -99,6 +99,7 @@ FUNCTIONS: dict[str, tuple[int, int | None]] = {
     "grad": (1, 1),
     "dot": (2, 2),
     "inner": (2, 2),
+    "norm": (1, 1),
 }
 """Built-in functions and their numbers of arguments (least, most; ``None``: no limit)."""
 

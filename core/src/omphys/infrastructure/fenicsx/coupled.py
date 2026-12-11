@@ -159,6 +159,7 @@ from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatisti
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
+from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.state import StateVariableOutput, state_variables_of
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
@@ -1114,6 +1115,7 @@ def solve_cluster(
     flows_at: dict[str, float | None] = dict.fromkeys(labels)
     tracked: dict[str, StateVariableOutput] = {}  # state variables (ADR 0038)
     accumulated: dict[str, DerivedOutput] = {}
+    series: dict[str, RegionSeries] = {}  # region aggregates and integrals (ADR 0041)
     with ExitStack() as stack:
         for label, member in members.items():
             assert member.forms is not None
@@ -1144,6 +1146,17 @@ def solve_cluster(
                     for kind in kinds
                 ]
                 energies[label] = []
+            series[label] = stack.enter_context(
+                RegionSeries(
+                    model,
+                    member.context,
+                    member.setup,
+                    member.field_name,
+                    member.variable.si_symbol,
+                    output_dir,
+                    stems[label],
+                )
+            )
             located = points.get(label)
             if located is not None:
                 samplers[label] = stack.enter_context(
@@ -1156,11 +1169,16 @@ def solve_cluster(
                     )
                 )
 
+        def together() -> dict[str, Any]:
+            """Return the fields of the group, by name, for the region integrals."""
+            return {m.field_name: m.u for m in members.values()}
+
         def write(at: float) -> None:
             for label, member in members.items():
                 outputs[label].write(member.u, at)
                 if label in samplers:
                     samplers[label].write(member.u, at)
+                series[label].write(at, member.u, together())
                 if label in tracked:
                     tracked[label].write(at)
                 if member.inertia is not None:
@@ -1193,6 +1211,7 @@ def solve_cluster(
                     outputs[label].write(member.u)
                     if label in samplers:
                         samplers[label].write(member.u, now)
+                    series[label].write(now, member.u, together())
             else:
                 times = step.span.times
                 last = len(times) - 1
@@ -1283,6 +1302,11 @@ def solve_cluster(
                     instants[label] = step.span.end.si_value
                 for label, tracker in tracked.items():
                     accumulated[label] = tracker.keep(step.span.end.si_value)
+            for label, found in series.items():
+                if found:
+                    kept = accumulated.setdefault(label, DerivedOutput())
+                    kept.files.extend(found.files)
+                    kept.quantities.extend(found.keep(instants[label]))
         except SimulationError as error:
             raise SimulationError(f"coupled physics {', '.join(labels)}: {error}") from error
     results: list[MemberResult] = []

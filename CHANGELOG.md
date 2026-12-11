@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `output.region_integrals` (∫f dx or mean of an expression per region), region aggregates of solved fields at every output instant to `<stem>_regions.csv`, and `norm()` with `grad`/`dot`/`inner` wherever derivatives are allowed (`norm(grad(V))`); ADR 0041.
 - Expressions up to 500 000 characters (2000 before), long chains read as balanced trees, and the `pde` boundary flow unit written with the named SI units (`W/m`, not `kg*m/s**3`); ADR 0041.
 - `omphys-bio`: RF ablation example `examples/bio/rf_ablation` (needle in liver, Joule heating with σ(T), bioheat, damage), `linear_in_temperature` for σ(T), Arrhenius pairs for muscle and blood with sources.
 - `omphys-gui` runs (ADR 0036 M1 PR 10): engine settings from `engine.json` or by hand, engine check (`omphys --version`, version skew warned), `omphys run`/`sweep --progress jsonl` through `omphys-runner` with phase, progress bar, log and abort.

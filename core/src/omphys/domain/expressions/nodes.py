@@ -32,7 +32,12 @@ TEST = "test"
 """Name of the test function of a field, ``test(<field>)``, in a weak form (ADR 0026, item 8)."""
 
 VECTOR_FUNCTIONS = ("grad", "dot", "inner")
-"""Vector operators of a weak form (ADR 0026, item 8): ``grad``, ``dot`` and ``inner``."""
+"""Vector operators (ADR 0026, item 8; ADR 0041): ``grad``, ``dot`` and ``inner``.
+
+Allowed in a weak contribution and wherever the scope allows derivatives."""
+
+NORM = "norm"
+"""Euclidean norm of a vector, or absolute value of a scalar (ADR 0041)."""
 
 
 class Dependence(Enum):

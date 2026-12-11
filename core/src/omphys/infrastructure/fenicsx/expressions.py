@@ -283,7 +283,20 @@ def _functions() -> dict[str, Callable[..., Any]]:
         "grad": ufl.grad,
         "dot": ufl.dot,
         "inner": ufl.inner,
+        "norm": _norm,
     }
+
+
+def _norm(value: Any) -> Any:
+    """Euclidean norm of a UFL vector, absolute value of a scalar (ADR 0041).
+
+    ``sqrt(inner(v, v))``: its derivative is infinite where ``v`` vanishes.
+    """
+    import ufl
+
+    if ufl.shape(value):
+        return ufl.sqrt(ufl.inner(value, value))
+    return abs(value)
 
 
 @dataclass(frozen=True, slots=True)

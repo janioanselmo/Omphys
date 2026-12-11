@@ -535,6 +535,21 @@ def _xdmf_only() -> list[FormatName]:
     return ["xdmf"]
 
 
+class RegionIntegralDoc(_Strict):
+    """An expression integrated over regions at every output instant (ADR 0041).
+
+    ``expression`` may read coordinates, ``t``, every field and its gradient
+    (``norm(grad(V))``); ``operation`` is ``integral`` (default) or ``mean``;
+    ``regions`` default to those of the physics; ``physics`` may be left out when
+    the expression reads the fields of one physics only.
+    """
+
+    expression: str
+    regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
+    physics: str | None = Field(default=None, json_schema_extra=picks("physics"))
+    operation: Literal["integral", "mean"] = "integral"
+
+
 class OutputDoc(_Strict):
     """Field output: the file ``formats`` the solved fields are written in.
 
@@ -543,7 +558,10 @@ class OutputDoc(_Strict):
     ``acceleration: true`` also writes the acceleration of fields solved with
     inertia (ADR 0028); their velocity is always written. ``region_aggregates``
     lists scalar fields (solved or derived) whose minimum, maximum and mean over
-    each region go to the run manifest, or ``all`` for every one (ADR 0040).
+    each region go to the run manifest, or ``all`` for every one (ADR 0040);
+    those of solved fields at every instant written, to ``<stem>_regions.csv``
+    (ADR 0041). ``region_integrals`` maps names to expressions integrated over
+    regions at the same instants (ADR 0041).
     """
 
     formats: Annotated[list[FormatName], BeforeValidator(_as_list), OneOrList] = Field(
@@ -551,6 +569,7 @@ class OutputDoc(_Strict):
     )
     acceleration: bool = False
     region_aggregates: Literal["all"] | list[str] = Field(default_factory=list)
+    region_integrals: dict[str, RegionIntegralDoc] = Field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- verification
