@@ -31,13 +31,15 @@ core, the module and dolfinx from one channel, and the Linux and macOS installer
   `context`, because the packages require Python ≥ 3.12 (pyproject `requires-python`),
   above conda-forge's global minimum; drop the override if conda-forge's minimum reaches it.
 - Source: the sdist on PyPI, so the conda package is built from the same file as the PyPI
-  release. The `sha256` is a placeholder (64 zeros) until the version is on PyPI.
+  release. The `sha256` is that of the sdist on PyPI, filled by `update_sha.py` (64 zeros
+  only between a version bump and its release).
 - Run requirements: the package's `dependencies` from `pyproject.toml`, written as conda
   specs (`pydantic >=2.9`); the core adds the FEM stack. **MPI:** no implementation is
   pinned; `fenics-dolfinx` is built by conda-forge in MPICH and Open MPI variants and brings
   one. Choose it by naming it, as `environment.yml` does:
   `conda install -c conda-forge omphys-heat mpich`.
-- Tests: imports (with `pip check`), `omphys --version` and `omphys modules` for the core,
+- Tests: imports (with `pip check`), `omphys --help`, `omphys --version` and `omphys modules`
+  for the core,
   plus `import dolfinx, gmsh, petsc4py, slepc4py, ufl`; for a module, that
   `omphys modules` lists it as `ok`.
 - Maintainer: `janioanselmo`.
