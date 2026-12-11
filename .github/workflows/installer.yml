@@ -105,7 +105,8 @@ jobs:
           mkdir -p "$HOME"
           prefix="$RUNNER_TEMP/omphys-$VERSION" # conda refuses spaces in a prefix
           start=$(date +%s)
-          env -u CONDA_PREFIX -u MAMBA_ROOT_PREFIX PATH=/usr/bin:/bin \
+          # A clean environment (no conda variables, no XDG_CONFIG_HOME of the runner).
+          env -i HOME="$HOME" PATH=/usr/bin:/bin \
             bash "assets/Omphys-$VERSION-Linux-x86_64.sh" -b -p "$prefix"
           seconds=$(( $(date +%s) - start ))
           kb=$(du -sk "$prefix" | cut -f1)
