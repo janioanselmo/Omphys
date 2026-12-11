@@ -64,7 +64,11 @@ quasi-statically at each instant from the previous one (loads that grow with
 ``linear_elastic``, ``saint_venant_kirchhoff`` and ``neo_hookean``: the
 out-of-plane stretch :math:`\lambda_3` of the thin plate follows, at each point,
 from :math:`S_{33} = 0` (in closed form for Saint Venant-Kirchhoff, by a local
-Newton iteration for neo-Hookean), and its thickness changes with it.
+Newton iteration for neo-Hookean), and its thickness changes with it. With
+``dynamics: dynamic`` the hyperelastic models are solved with inertia too
+(nonlinear elastodynamics, :math:`\rho \ddot{\mathbf{u}} - \operatorname{Div}
+\mathbf{P} = \mathbf{f}_0`): generalized-alpha with Newton's method at every
+step (ADR 0028, note of 2026-12-11).
 
 Nearly incompressible and incompressible materials (ADR 0037): the option
 ``formulation: mixed`` solves the displacement together with the pressure
