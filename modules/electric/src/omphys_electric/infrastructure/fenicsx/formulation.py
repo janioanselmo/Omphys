@@ -56,8 +56,10 @@ with its orientation, and the power the contact dissipates,
 :math:`\int_\Gamma g_c (V_a - V_b)^2 \, dS = \int_\Gamma R_c J_n^2 \, dS`, as
 ``contact_power`` (W, or W/m on plane 2D models).
 
-The current density :math:`\mathbf{J} = -\sigma \nabla V` (A/m²) is written after
-the solve as the derived field ``current_density``
+The current density :math:`\mathbf{J} = -\sigma \nabla V` (A/m²), the electric
+field :math:`\mathbf{E} = -\nabla V` and its norm :math:`|\mathbf{E}|` (V/m) are
+written after the solve as the derived fields ``current_density``,
+``electric_field`` and ``electric_field_norm``
 (:meth:`ElectricFenicsxFormulation.derived_fields`), in discontinuous Lagrange
 elements of one degree less than the potential's. dolfinx and ufl are imported
 inside the methods.
@@ -256,40 +258,53 @@ class ElectricFenicsxFormulation:
     def derived_fields(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> list[DerivedField]:
-        """Return the current density ``J = -sigma grad V`` (A/m^2), ``current_density``.
+        """Return ``current_density`` (A/m^2), ``electric_field``, ``electric_field_norm`` (V/m).
 
-        One component per coordinate (``(J_r, J_z)`` on axisymmetric models, a
-        scalar ``J_x`` in 1D), in discontinuous Lagrange elements of one degree
-        less than the potential's (DG0 for P1): the space the gradient of the
-        discrete potential lives in, so with a conductivity constant in each
-        cell the field is ``-sigma grad V_h`` exactly, and it keeps the jumps of
-        the tangential current between materials and of the field across a
-        contact (``u`` is then the broken potential, cell by cell). With
-        ``sigma(V)`` or ``sigma(T)`` the conductivity of the solution is used and
-        the field is its L2 projection. Through a boundary, the consistent
-        ``current`` is the one to integrate, not this field.
+        ``J = -sigma grad V`` and ``E = -grad V`` have one component per
+        coordinate (``(J_r, J_z)`` on axisymmetric models, a scalar ``J_x`` in
+        1D), in discontinuous Lagrange elements of one degree less than the
+        potential's (DG0 for P1): the space the gradient of the discrete
+        potential lives in, so ``E`` is ``-grad V_h`` exactly and, with a
+        conductivity constant in each cell, ``J`` is ``-sigma grad V_h`` exactly;
+        they keep the jumps of the tangential current between materials and of
+        the field across a contact (``u`` is then the broken potential, cell by
+        cell). With ``sigma(V)`` or ``sigma(T)`` the conductivity of the solution
+        is used and ``J`` is its L2 projection. ``|E|`` is interpolated in the same
+        space from ``E`` (exact at its nodes; constant per cell for P1). Through a
+        boundary, the consistent ``current`` is the one to integrate, not ``J``.
 
         Raises
         ------
         SimulationError
-            If the projection does not converge.
+            If a projection does not converge.
         """
         import ufl
+        from dolfinx import fem
 
         if context.material_tables(CONDUCTIVITY):
             sigma = context.material_expression(CONDUCTIVITY, {FIELD: u})
         else:
             sigma = context.material_field(CONDUCTIVITY)
-        current = -sigma * ufl.grad(u)
+        gradient = ufl.grad(u)
         degree = u.function_space.ufl_element().embedded_superdegree - 1
-        dimension = len(current)
+        dimension = len(gradient)
+        current, field = -sigma * gradient, -gradient
         if dimension == 1:
             element: Any = ("DG", degree)
-            current = current[0]
+            current, field = current[0], field[0]
         else:
             element = ("DG", degree, (dimension,))
         density = project(context, current, element, f"omphys_j_{setup.label}_")
-        return [DerivedField("current_density", "A/m^2", density)]
+        electric = project(context, field, element, f"omphys_e_{setup.label}_")
+        norm_space = fem.functionspace(context.mesh, ("DG", degree))
+        norm = fem.Function(norm_space)
+        magnitude = abs(electric) if dimension == 1 else ufl.sqrt(ufl.dot(electric, electric))
+        norm.interpolate(fem.Expression(magnitude, norm_space.element.interpolation_points))
+        return [
+            DerivedField("current_density", "A/m^2", density),
+            DerivedField("electric_field", "V/m", electric),
+            DerivedField("electric_field_norm", "V/m", norm),
+        ]
 
     @staticmethod
     def gradient_current(
@@ -366,7 +381,7 @@ def project(context: FenicsxContext, expression: Any, element: Any, prefix: str)
     result = solution[0] if isinstance(solution, tuple) else solution
     reason = problem.solver.getConvergedReason()
     if reason < 0:
-        msg = f"projection of the current density did not converge (PETSc reason {reason})"
+        msg = f"projection of a derived field did not converge (PETSc reason {reason})"
         raise SimulationError(msg)
     return result
 

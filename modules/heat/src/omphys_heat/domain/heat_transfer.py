@@ -4,10 +4,12 @@ Strong form, for temperature :math:`T` in K:
 
 .. math::
 
-    \rho c_p \frac{\partial T}{\partial t} - \nabla \cdot (k \nabla T) = Q
+    \rho c_p \left( \frac{\partial T}{\partial t} + \mathbf{u} \cdot \nabla T \right)
+    - \nabla \cdot (k \nabla T) = Q
 
-with fixed temperature, heat flux, convection and surface radiation on the
-outer boundaries, and a fixed temperature or a surface heat source on the
+with :math:`\mathbf{u}` a given velocity (m/s, source ``advection``, ADR 0040; zero
+without one: conduction only) and fixed temperature, heat flux, convection and
+surface radiation on the outer boundaries, and a fixed temperature or a surface heat source on the
 interfaces between regions (ADR 0020; the field stays continuous across
 them). A thermal contact resistance on an interface breaks the temperature
 there: the heat flux crossing it is :math:`(T_a - T_b)/R_c`, from the first
@@ -24,19 +26,35 @@ Surface-to-surface radiation (``surface_to_surface``, ADR 0022) is validated
 here (:mod:`omphys_heat.domain.surface_to_surface`) and solved by the heat formulation
 with one patch per facet, per agglomerated group of facets or per named boundary
 (ADR 0022 PRs 4 to 6).
+
+The ``advection`` source (ADR 0040) carries the heat with a prescribed velocity,
+whose components are named after the coordinates of the model's space
+(``velocity_x``, ``velocity_y``, ``velocity_z``; ``velocity_r`` and ``velocity_z`` on
+``2d_axisymmetric`` models); components not given are zero. A component may be an
+expression in space and time or read another physics' field, never the temperature.
+It is stabilised by the streamline-upwind Petrov-Galerkin method (SUPG), on by
+default (``streamline_stabilization`` :data:`DEFAULT_STREAMLINE_STABILIZATION`, as
+in ``species_transport``), and off by default in a transient step whose velocity
+depends on time, where asking for it is refused. Advection needs ``density`` and
+``heat_capacity`` in stationary studies too.
 """
 
 from __future__ import annotations
 
-from omphys.domain.expressions import Dependence
+from collections.abc import Iterator
+
+from omphys.domain.expressions import Dependence, Expression
+from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryConditionKind,
     BoundaryConditionType,
     DiscretizationSection,
     FieldVariable,
+    Finding,
     ParameterKind,
     ParameterSpec,
     PhysicsInterface,
+    PhysicsSetup,
     Placement,
     SourceType,
 )
@@ -59,10 +77,65 @@ def _non_negative(unit: str) -> Quantity:
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
 ANYTHING = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
 
+DEFAULT_STREAMLINE_STABILIZATION = 1.0
+"""SUPG factor when the advection source gives none (ADR 0040), dimensionless.
+
+Off (0) instead in a transient step whose velocity depends on time.
+"""
+VELOCITY_COMPONENTS = ("velocity_x", "velocity_y", "velocity_z", "velocity_r")
+"""Names of the velocity components a model may give (those of its space's coordinates)."""
+
+
+def _velocity(name: str) -> ParameterSpec:
+    axis = name.removeprefix("velocity_")
+    return _spec(
+        name,
+        "m/s",
+        f"Velocity component along {axis}; zero when not given. May read another "
+        "physics' field, not the temperature.",
+        required=False,
+        varies_in=ANYTHING,
+    )
+
+
+def advection_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Check the advection sources (ADR 0040).
+
+    At most one per physics; velocity components only along the coordinates of
+    the model's space; a velocity that does not read the temperature itself
+    (the advective term must stay linear in it).
+    """
+    indices = [i for i, s in enumerate(setup.sources) if str(s.type) == "advection"]
+    if len(indices) > 1:
+        yield Finding(f"at most one advection source, got {len(indices)}", ("sources",))
+    allowed = {f"velocity_{name}" for name in space.coordinates}
+    own = {str(variable.name) for variable in setup.interface.variables}
+    for index in indices:
+        parameters = setup.sources[index].parameters
+        for name in (str(n) for n in parameters.names):
+            if not name.startswith("velocity_"):
+                continue
+            if name not in allowed:
+                yield Finding(
+                    f"advection: {name} is not a coordinate of the {space.value} space; "
+                    f"velocity components: {', '.join(sorted(allowed))}",
+                    ("sources", index, name),
+                )
+                continue
+            value = parameters.value(name)
+            if isinstance(value, Expression) and own & set(value.fields):
+                yield Finding(
+                    f"advection: {name} may not depend on the temperature it carries",
+                    ("sources", index, name),
+                )
+
 
 HEAT_TRANSFER = PhysicsInterface(
     name=Identifier("heat_transfer"),
-    description="Heat transfer by conduction, with convection and radiation on boundaries.",
+    description=(
+        "Heat transfer by conduction and advection by a given velocity, with convection "
+        "and radiation on boundaries."
+    ),
     variables=(
         FieldVariable(
             Identifier("temperature"),
@@ -221,6 +294,28 @@ HEAT_TRANSFER = PhysicsInterface(
             ),
             description="Volumetric heat source Q.",
         ),
+        SourceType(
+            Identifier("advection"),
+            (
+                *(_velocity(name) for name in VELOCITY_COMPONENTS),
+                _spec(
+                    "streamline_stabilization",
+                    "",
+                    (
+                        "Factor on the SUPG parameter: 0 switches it off, 1 is optimal and "
+                        "the default (0 by default in a transient step with a velocity "
+                        "that depends on time)."
+                    ),
+                    required=False,
+                    minimum=Quantity.dimensionless(0),
+                    maximum=Quantity.dimensionless(2),
+                ),
+            ),
+            description=(
+                "Heat carried by a given velocity u, rho c_p u . grad T (at most one per "
+                "physics), stabilised by SUPG by default (ADR 0040)."
+            ),
+        ),
     ),
     material_properties=(
         _spec(
@@ -232,7 +327,7 @@ HEAT_TRANSFER = PhysicsInterface(
         _spec(
             "density",
             "kg/m**3",
-            "Density rho; needed by transient studies.",
+            "Density rho; needed by transient studies and by advection.",
             required=False,
             needed_by_transient=True,
             minimum=_non_negative("kg/m**3"),
@@ -240,7 +335,7 @@ HEAT_TRANSFER = PhysicsInterface(
         _spec(
             "heat_capacity",
             "J/(kg*K)",
-            "Specific heat capacity c_p; needed by transient studies.",
+            "Specific heat capacity c_p; needed by transient studies and by advection.",
             required=False,
             needed_by_transient=True,
             minimum=_non_negative("J/(kg*K)"),
@@ -254,5 +349,5 @@ HEAT_TRANSFER = PhysicsInterface(
             "Patches, view factors and cache of surface-to-surface radiation (ADR 0022).",
         ),
     ),
-    rules=(surface_to_surface_rules,),
+    rules=(surface_to_surface_rules, advection_rules),
 )
