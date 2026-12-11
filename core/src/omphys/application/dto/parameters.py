@@ -6,8 +6,9 @@ in which
 
 - every value written ``$name`` or ``$(expression)`` is replaced by the value
   (``"0.1 m"``; a number when dimensionless), and
-- every ``{expression: "..."}`` (and a ``verification.solution`` written as
-  text) has the parameter names replaced by literals (``(0.1[m])``),
+- every ``{expression: "..."}`` (and a ``verification.solution`` or a state
+  variable's ``rate`` written as text) has the parameter names replaced by
+  literals (``(0.1[m])``),
 
 so the rest of the pipeline (schema, conversion, geometry adapters, modules)
 sees ordinary constants. The ``sweep`` block is read here too. Nothing in the
@@ -43,6 +44,8 @@ from omphys.domain.sweep import (
 PARAMETERS_KEY = "parameters"
 SWEEP_KEY = "sweep"
 EXPRESSION_KEY = "expression"
+STATES_KEY = "state_variables"
+"""The rate of a state variable (ADR 0042) is an expression written as plain text."""
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -255,8 +258,10 @@ def _walk(
         out = {}
         for key, item in value.items():
             where = (*location, key)
-            if (key == EXPRESSION_KEY and isinstance(item, str)) or (
-                location == ("verification",) and key == "solution" and isinstance(item, str)
+            if isinstance(item, str) and (
+                key == EXPRESSION_KEY
+                or (location == ("verification",) and key == "solution")
+                or (len(location) == 2 and location[0] == STATES_KEY and key == "rate")
             ):
                 out[key] = _expression(item, where, values, problems)
             else:

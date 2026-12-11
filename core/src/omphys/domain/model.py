@@ -15,7 +15,10 @@ from enum import Enum
 
 from omphys.domain.coupling import CouplingRole, CouplingSetup, coupled_groups
 from omphys.domain.expressions import (
+    CONSTANTS,
+    COORDINATES,
     TABLE_TIME,
+    TIME,
     Dependence,
     Expression,
     ExpressionError,
@@ -39,6 +42,7 @@ from omphys.domain.physics import (
     PlacedSpecification,
     Placement,
     Severity,
+    StateVariableSpec,
     ValuedSpecification,
 )
 from omphys.domain.results import IntegralOperation, OutputSettings, Probe, RegionIntegral
@@ -283,6 +287,11 @@ class SimulationModel:
     couplings : tuple of CouplingSetup, optional
         Coupling terms between physics (ADR 0018); unique labels. Dependences
         through material tables and expressions need no entry here.
+    state_variables : tuple of StateVariableSpec, optional
+        Pointwise ODEs written by the user (ADR 0042), each carried by a
+        physics. To the rest of the model a state variable is a field of its
+        carrier: expressions read it by name, and a physics that reads it is
+        solved after (or with) the carrier.
 
     Raises
     ------
@@ -325,10 +334,11 @@ class SimulationModel:
     probes: tuple[Probe, ...] = ()
     output: OutputSettings = field(default_factory=OutputSettings)
     couplings: tuple[CouplingSetup, ...] = ()
+    state_variables: tuple[StateVariableSpec, ...] = ()
 
     def __post_init__(self) -> None:
         """Check that the parts fit together."""
-        for attr in ("materials", "physics", "studies", "probes", "couplings"):
+        for attr in ("materials", "physics", "studies", "probes", "couplings", "state_variables"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         problems = [
             *self._check_labels(),
@@ -336,6 +346,7 @@ class SimulationModel:
             *self._check_physics_references(),
             *self._check_material_properties(),
             *self._check_couplings(),
+            *self._check_state_variables(),
             *self._check_field_needs(),
             *self._check_studies(),
             *self._check_varying_values(),
@@ -518,7 +529,32 @@ class SimulationModel:
             p.label
             for p in self.physics
             if any(str(v.name) == wanted for v in p.interface.variables)
+            or any(str(s.name) == wanted and s.physics == p.label for s in self.state_variables)
         )
+
+    def own_fields(self, setup: PhysicsSetup) -> set[Identifier]:
+        """Names a physics holds itself: its solved fields and the state variables it carries."""
+        own = {v.name for v in setup.interface.variables}
+        own.update(s.name for s in self.state_variables if s.physics == setup.label)
+        return own
+
+    def state_variables_of(self, label: Identifier | str) -> tuple[StateVariableSpec, ...]:
+        """State variables carried by a physics (ADR 0042), in model order."""
+        wanted = Identifier(str(label))
+        return tuple(s for s in self.state_variables if s.physics == wanted)
+
+    def state_scope(self, spec: StateVariableSpec) -> Scope:
+        """Scope of a state variable's rate (ADR 0042).
+
+        The fields its carrier sees (its own and the other physics') with their
+        gradients, every state variable, the coordinates and ``t``.
+        """
+        fields = {str(n): v.dimension for n, v in self._field_units().items()}
+        solved = [str(n) for n, v in self._field_units().items() if not self._is_state(n)]
+        return Scope.of(fields, self.geometry.space.coordinates, derivatives=solved)
+
+    def _is_state(self, name: Identifier | str) -> bool:
+        return any(str(s.name) == str(name) for s in self.state_variables)
 
     def coupling_regions(self, coupling: CouplingSetup) -> tuple[Identifier, ...]:
         """Regions where a coupling acts: its own list, or where every bound physics applies."""
@@ -548,7 +584,7 @@ class SimulationModel:
         """
         needs: list[FieldNeed] = []
         for setup in self.physics:
-            own = {v.name for v in setup.interface.variables}
+            own = self.own_fields(setup)
             base: ProblemPath = ("physics", str(setup.label))
             for item in setup.varying_values:
                 assert isinstance(item.value, Expression)
@@ -574,6 +610,18 @@ class SimulationModel:
             )
         for coupling in self.couplings:
             needs.extend(self._coupling_needs(coupling))
+        labels = {p.label: p for p in self.physics}
+        for spec in self.state_variables:  # ADR 0042: the rate is evaluated with the carrier
+            carrier = labels.get(spec.physics)
+            if carrier is None:
+                continue
+            own = self.own_fields(carrier)
+            path: ProblemPath = ("state_variables", str(spec.name), "rate")
+            needs.extend(
+                FieldNeed(spec.physics, Identifier(name), f"state variable {spec.name}", path)
+                for name in spec.rate.fields
+                if Identifier(name) not in own
+            )
         return tuple(needs)
 
     def solve_plan(self, study: Study, step: Step) -> SolvePlan:
@@ -660,7 +708,7 @@ class SimulationModel:
         labels = {p.label: p for p in self.physics}
         for target in coupling.targets:
             setup = labels.get(target)
-            own = {v.name for v in setup.interface.variables} if setup else set()
+            own = self.own_fields(setup) if setup else set()
             needs.extend(
                 FieldNeed(target, read.field, f"coupling {coupling.label}", path)
                 for read in interface.reads
@@ -959,12 +1007,72 @@ class SimulationModel:
                     )
         return problems
 
+    def _check_state_variables(self) -> list[Located]:
+        """Check each state variable (ADR 0042): name, carrier, regions, rate and initial value."""
+        problems: list[Located] = []
+        labels = {p.label: p for p in self.physics}
+        solved = {v.name for p in self.physics for v in p.interface.variables}
+        reserved = {*COORDINATES, TIME, TABLE_TIME, *CONSTANTS}
+        for name in _repeated(s.name for s in self.state_variables):
+            problems.append((f"state variable {name} is declared more than once", ()))
+        for spec in self.state_variables:
+            path: ProblemPath = ("state_variables", str(spec.name))
+            where = f"state variable {spec.name}"
+            if spec.name in solved or str(spec.name) in reserved:
+                what = "a solved field" if spec.name in solved else "a reserved name"
+                problems.append((f"{where}: {spec.name} is {what}; choose another name", path))
+                continue
+            carrier = labels.get(spec.physics)
+            if carrier is None:
+                msg = f"{where}: unknown physics {spec.physics}; physics: {_listing(labels)}"
+                problems.append((msg, (*path, "physics")))
+                continue
+            covered = set(self.regions_of(carrier))
+            for region in spec.regions:
+                if region not in self.geometry.region_names:
+                    problems.append((f"{where}: unknown region {region}", (*path, "regions")))
+                elif region not in covered:
+                    msg = (
+                        f"{where}: region {region} is outside physics {carrier.label} "
+                        f"(regions: {_listing(self.regions_of(carrier))})"
+                    )
+                    problems.append((msg, (*path, "regions")))
+            try:
+                rate = check(spec.rate, self.state_scope(spec))
+            except DomainError as error:
+                problems.append((f"{where}: rate: {error}", (*path, "rate")))
+            else:
+                if rate.dimension != spec.rate_dimension:
+                    msg = (
+                        f"{where}: the rate has the dimension of {rate.dimension}, not that "
+                        f"of {spec.unit} per second"
+                    )
+                    problems.append((msg, (*path, "rate")))
+            if isinstance(spec.initial, Expression):
+                try:
+                    initial = check(spec.initial, Scope.of({}, self.geometry.space.coordinates))
+                except DomainError as error:
+                    problems.append((f"{where}: initial: {error}", (*path, "initial")))
+                else:
+                    if (
+                        initial.dimension != spec.dimension
+                        or Dependence.TIME in initial.depends_on
+                    ):
+                        msg = (
+                            f"{where}: the initial value must be in {spec.unit} and may vary "
+                            "only in space"
+                        )
+                        problems.append((msg, (*path, "initial")))
+        return problems
+
     def _field_units(self) -> dict[Identifier, FieldVariable]:
         """Every field solved in the model, by name (the first physics that solves it)."""
         units: dict[Identifier, FieldVariable] = {}
         for setup in self.physics:
             for variable in setup.interface.variables:
                 units.setdefault(variable.name, variable)
+        for spec in self.state_variables:  # ADR 0042
+            units.setdefault(spec.name, FieldVariable(spec.name, spec.unit))
         return units
 
     def _check_field_needs(self) -> list[Located]:
@@ -1006,6 +1114,8 @@ class SimulationModel:
                 )
         for setup in self.physics:
             for variable in setup.other_fields:
+                if variable.name in self.own_fields(setup):  # a state it carries (ADR 0042)
+                    continue
                 solvers = [s for s in self.solvers_of(variable.name) if s != setup.label]
                 given = units.get(variable.name)
                 if not solvers or given is None:
@@ -1256,7 +1366,7 @@ class SimulationModel:
         """
         problems: list[Located] = []
         for setup in self.physics:
-            own = {v.name for v in setup.interface.variables}
+            own = self.own_fields(setup)
             base: ProblemPath = ("physics", str(setup.label))
             reader_regions = self.regions_of(setup)
             specs = [s.name for s in setup.interface.material_properties]
