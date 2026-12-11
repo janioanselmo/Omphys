@@ -1,5 +1,10 @@
 """Steps shared by the Gmsh meshers: mesh settings, MPI-safe building and conversion to dolfinx.
 
+Each source builds its geometry through a :class:`GmshPlan`: the same named
+Gmsh model (physical groups for regions, boundaries and restricted
+interfaces) feeds the solver (:func:`mesh_plan`, with dolfinx) and the
+geometry preview (``omphys.infrastructure.gmsh.preview``, Gmsh only).
+
 Interfaces between regions (ADR 0020) are found here, after distribution,
 from the cell tags: the same code for every geometry source.
 
@@ -10,12 +15,70 @@ Gmsh, dolfinx, numpy and mpi4py are imported inside the functions
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
+from omphys.infrastructure.engine import engine_missing
+
+
+@dataclass(frozen=True, slots=True)
+class GmshPlan:
+    """How to build a model's named geometry in Gmsh, checked and ready to run.
+
+    Parameters
+    ----------
+    dimension : int
+        Dimension of the regions (1, 2 or 3).
+    build : callable
+        ``build(gmsh, generate)``, called once Gmsh is initialised (on rank 0
+        under MPI): adds the model, its entities and the physical groups of
+        the regions, the outer boundaries and the restricted interfaces (the
+        tags of :func:`model_tags`), applies the mesh settings and generates
+        the mesh up to dimension ``generate`` (a mesh file is read as it is).
+        Returns the report of how the source was mapped (RF-31).
+    selectors : Mapping of str to Any, optional
+        Selector of each restricted interface (``geometry.source.interfaces``),
+        for the report.
+    scale : float, optional
+        Factor that takes the coordinates of the built mesh to metres (a mesh
+        file in millimetres); 1 for sources built in metres.
+    """
+
+    dimension: int
+    build: Callable[[Any, int], dict[str, Any]]
+    selectors: Mapping[str, Any] = field(default_factory=dict)
+    scale: float = 1.0
+
+
+def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
+    """Build the plan on rank 0, mesh it fully and distribute it as a dolfinx mesh.
+
+    The interfaces are not tagged yet (:func:`tag_interfaces`), and the
+    coordinates are not scaled by ``plan.scale``.
+
+    Raises
+    ------
+    SimulationError
+        On every process, if the plan cannot be built, or if the engine is missing.
+    """
+    try:
+        import gmsh
+        from mpi4py import MPI
+    except ImportError as error:
+        raise engine_missing(error) from error
+
+    comm = MPI.COMM_WORLD
+    region_tags, boundary_tags, _ = model_tags(model)
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        report = on_root(comm, lambda: plan.build(gmsh, plan.dimension))
+        return to_dolfinx(gmsh, comm, plan.dimension, region_tags, boundary_tags, report)
+    finally:
+        gmsh.finalize()
 
 
 def check_mesh_settings(model: SimulationModel) -> None:

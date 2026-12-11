@@ -59,13 +59,13 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError, Quantity
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.common import (
+    GmshPlan,
     apply_mesh_settings,
     check_mesh_settings,
+    mesh_plan,
     model_tags,
-    on_root,
     outer_boundary_names,
     tag_interfaces,
-    to_dolfinx,
 )
 
 FORMATS = {".step": "step", ".stp": "step", ".iges": "iges", ".igs": "iges", ".brep": "brep"}
@@ -291,39 +291,40 @@ class GmshCadMesher:
             another, a solid (face) has no region, the file does not fit the
             space, or the file cannot be read.
         """
+        plan = self.plan(model, source, base_dir)
+        meshed = mesh_plan(plan, model)
+        return tag_interfaces(meshed, model, model_tags(model)[2], plan.selectors)
+
+    def plan(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> GmshPlan:
+        """Check ``source`` and return how to build the named CAD geometry in Gmsh.
+
+        Raises
+        ------
+        SimulationError
+            If the source is invalid or a mesh setting is not supported yet;
+            the plan's ``build`` raises it for the problems found in the file.
+        """
         if source is None:  # pragma: no cover - GmshMesher dispatches on "cad"
             msg = "geometry.source is required"
             raise SimulationError(msg)
         cad = parse_cad_source(model, source, base_dir)
         check_mesh_settings(model)
-        try:
-            import gmsh
-            from mpi4py import MPI
-        except ImportError as error:
-            raise engine_missing(error) from error
-
-        comm = MPI.COMM_WORLD
         region_tags, boundary_tags, interface_tags = model_tags(model)
-        gmsh.initialize()
-        try:
-            gmsh.option.setNumber("General.Terminal", 0)
 
-            def build() -> dict[str, Any]:
-                gmsh.model.add(str(model.name))
-                dim, entities = _import(gmsh, cad)
-                _check_fits_space(gmsh, cad, dim)
-                report = _map(gmsh, cad, entities, region_tags, boundary_tags)
-                _map_interfaces(gmsh, cad, model, region_tags, interface_tags)
-                apply_mesh_settings(gmsh, model)
-                gmsh.model.mesh.generate(cad.dim)
-                return report
+        def build(gmsh: Any, generate: int) -> dict[str, Any]:
+            gmsh.model.add(str(model.name))
+            dim, entities = _import(gmsh, cad)
+            _check_fits_space(gmsh, cad, dim)
+            report = _map(gmsh, cad, entities, region_tags, boundary_tags)
+            _map_interfaces(gmsh, cad, model, region_tags, interface_tags)
+            apply_mesh_settings(gmsh, model)
+            gmsh.model.mesh.generate(generate)
+            return report
 
-            report = on_root(comm, build)
-            meshed = to_dolfinx(gmsh, comm, cad.dim, region_tags, boundary_tags, report)
-        finally:
-            gmsh.finalize()
         selectors = {name: describe(s) for name, s in cad.spec.interfaces.items()}
-        return tag_interfaces(meshed, model, interface_tags, selectors)
+        return GmshPlan(cad.dim, build, selectors)
 
 
 def _import(gmsh: Any, cad: CadFile) -> tuple[int, dict[int, str]]:

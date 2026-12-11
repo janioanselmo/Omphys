@@ -41,12 +41,12 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.common import (
+    GmshPlan,
     check_mesh_settings,
+    mesh_plan,
     model_tags,
-    on_root,
     outer_boundary_names,
     tag_interfaces,
-    to_dolfinx,
 )
 
 _SIMPLICES = {1: "Line", 2: "Triangle", 3: "Tetrahedron"}
@@ -147,41 +147,46 @@ class GmshMeshFileReader:
             the elements are not first-order simplices, a boundary group is not
             on the outer surface, or (2d_axisymmetric) the mesh reaches r < 0.
         """
+        plan = self.plan(model, source, base_dir)
+        meshed = mesh_plan(plan, model)
+        if plan.scale != 1.0:
+            meshed.handle.mesh.geometry.x[:] *= plan.scale
+        _check_outer(meshed, meshed.boundary_tags)
+        if model.geometry.space is Space.AXISYMMETRIC:
+            _check_radius(meshed)
+        return tag_interfaces(meshed, model, model_tags(model)[2], plan.selectors)
+
+    def plan(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> GmshPlan:
+        """Check ``source`` and return how to read the mesh and name its groups in Gmsh.
+
+        The plan's ``build`` opens the file and replaces its physical groups by
+        those of the regions, boundaries and restricted interfaces; the mesh is
+        not generated again.
+
+        Raises
+        ------
+        SimulationError
+            If the source is invalid or a mesh setting is not supported yet;
+            the plan's ``build`` raises it for the problems found in the file.
+        """
         if source is None:  # pragma: no cover - GmshMesher dispatches on "mesh"
             msg = "geometry.source is required"
             raise SimulationError(msg)
         spec = parse_mesh_source(model, source, base_dir)
         check_mesh_settings(model)
-        try:
-            import gmsh
-            from mpi4py import MPI
-        except ImportError as error:
-            raise engine_missing(error) from error
-
-        comm = MPI.COMM_WORLD
         dimension = model.geometry.space.dimension
         region_tags, boundary_tags, interface_tags = model_tags(model)
         restricted = {name: interface_tags[name] for name in spec.spec.interfaces}
-        gmsh.initialize()
-        try:
-            gmsh.option.setNumber("General.Terminal", 0)
 
-            def build() -> dict[str, Any]:
-                gmsh.open(str(spec.path))
-                _check_elements(gmsh, dimension, spec)
-                return _map(gmsh, spec, dimension, region_tags, boundary_tags, restricted, model)
+        def build(gmsh: Any, generate: int) -> dict[str, Any]:
+            gmsh.open(str(spec.path))
+            _check_elements(gmsh, dimension, spec)
+            return _map(gmsh, spec, dimension, region_tags, boundary_tags, restricted, model)
 
-            report = on_root(comm, build)
-            meshed = to_dolfinx(gmsh, comm, dimension, region_tags, boundary_tags, report)
-        finally:
-            gmsh.finalize()
-        if spec.scale != 1.0:
-            meshed.handle.mesh.geometry.x[:] *= spec.scale
-        _check_outer(meshed, boundary_tags)
-        if model.geometry.space is Space.AXISYMMETRIC:
-            _check_radius(meshed)
         selectors = {name: groups for name, groups in spec.spec.interfaces.items()}
-        return tag_interfaces(meshed, model, interface_tags, selectors)
+        return GmshPlan(dimension, build, selectors, spec.scale)
 
 
 def _check_elements(gmsh: Any, dimension: int, spec: MeshFile) -> None:

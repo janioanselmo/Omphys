@@ -18,6 +18,7 @@ from omphys.application.use_cases.list_modules import (
     list_interfaces,
     list_modules,
 )
+from omphys.application.use_cases.preview_model import PreviewReport, preview_model
 from omphys.application.use_cases.run_model import RunReport, run_model
 from omphys.application.use_cases.sweep_model import SerialPointRunner, SweepReport, sweep_model
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
@@ -30,6 +31,7 @@ from omphys.infrastructure.gmsh.cad import CadEntity, inventory
 from omphys.infrastructure.gmsh.mesher import GmshMesher
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
 from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
+from omphys.infrastructure.gmsh.preview import GmshPreviewer
 from omphys.infrastructure.gmsh.stl import STL_SUFFIX, stl_inventory
 from omphys.infrastructure.io.manifest import (
     CsvTableWriter,
@@ -37,6 +39,7 @@ from omphys.infrastructure.io.manifest import (
     JsonManifestWriter,
 )
 from omphys.infrastructure.io.processes import ProcessPointRunner
+from omphys.infrastructure.io.vtu import VtuPreviewWriter
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
 from omphys.infrastructure.plugins.coupling_catalog import EntryPointCouplingCatalog
@@ -230,6 +233,55 @@ def run(
         solver=FenicsxSolverBackend(),
         manifest_writer=JsonManifestWriter(),
         core_version=__version__,
+        couplings=EntryPointCouplingCatalog(),
+        overrides=parameter_overrides(parameters),
+    )
+
+
+def preview(
+    path: str | Path,
+    output: str | Path | None = None,
+    material_folders: Iterable[str | Path] = (),
+    *,
+    parameters: ParameterValues | None = None,
+) -> PreviewReport:
+    """Build a model's geometry with the names the solver uses, without the FEM engine.
+
+    The geometry source is read with Gmsh and named as in a run (regions,
+    outer boundaries, interfaces, selectors), then tessellated coarsely: in
+    3D the triangles of its faces, in 2D the triangles of its regions and
+    the segments of their edges, in 1D the segments and their end points.
+    Each cell carries the ``region``, ``boundary`` and ``interface`` tag of the
+    run and the ``entity`` (CAD face) it lies on, for picking (ADR 0036 §6).
+    Needs Gmsh only (no dolfinx, MPI or PETSc).
+
+    Parameters
+    ----------
+    path : str or Path
+        The model file (YAML); it must validate.
+    output : str or Path, optional
+        A ``.vtu`` file to write the tessellation to (VTK XML, for ParaView or
+        PyVista); nothing is written when omitted.
+    material_folders : iterable of str or Path, optional
+        As in :func:`validate`.
+    parameters : mapping, optional
+        As in :func:`validate` (a parameter may set a size of the geometry).
+
+    Returns
+    -------
+    PreviewReport
+        ``report.ok``, ``report.preview`` (points, cells, cell data and the
+        tags by name), ``report.output`` and ``report.problems``.
+    """
+    model_file = Path(path)
+    return preview_model(
+        model_file,
+        Path(output) if output is not None else None,
+        reader=YamlDocumentReader(),
+        catalog=EntryPointPhysicsCatalog(),
+        materials=_material_library(model_file, material_folders),
+        previewer=GmshPreviewer(),
+        writer=VtuPreviewWriter(),
         couplings=EntryPointCouplingCatalog(),
         overrides=parameter_overrides(parameters),
     )

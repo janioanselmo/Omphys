@@ -64,13 +64,13 @@ from omphys.infrastructure.gmsh.cad import (
     describe,
 )
 from omphys.infrastructure.gmsh.common import (
+    GmshPlan,
     apply_mesh_settings,
     check_mesh_settings,
+    mesh_plan,
     model_tags,
-    on_root,
     outer_boundary_names,
     tag_interfaces,
-    to_dolfinx,
 )
 
 STL_SUFFIX = ".stl"
@@ -947,51 +947,52 @@ class GmshStlMesher:
             selector matches nothing or overlaps another, a solid has no
             region, or Gmsh cannot mesh the surfaces (e.g. they intersect).
         """
+        plan = self.plan(model, source, base_dir)
+        meshed = mesh_plan(plan, model)
+        return tag_interfaces(meshed, model, model_tags(model)[2], plan.selectors)
+
+    def plan(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> GmshPlan:
+        """Check ``source`` and return how to build the named STL geometry in Gmsh.
+
+        Raises
+        ------
+        SimulationError
+            If the source is invalid or a mesh setting is not supported yet;
+            the plan's ``build`` raises it for the problems found in the files.
+        """
         if source is None:  # pragma: no cover - GmshMesher dispatches on "cad"
             msg = "geometry.source is required"
             raise SimulationError(msg)
         stl = parse_stl_source(model, source, base_dir)
         check_mesh_settings(model)
-        try:
-            import gmsh
-            from mpi4py import MPI
-        except ImportError as error:
-            raise engine_missing(error) from error
-
-        comm = MPI.COMM_WORLD
         region_tags, boundary_tags, interface_tags = model_tags(model)
         restricted = {
             name: (*_sides_of(model, name), interface_tags[name]) for name in stl.spec.interfaces
         }
-        gmsh.initialize()
-        try:
-            gmsh.option.setNumber("General.Terminal", 0)
 
-            def build() -> dict[str, Any]:
-                geometry = load(stl)
-                gmsh.model.add(str(model.name))
-                faces, volumes = _build(gmsh, geometry, stl.feature_angle)
-                report = _map(
-                    gmsh, stl, geometry, faces, volumes, region_tags, boundary_tags, restricted
+        def build(gmsh: Any, generate: int) -> dict[str, Any]:
+            geometry = load(stl)
+            gmsh.model.add(str(model.name))
+            faces, volumes = _build(gmsh, geometry, stl.feature_angle)
+            report = _map(
+                gmsh, stl, geometry, faces, volumes, region_tags, boundary_tags, restricted
+            )
+            apply_mesh_settings(gmsh, model)
+            try:
+                gmsh.model.mesh.generate(generate)
+            except Exception as error:  # Gmsh raises a bare Exception
+                msg = (
+                    f"Gmsh could not mesh the STL geometry: {error}. The surfaces may "
+                    "intersect themselves or each other, or touch without sharing "
+                    "identical facets; repair the STL file(s)"
                 )
-                apply_mesh_settings(gmsh, model)
-                try:
-                    gmsh.model.mesh.generate(3)
-                except Exception as error:  # Gmsh raises a bare Exception
-                    msg = (
-                        f"Gmsh could not mesh the STL geometry: {error}. The surfaces may "
-                        "intersect themselves or each other, or touch without sharing "
-                        "identical facets; repair the STL file(s)"
-                    )
-                    raise SimulationError(msg) from error
-                return report
+                raise SimulationError(msg) from error
+            return report
 
-            report = on_root(comm, build)
-            meshed = to_dolfinx(gmsh, comm, 3, region_tags, boundary_tags, report)
-        finally:
-            gmsh.finalize()
         selectors = {name: describe(s) for name, s in stl.spec.interfaces.items()}
-        return tag_interfaces(meshed, model, interface_tags, selectors)
+        return GmshPlan(3, build, selectors)
 
 
 def _sides_of(model: SimulationModel, interface: str) -> tuple[str, str]:

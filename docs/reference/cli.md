@@ -24,6 +24,7 @@ Open, modular multiphysics simulation for STEM.
 | `sweep` | command | | Solve a model at every point of its sweep block (ADR 0031). |
 | `verify` | command | | Check the convergence rates of a physics with a manufactured solution (ADR 0026). |
 | `cad` | command | | List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's groups. |
+| `mesh` | command | | Build a model's geometry with the names the solver uses, without solving (ADR 0036). |
 | `schema` | command | | Print the JSON Schema of model files, for editor autocompletion. |
 | `engine-file` | command | | The engine file through which the FreeCAD add-on finds Omphys (ADR 0030). |
 | `--help` | | | Show the help of this command and exit. |
@@ -121,6 +122,22 @@ List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's grou
 | --- | --- | --- | --- |
 | `path` | `<path>` | required | CAD file (STEP, IGES, BREP, STL) or Gmsh mesh (.msh). \[required\] |
 | `-u, --unit` | `<str>` | none | Length unit of a BREP or STL file, e.g. mm. |
+| `--help` | | | Show the help of this command and exit. |
+
+### `omphys mesh`
+
+```text
+omphys mesh [OPTIONS] {model}
+```
+
+Build a model's geometry with the names the solver uses, without solving (ADR 0036).
+
+| Parameter | Type | Default | Help |
+| --- | --- | --- | --- |
+| `model` | `<path>` | required | Model file (YAML). \[required\] |
+| `-p, --preview` | `<path>` | none | Write a coarse tessellation of the geometry with the solver's region, boundary and interface tags to this .vtu file (needs Gmsh only). |
+| `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
+| `-s, --set` | `<list[str]>` | none | Give a model parameter another value, e.g. --set 'k=20 W/(m\*K)'; repeat for more. |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys schema`
