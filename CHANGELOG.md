@@ -136,6 +136,11 @@ All notable changes to this project are documented here. The format follows
 - Coupled groups (ADR 0018) built their forms on DG0 placeholders, whose gradient UFL folds
   to zero, so a `diff` of another member's field vanished silently; the placeholders are now
   continuous P1.
+- FreeCAD add-on: *Solver Omphys* and *Check Omphys engine* did not appear in the FEM
+  workbench in FreeCAD 1.1 (the manipulator asked for the active workbench, which is not yet
+  FEM when its menus are built); the entries are now anchored on FEM-only commands, and the
+  GUI smoke test checks the menu and toolbar. The installer's closing note points to
+  *Solve > Check Omphys engine*.
 - The JSON Schema from `omphys schema` refused a lone name where a list of names is
   expected (`regions: plate`), which the validation accepts; it now allows both, also in
   `output.formats` and the geometry source models. Name lists carry `x-omphys-picks`
