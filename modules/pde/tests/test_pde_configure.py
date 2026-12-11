@@ -210,6 +210,34 @@ def test_configure_directly() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("source_unit", "measure", "expected"),
+    [
+        ("W/m^3", "m", "W/m"),  # plane 2D: per metre of depth
+        ("W/m^3", "m^2", "W"),
+        ("A/m^3", "m^2", "A"),
+        ("mol/(m^3*s)", "m", "mol/m/s"),  # no named symbol: the base form
+        ("1/m^2", "1", "1/m"),
+        ("1/m", "1", "1"),  # dimensionless
+    ],
+)
+def test_the_flow_unit_uses_the_named_si_units(
+    source_unit: str, measure: str, expected: str
+) -> None:
+    block = EquationBlock.of(
+        {
+            "form": "coefficient",
+            "field": "u",
+            "unit": 1,
+            "source_unit": source_unit,
+            "coefficients": EquationBlock.of({"diffusion": f"1 ({source_unit})*m^2"}),
+        }
+    )
+    form = configure(block, Space.PLANE).specification
+    assert isinstance(form, CoefficientForm)
+    assert form.flow_unit(measure) == expected
+
+
 DIFF_DIFFUSION = (
     'diffusion: {expression: "2e-10[m^2/s] * (1 + 1[m^8/mol^2] * '
     '(diff(concentration, x)^2 + diff(concentration, y)^2))"}'

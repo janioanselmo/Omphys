@@ -117,7 +117,13 @@ from omphys.domain.physics import (
     Severity,
     ValuePath,
 )
-from omphys.domain.shared import DomainError, Identifier, InvariantViolationError, Quantity
+from omphys.domain.shared import (
+    DomainError,
+    Identifier,
+    InvariantViolationError,
+    Quantity,
+    si_symbol,
+)
 from omphys.domain.study import Step, Transient
 
 NAME = Identifier("pde")
@@ -355,8 +361,12 @@ class CoefficientForm:
         return f"({_si(self.source_unit)})*m/({_si(self.unit)})"
 
     def flow_unit(self, measure_unit: str) -> str:
-        """SI unit of the boundary flow, ``[f]·m`` times the boundary measure (m², m or 1)."""
-        return Quantity.of(1, f"({_si(self.source_unit)})*m*{measure_unit}").si_unit or "1"
+        """SI unit of the boundary flow, ``[f]·m`` times the boundary measure (m², m or 1).
+
+        Written with the named SI units for the run manifest (``W/m``, not
+        ``kg*m/s**3``; :func:`~omphys.domain.shared.si_symbol`); ``1`` if dimensionless.
+        """
+        return si_symbol(f"({_si(self.source_unit)})*m*{measure_unit}") or "1"
 
     def given(self, name: str) -> bool:
         """Whether a coefficient is given anywhere (equation or ``by_region``)."""
