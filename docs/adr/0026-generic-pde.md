@@ -1099,3 +1099,56 @@ Done under the author's pre-approval, in one PR:
   c = 4), with the storage recorded in the manifest.
 - Still open: `diff` of other physics' fields and systems through coupling
   (PR 7), the restricted weak form (PR 8).
+
+## Note (2026-12-11): systems through coupling (implementation plan item 7)
+
+Done under the author's pre-approval, in one PR:
+
+- **`diff` of other physics' fields (answer 4).** The coefficients of a `pde`
+  (both forms, `by_region` too) list every field of the model in
+  `Scope.derivatives`, so `diff(w, x)` of another physics' field is checked
+  like the own field's (dimension [w]/m, a `FIELD` dependence) and translated
+  to `ufl.grad(w)[i]` of that physics' function. Not offered, by choice: in
+  the `flux` condition's parameters (as for the own field), in `storage` (ADR
+  0024's scheme differences `S(u)` alone), in Dirichlet and initial values,
+  and in the parameters of other modules (ADR 0018, section 5 still holds
+  there). A coefficient reading only other fields, gradients included, keeps
+  its term in `a` or `L` (it is linear in the own field), and its read is a
+  need of the solve plan (`u reads w from w (equation: convection)`), so
+  physics that read each other are one coupled group, solved `segregated` or
+  `monolithic` with no change to the backend's loops.
+- **A bug this exposed in the coupled path.** A cluster builds its forms on
+  placeholders that `ufl.replace` later swaps for the members' functions;
+  they were DG0, and UFL folds the gradient of a cell-wise constant to zero
+  when the form is written, so a `diff` of another member's field vanished
+  silently. They are now continuous P1 (note to ADR 0018).
+- **Péclet note.** It is not measured for a `convection`,
+  `conservative_convection` or `diffusion` that reads any field (other fields
+  are not solved yet when a cluster builds its forms).
+- **Residual-dimension rule (section 6, rule 9).** `PhysicsInterface` gains
+  `residual_unit` (`None` by default: the dedicated modules satisfy their
+  roles by construction); the generated interface of a `pde` sets it to its
+  `source_unit`. A coupling role written into checks it against its own
+  `residual_unit`: a `pde` temperature in `source_unit: K/s` bound to
+  `joule_heating`'s `heat` role (W/m³) is refused at
+  `couplings.<label>.physics.heat`, naming both units.
+- **Verification** (`test_pde_system.py`, serial and `mpirun -n 2`, same
+  numbers): two equations reading each other's field and gradient,
+  `-∇·((1 + w²)∇u) + ∇w·∇u + u = f_u` and `∇·(−∇w + ½∇u) + (1 + u²)w = f_w`,
+  manufactured `u = sin πX sin πY`, `w = X e^Y` with the sources written by
+  hand from the strong form; the error is the RMS of the pointwise errors on a
+  20 × 20 grid of points off the nodes (the meshes are unstructured and not
+  nested, so the largest pointwise error was too noisy for a rate): P1
+  1.98 (u) / 2.01 (w), P2 3.02 / 3.28, the same with both strategies to
+  1e-12, 18 sweeps against 6 Newton iterations. Analytic: a concentration
+  drifting along the gradient of a `heat_transfer` temperature (Soret,
+  `conservative_convection: D_T diff(temperature, x)`, zero flux):
+  `c = c₀ exp(−(D_T/D)(T − T₀))` to 4e-10 relative (P2). Joule heating written
+  into a `pde` heat equation (`source_unit: W/m^3`): the parabola
+  `σE²x(L − x)/(2k)` to 7e-12 of its peak (P2). Validation: the reads and the
+  group, `diff` of a field no physics solves (two located messages: the
+  unsolved read and `diff of 'c': no such field here`), `diff` of another
+  field with the wrong unit, `diff` in a condition and in `storage`, and the
+  residual-dimension rule.
+- Still open: the restricted weak form (PR 8). A system on one mixed element
+  (N3) stays out until a case needs off-diagonal time terms.

@@ -67,6 +67,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import StepController, StepStatistics, TimeScheme, Transient
+from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.blocks import (
     BlockForms,
     add_forms,
@@ -715,6 +716,7 @@ def integrate(
                     stepper.advance(new, half, theta=1.0)
                 else:
                     stepper.advance(new, new - old)
+                progress.time_step(number, last, new, new - old, times[-1])
                 if observe is not None:
                     observe(new, state)
                 if write is not None and (number % step.output_every == 0 or number == last):
@@ -842,6 +844,7 @@ def _march_adaptive(
                 newton.continuation = False
             if controller.judge(dt, error_estimate, order):
                 now = new
+                progress.time_step(controller.statistics.accepted, None, now, dt, times[-1])
                 if observe is not None:
                     observe(now, state)
                 continue
@@ -1702,6 +1705,7 @@ def integrate_second_order(
             return stepper
         for number, (old, new) in enumerate(pairwise(times), start=1):
             stepper.advance(new, new - old)
+            progress.time_step(number, last, new, new - old, times[-1])
             if observe is not None:
                 observe(new, state)
             if write is not None and (number % step.output_every == 0 or number == last):
@@ -1780,6 +1784,7 @@ def _march_second_order(
             estimate = controller.relative_error(dt**2 * factor * difference, size)
             if controller.judge(dt, estimate, 2):
                 now = new
+                progress.time_step(controller.statistics.accepted, None, now, dt, times[-1])
                 if observe is not None:
                     observe(now, stepper.state)
                 continue

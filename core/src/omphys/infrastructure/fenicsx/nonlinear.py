@@ -148,6 +148,7 @@ from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import SolverSettings
+from omphys.infrastructure.fenicsx.progress import monitor_newton
 
 
 class ProblemPreconditioner(Protocol):
@@ -492,6 +493,7 @@ def _run(problem: Any, u: Any, done: NewtonStatistics, rtol: float | None = None
     from petsc4py import PETSc
 
     snes, x = problem.solver, problem.x
+    monitor_newton(problem)
     assign(u, x)
     start = 0.0
     if rtol is not None:

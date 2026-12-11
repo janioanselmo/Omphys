@@ -723,6 +723,25 @@ is one-way, so it has no block system; the vector-block path (GAMG with
 rigid-body modes) is checked on a synthetic two-way thermoelastic system
 (`core/tests/integration/test_fieldsplit_blocks.py`).
 
+### Note (2026-12-11): gradients of other fields in `pde` coefficients (ADR 0026, item 7)
+
+Section 5's "no gradients of other fields in expressions" is lifted for the
+coefficients of a `pde` physics only (ADR 0026, answer 4): they may read
+`diff(<field>, <coordinate>)` of any field of the model. Two consequences
+here:
+
+- **Placeholders.** The forms of a cluster are built on placeholders that
+  `ufl.replace` swaps for the members' functions. They were DG0 functions, and
+  UFL folds the gradient of a cell-wise constant to zero when the form is
+  written, so a `diff` of another member's field vanished silently. They are
+  now continuous P1 functions (`coupled._placeholder`); nothing else changes.
+- **Written roles check the residual unit** (ADR 0026, section 6): a physics
+  that declares `PhysicsInterface.residual_unit` (a `pde` declares its
+  `source_unit`) bound to a role the coupling writes into must have the
+  dimension of the role's `residual_unit`, or `omphys validate` reports it at
+  `couplings.<label>.physics.<role>`. The dedicated modules declare none and
+  satisfy their roles by construction.
+
 ## Answers to the questions left open
 
 Jânio (2026-12-08) accepted every recommendation below, as written. The default

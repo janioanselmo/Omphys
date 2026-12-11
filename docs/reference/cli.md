@@ -64,7 +64,7 @@ omphys run [OPTIONS] {model}
 
 Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json.
 
-In parallel (``mpirun -n 4 omphys run ...``) only the first process prints. A sweep block is ignored here (omphys sweep runs it); --set changes a parameter.
+In parallel (``mpirun -n 4 omphys run ...``) only the first process prints. A sweep block is ignored here (omphys sweep runs it); --set changes a parameter. With --progress jsonl, standard error also gets one JSON event per line.
 
 | Parameter | Type | Default | Help |
 | --- | --- | --- | --- |
@@ -72,6 +72,7 @@ In parallel (``mpirun -n 4 omphys run ...``) only the first process prints. A sw
 | `-o, --output` | `<path>` | none | Results folder (default: results/\<model name\> by the file). |
 | `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
 | `-s, --set` | `<list[str]>` | none | Give a model parameter another value, e.g. --set 'k=20 W/(m\*K)'; repeat for more. |
+| `--progress` | `<jsonl>` | none | Also write progress events to standard error, one JSON object per line (jsonl), for a GUI or script; see the progress events reference. |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys sweep`
@@ -82,7 +83,7 @@ omphys sweep [OPTIONS] {model}
 
 Solve a model at every point of its sweep block (ADR 0031).
 
-Every point is validated first, then solved as omphys run with the point's parameter values, in \<output\>/point\_\<i\>; the scalar results (probes, boundary quantities, field ranges, modes) go to sweep.csv and sweep.json. Points finished by an earlier sweep of the same model are skipped, so an interrupted sweep resumes where it stopped. Under mpirun every point runs on all processes, one after another.
+Every point is validated first, then solved as omphys run with the point's parameter values, in \<output\>/point\_\<i\>; the scalar results (probes, boundary quantities, field ranges, modes) go to sweep.csv and sweep.json. Points finished by an earlier sweep of the same model are skipped, so an interrupted sweep resumes where it stopped. Under mpirun every point runs on all processes, one after another. With --progress jsonl, standard error also gets one JSON event per line.
 
 | Parameter | Type | Default | Help |
 | --- | --- | --- | --- |
@@ -91,6 +92,7 @@ Every point is validated first, then solved as omphys run with the point's param
 | `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
 | `-j, --jobs` | `<int range>` | `1` | Points solved at once, each a serial process with one core: keep it below the free cores (default 1: one after another). \[default: 1; x\>=1\] |
 | `--restart` | `<bool>` | off | Solve every point again, even finished ones. |
+| `--progress` | `<jsonl>` | none | Also write progress events to standard error, one JSON object per line (jsonl), for a GUI or script; see the progress events reference. |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys verify`
@@ -152,6 +154,7 @@ Print the JSON Schema of model files, for editor autocompletion.
 | --- | --- | --- | --- |
 | `-o, --output` | `<path>` | none | Write to this file instead of stdout. |
 | `--modules` | `<bool>` | off | Complete the schema with the installed modules: conditions, sources, options, parameters with units, couplings and geometry sources (ADR 0036). |
+| `--progress` | `<bool>` | off | Print instead the JSON Schema of a line of --progress jsonl (ADR 0036). |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys engine-file`
