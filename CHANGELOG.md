@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-bio`: RF ablation example `examples/bio/rf_ablation` (needle in liver, Joule heating with σ(T), bioheat, damage), `linear_in_temperature` for σ(T), Arrhenius pairs for muscle and blood with sources.
 - `bioheat`: thermal damage feeding back into the blood perfusion (vascular stasis), option
   `perfusion_damage` (needs `thermal_damage: arrhenius`): `exponential`, ω_b = ω_b0 e^(−Ω)
   = ω_b0 (1 − F_d), or `stasis`, ω_b = 0 from Ω ≥ Ω_c (physics parameter `stasis_damage`,

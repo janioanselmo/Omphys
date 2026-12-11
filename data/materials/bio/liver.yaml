@@ -22,6 +22,15 @@
 # and matched measured lesions within 5 %. Assumption (not stated by the sources): the validity
 # range is written as body temperature to 100 degC (above it tissue water boils). The range is
 # advice only: the damage integral does not check it.
+# Check of the source (11/12/2026): in the full text of Chang and Nguyen (Europe PMC
+# PMC514567) the values are cited to their reference 52, listed as "Jacques S, Rastegar S,
+# Thomsen S, Motamedi M, The role of dynamic changes in blood perfusion and optical
+# properties in laser coagulation of tissue, IEEE J Sel Top Quantum Electron 1996, 2:922-33";
+# Crossref gives the same paper (doi 10.1109/2944.577317) with B.-M. Kim as first author,
+# hence "Jacques et al." in their text. The IEEE paper stays closed (not read). These values
+# give T_crit = E_a / (R ln A) = 64.5 degC. Pearce's survey (2015, Table 2) lists another
+# liver pair, rat liver necrosis (Jacques, Newman and He 1991), A = 5.51e41 1/s and
+# E_a = 2.769e5 J/mol (T_crit 73.4 degC): not used here.
 schema_version: 1
 id: bio/liver
 name: Liver (human)

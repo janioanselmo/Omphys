@@ -13,6 +13,18 @@
 # Assumption (not stated by the sources): the values hold at body temperature, so the validity
 # range is the single point 37 degC; a model away from it is warned. Muscle is anisotropic; the
 # electrical conductivity is Gabriel's single value below 100 Hz.
+#
+# Arrhenius thermal damage (read 11/12/2026): A = 2.9e37 1/s and E_a = 2.4e5 J/mol, rupture of
+# the cell membrane of skeletal muscle (the thermal mechanism of electrical trauma), from
+# D. C. Gaylor's thesis (MIT, 1989; primary source, not online, not read), as listed in
+# Pearce's survey (2015, Table 2), with T_crit = 61.5 degC, which these two values reproduce
+# (E_a / (R ln A) = 334.6 K), confirming the reading of the table. Pearce lists for heart
+# muscle (myocardium whitening, Jacques and Gaeeni 1989) A = 2.94e39 1/s and
+# E_a = 2.596e5 J/mol (T_crit 70.4 degC): another end point (coagulation, seen as whitening)
+# and another muscle, not used here. Membrane rupture comes before coagulation, so this pair
+# gives a larger lesion than a coagulation pair would. Assumption (not stated by the source
+# read): the validity range is written as body temperature to 100 degC, as for skin and
+# liver. The range is advice only: the damage integral does not check it.
 schema_version: 1
 id: bio/muscle
 name: Skeletal muscle (human)
@@ -43,8 +55,25 @@ properties:
     value: "0.35 S/m"
     valid_for: {frequency: ["0 Hz", "100 Hz"]}
     reference: gabriel
+  damage_frequency_factor:
+    value: "2.9e37 1/s"
+    valid_for: {temperature: ["37 degC", "100 degC"]}
+    reference: gaylor_damage
+  damage_activation_energy:
+    value: "2.4e5 J/mol"
+    valid_for: {temperature: ["37 degC", "100 degC"]}
+    reference: gaylor_damage
 
 references:
+  gaylor_damage:
+    citation: >-
+      D. C. Gaylor, "Physical mechanism of cellular injury in electrical trauma", PhD thesis,
+      Massachusetts Institute of Technology, 1989 (primary source, not read): skeletal muscle,
+      cell membrane rupture, A = 2.9e37 1/s, E_a = 2.4e5 J/mol, T_crit 61.5 degC, as listed in
+      J. A. Pearce, "Including Prediction of Irreversible Thermal Alterations in Numerical
+      Model Work", workshop notes, 37th IEEE EMBS Conference, Milan, 2015, Table 2. Read
+      11/12/2026.
+    url: https://www.embs.org/wp-content/uploads/2016/08/ws2015_5_Pearce_notes.pdf
   icru44:
     citation: >-
       ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989;

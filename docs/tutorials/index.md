@@ -27,6 +27,7 @@ multiphysics lessons build on the heat, electric and solid ones.
 | 11 | multiphysics | [Joule heating of a copper wire](joule-heating-wire.md) | Two coupled physics, the solve plan, the fixed-point loop, energy balance. |
 | 12 | multiphysics | [Thermal stress in a heated bar](thermal-stress.md) | Heat and solid coupled by `thermal_expansion`; σ = −EαΔT between two walls, free expansion αΔTL. |
 | 13 | user PDE | [Your own equation: a boundary layer](your-own-equation.md) | Write an equation in the model file, compare with its closed form, check it with `omphys verify`. |
+| 14 | bio | [Radiofrequency ablation of liver](rf-ablation.md) | A needle electrode from a STEP file, σ(T) as a table, Joule heating into Pennes bioheat, Arrhenius damage and the lesion volume. |
 
 After the tutorials, the [how-to guides](../how-to/index.md) solve specific
 tasks (probes, CAD and STL geometry, thermal stress, coupling strategies,
@@ -51,6 +52,7 @@ several-species
 joule-heating-wire
 thermal-stress
 your-own-equation
+rf-ablation
 ```
 
 Planned:
