@@ -463,15 +463,18 @@ def test_small_amplitude_vibration_is_the_linear_one(
     assert entry["nonlinear"] is True
     assert entry["energy_conserving"] is True
     deviation, _ = _deviations(report)
-    assert max(abs(d) for d in deviation) < 1e-9
+    drift = max(abs(d) for d in deviation)
     first = entry["energies"][0]
     kinetic = RHO * H * speed**2 * L / 4
     strain = E * H * (math.pi * amplitude) ** 2 / (4 * L)
     print(
         f"small amplitude {model}: error {error:.2e}, "
         f"kinetic {first['kinetic_J'] / kinetic - 1:.2e}, "
-        f"strain {first['strain_J'] / strain - 1:.2e}"
+        f"strain {first['strain_J'] / strain - 1:.2e}, energy drift {drift:.2e}"
     )
+    # psi of neo-Hookean from C (tr C - 3, ln det C) carries a round-off of about 1e-16 mu,
+    # against psi of order mu 1e-9 at these strains (measured drift 1.5e-8; 3.9e-13 for SVK)
+    assert drift < (1e-9 if model == "saint_venant_kirchhoff" else 1e-6)
     assert middle[0] == pytest.approx(amplitude, rel=1e-6)
     assert error < 5e-3  # as the linear bar: the scheme's phase error at T/100
     assert first["kinetic_J"] == pytest.approx(kinetic, rel=1e-6)
