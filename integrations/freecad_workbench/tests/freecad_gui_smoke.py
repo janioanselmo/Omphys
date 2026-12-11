@@ -231,6 +231,40 @@ def _next(remaining: list[tuple[str, str]], problems: list[str]) -> None:
         _finish(False, [f"{path} {case}: {traceback.format_exc()}"])
 
 
+def _menu_problems() -> list[str]:
+    """The Omphys commands must show in FEM's *Solve* menu and toolbar on its first activation.
+
+    Skipped (with a note) when FreeCAD did not load the add-on's ``InitGui.py``, as when the
+    add-on is only on ``sys.path`` and not in a ``Mod`` folder.
+    """
+    from omphys_freecad.commands import CHECK_COMMAND_NAME, COMMAND_NAME
+
+    if COMMAND_NAME not in FreeCADGui.listCommands():
+        _say("menu check skipped: the add-on's InitGui.py was not loaded")
+        return []
+    window = FreeCADGui.getMainWindow()
+    in_menus = {
+        item.objectName()
+        for action in window.menuBar().actions()
+        if action.menu() is not None
+        for item in action.menu().actions()
+    }
+    in_toolbars = {
+        item.objectName()
+        for toolbar in window.findChildren(QtGui.QToolBar)
+        for item in toolbar.actions()
+    }
+    problems = [
+        f"menu: {name} is not in the FEM menus"
+        for name in (COMMAND_NAME, CHECK_COMMAND_NAME)
+        if name not in in_menus
+    ]
+    if COMMAND_NAME not in in_toolbars:
+        problems.append(f"toolbar: {COMMAND_NAME} is not in the FEM toolbars")
+    _say(f"menu check: {'ok' if not problems else 'FAILED'}")
+    return problems
+
+
 def main() -> None:
     import vtkmodules.vtkCommonDataModel  # noqa: F401 - lets FreeCAD hand out VTK data
 
@@ -242,7 +276,7 @@ def main() -> None:
         _finish(False, [f"unknown cases {unknown}; choose from {sorted(smoke.CASES)}"])
     smoke._configure()
     FreeCADGui.activateWorkbench("FemWorkbench")
-    _next([(path, case) for path in PATHS for case in CASES], [])
+    _next([(path, case) for path in PATHS for case in CASES], _menu_problems())
 
 
 RESULT.unlink(missing_ok=True)

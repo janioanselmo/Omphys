@@ -24,7 +24,7 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 
 ### Onde paramos
 
-**COMECE AQUI (10/12/2026), ORDEM:** (1) `INSTALLER_DISTRIBUTION`: instalador testado neste PC; o Jânio conferir uma simulação no FreeCAD com o motor `Omphys`; (2) `OWN_GUI`: M0 PR 4 (`--progress jsonl`, agente em 10/12/2026) e PR 5 (`omphys-runner`); (3) `PDE_MODULE`: PR #191 (`storage`, PR 6), depois o PR 7; (4) `SOLID_MECHANICS_MODULE`: hiperelástico com dilatação térmica e tensão por região (agente em 10/12/2026); (5) `BIO_MODULE`: `omphys-bio` no PyPI e no ambiente do WSL; (6) `JOSS_PAPER`: campos do Jânio. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (11/12/2026), ORDEM:** (1) `INSTALLER_DISTRIBUTION`: o Jânio conferir a barra no FreeCAD com o motor `Omphys` (*Resolver → Check Omphys engine*, depois do PR #197); `constructor` `.sh` (agente em 11/12/2026); (2) `OWN_GUI`: M0 PR 5 (`omphys-runner` com leitor do `--progress jsonl`); (3) `BIO_MODULE`: PR #196 (`omphys-bio` na release, A e E_a), publicador do PyPI já cadastrado; (4) `PDE_MODULE`: item 8 (forma fraca restrita); (5) `SOLID_MECHANICS_MODULE`: P1–P1 estabilizado, dinâmica hiperelástica; (6) `JOSS_PAPER`: campos do Jânio. Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O

@@ -7,6 +7,7 @@ the `omphys` CLI itself (`uv run python scripts/cli_reference.py`).
 :maxdepth: 1
 
 cli
+progress
 model-file
 pde
 materials
