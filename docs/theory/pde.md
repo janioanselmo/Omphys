@@ -87,7 +87,8 @@ step (ADR 0024), and Crank–Nicolson stays second order.
 ## Assumptions and limits
 
 - One scalar field per physics; systems are several `pde` physics coupled
-  through their expressions (ADR 0018), not yet tested here.
+  through their expressions, which may read the other fields and their
+  gradients (ADR 0018; ADR 0026, item 7). No off-diagonal time terms.
 - No stabilisation: a cell Péclet number $|\beta| h / (2c)$ above 1 gives
   oscillations; `omphys run` notes the largest one when it exceeds 1.
 - `damping` may vary in space only; `mass` is refused in transient steps.
@@ -155,6 +156,17 @@ Tests in `modules/pde/tests/integration/`, serial and `mpirun -n 2`:
   $\tau$ 1.013253 s against 1.013212 s; $c = 4$: 4.052858 s against
   4.052847 s, the probe within $5\times10^{-5}$ of the closed form; the
   manifest records `storage` with its SI unit and `term: storage`.
+- **Systems** (`test_pde_system.py`, serial and `mpirun -n 2`): two `pde`
+  physics reading each other's field and gradient,
+  $-\nabla\cdot((1 + w^2)\nabla u) + \nabla w\cdot\nabla u + u = f_u$ and
+  $\nabla\cdot(-\nabla w + \tfrac12\nabla u) + (1 + u^2)w = f_w$, with
+  $u_m = \sin\pi X \sin\pi Y$, $w_m = X e^Y$ and the sources written by hand
+  from the strong form; RMS of the pointwise errors on a 20 × 20 grid: P1
+  1.98 ($u$) / 2.01 ($w$), P2 3.02 / 3.28, segregated and monolithic alike.
+  A concentration drifting along the gradient of a `heat_transfer`
+  temperature (Soret equilibrium) against $c_0 e^{-(D_T/D)(T - T_0)}$: 4e-10
+  relative; Joule heating written into a `pde` heat equation against the
+  parabola $\sigma E^2 x(L - x)/(2k)$: 7e-12 of its peak.
 
 ## References
 

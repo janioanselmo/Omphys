@@ -35,8 +35,9 @@ The von Mises stress, :math:`\sigma_{vm} = \sqrt{\tfrac32 \mathbf{s} : \mathbf{s
 with :math:`\mathbf{s}` the deviatoric part of the 3D stress tensor (with
 :math:`\sigma_{zz} = \lambda (\varepsilon_{xx} + \varepsilon_{yy})` in plane strain,
 0 in plane stress, and :math:`\sigma_{\theta\theta}` when axisymmetric), is projected
-(:math:`L^2`) onto continuous Lagrange elements of the displacement's degree and
-written as the derived field ``von_mises_stress`` (Pa).
+(:math:`L^2`) onto continuous Lagrange elements of the displacement's degree (or,
+with ``stress_field: discontinuous``, discontinuous ones of one degree less, see
+below) and written as the derived field ``von_mises_stress`` (Pa).
 
 Eigenstrains (inelastic strains such as the thermal strain
 :math:`\alpha (T - T_{ref}) \mathbf{I}`) come from couplings (ADR 0018): the
@@ -87,9 +88,37 @@ the Cauchy components are written as ``cauchy_stress_<ij>`` (``xx``, ``yy``,
 ``zz``, ``xy``, ``xz``, ``yz`` in 3D; ``xx``, ``yy``, ``xy`` and the out-of-plane
 ``zz`` in plane strain; ``rr``, ``zz``, ``rz`` and the hoop ``hoop`` when
 axisymmetric). The reaction forces are those of the residual: the force on the
-deformed body, in N (or N/m). Eigenstrains (thermal expansion) are refused with a
-hyperelastic model, as are inertia and natural modes (the backend refuses
-nonlinear terms there).
+deformed body, in N (or N/m). Inertia and natural modes are refused with a
+hyperelastic model (the backend refuses nonlinear terms there).
+
+An eigenstrain :math:`\boldsymbol{\varepsilon}^*` (thermal expansion) enters a
+hyperelastic model by the multiplicative split of the deformation gradient
+(Lu and Pister 1975; Holzapfel, *Nonlinear Solid Mechanics*, 2000, section 6.10;
+Vujošević and Lubarda 2002), :math:`\mathbf{F} = \mathbf{F}_e \mathbf{F}_s` with the
+stress-free stretch :math:`\mathbf{F}_s = \mathbf{I} + \boldsymbol{\varepsilon}^*`:
+for the thermal strain, :math:`\mathbf{F}_s = (1 + \alpha \Delta T) \mathbf{I}`, the
+linear (secant) law, so a free body stretches by exactly :math:`1 + \alpha \Delta T`,
+the definition of the secant coefficient. The strain energy per unit of reference
+volume is :math:`J_s \psi(\mathbf{F}_e)`, so
+
+.. math::
+
+    \mathbf{P} = J_s \, \mathbf{P}_e(\mathbf{F} \mathbf{F}_s^{-1}) \, \mathbf{F}_s^{-T},
+    \qquad \boldsymbol{\sigma} = J^{-1} \mathbf{P} \mathbf{F}^T
+    = J_e^{-1} \mathbf{P}_e \mathbf{F}_e^T,
+
+with :math:`\mathbf{P}_e` the model's stress above and :math:`J_s = \det \mathbf{F}_s`.
+In plane strain :math:`F_{zz} = 1` while :math:`F_{s,zz} = 1 + \varepsilon^*_{zz}`
+(the restrained thickness); in plane stress :math:`S_{33} = 0` is solved for the
+elastic stretch :math:`\lambda_{3e}` of :math:`\mathbf{F}_{e2} = \mathbf{F}_2
+\mathbf{F}_{s2}^{-1}` and :math:`\lambda_3 = F_{s,33} \lambda_{3e}`. The extension
+point is the same as for linear elasticity: ``add(eps, v)`` returns
+:math:`(\mathbf{P}(\mathbf{F}) - \mathbf{P}(\mathbf{F}; \mathbf{F}_s)) : \nabla
+\mathbf{v}`, which the coupling subtracts from the residual, so the residual has
+:math:`\mathbf{P}(\mathbf{F}; \mathbf{F}_s)` in the coupling's regions; it is
+integrated with the measure ``store[MEASURE_KEY](regions)`` (the quadrature of the
+hyperelastic forms). A hyperelastic setup takes one eigenstrain; the Cauchy and
+von Mises stresses and the reactions include it.
 
 Hyperelastic plane stress (``solid_mechanics_plane_stress``): the thin plate's
 deformation gradient is :math:`\mathbf{F} = \operatorname{diag}(\mathbf{F}_2,
@@ -168,8 +197,13 @@ and contact interfaces are refused with the mixed form for now.
 Every form reads :math:`E`, :math:`\nu` and :math:`\rho` as cell-wise (DG0) fields
 of the regions' materials (``FenicsxContext.material_field``), so each region of the
 physics may have its own material; the displacement is continuous across their
-interfaces. The projected stresses and the mixed form's pressure are continuous
-too, so they smear a jump of the exact ones at an interface.
+interfaces. By default (``stress_field: continuous``) the stresses are projected
+onto continuous Lagrange elements, which smear a jump of the exact stress at an
+interface; ``stress_field: discontinuous`` projects them onto discontinuous Lagrange
+elements of one degree less than the displacement's (DG0 for P1), cell by cell, so
+the jump stays: for linear elasticity with P1 on straight-sided cells the stress
+is constant in each cell, and the DG0 field is the stress itself. The mixed form's
+pressure (the P1 unknown) stays continuous.
 """
 
 from __future__ import annotations
@@ -212,6 +246,15 @@ STRETCH_NEWTON_STEPS = 6
 """Newton steps for the out-of-plane stretch of neo-Hookean plane stress (module docstring)."""
 STRETCH = "out_of_plane_stretch"
 """Name of the derived field of hyperelastic plane stress: the thickness ratio lambda_3."""
+MEASURE_KEY = EIGENSTRAIN_KEY + ".measure"
+"""Key, in ``FenicsxContext.store``, of ``measure(regions)``: the volume measure of the
+eigenstrain integrand (with the fixed quadrature of the hyperelastic forms)."""
+DISPLACEMENT_KEY = EIGENSTRAIN_KEY + ".displacement"
+"""Key, in ``FenicsxContext.store``, of the displacement of a hyperelastic setup (its
+eigenstrain integrand depends on it)."""
+STRESS_FIELD = "stress_field"
+"""Option of the setup that picks the elements of the written stresses."""
+DISCONTINUOUS = "discontinuous"
 
 
 class SolidFenicsxFormulation:
@@ -305,6 +348,19 @@ class SolidFenicsxFormulation:
             return setup.option(FORMULATION) == MIXED
         except UnknownEntityError:  # plane stress offers no choice
             return False
+
+    def discontinuous(self, setup: PhysicsSetup) -> bool:
+        """Whether the stresses are written cell by cell (``stress_field: discontinuous``)."""
+        try:
+            return setup.option(STRESS_FIELD) == DISCONTINUOUS
+        except UnknownEntityError:  # an interface without the option (scripts, tests)
+            return False
+
+    def stress_element(self, setup: PhysicsSetup, degree: int) -> tuple[str, int]:
+        """Element of the written stresses: Lagrange of ``degree``, or DG of ``degree - 1``."""
+        if self.discontinuous(setup):
+            return ("DG", degree - 1)
+        return ("Lagrange", degree)
 
     def shear_and_compliance(self, context: FenicsxContext) -> tuple[Any, Any]:
         """Return the shear modulus mu (Pa) and the bulk compliance 1/K = 3 (1 - 2 nu) / E (1/Pa).
@@ -444,22 +500,52 @@ class SolidFenicsxFormulation:
         return F2 * (reduced * ufl.tr(green) * ufl.Identity(2) + 2 * mu * green)
 
     def kinematics(
-        self, context: FenicsxContext, setup: PhysicsSetup, u: Any, lam: Any, mu: Any
+        self,
+        context: FenicsxContext,
+        setup: PhysicsSetup,
+        u: Any,
+        lam: Any,
+        mu: Any,
+        eigenstrain: Any = None,
     ) -> tuple[Any, Any, Any]:
         """Return F, P (3x3) and the out-of-plane stretch of a hyperelastic displacement setup.
 
         ``lam`` is the 3D lambda. The stretch is ``None`` outside plane stress;
         in plane stress ``F`` carries it and ``P`` has ``P33 = 0`` (module docstring).
+        With a 3x3 ``eigenstrain``, ``F = F_e F_s`` with ``F_s = I + eigenstrain``
+        and ``P = J_s P_e(F F_s^-1) F_s^-T`` (module docstring); in plane stress
+        ``F_s`` is block diagonal, its in-plane block and ``F_s33``.
         """
         import ufl
 
         if not self.plane_stress:
             F = self.deformation_gradient(context, u)  # noqa: N806
-            return F, self.piola(setup, F, lam, mu), None
+            if eigenstrain is None:
+                return F, self.piola(setup, F, lam, mu), None
+            strained = ufl.Identity(3) + eigenstrain
+            inverse = ufl.inv(strained)
+            elastic = self.piola(setup, F * inverse, lam, mu)
+            return F, ufl.det(strained) * elastic * inverse.T, None
         F2 = ufl.Identity(2) + ufl.grad(u)  # noqa: N806
-        squared = self.stretch_squared(setup, F2, lam, mu)
+        elastic2: Any = F2
+        inverse2: Any = None
+        volume: Any = None
+        thickness: Any = None
+        if eigenstrain is not None:
+            strained2 = ufl.as_matrix(
+                [[1 + eigenstrain[0, 0], eigenstrain[0, 1]],
+                 [eigenstrain[1, 0], 1 + eigenstrain[1, 1]]]
+            )  # fmt: skip
+            thickness = 1 + eigenstrain[2, 2]
+            inverse2 = ufl.inv(strained2)
+            elastic2 = F2 * inverse2
+            volume = ufl.det(strained2) * thickness
+        squared = self.stretch_squared(setup, elastic2, lam, mu)
         stretch = ufl.sqrt(squared)
-        P2 = self.plane_stress_piola(setup, F2, squared, lam, mu)  # noqa: N806
+        P2 = self.plane_stress_piola(setup, elastic2, squared, lam, mu)  # noqa: N806
+        if eigenstrain is not None:
+            stretch = thickness * stretch
+            P2 = volume * P2 * inverse2.T  # noqa: N806
         F = ufl.as_matrix(  # noqa: N806
             [[F2[0, 0], F2[0, 1], 0], [F2[1, 0], F2[1, 1], 0], [0, 0, stretch]]
         )
@@ -473,7 +559,9 @@ class SolidFenicsxFormulation:
         """
         import ufl
 
-        F, P, _ = self.kinematics(context, context.setup, u, lam, mu)  # noqa: N806
+        F, P, _ = self.kinematics(  # noqa: N806
+            context, context.setup, u, lam, mu, self._eigenstrain(context)
+        )
         return P * F.T / ufl.det(F)
 
     def strain(self, context: FenicsxContext, u: Any) -> Any:
@@ -519,6 +607,11 @@ class SolidFenicsxFormulation:
         found: list[Any] = context.store.get(EIGENSTRAIN_KEY + ".list", [])
         return found
 
+    def _eigenstrain(self, context: FenicsxContext) -> Any:
+        """Return the eigenstrain of a hyperelastic setup (at most one), or ``None``."""
+        found = self._eigenstrains(context)
+        return found[0] if found else None
+
     def _publish_eigenstrain(self, context: FenicsxContext) -> None:
         """Put the function ``add(eps, v)`` into the context's store (module docstring)."""
         import ufl
@@ -534,17 +627,42 @@ class SolidFenicsxFormulation:
                 )
                 raise SimulationError(msg)
             if self.hyperelastic(context.setup):
-                msg = (
-                    f"physics {context.setup.label}: an eigenstrain (thermal expansion) with "
-                    f"material_model {self.material_model(context.setup)} needs a multiplicative "
-                    "split of the deformation gradient, not available yet; use linear_elastic"
-                )
-                raise SimulationError(msg)
+                return hyperelastic(eps, v)
             added.append(eps)
             lam, mu = self.lame(context)  # again: the members' functions, not placeholders
             return ufl.inner(self.eigenstress(context, eps, lam, mu), self.strain(context, v))
 
+        def hyperelastic(eps: Any, v: Any) -> Any:
+            """``(P(F) - P(F; F_s)) : grad v``: the coupling subtracts it (module docstring)."""
+            u = context.store.get(DISPLACEMENT_KEY)
+            if u is None:  # pragma: no cover - the backend builds the residual first
+                msg = (
+                    f"physics {context.setup.label}: the hyperelastic residual must be built "
+                    "before an eigenstrain is added"
+                )
+                raise SimulationError(msg)
+            if added:
+                msg = (
+                    f"physics {context.setup.label}: material_model "
+                    f"{self.material_model(context.setup)} takes one eigenstrain (one "
+                    "thermal_expansion coupling), not several"
+                )
+                raise SimulationError(msg)
+            added.append(eps)
+            lam, mu = self.lame(context, reduced=False)
+            _, free, _ = self.kinematics(context, context.setup, u, lam, mu)
+            _, strained, _ = self.kinematics(context, context.setup, u, lam, mu, eps)
+            return ufl.inner(free - strained, self.gradient_3d(context, v))
+
+        def measure(regions: tuple[Identifier, ...]) -> Any:
+            """Volume measure of the integrand of ``add`` over ``regions``."""
+            dx = context.dx(regions)
+            if self.hyperelastic(context.setup) and not self.mixed(context.setup):
+                return with_degree(dx, 2 * self.element_degree(context) + QUADRATURE_EXTRA)
+            return dx
+
         context.store[EIGENSTRAIN_KEY] = add
+        context.store[MEASURE_KEY] = measure
 
     def stress_3d(self, context: FenicsxContext, u: Any, lam: Any, mu: Any) -> Any:
         """Full 3x3 stress tensor, with sigma_zz of plane strain (0 in plane stress).
@@ -762,6 +880,7 @@ class SolidFenicsxFormulation:
             form = ufl.inner(P, self.gradient_3d(context, v)) * dx
             form += -q * (J - 1 + compliance * p) * dx
             return NonlinearTerms(form + self._follower(context, setup, F, v, quadrature), 0.0)
+        context.store[DISPLACEMENT_KEY] = u  # for an eigenstrain (thermal expansion)
         v = ufl.TestFunction(u.function_space)
         quadrature = 2 * u.function_space.ufl_element().embedded_superdegree + QUADRATURE_EXTRA
         lam, mu = self.lame(context, reduced=False)
@@ -814,7 +933,7 @@ class SolidFenicsxFormulation:
     def derived_fields(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> list[DerivedField]:
-        """Return the von Mises stress, projected onto the displacement's Lagrange degree.
+        """Return the von Mises stress, projected onto :meth:`stress_element`.
 
         A hyperelastic setup also gets the components of the Cauchy stress
         (``cauchy_stress_<ij>``, module docstring), and in plane stress the
@@ -843,17 +962,20 @@ class SolidFenicsxFormulation:
             lam, mu = self.lame(context, reduced=not hyperelastic)
             degree = u.function_space.ufl_element().embedded_superdegree
             if hyperelastic:
-                F, P, stretch = self.kinematics(context, setup, u, lam, mu)  # noqa: N806
+                F, P, stretch = self.kinematics(  # noqa: N806
+                    context, setup, u, lam, mu, self._eigenstrain(context)
+                )
                 sigma = P * F.T / ufl.det(F)
             else:
                 sigma = self.stress_3d(context, u, lam, mu)
             pressure = None
         quadrature = 2 * degree + QUADRATURE_EXTRA if hyperelastic else None
+        element = self.stress_element(setup, degree)
         deviator = ufl.dev(sigma)
         stress = project(
             context,
             ufl.sqrt(1.5 * ufl.inner(deviator, deviator)),
-            ("Lagrange", degree),
+            element,
             f"omphys_vm_{setup.label}_",
             quadrature,
         )
@@ -861,9 +983,7 @@ class SolidFenicsxFormulation:
         if pressure is not None:
             derived.append(pressure)
         if stretch is not None:
-            field = project(
-                context, stretch, ("Lagrange", degree), f"omphys_l3_{setup.label}_", quadrature
-            )
+            field = project(context, stretch, element, f"omphys_l3_{setup.label}_", quadrature)
             derived.append(DerivedField(STRETCH, "", field))
         if hyperelastic:
             written = cauchy_components(context)
@@ -877,7 +997,7 @@ class SolidFenicsxFormulation:
                         project(
                             context,
                             sigma[i, j],
-                            ("Lagrange", degree),
+                            element,
                             f"omphys_cauchy_{name}_{setup.label}_",
                             quadrature,
                         ),

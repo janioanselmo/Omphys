@@ -352,7 +352,7 @@ def test_uniaxial_tension_of_a_thin_plate_matches_the_closed_form(
     forces, fields, options = _run(
         write_model(name, _plate(name, model, load, step)), shared_dir / name
     )
-    assert options == {"material_model": model}
+    assert options == {"material_model": model, "stress_field": "continuous"}
     _check_uniaxial(model, stretch, forces, fields, rel=1e-9)
 
 
