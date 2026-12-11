@@ -9,7 +9,7 @@ from omphys.application.ports.documents import DocumentError, Location, SourceDo
 
 
 class YamlDocumentReader:
-    """Read YAML files safely, recording lines and rejecting repeated keys."""
+    """Read YAML files or texts safely, recording lines and rejecting repeated keys."""
 
     def read(self, path: Path) -> SourceDocument:
         """Read and parse a YAML file.
@@ -19,26 +19,47 @@ class YamlDocumentReader:
         DocumentError
             If the file cannot be read, is not valid YAML or repeats a key.
         """
-        import yaml
-
         origin = str(path)
         try:
             text = path.read_text(encoding="utf-8")
         except OSError as error:
             raise DocumentError(f"cannot read file: {error.strerror or error}", origin) from error
+        return self.parse(text, origin)
+
+    def parse(self, text: str, origin: str) -> SourceDocument:
+        """Parse a YAML text, such as an editor's buffer (ADR 0036).
+
+        Parameters
+        ----------
+        text : str
+            The YAML text.
+        origin : str
+            Name of the document in messages (a file name or ``<editor>``).
+
+        Raises
+        ------
+        DocumentError
+            If the text is not valid YAML (with its line and column) or repeats
+            a key (with the key's location), or is empty.
+        """
+        import yaml
+
         try:
             root = yaml.compose(text, Loader=yaml.SafeLoader)
             data = yaml.load(text, Loader=yaml.SafeLoader)
         except yaml.MarkedYAMLError as error:
-            line = error.problem_mark.line + 1 if error.problem_mark else None
-            raise DocumentError(f"invalid YAML: {error.problem}", origin, line) from error
+            mark = error.problem_mark
+            line = mark.line + 1 if mark else None
+            column = mark.column + 1 if mark else None
+            raise DocumentError(
+                f"invalid YAML: {error.problem}", origin, line, column=column
+            ) from error
         except yaml.YAMLError as error:
             raise DocumentError(f"invalid YAML: {error}", origin) from error
         if root is None:
-            raise DocumentError("the file is empty", origin)
+            raise DocumentError("the file is empty", origin, 1, column=1)
         lines: dict[Location, int] = {}
         _index(root, (), lines, origin)
-        data = yaml.load(text, Loader=yaml.SafeLoader)
         return SourceDocument(data, origin, lines)
 
 
@@ -53,7 +74,13 @@ def _index(node: Any, location: Location, lines: dict[Location, int], origin: st
             line = key_node.start_mark.line + 1
             if key in seen:
                 msg = f"key {key!r} appears twice (lines {seen[key]} and {line})"
-                raise DocumentError(msg, origin, line)
+                raise DocumentError(
+                    msg,
+                    origin,
+                    line,
+                    column=key_node.start_mark.column + 1,
+                    location=(*location, key),
+                )
             seen[key] = line
             _index(value_node, (*location, key), lines, origin)
             lines[(*location, key)] = line

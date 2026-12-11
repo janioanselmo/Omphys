@@ -277,7 +277,7 @@ def test_velocity_is_the_rate_of_the_displacement() -> None:
     assert Quantity.of(1, target.unit).has_dimension_of("m/s")
 
 
-def test_material_model_option_only_without_plane_stress() -> None:
+def test_material_model_options() -> None:
     option = SOLID_MECHANICS.option("material_model")
     assert option.choices == (
         "linear_elastic",
@@ -289,7 +289,10 @@ def test_material_model_option_only_without_plane_stress() -> None:
     formulation = SOLID_MECHANICS.option("formulation")
     assert formulation.choices == ("displacement", "mixed")
     assert formulation.default == "displacement"
-    assert SOLID_MECHANICS_PLANE_STRESS.options == ()
+    plate = SOLID_MECHANICS_PLANE_STRESS.option("material_model")
+    assert plate.choices == ("linear_elastic", "saint_venant_kirchhoff", "neo_hookean")
+    assert plate.default == "linear_elastic"
+    assert [str(o.name) for o in SOLID_MECHANICS_PLANE_STRESS.options] == ["material_model"]
 
 
 OPTIONS_MODEL = """\
@@ -328,11 +331,14 @@ studies:
             "saint_venant_kirchhoff, neo_hookean, incompressible_neo_hookean",
         ),
         ("solid_mechanics", "{model: neo_hookean}", "has no option model"),
+        ("solid_mechanics_plane_stress", "{material_model: neo_hookean}", None),
+        ("solid_mechanics_plane_stress", "{material_model: saint_venant_kirchhoff}", None),
         (
             "solid_mechanics_plane_stress",
-            "{material_model: neo_hookean}",
-            "has no option material_model (options: none)",
+            "{material_model: incompressible_neo_hookean}",
+            "choose one of linear_elastic, saint_venant_kirchhoff, neo_hookean",
         ),
+        ("solid_mechanics_plane_stress", "{formulation: mixed}", "has no option formulation"),
     ],
 )
 def test_material_model_is_chosen_under_options(

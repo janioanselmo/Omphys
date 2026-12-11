@@ -17,7 +17,12 @@ from omphys.application.ports.catalogs import (
     MaterialRepository,
     PhysicsCatalog,
 )
-from omphys.application.ports.documents import DocumentError, DocumentReader, SourceDocument
+from omphys.application.ports.documents import (
+    DocumentError,
+    DocumentParser,
+    DocumentReader,
+    SourceDocument,
+)
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Quantity
 from omphys.domain.sweep import ModelParameter, Sweep
@@ -123,7 +128,77 @@ def validate_model(
     try:
         document = reader.read(path)
     except DocumentError as error:
-        return ValidationReport(origin, None, (Problem(error.message, (), error.line, origin),))
+        return ValidationReport(origin, None, (_document_problem(error, origin),))
+    return validate_document(document, catalog, materials, couplings, overrides)
+
+
+def validate_text(
+    text: str,
+    origin: str,
+    parser: DocumentParser,
+    catalog: PhysicsCatalog,
+    materials: MaterialRepository,
+    couplings: CouplingCatalog | None = None,
+    overrides: Mapping[str, Quantity] | None = None,
+) -> ValidationReport:
+    """Check a model given as text, such as an editor's buffer, without a file (ADR 0036).
+
+    Parameters
+    ----------
+    text : str
+        The model (YAML in practice).
+    origin : str
+        Name of the document in the problems (e.g. the file being edited).
+    parser : DocumentParser
+        Parses the text.
+    catalog, materials, couplings, overrides
+        As in :func:`validate_model`; the material library is resolved by the
+        caller (from the folder the text belongs to).
+
+    Returns
+    -------
+    ValidationReport
+        The model, or every problem found, located as in :func:`validate_model`.
+    """
+    try:
+        document = parser.parse(text, origin)
+    except DocumentError as error:
+        return ValidationReport(origin, None, (_document_problem(error, origin),))
+    return validate_document(document, catalog, materials, couplings, overrides)
+
+
+def _document_problem(error: DocumentError, origin: str) -> Problem:
+    """Locate a document that cannot be parsed: line, column, and its key when known."""
+    return Problem(error.message, error.location, error.line, origin, column=error.column)
+
+
+def validate_document(
+    document: SourceDocument,
+    catalog: PhysicsCatalog,
+    materials: MaterialRepository,
+    couplings: CouplingCatalog | None = None,
+    overrides: Mapping[str, Quantity] | None = None,
+) -> ValidationReport:
+    """Check a parsed model document: its shape, its conversion and the whole model.
+
+    Every problem carries the document's origin and, unless it concerns the
+    model as a whole, the location of the value at fault and its line (of the
+    closest located parent when the key is absent from the document, e.g. a
+    property a library material lacks).
+
+    Parameters
+    ----------
+    document : SourceDocument
+        The parsed model and the line of each value.
+    catalog, materials, couplings, overrides
+        As in :func:`validate_model`.
+
+    Returns
+    -------
+    ValidationReport
+        The model, or every problem found.
+    """
+    origin = document.origin
     resolution = resolve_parameters(document.data, overrides)
     if resolution.problems:
         located_problems = tuple(

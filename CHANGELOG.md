@@ -28,6 +28,14 @@ All notable changes to this project are documented here. The format follows
 - `bioheat`: source `specific_absorption_rate` (W/kg, times each tissue's density) and, with a
   `joule_heating` coupling into it, the derived field `specific_absorption_rate = σ|∇V|²/ρ`
   (ADR 0032 item 5.3).
+- Several materials in one solid (ticket `SOLID_MECHANICS_MODULE`, "material por região"):
+  verified that each region of `solid_mechanics` / `solid_mechanics_plane_stress` takes its own
+  material (E, ν, ρ are cell-wise fields), with `test_solid_multimaterial.py`, serially and with
+  `mpirun -n 2`: a bar of two materials in series (plane stress, 3D, axisymmetric; P1 and the
+  mixed P2-P1 form) exact to 1e-9, and two layers in parallel in plane strain (linear,
+  neo-Hookean, Saint Venant-Kirchhoff at a 30 % stretch) to 1e-9. Documented the limits: the
+  projected stresses and the mixed form's pressure are continuous, so they smear a jump at an
+  interface (1.4 % in the reaction of mixed layers in parallel). No code change was needed.
 - FreeCAD add-on (ticket `FREECAD_FEM_SOLVER`): thermal stress and current density checked
   through the interface. Analytic cases `test_thermal_stress_of_a_bar_held_at_both_ends`
   (heat + solid + `thermal_expansion`, bar heated by 100 K and held in x at both ends:
@@ -42,6 +50,31 @@ All notable changes to this project are documented here. The format follows
   its GUI, *Run solver* and task panel). Docs: a worked thermal stress example in
   `docs/how-to/use-omphys-in-freecad.md`; the add-on README no longer says the current
   density field is missing, and explains why the *Custom* (vector) mode is ignored.
+- `api.validate_text(text, base_folder)` (ADR 0036, M0 PR 2): the checks of `validate` on a
+  model given as text, for an editor's live validation; library materials are searched from
+  `base_folder` as next to a model file. About 0.06-0.12 s on the largest examples.
+
+### Changed
+
+- Problems point to the value at fault (ADR 0036, M0 PR 2): an unknown condition or source
+  type at its `type`, an unknown parameter at its key, a coupling's unbound or unknown role at
+  its `physics`, and every material property problem (missing, wrong dimension, table read
+  outside its field) at `materials.<label>.properties.<name>` (the line of the closest parent
+  when the key is not in the file). YAML syntax errors carry their column, a repeated key its
+  location, an empty file line 1. `YamlDocumentReader.parse(text, origin)` and the
+  `DocumentParser` port; `validate_document` is the shared use case.
+- Hyperelastic plane stress (ticket `SOLID_MECHANICS_MODULE`, ADR 0034):
+  `solid_mechanics_plane_stress` takes `options: {material_model: neo_hookean}` or
+  `saint_venant_kirchhoff` (thin plates in large deformations). The out-of-plane stretch λ₃
+  is eliminated point by point with S₃₃ = 0: in closed form for Saint Venant-Kirchhoff (the 2D
+  law with the λ* of linear plane stress), by six Newton steps in ln λ₃² written into the UFL
+  expression for neo-Hookean (P₂ = μ (F₂ − λ₃² F₂⁻ᵀ)); Newton's Jacobian includes λ₃. The
+  follower pressure acts on the edge thinned by λ₃; new derived field `out_of_plane_stretch`.
+  Verified serially and with `mpirun -n 2`: MMS with large displacements, L2 rates neo-Hookean
+  P1 1.98, P2 2.97, Saint Venant-Kirchhoff P1 1.96, P2 2.97; uniaxial
+  tension of a thin plate against the closed form to 1e-9 (displacement, reaction, thickness
+  ratio, Cauchy and von Mises stress; by displacement, dead traction and follower pressure;
+  stretched and compressed); small strains equal to linear plane stress.
 
 ### Fixed
 

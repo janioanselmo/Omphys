@@ -100,7 +100,23 @@ $$
 
 Low-order triangles and tetrahedra are too stiff in bending (shear locking): use
 P2 for beams, plates and thin walls. A Poisson's ratio of 0.5 (incompressible) is
-refused: it needs a mixed formulation, not available yet.
+refused here: it needs the mixed form (below).
+
+### Several materials
+
+Each region of the physics takes the material assigned to it (`materials:` in the
+model): $E$, $\nu$ and $\rho$ are cell-wise constant fields, so a body of steel and
+aluminium, or of layers, is one physics with one material per region, for every
+material model (linear, hyperelastic, mixed); natural modes and dynamics read the
+same fields (verified below for stationary steps). The displacement is
+continuous across the interface (perfect bond) and the strain and stress jump
+there. Two cautions: the projected `von_mises_stress` (and `cauchy_stress_<ij>`) is
+continuous, so it smears a stress jump over the cells next to the interface (read
+the stress inside each region, not on the interface); and the pressure of the mixed
+form is continuous too (Taylor-Hood), so where the exact pressure jumps (materials
+of different stiffness side by side, loaded along the interface) it is only
+approximate near the interface (1.4 % in the reaction of two layers in parallel,
+cells of 0.1 m): refine there or use the displacement form where $\nu$ allows.
 
 ### Reaction forces
 
@@ -241,11 +257,54 @@ $$
   strains: in compression its stress has a maximum and it softens (it admits
   inverted solutions). Neo-Hookean is the usual choice for rubber-like solids
   with moderate compressibility.
-- **Not available** (refused with a message): plane stress (`solid_mechanics_plane_stress`
-  has no option: the out-of-plane stretch would be an extra unknown per point),
-  thermal expansion (needs the split $\mathbf{F} = \mathbf{F}_e \mathbf{F}_\theta$),
+- **Not available** (refused with a message): thermal expansion (needs the split $\mathbf{F} = \mathbf{F}_e \mathbf{F}_\theta$),
   inertia and natural modes of a hyperelastic solid (Newton on the generalized-α
   update, prestressed modes). Incompressible materials: see the next section.
+
+### Hyperelastic plane stress (thin plates)
+
+`solid_mechanics_plane_stress` takes the option too, with `linear_elastic`,
+`saint_venant_kirchhoff` and `neo_hookean`:
+
+```yaml
+physics:
+  plate:
+    type: solid_mechanics_plane_stress
+    options: {material_model: neo_hookean}
+```
+
+The plate's deformation gradient is
+$\mathbf{F} = \operatorname{diag}(\mathbf{F}_2, \lambda_3)$: the in-plane
+$\mathbf{F}_2 = \mathbf{I} + \nabla \mathbf{u}$ and the out-of-plane stretch
+$\lambda_3$, the ratio of the deformed to the reference thickness. The plate is free
+on its faces, so $S_{33} = 0$ at every point; that condition gives $\lambda_3$ from
+$\mathbf{F}_2$ and the unknown stays the 2D displacement. With
+$\mathbf{C}_2 = \mathbf{F}_2^T \mathbf{F}_2$, $\mathbf{E}_2 = (\mathbf{C}_2 -
+\mathbf{I})/2$, $J_2 = \det \mathbf{F}_2$ and the 3D $\lambda$, $\mu$:
+
+| `material_model` | $S_{33} = 0$ gives | In-plane $\mathbf{P}_2$ |
+| --- | --- | --- |
+| `saint_venant_kirchhoff` | $\lambda_3^2 = 1 - \dfrac{\lambda}{\lambda + 2 \mu} (\operatorname{tr} \mathbf{C}_2 - 2)$ | $\mathbf{F}_2 (\lambda^* \operatorname{tr} \mathbf{E}_2 \mathbf{I} + 2 \mu \mathbf{E}_2)$, $\lambda^* = \dfrac{2 \lambda \mu}{\lambda + 2 \mu}$ |
+| `neo_hookean` | $\mu (\lambda_3^2 - 1) + \lambda \ln (J_2 \lambda_3) = 0$ | $\mu (\mathbf{F}_2 - \lambda_3^2 \mathbf{F}_2^{-T})$ |
+
+Saint Venant-Kirchhoff is then the 2D law with the $\lambda^*$ of linear plane
+stress. The neo-Hookean condition has no elementary closed form; in
+$y = \ln \lambda_3^2$ it reads $h(y) = \mu (e^y - 1) + \tfrac{\lambda}{2} y + \lambda
+\ln J_2 = 0$, with $h$ convex and increasing, so Newton's method from the
+small-strain root $y_0 = -2 \lambda \ln J_2 / (\lambda + 2 \mu)$ converges
+monotonically. Six steps are written into the UFL expression of the stress (a
+local Newton iteration, evaluated at every quadrature point); they reach
+round-off for $0.2 \le J_2 \le 10$ and $0 \le \nu \le 0.499$. The global Newton's
+method differentiates that expression, $\lambda_3$ included, so its Jacobian is the
+consistent tangent.
+
+Loads are per unit of reference area of the edge (reference thickness 1 m) and
+reference area of the plate, as in plane strain; the follower `pressure` acts on
+the deformed edge, whose area $J \mathbf{F}^{-T} \mathbf{N}$ carries $\lambda_3$.
+Outputs: the Cauchy `von_mises_stress`, `cauchy_stress_xx`, `_yy`, `_xy` ($\sigma_{zz}
+= 0$) and the derived field `out_of_plane_stretch` ($\lambda_3$, dimensionless). The
+plane stress hypothesis needs a thin plate and in-plane loads; Saint Venant-Kirchhoff
+needs $\lambda_3^2 > 0$ (moderate strains), as for its other uses.
 
 ## Nearly incompressible and incompressible solids (mixed form)
 
@@ -408,6 +467,23 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     displacements within 2e-6 relative, the von Mises peak within 1.4e-5 and the
     reactions within 2e-3 N of 1.7 kN (the follower pressure turns with the tip).
 
+- **Hyperelastic plane stress** (`test_solid_hyperelastic_plane_stress.py`):
+  - manufactured large in-plane displacement (that of plane strain), with the test's
+    own stress in weak form ($\int \mathbf{P}(\mathbf{u}_e) : \nabla \mathbf{v}$, so its
+    iteration is not differentiated in space): the in-plane block of the 3D
+    $\mathbf{P}$, $\lambda_3$ from its own iteration on $S_{33} = 0$ in $\lambda_3$ (not
+    in $\ln \lambda_3^2$) or the Saint Venant-Kirchhoff closed form; 4 load increments; L2 rates neo-Hookean P1 1.98,
+    P2 2.97; Saint Venant-Kirchhoff P1 1.96, P2 2.97;
+  - uniaxial tension of a thin plate on rollers (P1, homogeneous, so exact):
+    $P_{22} = P_{33} = 0$ is the 3D uniaxial state, so the lateral stretch and
+    $\lambda_3$ are both the 3D lateral stretch; displacement, reaction $P_{11} W$,
+    `out_of_plane_stretch`, Cauchy $\sigma_{11}$ and von Mises against the closed form to
+    1e-9 or better, neo-Hookean at 1.5 (one step) and 0.7 (10 increments), Saint
+    Venant-Kirchhoff at 1.5 and 0.85; both at 1.5 by a dead traction $P_{11}$ and a
+    follower pressure $-\sigma_{11}$ (on the edge thinned by $\lambda_3$);
+  - small strains (steel cantilever, P2): both models give the linear plane stress
+    displacements and von Mises stress (deflection within 3e-6 relative, von Mises peak within 1.3e-5; the small axial displacement differs by 1e-10 m, the shortening of the rotation), $\lambda_3 = 1$ within 1e-5.
+
 - **Mixed u-p form** (`test_solid_incompressible.py`, ADR 0037), serial and
   `mpirun -n 2`:
   - manufactured solutions (Taylor-Hood P2-P1, a divergence-free displacement and a
@@ -439,6 +515,18 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     reaction $\mu (\lambda - \lambda^{-2}) A_0$ ($\mu (\lambda - \lambda^{-3})$ in plane
     strain), Cauchy $\sigma_{11}$, von Mises and the pressure $-\sigma_{11}/3$
     ($-(\sigma_{11} + \sigma_{33})/3$ in plane strain), all to 1e-8 or better.
+- **Two materials** (`test_solid_multimaterial.py`), serial and `mpirun -n 2`, Gmsh
+  meshes of two regions:
+  - Bar of two materials in series (steel-like $E_1$ = 200 GPa, $\nu_1$ = 0.3 and
+    $E_2$ = 70 GPa, $\nu_2 = \nu_1 E_2 / E_1$, so the contraction is compatible)
+    under a tension $s$, plane stress, 3D and axisymmetric, displacement P1 and
+    mixed P2-P1: end displacement $s (L_1/E_1 + L_2/E_2)$, interface displacement
+    $s L_1 / E_1$, contraction, reaction $-s A$ and von Mises $s$ to 1e-9, mixed
+    pressure $-s/3$ to 1e-8.
+  - Two layers in parallel (same $\nu$, $E$ = 1 and 3 MPa), stretched together in
+    plane strain: reaction $-(P_{11}^{(1)} H_1 + P_{11}^{(2)} H_2)$ and the lateral
+    contraction to 1e-9, linear (stretch 1.001), neo-Hookean and Saint
+    Venant-Kirchhoff (stretch 1.3).
 
 ## Tutorial: a steel cantilever
 

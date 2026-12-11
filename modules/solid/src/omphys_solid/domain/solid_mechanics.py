@@ -60,8 +60,11 @@ they reduce to linear elasticity for small strains. Their tractions and body
 forces are per unit of reference area and volume; the pressure follows the
 deformed surface. Loads are applied in increments with a transient step, solved
 quasi-statically at each instant from the previous one (loads that grow with
-``t``). ``solid_mechanics_plane_stress`` offers no such option (plane stress
-with a hyperelastic law needs the out-of-plane stretch as an extra unknown).
+``t``). ``solid_mechanics_plane_stress`` offers ``material_model`` too, with
+``linear_elastic``, ``saint_venant_kirchhoff`` and ``neo_hookean``: the
+out-of-plane stretch :math:`\lambda_3` of the thin plate follows, at each point,
+from :math:`S_{33} = 0` (in closed form for Saint Venant-Kirchhoff, by a local
+Newton iteration for neo-Hookean), and its thickness changes with it.
 
 Nearly incompressible and incompressible materials (ADR 0037): the option
 ``formulation: mixed`` solves the displacement together with the pressure
@@ -302,6 +305,18 @@ MATERIAL_MODEL = PhysicsOption(
 )
 """The ``material_model`` option of ``solid_mechanics`` (ADR 0034, ADR 0037)."""
 
+PLANE_STRESS_MATERIAL_MODEL = PhysicsOption(
+    Identifier("material_model"),
+    ("linear_elastic", "saint_venant_kirchhoff", "neo_hookean"),
+    "linear_elastic",
+    description=(
+        "Constitutive model of the thin plate: linear_elastic (small strains), or the "
+        "hyperelastic saint_venant_kirchhoff and neo_hookean (compressible), for large "
+        "deformations, with the out-of-plane stretch from S33 = 0."
+    ),
+)
+"""The ``material_model`` option of ``solid_mechanics_plane_stress`` (ADR 0034)."""
+
 FORMULATION = PhysicsOption(
     Identifier("formulation"),
     ("displacement", "mixed"),
@@ -375,7 +390,8 @@ SOLID_MECHANICS = PhysicsInterface(
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     name=Identifier("solid_mechanics_plane_stress"),
     description=(
-        "Linear elastic thin plate, stationary and natural modes: plane 2D in plane stress."
+        "Elastic thin plate, linear or hyperelastic (material_model), stationary and natural "
+        "modes: plane 2D in plane stress."
     ),
     variables=(DISPLACEMENT,),
     boundary_condition_types=BOUNDARY_CONDITIONS,
@@ -384,4 +400,5 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     degrees=(1, 2),
     quasi_static=True,
     rules=(solid_rules,),
+    options=(PLANE_STRESS_MATERIAL_MODEL,),
 )
