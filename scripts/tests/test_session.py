@@ -1,8 +1,12 @@
 """Tests of the session tooling (queue gate)."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 _PATH = Path(__file__).resolve().parent.parent / "session.py"
 _SPEC = importlib.util.spec_from_file_location("omphys_session_tool", _PATH)
@@ -36,3 +40,192 @@ def test_order_items_are_read_in_sequence() -> None:
     assert date == "08/12/2026"
     assert len(items) == 2
     assert items[0].startswith("`A_ONE`")
+
+
+# ------------------------------------------------------------------------------- queue editing
+TODAY = "11/12/2026"
+ORDER_A_ONE = "**COMECE AQUI (08/12/2026), ORDEM:** (1) `A_ONE` primeiro.\n"
+
+
+def _repo(
+    tmp_path: Path, text: str = session.VALID, order: str = ORDER_A_ONE
+) -> tuple[Path, Path]:
+    folder = tmp_path / "governance"
+    folder.mkdir()
+    queue = folder / "FILA.md"
+    queue.write_bytes(text.encode("utf-8"))
+    claude = tmp_path / "CLAUDE.md"
+    claude.write_text(order, encoding="utf-8")
+    return queue, claude
+
+
+def _apply(queue: Path, claude: Path, edit: Any, ticket: str) -> tuple[int, str]:
+    return session.apply_edit(queue, claude, edit, ticket)
+
+
+def _ticket(queue: Path, ticket: str) -> Any:
+    tickets, _ = session.check_queue(queue.read_text(encoding="utf-8"))
+    return next(t for t in tickets if t.id == ticket)
+
+
+def test_cell_spans_agree_with_split_row_on_the_real_queue() -> None:
+    for line in session.QUEUE.read_text(encoding="utf-8").splitlines():
+        if line.startswith("| `"):
+            cells = [line[a:b].strip() for a, b in session.cell_spans(line)]
+            assert [c.replace("\\|", "|") for c in cells] == session.split_row(line)
+
+
+def test_note_goes_before_falta(tmp_path: Path) -> None:
+    queue, claude = _repo(tmp_path)
+    block = "**Feito (11/12/2026):** algo."
+    rc, line = _apply(
+        queue, claude, lambda ls: session.edit_note(ls, "A_ONE", block, TODAY), "A_ONE"
+    )
+    assert rc == 0
+    assert line == f"ok: A_ONE +{len(block) + 1} chars"
+    assert _ticket(queue, "A_ONE").cells["item"] == f"x `a|b` y. {block} **Falta:** z"
+
+
+def test_note_without_heading_gets_a_dated_one(tmp_path: Path) -> None:
+    queue, claude = _repo(tmp_path)
+    rc, _ = _apply(
+        queue, claude, lambda ls: session.edit_note(ls, "B_TWO", "dado", TODAY), "B_TWO"
+    )
+    assert rc == 0
+    assert "**Nota (11/12/2026):** dado **Falta:** decidir" in queue.read_text(encoding="utf-8")
+
+
+def test_pipe_in_the_text_is_escaped_and_the_table_holds(tmp_path: Path) -> None:
+    queue, claude = _repo(tmp_path)
+    rc, _ = _apply(
+        queue, claude, lambda ls: session.edit_note(ls, "A_ONE", "**F:** a | b", TODAY), "A_ONE"
+    )
+    assert rc == 0
+    assert "**F:** a \\| b **Falta:**" in queue.read_text(encoding="utf-8")
+    assert "**F:** a | b" in _ticket(queue, "A_ONE").cells["item"]
+    assert session.gate(queue, claude)[1] == []
+
+
+def test_missing_and_closed_tickets_and_newlines_are_refused(tmp_path: Path) -> None:
+    queue, claude = _repo(tmp_path)
+    before = queue.read_bytes()
+    for ticket, text in (("NO_SUCH", "x"), ("C_THREE", "x"), ("A_ONE", "a\nb")):
+        rc, line = _apply(
+            queue, claude, lambda ls, t=ticket, x=text: session.edit_note(ls, t, x, TODAY), ticket
+        )
+        assert rc == 1
+        assert line.startswith("erro:")
+    assert queue.read_bytes() == before
+
+
+def test_falta_replaces_the_text_to_the_end_of_the_cell(tmp_path: Path) -> None:
+    queue, claude = _repo(tmp_path)
+    rc, line = _apply(queue, claude, lambda ls: session.edit_falta(ls, "A_ONE", "nada|"), "A_ONE")
+    assert rc == 0
+    assert line.startswith("ok: A_ONE +")
+    assert _ticket(queue, "A_ONE").missing == "nada|"
+
+
+def test_close_creates_today_section_at_the_top_keeping_crlf(tmp_path: Path) -> None:
+    queue, claude = _repo(tmp_path, session.VALID.replace("\n", "\r\n"))
+    rc, line = _apply(
+        queue, claude, lambda ls: session.edit_close(ls, "B_TWO", "PR #9", TODAY), "B_TWO"
+    )
+    assert rc == 0
+    assert line.startswith("ok: B_TWO")
+    raw = queue.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf")
+    assert raw.count(b"\n") == raw.count(b"\r\n")
+    text = raw.decode("utf-8")
+    assert text.index("### Fechados em 11/12/2026") < text.index("### Fechados em 08/12/2026")
+    ticket = _ticket(queue, "B_TWO")
+    assert (ticket.state, ticket.cells["prova"], ticket.closed_section) == (
+        "FECHADO",
+        "PR #9",
+        TODAY,
+    )
+    assert session.gate(queue, claude)[1] == []
+
+
+def test_close_appends_to_an_existing_section(tmp_path: Path) -> None:
+    queue, claude = _repo(tmp_path)
+    rc, _ = _apply(
+        queue, claude, lambda ls: session.edit_close(ls, "B_TWO", "x", "08/12/2026"), "B_TWO"
+    )
+    assert rc == 0
+    lines = queue.read_text(encoding="utf-8").splitlines()
+    assert lines[-1].startswith("| `B_TWO`")
+    assert lines[-2].startswith("| `C_THREE`")
+
+
+def test_close_of_a_ticket_in_the_order_is_undone(tmp_path: Path) -> None:
+    queue, claude = _repo(tmp_path)
+    before = queue.read_bytes()
+    rc, line = _apply(
+        queue, claude, lambda ls: session.edit_close(ls, "A_ONE", "x", TODAY), "A_ONE"
+    )
+    assert rc == 1
+    assert line.startswith("desfeito: A_ONE: 1 achado(s) novo(s)")
+    assert queue.read_bytes() == before
+
+
+# --------------------------------------------------------------------------------------- ship
+class FakeRun:
+    """Stand-in for ``session.run``: answers by command prefix and records the calls."""
+
+    def __init__(self, answers: dict[str, tuple[int, str]]) -> None:
+        self.answers = answers
+        self.calls: list[str] = []
+
+    def __call__(self, cmd: list[str]) -> tuple[int, str]:
+        line = " ".join(cmd)
+        self.calls.append(line)
+        for prefix, answer in self.answers.items():
+            if line.startswith(prefix):
+                return answer
+        return 0, ""
+
+
+def _ship_answers(checks: list[dict[str, str]], status: str = "") -> dict[str, tuple[int, str]]:
+    main = session.ROOT
+    wt = main / ".claude" / "worktrees" / "agent-x"
+    porcelain = (
+        f"worktree {main}\nHEAD a\nbranch refs/heads/main\n\n"
+        f"worktree {wt}\nHEAD b\nbranch refs/heads/feat/x\n"
+    )
+    return {
+        "gh pr checks 7 --json": (0, json.dumps(checks)),
+        "gh pr view 7": (0, json.dumps({"headRefName": "feat/x"})),
+        "git worktree list": (0, porcelain),
+        f"git -C {wt} status": (0, status),
+    }
+
+
+def test_ship_merges_and_cleans_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeRun(_ship_answers([{"name": "lint", "bucket": "pass"}]))
+    monkeypatch.setattr(session, "run", fake)
+    code, report = session.ship("7")
+    assert code == 0
+    assert report[0] == "merged #7"
+    assert "gh pr merge 7 --merge" in fake.calls
+    assert "git push origin --delete feat/x" in fake.calls
+    assert any(c.startswith("git worktree remove") for c in fake.calls)
+    assert "git branch -d feat/x" in fake.calls
+    assert not any("--force" in c or "branch -D" in c for c in fake.calls)
+
+
+def test_ship_does_not_merge_on_a_failing_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    checks = [{"name": "lint", "bucket": "pass"}, {"name": "unit (3.12)", "bucket": "fail"}]
+    fake = FakeRun(_ship_answers(checks))
+    monkeypatch.setattr(session, "run", fake)
+    assert session.ship("7") == (1, ["failed #7: unit (3.12)"])
+    assert not any(c.startswith("gh pr merge") for c in fake.calls)
+
+
+def test_ship_keeps_a_dirty_worktree(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeRun(_ship_answers([{"name": "lint", "bucket": "pass"}], status=" M a.py"))
+    monkeypatch.setattr(session, "run", fake)
+    code, report = session.ship("7")
+    assert code == 1
+    assert report[-1].endswith("com mudanças: mantido")
+    assert not any(c.startswith(("git worktree remove", "git branch -d")) for c in fake.calls)
