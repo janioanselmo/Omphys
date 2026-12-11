@@ -3,8 +3,10 @@
 ```{note}
 In development (ADR 0021). The whole run works (translation, Gmsh mesh,
 `omphys run`, results back in FreeCAD) for heat transfer, solid mechanics,
-electric currents and their couplings, and was run end to end in FreeCAD 1.1.4
-without its GUI; the test in FreeCAD 26.3 with its GUI is still to be done.
+electric currents and their couplings, and was run end to end in FreeCAD 1.1.4,
+without and with its GUI (automated smoke tests, and the author's hand test of
+the heat, solid and Joule cases on 10/12/2026); the test in FreeCAD 26.3 with
+its GUI by hand is still to be done.
 ```
 
 The add-on in `integrations/freecad_workbench/` makes Omphys a solver of the
@@ -173,9 +175,13 @@ version than the engine reports.
   cards). Omphys solves DC currents in conductors, not electrostatics.
 - Constraints: electrostatic potential (Dirichlet, in V; at least one), current
   density in *Normal* mode (positive into the body).
-- Results: the electric potential (`SolverOmphys_main_electric`) and, in the
-  summary, the current through each boundary, **positive when it leaves the
-  body**. The current density field is not written yet.
+- Results: the electric potential (`SolverOmphys_main_electric`), the current
+  density J = −σ∇V (`SolverOmphys_main_electric_current_density`, a vector in
+  A/m², constant per cell with `ElementDegree` 1: colour by its magnitude or
+  add a *Glyph* filter for arrows) and, in the summary, the current through
+  each boundary, **positive when it leaves the body**. The *Custom* mode of
+  the current density constraint (a vector) is FreeCAD's source current of its
+  magnetodynamic solvers and is ignored (Check warns).
 
 ### Couplings
 
@@ -191,6 +197,32 @@ version than the engine reports.
   instead of a fixed point.
 - In a transient analysis the solid and the electric currents follow the
   temperature at each instant (quasi-static).
+
+### Example: thermal stress of a bar held at both ends
+
+A check you can do by hand, with a closed form (the same case as
+`freecad_smoke.py thermal_stress` and the analytic test
+`test_thermal_stress_of_a_bar_held_at_both_ends`):
+
+1. *Part* → Cube, 100 × 20 × 20 mm (Face1 at x = 0, Face2 at x = 100 mm,
+   Face3/Face4 at y = 0/20 mm, Face5/Face6 at z = 0/20 mm).
+2. Analysis; *Material for solid*: steel with Young's modulus 200000 MPa,
+   Poisson's ratio 0.3, thermal conductivity 50 W/m/K and thermal expansion
+   coefficient 0.000012 m/m/K.
+3. Four *Constraint displacement*, each with one component not free and 0 mm:
+   x on Face1, x on Face2, y on Face3, z on Face5 (the bar may grow sideways
+   but not in length).
+4. *Constraint temperature* 400 K on Face4 and Face6, and *Constraint initial
+   temperature* 300 K (the stress-free temperature).
+5. Gmsh mesh, *Solver Omphys* (Stationary), *Write*/*Run*.
+
+Expected (ΔT = 100 K): temperature 400 K everywhere; σ_xx = −E α ΔT =
+**−240 MPa**, so the von Mises stress (`SolverOmphys_main_solid_von_mises_stress`)
+is **240 MPa** everywhere; no displacement along x; u_y = (1 + ν) α ΔT y, up to
+**0.0312 mm** at y = 20 mm (and the same in z); in `SolverOmphys_Output`, the
+`reaction_force_x` is **+96 kN** on the Face1 support and **−96 kN** on the
+Face2 one (the walls push the bar inwards, |σ_xx| × 400 mm²). Removing the
+Face2 support gives free expansion: no stress, 0.012 mm of growth per 100 mm.
 
 ### Run it
 
