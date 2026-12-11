@@ -21,6 +21,14 @@ All notable changes to this project are documented here. The format follows
   attaches it and its inventory, their SHA-256 added to `Omphys-<version>-SHA256SUMS.txt`.
   `docker/licence_inventory.py --prefix <env> --installer linux-64` writes the installer's
   inventory. macOS waits for an `osx-arm64` lock. How-to: *Install on Linux (and macOS)*.
+- `solid_mechanics` and `solid_mechanics_plane_stress`: thermal expansion with the hyperelastic
+  models (`neo_hookean`, `saint_venant_kirchhoff`) through `thermal_expansion`, by the
+  multiplicative split `F = F_e F_θ`, `F_θ = (1 + αΔT) I` (3D, plane strain, plane stress,
+  axisymmetric); MMS with a given thermal strain (P1 ≈ 2, P2 ≈ 3), free expansion and a bar
+  held at both ends exact to 1e-13, coupled with heat transfer.
+- `solid_mechanics` and `solid_mechanics_plane_stress`: option `stress_field: discontinuous`,
+  which writes the von Mises (and Cauchy) stresses in discontinuous Lagrange elements of one
+  degree less than the displacement, keeping the stress jump between materials.
 - `pde`: the general form (ADR 0026, item 6): `form: general` with `flux` (Γ, a vector in
   [f]·m), `source` (F) and `storage` (S, [f]·s), as expressions of x, t, the field and its
   `diff`; `storage` makes a transient step difference `S(u)` in time (ADR 0024's protocol,

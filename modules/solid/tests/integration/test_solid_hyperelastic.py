@@ -487,7 +487,11 @@ def test_neo_hookean_stretch_by_traction_pressure_and_increments(
     )
     u = fields["displacement"]
     print(f"neo-Hookean by {load}: u {u.minimum!r} {u.maximum!r}, engine {engine}")
-    assert engine["options"] == {"material_model": "neo_hookean", "formulation": "displacement"}
+    assert engine["options"] == {
+        "material_model": "neo_hookean",
+        "formulation": "displacement",
+        "stress_field": "continuous",
+    }
     assert u.maximum == pytest.approx((stretch - 1) * LENGTH, rel=1e-9)
     assert u.minimum == pytest.approx((exact["lateral"] - 1) * WIDTH, rel=1e-9)
     reaction = forces[("reaction_force_x", "left")].value

@@ -61,6 +61,13 @@ solid needs none).
 
 ## Notes
 
+- A hyperelastic solid (`options: {material_model: neo_hookean}` or
+  `saint_venant_kirchhoff`) takes the thermal strain too, as the stretch
+  `F_θ = (1 + αΔT) I` of the split `F = F_e F_θ` (large thermal strains, e.g. a
+  heated rubber); see the
+  [solid mechanics theory page](../theory/solid-mechanics.md#thermal-expansion-of-a-hyperelastic-solid).
+- Several materials: `options: {stress_field: discontinuous}` writes the
+  `von_mises_stress` cell by cell, keeping its jump at the interfaces.
 - Plane strain (`solid_mechanics` on a `2d` model) holds ε_zz = 0, so a
   uniform heating already makes σ_zz = −EαΔT; use plane stress for a thin
   plate.
