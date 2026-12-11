@@ -6,10 +6,12 @@ conda environment). Not under ``mpirun`` itself: the test starts its own process
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
@@ -26,10 +28,25 @@ _MPI_VARIABLES = ("PMI_RANK", "PMI_SIZE", "OMPI_COMM_WORLD_SIZE", "MPI_LOCALNRAN
 UNDER_MPI = any(name in os.environ for name in _MPI_VARIABLES)
 
 
+def _engine_without_fem_stack(omphys: str) -> bool:
+    """True when ``omphys`` lives in this interpreter's environment and it lacks dolfinx.
+
+    ``uv run`` puts the workspace's ``omphys`` on the ``PATH`` even on a machine without the
+    FEM stack (Windows, say): the CLI starts but every run ends with code 1. An ``omphys`` from
+    another environment (conda, the CI image) is trusted to carry its own stack.
+    """
+    here = Path(sys.executable).resolve().parent
+    if Path(omphys).resolve().parent != here:
+        return False
+    return importlib.util.find_spec("dolfinx") is None
+
+
 def _engine() -> RunnerConfig:
     omphys = shutil.which("omphys")
     if omphys is None:
         pytest.skip("no Omphys engine on the PATH")
+    if _engine_without_fem_stack(omphys):
+        pytest.skip("the omphys on the PATH has no FEM stack (dolfinx)")
     if UNDER_MPI:
         pytest.skip("the runner starts its own processes; not under mpirun")
     return RunnerConfig(mode="native", executable=omphys, timeout=600)
