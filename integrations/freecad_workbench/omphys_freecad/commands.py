@@ -8,13 +8,15 @@ follows it in the menu.
 
 from __future__ import annotations
 
-from typing import Any
-
 COMMAND_NAME = "Omphys_SolverOmphys"
 """FreeCAD command name."""
 
 CHECK_COMMAND_NAME = "Omphys_CheckEngine"
 """FreeCAD command that checks the engine (*Check engine*)."""
+FEM_MENU_ANCHOR = "FEM_SolverZ88"
+"""FEM command after which the Omphys commands go in the *Solve* menu."""
+FEM_TOOLBAR_ANCHOR = "FEM_SolverControl"
+"""FEM command before which *Solver Omphys* goes in the *Solve* toolbar."""
 
 
 class AddSolverCommand:
@@ -100,29 +102,25 @@ def check_summary(version: str, warnings: list[str], errors: list[str]) -> str:
 
 
 class FemManipulator:
-    """Put the commands in the FEM workbench's Solve toolbar and menu."""
+    """Put the commands in the FEM workbench's Solve toolbar and menu.
+
+    FreeCAD asks every manipulator while it builds a workbench's menus and toolbars, before
+    that workbench is the active one on its first activation, so the active workbench cannot
+    tell whether this is FEM (that guard hid the commands in FreeCAD 1.1). Each entry is
+    anchored instead on a command only the FEM workbench has: elsewhere the anchor is missing
+    and FreeCAD leaves the menus and toolbars as they are.
+    """
 
     def modifyToolBars(self) -> list[dict[str, str]]:  # noqa: N802 - FreeCAD's name
-        """Append the solver command to the *Solve* toolbar of the FEM workbench."""
-        if not _in_fem_workbench():
-            return []
-        return [{"append": COMMAND_NAME, "toolBar": "Solve"}]
+        """Insert the solver command before *Solver Job Control* in the FEM *Solve* toolbar."""
+        return [{"insert": COMMAND_NAME, "toolItem": FEM_TOOLBAR_ANCHOR}]
 
     def modifyMenuBar(self) -> list[dict[str, str]]:  # noqa: N802 - FreeCAD's name
         """Insert the commands after the Z88 solver in the FEM *Solve* menu."""
-        if not _in_fem_workbench():
-            return []
         return [
-            {"insert": COMMAND_NAME, "menuItem": "FEM_SolverZ88", "after": ""},
+            {"insert": COMMAND_NAME, "menuItem": FEM_MENU_ANCHOR, "after": ""},
             {"insert": CHECK_COMMAND_NAME, "menuItem": COMMAND_NAME, "after": ""},
         ]
-
-
-def _in_fem_workbench() -> bool:
-    import FreeCADGui
-
-    workbench: Any = FreeCADGui.activeWorkbench()
-    return bool(workbench is not None and workbench.name() == "FemWorkbench")
 
 
 def register() -> None:
