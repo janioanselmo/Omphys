@@ -32,6 +32,18 @@ All notable changes to this project are documented here. The format follows
   material properties `damage_frequency_factor` (1/s) and `damage_activation_energy` (J/mol),
   field `thermal_damage` (nodal or `damage_field: cellwise`); exact at constant temperature,
   order 2 on a ramp.
+- `bioheat`: lesion volume. With `thermal_damage: arrhenius`, the run manifest records under
+  the new `region_quantities` the `lesion_volume` ∫[Ω ≥ 1] dx of each damaged region and in
+  total, at the end of each transient step (m³; m² on plane 2D, m in 1D), summed over the MPI
+  processes; `omphys run` prints it. Core: a state variable may define `region_quantities()`
+  (`StateQuantity`), recorded as `RegionQuantity` entries of `SolveResult.region_quantities`;
+  `FenicsxContext.volume_measure_unit`. Verified all-or-nothing at uniform temperature and
+  within half a cell of the closed form on a linear profile (P1, P2, cellwise), serial and
+  `mpirun -n 2`.
+- `bioheat`: blood perfusion tabulated in temperature, ω_b(T) (ADR 0032 item 5.1): the exchange
+  moves to Newton's residual. MMS with a five-point table (P1 2.11, P2 3.09), a deep-tissue
+  closed form with ω_b linear in T (1.2e-7 K, surface flow to 1e-6) and lumped cooling
+  (backward Euler order 0.98, Crank-Nicolson 1.93).
 - `bioheat`: source `specific_absorption_rate` (W/kg, times each tissue's density) and, with a
   `joule_heating` coupling into it, the derived field `specific_absorption_rate = σ|∇V|²/ρ`
   (ADR 0032 item 5.3).

@@ -45,6 +45,7 @@ __all__ = [
     "NonlinearTerms",
     "Nonlocal",
     "NonlocalTerm",
+    "StateQuantity",
     "StateVariable",
     "StateVariables",
     "Storage",
@@ -361,6 +362,11 @@ class StateVariable(Protocol):
     instants, reports its range among the field summaries and carries its
     values to the next step of the study.
 
+    A variable may also define ``region_quantities() -> list[StateQuantity]``:
+    integrals over regions of its values (a lesion volume), which the backend
+    asks for at the end of each transient step and records in the run manifest
+    under ``region_quantities``.
+
     Attributes
     ----------
     name : str
@@ -386,6 +392,28 @@ class StateVariable(Protocol):
         ``u`` must not be changed. A call with the last recorded time adds nothing.
         """
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class StateQuantity:
+    """A quantity a state variable reports for one region, or in total (ADR 0038).
+
+    Parameters
+    ----------
+    name : str
+        Quantity name, e.g. ``lesion_volume``.
+    region : str or None
+        Region name; ``None`` for the total.
+    unit : str
+        SI unit of ``value`` (see :attr:`FenicsxContext.volume_measure_unit` for volumes).
+    value : float
+        The value, already summed over the MPI processes (the same on every one).
+    """
+
+    name: str
+    region: str | None
+    unit: str
+    value: float
 
 
 class StateVariables(Protocol):
@@ -795,6 +823,17 @@ class FenicsxContext:
         if self.axisymmetric or self.dimension == 3:
             return "m^2"
         return "m" if self.dimension == 2 else "1"
+
+    @property
+    def volume_measure_unit(self) -> str:
+        """SI unit of the volume measure :meth:`dx`: m^3 in 3D and axisymmetric, else m^2 or m.
+
+        A plane 2D model stands for a unit depth, so a volume integral is per
+        metre of depth (m^3/m = m^2); in 1D it is per unit cross-section (m).
+        """
+        if self.axisymmetric or self.dimension == 3:
+            return "m^3"
+        return "m^2" if self.dimension == 2 else "m"
 
     @property
     def dimension(self) -> int:
