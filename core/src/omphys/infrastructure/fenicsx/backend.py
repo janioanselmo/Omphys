@@ -410,6 +410,7 @@ class FenicsxSolverBackend:
                                     known_fields(model, states, [str(member.setup.label)]),
                                     member.store,
                                     subdomains.entity_maps,
+                                    subdomains.points_of(str(member.setup.label)),
                                 )
                                 derived.extend(member.accumulated)
                                 solved.append(
@@ -474,6 +475,7 @@ class FenicsxSolverBackend:
                             now,
                             frozen,
                             entity_maps=subdomains.entity_maps,
+                            points=sampled_on,
                         )
                         derived.extend(accumulated)
                     nonlocal_entries.extend(
@@ -552,6 +554,25 @@ class FenicsxSolverBackend:
                     fields.append(summary)
                     files.extend(derived.files)
                     fields.extend(derived.summaries)
+                    probes.extend(
+                        ProbeSummary(
+                            str(study.name),
+                            number,
+                            summary.physics,
+                            name,
+                            s.probe,
+                            s.kind,
+                            unit,
+                            s.minimum,
+                            s.maximum,
+                            s.points,
+                            summary.time,
+                            file,
+                            s.components,
+                        )
+                        for name, unit, file, values in derived.probes
+                        for s in values
+                    )
                     regions.extend(
                         RegionQuantity(str(study.name), number, summary.physics, *q)
                         for q in derived.quantities

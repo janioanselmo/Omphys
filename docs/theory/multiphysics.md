@@ -250,6 +250,16 @@ reports `joule_power`, ∫σ|∇V|² dx per region and in total (W, or W/m on pl
 2D models), which equals the electric power Σ V I of the terminals when the
 other sides are insulated.
 
+**Duty factor** (ADR 0039). A pulsed field heats, over times much longer than its
+period, as its cycle mean: `duty_factor` $D \in [0, 1]$ (1 by default) multiplies
+the source, $D \sigma |\nabla V|^2$, with $V$ the potential *during* a pulse. It is
+dimensionless, so it may be written as the pulse width times the repetition rate
+(`100 us * 1 kHz` is 0.1), or as an expression in space and time (a train switched
+on later). `joule_power` is then the cycle-mean power, $D$ times $\sum V I$.
+`test_joule_duty_factor.py` checks the wire of radius $R$,
+$T(r) = T_s + D \sigma (U/L)^2 (R^2 - r^2)/(4k)$, to 1e-9 K, and the power to
+1e-9, for $D$ = 0.1 (as `100 us * 1 kHz`), 0.25 (an expression in $t$) and 1.
+
 ## Verification
 
 All checks run serial and with `mpirun -n 2` (same numbers and iterations),

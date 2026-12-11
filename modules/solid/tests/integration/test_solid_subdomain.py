@@ -97,11 +97,12 @@ def test_plate_pulled_through_a_one_sided_interface(
     assert float(corner["displacement[0] [m]"]) == pytest.approx(S * W / E, rel=1e-9)
     assert float(corner["displacement[1] [m]"]) == pytest.approx(-NU * S * H / E, rel=1e-9)
     assert rows["fluid"]["displacement[0] [m]"] == ""
-    [summary] = report.result.probes  # the point in the fluid has no value
+    # The point in the fluid has no value; derived fields are sampled too (ADR 0039).
+    [summary] = [p for p in report.result.probes if p.field == "displacement"]
     assert [name for name, _, _ in summary.components] == ["x", "y"]
     assert summary.components[0][1] == pytest.approx(S * W / E, rel=1e-9)
     assert summary.components[1][1] == pytest.approx(-NU * S * H / E, rel=1e-9)
-    [probe] = report.manifest["probes"]
+    [probe] = [p for p in report.manifest["probes"] if p["field"] == "displacement"]
     assert probe["components"] == ["x", "y"]
     assert probe["value"] == [
         pytest.approx(S * W / E, rel=1e-9),

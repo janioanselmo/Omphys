@@ -62,6 +62,9 @@ def test_varies_in_follows_adr_0015() -> None:
         # On an interface, a value may not depend on the temperature (ADR 0020, rule 6).
         ("surface_heat_source", "heat_flux"): {space, time},
         ("thermal_contact", "contact_resistance"): {space, time},
+        # A velocity may read another physics' field, never the temperature (ADR 0039).
+        **{("advection", f"velocity_{a}"): {space, time, field} for a in ("x", "y", "z", "r")},
+        ("advection", "streamline_stabilization"): set(),
     }
     assert HEAT_TRANSFER.variable("temperature").initial_varies_in == {space}
     assert all(not p.varies_in for p in HEAT_TRANSFER.material_properties)
@@ -171,3 +174,72 @@ def test_thermal_contact_wrong_dimension_names_the_unit() -> None:
     [resistance] = HEAT_TRANSFER.boundary_condition_type("thermal_contact").parameters
     with pytest.raises(UnitError, match=r"got 2 W/\(m\^2\*K\)$"):
         resistance.check(Quantity.parse("2 W/(m**2*K)"))
+
+
+ADVECTION = """\
+schema_version: 1
+name: channel
+geometry:
+  space: {space}
+  regions: [fluid, wall]
+  boundaries: [inlet, outlet]
+  source:
+    primitive: rectangle
+    size: [1 m, 1 m]
+    sides: {{inlet: xmin, outlet: xmax}}
+materials:
+  m:
+    regions: [fluid, wall]
+    properties: {{thermal_conductivity: 1 W/(m*K), density: 1 kg/m^3, heat_capacity: 1 J/(kg*K)}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {{type: temperature, boundaries: inlet, temperature: 300 K}}
+    sources:
+{sources}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+
+def _advection_problems(tmp_path: Path, sources: list[str], space: str = "2d") -> list[str]:
+    from omphys.interfaces.api import validate
+
+    path = tmp_path / "model.yaml"
+    entries = "\n".join(f"      - {s}" for s in sources)
+    path.write_text(ADVECTION.format(space=space, sources=entries), encoding="utf-8")
+    return [str(p) for p in validate(path).problems]
+
+
+def test_advection_with_a_velocity_in_space_is_valid(tmp_path: Path) -> None:
+    velocity = '{type: advection, velocity_x: {expression: "6[m/s]*y*(1[m] - y)/1[m]^2"}}'
+    assert _advection_problems(tmp_path, [velocity]) == []
+    stabilised = "{type: advection, velocity_z: 1 m/s, streamline_stabilization: 0}"
+    assert _advection_problems(tmp_path, [stabilised], "2d_axisymmetric") == []
+
+
+@pytest.mark.parametrize(
+    ("sources", "message"),
+    [
+        (
+            ["{type: advection, velocity_x: 1 m/s}", "{type: advection, velocity_y: 1 m/s}"],
+            "at most one advection source, got 2",
+        ),
+        (["{type: advection, velocity_z: 1 m/s}"], "velocity_z is not a coordinate"),
+        (
+            ['{type: advection, velocity_x: {expression: "1[m/s]*temperature/300[K]"}}'],
+            "may not depend on the temperature",
+        ),
+        (["{type: advection, velocity_x: 1 K}"], "velocity_x must have the dimension"),
+        (
+            ["{type: advection, velocity_x: 1 m/s, streamline_stabilization: 3}"],
+            "streamline_stabilization",
+        ),
+    ],
+)
+def test_advection_mistakes_are_located_problems(
+    sources: list[str], message: str, tmp_path: Path
+) -> None:
+    problems = _advection_problems(tmp_path, sources)
+    assert any(message in p for p in problems), problems

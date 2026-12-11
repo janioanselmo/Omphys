@@ -16,11 +16,16 @@ unknown of the heat physics, and Newton's method has its derivative). On
 ``2d_axisymmetric`` models the heat context's measure carries the weight
 :math:`2 \pi r`.
 
+A ``duty_factor`` :math:`D` (ADR 0039) multiplies the source: the heat of a
+pulsed field averaged over its cycle, :math:`D \sigma |\nabla V|^2`, with
+:math:`V` the potential during a pulse. It may depend on space and time
+(evaluated by the heat context).
+
 After the solve the coupling reports, per region and in total, the Joule
-power :math:`P = \int \sigma |\nabla V|^2 dx` (``joule_power``: W, or W per
-metre of depth on plane 2D models): with insulated sides it equals the
-electric power :math:`\sum V I` of the terminals. dolfinx and ufl are imported
-inside the methods.
+power :math:`P = \int D \sigma |\nabla V|^2 dx` (``joule_power``: W, or W per
+metre of depth on plane 2D models): with insulated sides and :math:`D = 1` it equals the
+electric power :math:`\sum V I` of the terminals (with :math:`D < 1`, :math:`D` times
+it, the mean power over the cycle). dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from __future__ import annotations
 from typing import Any
 
 from omphys.domain.coupling import CouplingSetup
+from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingTerm, RegionIntegrand
 
 POWER_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
@@ -49,19 +55,28 @@ class JouleHeatingFenicsx:
         )
         return sigma * ufl.inner(ufl.grad(potential), ufl.grad(potential))
 
+    @staticmethod
+    def duty_factor(group: CoupledGroup, setup: CouplingSetup) -> Any:
+        """Return the duty factor ``D`` (dimensionless) as UFL; 1 when not given."""
+        context = group["heat"].context
+        if "duty_factor" not in setup.parameters:
+            return context.constant(Quantity.dimensionless(1))
+        return context.value(setup.parameters.value("duty_factor"))
+
     def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:
         """Return the Joule source on the heat role, with the minus sign of a source."""
         heat = group["heat"]
         regions = heat.context.model.coupling_regions(setup)
-        source = self.power_density(group)
+        source = self.duty_factor(group, setup) * self.power_density(group)
         return [CouplingTerm("heat", -source * heat.test * heat.context.dx(regions))]
 
     def region_quantities(
         self, group: CoupledGroup, setup: CouplingSetup
     ) -> list[RegionIntegrand]:
-        """Return the Joule power, integrated by the backend over each region of the coupling."""
+        """Return the (cycle-mean) Joule power, integrated over each region of the coupling."""
         unit = POWER_UNITS[group["heat"].context.boundary_measure_unit]
-        return [RegionIntegrand("joule_power", unit, self.power_density(group))]
+        power = self.duty_factor(group, setup) * self.power_density(group)
+        return [RegionIntegrand("joule_power", unit, power)]
 
 
 JOULE_HEATING_FENICSX = JouleHeatingFenicsx()

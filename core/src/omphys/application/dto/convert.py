@@ -1018,8 +1018,11 @@ def _interface(base: Geometry, name: str, doc: InterfaceDoc, restricted: bool) -
 
 
 def _output(doc: OutputDoc) -> OutputSettings:
+    aggregates = doc.region_aggregates
     return OutputSettings(
-        tuple(OutputFormat(name) for name in doc.formats), acceleration=doc.acceleration
+        tuple(OutputFormat(name) for name in doc.formats),
+        acceleration=doc.acceleration,
+        region_aggregates=(aggregates,) if isinstance(aggregates, str) else tuple(aggregates),
     )
 
 

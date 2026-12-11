@@ -788,6 +788,7 @@ stationary step):
 output:
   formats: [xdmf, vtk]            # or a single one: formats: vtk
   acceleration: true              # optional: also the acceleration of dynamic fields
+  region_aggregates: [temperature, electric_field_norm]   # optional, or: all
 ```
 
 | Format | Files, per study step and physics | Read by |
@@ -810,10 +811,20 @@ solve, each to `<stem>_<name>` in the same formats, with its range in the run
 report and `manifest.json`: solid mechanics writes `von_mises_stress` (Pa) next
 to the displacement, and a hyperelastic solid also the Cauchy stress components
 `cauchy_stress_<ij>` (Pa); electric currents write `current_density` (A/m², the
-vector −σ∇V). In a transient step they are written once, at the end. A
+vector −σ∇V), `electric_field` (V/m, −∇V) and `electric_field_norm` (V/m, |∇V|).
+In a transient step they are written once, at the end. Derived fields are also
+sampled on the probes, to `<stem>_<name>_probes.csv` and `manifest.json`. A
 discontinuous derived field (the current density) keeps its jumps: XDMF holds it
 as cell values (and, above degree 0, also in the lossless `.bp` folder), VTK as a
 discontinuous field, each cell with its own nodal values.
+
+`output.region_aggregates` (ADR 0039) lists scalar fields, solved or derived, or
+`all` for every one: for each, the run records in `manifest.json`
+(`region_quantities`) and prints `<field>_min`, `<field>_max` and `<field>_mean`
+over each region of its physics and over all of them (`region: null`), at the end
+of each study step. The extremes are over the field's nodes in the region (exact
+for P1 and DG0); the mean is ∫f dx / ∫dx, weighted by 2πr on axisymmetric models.
+A vector field is skipped (ask for its norm, e.g. `electric_field_norm`).
 
 ## Discretization (element degree)
 
@@ -1421,8 +1432,13 @@ couplings:
 
 | Coupling | Roles (field) | Reads | Writes | Reports |
 | --- | --- | --- | --- | --- |
-| `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total |
+| `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total |
 | `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
+
+`joule_heating` takes the optional `duty_factor` D (dimensionless, in [0, 1], 1 by
+default; ADR 0039): the source is the mean over a pulse cycle, D σ|∇V|², with V the
+potential during a pulse. Write it as a fraction, as the pulse width times the
+repetition rate (`duty_factor: 100 us * 1 kHz`), or as an expression in x and t.
 
 `thermal_expansion` takes the parameter `reference_temperature` (K or °C, required):
 the temperature at which the body is free of thermal strain.
