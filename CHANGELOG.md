@@ -229,6 +229,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- FreeCAD add-on version in lockstep with the release (0.1.0; `release.py bump`/`check` cover `package.xml`, `pyproject.toml`, `__version__`), so *Check Omphys engine* passes without the version warning; the FreeCAD GUI CI also runs `thermal_stress` and `current`.
 - conda-forge recipes (`packaging/conda-forge/`): `sha256` of the 0.1.0 sdists from PyPI
   (checked against the downloaded files), `omphys --help` in the core's tests; all seven built
   and tested with rattler-build, ready for `conda-forge/staged-recipes`.

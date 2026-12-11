@@ -52,7 +52,10 @@ does not gate the PyPI upload: if it fails, re-run the failed jobs (or attach th
 a manual *Linux installer* run by hand).
 
 The FreeCAD add-on (`integrations/freecad_workbench`) is never published to PyPI (ADR 0021);
-it is distributed through FreeCAD's Addon Manager and versioned in `package.xml`.
+it is distributed through FreeCAD's Addon Manager. It carries the packages' version in
+`package.xml`, its `pyproject.toml` and `omphys_freecad.__version__`: `bump` writes all three
+and `check` fails if they differ, since *Check Omphys engine* warns when the add-on and the
+engine differ in major.minor.
 
 `uv run python scripts/release.py check` lists every problem that would break a release:
 versions that differ, internal pins or manifests out of step, missing metadata, a `LICENSE`
@@ -161,7 +164,7 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
 1. On a branch from `main`, set the version everywhere and check:
 
    ```bash
-   uv run python scripts/release.py bump X.Y.Z     # packages, pins, manifests, CITATION.cff
+   uv run python scripts/release.py bump X.Y.Z     # packages, pins, manifests, add-on, CITATION.cff
    uv run --no-project python packaging/conda-forge/update_sha.py --no-fetch  # recipes
    uv lock
    uv run python scripts/release.py check
