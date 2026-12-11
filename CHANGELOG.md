@@ -8,6 +8,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `solid_mechanics` and `solid_mechanics_plane_stress`: hyperelastic dynamics. With
+  `dynamics: dynamic`, `neo_hookean` and `saint_venant_kirchhoff` are solved with inertia
+  (3D, plane strain, plane stress, axisymmetric): generalized-α with Newton's method at every
+  step (`NewtonAlphaStepper`, internal forces at `u_{n+1−α_f}`); with `spectral_radius: 1`
+  the step uses a discrete gradient of the strain energy (`F_m S̄`, the stress averaged along
+  the path from `C_n` to `C_{n+1}`; Simo–Tarnow for Saint Venant-Kirchhoff), so a free body
+  keeps its energy to Newton's tolerance, where the midpoint rule let it grow until it blew
+  up. New optional formulation hooks
+  `stored_energy` and `discrete_gradient`; the manifest's `dynamics` entry reports
+  `strain_J = ∫ψ dX`, `nonlinear` and `energy_conserving`. Verified: MMS in time with a
+  homogeneous large deformation, rate 2.03–2.07 (ρ∞ = 1 conserving and midpoint, ρ∞ = 0.5);
+  MMS in space of a large displacement in motion, P1 1.98–2.02, P2 2.97; small-amplitude bar
+  as the linear one (1.8e-3 of the amplitude over a period at T/100); cantilever swinging its tip about 0.2 m (neo-Hookean, plane stress, P2) for 20 periods at
+  T/40: `kinetic + strain` within 1.9e-13 of its start (the midpoint rule's grew 6.3 % in 20
+  periods at T/80 and blew up at T/40). Still refused:
+  a hyperelastic solid with inertia in a coupled group, the mixed formulation with inertia.
 - `solid_mechanics` and `solid_mechanics_plane_stress`: thermal expansion with the hyperelastic
   models (`neo_hookean`, `saint_venant_kirchhoff`) through `thermal_expansion`, by the
   multiplicative split `F = F_e F_θ`, `F_θ = (1 + αΔT) I` (3D, plane strain, plane stress,

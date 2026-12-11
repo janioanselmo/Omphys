@@ -328,8 +328,8 @@ class _Member:
         if self.dynamic:
             if self.terms is not None:
                 msg = (
-                    "a nonlinear second-order physics is not solved in time yet (ADR 0028: "
-                    "Newton on the generalized-alpha update comes later)"
+                    "a nonlinear second-order physics (a hyperelastic solid with inertia) is "
+                    "not solved in a coupled group yet; solve it on its own (ADR 0028)"
                 )
                 raise SimulationError(msg)
             self.mass = self.formulation.mass(self.context, self.setup, forms.space)

@@ -527,6 +527,66 @@ class Storage(Protocol):
         ...
 
 
+class StoredEnergy(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: the energy of its nonlinear terms.
+
+    Used by a transient step with inertia (ADR 0028) to report the stored energy
+    of a nonlinear physics (a hyperelastic solid's strain energy) in the
+    manifest's ``dynamics`` entry.
+    """
+
+    def stored_energy(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
+        """Return the functional ``E(u)`` (a UFL scalar form) whose derivative is ``N(u; v)``.
+
+        Its unit is that of the residual times the field (J for a displacement
+        in m; J/m on plane 2D models). ``None`` when there is none (the backend
+        then reports the internal work done by the nonlinear terms).
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`FenicsxFormulation.nonlinear`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        u : Any
+            The same function given to :meth:`FenicsxFormulation.nonlinear`.
+        """
+        ...
+
+
+class DiscreteGradient(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: an energy-conserving step of its terms.
+
+    Used, with :class:`StoredEnergy`, by a transient step with inertia and
+    ``spectral_radius: 1`` (ADR 0028, note of 2026-12-11): the step then conserves
+    the energy of an undamped, unloaded physics to Newton's tolerance, where the
+    midpoint rule only keeps it within ``O(dt^2)`` and may let it grow.
+    """
+
+    def discrete_gradient(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any, previous: Any
+    ) -> Any | None:
+        """Return ``N(previous, u; v)`` with ``(u - previous) . N = E(u) - E(previous)``.
+
+        A UFL form, linear in the test function, built on ``u`` (the unknown at the
+        new time level) and ``previous`` (a function of the same space at the old
+        level); ``E`` is :meth:`StoredEnergy.stored_energy`. ``None`` when there is
+        none (the backend then uses ``N`` at the midpoint).
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`FenicsxFormulation.nonlinear`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        u : Any
+            The same function given to :meth:`FenicsxFormulation.nonlinear`.
+        previous : Any
+            The function holding the old time level.
+        """
+        ...
+
+
 class Nonlocal(Protocol):
     """Optional part of a :class:`FenicsxFormulation`: non-local residual terms (ADR 0022, §3).
 
@@ -595,6 +655,11 @@ class FenicsxFormulation(Protocol):
     the residual computed from the field everywhere at once (the irradiation of a
     radiation enclosure, ADR 0022), updated by the backend before every residual
     evaluation.
+
+    A formulation may also define ``stored_energy`` (see :class:`StoredEnergy`): the
+    energy of its nonlinear terms, reported by transient steps with inertia; and
+    ``discrete_gradient`` (see :class:`DiscreteGradient`): an energy-conserving
+    form of those terms over a time step.
 
     A formulation may also define ``storage`` (see :class:`Storage`): a stored
     quantity that is nonlinear in the field (a heat capacity tabulated in

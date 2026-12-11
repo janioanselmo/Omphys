@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext
+from functools import partial
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
@@ -84,7 +85,8 @@ from omphys.infrastructure.fenicsx.submesh import (
 )
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import (
-    GeneralizedAlphaStepper,
+    NewtonAlphaStepper,
+    SecondOrderStepper,
     integrate,
     integrate_second_order,
 )
@@ -676,7 +678,9 @@ class FenicsxSolverBackend:
         forms may read (``FenicsxContext.fields``, ADR 0018); they are held fixed.
         ``nonlocal_reports`` receives the report of each non-local term (ADR 0022).
         ``dynamics_reports`` receives, for a physics solved with inertia (ADR 0028), its
-        scheme, spectral radius, Rayleigh coefficients, energies at the output instants
+        scheme, spectral radius, Rayleigh coefficients, whether it is nonlinear and whether
+        the scheme conserves the energy (``energy_conserving``: rho_inf = 1, and a discrete
+        gradient for a nonlinear physics), energies at the output instants
         and (key ``files``) the velocity and acceleration files written. ``notes``
         receives the notes the formulation leaves in :attr:`FenicsxContext.notes`.
         ``accumulated`` receives the files and ranges of the formulation's state
@@ -806,14 +810,26 @@ class FenicsxSolverBackend:
                         )
                 elif isinstance(step, Transient) and _dynamic(setup):
                     refuse_state_variables(formulation, context, setup, unknown, "with inertia")
-                    if terms is not None or extra:
+                    if extra:
                         msg = (
-                            "a nonlinear second-order physics is not solved in time yet "
-                            "(ADR 0028: Newton on the generalized-alpha update comes later)"
+                            "non-local terms are not solved with inertia yet (ADR 0022, ADR 0028)"
                         )
                         raise SimulationError(msg)
-                    uh = fem.Function(forms.space, name=forms.field_name)
+                    # Newton's method on the generalized-alpha step needs the function the
+                    # nonlinear terms are built on (ADR 0028, note of 2026-12-11)
+                    if terms is None:
+                        uh = fem.Function(forms.space, name=forms.field_name)
+                    else:
+                        uh = unknown
                     _set_start(uh, context, previous, 0.0)  # at rest unless given (ADR 0028)
+                    energy_of = getattr(formulation, "stored_energy", None)
+                    gradient_of = getattr(formulation, "discrete_gradient", None)
+                    energy = None
+                    conserving: Callable[[Any], Any] | None = None
+                    if terms is not None and energy_of is not None:
+                        energy = energy_of(context, setup, uh)
+                    if terms is not None and gradient_of is not None:
+                        conserving = partial(gradient_of, context, setup, uh)
                     velocity = fem.Function(forms.space, name="velocity")
                     previous_velocity = states.get(label + VELOCITY_KEY)
                     if previous is not None and previous_velocity is not None:
@@ -834,7 +850,7 @@ class FenicsxSolverBackend:
                         ) if model.output.acceleration else nullcontext() as rate,
                     ):  # fmt: skip
 
-                        def write_dynamic(at: float, stepper: GeneralizedAlphaStepper) -> None:
+                        def write_dynamic(at: float, stepper: SecondOrderStepper) -> None:
                             output.write(stepper.state, at)
                             speed.write(stepper.velocity, at)
                             if rate is not None:
@@ -852,7 +868,7 @@ class FenicsxSolverBackend:
                                 }
                             )
 
-                        integrate_second_order(
+                        stepper = integrate_second_order(
                             context,
                             forms,
                             formulation.mass(context, setup, forms.space),
@@ -865,7 +881,14 @@ class FenicsxSolverBackend:
                             rayleigh,
                             observe=lambda _, state: monitor.observe(state),
                             steps=stepping,
+                            nonlinear=terms,
+                            energy=energy,
+                            conserving=conserving,
                         )
+                    conserved = step.spectral_radius == 1  # linear: exact with rho_inf = 1
+                    if isinstance(stepper, NewtonAlphaStepper):
+                        statistics = stepper.statistics
+                        conserved = stepper.conserving
                     states[label + VELOCITY_KEY] = velocity
                     if dynamics_reports is not None:
                         dynamics_reports.append(
@@ -874,6 +897,8 @@ class FenicsxSolverBackend:
                                 "scheme": "generalized_alpha",
                                 "spectral_radius": step.spectral_radius,
                                 "rayleigh": {"mass_1/s": rayleigh[0], "stiffness_s": rayleigh[1]},
+                                "nonlinear": terms is not None,
+                                "energy_conserving": conserved,
                                 "energies": energies,
                                 "files": [
                                     *speed.files,
@@ -882,6 +907,8 @@ class FenicsxSolverBackend:
                             }
                         )
                     residual = ufl.action(forms.a, uh) - forms.L  # reactions without inertia
+                    if terms is not None:
+                        residual = residual + terms.form
                     flow_instant = instant = step.span.end.si_value
                 elif isinstance(step, Transient):
                     uh = fem.Function(forms.space, name=forms.field_name)
