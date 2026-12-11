@@ -61,7 +61,8 @@ Taylor-Hood P2-P1 elements, which do not lock as `ν → 0.5` (`ν = 0.5` allowe
 + K/2 (J − 1)²`, large deformations); outputs the derived field `pressure` (Pa) too. Example:
 `examples/solid/rubber_pad`.
 
-Not yet: prestressed modes and buckling, dynamics with a hyperelastic or mixed model,
+Not yet: prestressed modes and buckling, dynamics with the mixed model or with a
+hyperelastic model in a coupled group,
 thermal expansion with the mixed model, natural modes and couplings with the mixed form,
 anisotropic materials.
 

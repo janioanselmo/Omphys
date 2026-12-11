@@ -88,8 +88,32 @@ the Cauchy components are written as ``cauchy_stress_<ij>`` (``xx``, ``yy``,
 ``zz``, ``xy``, ``xz``, ``yz`` in 3D; ``xx``, ``yy``, ``xy`` and the out-of-plane
 ``zz`` in plane strain; ``rr``, ``zz``, ``rz`` and the hoop ``hoop`` when
 axisymmetric). The reaction forces are those of the residual: the force on the
-deformed body, in N (or N/m). Inertia and natural modes are refused with a
-hyperelastic model (the backend refuses nonlinear terms there).
+deformed body, in N (or N/m). Natural modes are refused with a hyperelastic
+model (the backend refuses nonlinear terms there).
+
+Hyperelastic dynamics (``dynamics: dynamic``): the inertia :math:`\int_\Omega
+\rho_0 \ddot{\mathbf{u}} \cdot \mathbf{v} \, dX` (reference density, from
+:meth:`SolidFenicsxFormulation.mass`) joins the residual above, and the backend
+advances it by generalized-alpha with Newton's method at every step, the internal
+forces at :math:`\mathbf{u}_{n+1-\alpha_f}` (ADR 0028, note of 2026-12-11). The
+manifest's energies use the strain energy :math:`\int_\Omega \psi(\mathbf{C}) \,
+dX` (:meth:`SolidFenicsxFormulation.stored_energy`), :math:`\mathbf{C} =
+\mathbf{F}^T \mathbf{F}`: Saint Venant-Kirchhoff :math:`\psi = \tfrac{\lambda}{2}
+(\operatorname{tr} \mathbf{E})^2 + \mu \, \mathbf{E} : \mathbf{E}`, neo-Hookean as
+above (:math:`\ln J = \tfrac12 \ln \det \mathbf{C}`); in plane stress the in-plane
+:math:`\mathbf{C}_2` with the stretch of :math:`S_{33} = 0` (Saint Venant-Kirchhoff
+with :math:`\lambda^*`; neo-Hookean with :math:`I_1 = \operatorname{tr}
+\mathbf{C}_2 + \lambda_3^2`, :math:`J = J_2 \lambda_3`), the energy whose
+derivative is the plane stress law. With ``rho_inf = 1`` the step's internal force
+is a discrete gradient of :math:`\psi`: :math:`\mathbf{F}_m \bar{\mathbf{S}}`, with
+the second Piola-Kirchhoff stress averaged along the straight path from
+:math:`\mathbf{C}_n` to :math:`\mathbf{C}_{n+1}`
+(:meth:`SolidFenicsxFormulation.discrete_gradient`; Gonzalez 2000, the average
+vector field of Quispel and McLaren 2008; for Saint Venant-Kirchhoff the
+energy-momentum method of Simo and Tarnow 1992), so the energy of a free body is
+conserved to Newton's tolerance; the midpoint rule let it grow. The work balance
+counts the dead loads; the follower pressure is not conservative, and its work
+is not in ``work_J``.
 
 An eigenstrain :math:`\boldsymbol{\varepsilon}^*` (thermal expansion) enters a
 hyperelastic model by the multiplicative split of the deformation gradient
@@ -252,6 +276,15 @@ eigenstrain integrand (with the fixed quadrature of the hyperelastic forms)."""
 DISPLACEMENT_KEY = EIGENSTRAIN_KEY + ".displacement"
 """Key, in ``FenicsxContext.store``, of the displacement of a hyperelastic setup (its
 eigenstrain integrand depends on it)."""
+PATH_POINTS = {
+    1: ((0.5, 1.0),),
+    3: (
+        (0.5 - 0.5 * (3 / 5) ** 0.5, 5 / 18),
+        (0.5, 8 / 18),
+        (0.5 + 0.5 * (3 / 5) ** 0.5, 5 / 18),
+    ),
+}
+"""Gauss-Legendre points and weights on [0, 1] of the stress average of ``discrete_gradient``."""
 STRESS_FIELD = "stress_field"
 """Option of the setup that picks the elements of the written stresses."""
 DISCONTINUOUS = "discontinuous"
@@ -469,12 +502,7 @@ class SolidFenicsxFormulation:
         if model == "saint_venant_kirchhoff":
             return 1 - lam / (lam + 2 * mu) * (ufl.tr(F2.T * F2) - 2)
         if model == "neo_hookean":
-            log_area = ufl.ln(ufl.det(F2))
-            y = -2 * lam * log_area / (lam + 2 * mu)
-            for _ in range(STRETCH_NEWTON_STEPS):
-                value = mu * (ufl.exp(y) - 1) + lam * y / 2 + lam * log_area
-                y = y - value / (mu * ufl.exp(y) + lam / 2)
-            return ufl.exp(y)
+            return _neo_hookean_stretch(ufl.ln(ufl.det(F2)), lam, mu)
         msg = f"physics {setup.label}: material_model {model} is not solved in plane stress"
         raise SimulationError(msg)
 
@@ -889,6 +917,134 @@ class SolidFenicsxFormulation:
         form = ufl.inner(P, self.gradient_3d(context, v)) * dx
         return NonlinearTerms(form + self._follower(context, setup, F, v, quadrature), 0.0)
 
+    def stored_energy(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
+        """Return the strain energy of a hyperelastic setup, in J (J/m in plane 2D).
+
+        ``integral of psi(C) dX`` over the reference body (module docstring),
+        with the quadrature of the hyperelastic forms; ``None`` for linear
+        elasticity (whose energy is ``1/2 u.K u``) and the mixed form.
+
+        Raises
+        ------
+        SimulationError
+            With an eigenstrain (its energy is not offered yet).
+        """
+        if not self.hyperelastic(setup) or self.mixed(setup):
+            return None
+        self._refuse_eigenstrain(context, "the strain energy")
+        lam, mu = self.lame(context, reduced=False)
+        _, C = self.stretch_tensors(context, u)  # noqa: N806
+        return self.energy_density(setup, C, lam, mu) * self._measure(context, u)
+
+    def discrete_gradient(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any, previous: Any
+    ) -> Any | None:
+        r"""Return the energy-conserving internal force of a step from ``previous`` to ``u``.
+
+        The average of the stress along the straight path in the right
+        Cauchy-Green tensor (the average vector field discrete gradient; Gonzalez
+        2000 for the frame-invariant use of ``C``): ``P = F_m S``, ``F_m = (F_n +
+        F_{n+1}) / 2`` and
+
+        .. math::
+
+            \mathbf{S} = \int_0^1 2 \frac{\partial \psi}{\partial \mathbf{C}}
+            (\mathbf{C}_n + s \Delta \mathbf{C}) \, ds,
+            \qquad \Delta \mathbf{C} = \mathbf{F}_m^T \Delta \mathbf{F}
+            + \Delta \mathbf{F}^T \mathbf{F}_m,
+
+        so that ``S : dC / 2 = psi(C_{n+1}) - psi(C_n)`` and ``(u - previous) . N =
+        E(u) - E(previous)`` at every quadrature point of the body. The integral in
+        ``s`` is Gauss-Legendre (:data:`PATH_POINTS`): exact for Saint
+        Venant-Kirchhoff, whose ``S`` is linear in ``C`` (one point, the
+        energy-momentum method of Simo and Tarnow 1992), and to ``O(|dC|^7)`` for
+        neo-Hookean. ``dC`` is formed from ``dF = grad(u - previous)``, so no
+        difference of nearly equal energies or stresses is taken (a quotient by
+        ``dC : dC`` amplified their round-off and stalled Newton's method on small
+        vibrations). The follower pressure is taken at the midpoint displacement.
+        ``None`` for linear elasticity and the mixed form.
+        """
+        if not self.hyperelastic(setup) or self.mixed(setup):
+            return None
+        import ufl
+
+        self._refuse_eigenstrain(context, "the energy-conserving step")
+        lam, mu = self.lame(context, reduced=False)
+        old_f, old_c = self.stretch_tensors(context, previous)
+        new_f, _ = self.stretch_tensors(context, u)
+        middle_f = (old_f + new_f) / 2
+        step_f = new_f - old_f  # grad(u - previous): linear in the displacements
+        change = middle_f.T * step_f + step_f.T * middle_f
+        linear = self.material_model(setup) == "saint_venant_kirchhoff"
+        stress: Any = 0
+        for point, weight in PATH_POINTS[1 if linear else 3]:
+            at = ufl.variable(old_c + point * change)
+            stress = stress + weight * 2 * ufl.diff(self.energy_density(setup, at, lam, mu), at)
+        v = ufl.TestFunction(u.function_space)
+        grad_v = ufl.grad(v) if self.plane_stress else self.gradient_3d(context, v)
+        form = ufl.inner(middle_f * stress, grad_v) * self._measure(context, u)
+        quadrature = 2 * u.function_space.ufl_element().embedded_superdegree + QUADRATURE_EXTRA
+        F, _, _ = self.kinematics(context, setup, u, lam, mu)  # noqa: N806
+        follower = self._follower(context, setup, F, v, quadrature)
+        if not isinstance(follower, int):  # 0 without pressures
+            form += ufl.replace(follower, {u: (u + previous) / 2})
+        return form
+
+    def stretch_tensors(self, context: FenicsxContext, u: Any) -> tuple[Any, Any]:
+        """Return ``F`` and ``C = F^T F``: 3x3, or the in-plane 2x2 blocks in plane stress."""
+        import ufl
+
+        if self.plane_stress:
+            F = ufl.Identity(2) + ufl.grad(u)  # noqa: N806
+        else:
+            F = self.deformation_gradient(context, u)  # noqa: N806
+        return F, F.T * F
+
+    def energy_density(self, setup: PhysicsSetup, C: Any, lam: Any, mu: Any) -> Any:  # noqa: N803
+        """Strain energy per unit of reference volume psi(C) of the hyperelastic model, J/m^3.
+
+        ``C`` is the 3x3 right Cauchy-Green tensor, or in plane stress its in-plane
+        2x2 block, whose energy is that of the 3D model with the out-of-plane
+        stretch of ``S33 = 0`` (module docstring); ``lam`` is the 3D lambda.
+
+        Raises
+        ------
+        SimulationError
+            For a model that is not hyperelastic.
+        """
+        import ufl
+
+        model = self.material_model(setup)
+        size = C.ufl_shape[0]
+        if model == "saint_venant_kirchhoff":
+            green = (C - ufl.Identity(size)) / 2
+            reduced = 2 * lam * mu / (lam + 2 * mu) if size == 2 else lam
+            return reduced / 2 * ufl.tr(green) ** 2 + mu * ufl.inner(green, green)
+        if model == "neo_hookean":
+            log_j = ufl.ln(ufl.det(C)) / 2
+            first = ufl.tr(C)
+            if size == 2:
+                squared = _neo_hookean_stretch(log_j, lam, mu)
+                first += squared
+                log_j += ufl.ln(squared) / 2
+            return mu / 2 * (first - 3) - mu * log_j + lam / 2 * log_j**2
+        msg = f"physics {setup.label}: material_model {model} is not hyperelastic"
+        raise SimulationError(msg)
+
+    def _measure(self, context: FenicsxContext, u: Any) -> Any:
+        """Volume measure with the fixed quadrature of the hyperelastic forms."""
+        quadrature = 2 * u.function_space.ufl_element().embedded_superdegree + QUADRATURE_EXTRA
+        return with_degree(context.dx(), quadrature)
+
+    def _refuse_eigenstrain(self, context: FenicsxContext, what: str) -> None:
+        """Raise if a coupling added an eigenstrain (its energy is not offered yet)."""
+        if self._eigenstrains(context):
+            msg = (
+                f"physics {context.setup.label}: {what} of a hyperelastic model with an "
+                "eigenstrain (thermal expansion) is not available yet"
+            )
+            raise SimulationError(msg)
+
     def _follower(
         self,
         context: FenicsxContext,
@@ -1004,6 +1160,20 @@ class SolidFenicsxFormulation:
                     )
                 )
         return derived
+
+
+def _neo_hookean_stretch(log_area: Any, lam: Any, mu: Any) -> Any:
+    """Square of the out-of-plane stretch of neo-Hookean plane stress, for ``ln J_2``.
+
+    The root of ``mu (lambda_3^2 - 1) + lam ln(J_2 lambda_3) = 0`` (module docstring).
+    """
+    import ufl
+
+    y = -2 * lam * log_area / (lam + 2 * mu)
+    for _ in range(STRETCH_NEWTON_STEPS):
+        value = mu * (ufl.exp(y) - 1) + lam * y / 2 + lam * log_area
+        y = y - value / (mu * ufl.exp(y) + lam / 2)
+    return ufl.exp(y)
 
 
 def with_degree(measure: Any, degree: int) -> Any:
