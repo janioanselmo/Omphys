@@ -12,6 +12,11 @@
 # Metabolic heat: 0.507 W/kg * 950 kg/m^3 = 481.65 W/m^3 (IT'IS).
 # Assumption (not stated by the sources): the values hold at body temperature, so the validity
 # range is the single point 37 degC; a model away from it is warned.
+#
+# Arrhenius thermal damage: no pair (A, E_a) measured on adipose tissue was found (searched
+# 11/12/2026; Pearce's 2015 survey of damage coefficients and the review of Ye and De 2017 list
+# none for fat), so this file has none. A model that heats fat gives its own pair, with its
+# source, in the model file.
 schema_version: 1
 id: bio/fat
 name: Fat (human adipose tissue)
