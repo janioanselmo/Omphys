@@ -43,6 +43,21 @@ Key                         Symbol  Unit                   Shape
 ``storage``                 S       [f]·s                  scalar
 ==========================  ======  =====================  =========
 
+The **weak form** (``form: weak``, ADR 0026 section 9) writes the integrand
+directly, in COMSOL's convention: the contributions sum to zero,
+
+.. math::
+
+    \sum \int_\Omega W \, dx + \sum \int_{\Gamma} W_b \, ds = 0,
+
+with ``test(u)`` the test function (dimension :math:`[u]`), so a domain
+contribution ``weak`` has the unit :math:`[f] \cdot [u]` and a boundary one (the
+condition ``weak_contribution``) :math:`[f] \cdot \text{m} \cdot [u]`. Each
+additive term must hold the test function exactly once (the expression checker
+proves it, ADR 0015 note). The time terms are not written in ``weak``: they
+are ``damping``, ``storage`` (and ``mass``) under ``coefficients:``, with the
+meaning they have in the general form. ``by_region`` is not available.
+
 ``storage`` may depend on space and on the physics' own field (not on time,
 not on ``diff``, not on other physics' fields); it is the conservative way to
 write a time term that depends on the field (ADR 0024's ``storage``: the time
@@ -72,7 +87,17 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from omphys.domain.expressions import COORDINATES, FUNCTIONS, TIME, Dependence, Expression
+from omphys.domain.expressions import (
+    COORDINATES,
+    FUNCTIONS,
+    TIME,
+    Call,
+    Dependence,
+    Expression,
+    Node,
+    Variable,
+)
+from omphys.domain.expressions.nodes import children
 from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryConditionKind,
@@ -98,11 +123,18 @@ from omphys.domain.study import Step, Transient
 NAME = Identifier("pde")
 """Physics type of the module."""
 
-FORMS = ("coefficient", "general")
-"""Forms a model may write today; ``weak`` comes later (ADR 0026, PR 8)."""
+FORMS = ("coefficient", "general", "weak")
+"""Forms a model may write (ADR 0026; ``weak`` from PR 8)."""
 
-KEYS = ("form", "field", "unit", "source_unit", "coefficients", "by_region")
-"""Keys of the ``equation`` block (both forms)."""
+KEYS = ("form", "field", "unit", "source_unit", "coefficients", "by_region", "weak")
+"""Keys of the ``equation`` block (all forms)."""
+
+FORM_KEYS = {
+    "coefficient": ("form", "field", "unit", "source_unit", "coefficients", "by_region"),
+    "general": ("form", "field", "unit", "source_unit", "coefficients", "by_region"),
+    "weak": ("form", "field", "unit", "source_unit", "weak", "coefficients"),
+}
+"""Keys of the ``equation`` block, by form."""
 
 RESERVED = frozenset({*COORDINATES, TIME, "pi", "test", "diff", *FUNCTIONS})
 """Names a field may not take: coordinates, time, constants and function names."""
@@ -182,13 +214,23 @@ GENERAL = (
 )
 """Coefficients of the general form (ADR 0026, PR 6)."""
 
+WEAK = Coefficient(
+    "weak", "W", "scalar", "1", False, ANY, "Weak contribution W: the terms sum to zero."
+)
+"""A domain contribution of the weak form; its unit is ``source_unit * unit`` (ADR 0026)."""
+
 TABLES = {
     "coefficient": {c.name: c for c in COEFFICIENTS},
     "general": {c.name: c for c in GENERAL},
+    "weak": {c.name: c for c in (GENERAL[0], GENERAL[1], GENERAL[4])},
 }
-"""Coefficients by form and name."""
+"""Coefficients by form and name (the weak form keeps only the time terms)."""
 
-SPATIAL = {"coefficient": ("diffusion", "conservative_convection"), "general": ("flux",)}
+SPATIAL = {
+    "coefficient": ("diffusion", "conservative_convection"),
+    "general": ("flux",),
+    "weak": (),
+}
 """Coefficients of which at least one must act on every region (well-posedness), by form."""
 
 type CoefficientValue = (
@@ -262,7 +304,11 @@ class CoefficientForm:
     by_region : tuple of RegionCoefficients, optional
         Replacements on some regions; a region appears at most once.
     form : str, optional
-        ``coefficient`` (the default) or ``general``: which coefficients exist.
+        ``coefficient`` (the default), ``general`` or ``weak``: which
+        coefficients exist.
+    weak : tuple of Expression, optional
+        The domain contributions of the weak form, in COMSOL's sign (they sum
+        to zero with the boundary ones).
     """
 
     field: Identifier
@@ -271,14 +317,24 @@ class CoefficientForm:
     coefficients: Coefficients
     by_region: tuple[RegionCoefficients, ...] = ()
     form: str = "coefficient"
+    weak: tuple[Expression, ...] = ()
 
     @property
     def table(self) -> dict[str, Coefficient]:
         """The coefficients of this form, by name."""
         return TABLES[self.form]
 
+    def info(self, name: str) -> Coefficient:
+        """Return what a coefficient (or ``weak``) is."""
+        return WEAK if name == "weak" else self.table[name]
+
     def unit_of(self, name: str) -> str:
-        """Return the unit of a coefficient in SI base units (``m**2/s`` for a diffusivity)."""
+        """Return the unit of a coefficient in SI base units (``m**2/s`` for a diffusivity).
+
+        ``weak`` (a domain contribution of the weak form) has ``source_unit * unit``.
+        """
+        if name == "weak":
+            return f"({_si(self.source_unit)})*({_si(self.unit)})"
         info = self.table[name]
         unit = f"({_si(self.source_unit)})*{info.length}"
         return f"{unit}/({_si(self.unit)})" if info.per_field else unit
@@ -287,6 +343,11 @@ class CoefficientForm:
     def condition_flux_unit(self) -> str:
         """Unit of the boundary flux ``g``: ``[f]·m``."""
         return f"({_si(self.source_unit)})*m"
+
+    @property
+    def condition_weak_unit(self) -> str:
+        """Unit of a boundary weak contribution: ``[f]·m·[u]``."""
+        return f"({_si(self.source_unit)})*m*({_si(self.unit)})"
 
     @property
     def condition_absorption_unit(self) -> str:
@@ -357,7 +418,18 @@ class CoefficientForm:
             }
 
         conditions: list[dict[str, object]] = []
+        weak_conditions: list[dict[str, object]] = []
+        own = str(self.field)
         for index, bc in enumerate(setup.boundary_conditions):
+            if str(bc.type) == "weak_contribution":
+                value = bc.parameters.value("contribution")
+                weak_conditions.append(
+                    {
+                        "index": index,
+                        "boundaries": [str(b) for b in bc.boundaries],
+                        **term(value, self.condition_weak_unit, weak_destination(value, own)),
+                    }
+                )
             if str(bc.type) != "flux":
                 continue
             entry: dict[str, object] = {
@@ -380,6 +452,12 @@ class CoefficientForm:
             "source_unit": self.source_unit,
             "coefficients": entries(self.coefficients),
         }
+        if self.form == "weak":
+            record["weak"] = [
+                term(e, self.unit_of("weak"), weak_destination(e, own)) for e in self.weak
+            ]
+            if weak_conditions:
+                record["weak_conditions"] = weak_conditions
         if self.by_region:
             record["by_region"] = [
                 {"regions": [str(r) for r in e.regions], "coefficients": entries(e.coefficients)}
@@ -412,6 +490,8 @@ class CoefficientForm:
         for base, coefficients in groups:
             for name, value in coefficients.entries:
                 yield from _scalars((*base, name), name, value)
+        for index, expression in enumerate(self.weak):
+            yield ("equation", "weak", index), "weak", expression
 
     def equation_values(self) -> Iterator[tuple[ValuePath, str, ParameterValue]]:
         """Return :meth:`values`, from which the model orders the solves (ADR 0018)."""
@@ -430,6 +510,8 @@ class CoefficientForm:
         if len(path) > 2 and path[1] == "by_region":
             entry = self.by_region[int(path[2])]
             return tuple(r for r in regions if r in entry.regions)
+        if len(path) > 1 and path[1] == "weak":
+            return regions
         name = str(path[2]) if len(path) > 2 else ""
         replaced = {r for e in self.by_region if name in e.coefficients for r in e.regions}
         return tuple(r for r in regions if r not in replaced)
@@ -457,6 +539,28 @@ def destination(value: object, field: str, *, bilinear: bool) -> str:
     return "a" if bilinear else "L"
 
 
+def weak_destination(value: object, field: str) -> str:
+    """Return where a weak contribution goes: ``N`` if it reads ``field``, else ``L``.
+
+    No linearity analysis in the field: a contribution that reads it is
+    solved by Newton's method (one iteration if it is linear), ADR 0026 note.
+    """
+    return "N" if isinstance(value, Expression) and field in value.fields else "L"
+
+
+def reads_value(expression: Expression, field: str) -> bool:
+    """Whether ``expression`` reads ``field`` itself, not only through ``grad`` or ``diff``."""
+    stack: list[Node] = [expression.root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Variable) and node.name == field:
+            return True
+        if isinstance(node, Call) and node.function == "grad":
+            continue
+        stack.extend(children(node))
+    return False
+
+
 def _written(value: object) -> object:
     """Return a value as written: its text, or nested lists of texts."""
     if isinstance(value, tuple):
@@ -476,7 +580,7 @@ def _scalars(
 
 def spec_of(form: CoefficientForm, name: str) -> ParameterSpec:
     """Return the parameter specification of a coefficient (its unit and dependences)."""
-    info = form.table[name]
+    info = form.info(name)
     return ParameterSpec(
         Identifier(name),
         form.unit_of(name),
@@ -678,6 +782,31 @@ def _by_region(
     return tuple(entries), tuple(named)
 
 
+def _weak(node: EquationValue | None) -> tuple[Expression, ...]:
+    """Read the ``weak`` list: domain contributions, each an ``{expression: ...}``."""
+    path: ValuePath = ("weak",)
+    if node is None:
+        msg = (
+            "the weak form needs weak: a list of contributions, such as "
+            '[{expression: "-inner(grad(u), grad(test(u)))"}]'
+        )
+        raise SettingsError(msg, path)
+    items = node if isinstance(node, tuple) else (node,)
+    if not items:
+        raise SettingsError("weak needs at least one contribution", path)
+    found: list[Expression] = []
+    for index, item in enumerate(items):
+        where = (*path, index) if isinstance(node, tuple) else path
+        if not isinstance(item, Expression) or item.table is not None:
+            msg = (
+                "a weak contribution is an expression with the test function, written "
+                '{expression: "... test(u) ..."}'
+            )
+            raise SettingsError(msg, where)
+        found.append(item)
+    return tuple(found)
+
+
 def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
     """Read an ``equation`` block (coefficient or general form) and build the physics.
 
@@ -692,11 +821,13 @@ def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
             raise SettingsError(msg, (key,))
     form_name = _text(equation.get("form"), ("form",), "form")
     if form_name not in FORMS:
-        msg = (
-            f"form {form_name!r} is not available; forms: {', '.join(FORMS)} "
-            "(the weak form comes later, ADR 0026)"
-        )
+        msg = f"form {form_name!r} is not available; forms: {', '.join(FORMS)}"
         raise SettingsError(msg, ("form",))
+    for key in equation.keys:
+        if key not in FORM_KEYS[form_name]:
+            allowed = ", ".join(FORM_KEYS[form_name])
+            msg = f"{key} is not a key of the {form_name} form; it takes: {allowed}"
+            raise SettingsError(msg, (key,))
     name = _text(equation.get("field"), ("field",), "field (the unknown's name)")
     try:
         field = Identifier(name)
@@ -712,7 +843,8 @@ def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
     source_unit = _unit(equation.get("source_unit"), ("source_unit",), "source_unit")
     coefficients = _coefficients(equation.get("coefficients"), ("coefficients",), space, form_name)
     by_region, named = _by_region(equation.get("by_region"), space, form_name)
-    form = CoefficientForm(field, unit, source_unit, coefficients, by_region, form_name)
+    weak = _weak(equation.get("weak")) if form_name == "weak" else ()
+    form = CoefficientForm(field, unit, source_unit, coefficients, by_region, form_name, weak)
     _check_constants(form, ("coefficients",), coefficients)
     for index, entry in enumerate(by_region):
         _check_constants(form, ("by_region", index, "coefficients"), entry.coefficients)
@@ -771,12 +903,38 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
                 description="Flux through the boundary: -n . Gamma = g - q u.",
                 placement=Placement.OUTER,
             ),
+            *_weak_condition(form),
         ),
         degrees=DEGREES,
         quasi_static=not timed,
         rules=(_expressions_rule, _well_posed_rule, _flux_rule, _general_rule),
         step_rules=(_second_order_rule,),
         residual_unit=form.source_unit,
+    )
+
+
+def _weak_condition(form: CoefficientForm) -> tuple[BoundaryConditionType, ...]:
+    """Return the ``weak_contribution`` condition of the weak form (none for other forms)."""
+    if form.form != "weak":
+        return ()
+    field = str(form.field)
+    return (
+        BoundaryConditionType(
+            Identifier("weak_contribution"),
+            BoundaryConditionKind.ROBIN,
+            (
+                ParameterSpec(
+                    Identifier("contribution"),
+                    form.condition_weak_unit,
+                    description=f"Boundary contribution W_b, linear in test({field}).",
+                    varies_in=ANY,
+                    tests=(field,),
+                    derivatives=(field,),
+                ),
+            ),
+            description="A term of the weak form integrated over the boundary.",
+            placement=Placement.OUTER,
+        ),
     )
 
 
@@ -802,10 +960,17 @@ def _expressions_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     own = str(form.field)
     others = tuple(name for name, _ in base.fields if name != own)
     scope = replace(base, derivatives=(own, *others))
+    weak = replace(scope, tests=(own,))
     for path, name, value in form.values():
         if not isinstance(value, Expression):
             continue
-        info = form.table[name]
+        info = form.info(name)
+        if name == "weak":
+            try:
+                spec_of(form, name).check(value, scope=weak)
+            except DomainError as error:
+                yield Finding(f"weak contribution (W, source_unit * unit): {error}", path)
+            continue
         try:
             spec_of(form, name).check(value, scope=base if name == "storage" else scope)
         except DomainError as error:
@@ -823,8 +988,17 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     del space
     form = _form(setup)
     names = SPATIAL[form.form]
+    own = str(form.field)
     spatial = any(name in form.coefficients for name in names)
-    if not spatial:
+    if form.form == "weak":
+        spatial = any(own in w.fields for w in form.weak)
+        if not spatial:
+            yield Finding(
+                f"no weak contribution reads the field {own}: the equation has no operator "
+                f"acting on it; add a term such as -inner(grad({own}), grad(test({own})))*...",
+                ("equation", "weak"),
+            )
+    elif not spatial:
         covered = {
             r
             for entry in form.by_region
@@ -851,8 +1025,14 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
         )
     fixed = any(str(bc.type) == "dirichlet" for bc in setup.boundary_conditions)
     held = any("absorption" in bc.parameters for bc in setup.boundary_conditions)
-    if form.form == "general":  # a source that reads the field may hold it
-        own = str(form.field)
+    held = held or any(
+        isinstance(c := bc.parameters.value("contribution"), Expression) and reads_value(c, own)
+        for bc in setup.boundary_conditions
+        if str(bc.type) == "weak_contribution" and "contribution" in bc.parameters
+    )
+    if form.form == "weak":  # a term in the field itself (not only its gradient) holds it
+        absorbs = any(reads_value(w, own) for w in form.weak)
+    elif form.form == "general":  # a source that reads the field may hold it
         absorbs = any(
             name == "source" and isinstance(value, Expression) and own in value.fields
             for _, name, value in form.values()
@@ -861,8 +1041,9 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
         absorbs = form.given("absorption")
     if setup.interface.quasi_static and not (fixed or held or absorbs):
         yield Finding(
-            "no dirichlet condition, no boundary absorption and no absorption (a, or a "
-            "source F that reads the field): the solution is determined only up to a constant",
+            "no dirichlet condition, no boundary absorption and no absorption (a, a source F "
+            "or a weak term that reads the field): the solution is determined only up to a "
+            "constant",
             ("equation",),
             Severity.WARNING,
         )
@@ -900,7 +1081,7 @@ def _general_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     """
     del space
     form = _form(setup)
-    if form.form != "general":
+    if form.form == "coefficient":
         return
     own = str(form.field)
     groups: list[tuple[ValuePath, Coefficients]] = [
@@ -955,7 +1136,7 @@ PDE = ConfigurablePhysics(
     NAME,
     configure,
     description=(
-        "A scalar PDE written in the model file, in coefficient or general form (ADR 0026)."
+        "A scalar PDE written in the model file, in coefficient, general or weak form (ADR 0026)."
     ),
 )
 """Published in the ``omphys.physics`` entry-point group."""
