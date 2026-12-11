@@ -10,4 +10,4 @@ Modules that need FreeCAD import it inside functions, so that the translator,
 the YAML writer and the command builder can be used and tested without it.
 """
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"

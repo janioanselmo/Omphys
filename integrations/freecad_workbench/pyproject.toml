@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-freecad"
-version = "0.0.1"
+version = "0.1.0"
 description = "FreeCAD add-on: Omphys as a solver of the FEM workbench (translator only)."
 readme = "README.md"
 requires-python = ">=3.11"

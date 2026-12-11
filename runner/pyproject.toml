@@ -32,9 +32,6 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    # Not published yet: remove this line when the package joins scripts/release.py PACKAGES
-    # (after its PyPI trusted publisher is set up).
-    "Private :: Do Not Upload",
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]

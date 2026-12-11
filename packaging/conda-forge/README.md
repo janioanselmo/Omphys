@@ -13,6 +13,7 @@ PyPI (`PACKAGES` in `scripts/release.py`), one folder per package:
 | `omphys-pde/` | `omphys-pde` | `omphys` |
 | `omphys-multiphysics/` | `omphys-multiphysics` | `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid` |
 | `omphys-bio/` | `omphys-bio` | `omphys`, `omphys-heat` (on PyPI from the release after 0.1.0: submit it then, as a separate staged-recipes PR) |
+| `omphys-runner/` | `omphys-runner` | none (standard library only; on PyPI from the release after 0.1.0: submit it with `omphys-bio`) |
 
 Required before v1.0 (ADR 0030, Decision 4 and answer 4): with them,
 `conda install -c conda-forge omphys-heat` (or `pixi global install omphys-heat`) brings the

@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Expressions up to 500 000 characters (2000 before), long chains read as balanced trees, and the `pde` boundary flow unit written with the named SI units (`W/m`, not `kg*m/s**3`); ADR 0041.
+- `omphys-bio`: RF ablation example `examples/bio/rf_ablation` (needle in liver, Joule heating with σ(T), bioheat, damage), `linear_in_temperature` for σ(T), Arrhenius pairs for muscle and blood with sources.
+- `omphys-gui` runs (ADR 0036 M1 PR 10): engine settings from `engine.json` or by hand, engine check (`omphys --version`, version skew warned), `omphys run`/`sweep --progress jsonl` through `omphys-runner` with phase, progress bar, log and abort.
+- `omphys-gui` live validation (ADR 0036 M1 PR 8): `api.validate_text` in a worker 0.3 s after each edit, stale results dropped; markers on the tree (up to the root), the form's fields and the problems panel, with sign and word.
+- `omphys-gui` forms generated from the complete schema (ADR 0036 M1 PR 7): quantities with a converting unit box, expressions, tables, choices, name pickers, `type` variants, YAML blocks; schema loaded in a worker.
+- `omphys-gui` (`gui/`, ADR 0036 M1 PR 6, preview): main window (model tree, settings, YAML tab, problems, log, 3D placeholder), open/save keeping comments with `ruamel.yaml`, CI job *GUI* (pytest-qt offscreen, Linux and Windows).
 - `bioheat`: thermal damage feeding back into the blood perfusion (vascular stasis), option
   `perfusion_damage` (needs `thermal_damage: arrhenius`): `exponential`, ω_b = ω_b0 e^(−Ω)
   = ω_b0 (1 − F_d), or `stasis`, ω_b = 0 from Ω ≥ Ω_c (physics parameter `stasis_damage`,
@@ -230,6 +235,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- FreeCAD add-on version in lockstep with the release (0.1.0; `release.py bump`/`check` cover `package.xml`, `pyproject.toml`, `__version__`), so *Check Omphys engine* passes without the version warning; the FreeCAD GUI CI also runs `thermal_stress` and `current`.
+- `omphys-runner` joins the release (`scripts/release.py` PACKAGES, `release.yml` matrix with environment `pypi-omphys-runner`, conda-forge recipe): first PyPI upload at the next tag, once its trusted publisher is registered.
 - conda-forge recipes (`packaging/conda-forge/`): `sha256` of the 0.1.0 sdists from PyPI
   (checked against the downloaded files), `omphys --help` in the core's tests; all seven built
   and tested with rattler-build, ready for `conda-forge/staged-recipes`.

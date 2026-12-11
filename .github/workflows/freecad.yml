@@ -3,7 +3,8 @@
 # FEM's solver machine (Check, Prepare, Solve, Results) and the result pipeline read back,
 # with the Omphys engine (the locked environment) on the PATH; then FreeCAD with its GUI (under
 # xvfb) runs tests/freecad_gui_smoke.py: the solver run as FEM's "Run solver" and the task
-# panel run it (the Results step froze the GUI until 10/12/2026). FreeCAD from conda-forge is
+# panel run it (the Results step froze the GUI until 10/12/2026), for the heat, thermal stress
+# and current-density cases (each a check of its own result). FreeCAD from conda-forge is
 # large (about 4.4 GB, 7 to 8 min to install), so this job runs weekly, by hand and on PRs
 # that touch the add-on, and it is not a required check.
 name: FreeCAD
@@ -69,6 +70,9 @@ jobs:
       - name: Smoke test with the GUI (xvfb; Run solver and the task panel)
         env:
           OMPHYS_SMOKE_MODE: native
+          # Three cases on each of the two paths; the watchdog covers all six runs.
+          OMPHYS_GUI_SMOKE_CASES: heat,thermal_stress,current
+          OMPHYS_GUI_SMOKE_TIMEOUT: "540"
           OMPHYS_GUI_SMOKE_RESULT: ${{ runner.temp }}/gui_smoke.txt
         run: |
           sudo apt-get update -q
@@ -77,7 +81,7 @@ jobs:
             libxcb-shape0 libxcb-xinerama0 libxcb-xfixes0 libegl1 libgl1
           # A frozen FreeCAD may stop the test's own watchdog: timeout ends it, and no
           # result file (or no PASS on its first line) fails the step.
-          timeout 300 xvfb-run -a -s "-screen 0 1600x1000x24" \
+          timeout 600 xvfb-run -a -s "-screen 0 1600x1000x24" \
             "$HOME/micromamba/envs/freecad/bin/freecad" \
             integrations/freecad_workbench/tests/freecad_gui_smoke.py || true
           cat "$OMPHYS_GUI_SMOKE_RESULT"
