@@ -11,9 +11,9 @@ outside the range, or for another grade, temper or cure, check the source.
 | --- | --- | --- |
 | `bio/blood` | Blood (human, whole) | `density`, `heat_capacity`, `thermal_conductivity`, `electrical_conductivity` |
 | `bio/fat` | Fat (human adipose tissue) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
-| `bio/liver` | Liver (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/liver` | Liver (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
 | `bio/muscle` | Skeletal muscle (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
-| `bio/skin` | Skin (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/skin` | Skin (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
 | `ceramics/alumina_995` | Alumina (sintered, 99.5 %) | `thermal_conductivity`, `density`, `heat_capacity`, `youngs_modulus`, `poissons_ratio`, `thermal_expansion_coefficient` |
 | `ceramics/borosilicate_glass` | Borosilicate glass (SCHOTT BOROFLOAT 33) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio`, `electrical_conductivity` |
 | `fluids/air` | Dry air (1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
@@ -75,9 +75,12 @@ References:
 | `blood_perfusion_rate` | 0.0154657 1/s | temperature 310.15 K | `itis` |
 | `metabolic_heat` | 10714.5 W/m^3 | temperature 310.15 K | `itis` |
 | `electrical_conductivity` | 0.07 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+| `damage_frequency_factor` | 7.39e+39 1/s | temperature 310.15 K to 373.15 K | `jacques_damage` |
+| `damage_activation_energy` | 257700 kg*m**2/mol/s**2 | temperature 310.15 K to 373.15 K | `jacques_damage` |
 
 References:
 
+- `jacques_damage`: I. A. Chang and U. D. Nguyen, "Thermal modeling of lesion growth with radiofrequency ablation devices", BioMedical Engineering OnLine 3:27, 2004: for liver A = 7.39e39 1/s and Delta E = 2.577e5 J/mol, from B.-M. Kim, S. L. Jacques, S. Rastegar, S. Thomsen, M. Motamedi, "Nonlinear finite-element analysis of the role of dynamic changes in blood perfusion and optical properties in laser coagulation of tissue", IEEE J. Sel. Top. Quantum Electron. 2(4):922-933, 1996, doi 10.1109/2944.577317 (primary source, not read). Read 11/12/2026. <https://doi.org/10.1186/1475-925X-3-27>
 - `holmes_conductivity`: K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human liver 0.469 W/(m*K), which Holmes takes from J. W. Valvano, J. R. Cochran, K. R. Diller, "Thermal conductivity and diffusivity of biomaterials measured with self-heated thermistors", Int. J. Thermophys. 6:301-311, 1985 (not read). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
 - `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Liver", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (Duck 1990; McIntosh and Anderson 2010; Williams and Leggett 1989) could not be read online, and it lists none for the density or the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
 - `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, liver, "this study" 0.07 S/m (Duck 1990 gives 0.12). Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
@@ -114,9 +117,12 @@ References:
 | `blood_perfusion_rate` | 0.00073933 1/s | temperature 310.15 K | `holmes_perfusion` |
 | `metabolic_heat` | 1829.85 W/m^3 | temperature 310.15 K | `itis` |
 | `electrical_conductivity` | 0.1 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+| `damage_frequency_factor` | 3.1e+98 1/s | temperature 310.15 K to 373.15 K | `henriques` |
+| `damage_activation_energy` | 627000 kg*m**2/mol/s**2 | temperature 310.15 K to 373.15 K | `henriques` |
 
 References:
 
+- `henriques`: F. C. Henriques Jr., "Studies of thermal injury; the predictability and the significance of thermally induced rate processes leading to irreversible epidermal injury", Arch. Pathol. 43(5):489-502, 1947 (primary source, no DOI, not read). Values read in H. Ye and S. De, "Thermal injury of skin and subcutaneous tissues: A review of experimental approaches and numerical models", Burns 43(5):909-932, 2017, Table 8 (Henriques: all T, Delta E 6.27e8 J/kmol, A 3.1e98 1/s). Read 11/12/2026. <https://doi.org/10.1016/j.burns.2016.11.014>
 - `holmes_perfusion`: K. R. Holmes, "Thermal Properties", Appendix B (blood perfusion), pp. 11-12: human forearm skin at thermoneutrality 0.04-0.05 mL/(min*g), which Holmes takes from J. M. Johnson et al., Fed. Proc. 45:2841-2850, 1986 (not read). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
 - `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Skin", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (McIntosh and Anderson 2010; Collins 2004; Bernardi 2003; Van Leeuwen 1999) could not be read online, and it lists none for the density or the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
 - `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, "Skin-Wet", "this study" 0.1 S/m. Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>

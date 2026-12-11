@@ -109,6 +109,7 @@ pip install omphys-solid        # solid mechanics
 pip install omphys-species      # transport of a diluted species
 pip install omphys-pde          # your own equation, written in the model file
 pip install omphys-multiphysics # couplings: Joule heating, thermal expansion
+pip install omphys-bio          # Pennes bioheat, thermal damage (after release 0.1.0)
 ```
 
 From a clone of the repository, the same packages install in editable mode:
@@ -116,7 +117,7 @@ From a clone of the repository, the same packages install in editable mode:
 ```bash
 pip install -e ./core -e ./modules/heat -e ./modules/electric \
             -e ./modules/solid -e ./modules/species -e ./modules/pde \
-            -e ./modules/multiphysics
+            -e ./modules/multiphysics -e ./modules/bio
 ```
 
 For development (tests, linters, documentation) use `uv sync` instead; see the

@@ -24,6 +24,18 @@ All notable changes to this project are documented here. The format follows
 - `output.region_aggregates` (a list of scalar fields, or `all`): minimum, maximum and mean
   (weighted by 2πr on axisymmetric models) per region and in total, in `region_quantities` of
   the manifest. Checked on layers in series (1e-9) and the coaxial |E| mean (5e-8).
+- `omphys-bio` joins the release (`scripts/release.py` `PACKAGES`): no longer marked
+  `Private :: Do Not Upload`; a `pypi` job in `release.yml` with its own environment
+  `pypi-omphys-bio` (reviewer and `v*.*.*` tags, as the others; PyPI pending publisher
+  registered by the author on 2026-12-11), a conda-forge recipe, and the engine image now runs
+  its integration tests. First upload at the next tag. `update_sha.py` leaves the sha256 of a
+  package that is not on PyPI at that version.
+- Tissue library: Arrhenius damage parameters `damage_frequency_factor` and
+  `damage_activation_energy` for `bio/skin` (Henriques 1947, A = 3.1e98 1/s,
+  E_a = 6.27e5 J/mol, read in Ye and De 2017) and `bio/liver` (Kim, Jacques et al. 1996,
+  A = 7.39e39 1/s, E_a = 2.577e5 J/mol, read in Chang and Nguyen 2004), so
+  `{library: bio/liver}` is enough for `thermal_damage: arrhenius`. Muscle, fat and blood have
+  none yet (no primary source could be read).
 - `solid_mechanics` and `solid_mechanics_plane_stress`: hyperelastic dynamics. With
   `dynamics: dynamic`, `neo_hookean` and `saint_venant_kirchhoff` are solved with inertia
   (3D, plane strain, plane stress, axisymmetric): generalized-α with Newton's method at every

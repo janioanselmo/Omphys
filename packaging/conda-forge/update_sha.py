@@ -27,6 +27,7 @@ import importlib.util
 import json
 import re
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 from types import ModuleType
@@ -115,7 +116,14 @@ def main(argv: list[str] | None = None) -> int:
         text = path.read_text(encoding="utf-8")
         new = sync(text, package.version, internal, release.compatible_range(package.version))
         if not args.no_fetch:
-            new = set_sha256(new, sdist_sha256(package.name, package.version))
+            try:
+                new = set_sha256(new, sdist_sha256(package.name, package.version))
+            except urllib.error.HTTPError as error:
+                if error.code != 404:
+                    raise
+                # A package that joined PACKAGES after this version was released (omphys-bio
+                # in 0.1.0): it keeps the placeholder until its first release.
+                print(f"{package.name} {package.version}: not on PyPI, sha256 left as is")
         elif PLACEHOLDER in new:
             print(f"{package.name}: sha256 is still the placeholder (run without --no-fetch)")
         if new == text:

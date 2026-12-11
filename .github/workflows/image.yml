@@ -103,15 +103,14 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/work":/work omphys:test \
             bash -c 'touch /work/ok && test -w "$HOME" && python -c "import dolfinx, gmsh"'
           test -f "$RUNNER_TEMP/work/ok"
-      # omphys-bio is not in the image until it is published (scripts/release.py PACKAGES).
       - name: Integration tests inside the image (1 process)
         run: |
           docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
-            omphys:test python -m pytest -m integration -q -p no:cacheprovider --ignore=modules/bio
+            omphys:test python -m pytest -m integration -q -p no:cacheprovider
       - name: Integration tests inside the image (2 MPI processes)
         run: |
           docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
-            omphys:test mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider --ignore=modules/bio
+            omphys:test mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider
       - name: WSL distribution and licence inventory
         run: |
           mkdir -p assets
