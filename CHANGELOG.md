@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- FreeCAD add-on (ADR 0039, ticket `FREECAD_BIO_PDE`): the physics FreeCAD's solvers lack.
+  An *Omphys physics* analysis object, `bioheat` (Pennes: blood parameters, tissue perfusion
+  and metabolism, Arrhenius damage options, SAR source; every FEM thermal constraint applies
+  to it and the couplings take it as their heat physics) or `pde` (coefficient or general
+  form with units, coefficients as quantities, vectors or expressions), with properties
+  generated from what the modules declare (`physics_catalog.json`, written by
+  `scripts/freecad_catalog.py` from `api.model_schema(modules=True)`); an *Omphys boundary
+  condition* (`dirichlet`, `flux`) for a PDE; the solver's `ExtraYaml`, YAML merged over the
+  model and checked by `omphys validate`; *Check* asks the engine (`omphys modules`) for the
+  module physics and stops with a clear message without them (bioheat needs Omphys after
+  0.1.0); the run summary lists the lesion volume (`region_quantities`). Verified through the
+  add-on: a Pennes slab against its closed form (2e-5 K, P2), the lesion volume of a
+  uniformly heated bar (exact), a PDE quadratic in both forms (1e-6 K), also in a real
+  FreeCAD 1.1.4 headless (`freecad_smoke.py bioheat pde`).
 - `solid_mechanics` and `solid_mechanics_plane_stress`: thermal expansion with the hyperelastic
   models (`neo_hookean`, `saint_venant_kirchhoff`) through `thermal_expansion`, by the
   multiplicative split `F = F_e F_θ`, `F_θ = (1 + αΔT) I` (3D, plane strain, plane stress,

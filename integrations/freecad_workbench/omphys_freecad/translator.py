@@ -34,8 +34,20 @@ amplitude (``AmplitudeValues``)    a ``{table: {time, value}}`` (transient)
 **couplings**
 heat + solid                       ``thermal_expansion`` (reference: initial temperature)
 heat + electric                    ``joule_heating``
+**Omphys objects** (ADR 0039)
+*Omphys physics* ``bioheat``       the heat physics becomes ``bioheat`` (Pennes)
+*Omphys physics* ``pde``           one ``pde`` physics (coefficient or general form)
+*Omphys boundary condition*        ``dirichlet`` or ``flux`` of a ``pde``
 Omphys solver object               ``studies`` and ``discretization``
+solver ``ExtraYaml``               merged over the model (:mod:`.extra_yaml`)
 =================================  ==========================================
+
+The *Omphys physics* objects carry the settings their module declares
+(:mod:`omphys_freecad.catalog`). A ``bioheat`` object turns the heat transfer
+of the analysis into Pennes bioheat: every thermal constraint applies to it,
+the blood and tissue values come from the object (a material card key of the
+same name overrides a tissue value), and the couplings take it as their heat
+physics.
 
 Every region and boundary is a Gmsh physical group named by
 :func:`omphys_freecad.naming.group_name`; :attr:`Translation.groups` tells the
@@ -65,13 +77,15 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from omphys_freecad import __version__
+from omphys_freecad import __version__, catalog, extra_yaml
 from omphys_freecad.naming import group_name, identifier
+from omphys_freecad.objects import BOUNDARY_KINDS, BOUNDARY_TYPE, PHYSICS_TYPE
 from omphys_freecad.values import (
     PropertyValueError,
     amplitude_table,
     magnitude,
     quantity_text,
+    setting_value,
     split_quantity_text,
 )
 
@@ -159,6 +173,8 @@ _INITIAL = "Fem::ConstraintInitialTemperature"
 _KINDS: dict[str, tuple[str, str | None]] = {
     _MATERIAL: ("material", None),
     _INITIAL: ("initial", None),
+    PHYSICS_TYPE: ("omphys_physics", None),
+    BOUNDARY_TYPE: ("omphys_boundary", None),
     "Fem::ConstraintTemperature": ("temperature", "heat"),
     "Fem::ConstraintHeatflux": ("heat_flux", "heat"),
     "Fem::ConstraintBodyHeatSource": ("body_heat", "heat"),
@@ -238,9 +254,17 @@ class Translation:
     errors : tuple of str
         What makes the model impossible; do not run it.
     physics : tuple of str
-        The physics written (``heat``, ``solid``, ``electric``), in order.
+        The labels of the physics written (``heat``, ``solid``, ``electric``,
+        ``bioheat``, a ``pde``'s label), in order.
     couplings : tuple of str
         The couplings written (``thermal_expansion``, ``joule_heating``).
+    types : tuple of (str, str)
+        ``(label, Omphys physics type)`` of each physics, when not the default.
+    modules : tuple of (str, str)
+        ``(module, physics type)`` of the module physics the model uses
+        (``("bio", "bioheat")``): the engine must have them (*Check* asks it).
+    extra : tuple of str
+        The model keys the solver's ``ExtraYaml`` set or removed.
     """
 
     model: dict[str, Any]
@@ -249,6 +273,9 @@ class Translation:
     errors: tuple[str, ...] = ()
     physics: tuple[str, ...] = ("heat",)
     couplings: tuple[str, ...] = ()
+    types: tuple[tuple[str, str], ...] = ()
+    modules: tuple[tuple[str, str], ...] = ()
+    extra: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -257,11 +284,14 @@ class Translation:
 
     def describe(self) -> str:
         """One line for the task panel: the physics and couplings written."""
-        text = "Omphys physics: " + ", ".join(
-            f"{name} ({PHYSICS_TYPES[name]})" for name in self.physics
+        types = {**PHYSICS_TYPES, **dict(self.types)}
+        text = "Omphys physics: " + (
+            ", ".join(f"{name} ({types.get(name, '?')})" for name in self.physics) or "none"
         )
         if self.couplings:
             text += "; couplings: " + ", ".join(self.couplings)
+        if self.extra:
+            text += "; ExtraYaml: " + ", ".join(self.extra)
         return text
 
 
@@ -330,6 +360,11 @@ class _Translator:
     active: tuple[str, ...] = ("heat",)
     couplings: tuple[str, ...] = ()
     needs_density: list[str] = field(default_factory=list)
+    labels: dict[str, str] = field(default_factory=lambda: dict(PHYSICS_LABELS))
+    bioheat: Any = None
+    bioheat_regions: set[str] | None = None
+    pdes: list[Any] = field(default_factory=list)
+    needs_sar_density: bool = False
 
     # ------------------------------------------------------------------ entry
 
@@ -338,7 +373,12 @@ class _Translator:
         kind = self.analysis_type()
         self.transient = kind == "Transient"
         self.eigen = kind == "Eigenfrequency"
+        self.read_omphys_physics(kinds["omphys_physics"])
         self.active = self.choose_physics(kinds)
+        if self.bioheat is not None and "heat" not in self.active:
+            self.bioheat = None
+        if self.bioheat is not None:
+            self.labels["heat"] = "bioheat"
         self.couplings = self.choose_couplings()
         self.read_mesh(kinds["mesh"])
         self.assign_regions(kinds["material"])
@@ -349,7 +389,8 @@ class _Translator:
         }
         physics: dict[str, Any] = {}
         for name in self.active:
-            physics[PHYSICS_LABELS[name]] = builders[name](kinds)
+            physics[self.labels[name]] = builders[name](kinds)
+        physics.update(self.pde_documents(kinds["omphys_boundary"]))
         initial = kinds["initial"]
         if "heat" not in self.active and initial:
             self.warnings.append(
@@ -361,6 +402,7 @@ class _Translator:
         materials = {
             region.name: self.material_document(region.material, region.name)
             for region in self.regions
+            if region.material is not None
         }
         degree = self.degree()
         if degree != 1:
@@ -372,25 +414,39 @@ class _Translator:
             "name": identifier(self.name),
             "description": self.description(),
             "geometry": self.geometry(),
-            "materials": materials,
-            "physics": physics,
         }
+        if materials:
+            model["materials"] = materials
+        model["physics"] = physics
         couplings = self.coupling_documents(kinds["initial"])
         if couplings:
             model["couplings"] = couplings
             study["coupling_strategy"] = self.coupling_strategy()
         model["studies"] = {STUDY_NAME: study}
         model["output"] = {"formats": list(OUTPUT_FORMATS)}
+        extra = self.merge_extra(model)
         groups = tuple(
             PhysicalGroup(r.name, 3, tuple(sorted(r.solids)), r.remaining) for r in self.regions
+        )
+        types = tuple(
+            (label, str(document.get("type", "?")))
+            for label, document in dict(model.get("physics") or {}).items()
+            if isinstance(document, dict)
+        )
+        offered = catalog.physics_types()
+        modules = tuple(
+            dict.fromkeys((catalog.module_of(kind), kind) for _, kind in types if kind in offered)
         )
         return Translation(
             model,
             groups + tuple(self.boundary_groups),
             tuple(self.warnings),
             tuple(self.errors),
-            self.active,
+            tuple(label for label, _ in types),
             self.couplings,
+            types,
+            modules,
+            tuple(extra),
         )
 
     # ------------------------------------------------------------------ members
@@ -421,6 +477,8 @@ class _Translator:
         for kind, physics in _KINDS.values():
             if physics is not None:
                 present[physics].extend(kinds[kind])
+        if self.bioheat is not None:
+            present["heat"].append(self.bioheat)
         choice = str(getattr(self.solver, "Physics", "auto"))
         if choice not in PHYSICS_CHOICES:
             self.errors.append(f"Solver Physics {choice!r} is not one of {PHYSICS_CHOICES}.")
@@ -429,7 +487,9 @@ class _Translator:
             if self.eigen:
                 chosen: tuple[str, ...] = ("solid",)
             else:
-                chosen = tuple(name for name in PHYSICS_TYPES if present[name]) or ("heat",)
+                chosen = tuple(name for name in PHYSICS_TYPES if present[name])
+                if not chosen and not self.pdes:
+                    chosen = ("heat",)
         else:
             chosen = (choice,)
         for name, objects in present.items():
@@ -492,8 +552,10 @@ class _Translator:
 
     def assign_regions(self, materials: list[Any]) -> None:
         """Give each material its region and solids; report solids with none or two."""
-        if not materials:
+        if not materials and self.active:
             self.errors.append("The analysis needs at least one material.")
+        elif not materials:  # a pde alone: one region, every solid
+            self.regions.append(_Region("domain", None, set(), remaining=True))
         claimed: dict[Reference, str] = {}
         unreferenced = []
         for material in materials:
@@ -566,6 +628,12 @@ class _Translator:
             )
         if "thermal_expansion" in self.couplings:
             take(EXPANSION_PROPERTIES, ("ThermalExpansionCoefficient",), "; thermal expansion")
+        if self.bioheat is not None and (
+            self.bioheat_regions is None or name in self.bioheat_regions
+        ):
+            if self.needs_sar_density:
+                take({"Density": "density"}, ("Density",), "; a specific absorption rate needs it")
+            properties.update(self.tissue_properties(material, card))
         document: dict[str, Any] = {"regions": [name]}
         display = str(card.get("Name") or _label(material))
         if display != name:
@@ -652,6 +720,8 @@ class _Translator:
         for obj in kinds["body_heat"]:
             sources.extend(self.body_heat_source(obj))
         physics: dict[str, Any] = {"type": PHYSICS_TYPES["heat"]}
+        if self.bioheat is not None:
+            physics = self.bioheat_document(sources)
         if conditions:
             physics["boundary_conditions"] = conditions
         if sources:
@@ -756,15 +826,15 @@ class _Translator:
         value = self.initial_value(obj)
         return None if value is None else quantity_text(value, "K")
 
-    def regions_of(self, obj: Any) -> list[_Region] | None:
-        """Regions a body heat source covers; ``None`` if it cuts through one."""
+    def regions_of(self, obj: Any, what: str = "a body heat source") -> list[_Region] | None:
+        """Regions an object's solids cover; ``None`` if they cut through one."""
         solids = {ref for ref in references(obj) if ref[1].startswith("Solid")}
         if not solids:
             return list(self.regions)
         covered = [r for r in self.regions if r.solids and r.solids <= solids]
         if set().union(*(r.solids for r in covered)) != solids:
             self.errors.append(
-                f"{_label(obj)}: a body heat source must cover whole materials (every solid "
+                f"{_label(obj)}: {what} must cover whole materials (every solid "
                 "of each material it touches) in this version."
             )
             return None
@@ -1090,6 +1160,244 @@ class _Translator:
             }
         ]
 
+    # ------------------------------------------------------------------ Omphys objects
+
+    def read_omphys_physics(self, objects: list[Any]) -> None:
+        """Sort the *Omphys physics* objects: at most one ``bioheat``, any number of ``pde``."""
+        offered = catalog.physics_types()
+        for obj in objects:
+            kind = str(getattr(obj, "PhysicsType", ""))
+            if kind not in offered:
+                self.warnings.append(
+                    f"{_label(obj)}: Omphys physics {kind!r} is not one this add-on offers "
+                    f"({', '.join(offered)}); ignored."
+                )
+            elif self.eigen:
+                self.warnings.append(
+                    f"{_label(obj)}: an Eigenfrequency analysis solves the solid only; ignored."
+                )
+            elif kind == "bioheat" and self.bioheat is not None:
+                self.errors.append(
+                    f"Only one bioheat physics per analysis: {_label(self.bioheat)} and "
+                    f"{_label(obj)}."
+                )
+            elif kind == "bioheat":
+                self.bioheat = obj
+            else:
+                self.pdes.append(obj)
+
+    def setting(self, obj: Any, setting: catalog.Setting) -> Any:
+        """Return the model value of an *Omphys physics* property (``None``: unset)."""
+        return self.text_value(obj, setting.property)
+
+    def text_value(self, obj: Any, prop: str) -> Any:
+        value = setting_value(str(getattr(obj, prop, "") or ""))
+        if isinstance(value, str) and value.startswith("{"):
+            try:
+                return extra_yaml.parse(value)
+            except extra_yaml.ExtraYamlError as error:
+                self.errors.append(f"{_label(obj)}.{prop}: {error}.")
+                return None
+        return value
+
+    def physics_regions(self, obj: Any) -> list[str] | None:
+        """Region names an *Omphys physics* object is limited to; ``None``: every region."""
+        if not references(obj):
+            return None
+        refs = references(obj)
+        if any(not sub.startswith("Solid") for _, sub in refs):
+            self.warnings.append(
+                f"{_label(obj)}: only solids limit a physics; its other references are ignored."
+            )
+        covered = self.regions_of(obj, "a physics")
+        return None if covered is None else [r.name for r in covered]
+
+    def bioheat_document(self, sources: list[dict[str, Any]]) -> dict[str, Any]:
+        """Pennes bioheat: the heat physics plus the object's parameters, options and sources."""
+        obj = self.bioheat
+        document: dict[str, Any] = {"type": "bioheat"}
+        regions = self.physics_regions(obj)
+        if regions is not None:
+            document["regions"] = regions
+            self.bioheat_regions = set(regions)
+        parameters: dict[str, Any] = {}
+        options: dict[str, str] = {}
+        for setting in catalog.settings("bioheat"):
+            if setting.place == "parameter":
+                value = self.setting(obj, setting)
+                if value is not None:
+                    parameters[setting.key] = value
+                elif setting.required:
+                    self.errors.append(
+                        f"{_label(obj)}: {setting.property} is required "
+                        f"({setting.description} Unit: {setting.unit})."
+                    )
+            elif setting.place == "option":
+                choice = str(getattr(obj, setting.property, setting.default) or setting.default)
+                if choice not in setting.choices:
+                    self.errors.append(
+                        f"{_label(obj)}.{setting.property} {choice!r} is not one of "
+                        f"{setting.choices}."
+                    )
+                elif choice != setting.default:
+                    options[setting.key] = choice
+            elif setting.place == "source":
+                value = self.setting(obj, setting)
+                if value is None:
+                    continue
+                source: dict[str, Any] = {"type": setting.source}
+                if regions is not None:
+                    source["regions"] = list(regions)
+                source[setting.key] = value
+                sources.append(source)
+                if setting.source == "specific_absorption_rate":
+                    self.needs_sar_density = True
+        if options:
+            document["options"] = options
+        if parameters:
+            document["parameters"] = parameters
+        return document
+
+    def tissue_properties(self, material: Any, card: dict[str, Any]) -> dict[str, Any]:
+        """Return a material's bioheat properties: its card's, else the object's."""
+        properties: dict[str, Any] = {}
+        for setting in catalog.settings("bioheat"):
+            if setting.place != "material":
+                continue
+            own = next(
+                (
+                    str(card[key]).strip()
+                    for key in (setting.key, setting.property)
+                    if key in card and str(card[key]).strip()
+                ),
+                None,
+            )
+            value = own if own is not None else self.setting(self.bioheat, setting)
+            if value is not None:
+                properties[setting.key] = value
+            elif setting.required:
+                self.errors.append(
+                    f"Material {_label(material)} has no {setting.key}: set "
+                    f"{setting.property} on {_label(self.bioheat)} (every material) or the "
+                    f"key {setting.key} in the material card ({setting.unit})."
+                )
+        return properties
+
+    def pde_documents(self, boundaries: list[Any]) -> dict[str, Any]:
+        """One ``pde`` physics per object, with the boundary conditions that name it."""
+        documents: dict[str, Any] = {}
+        owners: dict[int, list[Any]] = {id(obj): [] for obj in self.pdes}
+        for condition in boundaries:
+            target = self.boundary_target(condition)
+            if target is not None:
+                owners[id(target)].append(condition)
+        taken = set(self.labels[name] for name in self.active)
+        for obj in self.pdes:
+            label = identifier(_label(obj))
+            if label in taken or label in documents:
+                self.errors.append(
+                    f"{_label(obj)}: the physics label {label!r} is taken; rename the object."
+                )
+                continue
+            documents[label] = self.pde_document(obj, owners[id(obj)])
+        return documents
+
+    def boundary_target(self, condition: Any) -> Any:
+        linked = getattr(condition, "Physics", None)
+        if linked is not None:
+            for obj in self.pdes:
+                if obj is linked or str(getattr(obj, "Name", "")) == str(linked.Name):
+                    return obj
+            self.warnings.append(
+                f"{_label(condition)}: its Physics {_label(linked)} is not a pde physics of "
+                "the analysis; ignored."
+            )
+            return None
+        if len(self.pdes) == 1:
+            return self.pdes[0]
+        if not self.pdes:
+            self.warnings.append(
+                f"{_label(condition)}: an Omphys boundary condition needs a pde physics in "
+                "the analysis; ignored."
+            )
+        else:
+            self.errors.append(
+                f"{_label(condition)}: several pde physics; set its Physics to one of them."
+            )
+        return None
+
+    def pde_document(self, obj: Any, conditions: list[Any]) -> dict[str, Any]:
+        """Write the ``pde`` physics of one object: regions, equation, conditions, initial."""
+        settings = catalog.settings("pde")
+        form = str(getattr(obj, "Form", "coefficient") or "coefficient")
+        field_name = str(getattr(obj, "Field", "") or "u").strip()
+        equation: dict[str, Any] = {"form": form, "field": field_name}
+        for setting in settings:
+            if setting.place == "equation" and setting.key not in ("form", "field"):
+                text = str(getattr(obj, setting.property, "") or setting.default).strip()
+                equation[setting.key] = text or setting.default
+        coefficients: dict[str, Any] = {}
+        for setting in settings:
+            if setting.place != "coefficient":
+                continue
+            value = self.setting(obj, setting)
+            if value is None:
+                continue
+            if form not in setting.forms:
+                self.warnings.append(
+                    f"{_label(obj)}: {setting.property} belongs to the "
+                    f"{' and '.join(setting.forms)} form, not the {form} form; ignored."
+                )
+                continue
+            coefficients[setting.key] = value
+        equation["coefficients"] = coefficients
+        document: dict[str, Any] = {"type": "pde"}
+        regions = self.physics_regions(obj)
+        if regions is not None:
+            document["regions"] = regions
+        document["equation"] = equation
+        written = [self.pde_condition(c, field_name) for c in conditions]
+        if any(written):
+            document["boundary_conditions"] = [c for c in written if c]
+        initial = self.text_value(obj, "InitialValue")
+        if initial is not None:
+            document["initial"] = {field_name: initial}
+        return document
+
+    def pde_condition(self, obj: Any, field_name: str) -> dict[str, Any] | None:
+        kind = str(getattr(obj, "Kind", "dirichlet") or "dirichlet")
+        if kind not in BOUNDARY_KINDS:
+            self.errors.append(f"{_label(obj)}.Kind {kind!r} is not one of {BOUNDARY_KINDS}.")
+            return None
+        value = self.text_value(obj, "Value")
+        absorption = self.text_value(obj, "Absorption")
+        if kind == "dirichlet" and value is None:
+            self.errors.append(f"{_label(obj)}: a dirichlet condition needs a Value.")
+            return None
+        name = self.boundary(obj)
+        if name is None:
+            return None
+        if kind == "dirichlet":
+            if absorption is not None:
+                self.warnings.append(f"{_label(obj)}: Absorption is for flux; ignored.")
+            return {"type": "dirichlet", "boundaries": [name], field_name: value}
+        condition: dict[str, Any] = {"type": "flux", "boundaries": [name]}
+        if value is not None:
+            condition["flux"] = value
+        if absorption is not None:
+            condition["absorption"] = absorption
+        return condition
+
+    def merge_extra(self, model: dict[str, Any]) -> list[str]:
+        """Lay the solver's ``ExtraYaml`` over the model; return the keys it set."""
+        text = extra_yaml.text_of(getattr(self.solver, "ExtraYaml", None))
+        try:
+            extra = extra_yaml.parse(text)
+        except extra_yaml.ExtraYamlError as error:
+            self.errors.append(f"Solver ExtraYaml: {error}.")
+            return []
+        return extra_yaml.merge(model, extra)
+
     # ------------------------------------------------------------------ couplings
 
     def coupling_documents(self, initial: list[Any]) -> dict[str, Any]:
@@ -1099,7 +1407,7 @@ class _Translator:
             if coupling == "thermal_expansion":
                 document: dict[str, Any] = {
                     "type": coupling,
-                    "physics": {"heat": PHYSICS_LABELS["heat"], "solid": PHYSICS_LABELS["solid"]},
+                    "physics": {"heat": self.labels["heat"], "solid": self.labels["solid"]},
                 }
                 reference = self.initial_value(initial[0]) if initial else None
                 if not initial:
@@ -1112,8 +1420,8 @@ class _Translator:
                 document = {
                     "type": coupling,
                     "physics": {
-                        "electric": PHYSICS_LABELS["electric"],
-                        "heat": PHYSICS_LABELS["heat"],
+                        "electric": self.labels["electric"],
+                        "heat": self.labels["heat"],
                     },
                 }
             documents[name] = document

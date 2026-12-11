@@ -245,6 +245,8 @@ forbidden_modules = [
     "omphys", "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_pde",
     "omphys_multiphysics", "omphys_bio", "yaml", "pydantic", "pint", "typer",
 ]
+# ExtraYaml reads YAML with FreeCAD's PyYAML when it is there, JSON otherwise (ADR 0039).
+ignore_imports = ["omphys_freecad.extra_yaml -> yaml"]
 
 [[tool.importlinter.contracts]]
 name = "Omphys never imports the FreeCAD add-on"

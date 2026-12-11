@@ -58,6 +58,13 @@ PROPERTIES: tuple[tuple[str, str, str, Any], ...] = (
         "How coupled physics are solved: one after the other to a fixed point, or together",
         COUPLING_STRATEGIES,
     ),
+    (
+        "App::PropertyStringList",
+        "ExtraYaml",
+        "YAML laid over the model file the add-on writes (one line per entry): mappings merge, "
+        "other values replace, null removes; checked by omphys validate in Prepare",
+        [],
+    ),
 )
 """Properties of the solver object: (type, name, description, default or choices)."""
 

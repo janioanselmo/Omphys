@@ -133,3 +133,63 @@ def amplitude_table(rows: Sequence[str]) -> list[tuple[float, float]]:
         msg = "amplitude times must increase"
         raise PropertyValueError(msg)
     return points
+
+
+# A number, then nothing, or one unit written without spaces: after a space (``5e-4 1/s``)
+# or right after the number when it starts with a letter (``300K``). ``300 + 10*x`` and
+# ``2*x`` are expressions.
+_QUANTITY = re.compile(
+    r"^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+    r"(?:\s+[^\s\[\],+]+|[A-Za-z(%\u00b0\u00b5\u03bc][^\s\[\],+]*)?$"
+)
+
+
+def _split_items(text: str) -> list[str]:
+    """Split ``a, [b, c], f(d, e)`` at the commas outside brackets and parentheses."""
+    items: list[str] = []
+    depth = 0
+    start = 0
+    for index, char in enumerate(text):
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            items.append(text[start:index])
+            start = index + 1
+    items.append(text[start:])
+    return [item.strip() for item in items]
+
+
+def setting_value(text: str) -> Any:
+    """Turn the text of an *Omphys physics* property into a model value.
+
+    - empty text: ``None`` (the key is not written);
+    - a number alone: the number (dimensionless);
+    - a number and a unit (``"1050 kg/m^3"``, ``"37 degC"``): the text, as Omphys reads it;
+    - ``[a, b, c]``: a list (a vector; ``[[...], [...]]`` a matrix), each item read alike;
+    - ``{...}``: the mapping as YAML flow text (a ``table``, an ``expression``...),
+      left to the caller (:mod:`omphys_freecad.extra_yaml`);
+    - anything else: an expression, ``{"expression": text}`` (units in brackets,
+      ``"1e5[W/m^3]*x"``).
+
+    Examples
+    --------
+    >>> setting_value("1050 kg/m^3"), setting_value("2"), setting_value("")
+    ('1050 kg/m^3', 2.0, None)
+    >>> setting_value("[1 m/s, 0 m/s, 0.5*x[1/s]]")
+    ['1 m/s', '0 m/s', {'expression': '0.5*x[1/s]'}]
+    """
+    text = text.strip()
+    if not text:
+        return None
+    if text.startswith("[") and text.endswith("]"):
+        return [setting_value(item) for item in _split_items(text[1:-1]) if item]
+    if text.startswith("{") and text.endswith("}"):
+        return text
+    if _QUANTITY.match(text):
+        try:
+            return float(text)
+        except ValueError:
+            return text
+    return {"expression": text}
