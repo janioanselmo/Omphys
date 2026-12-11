@@ -24,6 +24,7 @@ authors:
 affiliations:
   - name: Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil
     index: 1
+    ror: 041akq887
   - name: MAPEX Solutions, Palhoça, SC, Brazil
     index: 2
 date: 11 December 2026  # TODO(author): date of submission (format "%e %B %Y")
@@ -52,7 +53,8 @@ electric currents, solid mechanics (linear, hyperelastic and nearly incompressib
 modal and dynamic; thermal expansion), transport of reacting species, bioheat transfer
 (Pennes equation [@Pennes1948] with temperature-dependent perfusion, specific absorption
 rate, Arrhenius thermal damage [@Pearce2013] and the lesion volume), a PDE written in the
-model file in coefficient or general (flux, source, storage) form, and couplings (Joule
+model file in coefficient or general (flux, source, storage) form, alone or as coupled
+systems, and couplings (Joule
 heating, thermal expansion), solved monolithically or segregated. Release 0.1.0 is on PyPI
 as seven packages and archived on Zenodo [@Omphys2026].
 
@@ -76,7 +78,7 @@ compare Omphys with COMSOL; (iv) a manifest from which every run can be reproduc
 (v) a core usable from the command line, a Python API, parameter sweeps and MPI, with a
 FreeCAD [@FreeCAD] FEM add-on as one entry point among others rather than a dependency.
 The intended users are researchers who now depend on a commercial licence for routine
-coupled problems (the bioheat module targets thermal ablation studies), teachers
+coupled problems (the authors' own case couples electric fields and heating), teachers
 who need reproducible cases, and developers of numerical methods
 who want to publish a physics as a module on a common, verified base.
 
@@ -127,6 +129,7 @@ so `25 mm`, `20 degC` and `5.96e7 S/m` are written as they are. Geometry comes f
 primitives, CAD files (STEP, IGES, BREP; regions from solid names, boundaries by position),
 STL or ready meshes, and `omphys mesh --preview` shows the named regions and boundaries
 with Gmsh alone. A one-step Windows installer sets up the FEM engine in WSL2.
+Runs and sweeps can stream progress as JSON lines for a graphical front end.
 
 # Verification
 
@@ -168,39 +171,40 @@ source to $10^{-10}$ W; transient point temperatures agree within 0.0017 K.
 # Research impact statement
 
 <!-- TODO(author): confirm or correct every sentence marked [CONFIRM]; add any external
-use (users, courses, theses, papers, presentations, requests from other groups). JOSS asks
-for evidence that is "compelling and specific, not aspirational". -->
+use (courses, theses, papers, presentations, requests from other groups). JOSS asks for
+evidence that is "compelling and specific, not aspirational". The PEF flow-chamber
+benchmark stays out of the text until its data are public (Jânio, 11/12/2026). -->
 
 Omphys 0.1.0 (10 December 2026) is published on PyPI as seven packages and archived on
 Zenodo [@Omphys2026], with documentation, a theory manual and continuous integration. Its
-first research use is the authors' work on electroporation and thermal ablation at the
-Institute of Biomedical Engineering (IEB-UFSC) [CONFIRM]: the bioheat, Joule heating and
-Arrhenius damage modules, and a benchmark against the authors' COMSOL model of electrodes
-in a Petri dish (`benchmarks/validation/petri_electrodes_comsol/`), were developed for it,
-so that results now obtained with a commercial licence can be reproduced and audited with
-open code. TODO(author): theses, courses or external users, if any [CONFIRM]. The five COMSOL
-cross-comparisons, the theory manual and `omphys verify` are reproducible material that a
-reviewer or thesis committee can rerun without a commercial licence.
+first research use is the authors' work at the Institute of Biomedical Engineering
+(IEB-UFSC) on pulsed electric field treatment, where electric currents and Joule heating
+are coupled: a first cross-comparison with the authors' COMSOL model of two electrodes in
+saline in a Petri dish is in the repository
+(`benchmarks/validation/petri_electrodes_comsol/`), so that results now obtained with a
+commercial licence can be reproduced and audited with open code. TODO(author): courses,
+theses or external users, if any [CONFIRM]. The five COMSOL cross-comparisons, the theory
+manual and `omphys verify` are reproducible material that a reviewer or thesis committee
+can rerun without a commercial licence.
 
 # AI usage disclosure
 
-<!-- TODO(author): confirm the model names/versions and the description of your review.
-JOSS requires: tools and versions, where they were used, nature and scope of the
-assistance, and confirmation that humans reviewed and validated the output and made the
-core design decisions. -->
+<!-- TODO(author): confirm the model versions. JOSS requires: tools and versions, where
+they were used, nature and scope of the assistance, and confirmation that humans reviewed
+and validated the output and made the core design decisions. -->
 
 Generative AI was used extensively. Anthropic's Claude (Claude Opus models, through the
-Claude Code agent; TODO(author): confirm versions) wrote most of the source code, tests,
+Claude Code agent; TODO(author): confirm versions) wrote most of the source code, tests and
 documentation and the first drafts of this paper; almost all non-merge commits in the
 repository carry a Claude co-author trailer. The first author directed the work: he set the
 requirements and scope, made the architecture and modelling decisions (recorded in the
 ADRs), defined the acceptance criteria and the verification and benchmark cases, ran the
-COMSOL comparisons under his licence, and reviewed, edited and validated the changes; the authors take
-responsibility for the content. Correctness does not rest on review alone: every change
-reaches the main branch only through a pull request with linting, strict type checking,
-architecture rules, unit tests and FEM integration tests (including the convergence rates
-above) passing in CI, and every number in this paper is copied from measured results in the
-repository.
+COMSOL comparisons under his licence, approved every change, and reviewed and edited this
+paper; the authors take responsibility for the content. Correctness does not rest on review
+alone: every change reaches the main branch only through a pull request with linting,
+strict type checking, architecture rules, unit tests and FEM integration tests (including
+the convergence rates above) passing in CI, and every number in this paper is copied from
+measured results in the repository.
 
 # Acknowledgements
 

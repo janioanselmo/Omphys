@@ -6,6 +6,9 @@ follows the [JOSS paper guide](https://joss.readthedocs.io/en/latest/paper.html)
 header, sections Summary, Statement of need, State of the field, Software design,
 Research impact statement and AI usage disclosure, 750 to 1750 words.
 
+Submission plan: arXiv preprint at v1.0; JOSS around June 2027 (6-month public history
+rule). Decision of the author, 11/12/2026.
+
 Rules for editing:
 
 - Every number in the paper comes from the repository and the paragraph names the file
@@ -49,5 +52,5 @@ therefore change slightly when Open Journals updates the image.
 python -c "import re;t=open('paper/paper.md',encoding='utf-8').read().split('---',2)[2];print(len(re.sub(r'<!--.*?-->','',t,flags=re.S).split()))"
 ```
 
-(Body without the YAML header and the HTML comments; 1557 words on 2026-12-09, 1703 on
+(Body without the YAML header and the HTML comments; 1557 words on 2026-12-09, 1729 on
 2026-12-11 with the tables and acknowledgements.)
