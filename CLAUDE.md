@@ -20,11 +20,11 @@ aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para pe
 - **Fase 0 concluída:** monorepo, CI, Ruff, mypy strict, import-linter,
   pre-commit, docs Sphinx e sistema de módulos (manifest, registry, entry points,
   `omphys modules`).
-- **Fase 1 concluída (08/12/2026):** tarefas 1–11; a 11, benchmark COMSOL, nos PRs #36 e #40.
+- **Fase 1 concluída (08/12/2026):** tarefas 1–11; a 11, comparação com uma solução de referência independente, nos PRs #36 e #40.
 
 ### Onde paramos
 
-**COMECE AQUI (12/12/2026), ORDEM:** (0) `V1_RELEASE`: v1.0.0 em 13/12/2026 (decisão do Jânio, 12/12/2026; conda-forge e arXiv depois); (1) `THESIS_PEF_BENCHMARK`: etapas 0, 1 e 2a passam contra a E3 (COMSOL convergido, PR #229; E3 confirmada como referência pelo Jânio em 11/12/2026); etapa 2b (micro sem poros, PR #234) feita, falta comparar com a E4; próximo: etapa 3 (eletroporação, exportações E5–E6) e usar as séries e integrais da ADR 0041 no benchmark; (2) `SESSION_TOOLS` (Jânio, 11/12/2026): `session.py note`/`falta` e `ship`, `governance/AGENTES.md`, para economizar tokens; (3) lacunas obrigatórias da v1.0 feitas em 12/12/2026 (RF-01 #244, RF-08 #259, RF-14 #256, RF-28 #242); sobras em `ANISOTROPY_EXTRAS` e `ELECTROSTATICS_EXTRAS`; (4) `JOSS_PAPER`: JOSS por volta de 06/2027 (decisão do Jânio, 11/12/2026; #202 na main, #211 fechado); (5) `OWN_GUI`: M1 PR 9 (CAD, primitivas, prévia 3D), bug do sinal de parada do runner (jobs *GUI* Windows e Ubuntu obrigatórios desde 12/12/2026); (6) `COUPLED_PATH_NEWTON_COST` e `FLAKY_MPI_SOLID_INCOMPRESSIBLE`; (7) `BIO_MODULE`: estase vascular, ablação contra o COMSOL, o Jânio conferir Gabriel e a perfusão da pele; (8) `INSTALLER_DISTRIBUTION`: `staged-recipes#36094`, macOS; (9) `PDE_MODULE` e `SOLID_MECHANICS_MODULE`: o que falta no ticket. Resultados privados: `.claude/local/2026-12-11-noite/` e `.claude/local/2026-12-11-e3/` (fora do git). Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
+**COMECE AQUI (12/12/2026), ORDEM:** (0) `V1_RELEASE`: v1.0.0 em 13/12/2026 (decisão do Jânio, 12/12/2026; conda-forge e arXiv depois); (1) `THESIS_PEF_BENCHMARK`: etapas 0, 1 e 2a passam contra a E3 (referência convergida, PR #229; E3 confirmada como referência pelo Jânio em 11/12/2026); etapa 2b (micro sem poros, PR #234) feita, falta comparar com a E4; próximo: etapa 3 (eletroporação, exportações E5–E6) e usar as séries e integrais da ADR 0041 no benchmark; (2) `SESSION_TOOLS` (Jânio, 11/12/2026): `session.py note`/`falta` e `ship`, `governance/AGENTES.md`, para economizar tokens; (3) lacunas obrigatórias da v1.0 feitas em 12/12/2026 (RF-01 #244, RF-08 #259, RF-14 #256, RF-28 #242); sobras em `ANISOTROPY_EXTRAS` e `ELECTROSTATICS_EXTRAS`; (4) `JOSS_PAPER`: JOSS por volta de 06/2027 (decisão do Jânio, 11/12/2026; #202 na main, #211 fechado); (5) `OWN_GUI`: M1 PR 9 (CAD, primitivas, prévia 3D), bug do sinal de parada do runner (jobs *GUI* Windows e Ubuntu obrigatórios desde 12/12/2026); (6) `COUPLED_PATH_NEWTON_COST` e `FLAKY_MPI_SOLID_INCOMPRESSIBLE`; (7) `BIO_MODULE`: estase vascular, ablação contra o código de referência, o Jânio conferir Gabriel e a perfusão da pele; (8) `INSTALLER_DISTRIBUTION`: `staged-recipes#36094`, macOS; (9) `PDE_MODULE` e `SOLID_MECHANICS_MODULE`: o que falta no ticket. Resultados privados: `.claude/local/2026-12-11-noite/` e `.claude/local/2026-12-11-e3/` (fora do git). Worktrees só em `.claude/worktrees/` (Jânio, 09/12/2026: nada fora da pasta do Omphys).
 
 - **Trabalho aberto mora só em [`governance/FILA.md`](governance/FILA.md)** (tickets com `id`, origem,
   **Falta:**, estado `ABERTO` / `AGUARDA-AUTOR` / `FECHADO`). Regras: `governance/README.md`. O
@@ -67,8 +67,8 @@ Sessão nova: `/retomar`. Para trocar de sessão no meio do dia, com tudo na `ma
   mais lento), salvo se o usuário definir `OMP_NUM_THREADS` e afins.
 - **uv no Windows:** desde o uv 0.13.13 baixa sem `UV_NATIVE_TLS=1`; se voltar `invalid peer
   certificate: UnknownIssuer`, usar a variável (voltou em 09/12/2026 num agente: na dúvida, usar).
-- **COMSOL 6.4** instalado nesta máquina (licença do Jânio); a segurança padrão proíbe `getenv` e
-  escrita de arquivo pelo Java (gravar pelas tabelas do COMSOL). O `.mph` fica fora do git.
+- **Código de referência comercial** instalado nesta máquina (licença do Jânio), só para validação
+  interna; detalhes de uso em `.claude/local/2026-12-12-referencia-interna/` (fora do git).
 - **Manutenção (ADR 0016):** Python ≥ 3.12; Actions fixadas por SHA; Dependabot; pilha FEM
   travada em `environment.yml` + `conda-lock.yml`; `lock-refresh.yml` mensal; `release.yml` (tag
   `vX.Y.Z` → PyPI + GitHub/Zenodo). Passo a passo: `docs/how-to/maintain-and-update.md`.
@@ -111,6 +111,10 @@ Rode `ruff`, `mypy`, `lint-imports` e `pytest` antes de considerar qualquer tare
 7. **Estilo:** PEP 8 via Ruff (99 colunas), docstrings NumPy, código e nomes em
    inglês, objetos de valor `@dataclass(frozen=True, slots=True)`.
 8. **Commits:** Conventional Commits. Mudança estrutural → novo ADR em `docs/adr/`.
+9. **Referências comerciais só internas (Jânio, 12/12/2026):** códigos comerciais podem ser usados
+   para validar, em cópias, com os resultados em `.claude/local/` e `*.local.yaml`; o nome do
+   produto nunca aparece em nada público (código, docs, `CLAUDE.md`, `governance/`, commits, PRs,
+   releases). No público: "an independent reference solution", só diferenças relativas.
 
 ## Estrutura
 
@@ -148,8 +152,8 @@ Faça em pequenos PRs, nesta ordem, cada um com testes:
    (P1 → 2,09, P2 → 3,10) + analíticas 1D/2D/3D. Job `integration` no CI. Transiente: MMS no tempo (Euler 1,01; CN 2,00), Fourier e limite estacionário.
    Radiação (Newton): MMS P1 2,09 / P2 3,10, parede 1D e resfriamento concentrado.
 10. ✅ `infrastructure/fenicsx` + `infrastructure/io`: `omphys run` de ponta a ponta, saída XDMF e manifesto da execução.
-11. ✅ Benchmark de comparação cruzada com o COMSOL (`benchmarks/validation/heat_plate_comsol`,
-    PRs #36 e #40): dentro da dispersão do próprio COMSOL em temperaturas, pontos, linha e fluxos.
+11. ✅ Benchmark de comparação cruzada com o código de referência (`benchmarks/validation/heat_plate_reference`,
+    PRs #36 e #40): dentro da dispersão do próprio código de referência em temperaturas, pontos, linha e fluxos.
 
 ## Decisões pendentes (confirmar com o autor antes de fixar)
 

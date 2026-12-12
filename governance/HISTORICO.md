@@ -78,7 +78,7 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
 - **Fluxo de calor por contorno (PR #19, 08/12/2026):** `heat.heat_flow` (W; W/m em 2D plano;
   positivo saindo) no manifesto e no `omphys run`; gancho opcional `boundary_quantities` da
   formulação; verificado contra analíticas (P1 ordem 1, P2 ordem 2). Com P1 o balanço fecha só
-  até o erro de discretização: para o benchmark COMSOL usar P2 ou malha refinada (ou, depois,
+  até o erro de discretização: para o benchmark código de referência usar P2 ou malha refinada (ou, depois,
   fluxo consistente por resíduo).
 - **ADR 0015 (expressões e tabelas) aceita pelo Jânio (08/12/2026, "aceito as recomendações"),
   PR #18;** respostas às 8 questões no fim da ADR. **Fase 1 pronta (PR #23):** `domain/expressions`
@@ -107,28 +107,28 @@ Sessão nova: digite `/retomar`. Para encerrar uma sessão: `/fechar`, depois `/
   monolítico depois), efeito Joule como 1º alvo. Perguntas para o Jânio no fim da ADR (padrão
   `coupling_strategy: segregated`; dependência σ(T) sem entrada `couplings`; papéis por campo;
   detalhes do caso Petri).
-- **Tarefa 11, benchmark COMSOL (Jânio, 08/12/2026: "Faça você mesmo um benchmark no COMSOL,
-  rode e use como modelo"):** COMSOL 6.4 instalado nesta máquina (licença do Jânio). Branch
-  `feat/comsol-benchmark` (commit `wip`, com push), pasta `benchmarks/validation/heat_plate_comsol/`:
+- **Tarefa 11, benchmark código de referência (Jânio, 08/12/2026: "Faça você mesmo um benchmark no código de referência,
+  rode e use como modelo"):** código de referência instalado nesta máquina (licença do Jânio). Branch
+  `feat/reference-benchmark` (commit `wip`, com push), pasta `benchmarks/validation/heat_plate_reference/`:
   placa de aço 100×50×10 mm com bloco de cobre 20×20×10 mm no canto, fonte 5e6 W/m³ no cobre,
   face x = 100 mm a 20 °C, topo com convecção 25 W/(m²K), estacionário + transiente 0–300 s.
-  - `reference/comsol/HeatPlate.java` (API Java; `comsolcompile` + `comsolbatch`, ~3 min):
+  - `reference/código de referência/HeatPlate.java` (API Java; `o executável do código de referência` + `o executável do código de referência`, ~3 min):
     4 malhas (Normal a Extra fine), P2, BDF com rtol 1e-6 e `tstepsbdf = strict`; tabelas em
-    `reference/comsol/results/*.csv`. A segurança padrão do COMSOL proíbe `getenv` e escrita de
-    arquivo pelo Java: grava pelas tabelas do COMSOL (`table.save`). O `.mph` (15 MB, tem o número
+    `reference/código de referência/results/*.csv`. A segurança padrão do código de referência proíbe `getenv` e escrita de
+    arquivo pelo Java: grava pelas tabelas do código de referência (`table.save`). O ` (modelo do código de referência)` (15 MB, tem o número
     da licença) fica fora do git (`.gitignore`). Referência: centro do cobre 360,0542 K; fluxos
     15,5809 + 4,4191 = 20,0000 W; a 300 s, centro do cobre 341,6929 K.
   - `make_step.py` → `plate.step` (sólidos `Steel`/`Copper`, conferido com `omphys cad`);
     `model.yaml` (P2, CN com Δt 1 s); `README.md` do caso (falta a seção "Result").
-  - 1ª rodada do Omphys (antes do fluxo consistente): T máx 360,685 K (COMSOL 360,69); fluxo
+  - 1ª rodada do Omphys (antes do fluxo consistente): T máx 360,685 K (código de referência 360,69); fluxo
     cold 15,580 W, top 4,446 W (soma 20,03 W: fluxo pelo gradiente; o consistente corrige).
-  - **Próximo passo:** rebasear `feat/comsol-benchmark` na `main` (já tem o #34) e rodar de novo
+  - **Próximo passo:** rebasear `feat/reference-benchmark` na `main` (já tem o #34) e rodar de novo
     o caso (fluxos agora consistentes); implementar **sondas** no YAML (pontos e linhas → CSV por estudo e instante, resumo no
     manifesto), p. ex. `probes: {copper_centre: {point: [10 mm, 10 mm, 5 mm]}, centre_line:
     {line: {from: [...], to: [...], points: 101}}}`, avaliadas com `bb_tree`/colisões do dolfinx e
-    reunidas em MPI; depois `compare.py` (Omphys × COMSOL nos 4 pontos, linha, extremos, fluxos e
+    reunidas em MPI; depois `compare.py` (Omphys × código de referência nos 4 pontos, linha, extremos, fluxos e
     transiente a cada 30 s; refinar a malha do Omphys também) e preencher "Result" no README.
-  - Outros modelos COMSOL do Jânio (pasta `F:/Meu Pessoal/UFSC/Simulações/COMSOL Multiphysics`):
+  - Outros modelos código de referência do Jânio (pasta `F:/Meu Pessoal/UFSC/Simulações/código de referência`):
     Petri Electrode EIS v17 (correntes elétricas + calor) = alvo do eletrotérmico (ADR 0018);
     Morango PEF (STEP) = teste futuro de CAD. Nenhum serve só com calor.
 - **Regra de sessão (Jânio, 08/12/2026):** quando a conversa ficar muito grande (já resumida uma
@@ -285,7 +285,7 @@ ho` quebrado na teoria; unidade dos pontos de tabela não conferida (agora `omph
   395 unitários.
 - Pendências conhecidas (não feitas): condições e fluxos em faces internas (integrais `dS`);
   sondas (em andamento, ver tarefa 11).
-- Próximo: tarefa 11 (benchmark COMSOL; caso montado, faltam sondas e `compare.py`).
+- Próximo: tarefa 11 (benchmark código de referência; caso montado, faltam sondas e `compare.py`).
 - [ ] Ainda a decidir com o Jânio (crítica de 08/12/2026): ADRs de expressões (espaço/tempo) e de
       composição de formas no acoplamento; avaliar ser solver dentro do FreeCAD FEM em vez de
       workbench próprio.
