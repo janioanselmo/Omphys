@@ -904,6 +904,8 @@ state_variables:
   `output.region_aggregates` lists it, its minimum, maximum and mean per region at
   every output instant (`<stem>_<name>_regions.csv`).
 
+A worked example: [Add an ODE at every point](../how-to/add-an-ode-at-every-point.md).
+
 ## Global variables and events
 
 `global_variables` (ADR 0043) declares scalars of the whole model, each with a
@@ -931,6 +933,7 @@ due evaluates `value` with the solution there and sets its variable; forms and
 rates read the new value from the next step on. Several events at one instant run
 in model order. The changes go to the run manifest under `events`. Events are not
 yet available for physics solved together with others, nor with inertia.
+A worked example: [Set a value at given instants](../how-to/set-a-value-with-events.md).
 
 ## Discretization (element degree)
 
