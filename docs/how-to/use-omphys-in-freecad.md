@@ -89,7 +89,7 @@ Schema version 1:
 {
   "schema_version": 1,
   "mode": "wsl",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "omphys": "omphys",
   "gmsh": "gmsh",
   "wsl_distribution": "Omphys"
@@ -114,7 +114,7 @@ omphys engine-file write --mode native
 omphys engine-file write --mode wsl --wsl-distribution Ubuntu-26.04 \
   -o /mnt/c/Users/<you>/AppData/Roaming/Omphys/engine.json
 # Docker
-omphys engine-file write --mode docker --docker-image ghcr.io/janioanselmo/omphys:0.1.0
+omphys engine-file write --mode docker --docker-image ghcr.io/janioanselmo/omphys:1.0.0
 ```
 
 ### Check the engine
@@ -245,7 +245,7 @@ physics come from the constraints and from these objects.
 
 #### Biotransfer (Pennes bioheat)
 
-Needs an engine with the `bio` module: **Omphys after 0.1.0** (`omphys-bio`
+Needs an engine with the `bio` module: **Omphys 1.0.0 or later** (`omphys-bio`
 joins the engine with the next release). *Check* asks the engine
 (`omphys modules`) and stops with a clear message if it lacks it.
 

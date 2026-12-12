@@ -13,7 +13,7 @@ Schema version 1, keys:
 ``mode``
     ``native``, ``wsl`` or ``docker``.
 ``version``
-    The Omphys version installed (``0.1.0``).
+    The Omphys version installed (``1.0.0``).
 ``omphys``, ``gmsh``
     The engine's programs: absolute paths in ``native`` mode; paths or names
     inside the distribution (``wsl``) or the image (``docker``).

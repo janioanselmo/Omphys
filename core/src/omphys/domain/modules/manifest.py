@@ -45,7 +45,7 @@ class ModuleManifest:
     kind : ModuleKind
         Physics, coupling or application module.
     core_compatibility : str
-        PEP 440 version specifier for compatible core versions (e.g. ``">=0.1,<0.2"``).
+        PEP 440 version specifier for compatible core versions (e.g. ``">=1.0,<2"``).
         It is checked by the infrastructure layer, not here.
     summary : str, optional
         One-line human-readable description.

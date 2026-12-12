@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `electrostatics` with an anisotropic `relative_permittivity` (ADR 0048): the region quantity `electric_energy` multiplied the tensor by a scalar and every run stopped with a UFL error ("Can only integrate scalar expressions"); it is now ½ ∇V·ε∇V. Integration test: parallel plates with principal permittivities turned by 90° (charge, energy and energy density exact).
+- 1D `interval` with `layers` of a few nanometres (a cell membrane between electrolytes): OpenCASCADE takes points closer than 1e-7 m as one and Gmsh stopped with "Could not create line"; the segments are now made with Gmsh's built-in kernel (integration test `test_gmsh_thin_layers.py`, 5 nm between two 1 µm layers, serial and `mpirun -n 2`). An exception from Gmsh that is not a `SimulationError` is now shared by every MPI process as an error (`Gmsh failed: ...`): raised on rank 0 alone it left the other ranks waiting for ever.
+- Documentation checked by running every example of the new how-to guides (state variables, events, `formats: []`, `absolute_tolerance`, anisotropy, shapes, `omphys report`/`bench`) and of the electrostatics and electroquasistatic pages: "Add an ODE at every point" says that `initial` is a quantity (a bare number only for a dimensionless variable) and lists every file the run writes (the temperature files and the lossless `.bp` of the state variable); "Build a geometry from shapes" says that 2D messages name edges and adds the error of an unused shape; the electrostatics page no longer lists the tensor permittivity as missing; the expression example of the model file reference says where `N` comes from and its overview model has a valid placeholder DOI; `examples/thermal/hollow_sphere` has a probe at r = 1.5 cm and states the values of its mesh (332.99 K and 249.5 W against 333.33 K and 251.3 W). New tests: `core/tests/unit/test_docs_models.py` (every complete model in the how-to, reference and theory pages validates) and `core/tests/integration/test_howto_models.py` (the curing slab and the sampled thermostat run as written; files, `engine.events` and the validation message checked; serial and `mpirun -n 2`).
+
+## [1.0.0] - 2026-12-13
+
+First stable release (author's decision, 2026-12-12). Since 0.1.0 it brings: the mandatory
+v1.0 requirements (RF-01 round primitives and boolean shapes, RF-08 anisotropic properties,
+RF-14 electrostatics, RF-28 `omphys report` and `omphys bench`); material properties as
+expressions, state variables (ODEs per point), global variables and events, the
+electroquasistatic formulation and region integrals and aggregates; Pennes bioheat with
+Arrhenius damage and vascular stasis (`omphys-bio`, first on PyPI with this release),
+advection in heat transfer, hyperelastic dynamics and thermal expansion in solids, the
+weak and general forms of `pde`; the engine runner `omphys-runner` (first on PyPI with this
+release), progress events, the complete model schema and the first milestones of the own
+GUI; the Linux installer; and new validation cases against COMSOL. Versioning from here on
+follows Semantic Versioning for 1.x: modules require `omphys>=1.0,<2`. conda-forge and the
+arXiv preprint come after this release (ADR 0030, answer 4, as amended).
+
 ### Added
 
 - Anisotropy, the tests left from ADR 0048 (ticket `ANISOTROPY_EXTRAS`), serial and `mpirun -n 2`: a scalar and a rotated tensor conductivity in one model (layers in series through `omphys run`, P1 and P2: piecewise-linear temperature exact, outer flows and the flows leaving each side of the interface equal and opposite to 1e-9); electroquasistatic MMS with a full σ tensor and a rotated ε_r (L2 fitted: 2D P1 1.98, P2 3.05; axisymmetric 2.08, 2.99); a rotated slab heating from one face against the erfc solution with the normal conductivity k_nn = K_xx (backward Euler 0.97, Crank-Nicolson 1.96); Pennes bioheat in a muscle slab with fibres at 30° against the cosh profile with m² = h_v/K_xx (temperature to 1e-5 K, skin and side flows to 1e-5). The consistent flow of two fixed boundaries that meet at a corner is off by the corner's share, about h(f_a − f_b)/4 per shared node, first order in h (the total is exact): documented in `reaction.py` and "Run a model", with a test on a rotated slab held on every face (each face 6 % to 12 % off on 0.25 m cells, half on 0.125 m, the sum zero to round-off).
@@ -289,10 +310,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- `electrostatics` with an anisotropic `relative_permittivity` (ADR 0048): the region quantity `electric_energy` multiplied the tensor by a scalar and every run stopped with a UFL error ("Can only integrate scalar expressions"); it is now ½ ∇V·ε∇V. Integration test: parallel plates with principal permittivities turned by 90° (charge, energy and energy density exact).
-- 1D `interval` with `layers` of a few nanometres (a cell membrane between electrolytes): OpenCASCADE takes points closer than 1e-7 m as one and Gmsh stopped with "Could not create line"; the segments are now made with Gmsh's built-in kernel (integration test `test_gmsh_thin_layers.py`, 5 nm between two 1 µm layers, serial and `mpirun -n 2`). An exception from Gmsh that is not a `SimulationError` is now shared by every MPI process as an error (`Gmsh failed: ...`): raised on rank 0 alone it left the other ranks waiting for ever.
-- Documentation checked by running every example of the new how-to guides (state variables, events, `formats: []`, `absolute_tolerance`, anisotropy, shapes, `omphys report`/`bench`) and of the electrostatics and electroquasistatic pages: "Add an ODE at every point" says that `initial` is a quantity (a bare number only for a dimensionless variable) and lists every file the run writes (the temperature files and the lossless `.bp` of the state variable); "Build a geometry from shapes" says that 2D messages name edges and adds the error of an unused shape; the electrostatics page no longer lists the tensor permittivity as missing; the expression example of the model file reference says where `N` comes from and its overview model has a valid placeholder DOI; `examples/thermal/hollow_sphere` has a probe at r = 1.5 cm and states the values of its mesh (332.99 K and 249.5 W against 333.33 K and 251.3 W). New tests: `core/tests/unit/test_docs_models.py` (every complete model in the how-to, reference and theory pages validates) and `core/tests/integration/test_howto_models.py` (the curing slab and the sampled thermostat run as written; files, `engine.events` and the validation message checked; serial and `mpirun -n 2`).
-
+- Engine image (`image.yml`, run by `release.yml`): the MPI integration tests run one `mpirun -n 2` per test folder, as in `ci.yml`; one run of the whole suite was ended at ~75 % with exit code 15 and no failing test.
 - Docs: the event changes (ADR 0043) are in `manifest.json` under `engine.events`, as the backend writes them, not under a top-level `events` (model-file reference, how-to "Set a value at given instants", ADR 0043 item 5).
 - Coupled groups (ADR 0018) built their forms on DG0 placeholders, whose gradient UFL folds
   to zero, so a `diff` of another member's field vanished silently; the placeholders are now
@@ -1348,5 +1366,6 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/janioanselmo/Omphys/releases/tag/v0.1.0

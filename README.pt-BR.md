@@ -15,11 +15,12 @@ Ele se apoia em ferramentas abertas consolidadas
 área entra como um pacote que se conecta a um núcleo que não conhece nenhuma
 física específica.
 
-> **Situação: pré-alfa.** A fase 1 está concluída: núcleo, arquivo de modelo, adaptadores
-> do Gmsh e do FEniCSx e transferência de calor rodam de ponta a ponta, estão verificados e
-> concordam com casos de referência do COMSOL. Os demais módulos abaixo rodam e estão
-> verificados, mas o arquivo de modelo e as APIs ainda podem mudar; ainda não serve para
-> uso em pesquisa.
+> **Situação: 1.0.0, a primeira versão principal, em beta (13 de dezembro de 2026).** Núcleo, arquivo
+> de modelo (`schema_version: 1`), adaptadores do Gmsh e do FEniCSx e todos os módulos abaixo
+> rodam de ponta a ponta, estão verificados (soluções manufaturadas e analíticas) e
+> concordam com casos de referência do COMSOL. A partir da 1.0, o arquivo de modelo e a API
+> pública só mudam de forma compatível dentro da série 1.x (versionamento semântico). Ainda
+> por vir: pacotes no conda-forge e o preprint do artigo, depois a submissão ao JOSS.
 
 ## Por que o Omphys: o que ele acrescenta
 
@@ -107,7 +108,7 @@ O motor FEM (dolfinx, PETSc, MPI, Gmsh) vem do conda-forge ou do Docker:
 ```bash
 conda env create -f environment.yml && conda activate omphys
 # ou
-docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys omphys modules   # a partir da 0.1.0 (ou construa: docker build -f docker/Dockerfile -t omphys .)
+docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys omphys modules   # (ou construa: docker build -f docker/Dockerfile -t omphys .)
 ```
 
 No Windows, use WSL2 ou Docker.
@@ -120,7 +121,7 @@ No Windows, use WSL2 ou Docker.
 | 1 | Domínio do núcleo, YAML, Gmsh, módulo de calor, CLI, XDMF | MMS + solução analítica + igual a um caso COMSOL de referência |
 | 2 | Módulos elétrico, mecânico e multifísico; MPI; leitura de `.FCStd` | Um caso de validação publicado reproduzido |
 | 3 | Módulo biomédico, transporte de espécies, PDE genérica, varreduras | Simulações reais da tese rodando no omphys |
-| 4 | v1.0: documentação completa, workbench do FreeCAD, DOI, artigo | Artigo pronto e publicado como preprint (submissão ao JOSS por volta de junho de 2027, depois de seis meses de histórico público) |
+| 4 | v1.0: documentação completa, workbench do FreeCAD, DOI, artigo | 1.0.0 lançada em 13/12/2026 com DOI ✅; ainda por vir: conda-forge e o artigo. Artigo pronto e publicado como preprint (submissão ao JOSS por volta de junho de 2027, depois de seis meses de histórico público) |
 | 5 | Interface gráfica sobre a mesma API | — |
 
 ## Contribuindo, citação e licença
@@ -130,4 +131,5 @@ Veja [CONTRIBUTING.md](CONTRIBUTING.md), [CITATION.cff](CITATION.cff) e
 distribuído que inclua o Gmsh (como a imagem Docker) fica sob GPL como um todo.
 Veja o [ADR 0007](docs/adr/0007-license.md). Cada versão fica no Zenodo com DOI: todas as
 versões em [10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339); a 0.1.0 em
-[10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340).
+[10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340); a 1.0.0 ganha o seu DOI
+ao ser publicada.

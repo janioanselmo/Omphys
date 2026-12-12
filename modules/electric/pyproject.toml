@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-electric"
-version = "0.1.0"
+version = "1.0.0"
 description = "Omphys physics module: electric currents in conductors and electrostatics in dielectrics."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,7 +19,7 @@ authors = [
 ]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "electric currents", "conductors", "Joule", "electrostatics", "capacitance"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
@@ -31,7 +31,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-dependencies = ["omphys>=0.1,<0.2"]
+dependencies = ["omphys>=1.0,<2"]
 
 # This line is what makes the module visible to the core (ADR 0008).
 [project.entry-points."omphys.modules"]

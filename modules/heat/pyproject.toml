@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-heat"
-version = "0.1.0"
+version = "1.0.0"
 description = "Omphys physics module: heat transfer (conduction, convection, surface radiation)."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,7 +19,7 @@ authors = [
 ]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "heat transfer", "conduction", "radiation"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
@@ -31,7 +31,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-dependencies = ["omphys>=0.1,<0.2", "numpy>=2.1"]  # numpy: view factors (ADR 0022)
+dependencies = ["omphys>=1.0,<2", "numpy>=2.1"]  # numpy: view factors (ADR 0022)
 
 # This line is what makes the module visible to the core (ADR 0008).
 [project.entry-points."omphys.modules"]
