@@ -1,0 +1,8 @@
+# Benchmarks of omphys-pde (RF-11, ADR 0047): `omphys bench pde`.
+benchmarks: 1
+cases:
+  manufactured:
+    description: Coefficient form with every term and a flux condition, MMS on 3 meshes (P2)
+    kind: convergence
+    model: manufactured.yaml
+    quick: true

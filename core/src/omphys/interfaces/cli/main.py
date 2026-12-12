@@ -22,6 +22,12 @@ from omphys.application.ports.simulation import (
     SimulationError,
 )
 from omphys.application.ports.sweep import PointOutcome
+from omphys.application.use_cases.bench_modules import (
+    BenchReport,
+    CaseOutcome,
+    CheckOutcome,
+    Verdict,
+)
 from omphys.application.use_cases.list_modules import InterfaceReport, ModuleStatus
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.physics import (
@@ -34,6 +40,8 @@ from omphys.domain.physics import (
 from omphys.domain.shared import DomainError
 from omphys.infrastructure.io import engine_file
 from omphys.interfaces.api import (
+    bench,
+    benchmarks,
     cad_entities,
     installed_interfaces,
     installed_modules,
@@ -42,6 +50,7 @@ from omphys.interfaces.api import (
     preview,
     progress_json_schema,
     progress_stream,
+    report,
     run,
     sweep,
     validate,
@@ -258,12 +267,20 @@ def run_command(
     ] = None,
     settings: SetOption = None,
     progress: ProgressOption = None,
+    with_report: Annotated[
+        bool,
+        typer.Option(
+            "--report",
+            help="Also write report.md from the manifest, as omphys report does (ADR 0047).",
+        ),
+    ] = False,
 ) -> None:
     """Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json.
 
     In parallel (``mpirun -n 4 omphys run ...``) only the first process prints.
     A sweep block is ignored here (omphys sweep runs it); --set changes a parameter.
-    With --progress jsonl, standard error also gets one JSON event per line.
+    With --progress jsonl, standard error also gets one JSON event per line;
+    with --report, report.md is written next to the manifest.
     """
     events = progress_stream(sys.stderr) if progress is not None else None
     report = _guarded(
@@ -279,6 +296,7 @@ def run_command(
             for problem in report.problems:
                 typer.echo(_indented(problem), err=True)
         raise typer.Exit(code=1)
+    written = report_of(report.output_dir) if with_report and report.output_dir else None
     if quiet:
         return
     mesh = report.mesh
@@ -311,6 +329,8 @@ def run_command(
     for line in _range_lines(report.result.warnings):
         typer.echo(f"    warning: {line}")
     typer.echo(f"    results in {report.output_dir}")
+    if written is not None:
+        typer.echo(f"    report in {written}")
 
 
 @app.command(name="sweep")
@@ -458,6 +478,164 @@ def verify_command(
             typer.echo(f"{flag} {kind} {name}: {'; '.join(str(p) for p in part.problems)}")
     if not report.ok:
         raise typer.Exit(code=1)
+
+
+def report_of(folder: Path) -> Path | None:
+    """Write the report of a results folder (``omphys run --report``); its path, if written."""
+    outcome = report(folder)
+    return outcome.written.path if outcome.written is not None else None
+
+
+@app.command(name="report")
+def report_command(
+    target: Annotated[
+        Path, typer.Argument(help="Results folder of omphys run, or its manifest.json.")
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Report file; .html gives HTML (default: report.md in the results folder).",
+        ),
+    ] = None,
+    as_html: Annotated[
+        bool,
+        typer.Option("--html", help="Write report.html instead of report.md (the default name)."),
+    ] = False,
+    plots: Annotated[
+        bool,
+        typer.Option(
+            "--plots/--no-plots",
+            help="Draw probes and region series (PNG; needs matplotlib, skipped without it).",
+        ),
+    ] = True,
+) -> None:
+    """Write a report of a run from its manifest, without solving again (ADR 0047).
+
+    The report says what was solved and what came out: the model, versions and
+    times, parameters, mesh and geometry, each physics, the solver statistics
+    (Newton, time steps, coupled solves), field ranges, modes, boundary and
+    region quantities, probes, warnings and notes, and the files. With
+    matplotlib installed, the probe and region series are plotted next to it
+    (<report>_plots/).
+    """
+    outcome = report(target, output, html=as_html, plots=plots)
+    if outcome.written is None:
+        for problem in outcome.problems:
+            typer.echo(f"ERR {problem}", err=True)
+        raise typer.Exit(code=1)
+    written = outcome.written
+    pictures = f", {len(written.plots)} plot(s)" if written.plots else ""
+    typer.echo(f"ok  {written.path}{pictures}")
+    for note in written.notes:
+        typer.echo(f"    note: {note}")
+
+
+@app.command(name="bench")
+def bench_command(
+    modules: Annotated[
+        list[str] | None,
+        typer.Argument(help="Modules whose benchmarks to run (default: every module)."),
+    ] = None,
+    files: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--file",
+            help="A benchmark declaration file (e.g. benchmarks/validation/benchmarks.yaml); "
+            "repeat for more.",
+        ),
+    ] = None,
+    listing: Annotated[
+        bool, typer.Option("--list", help="List the cases without running them.")
+    ] = False,
+    quick: Annotated[
+        bool, typer.Option("--quick", help="Only the cases marked quick (seconds each).")
+    ] = False,
+    output: Annotated[
+        Path,
+        typer.Option("--output", "-o", help="Folder for the runs, <output>/<module>/<case>."),
+    ] = Path("omphys-bench"),
+) -> None:
+    """Run the benchmarks the modules declare and check them (ADR 0047, RF-11).
+
+    A run case is solved as omphys run and each check compares a manifest value
+    (probe, boundary or region quantity, field range, mode) with its reference
+    within a tolerance; a convergence case runs omphys verify and checks the
+    rates. A case whose data is not distributed (a missing required or
+    reference file) is skipped, never failed. Prints PASS, FAIL or SKIP per
+    case, with the measured value, the reference and the tolerance of each
+    check; exits with 1 when a case fails.
+    """
+    names = modules or []
+    if listing:
+        found = benchmarks(names, files=files or ())
+        _echo_listing(found)
+        if not found.ok:
+            raise typer.Exit(code=1)
+        return
+    quiet = _mpi_rank() != 0
+
+    def echo_case(outcome: CaseOutcome) -> None:
+        if not quiet:
+            for line in _case_lines(outcome):
+                typer.echo(line)
+
+    result = bench(names, files=files or (), output_dir=output, quick=quick, on_case=echo_case)
+    if not quiet:
+        for problem in result.problems:
+            typer.echo(_indented(problem, "ERR "), err=True)
+        typer.echo(
+            f"{len(result.outcomes)} case(s): {result.count(Verdict.PASSED)} passed, "
+            f"{result.count(Verdict.FAILED)} failed, {result.count(Verdict.SKIPPED)} skipped"
+        )
+    if not result.ok:
+        raise typer.Exit(code=1)
+
+
+def _echo_listing(found: BenchReport) -> None:
+    """Print each suite's cases: name, kind, quick, checks and description."""
+    for suite in found.suites:
+        typer.echo(f"{suite.name} ({suite.file})")
+        for case in suite.cases:
+            quick = "quick" if case.quick else "     "
+            what = f"{len(case.checks)} check(s)" if case.checks else "L2/H1 rates"
+            text = f"  {case.name:<28} {case.kind.value:<11} {quick} {what:<12}"
+            typer.echo(f"{text} {case.description}".rstrip())
+    for problem in found.problems:
+        typer.echo(_indented(problem, "ERR "), err=True)
+
+
+_FLAGS = {Verdict.PASSED: "PASS", Verdict.FAILED: "FAIL", Verdict.SKIPPED: "SKIP"}
+
+
+def _case_lines(outcome: CaseOutcome) -> list[str]:
+    """``PASS heat/steel_wall (2.1 s)``, then one line per check."""
+    flag = _FLAGS[outcome.verdict]
+    head = f"{flag} {outcome.suite}/{outcome.case.name}"
+    if outcome.verdict is not Verdict.SKIPPED:
+        head += f" ({outcome.elapsed_s:.1f} s)"
+    if outcome.reason:
+        head += f": {outcome.reason}"
+    return [head, *(f"     {_check_line(c)}" for c in outcome.checks)]
+
+
+def _check_line(check: CheckOutcome) -> str:
+    """``ok   T_face: 427.924 K, reference 427.924 K +- 1e-06 K (difference 3e-10 K)``."""
+    flag = "ok  " if check.verdict is Verdict.PASSED else "ERR "
+    if check.measured is None or check.expected is None or check.bound is None:
+        return f"{flag}{check.name}: {check.message}"
+    unit = f" {check.unit}" if check.unit else ""
+    if check.name.endswith(" rate"):
+        return (
+            f"{flag}{check.name}: {check.measured:.3f}, expected {check.expected:g} "
+            f"(at least {check.expected - check.bound:g})"
+        )
+    difference = check.measured - check.expected
+    return (
+        f"{flag}{check.name}: {check.measured:.10g}{unit}, reference {check.expected:.10g}{unit} "
+        f"+- {check.bound:.3g}{unit} (difference {difference:.3g}{unit})"
+    )
 
 
 def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:

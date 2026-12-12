@@ -23,6 +23,7 @@ run-a-parameter-sweep
 run-the-engine-from-python
 use-the-gui
 compare-with-another-code
+write-a-report-and-run-benchmarks
 maintain-and-update
 make-a-release
 ```

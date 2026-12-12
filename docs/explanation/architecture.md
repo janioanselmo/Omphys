@@ -377,9 +377,10 @@ Detalhes no [CHANGELOG](https://github.com/janioanselmo/Omphys/blob/main/CHANGEL
 | 4 | Iniciada | Primeira versão 0.1.0 em preparação (workflow de release, metadados do Zenodo, receitas conda-forge), solver do Omphys na bancada FEM do FreeCAD em desenvolvimento (ADR 0021, `integrations/freecad_workbench`), instalador em um passo (ADR 0030; script do Windows), rascunho do artigo em `paper/` | Release publicada com DOI, artigo submetido |
 | 5 | Não iniciada | — | Interface gráfica |
 
-A CLI da RF-28 tem, em 09/12/2026, `validate`, `run`, `sweep`, `verify`, `cad`, `schema`,
-`modules` e `engine-file` ([referência da linha de comando](../reference/cli.md)); `report` e
-`bench` ainda não existem.
+A CLI da RF-28 tem, em 11/12/2026, `validate`, `run`, `sweep`, `verify`, `report`, `bench`,
+`cad`, `mesh`, `schema`, `modules` e `engine-file` ([referência da linha de
+comando](../reference/cli.md)); `report` e `bench` vieram com a ADR 0047 (relatório a partir do
+manifesto; benchmarks declarados por módulo, RF-11).
 
 ## Decisões pendentes
 

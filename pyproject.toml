@@ -112,6 +112,11 @@ warn_unreachable = true
 module = ["dolfinx.*", "ufl.*", "basix.*", "petsc4py.*", "slepc4py.*", "mpi4py.*", "gmsh.*", "numpy.*", "threadpoolctl.*"]
 ignore_missing_imports = true
 
+# matplotlib is optional: omphys report draws plots with it when installed (ADR 0047).
+[[tool.mypy.overrides]]
+module = ["matplotlib", "matplotlib.*"]
+ignore_missing_imports = true
+
 # FreeCAD is not installed with uv either; the add-on imports it lazily (ADR 0021).
 [[tool.mypy.overrides]]
 module = ["FreeCAD", "FreeCADGui", "FemGui", "femsolver.*", "femtools.*", "ObjectsFem", "PySide", "PySide.*"]
@@ -174,6 +179,7 @@ forbidden_modules = [
 name = "Only the shared kernel imports pint (ADR 0010)"
 type = "forbidden"
 source_modules = [
+    "omphys.domain.benchmarks",
     "omphys.domain.coupling", "omphys.domain.geometry", "omphys.domain.materials",
     "omphys.domain.modules", "omphys.domain.physics", "omphys.domain.results",
     "omphys.domain.study", "omphys.domain.sweep", "omphys.domain.verification",
