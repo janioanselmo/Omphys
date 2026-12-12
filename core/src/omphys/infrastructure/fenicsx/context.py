@@ -838,6 +838,15 @@ class FenicsxContext:
         of the electroquasistatic formulation); ``None`` otherwise (a stationary
         step, a quasi-static physics, a coupled group or a broken field).
         """
+        self.state_fields: dict[str, Any] = {}
+        """UFL of the user state variables (ADR 0042) the forms may read, by name.
+
+        Set by the backend before the forms are built: for the variables the
+        physics carries (and those of a physics solved with it on the same mesh),
+        their predictor at :attr:`time` in a transient step and their values in a
+        stationary one. Merged with :attr:`fields` by :meth:`value` and the material
+        helpers; a field a formulation passes wins.
+        """
         self.notes: list[str] = []
         """Lines a formulation adds to the run's notes while building its forms.
 
@@ -1132,7 +1141,7 @@ class FenicsxContext:
 
     def _merged(self, fields: Mapping[str, Any] | None) -> dict[str, Any]:
         """Return the fields a formulation passes, over the other physics' (:attr:`fields`)."""
-        return {**self.fields, **dict(fields or {})}
+        return {**self.fields, **self.state_fields, **dict(fields or {})}
 
     def _compiled(self, value: Expression, space: Any, what: str) -> Any:
         """Compile a value that does not depend on a field for interpolation into ``space``.

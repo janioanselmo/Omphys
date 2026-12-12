@@ -76,6 +76,7 @@ from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
 from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.state import (
+    STATE_SEPARATOR,
     StateVariableOutput,
     is_state_key,
     refuse_state_variables,
@@ -93,6 +94,7 @@ from omphys.infrastructure.fenicsx.transient import (
     integrate,
     integrate_second_order,
 )
+from omphys.infrastructure.fenicsx.user_state import prepare_user_states
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 
@@ -788,6 +790,9 @@ class FenicsxSolverBackend:
         context.output_dir = output_dir
         context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
         label = str(setup.label)
+        prepare_user_states(
+            model, context, setup, states, transient=isinstance(step, Transient)
+        )  # ADR 0042: before the forms, which may read them
         forms = formulation.stationary(context, setup)
         if notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
@@ -1006,7 +1011,9 @@ class FenicsxSolverBackend:
                         stem,
                         model.output.formats,
                         states,
-                    )  # ADR 0038
+                        points,
+                        partial(_state_series, model, context, setup, output_dir),
+                    )  # ADR 0038, ADR 0042
 
                     def write(at: float, state: Any) -> None:
                         shown = view.of(state)
@@ -1156,6 +1163,12 @@ class FenicsxSolverBackend:
         from dolfinx import fem
 
         label = str(setup.label)
+        if model.state_variables_of(label):
+            msg = (
+                f"physics {label}: state variables (ADR 0042) are not available on a field "
+                "broken on contact interfaces yet"
+            )
+            raise SimulationError(msg)
         formulation = load_formulation(str(setup.interface.name))
         coupling_of = getattr(formulation, "contact", None)
         if coupling_of is None:
@@ -1647,7 +1660,14 @@ def known_fields(
     found: dict[str, Any] = {}
     repeated: set[str] = set()
     for label, function in states.items():
-        if label in exclude or label.endswith((VELOCITY_KEY, RATE_KEY)) or is_state_key(label):
+        if is_state_key(label):  # a user's state variable is read by its name (ADR 0042)
+            carrier, name = label.split(STATE_SEPARATOR, 1)
+            if carrier not in exclude and any(
+                str(s.name) == name for s in model.state_variables_of(carrier)
+            ):
+                found[name] = function
+            continue
+        if label in exclude or label.endswith((VELOCITY_KEY, RATE_KEY)):
             continue
         name = str(model.physics_setup(label).interface.variables[0].name)
         if name in found:
@@ -1656,6 +1676,24 @@ def known_fields(
     for name in repeated:
         del found[name]
     return found
+
+
+def _state_series(
+    model: SimulationModel,
+    context: FenicsxContext,
+    setup: PhysicsSetup,
+    output_dir: Path,
+    name: str,
+    unit: str,
+    regions: tuple[Any, ...],
+    stem: str,
+) -> RegionSeries | None:
+    """Region aggregates of a user's state variable, if asked for (ADR 0041, ADR 0042)."""
+    if not model.output.aggregates(name):
+        return None
+    return RegionSeries(
+        model, context, setup, name, unit, output_dir, stem, regions=regions, integrals=False
+    )
 
 
 def _uses_time(context: FenicsxContext, form: Any) -> bool:

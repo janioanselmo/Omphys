@@ -119,6 +119,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -163,6 +164,7 @@ from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.state import StateVariableOutput, state_variables_of
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
+from omphys.infrastructure.fenicsx.user_state import prepare_user_states
 
 _TINY = 1e-300
 
@@ -1044,6 +1046,12 @@ def solve_cluster(
     }
     for member in members.values():
         member.context.entity_maps = list(entity_maps)
+        prepare_user_states(model, member.context, member.setup, states, transient=transient)
+    for member in members.values():  # members on the same mesh read each other's (ADR 0042)
+        for other in members.values():
+            if other is not member and other.context.mesh is member.context.mesh:
+                for name, value in other.context.state_fields.items():
+                    member.context.state_fields.setdefault(name, value)
     placeholders = {m.field_name: m.placeholder for m in members.values()}
     for member in members.values():
         member.context.fields = _others(placeholders, member.field_name, frozen)
@@ -1256,6 +1264,10 @@ def solve_cluster(
                             stems[label],
                             model.output.formats,
                             states,
+                            points.get(label),
+                            partial(
+                                _state_series, model, member.context, member.setup, output_dir
+                            ),
                         )
                     )
                     tracked[label].start(times[0], member.u)
@@ -2002,6 +2014,24 @@ def _add_coupling_terms(
                     receiver.stored.extend(t.form for t in terms if t.role == energy.role)
             done.append((coupling, group))
     return done
+
+
+def _state_series(
+    model: SimulationModel,
+    context: FenicsxContext,
+    setup: PhysicsSetup,
+    output_dir: Path,
+    name: str,
+    unit: str,
+    regions: tuple[Any, ...],
+    stem: str,
+) -> RegionSeries | None:
+    """Region aggregates of a user's state variable, if asked for (ADR 0041, ADR 0042)."""
+    if not model.output.aggregates(name):
+        return None
+    return RegionSeries(
+        model, context, setup, name, unit, output_dir, stem, regions=regions, integrals=False
+    )
 
 
 def _region_quantities(

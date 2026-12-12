@@ -48,6 +48,7 @@ is never edited away, it is *Superseded* by a new ADR.
 0039-freecad-module-physics
 0040-advection-duty-factor-and-region-aggregates
 0041-long-expressions-gradient-norm-and-region-series
+0042-user-state-variables
 0044-electroquasistatics-and-permittivity
 template
 ```

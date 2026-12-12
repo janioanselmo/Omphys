@@ -9,6 +9,14 @@ Usage (from the repository root)::
     uv run python scripts/session.py check     # queue gate (CI); exit 1 on any finding
     uv run python scripts/session.py close     # gate + ruff, format, mypy, lint-imports, pytest
     uv run python scripts/session.py selftest  # baits and valid cases of the gate
+    uv run python scripts/session.py note ID "**Feito (DD/MM/AAAA):** ..."  # block before Falta
+    uv run python scripts/session.py falta ID "what is left"  # replace the Falta text
+    uv run python scripts/session.py close ID "proof"  # ticket FECHADO, into today's table
+    uv run python scripts/session.py ship 123   # wait checks, merge, clean branch and worktree
+
+The editing commands write ``FILA.md`` without reading it into the conversation: they keep the
+line endings, write UTF-8 without BOM, escape ``|`` and run the gate, undoing the write when the
+edit brings a new finding. Their output is one line.
 
 ``check`` and ``close`` refuse to measure if the self-test fails: a gate that cannot prove it
 finds defects is indistinguishable from a pass. Standard library only; messages in Portuguese,
@@ -24,6 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -309,12 +318,15 @@ def check_markers(folder: Path) -> list[Finding]:
     return findings
 
 
-def gate() -> tuple[list[Ticket], list[Finding]]:
-    """Run the whole gate on the repository files."""
-    tickets, findings = check_queue(QUEUE.read_text(encoding="utf-8"))
-    findings += check_markers(GOVERNANCE)
+def gate(
+    queue: Path | None = None, claude: Path | None = None
+) -> tuple[list[Ticket], list[Finding]]:
+    """Run the whole gate on the repository files (or on the given queue and ``CLAUDE.md``)."""
+    queue = queue or QUEUE
+    tickets, findings = check_queue(queue.read_text(encoding="utf-8"))
+    findings += check_markers(queue.parent)
     states = {t.id: t.state for t in tickets if t.id}
-    findings += check_order(CLAUDE_MD.read_text(encoding="utf-8"), states)
+    findings += check_order((claude or CLAUDE_MD).read_text(encoding="utf-8"), states)
     return tickets, findings
 
 
@@ -524,8 +536,13 @@ CLOSE_CHECKS = (
 )
 
 
-def cmd_close(_args: argparse.Namespace) -> int:
-    """Gate, code checks and what is left before the commit."""
+def cmd_close(args: argparse.Namespace) -> int:
+    """Gate, code checks and what is left before the commit; with ``ID PROOF``, close a ticket."""
+    if args.id is not None:
+        if args.proof is None:
+            print('erro: close ID exige a prova: close ID "prova"')
+            return 2
+        return _edit_command(args, lambda ls: edit_close(ls, args.id, args.proof, today_br()))
     result = guarded_gate()
     if result is None:
         return 2
@@ -551,6 +568,295 @@ def cmd_close(_args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+# ------------------------------------------------------------------------------- queue editing
+FALTA = "**Falta:**"
+
+
+class EditError(ValueError):
+    """An edit of the queue that cannot be applied (message in Portuguese)."""
+
+
+def cell_spans(line: str) -> list[tuple[int, int]]:
+    r"""Raw ``(start, end)`` offsets of each cell of a table row, as :func:`split_row` splits it.
+
+    The span excludes the ``|`` separators but keeps the padding spaces, so an edit can replace a
+    cell in place without re-rendering (and losing the ``\\|`` escapes of) the other cells.
+    """
+    start = line.index("|") + 1
+    end = len(line.rstrip())
+    if line[:end].endswith("|") and not line[:end].endswith("\\|"):
+        end -= 1
+    spans: list[tuple[int, int]] = []
+    cell_start = start
+    in_code = False
+    i = start
+    while i < end:
+        ch = line[i]
+        if ch == "\\" and i + 1 < end and line[i + 1] == "|":
+            i += 2
+            continue
+        if ch == "`":
+            in_code = not in_code
+        if ch == "|" and not in_code:
+            spans.append((cell_start, i))
+            cell_start = i + 1
+        i += 1
+    spans.append((cell_start, end))
+    return spans
+
+
+def escape_cell(text: str) -> str:
+    r"""Make ``text`` safe for one table cell: one line, every ``|`` escaped as ``\\|``."""
+    if "\n" in text or "\r" in text:
+        raise EditError("texto com quebra de linha: a célula da tabela tem de ser uma só linha")
+    text = re.sub(r"(?<!\\)\|", r"\\|", text.strip())
+    if not text:
+        raise EditError("texto vazio")
+    return text
+
+
+def _replace_cell(line: str, column: str, new: str) -> str:
+    """Replace the raw text of one cell of a ticket row."""
+    start, end = cell_spans(line)[COLUMNS.index(column)]
+    return f"{line[:start]} {new} {line[end:]}"
+
+
+def _find_open(lines: list[str], ticket_id: str) -> tuple[int, Ticket]:
+    """Index (0-based) and ticket of an open ticket; :class:`EditError` if missing or closed."""
+    tickets, _ = parse_queue("".join(lines))
+    for t in tickets:
+        if t.id == ticket_id:
+            if t.state not in OPEN_STATES:
+                raise EditError(f"{ticket_id} está {t.state or 'sem estado'}, não aberto")
+            return t.line - 1, t
+    raise EditError(f"{ticket_id} não está na fila")
+
+
+def _item_falta(line: str) -> tuple[int, int, int]:
+    """Start and end of the item cell and position of its last ``**Falta:**``."""
+    start, end = cell_spans(line)[COLUMNS.index("item")]
+    pos = line.rfind(FALTA, start, end)
+    if pos < 0:
+        raise EditError("célula do item sem **Falta:**")
+    return start, end, pos
+
+
+def _ending(line: str) -> str:
+    """Line ending kept at the end of ``line``."""
+    return line[len(line.rstrip("\r\n")) :]
+
+
+def edit_note(lines: list[str], ticket_id: str, block: str, today: str) -> list[str]:
+    """Insert ``block`` just before the ``**Falta:**`` of an open ticket.
+
+    A block that does not start with ``**`` gets the heading ``**Nota (today):**``.
+    """
+    block = escape_cell(block)
+    if not block.startswith("**"):
+        block = f"**Nota ({today}):** {block}"
+    index, _ = _find_open(lines, ticket_id)
+    line = lines[index]
+    _, _, pos = _item_falta(line)
+    before = line[:pos].rstrip(" ")
+    lines = list(lines)
+    lines[index] = f"{before} {block} {line[pos:]}"
+    return lines
+
+
+def edit_falta(lines: list[str], ticket_id: str, text: str) -> list[str]:
+    """Replace the text after the last ``**Falta:**`` of an open ticket, up to the cell end."""
+    text = escape_cell(text)
+    index, _ = _find_open(lines, ticket_id)
+    line = lines[index]
+    _, end, pos = _item_falta(line)
+    lines = list(lines)
+    lines[index] = f"{line[: pos + len(FALTA)]} {text} {line[end:]}"
+    return lines
+
+
+def edit_close(lines: list[str], ticket_id: str, proof: str, today: str) -> list[str]:
+    """Set an open ticket ``FECHADO`` with ``proof`` and move it to the table of ``today``.
+
+    The section ``### Fechados em today`` is created at the top of the closed sections (or at the
+    end of the file) when missing; the row goes to the end of the body of its table.
+    """
+    proof = escape_cell(proof)
+    index, _ = _find_open(lines, ticket_id)
+    row = _replace_cell(lines[index], "estado", "`FECHADO`")
+    row = _replace_cell(row, "prova", proof)
+    newline = "\r\n" if _ending(lines[index]) == "\r\n" else "\n"
+    row = row.rstrip("\r\n") + newline
+    lines = lines[:index] + lines[index + 1 :]
+    heading = None
+    first_closed = None
+    for i, line in enumerate(lines):
+        match = RE_CLOSED_HEADING.match(line.rstrip("\r\n"))
+        if match:
+            first_closed = i if first_closed is None else first_closed
+            if match.group(1) == today:
+                heading = i
+                break
+    if heading is not None:
+        i = heading + 1
+        while i < len(lines) and not lines[i].lstrip().startswith("|"):
+            i += 1
+        while i < len(lines) and lines[i].lstrip().startswith("|"):
+            i += 1
+        if i == len(lines) and lines and not _ending(lines[-1]):
+            lines[-1] += newline
+        return [*lines[:i], row, *lines[i:]]
+    head = [line + newline for line in HEAD.splitlines()]
+    section = [f"### Fechados em {today}{newline}", newline, *head, row]
+    if first_closed is not None:
+        return lines[:first_closed] + section + [newline] + lines[first_closed:]
+    if lines and not _ending(lines[-1]):
+        lines[-1] += newline
+    return [*lines, newline, *section]
+
+
+def apply_edit(
+    queue: Path, claude: Path, edit: Callable[[list[str]], list[str]], ticket_id: str
+) -> tuple[int, str]:
+    """Apply ``edit`` to the queue file, run the gate and undo the write on a new finding.
+
+    Returns
+    -------
+    tuple
+        Exit code and the one-line report.
+    """
+    raw = queue.read_bytes()
+    text = raw.decode("utf-8-sig")
+    lines = text.splitlines(keepends=True)
+    try:
+        new = "".join(edit(lines))
+    except EditError as exc:
+        return 1, f"erro: {exc}"
+    before = {f.message for f in gate(queue, claude)[1]}
+    queue.write_bytes(new.encode("utf-8"))
+    findings = [f for f in gate(queue, claude)[1] if f.message not in before]
+    if findings:
+        queue.write_bytes(raw)
+        shown = "; ".join(str(f) for f in findings[:3])
+        return 1, f"desfeito: {ticket_id}: {len(findings)} achado(s) novo(s): {shown}"
+    note = f" ({len(before)} achado(s) anteriores no portão)" if before else ""
+    return 0, f"ok: {ticket_id} {len(new) - len(text):+d} chars{note}"
+
+
+def today_br() -> str:
+    """Today as ``DD/MM/AAAA``."""
+    return dt.date.today().strftime("%d/%m/%Y")
+
+
+def _edit_command(args: argparse.Namespace, edit: Callable[[list[str]], list[str]]) -> int:
+    """Run an editing command on the repository queue and print its line."""
+    if selftest():
+        print("erro: autoteste do portão falhou; rode 'session.py selftest'")
+        return 2
+    rc, line = apply_edit(QUEUE, CLAUDE_MD, edit, args.id)
+    print(line)
+    return rc
+
+
+def cmd_note(args: argparse.Namespace) -> int:
+    """Insert a dated block before the Falta of an open ticket."""
+    return _edit_command(args, lambda ls: edit_note(ls, args.id, args.text, today_br()))
+
+
+def cmd_falta(args: argparse.Namespace) -> int:
+    """Replace the Falta of an open ticket."""
+    return _edit_command(args, lambda ls: edit_falta(ls, args.id, args.text))
+
+
+# --------------------------------------------------------------------------------------- ship
+def _checks(pr: str) -> tuple[list[str], str]:
+    """Names of the checks that did not pass, and an error text when they cannot be read."""
+    rc, out = run(["gh", "pr", "checks", pr, "--json", "name,bucket"])
+    try:
+        checks = json.loads(out) if out else []
+    except json.JSONDecodeError:
+        return [], out.splitlines()[0][:120] if out else f"gh saiu com {rc}"
+    if not checks:
+        return [], "nenhum check"
+    return [c["name"] for c in checks if c.get("bucket") not in ("pass", "skipping")], ""
+
+
+def _worktrees() -> list[dict[str, str]]:
+    """``git worktree list --porcelain`` as a list of records (the first is the main checkout)."""
+    _, out = run(["git", "worktree", "list", "--porcelain"])
+    records: list[dict[str, str]] = []
+    for line in out.splitlines():
+        key, _, value = line.partition(" ")
+        if key == "worktree":
+            records.append({"worktree": value})
+        elif records and key:
+            records[-1][key] = value
+    return records
+
+
+def ship(pr: str) -> tuple[int, list[str]]:
+    """Wait for the checks of ``pr``, merge it when all pass and clean its branch and worktree.
+
+    Never forces: no merge on a failing or missing check, no ``--force`` worktree removal, no
+    ``branch -D``. Returns the exit code and one line per outcome.
+    """
+    run(["gh", "pr", "checks", pr, "--watch", "--interval", "30"])
+    failing, error = _checks(pr)
+    if error or failing:
+        return 1, [f"failed #{pr}: {error or ', '.join(failing)}"]
+    rc, out = run(["gh", "pr", "view", pr, "--json", "headRefName"])
+    if rc != 0:
+        return 1, [f"failed #{pr}: {out[:120]}"]
+    branch = json.loads(out)["headRefName"]
+    rc, out = run(["gh", "pr", "merge", pr, "--merge"])
+    if rc != 0:
+        return 1, [f"failed #{pr}: merge recusado: {out[:120]}"]
+    report = [f"merged #{pr}"]
+    code = 0
+    rc, out = run(["git", "push", "origin", "--delete", branch])
+    if rc == 0 or "remote ref does not exist" in out:
+        report.append(f"ramo remoto {branch} apagado")
+    else:
+        report.append(f"ramo remoto {branch} não apagado: {out[:100]}")
+        code = 1
+    records = _worktrees()
+    main_checkout = records[0] if records else {}
+    if main_checkout.get("branch") == "refs/heads/main":
+        rc, out = run(["git", "-C", main_checkout["worktree"], "pull", "--ff-only"])
+        report.append("main atualizada" if rc == 0 else f"main não atualizada: {out[:100]}")
+        code |= rc != 0
+    holder = next((r for r in records if r.get("branch") == f"refs/heads/{branch}"), None)
+    if holder is not None:
+        path = Path(holder["worktree"])
+        allowed = Path(main_checkout["worktree"]).resolve() / ".claude" / "worktrees"
+        if holder is main_checkout or not path.resolve().is_relative_to(allowed):
+            report.append(f"worktree {path} fora de .claude/worktrees: mantido")
+            return 1, report
+        _, status = run(["git", "-C", str(path), "status", "--porcelain"])
+        if status:
+            report.append(f"worktree {path} com mudanças: mantido")
+            return 1, report
+        rc, out = run(["git", "worktree", "remove", str(path)])
+        if rc != 0:
+            report.append(f"worktree {path} não removido: {out[:100]}")
+            return 1, report
+        report.append(f"worktree {path} removido")
+    rc, out = run(["git", "branch", "-d", branch])
+    if rc == 0:
+        report.append(f"ramo local {branch} apagado")
+    elif "not found" not in out:
+        report.append(f"ramo local {branch} mantido: {out[:100]}")
+        code = 1
+    return code, report
+
+
+def cmd_ship(args: argparse.Namespace) -> int:
+    """Merge a pull request with green checks and clean up after it."""
+    code, report = ship(str(args.pr))
+    for line in report:
+        print(line)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point."""
     if hasattr(sys.stdout, "reconfigure"):
@@ -560,10 +866,24 @@ def main(argv: list[str] | None = None) -> int:
     for name, func in (
         ("resume", cmd_resume),
         ("check", cmd_check),
-        ("close", cmd_close),
         ("selftest", cmd_selftest),
     ):
         sub.add_parser(name).set_defaults(func=func)
+    close = sub.add_parser("close", help="fechamento; com ID e prova, fecha o ticket")
+    close.add_argument("id", nargs="?", help="ticket a fechar (sem crases)")
+    close.add_argument("proof", nargs="?", help="texto da célula prova")
+    close.set_defaults(func=cmd_close)
+    for name, handler, text in (
+        ("note", cmd_note, "bloco a inserir antes do **Falta:**"),
+        ("falta", cmd_falta, "novo texto depois do **Falta:**"),
+    ):
+        edit = sub.add_parser(name)
+        edit.add_argument("id", help="ticket aberto (sem crases)")
+        edit.add_argument("text", help=text)
+        edit.set_defaults(func=handler)
+    ship_parser = sub.add_parser("ship", help="espera os checks, faz o merge e limpa o ramo")
+    ship_parser.add_argument("pr", type=int, help="número do PR")
+    ship_parser.set_defaults(func=cmd_ship)
     args = parser.parse_args(argv)
     return int(args.func(args))
 

@@ -572,6 +572,32 @@ class OutputDoc(_Strict):
     region_integrals: dict[str, RegionIntegralDoc] = Field(default_factory=dict)
 
 
+# --------------------------------------------------------------------------- state variables
+
+
+class StateVariableDoc(_Strict):
+    """A state variable: an ODE at every point, ``dy/dt = rate`` (ADR 0042).
+
+    ``physics`` is the carrier (its transient steps integrate the variable);
+    ``regions`` default to the carrier's; ``unit`` is the variable's; ``rate``
+    an expression in that unit per second, which may read the variable, the
+    fields and their gradients (``norm(grad(V))``), other state variables,
+    coordinates and ``t``; ``initial`` a value or ``{expression: ...}`` in space;
+    ``scheme`` is ``exponential`` (rates affine in the variable), ``explicit``
+    or ``implicit``, by default exponential when the rate allows it; ``degree``
+    of the discontinuous elements of the values (0: one per cell), by default
+    the carrier's.
+    """
+
+    physics: str = Field(json_schema_extra=picks("physics"))
+    regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
+    unit: str = "1"
+    rate: str
+    initial: ParameterValueDoc
+    scheme: Literal["exponential", "explicit", "implicit"] | None = None
+    degree: int | None = Field(default=None, strict=True)
+
+
 # --------------------------------------------------------------------------- verification
 
 
@@ -675,4 +701,5 @@ class ModelDoc(_Strict):
     studies: dict[str, StudyDoc] = Field(min_length=1)
     probes: dict[str, ProbeDoc] = Field(default_factory=dict)
     output: OutputDoc = Field(default_factory=OutputDoc)
+    state_variables: dict[str, StateVariableDoc] = Field(default_factory=dict)
     verification: VerificationDoc | None = None

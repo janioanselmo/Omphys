@@ -861,6 +861,49 @@ output:
 SI). The values of the last instant go to `manifest.json` under
 `region_quantities`, with the physics, unit and time.
 
+## State variables (ODEs per point)
+
+`state_variables` (ADR 0042) declares fields that obey an ordinary differential
+equation at every point, `dy/dt = rate`, integrated after every accepted step of
+the transient steps of a physics (the *carrier*):
+
+```yaml
+parameters: {a: 1e9 1/(m^2*s), Vep: 0.17 V, d: 5 nm, N_eq: 1.5e9 1/m^2, q: 2.46}
+state_variables:
+  pores:
+    physics: potential          # the carrier: its mesh, its steps, the fields it sees
+    regions: [membrane]         # default: the carrier's regions; zero elsewhere
+    unit: 1/m^2
+    initial: 1.5e9 1/m^2        # or {expression: ...} in the coordinates
+    rate: "a*exp((norm(grad(V))*d/Vep)^2)*(1 - pores/N_eq*exp(-q*(norm(grad(V))*d/Vep)^2))"
+    scheme: exponential         # exponential | explicit | implicit; see below
+    degree: 2                   # discontinuous elements of the values; default: the carrier's
+```
+
+- `rate` is an expression in the unit of the variable per second. It may read
+  the variable itself, the fields the carrier sees (its own and the other
+  physics') and their gradients (`norm(grad(V))`), the other state variables,
+  the coordinates and `t`; parameters by their names.
+- Every other expression of the model (conditions, sources, `pde` coefficients,
+  `output.region_integrals`, other rates) reads the variable by its name, as a
+  field of the carrier: a physics that reads it is solved after the carrier or
+  with it. In the carrier's own forms (and those of a physics marched with it)
+  it is the explicit predictor over the step (ADR 0042); later steps read the
+  values at the end of the step. Its gradient is not available.
+- `scheme`: `exponential` for a rate affine in the variable (`a - b*y`, with `a`
+  and `b` free of it; checked on the expression): exact for constant
+  coefficients, second order otherwise and stable however stiff; `explicit`
+  (Heun, second order) and `implicit` (trapezoid, solved by Newton's method at
+  every point, second order) for any rate. Default: `exponential` when the rate
+  allows it, `implicit` otherwise.
+- Stationary steps keep the values; a later step starts from the values the
+  previous one left. Not available with inertia or on a field broken on contact
+  interfaces.
+- Output: `<stem>_<name>` at the output instants, its range among the field
+  summaries, the probes (`<stem>_<name>_probes.csv`) and, when
+  `output.region_aggregates` lists it, its minimum, maximum and mean per region at
+  every output instant (`<stem>_<name>_regions.csv`).
+
 ## Discretization (element degree)
 
 Each physics chooses the polynomial degree of its finite elements (ADR 0017):

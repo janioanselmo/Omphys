@@ -69,6 +69,12 @@ class RegionSeries:
         Results folder.
     stem : str
         Stem of the solved field's files.
+    regions : tuple of Identifier, optional
+        Regions of the aggregates; the physics' when empty. A state variable
+        of the user (ADR 0042) gives its own.
+    integrals : bool, optional
+        Whether the region integrals evaluated with this physics belong here
+        (``True``, the solved field's series) or not (a state variable's).
     """
 
     def __init__(
@@ -80,8 +86,12 @@ class RegionSeries:
         unit: str,
         output_dir: Path,
         stem: str,
+        *,
+        regions: tuple[Identifier, ...] = (),
+        integrals: bool = True,
     ) -> None:
         self._model = model
+        self._regions = tuple(regions)
         self._context = context
         self._field = field_name
         self._unit = unit or "1"
@@ -89,7 +99,7 @@ class RegionSeries:
         self._integrals: list[RegionIntegral] = [
             item
             for item in model.output.region_integrals
-            if model.integral_physics(item).label == setup.label
+            if integrals and model.integral_physics(item).label == setup.label
         ]
         self._units = {str(item.name): model.integral_unit(item) for item in self._integrals}
         self.file = regions_file(output_dir, stem)
@@ -206,7 +216,7 @@ class RegionSeries:
         values = u.x.array
         one = context.constant(Quantity.dimensionless(1))
         entries: list[RegionEntry] = []
-        for label, members in self._groups(()):
+        for label, members in self._groups(self._regions):
             cells = self._cells_of(label, members)
             local = values[np.unique(dofmap[cells].ravel())] if len(cells) else np.empty(0)
             low = comm.allreduce(float(local.min(initial=np.inf)), op=MPI.MIN)
