@@ -15,7 +15,7 @@ Ele se apoia em ferramentas abertas consolidadas
 área entra como um pacote que se conecta a um núcleo que não conhece nenhuma
 física específica.
 
-> **Situação: 1.0.0, a primeira versão estável (13 de dezembro de 2026).** Núcleo, arquivo
+> **Situação: 1.0.0, a primeira versão principal, em beta (13 de dezembro de 2026).** Núcleo, arquivo
 > de modelo (`schema_version: 1`), adaptadores do Gmsh e do FEniCSx e todos os módulos abaixo
 > rodam de ponta a ponta, estão verificados (soluções manufaturadas e analíticas) e
 > concordam com casos de referência do COMSOL. A partir da 1.0, o arquivo de modelo e a API

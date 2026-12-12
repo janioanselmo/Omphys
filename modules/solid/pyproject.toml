@@ -19,7 +19,7 @@ authors = [
 ]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "solid mechanics", "linear elasticity", "stress"]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",

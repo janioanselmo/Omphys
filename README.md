@@ -4,7 +4,7 @@
 
 [Leia em português](README.pt-BR.md)
 
-![status](https://img.shields.io/badge/status-stable%201.0-brightgreen)
+![status](https://img.shields.io/badge/status-1.0%20beta-blue)
 [![PyPI](https://img.shields.io/pypi/v/omphys)](https://pypi.org/project/omphys/)
 ![python](https://img.shields.io/badge/python-3.12%2B-blue)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25076339.svg)](https://doi.org/10.5281/zenodo.25076339)
@@ -20,7 +20,7 @@ It is built on proven open-source tools ([FEniCSx](https://fenicsproject.org/),
 **module by module**: each field enters as a package that plugs into a
 physics-agnostic core.
 
-> **Status: 1.0.0, the first stable release (13 December 2026).** The core, the model file
+> **Status: 1.0.0, the first major release, in beta (13 December 2026).** The core, the model file
 > (`schema_version: 1`), the Gmsh and FEniCSx adapters and every module below run end to
 > end, are verified (manufactured and analytical solutions) and agree with COMSOL reference
 > cases. From 1.0 on, the model file and the public API change only in a backward-compatible
