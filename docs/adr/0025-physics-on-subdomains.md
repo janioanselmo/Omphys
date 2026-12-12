@@ -5,12 +5,12 @@
 
 ## Context
 
-The first coupled target of phase 2 (ADR 0018) is the author's COMSOL model of
+The first coupled target of phase 2 (ADR 0018) is the author's reference model of
 electrodes in a Petri dish with Joule heating. Electric currents flow only in
 the culture medium and in the electrodes; heat flows everywhere (medium,
 electrodes, the plastic dish, perhaps a lid or the air gap). The dish and the
-lid are electrical insulators: in COMSOL the Electric Currents interface is
-simply not active there. ADR 0018 left this out of scope ("Physics on part of
+lid are electrical insulators: in the reference model the electric-currents
+physics is simply not active there. ADR 0018 left this out of scope ("Physics on part of
 the geometry... needs sub-meshes and its own ADR", answer 4) and offered, until
 then, the workaround of a very low conductivity in the dish. This ADR is that
 decision.
@@ -58,30 +58,21 @@ stays `schema_version: 1`.
 
 ### How comparable tools do it (primary sources)
 
-- **COMSOL Multiphysics 6.4**, *Reference Manual* (shipped as
-  `doc/pdf/COMSOL_Multiphysics/COMSOL_ReferenceManual.pdf`, also at
-  <https://doc.comsol.com/>):
-  - A physics interface has a domain **selection**: "Add to Component" makes
-    it "active in the entire model component's geometry by default"; "Add to
-    Selection" takes the selected entities (p. 113).
+- **Commercial multiphysics suites** (from their user documentation):
+  - A physics interface has a domain **selection**: by default it is active
+    on the whole geometry of the model component, or on the selected entities.
   - The default nodes (the equation, the default boundary condition) take
-    "every entity that is not overridden by another node on the same geometric
-    entity level"; their selection is not editable (pp. 180, 524).
-  - "Equations can be active in different domains, which also affects the set
-    of available variables... Variables defined on boundaries, edges, and
-    points are active if the adjacent domain is active" (p. 361); the `up` and
-    `down` operators return 0 on a side where "the variables in the expression
-    are not active" (p. 357).
-  - The *Electromagnetic Heating* coupling (Joule heating): its domain
-    selection is "the same as for the participating interfaces", and "only
-    domains that are active in the physics interfaces selected in the Coupled
-    Interfaces section can be selected"; its boundary selection is "the
-    exterior and interior boundaries of the Domain Selection of the
-    participating physics interfaces" (p. 1337).
-  - *AC/DC Module User's Guide* (`doc/pdf/ACDC_Module/ACDCModuleUsersGuide.pdf`,
-    pp. 111–112): Electric Insulation `n·J = 0` "is the default boundary
-    condition"; "electric insulation as the default boundary condition is not
-    applicable to interior boundaries". So the boundary between an active and
+    every entity that no other node on the same geometric level overrides;
+    their selection is not editable.
+  - Equations can be active in different domains; variables defined on
+    boundaries, edges and points are active if the adjacent domain is active,
+    and the operators that read one side of an interior boundary return 0 on a
+    side where the variables are not active.
+  - The Joule-heating coupling: its domain selection is restricted to domains
+    active in both participating physics; its boundary selection is the
+    exterior and interior boundaries of that domain selection.
+  - Electric insulation `n·J = 0` is the default boundary condition and does
+    not apply to interior boundaries. So the boundary between an active and
     an inactive domain is an exterior boundary of the interface and gets the
     default, natural condition.
 - **Elmer** (*ElmerSolver Manual*, CSC, January 20, 2026, ch. 2 "Structure of
@@ -122,7 +113,7 @@ stays `schema_version: 1`.
   elements, so a thermal model and a mechanical model of the same mesh may
   cover different groups; fields move between models with `PROJ_CHAMP`.
 
-The three general-purpose tools (COMSOL, Elmer, MOOSE) keep **one mesh** and
+The three kinds of general-purpose tools (commercial suites, Elmer, MOOSE) keep **one mesh** and
 make the equation, the unknowns and the conditions **active on a subset**; the
 boundary between active and inactive parts is an exterior boundary of the
 physics, with its natural condition by default. dolfinx's way to get a
@@ -218,7 +209,7 @@ made of three kinds of facets:
 Choices:
 
 - **B1. Natural condition on every facet without a condition** (recommended),
-  as on outer boundaries today and as COMSOL's default nodes do: zero normal
+  as on outer boundaries today and as the default nodes of commercial suites do: zero normal
   flux (electric insulation, thermal insulation, no species flux). Cut facets
   can carry no condition because they have no name; to put one there, declare
   the interface.
@@ -493,7 +484,7 @@ counting cells of the view on both processes) for every integration test:
 8. **Validation (unit, no FEM):** every rule of section 2 with its path;
    run-time checks (a boundary outside, a boundary partly outside) on every
    rank.
-9. **COMSOL** (ADR 0018 phase 4): the Petri dish model, temperatures and
+9. **Reference solution** (ADR 0018 phase 4): the Petri dish model, temperatures and
    potentials at probes, total current and Joule power.
 
 ## Alternatives considered
@@ -551,13 +542,13 @@ and parent without workarounds (measured).
    the electric module.
 4. **Documentation:** model-file reference (semantics of `regions`, the three
    kinds of boundary facets), a tutorial (a heated wire in an insulating
-   sleeve), and the COMSOL Petri dish case when its files are available
+   sleeve), and the reference Petri dish case when its files are available
    (ADR 0018 phase 4).
 
 ## Answers to the questions left open
 
 Jânio (2026-12-09) accepted every recommendation below, as written. Question 8 (the
-COMSOL case) still needs the `.mph` file or a screenshot of the selections; it decides the
+reference case) still needs the reference model file or a screenshot of the selections; it decides the
 geometry of the first benchmark, not the design.
 
 1. **Representation.** A sub-mesh per restricted physics (S3), or a space on
@@ -566,7 +557,7 @@ geometry of the first benchmark, not the design.
    resistance and of the monolithic coupling, and dolfinx 0.11 handles it
    (measured).
 2. **Unnamed cut facets.** Insulate them silently (natural condition, as
-   COMSOL does), or warn when a physics has cut facets not covered by a
+   commercial suites do), or warn when a physics has cut facets not covered by a
    declared interface? *Recommendation:* natural condition without a warning,
    with the cut area in the manifest and in the run output; a model that
    needs a condition there declares the interface.
@@ -594,11 +585,11 @@ geometry of the first benchmark, not the design.
 7. **Reads outside a field's regions (X1).** Refuse, or extend by zero?
    *Recommendation:* refuse, with the reader, the field and the regions in
    the message.
-8. **The COMSOL case.** In the author's model, are the electrodes part of the
-   Electric Currents selection (meshed metal with a conductivity) or replaced
+8. **The reference case.** In the author's model, are the electrodes part of the
+   electric-currents selection (meshed metal with a conductivity) or replaced
    by potentials on their surfaces? And is the lid or the air above the medium
    meshed? *Recommendation:* both work under this ADR (rule 1, C1); the
-   answer decides the first benchmark geometry. The `.mph` (outside git) or a
+   answer decides the first benchmark geometry. The reference model file (outside git) or a
    screenshot of the selections would settle it.
 9. **Order.** PRs 1–2 do not need the coupling framework (heat alone on a
    sub-domain is useful and testable); PR 3 does. *Recommendation:* PRs 1–2
@@ -712,3 +703,5 @@ Tests (serial and `mpirun -n 2`, same values):
   (`modules/heat/tests/integration/test_heat_subdomain.py`).
 
 The Petri dish benchmark (test 9) is a separate PR.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

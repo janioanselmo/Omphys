@@ -4,7 +4,7 @@ In this tutorial you model a small oven in which a heater plate warms a load by
 radiation only, across a cavity that is not meshed. You will read the model block by
 block, check it, run it, read the radiation balance from the manifest, follow the oven
 as it warms up from cold, and see how the result is verified against analytical cases
-and COMSOL.
+and an independent reference solution.
 
 The model is `examples/thermal/radiant_oven/model.yaml` in the repository. The
 condition used is `surface_to_surface` of heat transfer (ADR 0022); the step-by-step
@@ -247,46 +247,49 @@ out. The net radiation of the closed cavity still sums to zero (4.4e-12 W/m).
 - in time, a rod cooling by radiation follows the lumped ODE at second order, also
   with an adaptive step; the view factor cache is hit on a second run.
 
-**Comparison with COMSOL 6.4** is in `benchmarks/validation/radiant_oven_comsol`, on
-this same oven (quadratic elements in both codes; hemicube view factors in COMSOL,
-exact 2D factors in Omphys). From its README and `comparison.md`, measured on
-09/12/2026:
+**Comparison with an independent reference solution** is in
+`benchmarks/validation/radiant_oven_reference`, on this same oven (quadratic elements in
+both codes; hemicube view factors in the reference, exact 2D factors in Omphys).
+Cross-checks against an independent reference solution are run internally; the
+repository publishes only relative differences. From its README and `comparison.md`,
+measured on 09/12/2026, the difference Omphys (2.5 mm) − reference (finest mesh) is:
 
-| quantity | COMSOL finest | Omphys 2.5 mm |
-|---|---|---|
-| heater centre temperature | 650.462 K | 650.475 K |
-| load centre temperature | 509.625 K | 509.637 K |
-| wall top, mid-point temperature | 514.570 K | 514.588 K |
-| heat flow, heater surface | 1999.99 W/m | 2000.00 W/m |
-| heat flow, load surface | −0.00 W/m | −0.00 W/m |
+| quantity | Omphys − reference |
+|---|---|
+| heater centre temperature | +0.013 K |
+| load centre temperature | +0.012 K |
+| wall top, mid-point temperature | +0.018 K |
+| heat flow, heater surface | +0.01 W/m |
+| heat flow, load surface | 0.00 W/m |
 
-The temperatures differ by at most 0.02 K, while COMSOL itself moves by up to 0.04 K
-between its 5 and 2.5 mm meshes; every boundary heat flow agrees within 0.07 W/m
+The temperatures differ by at most 0.02 K, while the reference itself moves by up to
+0.04 K between its 5 and 2.5 mm meshes; every boundary heat flow agrees within 0.07 W/m
 (0.01 %). Newton takes 7 to 8 iterations. The difference is inside the reference's
 own mesh dispersion.
 
 The warm-up of section 5 is compared too (`comparison_transient.md`, measured on
-09/12/2026; COMSOL with BDF steps at relative tolerance 1e-6, Omphys with
-Crank-Nicolson steps of 30 s), at 2 h:
+09/12/2026; the reference with BDF steps at relative tolerance 1e-6, Omphys with
+Crank-Nicolson steps of 30 s), at 2 h, against the reference on its 2.5 mm mesh:
 
-| quantity | COMSOL 2.5 mm | Omphys 2.5 mm | Omphys 10 mm |
-|---|---|---|---|
-| heater centre temperature | 616.511 K | 616.515 K | 616.452 K |
-| load centre temperature | 371.637 K | 371.643 K | 371.656 K |
-| wall top, mid-point temperature | 459.398 K | 459.401 K | 459.165 K |
-| heat flow, heater surface (7185 s) | 1928.28 W/m | 1928.22 W/m | 1928.29 W/m |
-| heat flow, load surface (7185 s) | −322.57 W/m | −322.57 W/m | −322.58 W/m |
+| quantity | Omphys 2.5 mm − reference | Omphys 10 mm − reference |
+|---|---|---|
+| heater centre temperature | +0.004 K | −0.059 K |
+| load centre temperature | +0.006 K | +0.019 K |
+| wall top, mid-point temperature | +0.003 K | −0.233 K |
+| heat flow, heater surface (7185 s) | −0.06 W/m | +0.01 W/m |
+| heat flow, load surface (7185 s) | 0.00 W/m | −0.01 W/m |
 
 On the 2.5 mm mesh the two codes agree within 0.012 K at six points every 15 minutes
-and within 0.06 W/m on every boundary, while COMSOL itself moves by up to 0.19 K and
-1.3 W/m between time tolerances 1e-6 and 1e-4. The 10 mm mesh of the example is
-0.23 K low at the middle of the top wall (its own mesh error there); the integration
-test `test_heat_surface_to_surface_comsol.py` runs the example on it against the
-COMSOL table. To repeat the comparisons:
+and within 0.06 W/m on every boundary, while the reference itself moves by up to
+0.19 K and 1.3 W/m between time tolerances 1e-6 and 1e-4. The 10 mm mesh of the example
+is 0.23 K low at the middle of the top wall (its own mesh error there); the integration
+test `test_heat_surface_to_surface_reference.py` runs the example on it against the
+reference table. The reference tables are private (not in git); with them in place, the
+comparisons are repeated with:
 
 ```bash
-python benchmarks/validation/radiant_oven_comsol/compare.py
-python benchmarks/validation/radiant_oven_comsol/compare_transient.py
+python benchmarks/validation/radiant_oven_reference/compare.py
+python benchmarks/validation/radiant_oven_reference/compare_transient.py
 ```
 
 ## Next steps

@@ -124,7 +124,7 @@
       "weak"
      ],
      "default": "coefficient",
-     "description": "coefficient: COMSOL's coefficient form; general: flux and source written directly; weak: the weak form's terms (ADR 0026)."
+     "description": "coefficient: the coefficient form; general: flux and source written directly; weak: the weak form's terms (ADR 0026)."
     },
     {
      "key": "field",

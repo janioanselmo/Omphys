@@ -10,7 +10,7 @@
 ADR 0042 lets the user write an ODE per point. Pulsed and cyclic problems also need
 something discrete: a value remembered at the end of every pulse (the peak voltage, the
 pore density reached, a dose), a counter, a reference that a periodic protocol resets.
-COMSOL calls these *events* (explicit, periodic) with *discrete states*; CVODE and
+Commercial multiphysics suites call these *events* (explicit, periodic) with *discrete states*; CVODE and
 SUNDIALS users call them root or time events. Without them, a pulse train with a reset
 needs one study step per pulse, which a 100-pulse protocol makes unworkable, and the
 value carried between pulses cannot be read by the next pulse's forms at all.
@@ -104,3 +104,5 @@ result; the run says what happened.
    shared by all members; worth doing now?
 3. Should an event be able to reset a *state variable* (set a field, not a scalar), for
    example a damage counter back to zero at the start of every cycle?
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

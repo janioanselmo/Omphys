@@ -50,7 +50,7 @@ pacote que se registra no núcleo, sem alterá-lo.
 
 - Física: transferência de calor, correntes elétricas e eletrostática, mecânica
   dos sólidos (elástica linear e hiperelástica), transporte de espécies e PDE em
-  forma de coeficientes (equivalente à "Coefficient Form PDE" do COMSOL).
+  forma de coeficientes.
 - Acoplamentos: aquecimento Joule, expansão térmica, propriedades dependentes de temperatura ou campo.
 - Primeiro módulo de aplicação: biomédico, onde já existem casos reais e dados de comparação.
 
@@ -60,7 +60,7 @@ e meios porosos.
 
 **Fora do escopo**
 
-- Igualar COMSOL ou ANSYS em abrangência: a cobertura cresce módulo a módulo, cada um com verificação própria.
+- Igualar as suítes multifísicas comerciais em abrangência: a cobertura cresce módulo a módulo, cada um com verificação própria.
 - CAD paramétrico próprio: a geometria vem do Gmsh, de arquivos CAD ou do FreeCAD.
 - CFD turbulento e de alto desempenho: quem precisar acopla com OpenFOAM via preCICE.
 - Interface gráfica própria antes da v1.0 (o workbench do FreeCAD cumpre esse papel antes).
@@ -348,7 +348,7 @@ teoria (equação forte, forma fraca, hipóteses, limites e referências de cada
 | --- | --- | --- | --- |
 | Verificação de código | Converge na taxa teórica? | MMS: erro L2 e H1 em 3 a 4 malhas, taxas p+1 e p | CI a cada PR |
 | Verificação de solução | Bate com soluções analíticas? | Condução 1D, viga de Euler-Bernoulli, cilindros coaxiais, Pennes 1D (bio) | CI a cada PR |
-| Comparação cruzada | Bate com outro software? | Mesmo caso no COMSOL e no omphys, diferença documentada | A cada release |
+| Comparação cruzada | Bate com outro software? | Mesmo caso numa solução de referência independente e no omphys; o repositório publica só as diferenças relativas | A cada release |
 | Validação | Representa o experimento? | Casos publicados, com fonte citada | Workflow semanal |
 
 ## Roteiro
@@ -356,7 +356,7 @@ teoria (equação forte, forma fraca, hipóteses, limites e referências de cada
 ```mermaid
 flowchart TB
     F0["Fase 0 · Fundação<br/>repositório, CI, regras de camada, ADRs"] -->|"CI verde e regras aplicadas ✅"| F1
-    F1["Fase 1 · Núcleo + módulo de calor<br/>domínio, YAML, Gmsh, calor, CLI, XDMF"] -->|"MMS + analítica + caso COMSOL ✅"| F2
+    F1["Fase 1 · Núcleo + módulo de calor<br/>domínio, YAML, Gmsh, calor, CLI, XDMF"] -->|"MMS + analítica + caso de referência ✅"| F2
     F2["Fase 2 · Elétrico, mecânico, multifísico<br/>MPI, sondas, leitura de .FCStd"] -->|"caso de validação publicado"| F3
     F3["Fase 3 · Biomédico, transporte, PDE genérica<br/>varreduras, relatórios"] -->|"simulações da tese rodando"| F4
     F4["Fase 4 · v1.0<br/>docs, workbench FreeCAD, DOI, artigo"] -->|"artigo submetido"| F5
@@ -371,7 +371,7 @@ Detalhes no [CHANGELOG](https://github.com/janioanselmo/Omphys/blob/main/CHANGEL
 | Fase | Situação | Já no repositório | Ainda não |
 | --- | --- | --- | --- |
 | 0 | Concluída | Monorepo, CI, Ruff, mypy estrito, import-linter, pre-commit, docs Sphinx, sistema de módulos e `omphys modules` | — |
-| 1 | Concluída (08/12/2026) | Domínio, YAML (`schema_version: 1`), primitivas do Gmsh e importação CAD, `omphys-heat` (estacionário, transiente, radiação) com MMS e soluções analíticas, `omphys run`, XDMF e manifesto da execução; comparação com o COMSOL em `benchmarks/validation/heat_plate_comsol` | — |
+| 1 | Concluída (08/12/2026) | Domínio, YAML (`schema_version: 1`), primitivas do Gmsh e importação CAD, `omphys-heat` (estacionário, transiente, radiação) com MMS e soluções analíticas, `omphys run`, XDMF e manifesto da execução; comparação com uma solução de referência independente em `benchmarks/validation/heat_plate_reference` | — |
 | 2 | Em andamento | `omphys-electric` (`electric_currents`), `omphys-solid` (elástica linear, estado plano de tensão), `omphys-multiphysics` (`joule_heating`, `thermal_expansion`; segregado e monolítico, ADR 0018), MPI (testes em série e com `mpirun -n 2`), sondas (ADR 0019), mapeamento de nomes do CAD (RF-31), propriedades tabeladas em temperatura, física em parte das regiões (ADR 0025) | Hiperelasticidade (RF-15), eletrostática (RF-14), relatório de qualidade de malha (RF-04), refinamento local (RF-05), leitura de `.FCStd` (RF-32; baixa prioridade desde a ADR 0021) |
 | 3 | Em andamento | `omphys-species` (RF-16), `omphys-pde` em forma de coeficientes e geral (RF-17, ADR 0026) com `omphys verify`, varreduras paramétricas (RF-22, ADR 0031), passos de autovalores e de segunda ordem no tempo (ADR 0028) | Módulo biomédico `omphys-bio` (RF-20, ADR 0032 aceita: Pennes `bioheat` e tecidos feitos; dano, ω_b(T) e SAR a seguir), gráficos e relatórios (RF-27), parâmetros da planilha do FreeCAD (RF-33) |
 | 4 | Em andamento | 0.1.0 publicada (10/12/2026, DOI conceito 10.5281/zenodo.25076339); 1.0.0, primeira versão estável, em 13/12/2026 (conda-forge e preprint depois, ADR 0030 resposta 4 emendada); workflow de release, metadados do Zenodo, receitas conda-forge, solver do Omphys na bancada FEM do FreeCAD em desenvolvimento (ADR 0021, `integrations/freecad_workbench`), instalador em um passo (ADR 0030; script do Windows), rascunho do artigo em `paper/` | Release publicada com DOI, artigo submetido |

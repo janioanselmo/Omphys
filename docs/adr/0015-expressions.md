@@ -50,7 +50,7 @@ file *writes* such data. The forces are:
 
 Only what is well known about each tool, for orientation:
 
-- **COMSOL** lets users type expressions almost everywhere, with units in
+- **Commercial multiphysics suites** let users type expressions almost everywhere, with units in
   square brackets (`20[degC]`, `5[K/min]*t`), the variables `x`, `y`, `z`,
   `t` and the dependent variables (so `h(T)` is just an expression in `T`).
   Named functions (interpolation, analytic, piecewise, step, ramp) are defined
@@ -90,7 +90,7 @@ structured form of the same value, not strings.
   dimensional analysis in `omphys validate`, with column-precise errors;
   the domain stays pure Python; the AST maps one-to-one onto UFL
   (`conditional`, `exp`, `SpatialCoordinate`, `context.time`), so the θ scheme,
-  Newton's Jacobian and MPI need nothing new; the familiar COMSOL-like syntax.
+  Newton's Jacobian and MPI need nothing new; the syntax familiar from commercial multiphysics suites.
 - **Cons:** a grammar to design, document and keep stable (a parser of a few
   hundred lines and its tests); users learn a small new syntax; each function
   added later must be supported in both the checker and the UFL translator.
@@ -486,3 +486,5 @@ left open were settled with these defaults, which later ADRs may revisit:
   needs that field in `Scope.derivatives`; `grad` of a derivative is refused.
   Translated to `ufl.TestFunction` (given by the formulation), `ufl.grad`,
   `ufl.dot` and `ufl.inner`.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

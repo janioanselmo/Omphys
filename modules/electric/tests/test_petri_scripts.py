@@ -1,6 +1,6 @@
 """Petri dish benchmark: the model builder and the mesh script's parameter reading.
 
-The benchmark's scripts (``benchmarks/validation/petri_electrodes_comsol``) are not a
+The benchmark's scripts (``benchmarks/validation/petri_electrodes_reference``) are not a
 package: they are loaded from their files under private names. Only the committed
 ``parameters.example.yaml`` is read, whose values are fictitious (the author's values are
 private and never in the repository); nothing is meshed or solved.
@@ -19,7 +19,7 @@ import yaml
 
 from omphys.interfaces.api import validate_text
 
-CASE = Path(__file__).parents[3] / "benchmarks" / "validation" / "petri_electrodes_comsol"
+CASE = Path(__file__).parents[3] / "benchmarks" / "validation" / "petri_electrodes_reference"
 EXAMPLE = CASE / "parameters.example.yaml"
 
 

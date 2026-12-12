@@ -213,8 +213,8 @@ fringing fields, its capacitance against the ideal one) and a theory page
 ## Open questions (for the author)
 
 1. **Name of the source and conditions:** `space_charge_density` and
-   `surface_charge_density` follow the full-word style of the material names (COMSOL
-   uses "space charge density" and "surface charge density"). Keep?
+   `surface_charge_density` follow the full-word style of the material names (commercial
+   suites use "space charge density" and "surface charge density"). Keep?
 2. **Floating conductors with a nonlinear permittivity:** needs the global-unknown
    approach (a block system with one row per conductor in Newton). Wanted in v1, or when
    a case asks? Recommendation: when a case asks.
@@ -227,3 +227,5 @@ fringing fields, its capacitance against the ideal one) and a theory page
    `solid_mechanics` for electrostatic actuators): a later ADR, after v1?
 6. **Open (infinite) domains:** truncation with `zero_charge` or `ground` far away is the
    v1 answer; a Kelvin transform or infinite elements would avoid large air boxes. Wanted?
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

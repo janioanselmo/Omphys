@@ -25,8 +25,9 @@ What exists:
   and decides the L2/H1 rates against `p + 1` and `p` within `RATE_TOLERANCE` (0.25).
   Only formulations with a `manufactured` method can do it (`pde` today).
 - Module verification lives in each module's `tests/integration` (MMS, analytical
-  solutions); cross-comparisons with COMSOL live in `benchmarks/validation/<case>/`, each
-  with a model, a README with the reference values and tolerance, and a `compare.py`.
+  solutions); cross-comparisons with an independent reference solution live in
+  `benchmarks/validation/<case>/`, each with a model, a README with the tolerance and the
+  differences, and a `compare.py`.
   Some need data that is not in the repository (a mesh made by a script, the author's
   unpublished values kept in `*.local.yaml`).
 - A module publishes a `ModuleManifest` through the `omphys.modules` entry point (ADR 0008).
@@ -141,9 +142,10 @@ logic is tested with fakes.
   elements, so the tolerances are round-off (1e-6 K, relative 1e-8); both quick.
 - `pde`: `manufactured`, the convergence study of `examples/pde/manufactured` (P2, every
   coefficient, a flux condition), quick.
-- `benchmarks/validation/benchmarks.yaml`: `heat_plate_comsol` (four points stationary, two
-  at 300 s, both boundary flows, against COMSOL Extra fine with tolerances about COMSOL's own
-  mesh spread, from its README) and `petri_electrodes_comsol` (requires `petri.msh` and
+- `benchmarks/validation/benchmarks.yaml`: `heat_plate_reference` (four points stationary, two
+  at 300 s, both boundary flows, against the reference's finest mesh with tolerances about
+  the reference's own mesh spread, from its README) and `petri_electrodes_reference`
+  (requires `petri.msh` and
   the author's `reference.local.yaml`: skipped until they are there).
 
 ## Alternatives considered
@@ -191,3 +193,5 @@ logic is tested with fakes.
    in the manifest today)?
 4. Which values of the private comparisons (Petri, PEF flow chamber) go to the
    `reference.local.yaml` files, and may any of them be published in the declaration?
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

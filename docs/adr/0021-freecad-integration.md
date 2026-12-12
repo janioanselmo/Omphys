@@ -359,7 +359,7 @@ The questions as they were proposed:
 
 1. Accept option C, and with it the amendment to ADR 0009 (FEM solver first,
    own workbench later and only if needed)?
-2. When: right after the COMSOL benchmark (end of phase 1), in phase 2 next to
+2. When: right after the reference-solution benchmark (end of phase 1), in phase 2 next to
    the `.FCStd` reader, or after the electrothermal coupling (ADR 0018), so
    that the first FreeCAD demo is Joule heating, where Elmer is the
    comparison?
@@ -516,3 +516,5 @@ there, open to the author's review:
 - **Docker.** Each `docker run` gets a unique `--name omphys-<12 hex>`; *Abort*
   or the timeout runs `docker stop`, then `docker rm -f` if `docker inspect`
   still finds the container, before the client is ended.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

@@ -33,5 +33,6 @@ under `discretization` (fewer patches, same view factor time).
 at 20 °C when the heater is switched on, followed for 2 h with Crank-Nicolson steps of
 30 s (under a minute serial). Probes at six points give the temperatures every 15 min in
 `examples/thermal/radiant_oven/results/radiant_oven_warm_up/warm_up_heat_probes.csv`; after 2 h the heater is at
-616 K and the load's centre at 372 K, still far from the steady state. COMSOL 6.4 gives
-the same numbers (`benchmarks/validation/radiant_oven_comsol`).
+616 K and the load's centre at 372 K, still far from the steady state. An independent
+reference solution agrees within its own mesh spread
+(`benchmarks/validation/radiant_oven_reference`).

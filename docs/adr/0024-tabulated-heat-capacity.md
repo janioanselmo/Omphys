@@ -364,7 +364,7 @@ smooth data. It is the steep table that separates them.
 - Modelling caveat (to state in the theory guide): with ρ(T) on a fixed mesh
   the model conserves ∫ H as defined. Thermal expansion of the body (mass
   conservation, a moving mesh) is not represented. This is the usual
-  "heat transfer in solids" assumption. Commercial codes, as far as their
+  assumption for heat conduction in solids. Commercial codes, as far as their
   documentation describes, use ρ(T) C_p(T) ∂T/∂t on a fixed mesh as well.
 - Steep tables may need smaller steps for Newton. The continuation fallback
   covers isolated failures, and the adaptive time step (when it lands) covers
@@ -452,3 +452,5 @@ have a relative slack of 1e-9 against round-off. Code:
   report CONF-790710-2, https://www.osti.gov/servlets/purl/6202489 (title and
   conference checked on 2026-12-08; usually cited as E. C. Lemmon, author and
   publisher not confirmed).
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

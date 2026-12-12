@@ -17,7 +17,7 @@ Arrhenius damage and vascular stasis (`omphys-bio`, first on PyPI with this rele
 advection in heat transfer, hyperelastic dynamics and thermal expansion in solids, the
 weak and general forms of `pde`; the engine runner `omphys-runner` (first on PyPI with this
 release), progress events, the complete model schema and the first milestones of the own
-GUI; the Linux installer; and new validation cases against COMSOL. Versioning from here on
+GUI; the Linux installer; and new validation cases against an independent reference solution. Versioning from here on
 follows Semantic Versioning for 1.x: modules require `omphys>=1.0,<2`. conda-forge and the
 arXiv preprint come after this release (ADR 0030, answer 4, as amended).
 
@@ -27,7 +27,7 @@ arXiv preprint come after this release (ADR 0030, answer 4, as amended).
 - `output.formats: []`: a run that writes no field file (no XDMF, VTX or VTK), for long transient runs read from samples; probes, `<stem>_regions.csv`, region integrals and aggregates, events and `manifest.json` are written as before, at the same instants; an eigenvalue step records no `file` for its modes (with VTK alone it now points to the `.pvd`, not to an `.xdmf` that was not written). Integration test: `modules/pde/tests/integration/test_pde_adaptive_zero.py` (serial and `mpirun -n 2`), `test_heat_output.py`, `test_heat_eigenvalue.py`.
 - Verification of the adaptive step's `absolute_tolerance` (ADR 0023, answer 2, already implemented) on a field that starts at zero and crosses it (`u = sin(πx)·4t²(0.5 − t)`): relative to the field alone the step-doubling estimate stays at 1/3 of its size and the step falls to `min_step` at t = 0; with `absolute_tolerance: 1e-5` the run takes 285 steps (the smallest 1.2e-3 s) and follows the exact solution. How-to "Run a model": when to add `absolute_tolerance` (fields at or crossing zero, a voltage between pulses).
 
-- `discretization.quadrature_degree` (optional, every physics): fixes the quadrature degree of all the physics' integrals (`dx`, `ds`, `dS`, also in continuity groups), recorded in `manifest.json`. Without it UFL estimates each integrand's degree, which nested non-polynomial functions push to ~1500 points per cell (a conductivity nesting exponentials of `norm(grad(V))`). Benchmark `pef_flow_chamber_comsol` stage 3 fixes it at 8 (about 8 times faster, pole values unchanged to 1e-10), writes the stretches between pulses every 0.5 ms, and `compare_ep.py` takes the pole Nt column of the E5 grid unambiguously and reads a run without memory resets.
+- `discretization.quadrature_degree` (optional, every physics): fixes the quadrature degree of all the physics' integrals (`dx`, `ds`, `dS`, also in continuity groups), recorded in `manifest.json`. Without it UFL estimates each integrand's degree, which nested non-polynomial functions push to ~1500 points per cell (a conductivity nesting exponentials of `norm(grad(V))`). Benchmark `pef_flow_chamber_reference` stage 3 fixes it at 8 (about 8 times faster, pole values unchanged to 1e-10), writes the stretches between pulses every 0.5 ms, and `compare_ep.py` takes the pole Nt column of the E5 grid unambiguously and reads a run without memory resets.
 
 - Anisotropic material properties (ADR 0048, RF-08): `thermal_conductivity` (heat, bioheat), `electrical_conductivity` (electric currents, Joule heating), `relative_permittivity` (electroquasistatic and electrostatics) and `diffusivity` (species) may be a symmetric tensor, declared per property by the physics (`ParameterSpec.tensor`). Model file: a full `tensor` (constants, model axes) or `principal` values (each constant, table or expression) with an `orientation` on the material entry or the property (`angle` in 2D/axisymmetric; `axes` or Z-Y'-X'' `angles` in 3D; constants or expressions of space). Checks in `omphys validate`: shape per space, no tensor in 1D, symmetry, eigenvalues within the scalar bounds (closed forms, pure Python), orthogonal constant axes, orientation reads only space, axisymmetric (r, z, θ) without helical terms, library files give `principal` only. Core: domain `TensorModel`, `PrincipalModel`, `Identity`/`Angle2D`/`Axes3D`/`EulerZYX`; `FenicsxContext.material_tensor_field`, `material_tensor_expression`, `material_is_tensor`, `along` (SUPG value along the velocity); the scalar helpers refuse a tensor; a scalar property keeps the old forms. Weak forms, natural fluxes, derived `current_density`/`electric_displacement`/energy density, Joule `E·σE`, bio SAR and SUPG use the tensor; the run manifest lists `anisotropic_materials` (with `matrix_si`). Verified, serial: MMS with principal values rotated 30° (2D: L2 P1 1.84, P2 3.14; H1 1.05, 2.09) and by three Euler angles (3D: L2 P1 2.37, P2 3.27; H1 1.08, 2.13); orientation varying in space with k₁ tabulated in T (Newton: L2 1.86, 3.14); axisymmetric full (r, z) tensor with off-diagonal terms (L2 2.11, 3.13); electric currents with a full σ tensor (2D L2 2.01, 3.13; 3D 2.47, 3.28; current density rates p) and electrostatics with rotated ε_r (L2 1.94, 3.14); species with rotated D, with and without SUPG (L2 2.05/2.09, 3.13); orthotropic plate against its closed form (2.34, 3.15) and the same plate rotated by 30° giving the same errors to 1e-12; rotated slab exact at P1 with consistent heat flows K_xx G H and K_yx G W to 1e-9; Joule power E·σE A to 1e-9. How-to "Model an anisotropic material".
 
@@ -35,12 +35,12 @@ arXiv preprint come after this release (ADR 0030, answer 4, as amended).
 - Gmsh round primitives and shapes combined by booleans (ADR 0046, RF-01): `disk`, `annulus` (2d, 2d_axisymmetric; centred on the axis, the half at r ≥ 0), `cylinder` and `sphere` (3d), hollow with `inner_radius`, concentric `layers` on disks and spheres; `geometry.source.shapes` with `regions` built by nested `union`, `difference` and `intersection` (OpenCASCADE, regions fragmented together, conforming) and `boundaries` named `shape.side`, matched geometrically on the result; mapping (expressions, exact sizes, revolved sizes in 2d_axisymmetric) in the run manifest. Verified, serial and `mpirun -n 2`: areas, volumes, lengths and surfaces of disk, annulus, sphere, cylinder, tube, union/difference/intersection of two disks (lens), drilled box, hemisphere, core and shell, rod in a block, layered sphere, hollow sphere and torus (2d_axisymmetric) and 1D intervals against their formulas; a hollow sphere (3d and 2d_axisymmetric, P2) converges to the radial solution at order 2. Example `thermal/hollow_sphere`.
 - Material properties as expressions (ADR 0045): `{expression: "..."}` beside `value` and `table`, reading coordinates, `t`, parameters, global and state variables, the fields of every physics and their gradients (the own field included); its dimension checked against the physics'. `electric_currents` (σ), `heat_transfer` (k) and species (D) put a property of the own field, `t`, a state or a global variable in Newton's residual (exact Jacobian by UFL), otherwise in the bilinear form; every other property may vary in space. `norm(v)` has the subgradient 0 at `v = 0`, so Newton starts from a uniform field. Verified, serial and `mpirun -n 2`: MMS with σ(x, V, |∇V|) P1 2.07, P2 3.10; 1D σ(x, |V'|) against its closed form, order 2; σ = σ0 + c·s fed back by a state variable, order 1.92–2.13; heat walls k(x), k(T) exact.
 - ADR 0048 (anisotropic material properties, RF-08) and ADR 0049 (electrostatics physics, RF-14), decisions only, no code yet. ADR 0048: a property whose specification allows it (`thermal_conductivity`, `electrical_conductivity`, `relative_permittivity`, `diffusivity`) may be a symmetric positive-definite tensor, given in full (`tensor`) or by principal values (each constant, table or expression) and an `orientation` (2D angle, 3D axes or Z-Y'-X'' angles, constant or varying in space) on the material entry; axisymmetric in (r, z, θ); weak forms take K∇u, fluxes and Joule heating E·σE use the tensor. ADR 0049: physics `electrostatics` in `omphys-electric`, -∇·(ε₀ε_r∇V) = ρ_v, conditions potential, ground, zero charge, surface charge (outer and interface), floating conductor with given charge (by superposition, one factorisation) and thin dielectric layer; outputs consistent `charge`, E, D, energy density, `electric_energy` and an optional Maxwell capacitance matrix; verification plans with MMS and closed forms (parallel plate, layers, coaxial, spheres, floating conductors).
-- `omphys report` and `omphys bench` (ADR 0047, RF-28, RF-11, RF-27). `omphys report <results | manifest.json>` writes a self-contained Markdown (or `--html`) report of a run from its manifest, without solving again: model, versions, parameters, mesh, physics, solver statistics, coupled solves, fields, modes, boundary and region quantities, probes, warnings, notes, files; probes and region series plotted with matplotlib when installed (skipped with a note otherwise); `omphys run --report` writes it after the run. A module declares benchmark cases in a YAML file of its package (`ModuleManifest.benchmarks`): `run` cases with checks that select one manifest entry and compare it with a reference within an absolute and/or relative tolerance, `convergence` cases that reuse `omphys verify`; `requires` and private `reference: *.local.yaml` files make a case skip, never fail. `omphys bench [module ...]` prints PASS/FAIL/SKIP with measured value, reference and tolerance and exits 1 on a failure; `--list`, `--quick`, `--file`. First declarations: `heat` (`steel_wall`, P1, and `heated_slab`, P2, exact to 5e-8 K and 2e-11 W/m), `pde` (`manufactured`, L2 3.26, H1 2.13) and `benchmarks/validation/benchmarks.yaml` (`heat_plate_comsol` within COMSOL's mesh spread, `petri_electrodes_comsol` skipped without its private data).
+- `omphys report` and `omphys bench` (ADR 0047, RF-28, RF-11, RF-27). `omphys report <results | manifest.json>` writes a self-contained Markdown (or `--html`) report of a run from its manifest, without solving again: model, versions, parameters, mesh, physics, solver statistics, coupled solves, fields, modes, boundary and region quantities, probes, warnings, notes, files; probes and region series plotted with matplotlib when installed (skipped with a note otherwise); `omphys run --report` writes it after the run. A module declares benchmark cases in a YAML file of its package (`ModuleManifest.benchmarks`): `run` cases with checks that select one manifest entry and compare it with a reference within an absolute and/or relative tolerance, `convergence` cases that reuse `omphys verify`; `requires` and private `reference: *.local.yaml` files make a case skip, never fail. `omphys bench [module ...]` prints PASS/FAIL/SKIP with measured value, reference and tolerance and exits 1 on a failure; `--list`, `--quick`, `--file`. First declarations: `heat` (`steel_wall`, P1, and `heated_slab`, P2, exact to 5e-8 K and 2e-11 W/m), `pde` (`manufactured`, L2 3.26, H1 2.13) and `benchmarks/validation/benchmarks.yaml` (`heat_plate_reference` within the reference's mesh spread, `petri_electrodes_reference` skipped without its private data).
 - `global_variables` and `events` (ADR 0043): scalars of the model, read by name in every expression, set at instants `start + k·period` (optional `end`) or a list of times of a physics' transient steps to an expression read at a point probe or reduced over a region (`max`, `min`, `mean`); the stepper lands on the instants (fixed and adaptive steps; outputs unchanged), the changes go to the run manifest. Verified, serial and `mpirun -n 2`: an analytical sawtooth reset by events (quasi-static, backward Euler and adaptive carriers, probe and region), exact to 1e-12, and a carrier whose source reads the global, nodally exact.
 - `state_variables` (ADR 0042): ODEs per point written in the model file, `dy/dt = rate`, carried by a physics (its transient steps integrate them, quasi-static ones included), restricted to regions, values in DG elements; the rate reads the variable, the fields and their gradients (`norm(grad(V))`), other state variables, `t` and parameters; schemes `exponential` (rates affine in the state, exact for frozen coefficients, stable however stiff), `explicit` (Heun) and `implicit` (trapezoid, Newton per point). Every expression reads them as fields of the carrier; the carrier's forms through the explicit predictor (ADR 0038 note), and the `pde` module sends such terms to Newton's residual. Output as fields, probes and region aggregates per instant. Verified, serial and `mpirun -n 2`: decay exact (exponential), order 2 (explicit, implicit), driven by a solved field and its gradient order 2.00, conductivity fed back by the state order 1.92–2.13, stiff relaxation in one region exact, θ carrier keeps order 1 and 2.
 - `electric_currents`: electroquasistatic formulation (ADR 0044), `options: {formulation: electroquasistatic}`: the displacement current −∇·(ε₀ε_r ∇∂V/∂t) is added and transient steps integrate the potential with their scheme (backward Euler, Crank-Nicolson, adaptive), from an initial potential; new material property `relative_permittivity` (dimensionless, constant or tabulated; in the potential through the stored quantity and Newton); the terminal `current` is the total one, derived fields `displacement_current_density` and `total_current_density`; Joule heating stays σ|∇V|². Core: `PhysicsOption.time_dependent` (choices that give a quasi-static physics a time derivative), `FenicsxContext.rate` and `integrate(rate=...)`; coupled groups keep the start of a θ-integrated member without the first instant's Dirichlet values, as single-physics steps do. Verified, serial and `mpirun -n 2`: MMS in space (P1 2.00, P2 3.01; axisymmetric 2.00, 2.98) and time (BE 0.98, CN 2.08), a two-layer lossy capacitor under a step voltage (exact τ; rates 0.99 and 2.00; total current to 3.5e-4), Schwan's single-shell cell (axisymmetric, against the exact Laplace-domain solution to 3.4e-4 V of 1.35 V, Schwan's formula within 2 % from t ≥ τ), Joule power of the relaxing capacitor (segregated and monolithic).
-- Benchmark `pef_flow_chamber_comsol`, stage 3 prepared: the cell-scale model with electroporation (`model_micro_ep.template.yaml`: electroquasistatic `electric_currents`, ADR 0044; pore density as a state variable of the membrane, ADR 0042; membrane conductivity as an expression of it and of |∇V|, ADR 0045; memory `N_eq` reset at the pole by a periodic event, ADR 0043; the pulse train as one expression), `build_models.py ep_*` (fine steps inside each pulse window, coarse between, steps ending on the event instants; 300 V and 500 V cases) and `compare_ep.py` against the COMSOL export E5 (provisional tolerances; skips without the private data), unit-tested on synthetic data. Runs once ADR 0044 and 0045 are merged.
-- Benchmark `pef_flow_chamber_comsol`, stage 2b: the cell-scale electric model without pores (layered sphere in a box, 2d_axisymmetric, Gmsh mesh with structured shells from `build_micro_mesh.py`), verified against the exact solution of concentric spheres in a uniform field (`compare_micro.py`, integration test `test_electric_layered_sphere.py`), comparison with the COMSOL export E4 ready.
+- Benchmark `pef_flow_chamber_reference`, stage 3 prepared: the cell-scale model with electroporation (`model_micro_ep.template.yaml`: electroquasistatic `electric_currents`, ADR 0044; pore density as a state variable of the membrane, ADR 0042; membrane conductivity as an expression of it and of |∇V|, ADR 0045; memory `N_eq` reset at the pole by a periodic event, ADR 0043; the pulse train as one expression), `build_models.py ep_*` (fine steps inside each pulse window, coarse between, steps ending on the event instants; 300 V and 500 V cases) and `compare_ep.py` against the reference export E5 (provisional tolerances; skips without the private data), unit-tested on synthetic data. Runs once ADR 0044 and 0045 are merged.
+- Benchmark `pef_flow_chamber_reference`, stage 2b: the cell-scale electric model without pores (layered sphere in a box, 2d_axisymmetric, Gmsh mesh with structured shells from `build_micro_mesh.py`), verified against the exact solution of concentric spheres in a uniform field (`compare_micro.py`, integration test `test_electric_layered_sphere.py`), comparison with the reference export E4 ready.
 - How-to guides "Add an ODE at every point" (`state_variables`, ADR 0042: a resin slab whose degree of cure follows an Arrhenius rate of the temperature, with probes, region aggregates and a cured fraction) and "Set a value at given instants" (`global_variables` and `events`, ADR 0043: a thermostat that samples a probe every 30 s and switches a heat flux), each with one complete model checked by `omphys validate`, linked from the model file reference.
 - `output.region_integrals` (∫f dx or mean of an expression per region), region aggregates of solved fields at every output instant to `<stem>_regions.csv`, and `norm()` with `grad`/`dot`/`inner` wherever derivatives are allowed (`norm(grad(V))`); ADR 0041.
 - Expressions up to 500 000 characters (2000 before), long chains read as balanced trees, and the `pde` boundary flow unit written with the named SI units (`W/m`, not `kg*m/s**3`); ADR 0041.
@@ -71,11 +71,11 @@ arXiv preprint come after this release (ADR 0030, answer 4, as amended).
   add-on's `engine_file.py`, `process.py` and command builder moved there; the add-on keeps a
   byte-identical copy in `omphys_freecad/_runner/` (`scripts/vendor_runner.py`, checked by a
   test). Not on PyPI yet. How-to: *Run the engine from Python*.
-- Validation case `benchmarks/validation/pef_flow_chamber_comsol` (stages 0 and 1): a plane
+- Validation case `benchmarks/validation/pef_flow_chamber_reference` (stages 0 and 1): a plane
   flow chamber between parallel-plate electrodes, with the electric field of
   `electric_currents`, temperature in the `pde` physics (prescribed Poiseuille convection,
   constant duty-averaged Joule source, Robin electrodes) and `omphys sweep` over the cases.
-  The reference is the author's unpublished COMSOL model: values stay in a git-ignored
+  The reference is the author's unpublished model in a commercial code: values stay in a git-ignored
   `parameters.local.yaml` (template committed) and `compare.py` reads the reference tables
   from `OMPHYS_THESIS_DATA`, skipping cleanly without them.
 - `heat_transfer`: advection by a given velocity (ADR 0040), source `advection` with
@@ -144,7 +144,7 @@ arXiv preprint come after this release (ADR 0030, answer 4, as amended).
   periods at T/80 and blew up at T/40). Still refused:
   a hyperelastic solid with inertia in a coupled group, the mixed formulation with inertia.
 - `pde`: the restricted weak form (ADR 0026, item 8). `form: weak` writes the integrand in
-  COMSOL's sign (the contributions sum to zero) under `weak:`, with `test(<field>)`, `grad`,
+  the usual weak-form sign convention (the contributions sum to zero) under `weak:`, with `test(<field>)`, `grad`,
   `dot` and `inner`, and boundary terms as `weak_contribution` conditions; the time terms are
   `damping`, `storage` and `mass` under `coefficients:`. Parsed by the expression grammar (no
   `eval`): `omphys validate` checks the unit (`source_unit` × `unit`, × m on a boundary), the
@@ -270,8 +270,9 @@ arXiv preprint come after this release (ADR 0030, answer 4, as amended).
 
 ### Changed
 
-- Benchmark `petri_electrodes_comsol`: no values of the author's model in git (author's decision, 2026-12-12; ticket `PETRI_FOLLOWUPS`), as in `pef_flow_chamber_comsol`. `model.yaml` becomes `model.template.yaml` (every value a `$parameter`); `build_model.py` writes `model.local.yaml` with the `parameters` block of `parameters.local.yaml` (git-ignored), and `make_mesh.py` reads the dimensions from its `geometry` block (`--parameters` to choose the file); `parameters.example.yaml` documents the names with fictitious values. The README keeps the description of the case qualitatively and the comparisons as relative differences. `benchmarks.yaml` runs `model.local.yaml` and skips the case without it. With the author's values the mesh files are byte-identical to the previous script's and the model equal to the previous one (apart from its description).
-- Benchmark `petri_electrodes_comsol`: taped edges (author's decision, 2026-12-11). `make_mesh.py` encloses the metal and the film edges in the tapes, so only the film's gap face meets the electrolyte (`--open-edges` rebuilds the first version); COMSOL rerun on a copy of the author's model with the same tapes. The Joule power now converges with the mesh in both codes (0.15 % and 0.24 % between their two meshes) and agrees to 0.01 %; the temperature rise at the end of the run to 0.01 % (gap centre) and 0.14 % (above the gap). `benchmarks.yaml` checks the gap potential (±2 mV) and the end temperatures (±2 mK) against the private reference.
+- Validation cases (author's decision, 2026-12-12): the cases in `benchmarks/validation/` and their heat integration tests take the suffix `_reference` (`heat_plate_reference`, `test_heat_contact_reference.py`, ...), and the reference code is no longer named. The reference tables and the scripts that built the reference models are no longer distributed: each case reads private `reference/*.local.csv` tables (git-ignored) and publishes only the differences from the reference, not its values; the integration tests skip without the private tables.
+- Benchmark `petri_electrodes_reference`: no values of the author's model in git (author's decision, 2026-12-12; ticket `PETRI_FOLLOWUPS`), as in `pef_flow_chamber_reference`. `model.yaml` becomes `model.template.yaml` (every value a `$parameter`); `build_model.py` writes `model.local.yaml` with the `parameters` block of `parameters.local.yaml` (git-ignored), and `make_mesh.py` reads the dimensions from its `geometry` block (`--parameters` to choose the file); `parameters.example.yaml` documents the names with fictitious values. The README keeps the description of the case qualitatively and the comparisons as relative differences. `benchmarks.yaml` runs `model.local.yaml` and skips the case without it. With the author's values the mesh files are byte-identical to the previous script's and the model equal to the previous one (apart from its description).
+- Benchmark `petri_electrodes_reference`: taped edges (author's decision, 2026-12-11). `make_mesh.py` encloses the metal and the film edges in the tapes, so only the film's gap face meets the electrolyte (`--open-edges` rebuilds the first version); reference rerun on a copy of the author's model with the same tapes. The Joule power now converges with the mesh in both codes (0.15 % and 0.24 % between their two meshes) and agrees to 0.01 %; the temperature rise at the end of the run to 0.01 % (gap centre) and 0.14 % (above the gap). `benchmarks.yaml` checks the gap potential (±2 mV) and the end temperatures (±2 mK) against the private reference.
 - FreeCAD add-on version in lockstep with the release (0.1.0; `release.py bump`/`check` cover `package.xml`, `pyproject.toml`, `__version__`), so *Check Omphys engine* passes without the version warning; the FreeCAD GUI CI also runs `thermal_stress` and `current`.
 - `omphys-runner` joins the release (`scripts/release.py` PACKAGES, `release.yml` matrix with environment `pypi-omphys-runner`, conda-forge recipe): first PyPI upload at the next tag, once its trusted publisher is registered.
 - conda-forge recipes (`packaging/conda-forge/`): `sha256` of the 0.1.0 sdists from PyPI
@@ -280,7 +281,7 @@ arXiv preprint come after this release (ADR 0030, answer 4, as amended).
 - README (English and Portuguese) and the documentation's landing page: a section "What
   Omphys adds" with the differentiators (user-written PDE, bioheat with Arrhenius damage,
   reactive species, built-in verification, run manifest, units, use without a GUI, modules)
-  and a factual comparison with FreeCAD + Elmer/CalculiX and COMSOL; the status line says
+  and a factual comparison with FreeCAD + Elmer/CalculiX and commercial suites; the status line says
   phase 1 is complete.
 - Problems point to the value at fault (ADR 0036, M0 PR 2): an unknown condition or source
   type at its `type`, an unknown parameter at its key, a coupling's unbound or unknown role at
@@ -505,15 +506,15 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   `FenicsxContext.interpolate(..., follow_time=True)` re-interpolates a time-dependent value
   at each change of time, like `dirichlet` (for essential conditions a formulation builds on
   one component of a vector field).
-- Surface-to-surface radiation in time against COMSOL 6.4 (ticket
+- Surface-to-surface radiation in time against an independent reference solution (ticket
   `SURFACE_TO_SURFACE_RADIATION`): `examples/thermal/radiant_oven/warm_up.yaml` (the
   radiant oven switched on cold and followed for 2 h, Crank-Nicolson, probes every
-  15 min); `benchmarks/validation/radiant_oven_comsol` gains `RadiantOvenTransient.java`,
-  `reference/comsol/results/transient.csv`, `compare_transient.py` and
-  `comparison_transient.md`: on the 2.5 mm mesh Omphys is within 0.012 K of COMSOL at
-  six points every 15 min and within 0.06 W/m on every boundary flow, inside COMSOL's
-  own spread (0.033 K between meshes, 0.19 K and 1.3 W/m between time tolerances);
-  integration test `modules/heat/tests/integration/test_heat_surface_to_surface_comsol.py`
+  15 min); `benchmarks/validation/radiant_oven_reference` gains the reference's
+  transient table, `compare_transient.py` and
+  `comparison_transient.md`: on the 2.5 mm mesh Omphys is within 0.012 K of the reference
+  at six points every 15 min and within 0.06 W/m on every boundary flow, inside the
+  reference's own spread (0.033 K between meshes, 0.19 K and 1.3 W/m between time tolerances);
+  integration test `modules/heat/tests/integration/test_heat_surface_to_surface_reference.py`
   (10 mm, serial and `mpirun -n 2`). The tutorial *Radiation between surfaces* gains a
   warm-up section and the transient comparison.
 - Initial material library in `data/materials/` (ticket `MATERIALS_LIBRARY`): 14 materials,
@@ -559,12 +560,11 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   model-file reference *Several setups of one physics*.
 
 - Contact resistance checks (ADR 0020, optional items of `INTERNAL_FACES_DS`). Validation
-  case `benchmarks/validation/heat_contact_comsol`: the copper block in the steel plate of
-  `heat_interface_comsol` with `R_c = 2e-4 m²·K/W` on the joint, against COMSOL 6.4
-  "Thermal Contact" (constriction conductance `h_c = 1/R_c`), built by
-  `reference/comsol/ContactComsol.java` (five meshes, stationary and 300 s transient,
-  tables exported by COMSOL); `model.yaml`, `run_variants.sh`, `compare.py`, README with
-  the results; test `test_heat_contact_comsol.py`. Per-step energy balance of a transient
+  case `benchmarks/validation/heat_contact_reference`: the copper block in the steel plate of
+  `heat_interface_reference` with `R_c = 2e-4 m²·K/W` on the joint, against an
+  independent reference solution (constriction conductance `h_c = 1/R_c`; five meshes,
+  stationary and 300 s transient, tables exported by the reference code); `model.yaml`, `run_variants.sh`, `compare.py`, README with
+  the results; test `test_heat_contact_reference.py`. Per-step energy balance of a transient
   contact case (`test_heat_contact_energy_balance.py`: each group, each step, backward
   Euler and Crank–Nicolson, below 1e-9 W/m of 500 W/m). Graded meshes at the re-entrant
   corner of a contact (`test_heat_contact_graded.py`): uniform meshes converge at order
@@ -804,7 +804,7 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   module `omphys-pde`, physics type `pde`, coefficient form
   `d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f` with descriptive keys (`damping`,
   `diffusion`, `conservative_convection`, `conservative_source`, `convection`,
-  `absorption`, `source`; COMSOL's symbols in messages), `unit` and `source_unit`
+  `absorption`, `source`; the coefficient form's usual symbols in messages), `unit` and `source_unit`
   required (`1` allowed) and the unit of every coefficient checked against them, scalar,
   diagonal or full `diffusion`, coefficients per region (`by_region`), constants,
   expressions or tables (in space, time, the field itself through Newton, or other
@@ -944,12 +944,12 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   exact (jump to 2e-14), MMS L2 P1 2.00 and P2 3.11, thin layer converging at order 2, serial
   and `mpirun -n 2`. Domain: `continuity_groups`, `check_contact_separates`,
   `ParameterSpec.exclusive_minimum`.
-- COMSOL benchmark of the heat flow through an interface
-  (`benchmarks/validation/heat_interface_comsol`, ADR 0020): the copper block on the steel
-  plate with `joint` between them; COMSOL 6.4 script (`HeatInterface.java`, five meshes,
-  direct solver), tables, `compare.py`, `run_variants.sh` and the integration test
-  `test_heat_interface_comsol.py`. The flow from copper into steel (19.333 W) agrees with
-  COMSOL's energy balance within COMSOL's mesh spread on the P2 2 mm mesh (3.4e-5 W
+- Reference benchmark of the heat flow through an interface
+  (`benchmarks/validation/heat_interface_reference`, ADR 0020): the copper block on the steel
+  plate with `joint` between them; reference tables (five meshes,
+  direct solver), `compare.py`, `run_variants.sh` and the integration test
+  `test_heat_interface_reference.py`. The flow from copper into steel agrees with
+  the reference's energy balance within the reference's mesh spread on the P2 2 mm mesh (3.4e-5 W
   stationary, 3.9e-5 W at the end of the transient).
 - Adaptive time stepping (ADR 0023, proposed): an optional `adaptive` mapping on a transient
   step (`tolerance`, `initial_step`, `min_step`, `max_step`) chooses the steps by step
@@ -979,7 +979,7 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   (`{line: {x: 0 m}}`, axes `r`/`z` when axisymmetric) or a two-coordinate `box`; report with
   faces/edges, and `omphys cad` lists them.
 - How-to "Compare a result with another code" and a template for validation cases
-  (`benchmarks/validation/README.md`), ahead of the COMSOL comparison (task 11).
+  (`benchmarks/validation/README.md`), ahead of the reference comparison (task 11).
 - Monorepo skeleton: `core/` (package `omphys`) and `modules/heat/` (package `omphys-heat`).
 - DDD/hexagonal layers with architecture rules enforced by import-linter.
 - Module system: `ModuleManifest`, `ModuleRegistry`, discovery through the
@@ -1220,11 +1220,11 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   with probes"; the `steel_wall` example has a point and a line probe. Verified (serially and
   with `mpirun -n 2`): source wall P2 and P3 exact at points, mesh nodes and faces in 1D, 2D
   and 3D; axisymmetric cylinder along a radius; transient instants match `output_every`.
-- COMSOL benchmark (`benchmarks/validation/heat_plate_comsol`): probes at the four points
+- Reference benchmark (`benchmarks/validation/heat_plate_reference`): probes at the four points
   and on the cut line; `compare.py` compares the point temperatures (stationary and every
   30 s of the transient) and the stationary line (largest and RMS difference,
-  `comparison_line.csv`). In P2 the points and the line agree with COMSOL within COMSOL's
-  own mesh spread (stationary, within 0.0033 K on the 2 mm mesh) and within about 1.5 times
+  `comparison_line.csv`). In P2 the points and the line agree with the reference within the
+  reference's own mesh spread (stationary, within 0.0033 K on the 2 mm mesh) and within about 1.5 times
   it in the transient.
 
 ### Fixed

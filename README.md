@@ -22,16 +22,17 @@ physics-agnostic core.
 
 > **Status: 1.0.0, the first major release, in beta (13 December 2026).** The core, the model file
 > (`schema_version: 1`), the Gmsh and FEniCSx adapters and every module below run end to
-> end, are verified (manufactured and analytical solutions) and agree with COMSOL reference
-> cases. From 1.0 on, the model file and the public API change only in a backward-compatible
+> end, are verified (manufactured and analytical solutions) and agree with an independent
+> reference solution in the validation cases. From 1.0 on, the model file and the public API change only in a backward-compatible
 > way within 1.x (Semantic Versioning). Still to come: conda-forge packages and the paper's
 > preprint, then the JOSS submission.
 
 ## Why Omphys: what it adds
 
 Omphys is **equation-based, verified and reproducible multiphysics simulation, in the
-open**. In approach it is closer to COMSOL (physics chosen in a model description,
-equations you can type yourself, couplings between them) than to a fixed set of solvers;
+open**. In approach it is closer to commercial multiphysics suites (physics chosen in a model
+description, equations you can type yourself, couplings between them) than to a fixed set
+of solvers;
 in licence and transparency it is open source on top of FEniCSx. What it adds:
 
 - **Your own PDE in the model file.** The `pde` physics takes a scalar equation in
@@ -49,7 +50,7 @@ in licence and transparency it is open source on top of FEniCSx. What it adds:
   convergence rates and analytical cases, run in CI and documented in the
   [theory pages](docs/theory/index.md); `omphys verify` runs the same convergence study on
   an equation you wrote ([how-to](docs/how-to/verify-your-own-equation.md)); heat-transfer
-  cases are cross-compared with COMSOL 6.4 in [`benchmarks/validation`](benchmarks/validation/README.md).
+  cases are cross-compared with an independent reference solution in [`benchmarks/validation`](benchmarks/validation/README.md).
 - **Reproducible runs.** Each `omphys run` writes a `manifest.json` with the SHA-256 of
   the model (and of the CAD file), the Omphys, Python and platform versions, the mesh
   (cells, vertices), each physics' element degree and parameters in SI units (and, for `pde`, the
@@ -71,12 +72,12 @@ FreeCAD's FEM workbench through Elmer and CalculiX, which are mature and broader
 several respects. For those problems Omphys's contribution is the verification, the run
 manifest and the use from scripts, the CLI or Python without a GUI.
 
-| | Omphys | FreeCAD FEM + Elmer / CalculiX | COMSOL Multiphysics |
-| --- | --- | --- | --- |
-| Licence | Open source (BSD-3-Clause) | Open source (LGPL / GPL) | Commercial, closed source |
-| Problem described in | A YAML text file, run from the CLI or the Python API | A FreeCAD document, built in the GUI or by Python script | An `.mph` model, built in the GUI or through its APIs |
-| Heat transfer, solid mechanics, thermo-mechanical coupling | Yes | Yes | Yes |
-| Equations typed by the user | Coefficient and general form; weak form planned | No (built-in equations) | Coefficient, general and weak form |
+| | Omphys | FreeCAD FEM + Elmer / CalculiX |
+| --- | --- | --- |
+| Licence | Open source (BSD-3-Clause) | Open source (LGPL / GPL) |
+| Problem described in | A YAML text file, run from the CLI or the Python API | A FreeCAD document, built in the GUI or by Python script |
+| Heat transfer, solid mechanics, thermo-mechanical coupling | Yes | Yes |
+| Equations typed by the user | Coefficient and general form; weak form planned | No (built-in equations) |
 
 ## Architecture at a glance
 
@@ -236,7 +237,7 @@ docs/                 Sphinx + MyST, Diátaxis structure, ADRs
 | Phase | Scope | Quality gate |
 | --- | --- | --- |
 | 0 | Repository, CI, architecture rules, ADRs | CI green, layer rules enforced ✅ |
-| 1 | Core domain, YAML, Gmsh, heat module, CLI, XDMF | MMS + analytical + matches a COMSOL reference case |
+| 1 | Core domain, YAML, Gmsh, heat module, CLI, XDMF | MMS + analytical + matches an independent reference case |
 | 2 | Electric, solid, multiphysics modules; MPI; FreeCAD `.FCStd` reader | A published validation case reproduced |
 | 3 | Biomedical module, species transport, coefficient-form PDE, sweeps | Real thesis simulations run on omphys |
 | 4 | v1.0: full docs, FreeCAD workbench, DOI, paper | 1.0.0 released on 13/12/2026 with DOI ✅; conda-forge packages and the arXiv preprint after v1.0.0 (decision of 2026-12-12); JOSS submission around June 2027, after six months of public history |

@@ -103,12 +103,10 @@ date; sizes are of the largest Windows wheel for CPython 3.12 (or the universal 
   ([ElmerGUI manual](https://mirrors.nic.funet.fi/index/elmer/doc/ElmerGUIManual.pdf),
   appendix *ElmerGUI definition files*). This is the closest precedent to forms generated
   from module manifests.
-- **COMSOL Multiphysics:** a *Model Builder* tree; clicking a node opens its *Settings
-  window* with that node's settings; the graphics window selects domains and boundaries
-  ([Building Models in the Model Builder](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_modeling.19.002.html),
-  [The Root Settings Window](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_environment.18.23.html)).
-  The author knows this layout (COMSOL 6.4 is installed here and was the benchmark of
-  ADR 0021 and of `benchmarks/validation/`), so it is the UX reference.
+- **Commercial multiphysics suites:** a model tree; clicking a node opens a settings
+  window with that node's settings; the graphics window selects domains and boundaries.
+  The author knows this layout (the reference code of ADR 0021 and of
+  `benchmarks/validation/` uses it), so it is the UX reference.
 - **FreeCAD** (Qt, Coin3D) and **ParaView** (Qt, VTK) are desktop Qt applications; ParaView's
   web and trame variants come from the same company as VTK (Kitware). **Gmsh** has its own
   FLTK interface. FreeFEM and FEniCSx are used through scripts.
@@ -138,7 +136,7 @@ support without typing YAML, on Windows with the engine in WSL.
 1. **Project file:** open and save `model.yaml`; new model from a template or an example;
    a synchronised YAML text tab. Round-trip keeps comments, key order and formatting of
    what the user did not change.
-2. **Project tree** like COMSOL's Model Builder: Parameters, Geometry (source, regions,
+2. **Project tree** like the model tree of commercial multiphysics suites: Parameters, Geometry (source, regions,
    boundaries, interfaces), Materials (assignments, library browser over
    `data/materials/`), Physics (one node per setup; conditions and sources under it),
    Couplings, Studies (steps), Outputs (formats, probes, lines), Sweep. Add, remove,
@@ -636,8 +634,7 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
 - JSON Forms: <https://jsonforms.io/>, licence <https://github.com/eclipsesource/jsonforms>
 - conda constructor: <https://github.com/conda/constructor/blob/main/CONSTRUCT.md>
 - ElmerGUI manual (definition files): <https://mirrors.nic.funet.fi/index/elmer/doc/ElmerGUIManual.pdf>
-- COMSOL 6.4, Model Builder and Settings window:
-  <https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_modeling.19.002.html>,
-  <https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/comsol_ref_environment.18.23.html>
 - PyPI JSON API (versions, licences and wheel sizes, read on 2026-12-09):
   `https://pypi.org/pypi/<package>/json`
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

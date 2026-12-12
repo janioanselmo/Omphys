@@ -61,17 +61,14 @@ mesh must resolve near heated surfaces.
 
 ### How comparable tools do it (primary sources)
 
-- **COMSOL Multiphysics 6.4**, *Heat Transfer Module User's Guide* (shipped as
-  `doc/pdf/Heat_Transfer_Module/HeatTransferModuleUsersGuide.pdf`, also at
-  <https://doc.comsol.com/>): "Theory for Bioheat Transfer" (eq. 4-37, p. 197)
-  writes exactly the equation above, citing Pennes. The *Bioheat Transfer*
-  interface is the heat transfer interface with a *Biological Tissue* domain
-  node and a *Bioheat* subnode (p. 547–548) whose inputs are "Arterial blood
-  temperature", "Specific heat, blood", "Blood perfusion rate (SI unit: 1/s,
-  which in this case means (m³/s)/m³)", "Density, blood" and "Metabolic heat
-  source". A *Thermal Damage* subnode adds a threshold model or an energy
-  absorption (Arrhenius) model (p. 198–199). A "Bioheat" materials database
-  holds tabulated perfusion and metabolic heat. So in COMSOL bioheat is **heat
+- **Commercial multiphysics suites** (their heat-transfer documentation)
+  write exactly the equation above, citing Pennes. Their bioheat interface is
+  the heat transfer interface with a biological-tissue domain feature whose
+  inputs are the arterial blood temperature, the specific heat and density of
+  blood, the blood perfusion rate (1/s, meaning (m³/s)/m³) and the metabolic
+  heat source. A thermal-damage feature adds a threshold model or an energy
+  absorption (Arrhenius) model. A materials database holds tabulated
+  perfusion and metabolic heat. So in commercial suites bioheat is **heat
   transfer with extra domain features**, offered as a named interface.
 - **IT'IS Foundation tissue properties database**
   (<https://itis.swiss/virtual-population/tissue-properties/database/>;
@@ -114,8 +111,8 @@ manifest adds the integral of the perfusion and metabolic powers per region,
 so the energy balance "stored + flows = sources − perfusion" can be checked as
 heat already checks it.
 
-- **Pros:** matches the architecture's example (`type: bioheat`) and COMSOL's
-  named interface; biomedical names, units and rules (perfusion required,
+- **Pros:** matches the architecture's example (`type: bioheat`) and the named
+  interface of commercial suites; biomedical names, units and rules (perfusion required,
   perfusion only on tissue regions, warnings for values outside physiological
   ranges) stay out of the generic heat module; every coupling written for
   `temperature` works unchanged (roles bind by field); later damage and
@@ -186,8 +183,9 @@ built on it (A's formulation adds `h_v = ω_b ρ_b c_b` through that hook).
      MMS in time for backward Euler (order 1) and Crank-Nicolson (order 2).
    - **Steady limit** of a long transient, and the energy balance per step
      (stored + boundary flows = metabolic + external − perfusion) to round-off.
-   - Later: the author's COMSOL ablation case (thesis) as a cross-benchmark,
-     as `benchmarks/validation/heat_plate_comsol` did for heat.
+   - Later: the author's ablation case (thesis) as a cross-benchmark against
+     an independent reference solution, as `benchmarks/validation/heat_plate_reference`
+     did for heat.
 5. **After Pennes, in this order** (each its own PR, verified):
    1. **Temperature-dependent perfusion** ω_b(T): through tables/expressions
       in `temperature` (ADR 0015/0018), Newton path; nothing new in the core.
@@ -208,7 +206,7 @@ built on it (A's formulation adds `h_v = ω_b ρ_b c_b` through that hook).
       example. Microwave or RF at frequencies where the quasi-static
       assumption fails needs an electromagnetic waves module: out of scope.
    4. **Electroporation** σ(|E|) (needs tables in the field magnitude, not
-      only the potential) and **threshold damage** (COMSOL's first model):
+      only the potential) and **threshold damage** (the first model of commercial suites):
       later, with their own decisions.
 
 ## Alternatives considered
@@ -218,7 +216,7 @@ built on it (A's formulation adds `h_v = ω_b ρ_b c_b` through that hook).
   rejected, it duplicates every condition and its verification.
 - **Perfusion as a constant per physics only**: rejected, perfusion differs
   by tissue (liver vs fat by an order of magnitude) and is naturally a
-  material property, as COMSOL's bioheat materials and IT'IS treat it.
+  material property, as the bioheat materials of commercial suites and IT'IS treat it.
 
 ## Consequences
 
@@ -266,14 +264,14 @@ built on it (A's formulation adds `h_v = ω_b ρ_b c_b` through that hook).
    verification of item 4 only, damage and SAR in later PRs? *Recommendation:*
    yes; the tissue library (liver, muscle, fat, blood) in the same PR so the
    example runs from library values.
-7. **COMSOL cross-benchmark.** Use the ablation case of your thesis (needs
-   the `.mph` and its data outside git, as `heat_plate_comsol` did) for the
+7. **Reference-solution cross-benchmark.** Use the ablation case of your thesis (needs
+   the reference model and its data outside git, as `heat_plate_reference` did) for the
    damage PR? *Recommendation:* yes, for the damage PR, not for Pennes (the
    analytic cases are enough there).
 
 ## Author's answers
 
-Jânio, 2026-12-10: *"Aceito todas as recomendações da ADR 0032, pode seguir"*. Every question above is answered with its recommendation: (1) option A, a `bioheat` physics in `omphys-bio` reusing the heat formulation; (2) build physics-level parameters (ADR 0027 §2) first and put ρ_b, c_b and T_a there, perfusion and metabolism stay material properties; (3) perfusion stored in 1/s, with the conversion and the density used written in the file; (4) primary sources per value, IT'IS cited as the compilation, no wholesale copy of its tables (the four tissue files of PR #152 are to be redone that way); (5) damage Ω in the temperature's Lagrange space, DG0 as an option; (6) first PR: Pennes stationary and transient with the verification of item 4 and the tissue library (liver, muscle, fat, blood); damage and SAR later; (7) the ablation case of the thesis as the COMSOL benchmark of the damage PR.
+Jânio, 2026-12-10: *"Aceito todas as recomendações da ADR 0032, pode seguir"*. Every question above is answered with its recommendation: (1) option A, a `bioheat` physics in `omphys-bio` reusing the heat formulation; (2) build physics-level parameters (ADR 0027 §2) first and put ρ_b, c_b and T_a there, perfusion and metabolism stay material properties; (3) perfusion stored in 1/s, with the conversion and the density used written in the file; (4) primary sources per value, IT'IS cited as the compilation, no wholesale copy of its tables (the four tissue files of PR #152 are to be redone that way); (5) damage Ω in the temperature's Lagrange space, DG0 as an option; (6) first PR: Pennes stationary and transient with the verification of item 4 and the tissue library (liver, muscle, fat, blood); damage and SAR later; (7) the ablation case of the thesis as the reference-solution benchmark of the damage PR.
 
 ## References
 
@@ -298,6 +296,5 @@ Jânio, 2026-12-10: *"Aceito todas as recomendações da ADR 0032, pode seguir"*
 - F. A. Duck, *Physical Properties of Tissue: A Comprehensive Reference
   Book*, Academic Press, 1990; chapter 2, "Thermal Properties of Tissue".
   <https://doi.org/10.1016/B978-0-12-222800-1.50006-1>
-- COMSOL Multiphysics 6.4, *Heat Transfer Module User's Guide*, "Theory for
-  Bioheat Transfer" (p. 197–199) and "Bioheat", "Biological Tissue" (p.
-  547–548). <https://doc.comsol.com/>
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.
