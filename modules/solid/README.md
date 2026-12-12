@@ -73,7 +73,7 @@ Answers to the questions of PR #82 (`SOLID_PR82_QUESTIONS`):
 - **Plane stress stays a separate physics**, `solid_mechanics_plane_stress`
   (simple and already tested), rather than a setting inside `solid_mechanics`.
 - **Reaction = the force the surroundings exert on the body** through the
-  boundary, as in COMSOL: on a support it is the support's reaction, on a
+  boundary, the usual convention: on a support it is the support's reaction, on a
   loaded boundary the resultant of the load
   ([theory page](https://github.com/janioanselmo/Omphys/blob/main/docs/theory/solid-mechanics.md), "Reaction forces").
 

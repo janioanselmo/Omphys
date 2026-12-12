@@ -16,9 +16,8 @@ d_a \frac{\partial u}{\partial t} + \nabla\cdot\Gamma + \beta\cdot\nabla u + a u
 \qquad \Gamma = -c\nabla u - \alpha u + \gamma ,
 $$
 
-with every term in the unit $[f]$ of the equation (COMSOL's coefficient form,
-*Reference Manual* 6.4, eq. 16-2, without the second-order term $e_a$, which
-is not solved yet). $c$ is a scalar or a matrix; $\alpha$, $\beta$, $\gamma$
+with every term in the unit $[f]$ of the equation (the coefficient form,
+without the second-order term $e_a$, which is not solved yet). $c$ is a scalar or a matrix; $\alpha$, $\beta$, $\gamma$
 are vectors. Units: $[d_a] = [f]\,\mathrm{s}/[u]$, $[c] = [f]\,\mathrm{m}^2/[u]$,
 $[\alpha] = [\beta] = [f]\,\mathrm{m}/[u]$, $[\gamma] = [f]\,\mathrm{m}$,
 $[a] = [f]/[u]$.
@@ -38,15 +37,15 @@ d_a \frac{\partial u}{\partial t} + \frac{\partial S(u)}{\partial t}
 $$
 
 with $[\Gamma] = [f]\,\mathrm{m}$, $[F] = [f]$, $[S] = [f]\,\mathrm{s}$
-(COMSOL's general form, eq. 16-1, without $e_a$, plus the conservative time
+(the general form, without $e_a$, plus the conservative time
 term of ADR 0024). The same boundary conditions hold with the written
 $\Gamma$.
 
 ### Weak form written by the model
 
 With `form: weak` the model writes the integrands $W$ (domain) and $W_b$
-(boundary, `weak_contribution`) in COMSOL's sign (*Reference Manual* 6.4,
-eq. 16-9), with $v$ written `test(u)`:
+(boundary, `weak_contribution`) in the standard weak-form sign convention
+(contributions sum to zero), with $v$ written `test(u)`:
 
 $$
 \int_\Omega W(u, v)\,dx + \sum \int_{\Gamma_b} W_b(u, v)\,ds = 0
@@ -79,8 +78,8 @@ mass $m = \int d_a u v$; a term whose coefficient depends on $u$ itself (or,
 in $a$, on time) goes to the nonlinear residual $N(u; v)$ solved by Newton's
 method with the Jacobian from UFL. On `2d_axisymmetric` models the measures
 carry $2\pi r$, so the same integrals give the physical divergence in
-cylindrical coordinates (unlike COMSOL's PDE interfaces, where the user
-multiplies by $r$). The consistent boundary flow (`flow`) is taken from the
+cylindrical coordinates (unlike codes where the user multiplies the
+integrands by $r$). The consistent boundary flow (`flow`) is taken from the
 residual of the weak form.
 
 In the general form the residual is
@@ -204,6 +203,4 @@ Tests in `modules/pde/tests/integration/`, serial and `mpirun -n 2`:
 
 ## References
 
-- COMSOL Multiphysics 6.4, *Reference Manual*, chapter 16, "Equation-Based
-  Modeling" (the coefficient form and its units).
 - ADR 0026 (`docs/adr/0026-generic-pde.md`).

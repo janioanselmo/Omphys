@@ -6,8 +6,8 @@
 ## Context
 
 Phase 2 of the roadmap brings coupled physics (RF-19, RF-23). The first target
-is **electrothermal coupling (Joule heating)**, as in a COMSOL model the author
-has: electric currents and heat transfer in solids, 3D, electrodes in a Petri
+is **electrothermal coupling (Joule heating)**, as in a reference model the author
+has: electric currents and heat conduction in solids, 3D, electrodes in a Petri
 dish. The equations are
 
 ```text
@@ -59,7 +59,7 @@ The forces are:
   was solved (strategy, iterations, convergence) so a result can be judged.
 - **Verification (rule 6).** A coupling needs the same evidence as a physics:
   an MMS of the coupled system with the expected rates, and analytical
-  solutions; later a cross-check with the COMSOL model.
+  solutions; later a cross-check with the reference model.
 
 What the code does today (`infrastructure/fenicsx/backend.py`): for each
 study step the backend loops over the physics of the step, one after the
@@ -74,8 +74,8 @@ another yet.
 
 Only what is well known, for orientation:
 
-- **COMSOL** adds a *Multiphysics* node that links two physics interfaces;
-  for Joule heating it is "Electromagnetic Heating", which adds the resistive
+- **Commercial multiphysics suites** add a coupling node that links two physics
+  interfaces; for Joule heating it adds the resistive
   losses to the heat equation, and the temperature from heat transfer can be
   selected as the model input of temperature-dependent material properties.
   The study's solver can be fully coupled or segregated (groups of variables
@@ -149,7 +149,7 @@ under-relaxation.
 The same forms feed either strategy; the model chooses (`coupling_strategy`
 already exists in the study schema).
 
-- **Pros:** the user picks speed or robustness per problem, as in COMSOL; the
+- **Pros:** the user picks speed or robustness per problem, as in commercial multiphysics suites; the
   two strategies check each other in the verification tests (same converged
   answer); the formulation contract is the same for both.
 - **Cons:** two code paths in the backend to keep and test; two sets of
@@ -447,7 +447,7 @@ transfer between meshes).
 - **Energy:** total Joule power equals V·I at the electrodes (steady,
   insulated sides) and, in a transient, the stored energy plus the losses.
 - **MPI:** every test serial and with `mpirun -n 2`, same iterations.
-- **Cross-check with COMSOL** (phase 4): the author's Petri dish model,
+- **Cross-check with an independent reference solution** (phase 4): the author's Petri dish model,
   same mesh source and properties, comparing temperature and potential at
   probes, total current and Joule power, documented with the differences
   (`docs/how-to` guide on comparing with another code).
@@ -525,7 +525,7 @@ transfer between meshes).
    scheme on the group, equal answers to segregated in every coupled test,
    Newton iterations reported; a first field-split option for iterative
    solves if a benchmark needs it.
-4. **Validation against the COMSOL model** of the electrodes in a Petri dish
+4. **Validation against the reference model** of the electrodes in a Petri dish
    (needs the case files and, if required, physics on sub-domains).
 
 ### Item 2 done (2026-12-09)
@@ -759,7 +759,7 @@ Jânio (2026-12-08) accepted every recommendation below, as written. The default
    `joule_heating` works with `heat_transfer` and a future `bioheat` alike;
    a coupling may still list accepted physics types if a term only makes
    sense for one.
-4. **The COMSOL case.** How are the electrodes driven (fixed voltage, fixed
+4. **The reference case.** How are the electrodes driven (fixed voltage, fixed
    current through a terminal, AC), is the study stationary or transient,
    does σ depend on T, and are electric currents only in the medium and
    electrodes? *Recommendation:* first target DC (or AC as RMS with
@@ -767,3 +767,5 @@ Jânio (2026-12-08) accepted every recommendation below, as written. The default
    terminal (floating potential) as a later electric feature; if currents
    are restricted to part of the geometry, write the sub-domain ADR before
    phase 4 and, until then, give the dish a very low conductivity.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

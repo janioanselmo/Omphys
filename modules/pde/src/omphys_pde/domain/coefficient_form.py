@@ -9,7 +9,7 @@ physics solves, in its regions,
     + \nabla \cdot (-c \nabla u - \alpha u + \gamma) + \beta \cdot \nabla u + a u = f
 
 with every term in the equation's unit :math:`[f]` (``source_unit``), so the
-unit of each coefficient follows from the two (COMSOL's rule, ADR 0026 U2):
+unit of each coefficient follows from the two (the coefficient form's usual rule, ADR 0026 U2):
 
 ==========================  ======  =====================  =========
 Key                         Symbol  Unit                   Shape
@@ -44,7 +44,7 @@ Key                         Symbol  Unit                   Shape
 ==========================  ======  =====================  =========
 
 The **weak form** (``form: weak``, ADR 0026 section 9) writes the integrand
-directly, in COMSOL's convention: the contributions sum to zero,
+directly, in the usual weak-form sign convention: the contributions sum to zero,
 
 .. math::
 
@@ -163,7 +163,7 @@ class Coefficient:
     name : str
         Key in the model file.
     symbol : str
-        COMSOL's symbol, shown in messages and documentation.
+        The coefficient form's usual symbol, shown in messages and documentation.
     shape : str
         ``scalar``, ``vector`` (one entry per coordinate) or ``tensor``
         (a scalar, a diagonal list or a full matrix).
@@ -313,8 +313,8 @@ class CoefficientForm:
         ``coefficient`` (the default), ``general`` or ``weak``: which
         coefficients exist.
     weak : tuple of Expression, optional
-        The domain contributions of the weak form, in COMSOL's sign (they sum
-        to zero with the boundary ones).
+        The domain contributions of the weak form, in the usual sign
+        convention (they sum to zero with the boundary ones).
     """
 
     field: Identifier

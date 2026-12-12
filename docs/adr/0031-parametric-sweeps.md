@@ -134,7 +134,7 @@ inputs are not permitted"), which is the right failure.
 
 ## Alternatives considered
 
-- **Bare names everywhere (`max_size: L/8`, COMSOL style):** reads well, but a bare
+- **Bare names everywhere (`max_size: L/8`, the style of commercial multiphysics suites):** reads well, but a bare
   word in a value is ambiguous with units (`L` is the litre, `h` the hour, `k`...),
   so every value would need a second parse. `$` marks the reference explicitly;
   inside expressions bare names are unambiguous (units are in brackets).
@@ -181,3 +181,5 @@ inputs are not permitted"), which is the right failure.
 ## Author's answers
 
 Jânio, 2026-12-11: *"sim, aceito tudo, pode seguir"*: every question above is answered with its recommendation.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

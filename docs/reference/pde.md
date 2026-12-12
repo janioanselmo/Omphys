@@ -34,7 +34,7 @@ e_a \frac{\partial^2 u}{\partial t^2} + d_a \frac{\partial u}{\partial t}
 + \nabla\cdot(-c\nabla u - \alpha u + \gamma) + \beta\cdot\nabla u + a u = f
 $$
 
-| Key | Symbol (COMSOL) | Unit | Shape | May depend on |
+| Key | Symbol | Unit | Shape | May depend on |
 | --- | --- | --- | --- | --- |
 | `mass` | e_a | [f]·s²/[u] | scalar | space (see below) |
 | `damping` | d_a | [f]·s/[u] | scalar | space |
@@ -68,14 +68,14 @@ with the rule, e.g. `diffusion (c) must have the dimension of m**2/s
 ## The general form
 
 With `form: general` the flux and the source are written directly, and a
-conserved quantity may carry the time term (COMSOL's General Form PDE, plus
+conserved quantity may carry the time term (the usual general form, plus
 the conservative storage of ADR 0024):
 
 $$
 d_a \frac{\partial u}{\partial t} + \frac{\partial S(u)}{\partial t} + \nabla\cdot\Gamma = F
 $$
 
-| Key | Symbol (COMSOL) | Unit | Shape | May depend on |
+| Key | Symbol | Unit | Shape | May depend on |
 | --- | --- | --- | --- | --- |
 | `mass` | e_a | [f]·s²/[u] | scalar | space (refused in transient steps, as above) |
 | `damping` | d_a | [f]·s/[u] | scalar | space |
@@ -115,14 +115,14 @@ $$
 
 ## The weak form
 
-With `form: weak` the integrand itself is written (COMSOL's Weak Form PDE,
-ADR 0026 section 9), in COMSOL's convention: the contributions sum to zero,
+With `form: weak` the integrand itself is written (ADR 0026 section 9), in
+the standard weak-form sign convention: the contributions sum to zero,
 
 $$
 \sum \int_\Omega W \,dx + \sum \int_{\Gamma} W_b \,ds = 0 ,
 $$
 
-so an expression copied from COMSOL's weak form works as is. `test(<field>)` is
+so an expression written in that convention elsewhere works as is. `test(<field>)` is
 the test function, with the unit of the field; `grad(a)` is a gradient (a
 vector with one entry per coordinate), `dot(a, b)` and `inner(a, b)` the
 products of two vectors (`inner` also of two scalars), with UFL's names.

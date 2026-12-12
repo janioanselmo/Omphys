@@ -399,8 +399,6 @@ See [Material library](../reference/materials.md) for the values.
   and Microwave Frequencies*, report AL/OE-TR-1996-0037, 1996.
 - P. A. Hasgall et al., IT'IS Database for thermal and electromagnetic
   parameters of biological tissues, V5.0, 2025. <https://doi.org/10.13099/VIP21000-05-0>
-- COMSOL Multiphysics 6.4, *Heat Transfer Module User's Guide*, "Theory for
-  Bioheat Transfer".
 - F. C. Henriques, A. R. Moritz, "Studies of thermal injury. I. The conduction
   of heat to and through skin and the temperatures attained therein", *Am. J.
   Pathol.* 23(4):531–549, 1947.

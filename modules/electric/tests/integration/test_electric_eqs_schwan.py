@@ -45,7 +45,7 @@ from omphys.interfaces.api import run
 
 pytestmark = pytest.mark.integration
 
-CASE = Path(__file__).parents[4] / "benchmarks" / "validation" / "pef_flow_chamber_comsol"
+CASE = Path(__file__).parents[4] / "benchmarks" / "validation" / "pef_flow_chamber_reference"
 EPS0 = 8.8541878188e-12  # F/m
 UM = 1e-6
 RADIUS, WALL, MEMBRANE, BOX = 10.0, 1.0, 0.05, 20.0  # um; the membrane from 9 to 8.95 um

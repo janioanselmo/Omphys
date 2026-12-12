@@ -131,7 +131,7 @@ duplicate tag lookups, unit handling and material checks.
   `BoundaryQuantity.time` is `t_n + θ Δt` of the last step for such values
   (the final time with backward Euler, the middle of the last step with
   Crank-Nicolson, where the value is the mean over the step). Heat now reports
-  `heat_flow` this way (decision for the COMSOL benchmark: exactly
+  `heat_flow` this way (decision for the reference-solution benchmark: exactly
   conservative, order 2p at fixed-temperature faces instead of p); the
   gradient flow stays as `HeatFenicsxFormulation.gradient_heat_flow`, not in
   the manifest. Scalar fields only (a vector field would need one value per
@@ -260,3 +260,5 @@ duplicate tag lookups, unit handling and material checks.
   sources and boundary data, as `omphys_heat` does.
 - Coupling forms (phase 2) need their own decision on how forms of several
   physics are combined (pending, see CLAUDE.md).
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

@@ -10,7 +10,7 @@ coefficient form defined in the YAML": a physics module, `omphys-pde`, in which
 the user writes an equation that no dedicated module offers yet (a diffusion
 with reaction for a drug in a gel, a potential equation of an unusual material,
 a prototype before a module is written, a teaching example). The plan in
-`modules/pde/README.md` is COMSOL's coefficient form,
+`modules/pde/README.md` is the coefficient form,
 
 ```text
 e_a ∂²u/∂t² + d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f
@@ -62,66 +62,53 @@ stays `schema_version: 1` (only additions).
 
 ### How comparable tools do it (primary sources)
 
-- **COMSOL Multiphysics 6.4**, *Reference Manual*, chapter 16 "Equation-Based
-  Modeling" (shipped as `doc/pdf/COMSOL_Multiphysics/COMSOL_ReferenceManual.pdf`,
-  also at <https://doc.comsol.com/>):
-  - Three formats: "The General Form PDE", "The Coefficient Form PDE", "The
-    Weak Form PDE". "Which one to choose is mostly a matter of convenience...
-    Internally, equations written in general or coefficient form are converted
-    to weak form, which is the most fundamental form" (p. 1406).
-  - **General form** (eq. 16-1, p. 1409): `e_a ∂²u/∂t² + d_a ∂u/∂t + ∇·Γ = f`,
-    with the generalized Neumann condition `−n·Γ = g − qu + hᵀμ`, a general
-    constraint `0 = R` and a Dirichlet condition `u = r`. Γ is "the flux
-    vector", which "typically represents the flux of a conserved quantity";
-    "the normal component of Γ is continuous across any surface in the interior
-    of the domain" (p. 1410). The coefficients "can be functions of the spatial
-    coordinates, the solution u, time, the space and time derivatives of u"
-    (p. 1410).
-  - **Coefficient form** (eq. 16-2, p. 1411): the equation above, with the
-    Neumann condition `n·(c∇u + αu − γ) = g − qu + hᵀμ`. "A PDE is guaranteed
-    to be linear when the coefficients vary only with the spatial coordinates
-    (or are constants)"; it is nonlinear "if the c, α, β, a, h, or q
-    coefficients depend on u or its derivatives". c may be a scalar or an n×n
-    matrix; α, β, γ are vectors. The coefficient form is "a special case of the
-    general form" with `Γ = −c∇u − αu + γ` and `F = f − β·∇u − au` (eq. 16-3);
-    "there is no difference in performance" (p. 1411). Names: e_a mass, d_a
-    damping or mass, c diffusion, α conservative flux convection, β
-    convection, a absorption, γ conservative flux source, f source; g boundary
-    source, q boundary absorption (pp. 1411–1412).
-  - **Systems** (p. 1413): "All PDE interfaces and equation forms support
-    multiple dependent variables"; the coefficients become matrices over the
-    variable index; a singular `e_a`/`d_a` makes the system a DAE (p. 1419).
-  - **Time** (pp. 1418–1419): a stationary step treats all time derivatives as
-    zero, "so the values of the e_a and d_a coefficients do not matter";
-    `e_a = 0, d_a = 1` is parabolic (heat), `e_a = 1, d_a = 0` an undamped wave.
-  - **Eigenvalues** (pp. 1420–1421): `u(t) = û e^{−λt}`, so `∂u/∂t → −λû`,
-    `∂²u/∂t² → λ²û`; "boundary conditions are treated as homogeneous"; "the
-    eigenvalue solver further ignores any source or flux terms that are
-    independent of the dependent variables"; quadratic problems in λ are solved
-    "exactly in one step".
-  - **Weak form** (eq. 16-9, p. 1423): contributions `W` per domain, boundary,
-    edge and point selection, summed to `0 = Σ∫W`; "you must use the test
-    operator to distinguish between test functions and the solution"; "The test
-    operator must always occur linearly in each weak form contribution...
-    terms nonlinear in the test operator are considered an error" (p. 1424).
-    Example: `test(u)*f+(Gammax*test(ux)+Gammay*test(uy))` (p. 1424); the
-    default domain expression of a 2D weak form is
-    `-test(ux)*ux-test(uy)*uy+1[m^-2]*test(u)` (p. 1440).
-  - **Units** (p. 1435): "By default, the PDE interfaces are dimensionless, but
-    units can be defined for the dependent variable and the source term (that
-    is, the overall left and right side of the equation). The units for these
-    quantities -- in combination with the units for length and time -- fully
-    define the units for all other terms in the equations." The *Dependent
-    variable quantity* defaults to dimensionless, the *Source term quantity* to
-    `m^-2`; the Heat Equation sets K and W/m³.
-  - **Conditions** (pp. 1442–1444): Dirichlet Boundary Condition (each variable
-    may be prescribed or not), Constraint (`R = 0`), Flux/Source (`g`, and `q`
-    "simplifies the implementation of a Robin boundary condition"), and Zero
-    Flux, "the default boundary condition" (insulation).
-  - **Axisymmetry** (p. 1407): in the PDE interfaces ∇ is "the vector of partial
-    derivatives", not the cylindrical divergence: "you must typically multiply
-    the entire equation, as well as its boundary conditions, by a volume factor
-    -- in an axisymmetric geometry, for example, with a factor r".
+- **Commercial multiphysics suites** (their equation-based modelling
+  documentation):
+  - Three formats: the general form, the coefficient form and the weak form;
+    which one to choose is mostly a matter of convenience, and internally the
+    general and coefficient forms are converted to the weak form.
+  - **General form**: `e_a ∂²u/∂t² + d_a ∂u/∂t + ∇·Γ = f`, with the
+    generalized Neumann condition `−n·Γ = g − qu + hᵀμ`, a general constraint
+    `0 = R` and a Dirichlet condition `u = r`. Γ is the flux vector, typically
+    the flux of a conserved quantity, whose normal component is continuous
+    across interior surfaces. The coefficients can be functions of the spatial
+    coordinates, the solution, time and the space and time derivatives of the
+    solution.
+  - **Coefficient form**: the equation above, with the Neumann condition
+    `n·(c∇u + αu − γ) = g − qu + hᵀμ`. The equation is linear when the
+    coefficients vary only with the spatial coordinates, nonlinear if c, α,
+    β, a, h or q depend on u or its derivatives. c may be a scalar or an n×n
+    matrix; α, β, γ are vectors. The coefficient form is a special case of the
+    general form with `Γ = −c∇u − αu + γ` and `F = f − β·∇u − au`, with no
+    difference in performance. Names: e_a mass, d_a damping or mass, c
+    diffusion, α conservative flux convection, β convection, a absorption, γ
+    conservative flux source, f source; g boundary source, q boundary
+    absorption.
+  - **Systems**: every form supports several dependent variables; the
+    coefficients become matrices over the variable index; a singular
+    `e_a`/`d_a` makes the system a DAE.
+  - **Time**: a stationary step treats all time derivatives as zero, so e_a
+    and d_a do not matter; `e_a = 0, d_a = 1` is parabolic (heat),
+    `e_a = 1, d_a = 0` an undamped wave.
+  - **Eigenvalues**: `u(t) = û e^{−λt}`, so `∂u/∂t → −λû`, `∂²u/∂t² → λ²û`;
+    boundary conditions are treated as homogeneous and source or flux terms
+    independent of the dependent variables are ignored; quadratic problems in
+    λ are solved exactly in one step.
+  - **Weak form**: contributions `W` per domain, boundary, edge and point
+    selection, summed to `0 = Σ∫W`; a test operator distinguishes test
+    functions from the solution and must occur linearly in each contribution
+    (terms nonlinear in it are an error). Example:
+    `test(u)*f+(Gammax*test(ux)+Gammay*test(uy))`.
+  - **Units**: by default dimensionless, but units can be declared for the
+    dependent variable and for the source term (the two sides of the
+    equation); with the units of length and time they define the units of
+    every other term.
+  - **Conditions**: Dirichlet (each variable prescribed or not), constraint
+    (`R = 0`), flux/source (`g`, and `q` for a Robin condition), and zero flux
+    as the default boundary condition (insulation).
+  - **Axisymmetry**: ∇ is the plain vector of partial derivatives, not the
+    cylindrical divergence; the user multiplies the equation and its boundary
+    conditions by a volume factor (r in an axisymmetric geometry).
 - **FreeFEM** (documentation, "Keywords: Problem and Solve" and "Weak Form and
   Boundary Condition", <https://doc.freefem.org/documentation/finite-element.html>,
   source `FreeFem/FreeFem-doc`, `source/documentation/finite-element.rst`): "a
@@ -168,13 +155,13 @@ stays `schema_version: 1` (only additions).
   the user; string functions go through `FunctionParser`, which "is a wrapper
   class for the muparser library" (<https://www.dealii.org/current/doxygen/deal.II/classFunctionParser.html>).
 
-So: the general-purpose GUI tool (COMSOL) offers all three forms and derives
+So: the general-purpose GUI tools (commercial suites) offer all three forms and derives
 the units of every coefficient from two declared units; the code-first tools
 (FreeFEM, UFL, Firedrake, deal.II) offer a weak form in a programming language,
 which is code and cannot be accepted from an untrusted model file; MOOSE and
 Elmer compose fixed terms from an input file, with parsed expressions for the
-data. None checks the dimensions of a user equation before solving; COMSOL
-reports inconsistent units as warnings.
+data. None checks the dimensions of a user equation before solving; commercial suites
+report inconsistent units as warnings.
 
 ### Feasibility (2026-12-09, the UFL of the WSL environment with dolfinx 0.11, serial, no JIT, no MPI)
 
@@ -210,7 +197,7 @@ with, on boundaries, the Dirichlet condition `u = r` and the flux condition
 −n·Γ = g − q u          (coefficient form: Γ = −c∇u − αu + γ, so n·(c∇u + αu − γ) = g − q u)
 ```
 
-where `n` is the outward normal, so `g` is an **inward** flux, as in COMSOL and
+where `n` is the outward normal, so `g` is an **inward** flux, as in commercial suites and
 as heat's `heat_flux` and electric's `normal_current_density`. A boundary
 without a condition has zero flux (`−n·Γ = 0`). Multiplying by a test function
 `v` and integrating by parts gives the residual in Omphys' convention (ADR
@@ -230,9 +217,9 @@ m(u, v) = ∫ d_a u v dx
 
 Axisymmetric models need nothing from the user: the context's `dx` and `ds`
 carry 2πr (ADR 0013 note), so `∫ Γ·∇v dx` is the weak form of the *physical*
-divergence `(1/r)∂(rΓ_r)/∂r + ∂Γ_z/∂z`. This differs from COMSOL's PDE
-interfaces, where ∇ is the plain vector of partial derivatives and the user
-multiplies by r (p. 1407); it is what heat and electric already do.
+divergence `(1/r)∂(rΓ_r)/∂r + ∂Γ_z/∂z`. This differs from the PDE
+interfaces of commercial suites, where ∇ is the plain vector of partial derivatives and the user
+multiplies by r; it is what heat and electric already do.
 
 ## Options
 
@@ -249,7 +236,7 @@ multiplies by r (p. 1407); it is what heat and electric already do.
   scalar-or-matrix `c` (p-Laplacian `−|∇u|^{p−2}∇u` is reachable only if `c`
   may depend on `∇u`, see N).
 - **F2. General form: flux Γ and source F as expressions.** Strictly more
-  general (the coefficient form is the substitution of eq. 16-3), and still a
+  general (the coefficient form is the substitution `Γ = −c∇u − αu + γ`, `F = f − β·∇u − au`), and still a
   strong form: the MMS source is `∇·Γ(u_m) − F(u_m)` in UFL. Needs derivatives
   of the field in the expression language (`∂u/∂x`), which ADR 0015 left out,
   and a vector written as a list of scalar expressions (one per coordinate).
@@ -273,7 +260,7 @@ multiplies by r (p. 1407); it is what heat and electric already do.
 - **F4. Real UFL text.** Rejected: UFL is Python ("any Python code is valid in
   the definition of a form"), so accepting it means `eval` (ADR 0015 force 1,
   option D).
-- **F5. Combinations.** COMSOL offers all three because each is convenient for
+- **F5. Combinations.** Commercial suites offer all three because each is convenient for
   something. In Omphys they can arrive in order, since each needs more
   machinery than the previous one: F1 needs only today's expressions; F2 needs
   field derivatives in expressions; F3 needs test functions, shapes and a
@@ -293,13 +280,13 @@ multiplies by r (p. 1407); it is what heat and electric already do.
   cross time-derivative terms (an off-diagonal `d_a`, DAE systems) cannot be
   written; cross-diffusion (`∇·(c₁₂∇u₂)`) needs the gradient of another
   physics' field, which ADR 0018 section 5 excludes from expressions today.
-- **N3. One physics with several fields on a mixed element** (COMSOL's
-  "Number of dependent variables"). Allows matrices of coefficients and
+- **N3. One physics with several fields on a mixed element** (the
+  "number of dependent variables" of commercial suites). Allows matrices of coefficients and
   off-diagonal time terms, but needs a contract extension (several fields per
   `LinearForms`, sub-function outputs, reactions per component) and duplicates
   what ADR 0018's monolithic strategy will do between physics.
 - **N4. Vector fields** (`shape: vector`, e.g. a user-written elasticity). Needs
-  vector and tensor coefficients (a fourth-order `c` in COMSOL's system form),
+  vector and tensor coefficients (a fourth-order `c` in the system form),
   vector expressions, hoop terms on axisymmetric models (ADR 0013 note) and
   vector boundary data. Solid mechanics gets its own module
   (`SOLID_MECHANICS_MODULE`), which is the better place for the common vector
@@ -329,12 +316,12 @@ multiplies by r (p. 1407); it is what heat and electric already do.
 
 ### U. Units
 
-- **U1. Dimensionless by default** (COMSOL's default). Easy to start, but it
+- **U1. Dimensionless by default** (the default of commercial suites). Easy to start, but it
   bypasses ADR 0005; every coefficient's unit check becomes "everything is
   1", and a field that a coupling or another physics reads would have no
   dimension.
 - **U2. Two declared units: the field's `[u]` and the equation's `[f]`**
-  (COMSOL's two quantities, recommended), both required, `1` allowed. Every
+  (the two quantities of commercial suites, recommended), both required, `1` allowed. Every
   other unit follows (table below), so each coefficient, condition parameter
   and initial value is checked by the existing `ParameterSpec` machinery.
 - **U3. Infer `[f]` from the first coefficient given.** Saves a line, but the
@@ -360,7 +347,7 @@ multiplies by r (p. 1407); it is what heat and electric already do.
   `pde` must reproduce those modules to round-off: same mesh, same degree,
   same forms up to the order of summation. Catches sign and unit conventions
   against code that is already verified against analytical solutions and
-  COMSOL (benchmark `heat_plate_comsol`).
+  an independent reference solution (benchmark `heat_plate_reference`).
 
 ## Decision
 
@@ -495,7 +482,7 @@ Rules of the syntax:
   required for `pde`. Scalars in it are values in the forms of ADR 0015
   (quantity text, `{expression: ...}`, `{table: ...}`); `form`, `field` and the
   units are plain strings.
-- **Coefficient names** are descriptive, with COMSOL's symbol in the reference
+- **Coefficient names** are descriptive, with the usual symbol in the reference
   page and in every message: `mass` (e_a), `damping` (d_a), `diffusion` (c),
   `conservative_convection` (α), `conservative_source` (γ), `convection` (β),
   `absorption` (a), `source` (f). General form: `mass`, `damping`, `flux` (Γ),
@@ -506,8 +493,8 @@ Rules of the syntax:
   **`diffusion`** is a scalar, a list (a diagonal matrix) or a list of lists
   (a full matrix), each entry a value.
 - `by_region` entries replace coefficients on their regions; the rest keep the
-  equation's coefficients (COMSOL does the same with several Coefficient Form
-  PDE nodes on domain selections).
+  equation's coefficients (commercial suites do the same with several coefficient-form
+  nodes on domain selections).
 - **Expressions** in coefficients may use `x, y, z` (or `r, z`), `t`, the
   physics' own field, fields of other physics (ADR 0018 section 5, which makes
   a coupled group), and, new, `diff(<field>, <coordinate>)`, the partial
@@ -553,7 +540,7 @@ plane 2D and 1D models (ADR 0013 note), as heat does.
 | `dirichlet` | DIRICHLET | `<f>` ([u]; space, time) | ANY (ADR 0020) |
 | `flux` | ROBIN (NEUMANN when `absorption` is absent) | `flux` ([f]·m), `absorption` ([f]·m/[u]); space, time, field | OUTER (and one-sided interfaces, ADR 0025) |
 
-- A boundary without a condition has zero flux (COMSOL's Zero Flux default);
+- A boundary without a condition has zero flux (the usual zero-flux default);
   so does the cut boundary of a physics on part of the regions (ADR 0025, B1).
 - On an internal interface (ADR 0020 class 1) a surface source
   `interface_flux` (`∫_S g v dS`, [f]·m, placement INTERFACE) follows the heat
@@ -567,7 +554,7 @@ plane 2D and 1D models (ADR 0013 note), as heat does.
 
 ### 4. Studies and nonlinearity
 
-- **Stationary:** `mass` and `damping` are ignored, as in COMSOL (p. 1418);
+- **Stationary:** `mass` and `damping` are ignored, as in commercial suites;
   `omphys validate` lists them as "ignored in stationary steps" (a note, not a
   warning).
 - **First-order transient:** `damping` gives `mass(...)` = `∫ d_a u v dx`, and
@@ -588,7 +575,7 @@ plane 2D and 1D models (ADR 0013 note), as heat does.
 - **Eigenvalues:** a later study type (`eigenvalue`, SLEPc through dolfinx),
   also needed by solid mechanics (modes); its own ADR. The PDE formulation will
   give the stiffness from `a` (homogeneous conditions, sources dropped, as
-  COMSOL does) and the mass from `damping` (λ) or `mass` (λ², a quadratic
+  commercial suites do) and the mass from `damping` (λ) or `mass` (λ², a quadratic
   problem).
 - **Nonlinearity**, decided per term by `depends_on` (ADR 0015) on the
   physics' own field and `diff` of it: a term whose coefficient depends on
@@ -712,9 +699,9 @@ model.yaml:7: physics.drug.equation.field: 'temperature' is already solved by ph
 ### 9. The restricted weak form (later, PR 8)
 
 When it comes, a `form: weak` equation has `weak:` (domain integrands) and a
-condition type `weak_contribution` (boundary integrands), in COMSOL's sign
-convention (the contributions sum to zero, as in eq. 16-9, so a COMSOL weak
-expression is copied as is; the module negates it into Omphys' residual) and
+condition type `weak_contribution` (boundary integrands), in the standard weak-form sign
+convention (the contributions sum to zero, so a weak expression written in that
+convention is copied as is; the module negates it into Omphys' residual) and
 with `test(<field>)` for the test function (dimension `[u]`, so a domain
 integrand has `[f]·[u]` and a boundary one `[f]·m·[u]`). The grammar gains
 `grad`, `dot`, `inner` and shapes (scalar, vector) in the checker, which proves
@@ -750,8 +737,8 @@ the module will declare, ADR 0017):
 4. **Residual MMS** (V2) on the same cases, which must agree with test 1; the
    only automatic check of the weak form (PR 8), with the equivalence tests
    below.
-5. **Equivalence with heat** (V3): the COMSOL plate benchmark
-   (`benchmarks/validation/heat_plate_comsol`) and a transient case, written as
+5. **Equivalence with heat** (V3): the reference plate benchmark
+   (`benchmarks/validation/heat_plate_reference`) and a transient case, written as
    `pde`: same DOF values to 1e-12 relative, same boundary flows; `k(T)` as a
    table in `temperature` (Newton path).
 6. **Equivalence with electric:** the bar with uniform field (resistance
@@ -801,8 +788,8 @@ and a configurable physics keeps the equation forms out of the core.
 - `omphys verify` gives users the MMS evidence that rule 6 asks of module
   authors, for their own equations.
 - Stabilisation of convection-dominated problems is not offered: a cell
-  Péclet number above 1 gives oscillations, as with COMSOL's plain Coefficient
-  Form (COMSOL has a separate Stabilized Convection–Diffusion interface). The
+  Péclet number above 1 gives oscillations, as with the plain coefficient
+  form of commercial suites (which offer a separate stabilised convection–diffusion interface). The
   run reports the largest cell Péclet number of a linear equation with
   `convection` and warns above 1 (PR 4); SUPG is a follow-up.
 
@@ -811,10 +798,10 @@ and a configurable physics keeps the equation forms out of the core.
 - Second-order time stepping and eigenvalue studies (separate ADRs, shared with
   solid mechanics), frequency-domain (complex) studies.
 - Vector and tensor fields, systems on one mixed element (N3, N4).
-- Equations on boundaries, edges or points (COMSOL's boundary PDEs: facet
+- Equations on boundaries, edges or points (boundary PDEs: facet
   sub-meshes, after ADR 0025's out-of-scope item).
 - Constraints `R = 0`, weak constraints, periodic conditions, point sources.
-- Mixed space-time derivatives in coefficients (COMSOL's `ut` in expressions).
+- Mixed space-time derivatives in coefficients (a time derivative such as `ut` in expressions).
 - Coefficients from material properties by name (they come with material
   expressions, ADR 0015 out of scope; `by_region` serves until then).
 
@@ -854,9 +841,9 @@ and a configurable physics keeps the equation forms out of the core.
    coefficient form covers RF-17 as written, and each later form needs more
    machinery and has weaker automatic verification.
 2. **Coefficient names.** Descriptive keys (`diffusion`, `absorption`) or
-   COMSOL's symbols (`c`, `a`, `e_a`, `d_a`)? *Recommendation:* descriptive
+   the usual symbols (`c`, `a`, `e_a`, `d_a`)? *Recommendation:* descriptive
    keys, as ADR 0015 chose full field names; the symbol appears in the
-   reference page and in every error message, so a COMSOL user finds it.
+   reference page and in every error message, so a user of commercial suites finds it.
 3. **Units.** Require both `unit` and `source_unit` (U2), infer the second
    (U3), or default to dimensionless (U1)? *Recommendation:* require both,
    with `1` allowed; it is ADR 0005's rule and gives the precise messages of
@@ -866,10 +853,10 @@ and a configurable physics keeps the equation forms out of the core.
    ADR 0018's "no gradients of other fields" for `diff` (cross-diffusion,
    chemotaxis)? *Recommendation:* N2, and lift the restriction for `diff`
    only, in PR 7; N3 only if a case needs off-diagonal time terms.
-5. **Weak-form convention.** COMSOL's sign (contributions sum to zero) and
+5. **Weak-form convention.** The standard weak-form sign (contributions sum to zero) and
    `test(u)`, or Omphys' residual sign and a named test function?
-   *Recommendation:* COMSOL's convention and `test(u)`, with UFL's names for
-   operators (`grad`, `inner`, `dot`), so expressions copy over from COMSOL
+   *Recommendation:* the standard weak-form convention and `test(u)`, with UFL's names for
+   operators (`grad`, `inner`, `dot`), so expressions copy over from commercial suites
    and read naturally to FEniCS users.
 6. **Field-dependent time coefficient.** Refuse `damping(u)` and offer
    `storage: S(u)` in general form (conservative, ADR 0024), or also accept the
@@ -906,14 +893,14 @@ Jânio (2026-12-09) accepted every recommendation above, as written:
 1. **Forms and order:** coefficient form first (PRs 3–5), then the general form
    (PR 6), then the restricted weak form (PR 8).
 2. **Coefficient names:** descriptive keys (`diffusion`, `absorption`, ...),
-   with COMSOL's symbol (`c`, `a`, `e_a`, `d_a`, ...) in the reference page and
+   with the usual symbol (`c`, `a`, `e_a`, `d_a`, ...) in the reference page and
    in every error message.
 3. **Units:** `unit` and `source_unit` are both required; `1` is accepted for a
    dimensionless field or equation.
 4. **Systems:** several single-field `pde` physics coupled through ADR 0018
    (N2); ADR 0018's "no gradients of other fields" is lifted for `diff` only,
    in PR 7. A mixed element (N3) only if a case needs off-diagonal time terms.
-5. **Weak-form convention:** COMSOL's sign (contributions sum to zero) and
+5. **Weak-form convention:** the standard weak-form sign (contributions sum to zero) and
    `test(u)`, with UFL's names for operators (`grad`, `inner`, `dot`).
 6. **Field-dependent time coefficient:** `damping(u)` is refused, with a
    message pointing to `storage: S(u)` in the general form.
@@ -1164,7 +1151,7 @@ to this note; the choices:
   the general form). `by_region` is refused in the weak form (a region cannot
   be named inside an expression; it can follow when a case needs it). Each
   form now lists its own keys, and a key of another form is refused at the key.
-- **Convention** (question 5): COMSOL's sign, the contributions sum to zero;
+- **Convention** (question 5): the standard weak-form sign, the contributions sum to zero;
   the residual is their negative. `test(u)` has the dimension of `u`, so a
   domain contribution has `[f]·[u]` and a boundary one `[f]·m·[u]`.
 - **Grammar and checker** (core, note to ADR 0015): `test`, `grad`, `dot`,
@@ -1188,7 +1175,7 @@ to this note; the choices:
   extended scope. The weak form keeps `dirichlet` and `flux`.
 - **Time** ("how the time derivative is written"): not in the expression; the
   general form's `damping` and `storage` are the time terms (the mass form and
-  ADR 0024's storage protocol, unchanged). COMSOL's `ut` would need a
+  ADR 0024's storage protocol, unchanged). A time derivative such as `ut` would need a
   linearity analysis in the time derivative and a mass form extracted from the
   expression; nothing needs it yet.
 - **Split.** No linearity analysis in the trial function: a contribution
@@ -1210,4 +1197,6 @@ to this note; the choices:
   Crank–Nicolson P2, probes to 1.6e-14 relative, flows to 5e-12; a nonlinear
   general form against its weak form, 3e-16; axisymmetric P2 (the weak form
   written without a factor r, the measures carry 2πr), 3e-15.
-- Still open: `by_region` and vector literals in the weak form, COMSOL's `ut`.
+- Still open: `by_region` and vector literals in the weak form, a time derivative such as `ut`.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

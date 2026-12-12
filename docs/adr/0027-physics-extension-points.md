@@ -74,7 +74,7 @@ physics:
 ```
 
 A per-region source would stay available to override the value in some
-regions, as COMSOL's domain features do. The species velocity and reaction
+regions, as per-domain features of commercial multiphysics suites do. The species velocity and reaction
 rate would move there (keeping the sources as the per-region form, or as a
 deprecated alias), and ADR 0026's `pde` physics would use the same block for
 its coefficients (`by_region` remaining the override). To be designed in its
@@ -101,3 +101,5 @@ units) and the migration of the species examples; no date fixed.
 - Physics-level parameters, if accepted, change the model file schema
   (`schema_version` stays 1 if the key is optional) and the species module;
   until then the species velocity and rate stay sources per region.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

@@ -62,7 +62,7 @@ from release 1.0.0 (it joined `scripts/release.py` `PACKAGES` on
    to do: a separate vascular-stasis Arrhenius pair (the perfusion now
    follows the tissue's own Ω, done 2026-12-11), A and E_a for fat (none
    found; skin, liver, muscle and blood are in the library), and the
-   cross-comparison with a COMSOL ablation case from the author's thesis.
+   cross-comparison with a reference ablation case from the author's thesis.
 3. SAR / Joule heating: done (source per unit mass, output
    `specific_absorption_rate`), with σ(T) and the RF ablation example
    (2026-12-11).

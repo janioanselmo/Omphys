@@ -131,7 +131,7 @@ def pde_settings() -> list[dict[str, Any]]:
             "equation",
             choices=list(pde.FORMS),
             default=pde.FORMS[0],
-            description="coefficient: COMSOL's coefficient form; general: flux and source "
+            description="coefficient: the coefficient form; general: flux and source "
             "written directly; weak: the weak form's terms (ADR 0026).",
         ),
         _setting("field", "equation", default="u", description="Name of the unknown, [u]."),

@@ -50,17 +50,14 @@ saddle point. Navier–Stokes is nonlinear through the convective term.
 
 ### How comparable tools do it (primary sources)
 
-- **COMSOL 6.4**, *CFD Module User's Guide* (`doc/pdf/CFD_Module/CFDModuleUsersGuide.pdf`,
-  <https://doc.comsol.com/>), chapter 3, p. 81–82: *Creeping Flow* is Laminar
-  Flow with "Neglect inertial term (Stokes flow)" selected; it "uses P2+P1
-  elements", while "general laminar and turbulent single-phase flow
-  simulations employ purely linear P1+P1 elements"; "P1+P1, P2+P2, and P3+P3
-  discretizations (the so-called equal order interpolations) require
-  streamline diffusion to be active". *Reference Manual*, chapter 13 "Fluid
-  Flow", p. 1300: stationary flow uses "a fully coupled, damped Newton
-  method", with pseudo time stepping when that is not robust; iterative
-  solvers use geometric multigrid with SCGS smoothers for P1+P1. Outlets offer
-  "Suppress backflow"; closed cavities need a "Pressure Point Constraint".
+- **Commercial multiphysics suites** (their CFD documentation): creeping flow
+  is laminar flow with the inertial term neglected (Stokes flow) and uses P2+P1
+  elements, while general laminar and turbulent single-phase flow use linear
+  P1+P1 elements; equal-order interpolations (P1+P1, P2+P2, P3+P3) require
+  streamline diffusion. Stationary flow uses a fully coupled, damped Newton
+  method, with pseudo time stepping when that is not robust; iterative solvers
+  use geometric multigrid with Vanka-type smoothers for P1+P1. Outlets offer
+  backflow suppression; closed cavities need a pressure point constraint.
 - **FEniCSx**, Stokes demo
   (<https://docs.fenicsproject.org/dolfinx/main/python/demos/demo_stokes.html>):
   Taylor–Hood P2–P1 assembled three ways (nested matrix, monolithic block
@@ -90,7 +87,7 @@ saddle point. Navier–Stokes is nonlinear through the convective term.
   against 3. Mass conservation only weak (∇·u ≠ 0 pointwise), improved by
   grad-div (LSIC) stabilisation.
 - **P1–P1 with PSPG/SUPG/LSIC** (Hughes, Franca, Balestra 1986; Brooks and
-  Hughes 1982; Tezduyar 1991). Cheapest per vertex, COMSOL's default for
+  Hughes 1982; Tezduyar 1991). Cheapest per vertex, the default of commercial suites for
   laminar flow; but the stabilisation parameter τ (element size, time step,
   viscosity, velocity) changes the discrete solution, its consistency in time
   dependent and axisymmetric forms is delicate, and the rates are lower (P1
@@ -136,8 +133,8 @@ saddle point. Navier–Stokes is nonlinear through the convective term.
   and `N` at both ends, so it must learn "algebraic blocks" that are always
   implicit.
 - **BDF2** (second order, L-stable-like damping, one solve per step, no
-  Rannacher start-up): the usual choice for incompressible flow (COMSOL's
-  time-dependent solver is BDF); it is a generic addition to the core, useful
+  Rannacher start-up): the usual choice for incompressible flow (the time-dependent
+  solvers of commercial suites are BDF); it is a generic addition to the core, useful
   for every first-order physics, and ADR 0023 already lists it.
 - **Recommended:** backward Euler and BDF2 (new, in the core, with its own
   MMS on heat first), CN with an implicit pressure as an option.
@@ -194,7 +191,7 @@ alternative.
 1. **Module `omphys-flow`**, kind `PHYSICS`, one physics `laminar_flow`
    (fields `velocity` (vector, m/s) and `pressure` (Pa); material properties
    `density` and `dynamic_viscosity`), with a setting `inertia: true|false`
-   (false = Stokes, the COMSOL "Neglect inertial term" switch). Plane 2D, 3D
+   (false = Stokes, the usual "neglect inertial term" switch). Plane 2D, 3D
    and `2d_axisymmetric` without swirl. Body force and gravity sources.
 2. **Taylor–Hood P2–P1** default (`degree` is the velocity degree; pressure
    one less; 3 allowed); stabilised P1–P1 and SUPG/LSIC later.
@@ -241,7 +238,7 @@ alternative.
   stationary flow and the time scheme leaves the backend; a candidate later for
   large transient 3D runs.
 - **Stokes and Navier–Stokes as two physics**: rejected, same fields,
-  conditions and verification; one switch is clearer (COMSOL does the same).
+  conditions and verification; one switch is clearer (commercial suites do the same).
 - **Mixed element (2b)**: simpler formulation, but spreads sub-function
   handling to output, coupling and initial values; the block machinery exists.
 - **No flow module; couple to OpenFOAM**: stays the answer for turbulence, but
@@ -266,7 +263,7 @@ alternative.
    after v1.0 unless a thesis case needs a computed flow; the BDF2 and
    several-fields core changes may come earlier on their own merit.
 2. **Element default:** Taylor–Hood P2–P1 (stable, no parameters) or P1–P1
-   stabilised (COMSOL's default, cheaper)? *Recommendation:* Taylor–Hood;
+   stabilised (the default of commercial suites, cheaper)? *Recommendation:* Taylor–Hood;
    stabilised P1–P1 as a later option for large 3D.
 3. **Two fields:** block system (2a) or mixed element (2b)?
    *Recommendation:* block system, reusing `blocks.py`.
@@ -332,9 +329,6 @@ alternative.
   J. S. Dokken, FEniCSx tutorial, Navier–Stokes:
   <https://jsdokken.com/dolfinx-tutorial/chapter2/ns_code1.html>
 - PETSc, `PCFIELDSPLIT`: <https://petsc.org/release/manualpages/PC/PCFIELDSPLIT/>
-- COMSOL Multiphysics 6.4, *CFD Module User's Guide*, chapter 3 (p. 81–82),
-  and *Reference Manual*, chapter 13 "Fluid Flow" (p. 1300).
-  <https://doc.comsol.com/>
 
 ## Author's answers
 
@@ -342,3 +336,5 @@ Jânio, 2026-12-11: *"sim, aceito tudo, pode seguir"*: every question above is a
 
 Scheduling (Jânio, 2026-12-11): the module is for v1.1; for v1.0 the thesis benchmark uses a
 prescribed velocity (Poiseuille profile as an expression) in the heat and species advection.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

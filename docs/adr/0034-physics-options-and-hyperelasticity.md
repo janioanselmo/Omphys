@@ -60,7 +60,7 @@ The conversion checks each key and choice and reports a problem at
   UFL derives, and the reactions come from the residual as before.
 - **Loads:** `traction`, `body_force` and `gravity` are dead loads per unit of
   reference area/volume (nominal); `pressure` follows the deformed surface
-  (`p J F⁻ᵀ N`), as COMSOL's boundary load with geometric nonlinearity.
+  (`p J F⁻ᵀ N`), as the usual boundary load with geometric nonlinearity in commercial multiphysics suites.
 - **Load increments:** reuse, not a new mechanism. A transient step solves the
   quasi-static solid at each instant from the previous one, so loads that grow
   with `t` are load increments; a sequence of stationary steps also continues
@@ -83,7 +83,7 @@ The conversion checks each key and choice and reports a problem at
 - **Separate physics types** (`solid_mechanics_neo_hookean`). Rejected: one
   physics per model × space × hypothesis multiplies interfaces, and couplings
   bind physics by type.
-- **Choice per material** (COMSOL's per-domain material models). Deferred: a
+- **Choice per material** (per-domain material models, as in commercial multiphysics suites). Deferred: a
   material property is a quantity today; per-region models can come with ADR 0027
   §2 (a region override of physics-level values).
 - **Residual as linear stiffness plus a correction.** Rejected: the cancellation
@@ -105,3 +105,5 @@ The conversion checks each key and choice and reports a problem at
   neo-Hookean).
 - **Nonlinear dynamics** needs Newton on the generalized-α update (ADR 0028). Done
   2026-12-11 (ADR 0028, note of that date), with an energy-conserving step for ρ∞ = 1.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

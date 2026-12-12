@@ -64,7 +64,7 @@ and archived on Zenodo [@Omphys2026].
 
 # Statement of need
 
-Commercial suites such as COMSOL Multiphysics [@COMSOL] and Ansys [@ANSYS] let a user set
+Commercial multiphysics suites let a user set
 up coupled problems, and even new equations, from a description of the physics, but they
 are closed and licensed per seat, so their results are hard to reproduce or audit without
 the licence. Open finite element libraries are excellent but expect each user to write
@@ -77,7 +77,7 @@ the user's own (a PDE, or an ODE at every point) can be written alongside the bu
 physics; (ii) units parsed and dimensions checked before anything is solved (`omphys
 validate` needs no FEM engine); (iii) verification built in: every physics is merged with
 manufactured-solution and closed-form tests, the command `omphys verify` runs the same
-convergence check on a user's equation, and benchmarks compare Omphys with COMSOL; (iv) a
+convergence check on a user's equation, and benchmarks compare Omphys with an independent reference solution; (iv) a
 manifest from which every run can be reproduced; and (v) a command line, a Python API,
 parameter sweeps and MPI, with a FreeCAD [@FreeCAD] FEM add-on as one entry point among
 others. The intended users are researchers who depend on a commercial licence for routine
@@ -100,7 +100,7 @@ far younger and smaller. Elmer [@Elmer], CalculiX [@Dhondt2004] and OpenFOAM
 [@Weller1998] offer broad coupled physics, thermomechanics and finite volume CFD; Omphys
 aims at none of their breadth and has no flow solver, leaving turbulent flow to coupling
 tools such as preCICE [@Chourdakis2022]. What it adds to these open tools is the
-combination above. Against COMSOL and Ansys its
+combination above. Against commercial multiphysics suites its
 coverage is far smaller.
 
 # Software design
@@ -166,11 +166,12 @@ frequencies, and the Arrhenius damage (`bioheat.md`). For a user-written PDE, `o
 verify` measured $L^2$/$H^1$ rates of 2.15/1.08 (P1) and 3.26/2.13 (P2), and a weak form
 with one deliberately altered term gave an $L^2$ rate of $-0.19$ and failed (`pde.md`).
 
-Beyond code verification, five cases are compared with COMSOL Multiphysics 6.4
-(`benchmarks/validation/`). In the first (`heat_plate_comsol/README.md`), a steel plate
-with a heated copper insert, Omphys's stationary temperature along a 101-point line
-(quadratic elements, 2 mm mesh) differs from COMSOL's finest mesh by at most 0.0033 K,
-while COMSOL's own difference between its two finest meshes is 0.0092 K; boundary heat
+Beyond code verification, five cases are compared with an independent reference solution
+computed with a commercial finite element code (`benchmarks/validation/`). In the first
+(`heat_plate_reference/README.md`), a steel plate with a heated copper insert, Omphys's
+stationary temperature along a 101-point line (quadratic elements, 2 mm mesh) differs from
+the reference's finest mesh by at most 0.0033 K, while the reference's own difference
+between its two finest meshes is 0.0092 K; boundary heat
 flows agree within that spread and balance the 20 W source to $10^{-10}$ W; transient
 point temperatures agree within 0.0017 K.
 
@@ -185,11 +186,11 @@ Omphys 1.0.0 (13 December 2026) is published on PyPI as nine packages and archiv
 Zenodo [@Omphys2026], with documentation, a theory manual and continuous integration. Its
 first research use is the authors' work at the Institute of Biomedical Engineering
 (IEB-UFSC) on pulsed electric field treatment, where electric currents and Joule heating
-are coupled: a first cross-comparison with the authors' COMSOL model of two electrodes in
+are coupled: a first cross-comparison with the authors' reference model of two electrodes in
 saline in a Petri dish is in the repository
-(`benchmarks/validation/petri_electrodes_comsol/`), so that results now obtained with a
+(`benchmarks/validation/petri_electrodes_reference/`), so that results now obtained with a
 commercial licence can be reproduced and audited with open code. TODO(author): courses,
-theses or external users, if any [CONFIRM]. The five COMSOL cross-comparisons, the theory
+theses or external users, if any [CONFIRM]. The five reference cross-comparisons, the theory
 manual and `omphys verify` are reproducible material that a reviewer or thesis committee
 can rerun without a commercial licence.
 
@@ -205,7 +206,7 @@ documentation and the first drafts of this paper; almost all non-merge commits i
 repository carry a Claude co-author trailer. The first author directed the work: he set the
 requirements and scope, made the architecture and modelling decisions (recorded in the
 ADRs), defined the acceptance criteria and the verification and benchmark cases, ran the
-COMSOL comparisons under his licence, approved every change, and reviewed and edited this
+reference comparisons, approved every change, and reviewed and edited this
 paper; the authors take responsibility for the content. Correctness does not rest on review
 alone: every change reaches the main branch only through a pull request with linting,
 strict type checking, architecture rules, unit tests and FEM integration tests (including

@@ -62,8 +62,8 @@ The forces:
   (roles bind physics, but the coupling's reads are by field name), and a
   coupling per reaction scheme (A → B, A + B → C, reversible, Michaelis-Menten)
   is less general than an expression. It may come later as a convenience.
-- **One physics with n species on a mixed element** (COMSOL's *Transport of
-  Diluted Species* with a list of species). Needs a contract with several fields
+- **One physics with n species on a mixed element** (as in commercial
+  multiphysics suites, with a list of species). Needs a contract with several fields
   per physics (ADR 0026, N3) and a vector of concentrations; much larger. The
   ADR 0018 monolithic strategy already solves n single-field species together
   with the full Jacobian when the coupling is strong.
@@ -90,3 +90,5 @@ The forces:
 - The material's `diffusivity` is shared by the species of a region; a species
   with another diffusivity gives a `diffusion` source. Per-species material
   properties would need named properties (later, if asked).
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

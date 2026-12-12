@@ -2,7 +2,7 @@
 
 Physics module: a scalar PDE written in the model file (ADR 0026), for problems
 that have no dedicated module yet. Physics type `pde`, coefficient form
-(COMSOL's names in brackets):
+(the usual symbols in brackets):
 
     d_a ∂u/∂t + ∇·(−c∇u − αu + γ) + β·∇u + a u = f
 
@@ -19,7 +19,7 @@ tables, per region (`by_region`), and may depend on the field and its
 derivatives `diff(u, x)` (Newton), and on the fields of other physics and their
 derivatives: a system is several `pde` physics reading each other's fields,
 solved segregated or monolithic (ADR 0018). The weak form (`form: weak`) writes
-the integrand itself, in COMSOL's sign, with `test(u)`, `grad`, `dot` and
+the integrand itself, in the usual weak-form sign convention (the contributions sum to zero), with `test(u)`, `grad`, `dot` and
 `inner`, checked for units and for linearity in the test function; boundary
 terms are `weak_contribution` conditions. `omphys verify` checks a model's own
 equation with a manufactured solution; `omphys run` notes a cell Péclet number

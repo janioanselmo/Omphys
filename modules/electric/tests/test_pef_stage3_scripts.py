@@ -1,6 +1,6 @@
 """Stage 3 of the PEF benchmark: the model builder and the comparison, on synthetic data.
 
-The benchmark's scripts (``benchmarks/validation/pef_flow_chamber_comsol``) are not a
+The benchmark's scripts (``benchmarks/validation/pef_flow_chamber_reference``) are not a
 package: they are loaded from their files under private names. Every value here is
 made up (the reference's values are private and never in the repository); nothing
 is solved.
@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 import yaml
 
-CASE = Path(__file__).parents[3] / "benchmarks" / "validation" / "pef_flow_chamber_comsol"
+CASE = Path(__file__).parents[3] / "benchmarks" / "validation" / "pef_flow_chamber_reference"
 
 
 def _load(name: str) -> ModuleType:
