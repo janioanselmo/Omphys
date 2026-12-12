@@ -1,0 +1,121 @@
+# Add an ODE at every point (state variables)
+
+Some quantities do not diffuse: a degree of cure, a damage or fatigue counter, a pore
+density, a bound concentration. Each point obeys its own ordinary differential equation,
+`dy/dt = rate`, driven by the fields solved there. Write it in the model file under
+`state_variables` (ADR 0042); no module and no code are needed.
+
+## A minimal model
+
+A resin slab 1 cm thick is held at 150 °C on one face; the degree of cure `cure` (0 to 1)
+follows an Arrhenius rate of the local temperature:
+
+```yaml
+schema_version: 1
+name: curing_slab
+description: A resin slab heated on one face; the degree of cure follows an Arrhenius rate.
+
+geometry:
+  space: 1d
+  regions: [resin]
+  boundaries: [heated, cooled]
+  source:
+    primitive: interval
+    size: [1 cm]
+    sides: {heated: xmin, cooled: xmax}
+
+mesh:
+  max_size: 0.25 mm
+
+materials:
+  resin:
+    regions: resin
+    properties:                       # illustrative values
+      thermal_conductivity: 0.2 W/(m*K)
+      density: 1200 kg/m^3
+      heat_capacity: 1500 J/(kg*K)
+
+parameters: {A: 2e5 1/s, Ea: 60 kJ/mol, R_gas: 8.314 J/(mol*K)}
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: heated, temperature: 150 degC}
+      - type: convection
+        boundaries: cooled
+        heat_transfer_coefficient: 10 W/(m^2*K)
+        external_temperature: 20 degC
+    initial: {temperature: 20 degC}
+
+state_variables:
+  cure:                               # degree of cure, 0 to 1
+    physics: heat                     # integrated after every accepted step of heat
+    unit: "1"
+    initial: 0
+    rate: "A*exp(-Ea/(R_gas*temperature))*(1 - cure)"   # in 1/s; affine in cure
+
+studies:
+  oven:
+    steps:
+      - type: transient
+        span: {end: 30 min, step: 10 s}
+        output_every: 18              # one output every 3 min
+
+probes:
+  middle: {point: [5 mm]}
+
+output:
+  region_aggregates: [cure]
+  region_integrals:
+    cured_fraction: {expression: "if(cure > 0.9, 1, 0)", operation: mean, physics: heat}
+```
+
+```bash
+omphys validate curing_slab.yaml   # checks names, units and the dimension of the rate
+omphys run curing_slab.yaml
+```
+
+`omphys validate` refuses a rate whose dimension is not the variable's unit per second
+(`the rate has the dimension of dimensionless, not that of 1 per second`).
+
+## What to write
+
+- `physics` is the *carrier*: the variable lives on its mesh, is integrated after each of
+  its accepted transient steps (quasi-static steps too) and sees the fields it sees. A
+  stationary step keeps the values.
+- `regions` (optional) restricts the variable; it is zero elsewhere. Default: the
+  carrier's regions.
+- `unit` (default `"1"`) and `initial`: a value in that unit, or `{expression: ...}` of the
+  coordinates.
+- `rate`: an expression in the unit per second. It may read the variable itself, the
+  fields (`temperature`, another physics' field) and their gradients
+  (`norm(grad(electric_potential))`), the other state variables, `x`, `y`, `z`, `t` and
+  the parameters.
+- `scheme`: `exponential` for a rate affine in the variable (`a - b*y`, as above: exact
+  for frozen coefficients, stable however stiff), `explicit` (Heun) or `implicit`
+  (trapezoid, Newton at every point), all second order. Left out: `exponential` when the
+  rate allows it, `implicit` otherwise.
+- `degree` (optional): degree of the discontinuous elements that hold the values; default:
+  the carrier's.
+
+Every other expression reads the variable by name, as a field of the carrier: a source, a
+boundary condition, a `pde` coefficient, a region integral or another rate. In the
+carrier's own equations it enters through an explicit predictor over the step, which keeps
+the time scheme's order. Its gradient is not available.
+
+## What the run writes
+
+With the model above (stem `oven_heat`):
+
+| File | Content |
+|---|---|
+| `oven_heat_cure.xdmf` | the degree of cure at the output instants |
+| `oven_heat_cure_probes.csv` | `cure` at the probe `middle` |
+| `oven_heat_cure_regions.csv` | `cure_min`, `cure_max`, `cure_mean` per region and instant |
+| `oven_heat_regions.csv` | `cured_fraction`: share of the slab with `cure > 0.9` |
+
+The full description of the block is in the
+[model file reference](../reference/model-file.md#state-variables-odes-per-point). To set
+a scalar at given instants (a sampled sensor, a reset between pulses), see
+[Set a value at given instants (events)](set-a-value-with-events.md).

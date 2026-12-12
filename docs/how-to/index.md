@@ -9,6 +9,8 @@ run-a-model
 sample-fields-with-probes
 model-radiation-between-surfaces
 solve-a-physics-on-part-of-the-regions
+add-an-ode-at-every-point
+set-a-value-with-events
 write-your-own-equation
 verify-your-own-equation
 choose-a-coupling-strategy
