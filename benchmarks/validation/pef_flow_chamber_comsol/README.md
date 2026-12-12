@@ -270,10 +270,10 @@ OMPHYS_COMSOL_E4=/path/to/e4 python compare_micro.py --out /private/folder
 
 ## Stage 3: the cell-scale model with electroporation
 
-**Status:** prepared, not run. The model needs electroquasistatics (ADR 0044, PR #239)
-and material properties as expressions (ADR 0045, PR #243); state variables (ADR 0042)
-and events (ADR 0043) are in `main`. A model written by `build_models.py` with made-up
-values passes `omphys validate` on the two branches merged together.
+**Status:** run locally against the COMSOL export E5 and its spread E6 (12/12/2026); the
+result is at the end of this section. It uses electroquasistatics (ADR 0044), material
+properties as expressions (ADR 0045), state variables (ADR 0042), events (ADR 0043) and
+a fixed quadrature degree (`discretization.quadrature_degree`).
 
 **Problem.** The cell of stage 2b (same mesh, same box, same probes) under the pulse
 train of the reference, in time:
@@ -305,7 +305,15 @@ and at the end of every stretch. Every step ends on a
 window edge or on an event instant, so the memory is reset exactly there; the time step
 of each stretch is the largest one not above Δt that divides it. Variants: `ep_L1`,
 `ep_L2` (mesh levels 1 and 2 of stage 2b) and `ep_L1_dt5` (Δt halved inside and
-between windows). The potential is P2 with the quadrature fixed at degree 8
+between windows); `ep_L1_e1`, `ep_L1_e05` and `ep_L2_e1` also take a step of 1 ns or
+0.5 ns on every rising edge, from `t_k − 0.1 µs` to `t_k + 0.4 µs` (outputs every 1 ns).
+The pores open within a few nanoseconds there, and the conductivity reads the pore
+density through the explicit predictor of ADR 0042: with 10 ns the conductivity lags,
+the transmembrane voltage overshoots, and too many pores open (a spurious ring of pores
+a few degrees from the pole at the lower voltage, ten times the pores at the higher
+one). With 1 ns and 0.5 ns the pole values after the first edge agree to 1e-4 (the
+higher voltage). Adaptive steps (ADR 0023) do not help here: their error is relative to
+the largest value of the potential, which is near zero at the onset of each pulse. The potential is P2 with the quadrature fixed at degree 8
 (`discretization.quadrature_degree`): the membrane conductivity nests exponentials of
 |∇V|, and UFL's estimate of its degree asked for ~1500 quadrature points per cell. On the
 first pulse edge degree 8 changes Vm and log10 Nt at the pole by less than 1e-10 and the
@@ -344,9 +352,37 @@ membrane at labelled instants); columns are found by the start of their names. W
 the folder, a run or `parameters.local.yaml`, the script says `skipped`.
 
 ```bash
-bash run_variants.sh ep_L1 ep_L2 ep_L1_dt5
+bash run_variants.sh ep_L1_e1 ep_L1_e05 ep_L2_e1   # also ep_L1, ep_L1_dt5, ep_L2 (10 ns edges)
 OMPHYS_COMSOL_E5=/path/to/e5 python compare_ep.py --out /private/folder
 ```
 
 The scripts are tested on synthetic data (no solve) in
 `modules/electric/tests/test_pef_stage3_scripts.py`.
+
+**Result (12/12/2026, run locally; values reported to the author, not kept here).**
+References: the COMSOL run of the reference (`base`, relative tolerance 0.01) and, for
+`case01`, the same model at a relative tolerance of 1e-4 (`rtol1e-4`), the reference at
+the pulse edges (decision of the author, 12/12/2026); the spread E6 is the difference
+between those two COMSOL runs.
+
+- **Omphys is converged.** `ep_L1_e1` against `ep_L2_e1`: plateau Vm and Vw within 0.2 %,
+  log10 Nt within 0.007, fractions within 0.004, crossings within 1 ns, in both cases;
+  10 ns, 5 ns and 1 ns edge steps agree on the plateau and on Nt at the pole within 0.1 %
+  and 0.001 (the 10 ns step moves the mean of logNt by 0.007).
+- **`case01` against `rtol1e-4`:** passes on the plateau Vm and Vw at the pole (within
+  0.6 %), on log10 Nt at the pole, its largest and mean values and `N_eq` (Omphys higher
+  by about 0.01, steady over the four pulses), on every integral in time, on the crossing
+  instants and on the profiles of Nt and of Vm on the plateau. It fails on the fractions
+  at single instants (up to 0.05 to 0.1, on the edges, where a shift of a few nanoseconds
+  in a jump of the fraction counts whole), on the largest Vw (5 %), and on Vm(θ) at the
+  end of the pulse and after it (on the falling edge, and at the end of the run where Vm
+  is near zero, so a fraction of its largest value means nothing). The Nt offset is about
+  twenty times the spread E6 and is not explained (candidates: continuous Nt in COMSOL
+  against DG in Omphys, BDF against Crank–Nicolson on the spike).
+- **Against `base`:** the base run does not resolve the edges (its onset steps are tens of
+  nanoseconds, and it differs from `rtol1e-4` by up to 4 % in the largest Vm on the
+  plateau and by up to 0.5 V in the profiles right after a pulse); the profiles after
+  the edges fail against it in both cases, as they do between the two COMSOL runs.
+- **`case03` (no `rtol1e-4` run):** Omphys has log10 Nt at the pole higher by about 0.02 to
+  0.03 (passes 0.05) and the plateau Vm at the pole lower by about 2 % (fails 1 %),
+  consistent with more pores; it needs the COMSOL run at 1e-4 to be judged.

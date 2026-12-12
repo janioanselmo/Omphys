@@ -30,7 +30,7 @@ Usage (any Python with PyYAML; the ``micro_*`` variants also need ``gmsh`` and `
     python build_models.py                 # every variant of stages 1 and 2a
     python build_models.py p1_h100 p2_h50  # some of them
     python build_models.py micro_L1 micro_far_L1
-    python build_models.py ep_L1 ep_L2
+    python build_models.py ep_L1_e1 ep_L2_e1
 """
 
 from __future__ import annotations
