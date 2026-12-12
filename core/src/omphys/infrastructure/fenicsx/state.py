@@ -43,11 +43,16 @@ def is_state_key(key: str) -> bool:
 def state_variables_of(
     formulation: Any, context: FenicsxContext, setup: PhysicsSetup, u: Any
 ) -> list[StateVariable]:
-    """Return the state variables the formulation asks for, ``[]`` if none (ADR 0038)."""
+    """Return the state variables the formulation asks for and the user's (ADR 0038, 0042).
+
+    The user state variables :func:`~omphys.infrastructure.fenicsx.user_state.prepare_user_states`
+    built for the context come last, their rates compiled with ``u``; ``[]`` if none.
+    """
+    from omphys.infrastructure.fenicsx.user_state import bind_user_states
+
     method = getattr(formulation, "state_variables", None)
-    if method is None:
-        return []
-    variables: list[StateVariable] = method(context, setup, u)
+    variables: list[StateVariable] = [] if method is None else list(method(context, setup, u))
+    variables.extend(bind_user_states(context, u))
     return variables
 
 
@@ -89,6 +94,14 @@ class StateVariableOutput:
     states : mutable mapping
         The solved states of the study: the variables start from their entry
         there, if an earlier step left one, and :meth:`keep` stores them.
+    points : ProbePoints or None, optional
+        Probe points of the physics: the user's variables (ADR 0042) are sampled
+        there at the output instants, to ``<stem>_<name>_probes.csv``.
+    series : callable or None, optional
+        ``series(name, unit, regions, stem)`` returns the
+        :class:`~omphys.infrastructure.fenicsx.region_series.RegionSeries` of a
+        user's variable (its region aggregates at the output instants, ADR 0041),
+        or ``None`` when none is asked for.
     """
 
     def __init__(
@@ -99,8 +112,14 @@ class StateVariableOutput:
         stem: str,
         formats: tuple[OutputFormat, ...],
         states: MutableMapping[str, Any],
+        points: Any = None,
+        series: Any = None,
     ) -> None:
         self._variables = list(variables)
+        self._points = points
+        self._series_of = series
+        self._samplers: list[Any] = []
+        self._series: list[Any] = []
         self._label = label
         self._output_dir = output_dir
         self._stem = stem
@@ -129,6 +148,23 @@ class StateVariableOutput:
                     )
                 )
             )
+            self._samplers.append(None)
+            self._series.append(None)
+            if not getattr(variable, "user_defined", False):
+                continue
+            stem = f"{self._stem}_{variable.name}"
+            if self._points is not None:
+                from omphys.infrastructure.fenicsx.probes import ProbeOutput
+
+                self._samplers[-1] = self._stack.enter_context(
+                    ProbeOutput(self._output_dir, stem, self._points, variable.name, variable.unit)
+                )
+            if self._series_of is not None:
+                found = self._series_of(
+                    variable.name, variable.unit, getattr(variable, "regions", ()), stem
+                )
+                if found:
+                    self._series[-1] = self._stack.enter_context(found)
         return self
 
     def __exit__(
@@ -156,8 +192,14 @@ class StateVariableOutput:
 
     def write(self, time: float) -> None:
         """Write every variable at ``time`` (s)."""
-        for variable, output in zip(self._variables, self._outputs, strict=True):
+        for variable, output, sampler, series in zip(
+            self._variables, self._outputs, self._samplers, self._series, strict=True
+        ):
             output.write(variable.function, time)
+            if sampler is not None:
+                sampler.write(variable.function, time)
+            if series is not None:
+                series.write(time, variable.function)
 
     def keep(self, instant: float | None) -> DerivedOutput:
         """Store the variables in the states for the next step; return files, ranges, quantities.
@@ -170,10 +212,17 @@ class StateVariableOutput:
         from mpi4py import MPI
 
         result = DerivedOutput()
-        for variable, output in zip(self._variables, self._outputs, strict=True):
+        for variable, output, sampler, series in zip(
+            self._variables, self._outputs, self._samplers, self._series, strict=True
+        ):
             function = variable.function
             self._states[state_key(self._label, variable.name)] = function
             result.files.extend(output.files)
+            if sampler is not None:
+                result.files.append(sampler.file)
+            if series is not None:
+                result.files.extend(series.files)
+                result.quantities.extend(series.keep(instant))
             space = function.function_space
             owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
             local = function.x.array[:owned]

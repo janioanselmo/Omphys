@@ -86,6 +86,7 @@ _SECTIONS = (
     _Section("couplings", "Couplings", always=False, named=True),
     _Section("studies", "Studies", always=True, named=True, groups=(("steps", "Steps"),)),
     _Section("probes", "Probes", always=False, named=True),
+    _Section("state_variables", "State variables", always=False, named=True),
     _Section("sweep", "Sweep", always=False, named=False),
     _Section("output", "Output", always=False, named=False),
     _Section("verification", "Verification", always=False, named=False),

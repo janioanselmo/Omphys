@@ -38,6 +38,7 @@ from omphys.application.dto.schema import (
     RegionIntegralDoc,
     SolverDoc,
     SourceDoc,
+    StateVariableDoc,
     StationaryDoc,
     StudyDoc,
     TableDoc,
@@ -94,6 +95,8 @@ from omphys.domain.physics import (
     SettingsError,
     Severity,
     Source,
+    StateScheme,
+    StateVariableSpec,
     check_initial_value,
     check_parameters,
 )
@@ -437,6 +440,8 @@ class _Converter:
         """Interface of each physics label whose type is known (for the fields of the others)."""
         self.configured: dict[str, ConfiguredPhysics] = {}
         """What each configurable physics made of its ``equation`` block (ADR 0026)."""
+        self.state_fields: dict[str, FieldVariable] = {}
+        """The state variables (ADR 0042) as fields expressions may read, by name."""
 
     def other_fields(self, label: str) -> tuple[FieldVariable, ...]:
         """Fields of the other physics of the model, which expressions may read (ADR 0018).
@@ -453,6 +458,9 @@ class _Converter:
             for variable in interface.variables:
                 if variable.name not in names:
                     found.setdefault(variable.name, variable)
+        for variable in self.state_fields.values():  # every physics may read them (ADR 0042)
+            if variable.name not in names:
+                found.setdefault(variable.name, variable)
         return tuple(found.values())
 
     def scope_of(self, interface: PhysicsInterface | None, label: str) -> Scope:
@@ -489,6 +497,13 @@ class _Converter:
         geometry = self.geometry(doc.geometry)
         mesh = self.mesh(doc.mesh)
         assignments = [self.material(label, m, doc.name) for label, m in doc.materials.items()]
+        for key, state in doc.state_variables.items():  # fields for the scopes (ADR 0042)
+            variable = self.attempt(
+                ("state_variables", key, "unit"),
+                lambda n=key, u=state.unit: FieldVariable(Identifier(n), u),
+            )
+            if variable is not None:
+                self.state_fields[key] = variable
         for label, p in doc.physics.items():
             try:
                 found = self.catalog.get(p.type)
@@ -509,6 +524,7 @@ class _Converter:
         couplings = [self.coupling(label, c) for label, c in doc.couplings.items()]
         studies = [self.study(label, s) for label, s in doc.studies.items()]
         probes = [self.probe(label, p) for label, p in doc.probes.items()]
+        states = [self.state_variable(name, d) for name, d in doc.state_variables.items()]
         output = self.attempt(("output", "formats"), _output, doc.output)
         integrals = [
             self.region_integral(name, i) for name, i in doc.output.region_integrals.items()
@@ -531,6 +547,7 @@ class _Converter:
                 probes=tuple(p for p in probes if p is not None),
                 output=output,
                 couplings=tuple(c for c in couplings if c is not None),
+                state_variables=tuple(s for s in states if s is not None),
             )
         except ModelValidationError as error:
             self.problems.extend(
@@ -998,6 +1015,31 @@ class _Converter:
             self.problems.append(Problem.of(error, (*where, "expression")))
             return None
         return self.attempt(where, _region_integral, name, doc)
+
+    def state_variable(self, name: str, doc: StateVariableDoc) -> StateVariableSpec | None:
+        """Convert a state variable (ADR 0042), reporting a bad rate or initial value there."""
+        where: Location = ("state_variables", name)
+        try:
+            rate = Expression.parse(doc.rate)
+        except ExpressionError as error:
+            self.problems.append(Problem.of(error, (*where, "rate")))
+            return None
+        initial = self.attempt((*where, "initial"), parameter_value, "initial", doc.initial)
+        if initial is None:
+            return None
+        return self.attempt(
+            where,
+            lambda: StateVariableSpec(
+                Identifier(name),
+                Identifier(doc.physics),
+                doc.unit,
+                rate,
+                initial,
+                tuple(Identifier(r) for r in doc.regions),
+                None if doc.scheme is None else StateScheme(doc.scheme),
+                doc.degree,
+            ),
+        )
 
     def probe(self, label: str, doc: ProbeDoc) -> Probe | None:
         """Convert a probe, reporting a coordinate that is not a length at its own index."""

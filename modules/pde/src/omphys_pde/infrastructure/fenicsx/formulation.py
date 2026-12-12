@@ -48,7 +48,8 @@ the same integrals are the weak form of the physical divergence in
 **Split.** A term whose coefficient depends on the physics' own field goes to
 :meth:`PdeFenicsxFormulation.nonlinear` (Newton, Jacobian by UFL); so does a
 term of ``a`` whose coefficient depends on time (the backend assembles ``a``
-once). Coefficients that read only fields of other physics stay in ``a`` and
+once), and so does one that reads a user state variable (ADR 0042), which
+changes between steps. Coefficients that read only fields of other physics stay in ``a`` and
 ``L`` (ADR 0018), including those that read their gradients, ``diff(w, x)``
 (ADR 0026, PR 7): a system is several ``pde`` physics solved as a coupled
 group, segregated or monolithic. ``mass`` (:math:`e_a`) is ignored by stationary steps and
@@ -412,7 +413,9 @@ class PdeFenicsxFormulation:
             return ufl.as_matrix([[value(x) for x in row] for row in items])  # type: ignore[union-attr]
 
         def add(coefficient: CoefficientValue, bilinear: bool, build: Any) -> None:
-            goes_to_n = destination(coefficient, own, bilinear=bilinear) == "N"
+            goes_to_n = destination(coefficient, own, bilinear=bilinear) == "N" or (
+                bilinear and _reads_state(context, coefficient)
+            )
             if goes_to_n != nonlinear:
                 return
             term = build()
@@ -534,6 +537,18 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
             largest = max(largest, float(np.max(values)))
     largest = context.mesh.comm.allreduce(largest, op=MPI.MAX)
     return None if largest < 0 else largest
+
+
+def _reads_state(context: FenicsxContext, value: CoefficientValue) -> bool:
+    """Whether a value reads a user state variable (ADR 0042): it changes between steps.
+
+    The backend assembles ``a`` once, so such a term goes to Newton's residual,
+    as a term of ``a`` that varies in time does.
+    """
+    names = set(context.state_fields)
+    return bool(names) and any(
+        isinstance(s, Expression) and names.intersection(s.fields) for s in _scalars(value)
+    )
 
 
 def _form(setup: PhysicsSetup) -> CoefficientForm:

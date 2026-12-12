@@ -68,6 +68,7 @@ from omphys.domain.physics.parameters import (
     check_parameters,
     dependence_listing,
 )
+from omphys.domain.physics.state import StateScheme, StateVariableSpec, affine_in
 from omphys.domain.physics.variables import (
     FieldRank,
     FieldVariable,
@@ -112,9 +113,12 @@ __all__ = [
     "Severity",
     "Source",
     "SourceType",
+    "StateScheme",
+    "StateVariableSpec",
     "StepRule",
     "ValuePath",
     "ValuedSpecification",
+    "affine_in",
     "check_initial_value",
     "check_parameters",
     "dependence_listing",
