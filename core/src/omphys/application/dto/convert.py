@@ -67,6 +67,7 @@ from omphys.domain.expressions import (
 from omphys.domain.geometry import Boundary, CellShape, Geometry, MeshSize, MeshSpec, Region, Space
 from omphys.domain.materials import (
     ConstantModel,
+    ExpressionModel,
     Extrapolation,
     Material,
     MaterialId,
@@ -352,9 +353,11 @@ def to_reference(key: str, doc: ReferenceDoc) -> Reference:
 
 
 def to_property_model(doc: PropertyDoc) -> PropertyModel:
-    """Convert the value or table of a property document."""
+    """Convert the value, table or expression of a property document."""
     if doc.value is not None:
         return ConstantModel(quantity(doc.value))
+    if doc.expression is not None:  # ADR 0045
+        return ExpressionModel(Expression.parse(doc.expression))
     table = dict(doc.table or {})
     values = table.pop("value", None)
     if values is None or len(table) != 1:

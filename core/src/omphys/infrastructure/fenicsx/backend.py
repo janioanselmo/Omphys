@@ -426,6 +426,7 @@ class FenicsxSolverBackend:
                                     subdomains.entity_maps,
                                     subdomains.points_of(str(member.setup.label)),
                                     solved_aggregates=False,  # RegionSeries (ADR 0041)
+                                    global_values=global_values,
                                 )
                                 derived.extend(member.accumulated)
                                 solved.append(
@@ -493,6 +494,7 @@ class FenicsxSolverBackend:
                             entity_maps=subdomains.entity_maps,
                             points=sampled_on,
                             solved_aggregates=bool(contact_interfaces(setup)),
+                            global_values=global_values,
                         )
                         derived.extend(accumulated)
                     nonlocal_entries.extend(
