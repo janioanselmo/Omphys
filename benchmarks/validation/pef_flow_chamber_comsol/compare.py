@@ -45,7 +45,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
-from build_models import VARIANTS
+from build_models import VARIANTS, gate_expressions
 
 CASE_DIR = Path(__file__).resolve().parent
 LOCAL = CASE_DIR / "parameters.local.yaml"
@@ -101,27 +101,6 @@ def rel(a: float, b: float) -> float:
 
 
 # --------------------------------------------------------------------------- stage 0
-
-
-def gate_expressions(n_pulses: int) -> list[str]:
-    """Return the pulse gate in the Omphys expression language, one expression per pulse.
-
-    Each edge is a smoothed step with continuous second derivative over
-    ``[-s, s]``: 1/2 + 15/16 x - 5/8 x^3 + 3/16 x^5, x = (t - t_k)/s clamped to
-    [-1, 1]. The gate is the sum of the returned expressions: the whole train in
-    one expression exceeds the 2000 characters the language allows once the
-    parameters are substituted (a built-in smoothed step would shorten it).
-    """
-
-    def step(shift: str) -> str:
-        x = f"min(1, max(-1, (t - ({shift}))/edge_smoothing))"
-        return f"(0.5 + {x}*(15/16 - {x}^2*(5/8 - 3/16*{x}^2)))"
-
-    pulses = []
-    for k in range(n_pulses):
-        start = f"t_start + {k}/f_rep"
-        pulses.append(f"{step(start)} - {step(start + ' + w_pulse')}")
-    return pulses
 
 
 def numpy_gate(times: np.ndarray, starts: list[float], width: float, s: float) -> np.ndarray:

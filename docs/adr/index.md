@@ -52,5 +52,7 @@ is never edited away, it is *Superseded* by a new ADR.
 0043-global-variables-and-events
 0044-electroquasistatics-and-permittivity
 0047-run-report-and-module-benchmarks
+0048-anisotropic-material-properties
+0049-electrostatics-physics
 template
 ```
