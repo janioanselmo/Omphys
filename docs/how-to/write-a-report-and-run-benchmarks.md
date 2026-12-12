@@ -44,7 +44,7 @@ PASS heat/steel_wall (4.7 s)
      ok  cooled_face_temperature: 427.9238693 K, reference 427.9238693 K +- 1e-06 K (difference 4.67e-08 K)
 PASS pde/manufactured (10.1 s)
      ok  L2 rate: 3.256, expected 3 (at least 2.75)
-SKIP validation/petri_electrodes_comsol: missing petri_electrodes_comsol/petri.msh (data not distributed)
+SKIP validation/petri_electrodes_comsol: missing petri_electrodes_comsol/petri.msh, petri_electrodes_comsol/model.local.yaml, petri_electrodes_comsol/reference.local.yaml (data not distributed)
 ```
 
 The command exits with 1 when a case fails; a skipped case (its data is not distributed)

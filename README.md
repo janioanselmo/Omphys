@@ -239,7 +239,7 @@ docs/                 Sphinx + MyST, Diátaxis structure, ADRs
 | 1 | Core domain, YAML, Gmsh, heat module, CLI, XDMF | MMS + analytical + matches a COMSOL reference case |
 | 2 | Electric, solid, multiphysics modules; MPI; FreeCAD `.FCStd` reader | A published validation case reproduced |
 | 3 | Biomedical module, species transport, coefficient-form PDE, sweeps | Real thesis simulations run on omphys |
-| 4 | v1.0: full docs, FreeCAD workbench, DOI, paper | 1.0.0 released on 13/12/2026 with DOI ✅; still to come: conda-forge packages and the paper. Paper ready and posted as a preprint (JOSS submission around June 2027, after six months of public history) |
+| 4 | v1.0: full docs, FreeCAD workbench, DOI, paper | 1.0.0 released on 13/12/2026 with DOI ✅; conda-forge packages and the arXiv preprint after v1.0.0 (decision of 2026-12-12); JOSS submission around June 2027, after six months of public history |
 | 5 | Graphical interface on the same API | — |
 
 ## Contributing

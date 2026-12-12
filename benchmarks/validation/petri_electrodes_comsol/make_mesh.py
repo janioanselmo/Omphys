@@ -1,7 +1,10 @@
 """Build the Petri dish geometry of the COMSOL case with Gmsh/OCC and mesh it.
 
-Dimensions from ``README.md`` (mm, origin at the dish centre, z = 0 at the bottom of
-the slide). As decided by the author (Jânio, 2026-12-09): no lid, no bubbles.
+The dimensions are the ``geometry`` block of ``parameters.local.yaml`` (git-ignored: the
+author's values stay out of the repository, decision of 2026-12-12; see
+``parameters.example.yaml``, whose values are fictitious), converted to mm; origin at the
+dish centre, z = 0 at the bottom of the slide. As decided by the author (Jânio,
+2026-12-09): no lid, no bubbles.
 
 Tapes. By default the validation case has **taped edges** (Jânio, 2026-12-11): the four
 tape boxes of each electrode enclose the metal and the film edges (top: from the outer
@@ -21,71 +24,123 @@ insulated), but ``top`` (the free liquid surface) is written for probes and repo
 
 Usage::
 
-    python make_mesh.py OUTPUT.msh [--liquid-height 5] [--near 0.4] [--far 6] [--open-edges]
+    python make_mesh.py OUTPUT.msh [--parameters FILE] [--liquid-height MM] [--near 0.4]
+                        [--far 6] [--open-edges]
 
-``--liquid-height`` is the z of the liquid surface in mm (5 mm in the COMSOL model,
-``h_liq``; the author's model value holds for the validation case, Jânio, 2026-12-11).
+``--liquid-height`` overrides the z of the liquid surface (mm; ``h_liq`` of the file, the
+author's model value holding for the validation case, Jânio, 2026-12-11).
 """
 
 from __future__ import annotations
 
 import argparse
+import sys
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-# Dimensions (mm), from README.md.
-R_DISH, R_INNER, T_BOTTOM, WALL_TOP = 50.0, 48.5, 1.5, 18.5
-SLIDE = (76.0, 26.0, 1.0)
-W_E, L_E, T_E, GAP = 15.0, 25.0, 1.0, 5.0
-T_FILM, T_TAPE = 0.05, 0.1
+CASE_DIR = Path(__file__).resolve().parent
+LOCAL = CASE_DIR / "parameters.local.yaml"
+MM_PER = {"m": 1000.0, "cm": 10.0, "mm": 1.0, "um": 1e-3}
 
 
-def build(path: Path, liquid: float, near: float, far: float, open_edges: bool) -> None:
+@dataclass(frozen=True, slots=True)
+class Dimensions:
+    """The dimensions of the case (mm), the ``geometry`` keys of ``parameters.example.yaml``.
+
+    Field ``r_dish`` is key ``R_dish``, and so on (the key in lower case).
+    """
+
+    r_dish: float
+    r_inner: float
+    t_bottom: float
+    wall_top: float
+    slide: tuple[float, float, float]
+    w_e: float
+    l_e: float
+    t_e: float
+    gap: float
+    t_film: float
+    t_tape: float
+    h_liq: float
+
+
+KEYS = ("R_dish", "R_inner", "t_bottom", "wall_top", "W_e", "L_e", "t_e", "gap")
+KEYS += ("t_film", "t_tape", "h_liq")
+
+
+def to_mm(value: object) -> float:
+    """Return a length such as ``"0.05 mm"`` in mm."""
+    number, _, unit = str(value).strip().partition(" ")
+    if unit.strip() not in MM_PER:
+        msg = f"length {value!r}: give a number and one of {', '.join(MM_PER)}"
+        raise ValueError(msg)
+    return float(number) * MM_PER[unit.strip()]
+
+
+def read_dimensions(path: Path) -> Dimensions:
+    """Read the ``geometry`` block of a parameter file; stop with a hint if missing."""
+    import yaml
+
+    if not path.exists():
+        sys.exit(f"{path.name} not found: copy parameters.example.yaml and fill it in")
+    block = yaml.safe_load(path.read_text(encoding="utf-8"))["geometry"]
+    x, y, z = (to_mm(v) for v in block["slide"])
+    return Dimensions(slide=(x, y, z), **{key.lower(): to_mm(block[key]) for key in KEYS})
+
+
+def build(path: Path, dims: Dimensions, near: float, far: float, open_edges: bool) -> None:
     """Build, mesh and write the geometry (lengths in mm)."""
     import gmsh
+
+    r_dish, r_inner, t_bottom, wall_top = dims.r_dish, dims.r_inner, dims.t_bottom, dims.wall_top
+    slide = dims.slide
+    w_e, l_e, t_e, gap = dims.w_e, dims.l_e, dims.t_e, dims.gap
+    t_film, t_tape = dims.t_film, dims.t_tape
+    liquid = dims.h_liq
 
     gmsh.initialize()
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.model.add("petri")
         occ = gmsh.model.occ
-        z_slide = SLIDE[2]
+        z_slide = slide[2]
         glass = [
-            occ.addCylinder(0, 0, -T_BOTTOM, 0, 0, T_BOTTOM, R_DISH),
-            occ.addCylinder(0, 0, 0, 0, 0, WALL_TOP, R_DISH),
-            occ.addBox(-SLIDE[0] / 2, -SLIDE[1] / 2, 0, SLIDE[0], SLIDE[1], z_slide),
+            occ.addCylinder(0, 0, -t_bottom, 0, 0, t_bottom, r_dish),
+            occ.addCylinder(0, 0, 0, 0, 0, wall_top, r_dish),
+            occ.addBox(-slide[0] / 2, -slide[1] / 2, 0, slide[0], slide[1], z_slide),
         ]
-        hole = occ.addCylinder(0, 0, 0, 0, 0, WALL_TOP, R_INNER)
+        hole = occ.addCylinder(0, 0, 0, 0, 0, wall_top, r_inner)
         wall, _ = occ.cut([(3, glass[1])], [(3, hole)])
-        liquid_body = occ.addCylinder(0, 0, 0, 0, 0, liquid, R_INNER)
+        liquid_body = occ.addCylinder(0, 0, 0, 0, 0, liquid, r_inner)
         parts: dict[str, list[int]] = {"tape": []}
         for sign, name in ((-1, "1"), (1, "2")):
-            inner = sign * GAP / 2  # the metal face towards the gap
-            outer = sign * (GAP / 2 + W_E)
+            inner = sign * gap / 2  # the metal face towards the gap
+            outer = sign * (gap / 2 + w_e)
             x0 = min(inner, outer)
-            parts[f"electrode{name}"] = [occ.addBox(x0, -L_E / 2, z_slide, W_E, L_E, T_E)]
+            parts[f"electrode{name}"] = [occ.addBox(x0, -l_e / 2, z_slide, w_e, l_e, t_e)]
             # The film lies on the gap side of the metal face: [-g/2, -g/2 + t] and
             # [g/2 - t, g/2].
-            film_x0 = inner if sign < 0 else inner - T_FILM
-            parts[f"film{name}"] = [occ.addBox(film_x0, -L_E / 2, z_slide, T_FILM, L_E, T_E)]
-            tape_outer_x = outer - T_TAPE if sign < 0 else outer
+            film_x0 = inner if sign < 0 else inner - t_film
+            parts[f"film{name}"] = [occ.addBox(film_x0, -l_e / 2, z_slide, t_film, l_e, t_e)]
+            tape_outer_x = outer - t_tape if sign < 0 else outer
             if open_edges:
                 # First version, as the COMSOL blocks: the tapes cover the metal only.
-                top = (x0, -L_E / 2, W_E, L_E)
-                outer_y, outer_len = -L_E / 2, L_E
-                side_x0, side_w = x0, W_E
+                top = (x0, -l_e / 2, w_e, l_e)
+                outer_y, outer_len = -l_e / 2, l_e
+                side_x0, side_w = x0, w_e
             else:
                 # Taped edges (Jânio, 2026-12-11): the tapes enclose the metal and the film
                 # edges; only the film's gap face is open to the electrolyte.
                 top_x0 = tape_outer_x if sign < 0 else film_x0
-                top = (top_x0, -L_E / 2 - T_TAPE, W_E + T_TAPE + T_FILM, L_E + 2 * T_TAPE)
-                outer_y, outer_len = -L_E / 2 - T_TAPE, L_E + 2 * T_TAPE
-                side_x0, side_w = min(x0, film_x0), W_E + T_FILM
+                top = (top_x0, -l_e / 2 - t_tape, w_e + t_tape + t_film, l_e + 2 * t_tape)
+                outer_y, outer_len = -l_e / 2 - t_tape, l_e + 2 * t_tape
+                side_x0, side_w = min(x0, film_x0), w_e + t_film
             parts["tape"].extend(
                 [
-                    occ.addBox(top[0], top[1], z_slide + T_E, top[2], top[3], T_TAPE),
-                    occ.addBox(tape_outer_x, outer_y, z_slide, T_TAPE, outer_len, T_E),
-                    occ.addBox(side_x0, L_E / 2, z_slide, side_w, T_TAPE, T_E),
-                    occ.addBox(side_x0, -L_E / 2 - T_TAPE, z_slide, side_w, T_TAPE, T_E),
+                    occ.addBox(top[0], top[1], z_slide + t_e, top[2], top[3], t_tape),
+                    occ.addBox(tape_outer_x, outer_y, z_slide, t_tape, outer_len, t_e),
+                    occ.addBox(side_x0, l_e / 2, z_slide, side_w, t_tape, t_e),
+                    occ.addBox(side_x0, -l_e / 2 - t_tape, z_slide, side_w, t_tape, t_e),
                 ]
             )
         # Later inputs win where they overlap (as in COMSOL, where the material assigned
@@ -145,7 +200,12 @@ def main() -> None:
     """Parse the arguments and build the mesh."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("output", type=Path)
-    parser.add_argument("--liquid-height", type=float, default=5.0, help="mm (COMSOL h_liq)")
+    parser.add_argument(
+        "--parameters", type=Path, default=LOCAL, help="parameter file (geometry block)"
+    )
+    parser.add_argument(
+        "--liquid-height", type=float, default=None, help="mm (default: h_liq of the file)"
+    )
     parser.add_argument("--near", type=float, default=0.4, help="mesh size at the films, mm")
     parser.add_argument("--far", type=float, default=6.0, help="largest mesh size, mm")
     parser.add_argument(
@@ -154,7 +214,10 @@ def main() -> None:
         help="first version: tapes on the metal only, the film edges touch the electrolyte",
     )
     args = parser.parse_args()
-    build(args.output, args.liquid_height, args.near, args.far, args.open_edges)
+    dims = read_dimensions(args.parameters)
+    if args.liquid_height is not None:
+        dims = replace(dims, h_liq=args.liquid_height)
+    build(args.output, dims, args.near, args.far, args.open_edges)
 
 
 if __name__ == "__main__":
