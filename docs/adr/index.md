@@ -50,6 +50,7 @@ is never edited away, it is *Superseded* by a new ADR.
 0041-long-expressions-gradient-norm-and-region-series
 0042-user-state-variables
 0043-global-variables-and-events
+0044-electroquasistatics-and-permittivity
 0046-gmsh-shapes-and-booleans
 0047-run-report-and-module-benchmarks
 0048-anisotropic-material-properties

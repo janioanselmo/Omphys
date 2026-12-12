@@ -4,6 +4,10 @@ Pure Python: never imports the FEM engine. The weak form lives in
 ``omphys_electric.infrastructure.fenicsx``.
 """
 
-from omphys_electric.domain.electric_currents import ELECTRIC_CURRENTS
+from omphys_electric.domain.electric_currents import (
+    ELECTRIC_CURRENTS,
+    FORMULATION,
+    electroquasistatic,
+)
 
-__all__ = ["ELECTRIC_CURRENTS"]
+__all__ = ["ELECTRIC_CURRENTS", "FORMULATION", "electroquasistatic"]

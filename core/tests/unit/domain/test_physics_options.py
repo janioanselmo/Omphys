@@ -7,7 +7,13 @@ from __future__ import annotations
 
 import pytest
 
-from omphys.domain.physics import FieldVariable, PhysicsInterface, PhysicsOption, PhysicsSetup
+from omphys.domain.physics import (
+    FieldVariable,
+    ParameterSpec,
+    PhysicsInterface,
+    PhysicsOption,
+    PhysicsSetup,
+)
 from omphys.domain.shared import Identifier, InvariantViolationError, UnknownEntityError
 
 i = Identifier
@@ -54,3 +60,33 @@ def test_a_setup_refuses_unknown_options_bad_choices_and_repeats() -> None:
         PhysicsSetup(i("t"), TOY, options=((i("law"), "odd"),))
     with pytest.raises(InvariantViolationError, match="gives options more than once: law"):
         PhysicsSetup(i("t"), TOY, options=((i("law"), "plain"), (i("law"), "fancy")))
+
+
+FORMULATION = PhysicsOption(
+    i("formulation"), ("static", "timed"), "static", time_dependent=("timed",)
+)
+
+
+def test_a_time_dependent_choice_must_be_a_choice() -> None:
+    assert FORMULATION.time_dependent == ("timed",)
+    with pytest.raises(InvariantViolationError, match="time_dependent choices odd are not"):
+        PhysicsOption(i("law"), ("plain", "fancy"), "plain", time_dependent=("odd",))
+
+
+def test_a_time_dependent_choice_gives_a_quasi_static_physics_a_time_derivative() -> None:
+    stored = ParameterSpec(i("capacity"), "J/K", required=False, needed_by_transient=True)
+    field = (FieldVariable(i("temperature"), "K"),)
+    with pytest.raises(InvariantViolationError, match="is quasi-static, so no property"):
+        PhysicsInterface(i("toy"), field, material_properties=(stored,), quasi_static=True)
+    timed = PhysicsInterface(
+        i("toy"),
+        field,
+        material_properties=(stored,),
+        quasi_static=True,
+        options=(FORMULATION,),
+    )
+    assert PhysicsSetup(i("t"), timed).quasi_static
+    chosen = PhysicsSetup(i("t"), timed, options=((i("formulation"), "timed"),))
+    assert not chosen.quasi_static
+    plain = PhysicsInterface(i("toy"), field, options=(FORMULATION,))  # not quasi-static
+    assert not PhysicsSetup(i("t"), plain).quasi_static

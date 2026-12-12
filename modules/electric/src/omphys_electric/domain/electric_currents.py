@@ -20,11 +20,29 @@ resistive layer of thickness :math:`d` and conductivity :math:`\sigma_l`
 (``thin_resistive_layer``) is the same condition with :math:`R_c = d/\sigma_l`:
 the layer is not meshed, and the current along it is neglected.
 
-The physics has no time derivative (``quasi_static``): in a transient step it
-is solved as a stationary problem at each instant, with the data of that
-instant (DC or slowly varying currents; displacement currents and induction
-are neglected). The weak form lives in ``omphys_electric.infrastructure.fenicsx``.
-This module is pure Python.
+By default the physics has no time derivative (``quasi_static``): in a
+transient step it is solved as a stationary problem at each instant, with the
+data of that instant (DC or slowly varying currents; displacement currents and
+induction are neglected).
+
+The option ``formulation: electroquasistatic`` (ADR 0044) adds the displacement
+current :math:`\partial \mathbf{D}/\partial t`, with
+:math:`\mathbf{D} = -\varepsilon_0 \varepsilon_r \nabla V`:
+
+.. math::
+
+    -\nabla \cdot (\sigma \nabla V)
+    - \nabla \cdot \left(\varepsilon_0 \varepsilon_r \nabla \frac{\partial V}{\partial t}\right)
+    = Q_j,
+
+so that transient steps integrate the potential in time (charging of thin
+dielectric layers, such as cell membranes, with their relaxation times). It
+needs the ``relative_permittivity`` :math:`\varepsilon_r` (dimensionless) of
+every material and an initial potential (or a previous step); stationary steps
+solve the conduction problem, the steady state. Induction is still neglected
+(electroquasistatics). Contact conditions are not taken with it yet. The weak
+form lives in ``omphys_electric.infrastructure.fenicsx``. This module is pure
+Python.
 
 ``varies_in`` states which parameters may be expressions or tables and what
 they may depend on (ADR 0015). The electrical conductivity may be constant or
@@ -37,13 +55,19 @@ A model chooses Lagrange elements of degree 1, 2 or 3 for the potential
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from omphys.domain.expressions import Dependence
+from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryConditionKind,
     BoundaryConditionType,
     FieldVariable,
+    Finding,
     ParameterSpec,
     PhysicsInterface,
+    PhysicsOption,
+    PhysicsSetup,
     Placement,
     SourceType,
 )
@@ -56,10 +80,48 @@ def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec
 
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
 
+QUASI_STATIC = "quasi_static"
+ELECTROQUASISTATIC = "electroquasistatic"
+CONTACT_TYPES = ("electrical_contact", "thin_resistive_layer")
+
+FORMULATION = PhysicsOption(
+    Identifier("formulation"),
+    (QUASI_STATIC, ELECTROQUASISTATIC),
+    QUASI_STATIC,
+    description=(
+        "quasi_static: conduction only, solved at each instant of a transient step; "
+        "electroquasistatic: conduction plus displacement current, integrated in time "
+        "(needs relative_permittivity and an initial potential)."
+    ),
+    time_dependent=(ELECTROQUASISTATIC,),
+)
+"""The ``formulation`` option of ``electric_currents`` (ADR 0044)."""
+
+
+def electroquasistatic(setup: PhysicsSetup) -> bool:
+    """Whether the setup chose the electroquasistatic formulation (ADR 0044)."""
+    return setup.option("formulation") == ELECTROQUASISTATIC
+
+
+def electroquasistatic_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Refuse contact conditions with the electroquasistatic formulation (not solved yet)."""
+    if not electroquasistatic(setup):
+        return
+    for index, condition in enumerate(setup.boundary_conditions):
+        if str(condition.type) in CONTACT_TYPES:
+            yield Finding(
+                f"{condition.type} is not solved with formulation electroquasistatic yet "
+                "(ADR 0044): mesh the layer as a region with its conductivity and permittivity",
+                ("boundary_conditions", index, "type"),
+            )
+
 
 ELECTRIC_CURRENTS = PhysicsInterface(
     name=Identifier("electric_currents"),
-    description="Electric currents in conductors (stationary, quasi-static in time).",
+    description=(
+        "Electric currents in conductors: stationary, quasi-static or electroquasistatic "
+        "(with displacement current) in time."
+    ),
     variables=(FieldVariable(Identifier("electric_potential"), "V", description="Potential."),),
     boundary_condition_types=(
         BoundaryConditionType(
@@ -169,7 +231,19 @@ ELECTRIC_CURRENTS = PhysicsInterface(
             "Electrical conductivity sigma.",
             minimum=Quantity.of(0, "S/m"),
         ),
+        _spec(
+            "relative_permittivity",
+            "",
+            "Relative permittivity eps_r (> 0, dimensionless); the permittivity is "
+            "eps_0 eps_r. Needed by transient steps of the electroquasistatic formulation.",
+            required=False,
+            needed_by_transient=True,
+            minimum=Quantity.of(0, ""),
+            exclusive_minimum=True,
+        ),
     ),
     degrees=(1, 2, 3),
     quasi_static=True,
+    options=(FORMULATION,),
+    rules=(electroquasistatic_rules,),
 )
