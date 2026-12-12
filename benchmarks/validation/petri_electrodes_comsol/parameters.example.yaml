@@ -1,0 +1,58 @@
+# Template of parameters.local.yaml: the values of the Petri dish case.
+#
+# The author's model is unpublished: its values and COMSOL's results stay out of the
+# repository (author's decision, 2026-12-12). Every value below is FICTITIOUS, chosen
+# only so that the scripts and the model run; none is the author's. Copy this file to
+# parameters.local.yaml (git-ignored, pattern *.local.yaml) and replace every value with
+# the reference's, each with its unit. make_mesh.py reads `geometry`; build_model.py
+# writes `parameters` into model.local.yaml.
+geometry:
+  # Lengths, any length unit (converted to mm). Origin at the dish centre, z up, z = 0
+  # at the bottom of the slide (= top of the dish bottom).
+  R_dish: 40 mm                    # outer radius of the dish (glass)
+  R_inner: 38 mm                   # inner radius of the dish wall = radius of the liquid
+  t_bottom: 2 mm                   # thickness of the dish bottom (z from -t_bottom to 0)
+  wall_top: 15 mm                  # z of the top of the dish wall
+  slide: [60 mm, 20 mm, 1 mm]      # glass slide on the bottom: length (x), width (y), height
+  W_e: 10 mm                       # electrode width (x)
+  L_e: 18 mm                       # electrode length (y)
+  t_e: 1 mm                        # electrode thickness (z), on the slide
+  gap: 4 mm                        # distance between the two metal faces (x)
+  t_film: 0.1 mm                   # interfacial film on each metal face towards the gap
+  t_tape: 0.2 mm                   # insulating tape thickness
+  h_liq: 4 mm                      # z of the free liquid surface
+parameters:
+  # The model's `parameters` block (model.template.yaml refers to them as $name).
+  # Electrolyte.
+  sigma_saline: 1 S/m              # electrical conductivity
+  k_saline: 0.5 W/(m*K)            # thermal conductivity
+  rho_saline: 1000 kg/m^3          # density
+  cp_saline: 4000 J/(kg*K)         # specific heat capacity
+  # Glass (dish and slide); no electric physics.
+  k_glass: 1 W/(m*K)
+  rho_glass: 2000 kg/m^3
+  cp_glass: 800 J/(kg*K)
+  # Electrode metal; no electric physics (the potential is on the film faces).
+  k_steel: 10 W/(m*K)
+  rho_steel: 7000 kg/m^3
+  cp_steel: 400 J/(kg*K)
+  # Interfacial films.
+  sigma_film: 0.01 S/m
+  k_film: 0.3 W/(m*K)
+  rho_film: 1000 kg/m^3
+  cp_film: 1000 J/(kg*K)
+  # Insulating tape; no electric physics.
+  k_tape: 0.3 W/(m*K)
+  rho_tape: 1000 kg/m^3
+  cp_tape: 1000 J/(kg*K)
+  # Load and study.
+  V_dc: 5 V                        # potential of the film face of electrode 1 (electrode 2 grounded)
+  T_initial: 300 K                 # initial temperature, everywhere
+  t_end: 10 s                      # end of the transient
+  dt: 1 s                          # time step (backward Euler)
+  # Probes: (0, 0, z_gap_probe) the gap centre, (0, 0, z_above_probe) above it,
+  # (x_far_probe, 0, z_far_probe) away from the electrodes.
+  z_gap_probe: 1.5 mm
+  z_above_probe: 3 mm
+  x_far_probe: 25 mm
+  z_far_probe: 2 mm
