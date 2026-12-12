@@ -102,7 +102,7 @@ exists and that `value` has the variable's dimension.
 - At an instant, after the step is accepted (and the state variables advanced), each event
   due evaluates its `value` and sets its variable, in the order of the model file. The
   equations use the new value from the next step on.
-- Every change (study, event, variable, time, value in SI) is listed under `events` in the
+- Every change (study, event, variable, time, value in SI) is listed under `engine.events` in the
   run's `manifest.json`, and `omphys report` shows them.
 - Not yet available: physics solved together with others in a coupled group, physics with
   inertia, and events triggered by a condition (only given instants).

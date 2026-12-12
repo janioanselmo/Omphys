@@ -58,8 +58,10 @@ result; the run says what happened.
    the next step on, which is exact for piecewise-constant data in time and is the usual
    meaning of a discrete state.
 
-5. **Manifest.** Every change is listed under `events` (study, event, variable, time,
-   value in SI).
+5. **Manifest.** Every change is listed under `engine.events` (study, event, variable,
+   time, value in SI), next to the other records of the engine (`time_steps`,
+   `coupling`, ...); corrected from `events` on 12/12/2026, the text had left out the
+   `engine` section the backend writes it to.
 
 6. **Scope.** Events belong to one physics with first-order transient steps, quasi-static
    ones included. Not yet: physics solved together in a coupled cluster, and physics with

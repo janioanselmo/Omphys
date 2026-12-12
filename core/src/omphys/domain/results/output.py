@@ -106,8 +106,9 @@ class OutputSettings:
     Parameters
     ----------
     formats : tuple of OutputFormat, optional
-        File formats, in the order given; at least one, no repeats. XDMF
-        alone by default.
+        File formats, in the order given, no repeats. XDMF alone by default;
+        empty for a run that writes no field files (probes, region series,
+        region integrals and the manifest are still written).
     acceleration : bool, optional
         Also write the acceleration of fields solved with inertia (second order
         in time, ADR 0028), in ``<stem>_acceleration`` files next to the field
@@ -125,7 +126,7 @@ class OutputSettings:
     Raises
     ------
     InvariantViolationError
-        If there is no format or one repeats, or a field repeats in
+        If a format repeats, or a field repeats in
         ``region_aggregates``, or a name in ``region_integrals``.
     """
 
@@ -145,9 +146,6 @@ class OutputSettings:
             raise InvariantViolationError(msg)
         if len(set(self.region_aggregates)) != len(self.region_aggregates):
             msg = "output.region_aggregates repeats a field"
-            raise InvariantViolationError(msg)
-        if not self.formats:
-            msg = "output needs at least one format"
             raise InvariantViolationError(msg)
         seen: list[OutputFormat] = []
         for item in self.formats:
