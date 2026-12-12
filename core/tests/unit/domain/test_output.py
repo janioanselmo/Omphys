@@ -43,9 +43,11 @@ def test_format_names_are_the_model_file_names() -> None:
     assert [f.value for f in OutputFormat] == ["xdmf", "vtk"]
 
 
-def test_formats_are_needed() -> None:
-    with pytest.raises(InvariantViolationError, match="at least one format"):
-        OutputSettings(())
+def test_no_format_writes_no_field_files() -> None:
+    settings = OutputSettings(())
+    assert settings.formats == ()
+    assert not settings.writes(OutputFormat.XDMF)
+    assert not settings.writes(OutputFormat.VTK)
 
 
 def test_formats_do_not_repeat() -> None:

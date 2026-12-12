@@ -1,7 +1,9 @@
 """Write solved fields: XDMF and/or VTK for every viewer and, for high-order fields, VTX.
 
 The model's ``output.formats`` choose XDMF (``<stem>.xdmf`` + ``<stem>.h5``,
-the default) and VTK (``<stem>.pvd``, see :func:`vtk_files`). Both hold only
+the default) and VTK (``<stem>.pvd``, see :func:`vtk_files`); with none
+(``formats: []``) the writers open no file and :meth:`FieldOutput.write` only
+counts the instant, so probes and region series still follow it. Both hold only
 fields of the mesh's geometry degree (P1 on a linear mesh): a field of another
 degree is interpolated into that space before it is written, so the files keep
 its values at the mesh nodes and lose the higher-order part between them. A
@@ -135,6 +137,21 @@ def output_files(
     if OutputFormat.VTK in formats:
         files += vtk_files(directory, stem, instants, processes)
     return tuple(files)
+
+
+def mode_file(
+    directory: Path, stem: str, formats: tuple[OutputFormat, ...] = DEFAULT_FORMATS
+) -> Path | None:
+    """File that holds the mode shapes of an eigenvalue step, for the manifest.
+
+    ``<stem>.xdmf`` with XDMF among the formats, else ``<stem>.pvd`` with VTK,
+    else ``None`` (``output.formats: []`` writes no field files).
+    """
+    if OutputFormat.XDMF in formats:
+        return directory / f"{stem}.xdmf"
+    if OutputFormat.VTK in formats:
+        return directory / f"{stem}.pvd"
+    return None
 
 
 class FieldOutput:

@@ -7,7 +7,12 @@ from pathlib import Path
 import pytest
 
 from omphys.domain.results import OutputFormat
-from omphys.infrastructure.fenicsx.output import output_files, vtk_files, writes_lossless
+from omphys.infrastructure.fenicsx.output import (
+    mode_file,
+    output_files,
+    vtk_files,
+    writes_lossless,
+)
 
 
 @pytest.mark.parametrize(
@@ -92,3 +97,23 @@ def test_vtk_alone_writes_no_xdmf_file(tmp_path: Path) -> None:
     )
     # The lossless VTX folder goes with XDMF (Jânio, 08/12/2026): none with VTK alone.
     assert tmp_path / "s.bp" not in output_files(tmp_path, "s", lossless=True, formats=vtk)
+
+
+def test_no_format_gives_no_files(tmp_path: Path) -> None:
+    assert output_files(tmp_path, "main_heat", lossless=True, formats=(), instants=3) == ()
+
+
+@pytest.mark.parametrize(
+    ("formats", "name"),
+    [
+        ((OutputFormat.XDMF,), "modes.xdmf"),
+        ((OutputFormat.VTK, OutputFormat.XDMF), "modes.xdmf"),
+        ((OutputFormat.VTK,), "modes.pvd"),
+        ((), None),
+    ],
+)
+def test_the_mode_shapes_file_follows_the_formats(
+    tmp_path: Path, formats: tuple[OutputFormat, ...], name: str | None
+) -> None:
+    expected = None if name is None else tmp_path / name
+    assert mode_file(tmp_path, "modes", formats) == expected

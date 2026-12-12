@@ -179,3 +179,16 @@ def test_no_spurious_rate_from_the_fixed_ends_and_modes_are_written(
     if MPI.COMM_WORLD.rank == 0:
         written = xdmf.read_text(encoding="utf-8")
         assert all(f'Value="{n}"' in written for n in (1, 2, 3, 4)), written[-600:]
+
+
+def test_modes_without_field_files(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    name = "slab_no_files"
+    text = _slab(name, 1, L / 40, 2) + "output: {formats: []}\n"
+    modes, manifest = _modes(write_model(name, text), shared_dir / name)
+    assert [m.number for m in modes] == [1, 2]
+    assert modes[0].eigenvalue == pytest.approx(_exact(1), rel=2e-2)
+    assert all(m.file is None for m in modes)  # output.formats: [] writes no mode shapes
+    assert all("file" not in e for e in manifest["modes"])  # type: ignore[attr-defined]
+    assert not list((shared_dir / name).glob("decay_heat.*"))

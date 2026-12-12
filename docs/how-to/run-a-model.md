@@ -79,6 +79,14 @@ Open the `.pvd` in ParaView or in FreeCAD's FEM workbench, which cannot read
 XDMF (ADR 0021). The files are ASCII: prefer XDMF alone for large transient
 runs. See [Output](../reference/model-file.md#output).
 
+### No field files (`formats: []`)
+
+A long transient run may write gigabytes of fields that nobody opens when the
+results are read from probes and region series. `output: {formats: []}` writes
+no field file (no `.xdmf`, `.bp` or `.pvd`); probes, `<stem>_regions.csv`,
+region integrals and aggregates, events and `manifest.json` are written as
+usual, at the same instants.
+
 ### Choose the element degree
 
 A physics is solved with linear (P1) elements unless its model asks for more.
@@ -269,6 +277,18 @@ and failed steps and the smallest and largest step (`time_step_min_s`,
 `time_step_max_s`). If a Newton step fails, the step is retried smaller; if
 the step falls below `min_step`, the run stops and says at which time. All
 keys are in the [model file reference](../reference/model-file.md#time-stepping).
+
+The tolerance is relative to the largest value of the field, so a field that
+is zero, or crosses zero (a voltage between pulses, a displacement that
+oscillates), leaves the controller nothing to be relative to: the steps
+shrink until they hit `min_step` or the run crawls (picoseconds for a voltage
+of microvolts). Add `absolute_tolerance` in the unit of the field: a step
+passes when its error is at most `absolute_tolerance + tolerance * max|field|`,
+so near zero the absolute part sets the step:
+
+```yaml
+  adaptive: {tolerance: 1e-4, absolute_tolerance: 1 mV}
+```
 
 Nonlinear problems, such as heat with surface radiation, are solved with
 Newton's method (PETSc SNES with line search), in stationary and transient
