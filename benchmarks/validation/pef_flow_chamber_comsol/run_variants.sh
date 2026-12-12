@@ -5,7 +5,7 @@
 # Stage 2b (cell scale, compared by compare_micro.py; OMPHYS_COMSOL_E4 for the export E4):
 #   bash run_variants.sh micro_far_L1 micro_far_L2 micro_far_L3 micro_L1 micro_L2 micro_L3
 # Stage 3 (electroporation, compared by compare_ep.py; OMPHYS_COMSOL_E5 for the export E5):
-#   bash run_variants.sh ep_L1 ep_L2 ep_L1_dt5
+#   bash run_variants.sh ep_L1_e1 ep_L1_e05 ep_L2_e1   # also ep_L1, ep_L1_dt5, ep_L2 (10 ns edges)
 # Models go to runs/ and results to results/<variant> (both git-ignored).
 set -euo pipefail
 case_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

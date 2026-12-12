@@ -94,6 +94,12 @@ class Discretization:
     ----------
     degree : int, optional
         Polynomial degree of the fields, at least 1; 1 (P1) by default.
+    quadrature_degree : int, optional
+        Degree of the quadrature of every integral of the physics, at least 1.
+        By default (``None``) the degree of each integrand is estimated, which
+        is exact for polynomial integrands but grows with every nested
+        non-polynomial function (a conductivity ``exp`` of a gradient): fixing
+        it bounds the cost of such forms (e.g. ``2 * degree`` for a P2 field).
     sections : tuple of (Identifier, object), optional
         Settings blocks of the physics' own methods, already read by their
         :class:`DiscretizationSection`; unique names, sorted.
@@ -101,15 +107,18 @@ class Discretization:
     Raises
     ------
     InvariantViolationError
-        If the degree is not a whole number of at least 1, or a section repeats.
+        If a degree is not a whole number of at least 1, or a section repeats.
     """
 
     degree: int = DEFAULT_DEGREE
     sections: tuple[tuple[Identifier, object], ...] = ()
+    quadrature_degree: int | None = None
 
     def __post_init__(self) -> None:
-        """Validate the degree and the section names."""
+        """Validate the degrees and the section names."""
         check_degree(self.degree)
+        if self.quadrature_degree is not None:
+            check_degree(self.quadrature_degree, what="quadrature degree")
         names = [name for name, _ in self.sections]
         if len(set(names)) != len(names):
             msg = "a discretization section is given more than once"

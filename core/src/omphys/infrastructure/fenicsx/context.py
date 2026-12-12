@@ -908,6 +908,17 @@ class FenicsxContext:
 
         return ufl.SpatialCoordinate(self.mesh)[0]
 
+    @property
+    def quadrature(self) -> dict[str, int]:
+        """Metadata of the physics' measures: the quadrature degree, if the model fixes it.
+
+        Empty when ``discretization.quadrature_degree`` is not given: UFL then
+        estimates the degree of each integrand, which grows without bound with
+        nested non-polynomial functions (``exp`` of ``exp`` of a P2 gradient).
+        """
+        degree = self.setup.discretization.quadrature_degree
+        return {} if degree is None else {"quadrature_degree": degree}
+
     def _weighted(self, measure: Any) -> Any:
         """Add the weight ``2 pi r`` to a measure on axisymmetric models."""
         import math
@@ -1060,7 +1071,9 @@ class FenicsxContext:
         """
         import ufl
 
-        measure = ufl.Measure("dx", domain=self.mesh, subdomain_data=self.cell_tags)
+        measure = ufl.Measure(
+            "dx", domain=self.mesh, subdomain_data=self.cell_tags, metadata=self.quadrature
+        )
         tags = tuple(self.region_tag(r) for r in (tuple(regions) or self.regions()))
         return self._weighted(measure(tags))
 
@@ -1073,7 +1086,9 @@ class FenicsxContext:
         """
         import ufl
 
-        measure = ufl.Measure("ds", domain=self.mesh, subdomain_data=self.facet_tags)
+        measure = ufl.Measure(
+            "ds", domain=self.mesh, subdomain_data=self.facet_tags, metadata=self.quadrature
+        )
         return self._weighted(measure(tuple(self.facet_tag(b) for b in boundaries)))
 
     def exterior_subdomain(self, name: Identifier) -> tuple[int, Any]:
@@ -1092,7 +1107,9 @@ class FenicsxContext:
 
         import ufl
 
-        measure = ufl.Measure("dS", domain=self.mesh, subdomain_data=self._interface_data)
+        measure = ufl.Measure(
+            "dS", domain=self.mesh, subdomain_data=self._interface_data, metadata=self.quadrature
+        )
         restricted = measure(tuple(self.interface_tag(i) for i in interfaces))
         if not self.axisymmetric:
             return restricted

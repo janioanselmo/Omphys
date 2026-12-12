@@ -216,7 +216,9 @@ def _fake_run(folder: Path) -> None:
             "value": 2.5e9,
         }
     ]
-    (folder / "manifest.json").write_text(json.dumps({"events": events}), encoding="utf-8")
+    (folder / "manifest.json").write_text(
+        json.dumps({"engine": {"events": events}}), encoding="utf-8"
+    )
 
 
 def test_read_run_joins_the_steps_and_builds_every_series(tmp_path: Path) -> None:
@@ -248,8 +250,9 @@ def test_e5_tables_columns_by_prefix_and_profiles(tmp_path: Path) -> None:
         "N_eq (1/m^2)",
         "aveop_mem(H_D2)",
         "maxop_mem(logNt)",
+        "Nt_pole probe ppb3 (1/m^2)",  # the grid's copy of the model's probe: not matched
     ]
-    rows = [[0, 0, "nan", 1e9, 1e9, 0, 0.3], [1e-6, 1, 1.5, 2e9, 1e9, 0.1, 0.5]]
+    rows = [[0, 0, "nan", 1e9, 1e9, 0, 0.3, 1e9], [1e-6, 1, 1.5, 2e9, 1e9, 0.1, 0.5, 2e9]]
     _write(tmp_path / "e5_case01_base_steps.csv", header, rows)
     _write(tmp_path / "e5_case01_base_grid.csv", header, rows)
     _write(tmp_path / "e5_case01_fine_steps.csv", header, rows)
@@ -321,6 +324,19 @@ def test_schedule_is_contiguous_fine_in_the_windows_and_ends_on_the_events() -> 
     fine = [x for s in segments if s.fine for x in (s.start, s.end)]
     windows = [x for t0 in STARTS for x in (t0 - 0.3e-6, t0 + WIDTH + 1e-6)]
     assert fine == pytest.approx(windows, abs=1e-15)
+
+
+def test_schedule_takes_the_edge_step_on_the_rising_edges() -> None:
+    events = [48e-6, 98e-6, 148e-6]
+    segments = build.ep_schedule(list(STARTS), WIDTH, END, events, 10e-9, 5e-6, dt_edge=1e-9)
+    for a, b in pairwise(segments):
+        assert a.end == b.start
+    edges = [s for s in segments if s.edge]
+    assert [x for s in edges for x in (s.start, s.end)] == pytest.approx(
+        [x for t0 in STARTS for x in (t0 - build.EP_EDGE[0], t0 + build.EP_EDGE[1])], abs=1e-15
+    )
+    assert all(s.fine and s.step <= 1e-9 * (1 + 1e-9) for s in edges)
+    assert all(s.step > 1e-9 for s in segments if not s.edge)
 
 
 def test_heaviside_expands_to_the_smoothed_step() -> None:

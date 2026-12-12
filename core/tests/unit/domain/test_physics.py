@@ -398,6 +398,14 @@ def test_discretization_defaults_to_p1() -> None:
     assert Discretization(2) == Discretization(2)
 
 
+def test_discretization_quadrature_degree() -> None:
+    assert Discretization(2).quadrature_degree is None
+    assert Discretization(2, quadrature_degree=4).quadrature_degree == 4
+    assert Discretization(2, quadrature_degree=4) != Discretization(2)
+    with pytest.raises(InvariantViolationError, match="quadrature degree must be at least 1"):
+        Discretization(2, quadrature_degree=0)
+
+
 @pytest.mark.parametrize(
     ("degree", "message"),
     [

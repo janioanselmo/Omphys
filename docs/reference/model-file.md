@@ -1082,6 +1082,15 @@ physics:
   methods here, such as `surface_to_surface` in heat transfer (see
   [Surface-to-surface radiation](#surface-to-surface-radiation)); any other key
   is reported with the ones available.
+- `quadrature_degree` (optional, a whole number of at least 1) fixes the degree of
+  the quadrature of every integral of the physics. Without it the degree is
+  estimated from each integrand: exact for polynomial ones, but every nested
+  non-polynomial function (`exp`, a power of a gradient) raises the estimate, and
+  a conductivity written as an expression of `norm(grad(...))` with several
+  exponentials can reach a thousand quadrature points per cell. Fixing it (for
+  instance `2 * degree`, or one more on axisymmetric models, whose weight `r`
+  adds one) bounds that cost; check the result against a higher value.
+  `manifest.json` records it next to the degree.
 - On the same mesh, a higher degree is more accurate for smooth solutions and
   costs more unknowns: about 4 times those of P1 for P2 and 9 times for P3 in
   2D (8 and 27 in 3D). A temperature that is a polynomial of the degree, or

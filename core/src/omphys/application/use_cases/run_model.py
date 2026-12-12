@@ -510,6 +510,8 @@ def _physics_entry(setup: PhysicsSetup) -> dict[str, Any]:
         "type": str(setup.interface.name),
         "discretization": {"degree": setup.discretization.degree},
     }
+    if setup.discretization.quadrature_degree is not None:
+        entry["discretization"]["quadrature_degree"] = setup.discretization.quadrature_degree
     if setup.interface.options:  # every option, the default where the model gives none
         entry["options"] = {str(o.name): setup.option(o.name) for o in setup.interface.options}
     parameters = {  # in SI, the default where the model gives none (ADR 0027 section 2)
