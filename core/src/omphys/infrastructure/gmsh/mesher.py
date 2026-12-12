@@ -11,13 +11,14 @@ from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import GmshCadMesher
 from omphys.infrastructure.gmsh.common import GmshPlan
+from omphys.infrastructure.gmsh.csg import GmshCsgMesher
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
 from omphys.infrastructure.gmsh.stl import GmshStlMesher, is_stl
 
 
 class GmshMesher:
-    """Mesh a primitive (``source.primitive``) or a CAD file (``source.cad``), or read a mesh.
+    """Mesh a primitive, shapes combined by booleans or a CAD file, or read a mesh.
 
     ``source.cad`` naming STL files (``.stl``) goes to the STL mesher; a
     ready-made Gmsh mesh (``source.mesh``) is read as it is. The mesh carries
@@ -60,7 +61,7 @@ class GmshBuilder(Protocol):
 
 
 def builder_for(source: Mapping[str, Any] | None) -> GmshBuilder:
-    """Return the adapter of the kind of ``geometry.source``: CAD, STL, mesh file or primitive.
+    """Return the adapter of the kind of ``geometry.source``: CAD, STL, mesh, primitive, shapes.
 
     Raises
     ------
@@ -75,9 +76,11 @@ def builder_for(source: Mapping[str, Any] | None) -> GmshBuilder:
         return GmshMeshFileReader()
     if source is not None and "primitive" in source:
         return GmshPrimitiveMesher()
+    if source is not None and "shapes" in source:
+        return GmshCsgMesher()
     msg = (
         "geometry.source is required to build the geometry: "
-        "a primitive (primitive: box), a CAD file (cad: part.step or part.stl) "
-        "or a Gmsh mesh (mesh: part.msh)"
+        "a primitive (primitive: box), shapes combined by booleans (shapes: ...), "
+        "a CAD file (cad: part.step or part.stl) or a Gmsh mesh (mesh: part.msh)"
     )
     raise SimulationError(msg)

@@ -1,0 +1,43 @@
+# Steady conduction in a hollow sphere built from two Gmsh spheres (ADR 0046).
+# Run it with:  omphys run examples/thermal/hollow_sphere/model.yaml
+# The solution is the radial one (see README.md): 333.33 K at r = 1.5 cm and
+# 251.3 W from the cavity to the outer surface.
+schema_version: 1
+name: hollow_sphere
+description: Steel shell between r = 1 cm (400 K) and r = 2 cm (300 K), from a difference of spheres.
+
+geometry:
+  space: 3d
+  regions: [wall]
+  boundaries: [cavity, surface]
+  source:
+    shapes:                         # named primitive shapes
+      ball: {primitive: sphere, radius: 2 cm}
+      hole: {primitive: sphere, radius: 1 cm}
+    regions:                        # each region from the shapes: union, difference, intersection
+      wall: {difference: [ball, hole]}
+    boundaries:                     # outer faces, by the side of the shape they lie on
+      cavity: hole.outer
+      surface: ball.outer
+
+mesh:
+  max_size: 2 mm
+
+materials:
+  steel:
+    regions: wall
+    properties:
+      thermal_conductivity: 10 W/(m*K)   # illustrative
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: temperature, boundaries: cavity, temperature: 400 K}
+      - {type: temperature, boundaries: surface, temperature: 300 K}
+
+studies:
+  steady:
+    steps:
+      - type: stationary

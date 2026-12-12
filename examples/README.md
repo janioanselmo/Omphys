@@ -7,6 +7,7 @@ and a short README explaining what it shows.
 | --- | --- |
 | [`thermal/steel_wall`](thermal/steel_wall/README.md) | Steady conduction with fixed temperature and convection, against the 1D analytical solution. |
 | [`thermal/pipe_insulation`](thermal/pipe_insulation/README.md) | Axisymmetric (r, z) model of a pipe's insulation with convection, against the radial analytical solution. |
+| [`thermal/hollow_sphere`](thermal/hollow_sphere/README.md) | Hollow sphere built from two Gmsh spheres by a boolean difference (ADR 0046), boundaries named by the sphere they lie on, against the radial solution. |
 | [`thermal/layered_plate`](thermal/layered_plate/README.md) | Two-layer plate from a STEP file: regions from CAD solid names, boundaries by plane, against the analytical solution. |
 | [`thermal/copper_slab`](thermal/copper_slab/model.yaml) | Transient conduction with fixed temperature and convection, written every minute for 10 minutes; copper reaches steady state within the first step (the tutorial shows how to watch the warm-up). |
 | [`thermal/radiant_oven`](thermal/radiant_oven/README.md) | Surface-to-surface radiation: a heater radiating to a load in a closed cavity, one patch per facet; the net radiation balances the heater's power. |

@@ -417,7 +417,8 @@ def _add_geometry_sources(defs: dict[str, JsonSchema], sources: Sequence[type[Ba
     source = defs["GeometryDoc"]["properties"]["source"]
     source["anyOf"] = [*refs, {"type": "null"}]
     source["description"] = (
-        "How the geometry is built: a CAD file, STL files, a Gmsh mesh file or a Gmsh primitive."
+        "How the geometry is built: a CAD file, STL files, a Gmsh mesh file, a Gmsh primitive "
+        "or Gmsh shapes combined by union, difference and intersection."
     )
 
 
