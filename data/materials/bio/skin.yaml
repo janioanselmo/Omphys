@@ -5,10 +5,12 @@
 # 8) W/(m*K); perfusion 106 (49-175; 12) mL/(min*kg); metabolic heat 1.65 (0.759-2.70) W/kg;
 # low-frequency conductivity 0.148 (0.0565-0.25; 7) S/m.
 #
-# Perfusion (ADR 0032, answer 3): stored in 1/s from the per-mass value read in the source,
-# thermoneutral human forearm skin 0.04-0.05 mL/(min*g); the lower value, with the density of
-# this file:
-#   0.04 mL/(min*g) = 40e-6 m^3/(min*kg) * 1109 kg/m^3 / 60 s/min = 7.3933e-4 1/s
+# Perfusion: the IT'IS average, so that every tissue of this library takes its perfusion from
+# the same compilation (decision, Jânio, 12/12/2026; it replaces Holmes' thermoneutral forearm
+# value, 0.04 mL/(min*g) = 7.3933e-4 1/s, about 2.6 times lower), in 1/s with this file's density:
+#   106 mL/(min*kg) = 106e-6 m^3/(min*kg) * 1109 kg/m^3 / 60 s/min = 1.95923e-3 1/s
+# Holmes, "Thermal Properties", Appendix B (https://users.ece.utexas.edu/~valvano/research/Thermal.pdf)
+# gives 0.04-0.05 mL/(min*g) for thermoneutral forearm skin.
 # Skin perfusion is regulated: about 0.02 mL/(min*g) in the cold and 0.20 or more in heat
 # (same source), so a thermoregulation study should give its own value.
 # Metabolic heat: 1.65 W/kg * 1109 kg/m^3 = 1829.85 W/m^3 (IT'IS).
@@ -55,9 +57,9 @@ properties:
     valid_for: {temperature: ["37 degC", "37 degC"]}
     reference: itis
   blood_perfusion_rate:
-    value: "7.3933e-4 1/s"
+    value: "1.95923e-3 1/s"
     valid_for: {temperature: ["37 degC", "37 degC"]}
-    reference: holmes_perfusion
+    reference: itis
   metabolic_heat:
     value: "1829.85 W/m^3"
     valid_for: {temperature: ["37 degC", "37 degC"]}
@@ -85,12 +87,6 @@ references:
       approaches and numerical models", Burns 43(5):909-932, 2017, Table 8 (Henriques: all T,
       Delta E 6.27e8 J/kmol, A 3.1e98 1/s). Read 11/12/2026.
     doi: "10.1016/j.burns.2016.11.014"
-  holmes_perfusion:
-    citation: >-
-      K. R. Holmes, "Thermal Properties", Appendix B (blood perfusion), pp. 11-12: human forearm
-      skin at thermoneutrality 0.04-0.05 mL/(min*g), which Holmes takes from J. M. Johnson et
-      al., Fed. Proc. 45:2841-2850, 1986 (not read). Read 10/12/2026.
-    url: https://users.ece.utexas.edu/~valvano/research/Thermal.pdf
   itis:
     citation: >-
       P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin,
