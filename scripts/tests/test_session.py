@@ -267,3 +267,149 @@ def test_ship_keeps_a_dirty_worktree(monkeypatch: pytest.MonkeyPatch) -> None:
     assert code == 1
     assert report[-1].endswith("com mudanças: mantido")
     assert not any(c.startswith(("git worktree remove", "git branch -d")) for c in fake.calls)
+
+
+# ------------------------------------------------------------------------------------- procs
+NOW = session.dt.datetime(2026, 12, 12, 19, 0)
+
+
+def _ago(**kw: float) -> Any:
+    return NOW - session.dt.timedelta(**kw)
+
+
+def _shell(script: str) -> str:
+    """A command line shaped like the ones the Claude Code harness gives Git Bash."""
+    return (
+        '"C:\\Program Files\\Git\\bin\\bash.exe" -c "source \'/c/Users/u/.claude/shell-snapshots/'
+        f"s.sh' 2>/dev/null || true && {{ eval '{script}' < /dev/null; }} && pwd\""
+    )
+
+
+class FakeOracle:
+    def __init__(self, prs: dict[int, str], files: dict[str, Any]) -> None:
+        self.prs = prs
+        self.files = files
+        self.asked: list[int] = []
+
+    def pr_state(self, number: int) -> str | None:
+        self.asked.append(number)
+        return self.prs.get(number)
+
+    def mtime(self, path: str) -> Any:
+        return self.files.get(path)
+
+
+def _procs() -> list[Any]:
+    proc = session.Proc
+    loop = 'cd \\"F:/Repo\\" && sleep 60; while gh pr checks 286 --required; do sleep 60; done'
+    return [
+        proc(100, 1, "claude.exe", _ago(days=1), "claude"),
+        proc(4, 0, "explorer.exe", _ago(days=2), "explorer"),
+        # live loop waiting on an open PR; its sleep was forked by a vanished MSYS subshell
+        proc(200, 100, "bash.exe", _ago(minutes=10), _shell(loop)),
+        proc(201, 200, "bash.exe", _ago(minutes=10), _shell(loop), 5000, 1, 5000),
+        proc(202, 999, "sleep.exe", _ago(seconds=20), "sleep.exe 60", 5001, 5000, 5000),
+        # orphaned Monitor pipeline: tail -F on a log idle for hours
+        proc(
+            300,
+            998,
+            "tail.exe",
+            _ago(hours=10),
+            '"C:\\G\\tail.exe" -n 0 -F "/f/logs/run.log"',
+            6001,
+            6000,
+            6000,
+        ),
+        proc(301, 997, "grep.exe", _ago(hours=10), "grep.exe done", 6002, 6000, 6000),
+        # young sleep with no MSYS link: transient
+        proc(400, 996, "sleep.exe", _ago(seconds=30), "sleep.exe 5"),
+        # this very command
+        proc(500, 100, "bash.exe", _ago(minutes=1), _shell("uv run session.py procs")),
+        proc(501, 500, "python.exe", _ago(minutes=1), "python scripts/session.py procs"),
+        # too old
+        proc(600, 100, "bash.exe", _ago(hours=5), _shell("while true; do sleep 300; done")),
+        # waits on a merged PR
+        proc(700, 100, "powershell.exe", _ago(minutes=30), "powershell -Command gh pr view 287"),
+        # a process of the user outside Claude Code
+        proc(800, 4, "bash.exe", _ago(hours=9), "bash --login"),
+    ]
+
+
+def _classified(**files: Any) -> dict[int, Any]:
+    procs = _procs()
+    groups = session.group_processes(procs, NOW, self_pid=501)
+    oracle = FakeOracle({286: "OPEN", 287: "MERGED"}, files)
+    out = session.classify(groups, NOW, session.dt.timedelta(hours=4), oracle)
+    return {g.root.pid: g for g in out}
+
+
+def test_procs_groups_by_root_shell_and_links_msys_forks() -> None:
+    groups = _classified()
+    assert set(groups) == {200, 300, 400, 500, 600, 700}
+    assert {p.pid for p in groups[200].members} == {200, 201, 202}
+    assert {p.pid for p in groups[300].members} == {300, 301}
+    assert groups[300].kind == "órfão"
+    assert groups[400].kind == "transitório"
+    assert groups[500].own
+
+
+def test_procs_marks_stale_with_reasons() -> None:
+    groups = _classified(**{"F:/logs/run.log": _ago(hours=3)})
+    assert not groups[200].stale  # PR 286 still open
+    assert not groups[400].stale and not groups[500].stale
+    assert groups[600].reasons == ["idade 5h00 > 4h00"]
+    assert groups[700].reasons == ["espera o PR #287, já MERGED"]
+    assert groups[300].reasons == ["idade 10h00 > 4h00", "log run.log parado há 3h00"]
+
+
+def test_procs_recent_log_keeps_a_loop_alive() -> None:
+    procs = [
+        session.Proc(1, 0, "claude.exe", _ago(days=1), "claude"),
+        session.Proc(2, 1, "bash.exe", _ago(hours=2), _shell('tail -f \\"/f/r/a.log\\" | grep x')),
+    ]
+    groups = session.group_processes(procs, NOW, self_pid=0)
+    oracle = FakeOracle({}, {"F:/r/a.log": _ago(minutes=5)})
+    (g,) = session.classify(groups, NOW, session.dt.timedelta(hours=4), oracle)
+    assert not g.stale
+    oracle = FakeOracle({}, {"F:/r/a.log": _ago(minutes=90)})
+    (g,) = session.classify(groups, NOW, session.dt.timedelta(hours=4), oracle)
+    assert g.reasons == ["log a.log parado há 1h30"]
+
+
+def test_procs_summary_is_the_eval_script() -> None:
+    cmd = _shell("cd \\\"F:/R\\\" && echo '\\\"'\\\"'x'\\\"'\\\"'")
+    assert session.summary(cmd) == "cd \"F:/R\" && echo 'x'"
+
+
+def test_procs_parsers() -> None:
+    rows = json.dumps(
+        [
+            {
+                "ProcessId": 7,
+                "ParentProcessId": 1,
+                "Name": "a.exe",
+                "CreationDate": "/Date(1797113603502)/",
+                "CommandLine": None,
+            }
+        ]
+    )
+    (p,) = session.parse_cim(rows)
+    assert (p.pid, p.ppid, p.cmd) == (7, 1, "") and p.start is not None
+    ps_w = (
+        "      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND\n"
+        "  4194308       0       0          4  ?              0   Dec 11 System\n"
+        "    68646   68361   68361      14392  ?         197609 19:19:38 /usr/bin/sleep\n"
+    )
+    assert session.parse_ps_w(ps_w) == {14392: (68646, 68361, 68361)}
+    wsl = "  12  7200 mpirun mpirun -n 2 python x.py\n  13  10 bash bash\n"
+    (w,) = session.parse_wsl_ps("Ubuntu", wsl)
+    assert (w.pid, w.age, w.cmd) == (12, session.dt.timedelta(hours=2), "mpirun -n 2 python x.py")
+
+
+def test_procs_log_files_and_paths() -> None:
+    text = 'tail -n +1 -F "/f/A B/x.txt" run.log | grep y; cat "C:/z/q.log"'
+    assert session.log_files(text) == ["/f/A B/x.txt", "run.log", "C:/z/q.log"]
+    assert session.windows_path("/f/A B/x.txt", None) == "F:/A B/x.txt"
+    assert session.windows_path("run.log", "F:/Repo") == "F:/Repo/run.log"
+    assert session.windows_path("run.log", None) is None
+    assert session.fmt_age(session.dt.timedelta(days=2, hours=4)) == "2d04h"

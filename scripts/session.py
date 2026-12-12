@@ -13,6 +13,8 @@ Usage (from the repository root)::
     uv run python scripts/session.py falta ID "what is left"  # replace the Falta text
     uv run python scripts/session.py close ID "proof"  # ticket FECHADO, into today's table
     uv run python scripts/session.py ship 123   # wait checks, merge, clean branch and worktree
+    uv run python scripts/session.py procs      # background loops of Claude Code; PARADO marked
+    uv run python scripts/session.py procs --kill-stale  # stop only the PARADO, by root PID tree
 
 The editing commands write ``FILA.md`` without reading it into the conversation: they keep the
 line endings, write UTF-8 without BOM, escape ``|`` and run the gate, undoing the write when the
@@ -26,9 +28,13 @@ because the queue is written in Portuguese.
 from __future__ import annotations
 
 import argparse
+import base64
+import contextlib
 import datetime as dt
 import json
+import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -36,6 +42,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 ROOT = Path(__file__).resolve().parent.parent
 GOVERNANCE = ROOT / "governance"
@@ -880,6 +887,460 @@ def cmd_ship(args: argparse.Namespace) -> int:
     return code
 
 
+# -------------------------------------------------------------------------------------- procs
+MSYS_OFFSET = 0x400000
+"""``ps -W`` shows a native Windows process with ``PID = WINPID + 0x400000``; smaller is MSYS."""
+SHELLS = ("bash.exe", "powershell.exe", "pwsh.exe")
+CLAUDE_MARK = "shell-snapshots"
+"""Text of every command line the Claude Code harness gives a shell (its snapshot file)."""
+TRANSIENT = dt.timedelta(minutes=2)
+LOG_IDLE = dt.timedelta(hours=1)
+FINISHED_PR = ("MERGED", "CLOSED")
+RE_PR = re.compile(r"\bgh\s+pr\s+(?:checks|view)\s+#?(\d+)")
+RE_EVAL = re.compile(r"eval '(.*)' < /dev/null", re.DOTALL)
+RE_CD = re.compile(r"""^\s*cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))""")
+RE_LOG = re.compile(
+    r"""(?:"([^"]+\.(?:log|out))"|'([^']+\.(?:log|out))'|([^\s'"|;&<>]+\.(?:log|out)))\b"""
+)
+RE_TAIL = re.compile(r"\btail(?:\.exe)?\"?\s+([^|;&]*)")
+WSL_NAMES = ("mpirun", "mpiexec", "python", "timeout")
+
+
+@dataclass(frozen=True, slots=True)
+class Proc:
+    """One Windows process, with its MSYS identity when ``ps -W`` knows it."""
+
+    pid: int
+    ppid: int
+    name: str
+    start: dt.datetime | None
+    cmd: str
+    msys_pid: int | None = None
+    msys_ppid: int | None = None
+    msys_pgid: int | None = None
+
+
+@dataclass(slots=True)
+class Group:
+    """A root shell (or an orphaned MSYS pipeline) and the processes under it."""
+
+    root: Proc
+    members: list[Proc]
+    kind: str  # "raiz", "órfão" or "transitório"
+    own: bool = False
+    reasons: list[str] | None = None
+
+    @property
+    def start(self) -> dt.datetime | None:
+        """Earliest known start of the group."""
+        starts = [p.start for p in self.members if p.start is not None]
+        return min(starts) if starts else None
+
+    @property
+    def stale(self) -> bool:
+        """Whether some rule marked the group PARADO."""
+        return bool(self.reasons)
+
+
+class Oracle(Protocol):
+    """What the classification asks outside the process list (injected in tests)."""
+
+    def pr_state(self, number: int) -> str | None:
+        """``OPEN``, ``MERGED``, ``CLOSED`` or ``None`` when unknown."""
+
+    def mtime(self, path: str) -> dt.datetime | None:
+        """Last modification of ``path`` or ``None`` when it does not exist."""
+
+
+class LiveOracle:
+    """Oracle backed by ``gh`` and the file system; answers are cached."""
+
+    def __init__(self) -> None:
+        self._prs: dict[int, str | None] = {}
+
+    def pr_state(self, number: int) -> str | None:
+        """State of a pull request through ``gh pr view``."""
+        if number not in self._prs:
+            rc, out = run(["gh", "pr", "view", str(number), "--json", "state", "--jq", ".state"])
+            self._prs[number] = out.strip() if rc == 0 and out.strip() else None
+        return self._prs[number]
+
+    def mtime(self, path: str) -> dt.datetime | None:
+        """Modification time of a file."""
+        try:
+            return dt.datetime.fromtimestamp(Path(path).stat().st_mtime)
+        except OSError:
+            return None
+
+
+def parse_cim_date(value: object) -> dt.datetime | None:
+    """``/Date(ms)/`` (Windows PowerShell 5.1) or ISO text (PowerShell 7) as local time."""
+    if not isinstance(value, str):
+        return None
+    m = re.search(r"Date\((-?\d+)", value)
+    if m:
+        return dt.datetime.fromtimestamp(int(m.group(1)) / 1000)
+    try:
+        parsed = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed.astimezone().replace(tzinfo=None) if parsed.tzinfo else parsed
+
+
+def parse_cim(text: str) -> list[Proc]:
+    """Read the processes from ``Get-CimInstance Win32_Process | ConvertTo-Json``."""
+    data = json.loads(text or "[]")
+    rows = data if isinstance(data, list) else [data]
+    return [
+        Proc(
+            int(r["ProcessId"]),
+            int(r["ParentProcessId"] or 0),
+            str(r.get("Name") or ""),
+            parse_cim_date(r.get("CreationDate")),
+            str(r.get("CommandLine") or ""),
+        )
+        for r in rows
+    ]
+
+
+def parse_ps_w(text: str) -> dict[int, tuple[int, int, int]]:
+    """``ps -W`` of MSYS as ``WINPID -> (PID, PPID, PGID)``, MSYS processes only."""
+    table: dict[int, tuple[int, int, int]] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or not all(p.isdigit() for p in parts[:4]):
+            continue
+        pid, ppid, pgid, winpid = (int(p) for p in parts[:4])
+        if pid != winpid + MSYS_OFFSET:
+            table[winpid] = (pid, ppid, pgid)
+    return table
+
+
+def attach_msys(procs: list[Proc], table: dict[int, tuple[int, int, int]]) -> list[Proc]:
+    """Copy the MSYS identity of each process from the ``ps -W`` table."""
+    out = []
+    for p in procs:
+        if p.pid in table:
+            pid, ppid, pgid = table[p.pid]
+            p = Proc(p.pid, p.ppid, p.name, p.start, p.cmd, pid, ppid, pgid)
+        out.append(p)
+    return out
+
+
+def summary(cmd: str) -> str:
+    """Return the script a shell runs: the text after ``eval '``, unescaped, on one line."""
+    m = RE_EVAL.search(cmd)
+    if m:
+        cmd = m.group(1).replace("'\\\"'\\\"'", "'").replace('\\"', '"')
+    else:
+        m2 = re.search(r"-EncodedCommand\s+(\S+)", cmd, re.IGNORECASE)
+        if m2:
+            with contextlib.suppress(ValueError):
+                cmd = base64.b64decode(m2.group(1)).decode("utf-16-le")
+        else:
+            cmd = re.sub(r'^"[^"]*\\([^\\"]+)"', r"\1", cmd)
+    return " ".join(cmd.split())
+
+
+def windows_path(path: str, cwd: str | None) -> str | None:
+    """Convert an MSYS (``/f/x``) or relative path to Windows; ``None`` if it cannot."""
+    m = re.match(r"^/([a-zA-Z])/(.*)$", path)
+    if m:
+        return f"{m.group(1).upper()}:/{m.group(2)}"
+    if re.match(r"^[a-zA-Z]:[/\\]", path):
+        return path
+    if path.startswith("/") or cwd is None:
+        return None
+    base = windows_path(cwd, None)
+    return f"{base.rstrip('/')}/{path}" if base else None
+
+
+def log_files(text: str) -> list[str]:
+    """Files a loop waits on: the targets of ``tail`` and every ``*.log``/``*.out`` named."""
+    found: list[str] = []
+    for m in RE_TAIL.finditer(text):
+        try:
+            words = shlex.split(m.group(1))
+        except ValueError:
+            words = m.group(1).split()
+        skip = False
+        for w in words:
+            if skip:
+                skip = False
+            elif w in ("-n", "-c", "--lines", "--bytes", "-s", "--pid"):
+                skip = True
+            elif not w.startswith(("-", "+")) and not w.isdigit():
+                found.append(w)
+    for m in RE_LOG.finditer(text):
+        found.append(next(g for g in m.groups() if g))
+    return list(dict.fromkeys(found))
+
+
+def _alive_parent(p: Proc, by_pid: dict[int, Proc], by_msys: dict[int, Proc]) -> Proc | None:
+    """Find the live parent of ``p``: by Windows PPID, else by MSYS PPID (MSYS forks)."""
+    parent = by_pid.get(p.ppid)
+    if (
+        parent is not None
+        and parent.pid != p.pid
+        and (p.start is None or parent.start is None or parent.start <= p.start)
+    ):
+        return parent
+    if p.msys_ppid is not None and p.msys_ppid != 1:
+        return by_msys.get(p.msys_ppid)
+    return None
+
+
+def group_processes(procs: list[Proc], now: dt.datetime, self_pid: int) -> list[Group]:
+    """Group the processes under their Claude Code root shell, plus orphaned MSYS pipelines.
+
+    A root is a shell whose parent is ``claude.exe``, or a shell with the harness mark whose
+    parent is gone (the session ended). An MSYS process whose chain ends at a dead parent is an
+    orphan, grouped by its MSYS process group; one younger than two minutes is transient.
+    """
+    by_pid = {p.pid: p for p in procs}
+    by_msys = {p.msys_pid: p for p in procs if p.msys_pid is not None}
+    roots: dict[int, Group] = {}
+    orphans: dict[tuple[str, int], Group] = {}
+    own_top: int | None = None
+    for p in procs:
+        chain = [p]
+        top = p
+        root: Proc | None = None
+        while True:
+            parent = _alive_parent(top, by_pid, by_msys)
+            if parent is not None and parent.name.lower() == "claude.exe":
+                root = top if top.name.lower() in SHELLS else None
+                break
+            if parent is None or parent in chain or len(chain) > 64:
+                if top.name.lower() in SHELLS and CLAUDE_MARK in top.cmd:
+                    root = top
+                break
+            top = parent
+            chain.append(parent)
+        if p.pid == self_pid:
+            own_top = top.pid
+        if root is not None:
+            roots.setdefault(root.pid, Group(root, [], "raiz")).members.append(p)
+        elif top.msys_pid is not None and _alive_parent(top, by_pid, by_msys) is None:
+            key = ("pgid", top.msys_pgid if top.msys_pgid is not None else top.pid)
+            group = orphans.setdefault(key, Group(top, [], "órfão"))
+            group.members.append(p)
+            if p.start and group.root.start and p.start < group.root.start:
+                group.root = p
+        elif top.name.lower() == "sleep.exe" and p is top:
+            orphans.setdefault(("pid", p.pid), Group(p, [p], "órfão"))
+    groups = list(roots.values()) + list(orphans.values())
+    for g in groups:
+        g.members.sort(key=lambda q: q.start or now)
+        g.own = own_top is not None and any(q.pid == own_top for q in g.members)
+        if g.kind == "órfão" and g.start is not None and now - g.start < TRANSIENT:
+            g.kind = "transitório"
+    return sorted(groups, key=lambda g: g.start or now)
+
+
+def classify(
+    groups: list[Group], now: dt.datetime, max_age: dt.timedelta, oracle: Oracle
+) -> list[Group]:
+    """Mark PARADO, with reasons, the groups too old or waiting on a finished PR or dead log."""
+    for g in groups:
+        reasons: list[str] = []
+        if g.own or g.kind == "transitório":
+            g.reasons = reasons
+            continue
+        if g.start is not None and now - g.start > max_age:
+            reasons.append(f"idade {fmt_age(now - g.start)} > {fmt_age(max_age)}")
+        texts = [summary(g.root.cmd)] + [summary(q.cmd) for q in g.members if q is not g.root]
+        text = " ; ".join(texts)
+        for number in dict.fromkeys(int(n) for n in RE_PR.findall(text)):
+            state = oracle.pr_state(number)
+            if state in FINISHED_PR:
+                reasons.append(f"espera o PR #{number}, já {state}")
+        m = RE_CD.match(texts[0])
+        cwd = next((x for x in m.groups() if x), None) if m else None
+        times = []
+        for name in log_files(text):
+            path = windows_path(name, cwd)
+            when = oracle.mtime(path) if path else None
+            if when is not None:
+                times.append((when, name))
+        if times and all(now - when > LOG_IDLE for when, _ in times):
+            when, name = max(times)
+            reasons.append(f"log {Path(name).name} parado há {fmt_age(now - when)}")
+        g.reasons = reasons
+    return groups
+
+
+def fmt_age(delta: dt.timedelta) -> str:
+    """``12min``, ``5h03`` or ``2d04h``."""
+    minutes = max(int(delta.total_seconds() // 60), 0)
+    if minutes < 60:
+        return f"{minutes}min"
+    hours, minutes = divmod(minutes, 60)
+    if hours < 24:
+        return f"{hours}h{minutes:02d}"
+    days, hours = divmod(hours, 24)
+    return f"{days}d{hours:02d}h"
+
+
+def _ps_exe() -> str | None:
+    """Locate the MSYS ``ps`` of Git for Windows (the one with ``-W``), if any."""
+    candidates = [shutil.which("ps")]
+    git = shutil.which("git")
+    if git:
+        candidates.append(str(Path(git).resolve().parent.parent / "usr" / "bin" / "ps.exe"))
+    candidates.append(r"C:\Program Files\Git\usr\bin\ps.exe")
+    for c in candidates:
+        if c and Path(c).is_file() and "usr" in Path(c).parts:
+            return c
+    return None
+
+
+def windows_processes() -> tuple[list[Proc], bool]:
+    """All Windows processes, with MSYS identities when ``ps -W`` runs; and whether it ran."""
+    rc, out = run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "Get-CimInstance Win32_Process | Select ProcessId,ParentProcessId,Name,"
+            "CreationDate,CommandLine | ConvertTo-Json",
+        ]
+    )
+    if rc != 0:
+        raise RuntimeError(out[:200])
+    procs = parse_cim(out[out.find("[") :])
+    ps = _ps_exe()
+    if ps is None:
+        return procs, False
+    rc, out = run([ps, "-W"])
+    return (attach_msys(procs, parse_ps_w(out)), True) if rc == 0 else (procs, False)
+
+
+@dataclass(frozen=True, slots=True)
+class WslProc:
+    """A process of the user in a running WSL distribution."""
+
+    distro: str
+    pid: int
+    age: dt.timedelta
+    cmd: str
+
+
+def _decode(raw: bytes) -> str:
+    """``wsl.exe`` answers in UTF-16; Linux commands in UTF-8."""
+    return raw.decode("utf-16-le" if b"\x00" in raw else "utf-8", errors="replace")
+
+
+def _wsl(args: list[str], timeout: float = 30) -> tuple[int, str]:
+    """Run ``wsl.exe`` with a deadline."""
+    exe = shutil.which("wsl")
+    if exe is None:
+        return 127, ""
+    try:
+        proc = subprocess.run([exe, *args], capture_output=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        return 124, ""
+    return proc.returncode, _decode(proc.stdout)
+
+
+def parse_wsl_ps(distro: str, text: str) -> list[WslProc]:
+    """``ps -o pid=,etimes=,comm=,args=`` rows of interest (MPI, Python, ``timeout``)."""
+    rows = []
+    for line in text.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 4 or not parts[0].isdigit() or not parts[1].isdigit():
+            continue
+        if parts[2].startswith(WSL_NAMES):
+            rows.append(
+                WslProc(distro, int(parts[0]), dt.timedelta(seconds=int(parts[1])), parts[3])
+            )
+    return rows
+
+
+def wsl_processes() -> list[WslProc]:
+    """MPI, Python and ``timeout`` processes of the user in each running distribution."""
+    rc, out = _wsl(["-l", "--running", "-q"])
+    if rc != 0:
+        return []
+    rows: list[WslProc] = []
+    for distro in (d.strip().strip("\x00") for d in out.splitlines()):
+        if not distro:
+            continue
+        _, text = _wsl(
+            ["-d", distro, "-e", "sh", "-c", 'ps -o pid=,etimes=,comm=,args= -u "$(id -u)"']
+        )
+        rows.extend(parse_wsl_ps(distro, text))
+    return rows
+
+
+def _short(text: str, width: int) -> str:
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def describe(group: Group) -> str:
+    """Return the command of a root shell, or the pipeline of an orphan group."""
+    if group.kind == "raiz":
+        return summary(group.root.cmd)
+    return " | ".join(summary(q.cmd) for q in group.members)
+
+
+def print_groups(groups: list[Group], now: dt.datetime) -> None:
+    """Table of the groups."""
+    print(f"{'RAIZ':>6}  {'INÍCIO':<11} {'IDADE':>6} {'N':>2}  {'ESTADO':<11} COMANDO / MOTIVO")
+    for g in groups:
+        start = g.start.strftime("%d/%m %H:%M") if g.start else "?"
+        age = fmt_age(now - g.start) if g.start else "?"
+        if g.own:
+            state = "próprio"
+        elif g.stale:
+            state = "PARADO"
+        else:
+            state = {"raiz": "vivo"}.get(g.kind, g.kind)
+        print(
+            f"{g.root.pid:>6}  {start:<11} {age:>6} {len(g.members):>2}  {state:<11} "
+            f"{_short(describe(g), 90)}"
+        )
+        for reason in g.reasons or []:
+            print(f"{'':>41}motivo: {reason}")
+
+
+def cmd_procs(args: argparse.Namespace) -> int:
+    """List the processes started by Claude Code; with ``--kill-stale``, stop the PARADO ones."""
+    now = dt.datetime.now()
+    max_age = dt.timedelta(hours=args.max_age)
+    oracle = LiveOracle()
+    stale = 0
+    if sys.platform == "win32":
+        procs, has_ps = windows_processes()
+        groups = classify(group_processes(procs, now, os.getpid()), now, max_age, oracle)
+        print(f"PROCESSOS DO CLAUDE CODE (Windows; ps -W do MSYS: {'sim' if has_ps else 'não'})")
+        print_groups(groups, now)
+        for g in groups:
+            if not g.stale:
+                continue
+            stale += 1
+            if args.kill_stale:
+                for pid in [g.root.pid] if g.kind == "raiz" else [q.pid for q in g.members]:
+                    rc, out = run(["taskkill", "/PID", str(pid), "/T", "/F"])
+                    print(f"  encerrado {pid}" if rc == 0 else f"  falhou {pid}: {out[:80]}")
+    wsl = wsl_processes()
+    if wsl:
+        print("\nWSL (mpirun, python, timeout do usuário)")
+        for w in wsl:
+            old = w.age > max_age
+            stale += old
+            mark = "PARADO" if old else "vivo"
+            print(
+                f"  {w.distro:<14} {w.pid:>7} {fmt_age(w.age):>6}  {mark:<7} {_short(w.cmd, 80)}"
+            )
+            if old and args.kill_stale:
+                rc, _ = _wsl(["-d", w.distro, "-e", "kill", str(w.pid)])
+                print(f"  encerrado {w.pid}" if rc == 0 else f"  falhou {w.pid}")
+    verb = "encerrado(s)" if args.kill_stale else "listado(s); --kill-stale encerra"
+    print(f"\nPARADOS: {stale} {verb}" if stale else "\nPARADOS: nenhum")
+    return 1 if stale and not args.kill_stale else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point."""
     if hasattr(sys.stdout, "reconfigure"):
@@ -907,6 +1368,20 @@ def main(argv: list[str] | None = None) -> int:
     ship_parser = sub.add_parser("ship", help="espera os checks, faz o merge e limpa o ramo")
     ship_parser.add_argument("pr", type=int, help="número do PR")
     ship_parser.set_defaults(func=cmd_ship)
+    procs = sub.add_parser(
+        "procs",
+        help="lista os laços em segundo plano do Claude Code (Windows e WSL) e marca os PARADOS",
+        description="Agrupa os processos pela shell raiz (filha do claude.exe) e marca PARADO o "
+        "laço com idade acima de --max-age, que espera PR já MERGED/CLOSED ou log parado há "
+        "mais de 1 h. Sem --kill-stale, só lista.",
+    )
+    procs.add_argument("--max-age", type=float, default=4.0, help="horas (padrão 4)")
+    procs.add_argument(
+        "--kill-stale",
+        action="store_true",
+        help="encerra só os PARADOS, pela árvore do PID raiz (nunca por nome)",
+    )
+    procs.set_defaults(func=cmd_procs)
     args = parser.parse_args(argv)
     return int(args.func(args))
 
