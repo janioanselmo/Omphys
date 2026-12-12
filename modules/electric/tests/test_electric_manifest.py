@@ -8,7 +8,7 @@ from omphys_electric import MANIFEST
 def test_manifest_describes_a_physics_module() -> None:
     assert MANIFEST.name == "electric"
     assert MANIFEST.kind is ModuleKind.PHYSICS
-    assert MANIFEST.physics == ("electric_currents",)
+    assert MANIFEST.physics == ("electric_currents", "electrostatics")
     assert not MANIFEST.depends_on
 
 
