@@ -53,4 +53,5 @@ python -c "import re;t=open('paper/paper.md',encoding='utf-8').read().split('---
 ```
 
 (Body without the YAML header and the HTML comments; 1557 words on 2026-12-09, 1729 on
-2026-12-11 with the tables and acknowledgements.)
+2026-12-11 with the tables and acknowledgements; 1749 on 2026-12-12 with ADRs
+0042–0049 and `discretization.quadrature_degree`, after trimming to stay under 1750.)
