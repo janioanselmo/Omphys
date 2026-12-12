@@ -194,9 +194,10 @@ ELECTROSTATICS = PhysicsInterface(
             "relative_permittivity",
             "",
             "Relative permittivity eps_r (> 0, dimensionless); the permittivity is "
-            "eps_0 eps_r with eps_0 = 8.8541878188e-12 F/m.",
+            "eps_0 eps_r with eps_0 = 8.8541878188e-12 F/m; may be a tensor (ADR 0048).",
             minimum=Quantity.of(0, ""),
             exclusive_minimum=True,
+            tensor=True,
         ),
     ),
     renamable_field=True,

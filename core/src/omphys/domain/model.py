@@ -27,12 +27,17 @@ from omphys.domain.expressions import (
 )
 from omphys.domain.geometry import Geometry, MeshSpec, Space
 from omphys.domain.materials import (
+    PLANE_ORIENTATIONS,
+    SPACE_ORIENTATIONS,
     ConstantModel,
     ExpressionModel,
     Extrapolation,
     Material,
+    PrincipalModel,
     Property,
+    ScalarModel,
     TabulatedModel,
+    TensorModel,
 )
 from omphys.domain.physics import (
     Event,
@@ -906,6 +911,7 @@ class SimulationModel:
                             spec,
                             self._field_units(),
                             self.property_scope(),
+                            self.geometry.space,
                         )
                     )
         return problems
@@ -1087,6 +1093,7 @@ class SimulationModel:
                             spec,
                             self._field_units(),
                             self.property_scope(),
+                            self.geometry.space,
                         )
                     )
         return problems
@@ -1803,6 +1810,7 @@ def _check_property(
     spec: ParameterSpec,
     fields: Mapping[Identifier, FieldVariable] | None = None,
     scope: Scope | None = None,
+    space: Space | None = None,
 ) -> list[str]:
     """Check a material property a physics reads: present if required, table points, bounds.
 
@@ -1811,40 +1819,161 @@ def _check_property(
     model (ADR 0018, section 5). An expression (ADR 0045) must be valid in
     ``scope`` (:meth:`SimulationModel.property_scope`) and have the dimension
     of the property; its values are not checked against the bounds (ADR 0015).
+    A tensor (ADR 0048) must be allowed by ``spec.tensor`` and fit ``space``;
+    see :func:`_check_tensor`.
     """
     where = f"physics {setup.label}: material {material.id} in region {region}"
     if not material.has_property(spec.name):
         return [f"{where} lacks {spec.name}"] if spec.required else []
     prop: Property = material.get_property(spec.name)
-    if isinstance(prop.model, ExpressionModel):
+    model = prop.model
+    if isinstance(model, TensorModel | PrincipalModel):
+        return _check_tensor(where, setup, spec, model, fields, scope, space)
+    return _check_scalar(where, setup, spec, model, fields, scope)
+
+
+def _check_scalar(
+    where: str,
+    setup: PhysicsSetup,
+    spec: ParameterSpec,
+    model: ScalarModel,
+    fields: Mapping[Identifier, FieldVariable] | None,
+    scope: Scope | None,
+    what: str = "",
+) -> list[str]:
+    """Check a scalar property model (or one principal value) against its specification."""
+    name = f"{spec.name}{what}"
+    if isinstance(model, ExpressionModel):
         try:
-            checked = check(prop.model.expression, scope)
+            checked = check(model.expression, scope)
         except DomainError as error:
-            return [f"{where}: {spec.name}: {error}"]
+            return [f"{where}: {name}: {error}"]
         expected = Quantity.of(1, spec.unit).dimension
         if checked.dimension != expected:
             return [
-                f"{where}: the expression of {spec.name} has the dimension of "
+                f"{where}: the expression of {name} has the dimension of "
                 f"{checked.dimension}, not that of {spec.unit!r}"
             ]
         return []
-    if isinstance(prop.model, TabulatedModel):
+    if isinstance(model, TabulatedModel):
         solved = {**(fields or {}), **{v.name: v for v in setup.interface.variables}}
-        variable = solved.get(prop.model.variable)
-        if variable is not None and not prop.model.points[0].has_dimension_of(variable.unit):
+        variable = solved.get(model.variable)
+        if variable is not None and not model.points[0].has_dimension_of(variable.unit):
             return [
-                f"{where}: the table of {spec.name} is in {prop.model.variable}, which has the "
-                f"dimension of {variable.unit!r}, but its points are {prop.model.points[0]}"
+                f"{where}: the table of {name} is in {model.variable}, which has the "
+                f"dimension of {variable.unit!r}, but its points are {model.points[0]}"
             ]
     values: tuple[Quantity, ...] = (
-        (prop.model.value,) if isinstance(prop.model, ConstantModel) else prop.model.values
+        (model.value,) if isinstance(model, ConstantModel) else model.values
     )
     try:
         for value in values:
             spec.check(value)
     except DomainError as error:
-        return [f"{where}: {error}"]
+        return [f"{where}: {error}{what}"]
     return []
+
+
+def _check_tensor(
+    where: str,
+    setup: PhysicsSetup,
+    spec: ParameterSpec,
+    model: TensorModel | PrincipalModel,
+    fields: Mapping[Identifier, FieldVariable] | None,
+    scope: Scope | None,
+    space: Space | None,
+) -> list[str]:
+    """Check an anisotropic property (ADR 0048, section 4).
+
+    The physics must allow it (``spec.tensor``); never in 1D; ``d x d`` (or ``d``
+    principal values) with ``d`` the size of the gradient, 2 in plane and
+    axisymmetric models (where 3 is accepted, the third along theta, with no
+    helical terms), 3 in 3D; the eigenvalues of a full tensor and each principal
+    value meet the scalar bounds; the orientation fits the space and reads only
+    the coordinates.
+    """
+    if not spec.tensor:
+        return [
+            f"{where}: {spec.name} is given as a tensor, but physics {setup.label} "
+            f"({setup.interface.name}) takes it only as a scalar (isotropic)"
+        ]
+    if space is None:
+        return []
+    if space is Space.LINE:
+        return [f"{where}: {spec.name} is a tensor, but in 1D the property is a scalar"]
+    d = space.dimension
+    axisymmetric = space is Space.AXISYMMETRIC
+    sizes = (2, 3) if axisymmetric else (d,)
+    form = "tensor" if isinstance(model, TensorModel) else "principal values"
+    if model.size not in sizes:
+        wanted = " or ".join(str(n) for n in sizes)
+        shape = f"{wanted} x {wanted}" if isinstance(model, TensorModel) else wanted
+        return [
+            f"{where}: {spec.name} in a {space.value} model needs {shape} {form}, got {model.size}"
+        ]
+    if isinstance(model, TensorModel):
+        return _check_full_tensor(where, spec, model, axisymmetric)
+    problems: list[str] = []
+    for index, value in enumerate(model.values, start=1):
+        problems.extend(
+            _check_scalar(where, setup, spec, value, fields, scope, f" (principal value {index})")
+        )
+    orientation = model.orientation
+    allowed = SPACE_ORIENTATIONS if d == 3 else PLANE_ORIENTATIONS
+    if not isinstance(orientation, allowed):
+        how = "axes or angles (3D)" if d == 3 else "an angle (2D and axisymmetric)"
+        problems.append(
+            f"{where}: the orientation of {spec.name} in a {space.value} model is given by {how}"
+        )
+        return problems
+    for expression in orientation.expressions:
+        try:
+            checked = check(expression, Scope(coordinates=space.coordinates))
+        except DomainError as error:
+            problems.append(
+                f"{where}: orientation of {spec.name}: {error} (an orientation may read only "
+                "the coordinates and the model's parameters)"
+            )
+            continue
+        if checked.depends_on - {Dependence.SPACE}:
+            problems.append(
+                f"{where}: orientation of {spec.name} ({expression}) may vary only in space"
+            )
+        elif checked.dimension != Quantity.dimensionless(1).dimension:
+            problems.append(
+                f"{where}: orientation of {spec.name} ({expression}) must be dimensionless "
+                f"(a direction or an angle in rad), got the dimension of {checked.dimension}"
+            )
+    return problems
+
+
+def _check_full_tensor(
+    where: str, spec: ParameterSpec, model: TensorModel, axisymmetric: bool
+) -> list[str]:
+    """Dimension, helical terms (axisymmetric) and eigenvalues of a full tensor."""
+    first = model.components[0][0].value
+    if not first.has_dimension_of(spec.unit):
+        return [f"{where}: {spec.name} must have the dimension of {spec.unit!r}, got {first}"]
+    matrix = model.matrix
+    largest = max(abs(x) for row in matrix for x in row)
+    if axisymmetric and model.size == 3 and (matrix[0][2] != 0 or matrix[1][2] != 0):
+        return [
+            f"{where}: {spec.name} in (r, z, theta) has K_r_theta or K_z_theta not zero "
+            "(helical anisotropy), not supported (ADR 0048, open question 3)"
+        ]
+    problems: list[str] = []
+    for value in model.eigenvalues():
+        snapped = 0.0 if abs(value) <= 1e-12 * largest else value
+        try:
+            spec.check(Quantity(snapped, model.si_unit))
+        except DomainError as error:
+            kind = "positive definite" if spec.exclusive_minimum else "positive semi-definite"
+            problems.append(
+                f"{where}: {spec.name} tensor: an eigenvalue fails: {error} (the tensor must "
+                f"be {kind} within the property's bounds)"
+            )
+            break
+    return problems
 
 
 def _check_fieldsplit(

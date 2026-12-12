@@ -268,12 +268,12 @@ class HeatFenicsxFormulation:
         if context.material_nonlinear(CONDUCTIVITY, FIELD):
             a: Any = zero * t * v * dx  # k(T, |grad T|, t, ...) is in :meth:`nonlinear`
         else:  # constant, in space, or in another physics' field (k(V), ADR 0018, 0045)
-            k = (
-                context.material_expression(CONDUCTIVITY, {})
+            k = (  # a scalar, or a tensor K (anisotropic, ADR 0048): K grad T
+                context.material_tensor_expression(CONDUCTIVITY, {})
                 if context.material_varies(CONDUCTIVITY)
-                else context.material_field(CONDUCTIVITY)
+                else context.material_tensor_field(CONDUCTIVITY)
             )
-            a = k * ufl.inner(ufl.grad(t), ufl.grad(v)) * dx
+            a = ufl.inner(k * ufl.grad(t), ufl.grad(v)) * dx
         advection = self._advection(context, setup)
         test = self._streamline_test(context, setup, advection, v)
         if advection is not None and not advection.timed:
@@ -439,8 +439,8 @@ class HeatFenicsxFormulation:
         terms: list[Any] = []
         tables = _own(context.material_tables(CONDUCTIVITY))
         if context.material_nonlinear(CONDUCTIVITY, FIELD):  # tables or ADR 0045 expressions
-            k = context.material_expression(CONDUCTIVITY, fields)
-            terms.append(k * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx())
+            k = context.material_tensor_expression(CONDUCTIVITY, fields)
+            terms.append(ufl.inner(k * ufl.grad(u), ufl.grad(v)) * context.dx())
         for condition in setup.boundary_conditions:
             kind = str(condition.type)
             p = condition.parameters
@@ -528,7 +528,8 @@ class HeatFenicsxFormulation:
             return None
         u = advection.velocity
         h = ufl.CellDiameter(context.mesh) / _degree_of(v)
-        diffusivity = self._reference_conductivity(context) / advection.capacity
+        conductivity = context.along(self._reference_conductivity(context), u)  # ADR 0048
+        diffusivity = conductivity / advection.capacity
         speed = ufl.sqrt(ufl.dot(u, u))
         peclet = speed * h / (2 * diffusivity)
         small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
@@ -572,7 +573,7 @@ class HeatFenicsxFormulation:
             k = self._reference_conductivity(context)
             terms.append(_diffusive_residual(context, k, t) * test * dx)
         elif k_of_t and own:
-            k = context.material_expression("thermal_conductivity", {FIELD: t})
+            k = context.material_tensor_expression(CONDUCTIVITY, {FIELD: t})
             terms.append(_diffusive_residual(context, k, t) * test * dx)
         return terms
 
@@ -580,12 +581,14 @@ class HeatFenicsxFormulation:
     def _reference_conductivity(context: FenicsxContext) -> Any:
         """K for SUPG: the DG0 field, or its tables at Newton's start when it depends on T.
 
-        A conductivity tabulated in another physics' field reads that field.
+        A conductivity tabulated in another physics' field reads that field. A
+        tensor (ADR 0048) is returned as such; SUPG takes its value along the
+        velocity (``FenicsxContext.along``).
         """
         if not context.material_varies(CONDUCTIVITY):
-            return context.material_field(CONDUCTIVITY)
+            return context.material_tensor_field(CONDUCTIVITY)
         if not context.material_nonlinear(CONDUCTIVITY, FIELD):
-            return context.material_expression(CONDUCTIVITY, {})
+            return context.material_tensor_expression(CONDUCTIVITY, {})
         if context.material_expressions(CONDUCTIVITY):
             msg = (
                 "advection with streamline stabilisation needs a reference conductivity: a "
@@ -596,7 +599,7 @@ class HeatFenicsxFormulation:
         tables = context.material_tables(CONDUCTIVITY)
         points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
         middle = context.constant(Quantity.of(0.5 * (min(points) + max(points)), "K"))
-        return context.material_expression("thermal_conductivity", {FIELD: middle})
+        return context.material_tensor_expression(CONDUCTIVITY, {FIELD: middle})
 
     @staticmethod
     def _advection(context: FenicsxContext, setup: PhysicsSetup) -> _Advection | None:
@@ -712,20 +715,21 @@ class HeatFenicsxFormulation:
     def gradient_heat_flow(
         context: FenicsxContext, u: Any, name: str = "heat_flow"
     ) -> BoundaryIntegrand:
-        """Return the outward heat flow from the gradient, ``-k grad(T) . n``, as an integrand.
+        """Return the outward heat flow from the gradient, ``-K grad(T) . n``, as an integrand.
 
         Not reported by default: it converges at the rate of the gradient
         (order p for Pp elements) and is not conservative. For comparisons.
-        Uses k(T) when the conductivity is tabulated.
+        Uses k(T) when the conductivity is tabulated, and the tensor ``K`` of an
+        anisotropic one (ADR 0048).
         """
         import ufl
 
         if context.material_varies(CONDUCTIVITY):
-            k = context.material_expression(CONDUCTIVITY, {FIELD: u})
+            k = context.material_tensor_expression(CONDUCTIVITY, {FIELD: u})
         else:
-            k = context.material_field(CONDUCTIVITY)
+            k = context.material_tensor_field(CONDUCTIVITY)
         n = ufl.FacetNormal(context.mesh)
-        flux = -k * ufl.dot(ufl.grad(u), n)
+        flux = -ufl.dot(k * ufl.grad(u), n)
         return BoundaryIntegrand(name, HEAT_FLOW_UNITS[context.boundary_measure_unit], flux)
 
 
@@ -764,16 +768,17 @@ def _shared(
 
 
 def _diffusive_residual(context: FenicsxContext, k: Any, t: Any) -> Any:
-    """Diffusive part of the strong residual, ``-div(k grad T)``, in W/m^3.
+    """Diffusive part of the strong residual, ``-div(K grad T)``, in W/m^3.
 
-    Axisymmetric models add the cylindrical term: (1/r) d/dr (r k dT/dr) = ... + k (dT/dr) / r.
+    ``k`` is a scalar or a tensor (ADR 0048). Axisymmetric models add the
+    cylindrical term of the radial flux: (1/r) d/dr (r q_r) = dq_r/dr + q_r / r.
     """
     import ufl
 
-    grad = ufl.grad(t)
-    residual = -ufl.div(k * grad)
+    flux = k * ufl.grad(t)
+    residual = -ufl.div(flux)
     if context.axisymmetric:
-        residual = residual - k * grad[0] / context.radius
+        residual = residual - flux[0] / context.radius
     return residual
 
 
@@ -807,7 +812,7 @@ def _peclet_note(context: FenicsxContext, setup: PhysicsSetup, advection: _Advec
 
     space = fem.functionspace(context.mesh, ("DG", 0))
     u = advection.velocity
-    k = HeatFenicsxFormulation._reference_conductivity(context)
+    k = context.along(HeatFenicsxFormulation._reference_conductivity(context), u)
     number = advection.capacity * ufl.sqrt(ufl.dot(u, u)) * ufl.CellDiameter(context.mesh)
     values = fem.Function(space)
     values.interpolate(fem.Expression(number / (2 * k), space.element.interpolation_points))

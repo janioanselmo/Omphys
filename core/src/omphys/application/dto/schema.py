@@ -129,15 +129,11 @@ class ReferenceDoc(_Strict):
     url: str | None = None
 
 
-class PropertyDoc(_Strict):
-    """A material property: a constant ``value``, a ``table`` of one variable or an ``expression``.
+class PrincipalValueDoc(_Strict):
+    """One principal value of an anisotropic property (ADR 0048).
 
-    A table has the variable's points and the ``value`` list, e.g.
-    ``{temperature: ["300 K", "400 K"], value: ["401 W/(m*K)", "393 W/(m*K)"]}``.
-    An expression (ADR 0045) is text in the language of ADR 0015, e.g.
-    ``"0.5[S/m] + N*2e-9[S*m]"``; it may read coordinates, ``t``, parameters,
-    global and state variables and the fields of every physics with their
-    gradients, and must have the property's dimension.
+    A constant ``value``, a ``table`` of one variable or an ``expression``, as
+    for a scalar property; a bare quantity text is a constant.
     """
 
     value: QuantityText | None = None
@@ -145,14 +141,94 @@ class PropertyDoc(_Strict):
     expression: str | None = None
     interpolation: Literal["linear"] = "linear"
     extrapolation: Literal["constant", "error"] = "constant"
+
+    @model_validator(mode="after")
+    def _one_value(self) -> PrincipalValueDoc:
+        if sum(x is not None for x in (self.value, self.table, self.expression)) != 1:
+            msg = "give exactly one of 'value', 'table' or 'expression' for a principal value"
+            raise ValueError(msg)
+        return self
+
+
+class AxesDoc(_Strict):
+    """Local axes 1 and 2 of a 3D orientation, in the model's coordinates (ADR 0048).
+
+    Three components each, numbers or expressions of the coordinates (e.g.
+    ``["cos(atan2(y, x))", "sin(atan2(y, x))", 0]``); normalised by the code,
+    ``e3 = e1 x e2``. Constant axes must be orthogonal.
+    """
+
+    e1: list[float | str]
+    e2: list[float | str]
+
+
+class OrientationDoc(_Strict):
+    """Orientation of the local axes of an anisotropic material (ADR 0048).
+
+    Exactly one of:
+
+    - ``angle`` (2D and axisymmetric): axis 1 rotated from x (or r) towards y
+      (or z), counter-clockwise, e.g. ``"45 deg"``;
+    - ``axes`` (3D): directions ``e1`` and ``e2`` (recommended);
+    - ``angles`` (3D): ``[alpha, beta, gamma]``, intrinsic rotations about z, then
+      the new y, then the new x (Z-Y'-X'', "yaw, pitch, roll").
+
+    Angles are quantities (``"30 deg"``, ``"0.5 rad"``) or expressions of the
+    coordinates (in rad); they may not read fields, variables or ``t``.
+    """
+
+    angle: QuantityText | ExpressionDoc | None = None
+    axes: AxesDoc | None = None
+    angles: list[QuantityText | ExpressionDoc] | None = None
+
+    @model_validator(mode="after")
+    def _one_form(self) -> OrientationDoc:
+        if sum(x is not None for x in (self.angle, self.axes, self.angles)) != 1:
+            msg = "give exactly one of 'angle' (2D), 'axes' or 'angles' (3D)"
+            raise ValueError(msg)
+        return self
+
+
+class PropertyDoc(_Strict):
+    """A material property: a ``value``, a ``table``, an ``expression``, or a tensor.
+
+    A table has the variable's points and the ``value`` list, e.g.
+    ``{temperature: ["300 K", "400 K"], value: ["401 W/(m*K)", "393 W/(m*K)"]}``.
+    An expression (ADR 0045) is text in the language of ADR 0015, e.g.
+    ``"0.5[S/m] + N*2e-9[S*m]"``; it may read coordinates, ``t``, parameters,
+    global and state variables and the fields of every physics with their
+    gradients, and must have the property's dimension.
+
+    An anisotropic property (ADR 0048), where the physics allows it, is a
+    ``tensor`` (a symmetric square matrix of constants in the model's
+    coordinates, 2 x 2 in 2D, 3 x 3 in 3D) or ``principal`` values (2 or 3,
+    each a quantity or a ``{value | table | expression}``) along local axes,
+    placed by ``orientation`` (here, or on the material entry for all its
+    principal properties).
+    """
+
+    value: QuantityText | None = None
+    table: dict[str, list[QuantityText]] | None = None
+    expression: str | None = None
+    tensor: list[list[QuantityText]] | None = None
+    principal: list[PrincipalValueDoc | QuantityText] | None = None
+    orientation: OrientationDoc | None = None
+    interpolation: Literal["linear"] = "linear"
+    extrapolation: Literal["constant", "error"] = "constant"
     valid_for: dict[str, tuple[QuantityText, QuantityText]] = Field(default_factory=dict)
     reference: str | None = None
 
     @model_validator(mode="after")
     def _value_or_table(self) -> PropertyDoc:
-        given = [x is not None for x in (self.value, self.table, self.expression)]
-        if sum(given) != 1:
-            msg = "give exactly one of 'value', 'table' or 'expression'"
+        forms = (self.value, self.table, self.expression, self.tensor, self.principal)
+        if sum(x is not None for x in forms) != 1:
+            msg = (
+                "give exactly one of 'value', 'table' or 'expression' (or, for an "
+                "anisotropic property, 'tensor' or 'principal')"
+            )
+            raise ValueError(msg)
+        if self.orientation is not None and self.principal is None:
+            msg = "'orientation' places 'principal' values; a full 'tensor' is in the model's axes"
             raise ValueError(msg)
         return self
 
@@ -176,6 +252,9 @@ class MaterialDoc(_Strict):
     regions: NameList = Field(json_schema_extra=picks("regions"))
     properties: dict[str, PropertyDoc | QuantityText] = Field(default_factory=dict)
     references: dict[str, ReferenceDoc] = Field(default_factory=dict)
+    orientation: OrientationDoc | None = None
+    """Orientation of the local axes of every property given by ``principal`` values
+    (ADR 0048); a property's own ``orientation`` overrides it."""
 
     @model_validator(mode="after")
     def _library_or_properties(self) -> MaterialDoc:

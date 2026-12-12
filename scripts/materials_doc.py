@@ -15,7 +15,16 @@ import argparse
 import sys
 from pathlib import Path
 
-from omphys.domain.materials import ConstantModel, Material, MaterialId, Property
+from omphys.domain.materials import (
+    ConstantModel,
+    ExpressionModel,
+    Material,
+    MaterialId,
+    PrincipalModel,
+    Property,
+    ScalarModel,
+    TensorModel,
+)
 from omphys.domain.shared import Quantity
 from omphys.infrastructure.material_db import YamlMaterialLibrary
 
@@ -64,8 +73,19 @@ def _format(quantity: Quantity, unit: str | None) -> str:
 def _value(prop: Property) -> str:
     unit = DISPLAY_UNITS.get(str(prop.name))
     model = prop.model
+    if isinstance(model, PrincipalModel):  # anisotropic, in the material's own axes (ADR 0048)
+        values = "; ".join(_scalar(v, unit) for v in model.values)
+        return f"principal values (local axes 1, 2, 3): {values}"
+    if isinstance(model, TensorModel):  # not in a library (ADR 0048); for completeness
+        return "tensor " + "; ".join(_scalar(c, unit) for c in model.scalars)
+    return _scalar(model, unit)
+
+
+def _scalar(model: ScalarModel, unit: str | None) -> str:
     if isinstance(model, ConstantModel):
         return _format(model.value, unit)
+    if isinstance(model, ExpressionModel):
+        return f"expression {model.expression}"
     first, last = model.values[0], model.values[-1]
     variable_unit = VARIABLE_UNITS.get(str(model.variable))
     return (

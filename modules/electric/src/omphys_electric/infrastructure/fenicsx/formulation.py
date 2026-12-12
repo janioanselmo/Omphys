@@ -168,12 +168,12 @@ class ElectricFenicsxFormulation:
         if context.material_nonlinear(CONDUCTIVITY, FIELD):
             a: Any = zero * u * v * dx  # sigma(V, |grad V|, t, N, ...) is in :meth:`nonlinear`
         else:  # constant, in space, or in another physics' field (sigma(T), ADR 0018, 0045)
-            sigma = (
-                context.material_expression(CONDUCTIVITY, {})
+            sigma = (  # a scalar, or a tensor (anisotropic, ADR 0048)
+                context.material_tensor_expression(CONDUCTIVITY, {})
                 if context.material_varies(CONDUCTIVITY)
-                else context.material_field(CONDUCTIVITY)
+                else context.material_tensor_field(CONDUCTIVITY)
             )
-            a = sigma * ufl.inner(ufl.grad(u), ufl.grad(v)) * dx
+            a = ufl.inner(sigma * ufl.grad(u), ufl.grad(v)) * dx
         rhs: Any = zero * v * dx
         bcs = []
         for condition in setup.boundary_conditions:
@@ -243,7 +243,8 @@ class ElectricFenicsxFormulation:
         import ufl
 
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
-        return self.permittivity(context, {}) * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx()
+        eps = self.permittivity(context, {})
+        return ufl.inner(eps * ufl.grad(u), ufl.grad(v)) * context.dx()
 
     def storage(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
         """Build ``S(V; v) = eps(V) grad V . grad v dx`` for a permittivity tabulated in V.
@@ -261,19 +262,20 @@ class ElectricFenicsxFormulation:
 
         v = ufl.TestFunction(u.function_space)
         eps = self.permittivity(context, {FIELD: u})
-        return eps * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx()
+        return ufl.inner(eps * ufl.grad(u), ufl.grad(v)) * context.dx()
 
     @staticmethod
     def permittivity(context: FenicsxContext, fields: Mapping[str, Any]) -> Any:
         """Return ``eps_0 eps_r`` in F/m, as UFL: constant per region, or tabulated.
 
         ``fields`` holds the field the tables may depend on (``{FIELD: u}``);
-        the fields of the other physics are added by the context.
+        the fields of the other physics are added by the context. An anisotropic
+        ``eps_r`` gives a tensor (ADR 0048).
         """
         if context.material_varies(PERMITTIVITY):
-            relative = context.material_expression(PERMITTIVITY, fields)
+            relative = context.material_tensor_expression(PERMITTIVITY, fields)
         else:
-            relative = context.material_field(PERMITTIVITY)
+            relative = context.material_tensor_field(PERMITTIVITY)
         return VACUUM_PERMITTIVITY * relative
 
     def nonlinear(
@@ -293,8 +295,8 @@ class ElectricFenicsxFormulation:
         if not context.material_nonlinear(CONDUCTIVITY, FIELD):
             return None
         v = ufl.TestFunction(u.function_space)
-        sigma = context.material_expression(CONDUCTIVITY, {FIELD: u})
-        form = sigma * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx()
+        sigma = context.material_tensor_expression(CONDUCTIVITY, {FIELD: u})
+        form = ufl.inner(sigma * ufl.grad(u), ufl.grad(v)) * context.dx()
         return NonlinearTerms(form, _guess(setup))
 
     def boundary_quantities(
@@ -358,9 +360,9 @@ class ElectricFenicsxFormulation:
         from dolfinx import fem
 
         if context.material_varies(CONDUCTIVITY):
-            sigma = context.material_expression(CONDUCTIVITY, {FIELD: u})
+            sigma = context.material_tensor_expression(CONDUCTIVITY, {FIELD: u})
         else:
-            sigma = context.material_field(CONDUCTIVITY)
+            sigma = context.material_tensor_field(CONDUCTIVITY)
         gradient = ufl.grad(u)
         degree = u.function_space.ufl_element().embedded_superdegree - 1
         dimension = len(gradient)
@@ -414,11 +416,11 @@ class ElectricFenicsxFormulation:
         import ufl
 
         if context.material_varies(CONDUCTIVITY):
-            sigma = context.material_expression(CONDUCTIVITY, {FIELD: u})
+            sigma = context.material_tensor_expression(CONDUCTIVITY, {FIELD: u})
         else:
-            sigma = context.material_field(CONDUCTIVITY)
+            sigma = context.material_tensor_field(CONDUCTIVITY)
         n = ufl.FacetNormal(context.mesh)
-        density = -sigma * ufl.dot(ufl.grad(u), n)
+        density = -ufl.dot(sigma * ufl.grad(u), n)
         return BoundaryIntegrand(name, CURRENT_UNITS[context.boundary_measure_unit], density)
 
 

@@ -228,8 +228,9 @@ ELECTRIC_CURRENTS = PhysicsInterface(
         _spec(
             "electrical_conductivity",
             "S/m",
-            "Electrical conductivity sigma.",
+            "Electrical conductivity sigma; may be a tensor (anisotropic, ADR 0048).",
             minimum=Quantity.of(0, "S/m"),
+            tensor=True,
         ),
         _spec(
             "relative_permittivity",
@@ -240,6 +241,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
             needed_by_transient=True,
             minimum=Quantity.of(0, ""),
             exclusive_minimum=True,
+            tensor=True,
         ),
     ),
     degrees=(1, 2, 3),
