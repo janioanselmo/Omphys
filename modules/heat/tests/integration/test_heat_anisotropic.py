@@ -440,3 +440,75 @@ def test_rotated_slab_is_exact_and_its_flows_are_k_g(
     entry = report.manifest["anisotropic_materials"]["ply"]["thermal_conductivity"]
     assert entry["regions"] == ["body"]
     assert entry["matrix_si"][0][1] == pytest.approx(k_xy)
+
+
+CLAMPED = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [2 m, 1 m]
+    sides: {{left: xmin, right: xmax, bottom: ymin, top: ymax}}
+mesh: {{max_size: {max_size} m}}
+materials:
+  ply:
+    regions: body
+    orientation: {{angle: 30 deg}}
+    properties:
+      thermal_conductivity: {{principal: ["10 W/(m*K)", "1 W/(m*K)"]}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - type: temperature
+        boundaries: [left, right, bottom, top]
+        temperature: {{expression: "300[K] + 50[K/m]*x"}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+
+def test_clamped_rotated_slab_shares_corner_reactions_by_convention(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """All four faces fixed: the total closes, each face is off by the corners' share.
+
+    The same exact field as the rotated slab, ``T = T0 + G x``, now held on
+    every face. The reaction of a corner node (fixed by two faces) mixes the
+    flux through both faces, ``K_xx G`` on an x face and ``K_yx G`` on a y face,
+    and is split equally between them (``reaction.py``): each face's flow is off
+    by a share of order ``h (K_xx - K_yx) G``, which halves when the mesh is
+    refined, while the four flows still add up to zero (no source) to round-off.
+    """
+    c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+    k_xx, k_xy = 10 * c * c + s * s, 9 * c * s
+    g, width, height = 50.0, 2.0, 1.0
+    exact = {
+        "left": k_xx * g * height,
+        "right": -k_xx * g * height,
+        "bottom": k_xy * g * width,
+        "top": -k_xy * g * width,
+    }
+    worst = []
+    for size in (0.25, 0.125):
+        name = f"clamped_{int(1 / size)}"
+        report = run(
+            write_model(name, CLAMPED.format(name=name, max_size=size)), shared_dir / name
+        )
+        assert report.ok, [str(p) for p in report.problems]
+        flows = {
+            q["boundary"]: q["value"]
+            for q in report.manifest["boundary_quantities"]
+            if q["name"] == "heat_flow"
+        }
+        assert sum(flows.values()) == pytest.approx(0.0, abs=1e-9 * k_xx * g * height)
+        errors = [abs(flows[face] - value) for face, value in exact.items()]
+        print("clamped", size, flows, errors)
+        assert max(errors) > 1e-3 * k_xy * g  # the corner share is visible
+        assert max(errors) < size * (k_xx + k_xy) * g  # and bounded by the corner cells
+        worst.append(max(errors))
+    assert worst[1] < 0.7 * worst[0]  # first order in h

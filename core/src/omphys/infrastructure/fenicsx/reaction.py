@@ -38,7 +38,15 @@ Attribution to the named boundaries:
 The sum over the named boundaries is then the sum of every reaction plus every
 prescribed boundary flow, which is :math:`-R_{cells}(u_h; 1)`: the source minus
 the storage, exactly. The value at a shared degree of freedom is a convention;
-the total is not.
+the total is not. The reaction of a node shared by fixed boundaries :math:`a`
+and :math:`b` gathers the flow through the facets of both next to it, so each
+boundary's value is off by about :math:`h (f_a - f_b)/4` per shared node
+(:math:`h` the facet size there, :math:`f` the flow densities): first order in
+:math:`h`, even with a field continuous at the corner. With an anisotropic
+property (ADR 0048) a fixed face along which the field varies carries the cross
+flow :math:`K_{yx} \partial_x u`, so this shows on a rotated slab held on every
+face (``test_clamped_rotated_slab_shares_corner_reactions_by_convention``):
+each face 6 % to 12 % off on 0.25 m cells, the total zero to round-off.
 
 In a transient step the residual is that of the last step of the θ scheme,
 :math:`m(u^{n+1} - u^n, v)/\Delta t + \theta R(u^{n+1}; v) + (1 - \theta)
