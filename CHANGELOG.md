@@ -303,6 +303,7 @@ arXiv preprint come after this release (ADR 0030, answer 4, as amended).
 
 ### Fixed
 
+- Engine image (`image.yml`, run by `release.yml`): the MPI integration tests run one `mpirun -n 2` per test folder, as in `ci.yml`; one run of the whole suite was ended at ~75 % with exit code 15 and no failing test.
 - Docs: the event changes (ADR 0043) are in `manifest.json` under `engine.events`, as the backend writes them, not under a top-level `events` (model-file reference, how-to "Set a value at given instants", ADR 0043 item 5).
 - Coupled groups (ADR 0018) built their forms on DG0 placeholders, whose gradient UFL folds
   to zero, so a `diff` of another member's field vanished silently; the placeholders are now
