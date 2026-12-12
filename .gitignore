@@ -53,3 +53,6 @@ runs/
 
 # Private values of benchmark cases (unpublished reference data; see each case README)
 *.local.yaml
+
+# omphys bench runs (ADR 0047)
+omphys-bench/

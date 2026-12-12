@@ -1,0 +1,54 @@
+# Benchmark of omphys-heat (ADR 0047): steady conduction through a wall with a
+# convective face. The lateral faces are insulated, so the solution is the 1D one,
+# linear across the wall, which P1 elements represent exactly:
+#   q = (200 - 20) K / (L/k + 1/h) = 6738.693 W/m^2,  T(cooled face) = 20 degC + q/h
+#   = 427.92387 K,  heat flow through the cooled face q * 0.04 m^2 = 269.54774 W.
+# Same model as examples/thermal/steel_wall.
+schema_version: 1
+name: steel_wall
+description: Stainless steel wall at 200 degC on one face, cooled by air at 20 degC on the other.
+
+geometry:
+  space: 3d
+  regions: [wall]
+  boundaries: [hot_face, cooled_face]
+  # The thickness (10 cm) is along x; the other four sides are insulated.
+  source:
+    primitive: box
+    size: [10 cm, 20 cm, 20 cm]
+    sides: {hot_face: xmin, cooled_face: xmax}
+
+mesh:
+  max_size: 2 cm
+
+materials:
+  steel:
+    regions: wall
+    properties:
+      thermal_conductivity: {value: 14.9 W/(m*K), reference: incropera}
+    references:
+      incropera:
+        citation: >-
+          F. P. Incropera, D. P. DeWitt, T. L. Bergman, A. S. Lavine, Fundamentals of
+          Heat and Mass Transfer, 6th ed., Wiley, 2007, Table A.1 (AISI 304, 300 K).
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: hot_face, temperature: 200 degC}
+      - type: convection
+        boundaries: cooled_face
+        heat_transfer_coefficient: 50 W/(m^2*K)
+        external_temperature: 20 degC
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+# Sample the temperature (steady_heat_probes.csv and manifest.json): the centre of
+# the cooled face (154.774 degC) and a line across the wall (linear, 200 to 154.774 degC).
+probes:
+  cooled_centre: {point: [10 cm, 10 cm, 10 cm]}
+  across: {line: {from: [0 cm, 10 cm, 10 cm], to: [10 cm, 10 cm, 10 cm], points: 11}}

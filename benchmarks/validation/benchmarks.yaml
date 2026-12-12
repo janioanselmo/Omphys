@@ -1,0 +1,63 @@
+# Cross-comparisons with COMSOL that `omphys bench` can decide by itself (ADR 0047):
+#     omphys bench --file benchmarks/validation/benchmarks.yaml
+# The full comparisons (cut lines, every instant, several meshes) are the compare.py
+# scripts of each folder; these cases check the headline numbers of each README.
+# Cases whose data is not in the repository (a mesh made by a script, the author's
+# private reference values in a *.local.yaml) are skipped until the files are there.
+benchmarks: 1
+cases:
+  heat_plate_comsol:
+    description: Steel plate with a heated copper block against COMSOL 6.4 Extra fine (P2, 4 mm)
+    model: heat_plate_comsol/model.yaml
+    checks:
+      # Stationary. Tolerances about COMSOL's own mesh spread (Finer - Extra fine),
+      # from heat_plate_comsol/README.md.
+      copper_centre:
+        probes: {study: steady, probe: copper_centre}
+        expected: 360.05420 K
+        tolerance: 0.01 K
+      plate_middle:
+        probes: {study: steady, probe: plate_middle}
+        expected: 321.59008 K
+        tolerance: 0.002 K
+      near_cold_face:
+        probes: {study: steady, probe: near_cold_face}
+        expected: 300.16089 K
+        tolerance: 0.001 K
+      top_far:
+        probes: {study: steady, probe: top_far}
+        expected: 327.95637 K
+        tolerance: 0.002 K
+      heat_flow_cold:
+        boundary_quantities: {study: steady, name: heat_flow, boundary: cold}
+        expected: 15.58092 W
+        tolerance: 5e-4 W
+      heat_flow_top:
+        boundary_quantities: {study: steady, name: heat_flow, boundary: top}
+        expected: 4.41908 W
+        tolerance: 5e-4 W
+      # Transient, at 300 s (COMSOL BDF at relative tolerance 1e-6).
+      copper_centre_300s:
+        probes: {study: warm_up, probe: copper_centre}
+        expected: 341.69285 K
+        tolerance: 0.015 K
+      plate_middle_300s:
+        probes: {study: warm_up, probe: plate_middle}
+        expected: 310.33217 K
+        tolerance: 0.003 K
+  petri_electrodes_comsol:
+    description: Two electrodes in saline in a Petri dish, DC Joule heating, against the author's COMSOL model
+    model: petri_electrodes_comsol/model.yaml
+    # The mesh is made by `python make_mesh.py petri.msh` (Gmsh); the reference values
+    # (name: quantity lines) are the author's, kept in reference.local.yaml (not in git).
+    requires: [petri_electrodes_comsol/petri.msh]
+    reference: petri_electrodes_comsol/reference.local.yaml
+    checks:
+      gap_potential:
+        probes: {probe: gap, field: electric_potential}
+        expected_from: gap_potential
+        tolerance: 0.05 V
+      gap_temperature_20s:
+        probes: {probe: gap, field: temperature}
+        expected_from: gap_temperature_20s
+        tolerance: 0.1 K

@@ -87,3 +87,15 @@ def _index(node: Any, location: Location, lines: dict[Location, int], origin: st
     elif isinstance(node, yaml.SequenceNode):
         for index, item in enumerate(node.value):
             _index(item, (*location, index), lines, origin)
+
+
+class YamlMappingReader:
+    """Read a YAML file holding one mapping (benchmark declarations, reference values)."""
+
+    def read(self, path: Path) -> dict[str, Any] | None:
+        """Return the mapping, or ``None`` if the file is missing, invalid or not a mapping."""
+        try:
+            data = YamlDocumentReader().read(path).data
+        except DocumentError:
+            return None
+        return data if isinstance(data, dict) else None

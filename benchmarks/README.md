@@ -1,7 +1,8 @@
 # Benchmarks
 
-Module-level verification (MMS, analytical solutions) lives in each module's
-`benchmarks/` folder. This folder holds cases that involve several modules or
+Module-level verification (MMS, analytical solutions) lives in each module: the cases
+`omphys bench <module>` runs are declared in a `benchmarks.yaml` of the module's package
+(ADR 0047), the rest in its integration tests. This folder holds cases that involve several modules or
 external references:
 
 | Folder | Question | Runs |
@@ -14,3 +15,8 @@ Each case is a folder `<level>/<name>/` with:
 - `model.yaml`: the omphys model;
 - `reference/`: the reference solution or data;
 - `README.md`: origin of the reference (citation), accepted tolerance and how it was obtained.
+
+`validation/benchmarks.yaml` declares the headline numbers of the validation cases for
+`omphys bench --file benchmarks/validation/benchmarks.yaml` (ADR 0047): each check selects
+one value of the run manifest and compares it with the reference within the tolerance of
+the case's README. Cases whose data is not in the repository are skipped.

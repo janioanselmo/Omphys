@@ -1,0 +1,48 @@
+# Benchmark of omphys-pde (ADR 0047): the convergence study of examples/pde/manufactured
+# (every coefficient of the coefficient form, one depending on grad u, a flux condition),
+# run by `omphys bench pde` as `omphys verify` would; P2, so L2 rate 3 and H1 rate 2.
+schema_version: 1
+name: manufactured
+description: A coefficient-form equation with every term, checked by omphys verify.
+
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [fixed, fed]
+  source:
+    primitive: rectangle
+    size: [1 m, 1 m]
+    sides: {fixed: [xmin, ymin, ymax], fed: xmax}
+
+mesh:
+  max_size: 0.125 m
+
+physics:
+  eq:
+    type: pde
+    discretization: {degree: 2}
+    equation:
+      form: coefficient
+      field: u
+      unit: mol/m^3
+      source_unit: mol/(m^3*s)
+      coefficients:
+        diffusion:                                   # a full matrix, one entry with |grad u|
+          - [{expression: "2e-3[m^2/s]*(1 + 0.5[m^8/mol^2]*diff(u, x)^2)"}, 5e-4 m^2/s]
+          - [3e-4 m^2/s, 1e-3 m^2/s]
+        conservative_convection: [5e-4 m/s, -3e-4 m/s]
+        convection: [{expression: "1e-3[m/s]*(1 + x/1[m])"}, 5e-4 m/s]
+        absorption: {expression: "2e-3[1/s]*(1 + u/1[mol/m^3])"}
+        conservative_source: [{expression: "1e-3[mol/(m^2*s)]*y/1[m]"}, 0 mol/(m^2*s)]
+        source: 1e-3 mol/(m^3*s)
+    boundary_conditions:
+      - {type: dirichlet, boundaries: fixed, u: 1 mol/m^3}
+      - {type: flux, boundaries: fed, flux: 1e-3 mol/(m^2*s), absorption: 1e-3 m/s}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+verification:
+  solution: "1[mol/m^3] + 0.5[mol/m^3]*sin(pi*y/1[m])*(x/1[m] + sin(2*x/1[m]))"
