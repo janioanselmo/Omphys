@@ -13,6 +13,7 @@ from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, 
 
 if TYPE_CHECKING:  # the expressions package imports this one (Extrapolation)
     from omphys.domain.expressions import Expression
+    from omphys.domain.materials.tensor import PropertyModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,10 +251,6 @@ class ExpressionModel:
         return tuple(Identifier(name) for name in self.expression.fields)
 
 
-PropertyModel = ConstantModel | TabulatedModel | ExpressionModel
-"""How a property value is given: a constant, a table or an expression (ADR 0045)."""
-
-
 @dataclass(frozen=True, slots=True)
 class Property:
     """One property of a material, with its source and validity (RNF-04).
@@ -264,7 +261,8 @@ class Property:
         Property name (e.g. ``thermal_conductivity``). Physics modules check
         its dimension when they use it.
     model : PropertyModel
-        Constant, tabulated or expression value.
+        Constant, tabulated or expression value, or a tensor (full or by
+        principal values, ADR 0048).
     reference : Identifier
         Key of the :class:`~omphys.domain.materials.Reference` that gives the value.
     valid_for : tuple of ValidityRange, optional
@@ -292,8 +290,15 @@ class Property:
 
     @property
     def si_unit(self) -> str | None:
-        """SI base unit of the property; ``None`` for an expression (ADR 0045)."""
+        """SI base unit of the property (of its components); ``None`` for an expression."""
         return self.model.si_unit
+
+    @property
+    def is_tensor(self) -> bool:
+        """Whether the property is anisotropic: a tensor or principal values (ADR 0048)."""
+        from omphys.domain.materials.tensor import TENSOR_MODELS
+
+        return isinstance(self.model, TENSOR_MODELS)
 
     def out_of_range(self, conditions: Mapping[Identifier, Quantity]) -> tuple[ValidityRange, ...]:
         """Return the validity ranges that ``conditions`` violate.

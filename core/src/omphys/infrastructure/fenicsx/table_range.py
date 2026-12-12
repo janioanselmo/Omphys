@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from omphys.domain.materials import Property, TabulatedModel
+from omphys.domain.materials import Property, TabulatedModel, scalar_parts
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 
 EXTRAPOLATED = "extrapolated"
@@ -58,15 +58,15 @@ def departures(
         when the field stays inside both.
     """
     found: list[tuple[str, tuple[float, float]]] = []
-    model = prop.model
-    if (
-        isinstance(model, TabulatedModel)
-        and str(model.variable) == variable
-        and model.points[0].si_unit == unit
-    ):
-        first, last = model.points[0].si_value, model.points[-1].si_value
-        if _outside(low, high, first, last):
-            found.append((EXTRAPOLATED, (first, last)))
+    for model in scalar_parts(prop.model):  # each principal value of a tensor (ADR 0048)
+        if (
+            isinstance(model, TabulatedModel)
+            and str(model.variable) == variable
+            and model.points[0].si_unit == unit
+        ):
+            first, last = model.points[0].si_value, model.points[-1].si_value
+            if _outside(low, high, first, last) and (EXTRAPOLATED, (first, last)) not in found:
+                found.append((EXTRAPOLATED, (first, last)))
     for valid in prop.valid_for:
         if str(valid.variable) != variable or valid.minimum.si_unit != unit:
             continue
@@ -78,7 +78,10 @@ def departures(
 
 def watched(prop: Property, variable: str) -> bool:
     """Whether a property depends on, or is valid in a range of, the field ``variable``."""
-    tabulated = isinstance(prop.model, TabulatedModel) and str(prop.model.variable) == variable
+    tabulated = any(
+        isinstance(model, TabulatedModel) and str(model.variable) == variable
+        for model in scalar_parts(prop.model)
+    )
     return tabulated or any(str(r.variable) == variable for r in prop.valid_for)
 
 

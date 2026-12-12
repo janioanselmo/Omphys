@@ -155,8 +155,8 @@ class ElectrostaticsFenicsxFormulation:
         if nonlinear:
             a: Any = zero * u * v * dx  # eps(V, |grad V|, t, ...) is in :meth:`nonlinear`
         else:
-            eps = ElectricFenicsxFormulation.permittivity(context, {})
-            a = eps * ufl.inner(ufl.grad(u), ufl.grad(v)) * dx
+            eps = ElectricFenicsxFormulation.permittivity(context, {})  # or a tensor (ADR 0048)
+            a = ufl.inner(eps * ufl.grad(u), ufl.grad(v)) * dx
         rhs: Any = zero * v * dx
         bcs: list[Any] = []
         fixed: list[BoundaryCondition] = []
@@ -235,7 +235,7 @@ class ElectrostaticsFenicsxFormulation:
         form: Any = None
         if context.material_nonlinear(PERMITTIVITY, field):
             eps = ElectricFenicsxFormulation.permittivity(context, {field: u})
-            form = eps * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx()
+            form = ufl.inner(eps * ufl.grad(u), ufl.grad(v)) * context.dx()
         for source in setup.sources:
             value = source.parameters.value("space_charge_density")
             if _reads_field(value, field):
@@ -299,7 +299,7 @@ class ElectrostaticsFenicsxFormulation:
         norm = fem.Function(norm_space)
         magnitude = abs(e_field) if dimension == 1 else ufl.sqrt(ufl.dot(e_field, e_field))
         norm.interpolate(fem.Expression(magnitude, norm_space.element.interpolation_points))
-        density = 0.5 * eps * ufl.inner(gradient, gradient)
+        density = 0.5 * ufl.inner(eps * gradient, gradient)
         energy = project(context, density, ("DG", 2 * degree), f"omphys_es_w_{label}_")
         return [
             DerivedField("electric_field", "V/m", e_field),

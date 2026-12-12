@@ -1,5 +1,8 @@
 r"""Joule heating for FEniCSx: the source :math:`\sigma |\nabla V|^2` in the heat equation.
 
+An anisotropic conductivity (a tensor, ADR 0048) gives
+:math:`\nabla V \cdot \sigma \nabla V = E \cdot \sigma E` instead.
+
 With :math:`V` the potential of the physics bound to the role ``electric`` and
 :math:`v` the test function of the physics bound to ``heat``, the coupling adds
 to the heat residual
@@ -45,15 +48,19 @@ class JouleHeatingFenicsx:
 
     @staticmethod
     def power_density(group: CoupledGroup) -> Any:
-        r"""Return :math:`\sigma |\nabla V|^2`, in W/m^3, as a UFL expression."""
+        r"""Return :math:`\nabla V \cdot \sigma \nabla V = E \cdot \sigma E`, in W/m^3, as UFL.
+
+        :math:`\sigma |\nabla V|^2` for a scalar conductivity; a tensor one
+        (anisotropic, ADR 0048) gives the quadratic form.
+        """
         import ufl
 
         electric = group["electric"]
         potential = electric.u
-        sigma = electric.context.material_expression(
+        sigma = electric.context.material_tensor_expression(
             "electrical_conductivity", {"electric_potential": potential}
         )
-        return sigma * ufl.inner(ufl.grad(potential), ufl.grad(potential))
+        return ufl.inner(sigma * ufl.grad(potential), ufl.grad(potential))
 
     @staticmethod
     def duty_factor(group: CoupledGroup, setup: CouplingSetup) -> Any:

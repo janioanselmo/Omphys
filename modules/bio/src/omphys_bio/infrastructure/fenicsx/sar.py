@@ -94,7 +94,8 @@ def _conductivity(
             raise SimulationError(msg)
         models.append((region, material.get_property(CONDUCTIVITY).model))
     if not all(isinstance(m, ConstantModel) for _, m in models):
-        return context.material_expression(CONDUCTIVITY, {POTENTIAL: potential, "temperature": u})
+        fields = {POTENTIAL: potential, "temperature": u}
+        return context.material_tensor_expression(CONDUCTIVITY, fields)  # or a tensor
     sigma = fem.Function(fem.functionspace(context.mesh, ("DG", 0)))
     for region, model in models:
         assert isinstance(model, ConstantModel)
@@ -128,7 +129,7 @@ def joule_sar(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> list[Deri
     sigma = _conductivity(context, regions, potential, u)
     rho = density_on(context, regions)
     safe = rho + (1.0 - indicator)  # 1 outside the coupling: no division by zero there
-    sar = indicator * sigma * ufl.inner(ufl.grad(potential), ufl.grad(potential)) / safe
+    sar = indicator * ufl.inner(sigma * ufl.grad(potential), ufl.grad(potential)) / safe
     degree = 2 * (potential.function_space.ufl_element().embedded_superdegree - 1)
     space = fem.functionspace(context.mesh, ("DG", degree))
     field = fem.Function(space, name=SOURCE)

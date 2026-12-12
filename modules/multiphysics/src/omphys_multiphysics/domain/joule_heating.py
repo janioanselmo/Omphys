@@ -43,8 +43,9 @@ JOULE_HEATING = CouplingInterface(
                 ParameterSpec(
                     CONDUCTIVITY,
                     "S/m",
-                    description="Electrical conductivity sigma.",
+                    description="Electrical conductivity sigma; may be a tensor (ADR 0048).",
                     minimum=Quantity.of(0, "S/m"),
+                    tensor=True,
                 ),
             ),
         ),
@@ -71,6 +72,6 @@ JOULE_HEATING = CouplingInterface(
             varies_in=frozenset({Dependence.SPACE, Dependence.TIME}),
         ),
     ),
-    description="Joule (resistive) heating: D sigma |grad V|^2 into the heat equation",
+    description="Joule (resistive) heating: D grad V . sigma grad V into the heat equation",
 )
 """Published in the ``omphys.couplings`` entry-point group."""

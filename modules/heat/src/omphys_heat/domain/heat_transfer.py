@@ -321,8 +321,10 @@ HEAT_TRANSFER = PhysicsInterface(
         _spec(
             "thermal_conductivity",
             "W/(m*K)",
-            "Thermal conductivity k.",
+            "Thermal conductivity k; a scalar, or a symmetric tensor K given in full or by "
+            "principal values and an orientation (anisotropic, ADR 0048).",
             minimum=_non_negative("W/(m*K)"),
+            tensor=True,
         ),
         _spec(
             "density",
