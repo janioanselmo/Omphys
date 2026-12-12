@@ -106,13 +106,20 @@ MICRO_PROBES = {
     "wall_out": lambda r0, r1, r2: r0,
 }
 
-# Stage 3: name -> (mesh level, time step inside the pulse windows, time step between).
-# Inside a window the scheme is Crank-Nicolson, outputs every EP_OUTPUT; between windows
-# backward Euler (L-stable: the membrane discharges much faster than the coarse step).
-EP_VARIANTS: dict[str, tuple[int, str, str]] = {
-    "ep_L1": (1, "10 ns", "10 us"),
-    "ep_L2": (2, "10 ns", "10 us"),
-    "ep_L1_dt5": (1, "5 ns", "5 us"),
+# Stage 3: name -> (mesh level, time step inside the pulse windows, time step between,
+# adaptive tolerance inside the windows or None). Inside a window the scheme is
+# Crank-Nicolson, outputs every EP_OUTPUT; between windows backward Euler (L-stable: the
+# membrane discharges much faster than the coarse step). The pores open within a few ns
+# of the rising edge, and the conductivity reads the pore density through an explicit
+# predictor (ADR 0042), so a fixed 10 ns step overshoots there; the adaptive variants
+# (ADR 0023) take the window's step as the largest and the output interval.
+EP_VARIANTS: dict[str, tuple[int, str, str, float | None]] = {
+    "ep_L1": (1, "10 ns", "10 us", None),
+    "ep_L2": (2, "10 ns", "10 us", None),
+    "ep_L1_dt5": (1, "5 ns", "5 us", None),
+    "ep_L1_ad4": (1, "10 ns", "10 us", 1e-4),
+    "ep_L1_ad5": (1, "10 ns", "10 us", 1e-5),
+    "ep_L2_ad5": (2, "10 ns", "10 us", 1e-5),
 }
 EP_WINDOW = (0.3e-6, 1.0e-6)  # s: a window runs from t_k - 0.3 us to t_k + w_pulse + 1 us
 EP_OUTPUT = 10e-9  # s: output interval inside the windows
@@ -369,8 +376,14 @@ def ep_pulse_times(local: dict) -> tuple[list[float], float, float, list[float]]
     return starts, _seconds(params["w_pulse"]), end, events
 
 
-def ep_steps(local: dict, dt_fine: str, dt_coarse: str) -> list[dict]:
-    """Return the transient steps of stage 3, as model-file entries."""
+def ep_steps(
+    local: dict, dt_fine: str, dt_coarse: str, tolerance: float | None = None
+) -> list[dict]:
+    """Return the transient steps of stage 3, as model-file entries.
+
+    With ``tolerance`` the steps inside the windows are adaptive, ``dt_fine`` the
+    largest step and the output interval.
+    """
     starts, width, end, events = ep_pulse_times(local)
     fine, coarse = _seconds(dt_fine), _seconds(dt_coarse)
     every = max(1, round(EP_OUTPUT / fine))
@@ -387,7 +400,9 @@ def ep_steps(local: dict, dt_fine: str, dt_coarse: str) -> list[dict]:
             "scheme": "crank_nicolson" if segment.fine else "backward_euler",
             "span": span,
         }
-        if segment.fine and every > 1:
+        if segment.fine and tolerance is not None:  # span.step: the output interval
+            entry["adaptive"] = {"tolerance": tolerance, "max_step": span["step"]}
+        elif segment.fine and every > 1:
             entry["output_every"] = every
         elif not segment.fine and every_coarse > 1:
             entry["output_every"] = every_coarse
@@ -407,7 +422,7 @@ def ep_model_text(name: str, local: dict, lengths: dict[str, float], mesh: str) 
 
     ``lengths`` are those of :func:`micro_lengths` (um), for the probes.
     """
-    _, dt_fine, dt_coarse = EP_VARIANTS[name]
+    _, dt_fine, dt_coarse, tolerance = EP_VARIANTS[name]
     params, micro, cases = local["parameters"], local["micro"], local["cases"]
     first = cases[MICRO_CASES[0]]
     parameters = {
@@ -435,7 +450,8 @@ def ep_model_text(name: str, local: dict, lengths: dict[str, float], mesh: str) 
     text = text.replace("mesh: MESH_FILE", f"mesh: {mesh}", 1)
     text = text.replace("PULSE_GATE", gate).replace("VM_REDUCED", VM_REDUCED)
     text = expand_heaviside(text)
-    steps = yaml.safe_dump(ep_steps(local, dt_fine, dt_coarse), sort_keys=False, width=200)
+    schedule = ep_steps(local, dt_fine, dt_coarse, tolerance)
+    steps = yaml.safe_dump(schedule, sort_keys=False, width=200)
     steps = "".join(f"      {line}\n" for line in steps.splitlines())
     assert "    steps: TIME_SCHEDULE\n" in text, "the template's study changed"
     text = text.replace("    steps: TIME_SCHEDULE\n", f"    steps:\n{steps}", 1)
