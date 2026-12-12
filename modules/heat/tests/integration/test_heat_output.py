@@ -173,3 +173,24 @@ def test_p2_without_adios2_skips_the_vtx_file_with_a_note(
     assert report.result.info["notes"] == [VTX_SKIPPED]
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["engine"]["notes"] == [VTX_SKIPPED]
+
+
+def test_no_format_writes_no_field_file(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    model = WALL.format(name="no_files", k=K, rho=7900, q=Q, degree=2, step="{type: stationary}")
+    model += "probes:\n  centre: {point: [5 cm]}\noutput: {formats: [], region_aggregates: all}\n"
+    out = shared_dir / "out"
+    report = run(write_model("no_files", model), out)
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None
+    samples = (out / "main_heat_probes.csv", out / "main_heat_regions.csv")
+    assert report.result.files == samples
+    assert not [p for p in out.iterdir() if p.suffix in {".xdmf", ".h5", ".bp", ".pvd"}]
+    [field] = report.result.fields  # the summaries come from the solution, not the files
+    assert field.maximum == pytest.approx(T0 + Q * L**2 / (8 * K), rel=1e-10)
+    [probe] = report.result.probes
+    assert probe.minimum == pytest.approx(T0 + Q * L**2 / (8 * K), rel=1e-10)
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["files"] == [str(f) for f in samples]
+    assert manifest["region_quantities"]

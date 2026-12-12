@@ -38,7 +38,7 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldRank, PhysicsSetup
 from omphys.domain.study import Eigenfrequency, EigenStep, Normalization
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
-from omphys.infrastructure.fenicsx.output import FieldOutput
+from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
 
 TOLERANCE = 1e-10
 """Relative tolerance of each eigenpair (SLEPc's ``eps_tol``)."""
@@ -288,7 +288,7 @@ def solve_modes(
                         value,
                         residual,
                         abs(value) < threshold,
-                        output_dir / f"{stem}.xdmf",
+                        mode_file(output_dir, stem, model.output.formats),
                     )
                 )
                 vector.destroy()
