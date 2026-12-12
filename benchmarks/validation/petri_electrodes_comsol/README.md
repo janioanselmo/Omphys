@@ -4,10 +4,12 @@
   v17 (not in the repository). This folder holds the description of the case, a script
   that rebuilds the geometry and the Omphys model; no `.mph`, no exported fields, nothing
   binary.
-- **Status:** first Omphys version (2026-12-09, see "First Omphys version"): the model runs
-  (ADR 0025 test 9) and the temperature rise at the gap centre agrees with COMSOL, but the
-  Joule power is not mesh-converged in either code (the electrode edges touch the
-  electrolyte); question 6 decides how to make it comparable.
+- **Status:** taped edges (2026-12-12, see "Taped edges"): with the tapes covering the
+  edges of the metal and the films (Jânio, 2026-12-11, question 6), the Joule power
+  converges with the mesh in both codes and Omphys agrees with COMSOL to 0.01 % on the
+  finer meshes; the temperature rise at 20 s agrees to 0.1 % (gap centre) and 0.2 %
+  (above the gap). The first version (2026-12-09, open edges, mesh-dependent power) is
+  kept below as history.
 - **Question it will answer:** on a 3D electrothermal problem with many materials, an
   electric physics on all domains and a Joule source on part of them, does Omphys give the
   same current, Joule power and temperature rise as COMSOL?
@@ -238,7 +240,7 @@ Files:
 Commands (`petri.msh` is not in git):
 
 ```bash
-python make_mesh.py petri.msh --near 0.5 --far 6
+python make_mesh.py petri.msh --near 0.5 --far 6 --open-edges   # since 2026-12-12
 omphys run model.yaml -o out          # or: mpirun -n 2 omphys run model.yaml -o out
 ```
 
@@ -278,6 +280,90 @@ on the finer mesh, like the current. Until the geometry is changed (question 6),
 is not a mesh-converged quantity in either code, and the comparison cannot be tighter than
 this.
 
+## Taped edges (2026-12-12)
+
+Decision (Jânio, 2026-12-11, question 6: *"faça o que sugeriu está correto"*): in the
+validation case the tapes cover the edges of the film; COMSOL is run on a copy of the
+model, the original is never changed. Ticket `PETRI_TAPE_EDGES`.
+
+Geometry, the same in both codes. The four tape boxes of each electrode enclose the metal
+and the film; the only face of either open to the electrolyte is the film's gap face, so
+the current has to cross the film:
+
+- top tape: from the outer tape to the film's gap face in x, over the ±y tapes in y
+  (`(W_e + t_tape + t_film) × (L_e + 2 t_tape) × t_tape`);
+- outer tape: over the ±y tapes (`t_tape × (L_e + 2 t_tape) × t_e`);
+- ±y tapes: from the metal's outer face to the film's gap face
+  (`(W_e + t_film) × t_tape × t_e`).
+
+Covering only the film's top and ±y edges is not enough when the electric physics covers
+the metal (as in COMSOL): the metal's outer edges, where the top, outer and ±y tapes of the
+author's model meet at a corner, also touch the electrolyte along lines. Hence the
+enclosing tapes.
+
+**COMSOL [solved]** (COMSOL 6.4, on a copy of the `.mph` in batch mode through the `mph`
+package; the original file untouched; the modified copy and the values are kept out of the
+repository): the eight tape blocks resized as above; **no bubbles** (the 14 spheres
+disabled and removed from the electrolyte difference), as in Omphys; everything else as in
+the author's model (electric physics on all domains, terminal on the metal | film face of
+E1 and ground on E2, heat sources on the electrolyte and the films, insulated outside).
+One change was needed in the terminal selections: they are boxes with the condition
+"inside" that stops 10 µm short of the face's edges, so in the author's model they pick only
+the pieces of the metal | film face cut out by the bubbles [model]; without the bubbles the
+face is one piece that reaches the edges, so the condition was set to "intersects" (the
+whole face, as in Omphys). Two meshes, the physics-controlled "Normal" (98 105 tets) and
+"Fine" (345 374 tets); time-dependent study with the model's relative tolerance 0.01 and
+with 1e-4.
+
+**Omphys:** `make_mesh.py` with the taped edges (now the default), `--near 0.5` (53 302
+tets) and `--near 0.25` (158 849 tets), `--far 6`; `model.yaml` unchanged (P2, backward
+Euler with 0.5 s steps); `mpirun -n 2`. Nothing in the core or the modules changed.
+
+```bash
+python make_mesh.py petri.msh --near 0.25 --far 6
+mpirun -n 2 omphys run model.yaml -o out
+```
+
+Results, Vdc = 8 V, case 9. Reference: COMSOL "Fine" with relative tolerance 1e-4. Relative
+differences `(value − reference) / reference`; the reference values are the author's and
+stay out of the repository (`reference.local.yaml`):
+
+| Quantity | COMSOL Normal | Omphys `--near 0.5` | Omphys `--near 0.25` |
+| --- | --- | --- | --- |
+| Joule power, total | +0.24 % | +0.14 % | −0.01 % |
+| Joule power, electrolyte | −1.19 % | −0.70 % | +0.07 % |
+| Joule power, films | +0.49 % | +0.28 % | −0.03 % |
+| V at the gap centre (difference) | −0.9 mV | −0.4 mV | −0.2 mV |
+| V at (30, 0, 2.5) mm (difference) | −1.7 mV | −0.5 mV | +0.1 mV |
+| ΔT at the gap centre, 20 s | +0.20 % | −0.02 % | −0.01 % |
+| ΔT at (0, 0, 4) mm, 20 s | −0.32 % | +0.31 % | +0.14 % |
+| ΔT at the gap centre, 0.5 to 20 s: largest difference / ΔT(20 s) | 0.34 % | 0.53 % | 0.53 % |
+| ΔT at (0, 0, 4) mm, 0.5 to 20 s: largest difference / ΔT(20 s) | 0.69 % | 0.49 % | 0.56 % |
+
+Findings:
+
+- **The power now converges with the mesh in both codes** and they agree: halving the size
+  at the films changes the Omphys power by 0.15 %, going from "Normal" to "Fine" changes
+  COMSOL's by 0.24 %, and the finer meshes agree to 0.01 %. The power is now close to the
+  film-limited bound of the section above (about 85 % of the power goes into the two films);
+  the current is P / U, as before.
+- **Temperature rise:** at 20 s within 0.01 % (gap centre) and 0.14 % (above the gap) on the
+  finer Omphys mesh. At every output time from 0.5 s to 20 s the difference stays below
+  0.6 % of the rise at 20 s, about the spread between COMSOL's own two meshes. Relative to the
+  local value, the early times differ more (about 3 % at the gap centre and 5 % above it at
+  0.5 to 5 s, where ΔT is below 0.08 K), and there the reference itself is not converged:
+  COMSOL "Normal" differs from "Fine" by 12 % at 0.5 s, and the tolerance 0.01 against 1e-4
+  changes COMSOL's values by up to 5 % at 2 to 5 s. Omphys with 0.125 s steps or with
+  Crank–Nicolson (on the `--near 0.5` mesh) moves the early values by a few per cent too
+  (largest difference / ΔT(20 s) 0.7 % at the gap centre, 1.3 to 1.5 % above it) and
+  stays within 0.5 % at 20 s: the early-time rise, a few hundredths of a kelvin fed by the
+  steep source in the films, is sensitive to the time and space discretisation in both
+  codes. The late-time rise and the power are the quantities to compare.
+- **Energy balance (COMSOL):** stored heat / (P · t) = 1.0003 at 20 s (insulated outside).
+- `omphys bench --file benchmarks/validation/benchmarks.yaml` checks the potential at the
+  gap centre (±2 mV) and the temperature at the gap centre and above it at 20 s (±2 mK,
+  0.5 % of the gap rise) against `reference.local.yaml`; both Omphys meshes pass.
+
 ## Questions for the author
 
 1. Is the missing lid / air above the liquid intended (insulated free surface), or should
@@ -298,4 +384,5 @@ this.
    cover the film's edges (extend them by `t_film` over the gap), so that the current
    must cross the film; then the power converges with the mesh in both codes and can be
    compared closely. Otherwise, compare the temperature rise in the gap and report the
-   power with its mesh dependence.
+   power with its mesh dependence. **Answered (Jânio, 2026-12-11):** the tapes cover the
+   edges in the validation case; done in "Taped edges" (2026-12-12).
