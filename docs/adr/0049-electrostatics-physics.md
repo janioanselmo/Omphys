@@ -1,0 +1,229 @@
+# ADR 0049: Electrostatics is a separate physics of `omphys-electric`, with charge conditions, floating conductors by superposition, and energy and capacitance as outputs
+
+- **Status:** Accepted (pre-approved, 2026-12-09)
+- **Date:** 2026-12-11
+- **Ticket:** `ELECTROSTATICS_PHYSICS` (RF-14, mandatory: "electric currents and
+  electrostatics")
+
+## Context
+
+`omphys-electric` has one physics, `electric_currents` (ADR 0018): conduction,
+`−∇·(σ∇V) = Q_j`, stationary or quasi-static, with the electroquasistatic option of
+ADR 0044 (PR #239) that adds the displacement current `−∇·(ε ∂∇V/∂t)` and introduces the
+material property `relative_permittivity` (ε_r, dimensionless, `ε = ε₀ ε_r`,
+ε₀ = 8.8541878188e-12 F/m, CODATA 2022). ADR 0044, decision 9, already decided that
+electrostatics would be a separate physics of the same module, reading the same
+property, because its conditions (charge, not current) and its outputs (energy,
+capacitance) differ. This ADR fixes that physics.
+
+Electrostatics solves Gauss's law with `E = −∇V` in perfect dielectrics:
+
+$$
+-\nabla\cdot(\varepsilon_0\varepsilon_r\nabla V) = \rho_v ,
+\qquad \mathbf{D} = \varepsilon_0\varepsilon_r\mathbf{E}.
+$$
+
+Typical uses: capacitors and capacitance matrices of electrode sets (sensors, MEMS,
+interconnects, cable sections), field concentration and insulation design (field
+strength at edges, layered insulation), fields of fixed charge distributions, and the
+instantaneous (capacitive) response of a layered dielectric. RF-14 is part of v1.0.
+
+Forces: rule 2 (all charge and capacitance logic stays in the module; the core only
+offers generic mechanisms already there: conditions on boundaries and interfaces,
+ADR 0020; sub-domains, ADR 0025; boundary reactions; region quantities); the backend's
+linear path (one assembly, one factorisation) should be reused; a floating conductor
+(unknown constant potential, given total charge) is a non-local condition the core does
+not have; the relation with EQS must be clear to users (a conducting medium reaches the
+conduction steady state, not the electrostatic one); verification (rule 6).
+
+## Decision
+
+### 1. Physics `electrostatics` in `omphys-electric`
+
+- Field `electric_potential` (V), as `electric_currents`, so expressions, probes and
+  couplings read the same name; `renamable_field` (ADR 0035) is set, so a model that holds
+  both physics on overlapping regions renames one.
+- Material property `relative_permittivity`, the one of ADR 0044, here **required**,
+  `ε_r > 0` (exclusive minimum 0); constant, table (of the temperature or another field),
+  expression (ADR 0045) or tensor (ADR 0048). A permittivity that reads the own potential
+  or field strength (nonlinear dielectric) goes to Newton's residual by the rule of
+  ADR 0045, decision 5.
+- Stationary, and quasi-static in transient studies (`quasi_static=True`: solved at each
+  instant with the data of that instant, no initial value), like `electric_currents`.
+  Plane 1D/2D/3D and `2d_axisymmetric` (measure `2πr dx`); degrees 1, 2, 3 (ADR 0017).
+- The usual region set is the **dielectrics only** (ADR 0025): conductors are left out
+  of the physics' regions (or out of the mesh), and their surfaces are boundaries with a
+  potential or floating condition. Meshing a conductor as a high-ε_r region is allowed
+  but not recommended (the documentation explains why: ill-conditioned, charge not on
+  the surface).
+
+### 2. Source
+
+`space_charge_density` ρ_v (C/m³), varying in space, time and other fields (so a species
+concentration can give `F Σ z_i c_i`, the Poisson part of a future Poisson–Nernst–Planck
+model; open question 4).
+
+### 3. Conditions
+
+Signs follow the weak form: integrating `∫ε∇V·∇v dx` by parts leaves
+`∫(ε∇V·n) v ds` with `n` the outward normal, and `ε∇V·n = −D·n`.
+
+| Type | Kind, placement | Data | Meaning |
+| --- | --- | --- | --- |
+| `electric_potential` | Dirichlet, any | `electric_potential` (V) | fixed potential (an electrode) |
+| `ground` | Dirichlet, any | — | V = 0 |
+| `zero_charge` | natural, outer | — | `n·D = 0` (the default on boundaries without a condition; the explicit type only documents it) |
+| `surface_charge_density` | Neumann, outer or interface | `surface_charge_density` ρ_s (C/m²) | outer: `−n·D = ρ_s`, i.e. `L += ∫ρ_s v ds`; interface (ADR 0020): `n₁·(D₂ − D₁) = ρ_s` on the internal facets, `L += ∫ρ_s v dS` (the potential stays continuous) |
+| `floating_potential` | non-local, outer | `charge` Q (C; 0 by default) | the boundaries given form one conductor at an unknown constant potential V_f whose total charge `∮ −n·D ds = Q` (decision 4) |
+| `thin_dielectric_layer` | contact, interface | `thickness` d (m), `relative_permittivity` ε_l | an unmeshed layer: `D_n = ε₀ε_l (V₁ − V₂)/d`, the potential jumps; the contact machinery of ADR 0020 with conductance ε₀ε_l/d in place of σ_l/d, stationary steps |
+
+The `thin_dielectric_layer` is the stationary counterpart of the contact capacitance that
+ADR 0044 (open question 1) left for EQS; the two share the helper when that one is
+decided. All data may vary in space and time (ADR 0015).
+
+### 4. Floating conductors: superposition, not a new global unknown in the core
+
+For a permittivity that does not depend on the own field, the problem is linear and the
+potential with `n` floating conductors is
+
+$$
+V = V_0 + \sum_{k=1}^{n} V_{f,k}\,\varphi_k ,
+$$
+
+where `V₀` solves the model with every floating conductor at 0 V, and `φ_k` solves it
+with conductor `k` at 1 V, the other floating conductors and the Dirichlet boundaries at
+0 and no sources. The charges are linear in the unknowns,
+`Q_k = Q_{0,k} + Σ_j C_kj V_{f,j}`, with `C_kj` the charge on `k` of `φ_j` (the
+consistent boundary reaction, decision 5); the `n × n` system `C V_f = Q − Q₀` gives the
+potentials, then `V` is assembled. That is `n + 1` solves with **one** matrix and one
+factorisation, done inside the formulation through the backend's linear solve, exact (no
+penalty), and parallel-safe (`n` is small and every rank solves the same `n × n` system).
+A dolfinx "Real" element or `dolfinx_mpc` would add a dependency or a mixed space for a
+handful of scalars. A floating conductor with a nonlinear permittivity is refused in v1
+(open question 2). Each V_f goes to the manifest.
+
+### 5. Outputs
+
+- **Boundary quantity `charge`** (C; C/m in plane 2D, per unit depth; axisymmetric in C
+  for the full revolution), on every boundary with a Dirichlet or floating condition: the
+  consistent charge, the residual of the form tested with the boundary's indicator (as
+  `current` in `electric_currents`): the charge on the electrode, `Q = ∮ −n·D ds` with `n`
+  the outward normal of the dielectric, positive when `D` enters the dielectric from it.
+  It converges at twice the rate of the potential's gradient, and the charges of all
+  boundaries sum to minus the space and surface charges of the model (Gauss).
+- **Derived fields** (discontinuous Lagrange of one degree less than the potential, as
+  `current_density`): `electric_field` E = −∇V (V/m), `electric_displacement`
+  D = ε₀ε_r E (C/m²; with a tensor ε_r, ADR 0048, D may be at an angle to E) and
+  `electric_energy_density` w = ½E·D (J/m³).
+- **Region quantity `electric_energy`** W = ½∫E·D dx per region and in total (J; J/m in
+  plane 2D). For a nonlinear permittivity the "½" form is the coenergy only for a linear
+  medium; the documentation says so and the region quantity is still ½∫E·D (open
+  question 3).
+- **Capacitance matrix**, on request: `physics.<label>.capacitance: {terminals: [t1, t2,
+  ...]}`, each terminal one boundary or a list of boundaries that carry a Dirichlet or
+  floating condition. The formulation solves with terminal `j` at 1 V and the others at 0
+  (the superposition of decision 4, the same factorisation) and writes the Maxwell
+  capacitance matrix `C_ij` (F, F/m in plane 2D), its symmetry error, the mutual
+  capacitances `−C_ij` and, for two terminals, the two-terminal capacitance
+  `C = (C₁₁C₂₂ − C₁₂²)/(C₁₁ + C₂₂ + 2C₁₂)`; a single terminal against ground gives `C₁₁`.
+  Boundaries not listed keep their conditions (grounded shields stay grounded); sources
+  and fixed charges are ignored in these solves (capacitance is a property of the
+  geometry and the dielectrics). Refused with a nonlinear permittivity.
+- **Forces** (Maxwell stress `T = D⊗E − ½(E·D)I`, `F = ∮T·n ds` on a surface around a
+  body, or virtual work from the capacitance matrix) are **later**: they need a
+  boundary-integral output of a tensor and a coupling to the solid module. Open
+  question 5.
+
+### 6. Relation to `electric_currents` and EQS
+
+- Electrostatics is the limit of EQS **with no conduction** (σ = 0). In a medium with any
+  conductivity, the steady state is the conduction solution, whatever ε is; electrostatics
+  gives the *instantaneous* (capacitive) division at a voltage step, the first state of an
+  EQS transient (ADR 0044, decision 5). The theory page states it with the two-layer
+  example.
+- The permittivity helper (`ε₀ ε_r` per region, constant, table, expression or tensor) is
+  shared by the two formulations in the module.
+- No coupling module is needed in v1: Joule heating does not apply (no conduction). A
+  potential or charge read by another physics uses the ordinary field reads (ADR 0018).
+
+## Verification (rule 6)
+
+Serial and `mpirun -n 2`, in `modules/electric/tests/integration/`:
+
+1. **MMS:** plane 2D, 3D and axisymmetric, P1, P2 and P3, with ε_r piecewise constant on
+   two regions (manufactured with continuous `D·n` across the interface) and ε_r an
+   expression of x: L2 rates `p + 1`, H1 `p`; a manufactured interface surface charge
+   (jump in `D·n`); a tensor ε_r once ADR 0048 lands.
+2. **Parallel plate:** 1D, 2D and 3D, `V` linear, `Q = ε₀ε_r A V/d`, `C`, `W = ½CV²` to
+   round-off (P1 exact).
+3. **Layered dielectric:** two and three layers in series, interface potentials
+   `V ε₂d₁/(ε₁d₂ + ε₂d₁)` and the series capacitance exact; the same with a fixed
+   interface charge; a meshed thin layer against `thin_dielectric_layer`.
+4. **Coaxial:** annulus in plane 2D, `C' = 2πε₀ε_r/ln(b/a)` (F/m) and `V(r)`; rates of the
+   potential and of the charge-based capacitance; energy against `½C'V²`.
+5. **Spheres:** concentric spheres, `C = 4πε₀ε_r ab/(b − a)`, axisymmetric and 3D; an
+   isolated sphere with the exact `V = Q/(4πε₀ r)` on a truncated outer boundary.
+6. **Floating conductors:** an uncharged floating plate between two electrodes (exact
+   potential from the series capacitances); an isolated sphere with given charge `Q`
+   (V_f = Q/(4πε₀a)); an uncharged conducting sphere in a uniform field (axisymmetric,
+   exact `V = −E₀ r cos θ (1 − a³/r³)`, V_f = 0 by symmetry; and shifted so V_f ≠ 0).
+7. **Capacitance matrix:** three concentric spheres against the closed-form Maxwell
+   matrix; symmetry `|C_ij − C_ji|` to 1e-10 relative.
+8. **EQS consistency:** the first backward-Euler step of an EQS two-layer capacitor with
+   a vanishing σ and a small Δt equals the electrostatic solution (capacitive division).
+9. **Unit tests** of the domain: conditions, placements, units, refusals (floating
+   with a nonlinear ε_r, capacitance request naming a boundary without a potential).
+
+An example (`examples/electric/capacitor_fringing`: a parallel-plate capacitor with
+fringing fields, its capacitance against the ideal one) and a theory page
+(`docs/theory/electrostatics.md`) come with the implementation.
+
+## Alternatives considered
+
+- **A choice of `electric_currents`** (`formulation: electrostatic`): rejected in
+  ADR 0044, decision 9; the conditions and outputs differ, and a user picking
+  "electrostatics" from the physics list should find it by name.
+- **A new module** (`omphys-electrostatics`): the field, the permittivity helper, the
+  contact machinery and the documentation are shared with `electric_currents`; a second
+  module would duplicate them or depend on the first (rule 3 forbids physics modules
+  depending on each other).
+- **Floating potential by a Lagrange multiplier / global unknown** (a "Real" space or
+  `dolfinx_mpc`): general (works for nonlinear ε) but needs a mixed or constrained system
+  in the core for a few scalars; superposition is exact, cheap and local to the module.
+  Revisit with open question 2.
+- **Floating potential by a high-permittivity region:** approximate, ill-conditioned and
+  the charge is not on the surface.
+- **Capacitance from the energy only** (`C = 2W/V²`): gives the two-terminal value but not
+  the matrix; the consistent charges give both, the energy is kept as a check.
+
+## Consequences
+
+- RF-14 is covered; `omphys-electric` lists two physics; the README's "Not yet: floating
+  potential, electrostatics" goes away when the code lands (the floating potential in
+  `electric_currents`, current-driven terminals, stays a separate gap).
+- The superposition machinery (several right-hand sides with one factorisation) is a
+  module-level helper first; if another physics needs it (a floating terminal in
+  `electric_currents`, thermal "floating" bodies), it moves to the core as a generic
+  linear-solve service with its own ADR.
+- Implementation in small PRs: (1) domain, Dirichlet/Neumann/interface conditions,
+  `charge`, derived fields and energy, MMS and analytical cases 1–5; (2) floating
+  conductors and the capacitance matrix (cases 6–7); (3) `thin_dielectric_layer`,
+  EQS consistency, example and theory page.
+
+## Open questions (for the author)
+
+1. **Name of the source and conditions:** `space_charge_density` and
+   `surface_charge_density` follow the full-word style of the material names (COMSOL
+   uses "space charge density" and "surface charge density"). Keep?
+2. **Floating conductors with a nonlinear permittivity:** needs the global-unknown
+   approach (a block system with one row per conductor in Newton). Wanted in v1, or when
+   a case asks? Recommendation: when a case asks.
+3. **Energy with a nonlinear permittivity:** report `∫∫E·dD` (the stored energy for a
+   field-dependent ε_r) instead of `½∫E·D`? Recommendation: keep `½∫E·D` with the
+   documented caveat until a nonlinear-dielectric case exists.
+4. **Poisson–Nernst–Planck** (space charge from `species_transport` concentrations, and
+   migration of the species in E): a coupling module later, or out of scope for v1?
+5. **Electrostatic forces** (Maxwell stress on a surface, and the coupling to
+   `solid_mechanics` for electrostatic actuators): a later ADR, after v1?
+6. **Open (infinite) domains:** truncation with `zero_charge` or `ground` far away is the
+   v1 answer; a Kelvin transform or infinite elements would avoid large air boxes. Wanted?
