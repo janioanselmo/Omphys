@@ -365,7 +365,7 @@ class SpeciesFenicsxFormulation:
         if c is None and self.concentration_dependent(context, setup):
             msg = f"physics {setup.label}: the diffusivity depends on the concentration here"
             raise SimulationError(msg)
-        if context.material_tables(DIFFUSIVITY):
+        if context.material_varies(DIFFUSIVITY):
             value: Any = context.material_expression(DIFFUSIVITY, fields)
         else:
             value = context.material_field(DIFFUSIVITY)
@@ -384,7 +384,7 @@ class SpeciesFenicsxFormulation:
     def concentration_dependent(context: FenicsxContext, setup: PhysicsSetup) -> bool:
         """Whether the diffusivity depends on the concentration (then the problem is nonlinear)."""
         own = field_name(setup)
-        if any(str(t.variable) == own for t in context.material_tables(DIFFUSIVITY)):
+        if context.material_nonlinear(DIFFUSIVITY, own):  # a table or an expression (ADR 0045)
             return True
         for source in setup.sources:
             if str(source.type) != "diffusion":

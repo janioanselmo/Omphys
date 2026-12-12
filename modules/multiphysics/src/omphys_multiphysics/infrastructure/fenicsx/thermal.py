@@ -37,7 +37,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.coupling import CouplingSetup
-from omphys.domain.materials import ConstantModel
+from omphys.domain.materials import ConstantModel, TabulatedModel
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingEnergy, CouplingTerm
 from omphys.infrastructure.fenicsx.expressions import interpolate_table
@@ -83,9 +83,10 @@ class ThermalExpansionFenicsx:
                 constant.x.array[cells] = model.value.si_value
                 continue
             variable = str(getattr(model, "variable", ""))
-            if variable != "temperature":
+            if not isinstance(model, TabulatedModel) or variable != "temperature":
+                what = f"tabulated in {variable}" if variable else "an expression"
                 msg = (
-                    f"material {material.id}: {EXPANSION} is tabulated in {variable}; "
+                    f"material {material.id}: {EXPANSION} is {what}; "
                     "the coupling accepts a constant or a table in temperature"
                 )
                 raise SimulationError(msg)

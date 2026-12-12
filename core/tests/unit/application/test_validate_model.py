@@ -636,7 +636,7 @@ def test_bad_inline_property_and_reference() -> None:
 def test_value_or_table_is_required() -> None:
     data = base()
     data["materials"]["copper"]["properties"] = {"k": {"reference": "x"}}
-    assert "give either 'value' or 'table'" in messages(run(data))
+    assert "give exactly one of 'value', 'table' or 'expression'" in messages(run(data))
 
 
 # ----------------------------------------------------------------- helpers

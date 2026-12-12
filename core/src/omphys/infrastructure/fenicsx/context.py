@@ -16,7 +16,13 @@ from typing import Any, Protocol
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
-from omphys.domain.materials import ConstantModel, Extrapolation, Material, TabulatedModel
+from omphys.domain.materials import (
+    ConstantModel,
+    ExpressionModel,
+    Extrapolation,
+    Material,
+    TabulatedModel,
+)
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.physics.parameters import ParameterValue
@@ -1318,37 +1324,117 @@ class FenicsxContext:
         """
         return tuple(m for _, _, m in self._property_models(name) if isinstance(m, TabulatedModel))
 
+    def material_expressions(self, name: str) -> tuple[ExpressionModel, ...]:
+        """Expressions of a property over the physics' regions (ADR 0045); empty if none."""
+        models = self._property_models(name)
+        return tuple(m for _, _, m in models if isinstance(m, ExpressionModel))
+
+    def material_varies(self, name: str) -> bool:
+        """Whether a property is tabulated or an expression in some region (ADR 0045).
+
+        Then a formulation builds it with :meth:`material_expression`; otherwise
+        :meth:`material_field` gives the cell-wise constants.
+        """
+        return any(not isinstance(m, ConstantModel) for _, _, m in self._property_models(name))
+
+    def material_reads(self, name: str) -> frozenset[str]:
+        """Names a property reads over the physics' regions (ADR 0045).
+
+        The variable of each table and the fields, state and global variables of
+        each expression, plus ``"t"`` when an expression reads the time.
+        """
+        found: set[str] = set()
+        for _, _, model in self._property_models(name):
+            found.update(str(v) for v in model.variables)
+            if isinstance(model, ExpressionModel) and (
+                Dependence.TIME in model.expression.depends_on()
+            ):
+                found.add("t")
+        return frozenset(found)
+
+    def material_nonlinear(self, name: str, field: str) -> bool:
+        """Whether a property belongs in Newton's residual rather than in the bilinear form.
+
+        True when it reads the physics' own ``field`` (a table in it, or an
+        expression of it or of its gradient: the problem is nonlinear), or when an
+        expression reads something that changes while the backend keeps ``a``:
+        the time, a user state variable (its predictor, ADR 0042) or a global
+        variable (ADR 0043). The residual is re-evaluated at every Newton
+        iteration and step; a term linear in the field converges in one
+        iteration (ADR 0045).
+        """
+        reads = self.material_reads(name)
+        moving = {"t", *self.state_fields, *self.global_fields}
+        return field in reads or bool(reads & moving)
+
     def material_field(self, name: str) -> Any:
-        """Cell-wise (DG0) field of a constant material property over the physics' regions.
+        """Field of a material property over the physics' regions, for any form.
+
+        A cell-wise (DG0) function of the constant values; where a region gives
+        the property as an expression of space only (ADR 0045), that expression
+        times the region's indicator is added, so the result is UFL.
 
         Raises
         ------
         SimulationError
             If a region's material lacks the property, or the property is
-            tabulated (use :meth:`material_expression`).
+            tabulated or an expression of time or of a field (use
+            :meth:`material_expression`, and :meth:`material_nonlinear` to place it).
         """
         from dolfinx import fem
 
         space = fem.functionspace(self.mesh, ("DG", 0))
         values = fem.Function(space, name=name)
+        expression: Any = values
         for region, material, model in self._property_models(name):
+            cells = self.cell_tags.find(self.region_tag(region))
+            if (
+                isinstance(model, ExpressionModel)
+                and not model.expression.fields
+                and (Dependence.TIME not in model.expression.depends_on())
+            ):
+                expression = expression + self._region_indicator(cells) * self._expression_ufl(
+                    model, {}
+                )
+                continue
             if not isinstance(model, ConstantModel):
+                what = (
+                    f"tabulated in {model.variable}"
+                    if isinstance(model, TabulatedModel)
+                    else f"an expression of time or of a field ({model.expression})"
+                )
                 msg = (
-                    f"material {material.id}: {name} is tabulated in {model.variable}; "
-                    f"the physics {self.setup.label} needs it constant here"
+                    f"material {material.id}: {name} is {what}; the physics "
+                    f"{self.setup.label} needs it constant here, or varying only in space"
                 )
                 raise SimulationError(msg)
-            cells = self.cell_tags.find(self.region_tag(region))
             values.x.array[cells] = model.value.si_value
         values.x.scatter_forward()
-        return values
+        return expression
+
+    def _region_indicator(self, cells: Any) -> Any:
+        """DG0 function equal to 1 in some cells and 0 elsewhere."""
+        from dolfinx import fem
+
+        indicator = fem.Function(fem.functionspace(self.mesh, ("DG", 0)))
+        indicator.x.array[cells] = 1.0
+        indicator.x.scatter_forward()
+        return indicator
+
+    def _expression_ufl(self, model: ExpressionModel, fields: Mapping[str, Any]) -> Any:
+        """UFL of a property given as an expression (ADR 0045), with the merged fields."""
+        scope = UflScope(self.coordinates, self.time, self._merged(fields))
+        return to_ufl(model.expression, scope)
 
     def material_expression(self, name: str, fields: Mapping[str, Any]) -> Any:
         """UFL expression of a material property that may be tabulated in a solved field.
 
         Constant regions contribute a DG0 field; each tabulated region adds its
         table, linearly interpolated in the field it depends on and held
-        constant outside the table, times the region's indicator.
+        constant outside the table, times the region's indicator; each region
+        that gives an expression (ADR 0045) adds it, translated with the
+        coordinates, :attr:`time`, the fields given and those of the other
+        physics, the state and the global variables, times the indicator.
 
         Parameters
         ----------
@@ -1362,8 +1448,9 @@ class FenicsxContext:
         Raises
         ------
         SimulationError
-            If a material lacks the property, a table depends on a variable not
-            in ``fields``, or a table refuses extrapolation (not supported).
+            If a material lacks the property, a table or an expression depends
+            on a variable not in ``fields``, or a table refuses extrapolation
+            (not supported).
         """
         from dolfinx import fem
 
@@ -1375,6 +1462,14 @@ class FenicsxContext:
             cells = self.cell_tags.find(self.region_tag(region))
             if isinstance(model, ConstantModel):
                 constant.x.array[cells] = model.value.si_value
+                continue
+            if isinstance(model, ExpressionModel):
+                try:
+                    value = self._expression_ufl(model, fields)
+                except SimulationError as error:
+                    msg = f"material {material.id}: {name}: {error}"
+                    raise SimulationError(msg) from error
+                expression = expression + self._region_indicator(cells) * value
                 continue
             self._check_table(material, name, model, fields)
             variable = str(model.variable)
@@ -1434,6 +1529,12 @@ class FenicsxContext:
                 if isinstance(model, ConstantModel):
                     factors.append(model.value.si_value)
                     continue
+                if isinstance(model, ExpressionModel):
+                    msg = (
+                        f"material {material.id}: {name} is an expression; the antiderivative "
+                        f"of {', '.join(names)} needs constants or tables (ADR 0024, ADR 0045)"
+                    )
+                    raise SimulationError(msg)
                 self._check_table(material, name, model, fields)
                 factors.append(model)
             tables = [f for f in factors if isinstance(f, TabulatedModel)]

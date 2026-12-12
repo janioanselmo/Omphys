@@ -165,6 +165,7 @@ from omphys_heat.domain.heat_transfer import DEFAULT_STREAMLINE_STABILIZATION
 from omphys_heat.infrastructure.fenicsx.enclosure import STEFAN_BOLTZMANN, radiation_enclosures
 
 FIELD = "temperature"
+CONDUCTIVITY = "thermal_conductivity"
 TEMPERATURE_PARAMETERS = ("temperature", "external_temperature", "ambient_temperature")
 """Condition parameters that are temperatures, for Newton's starting value."""
 HEAT_FLOW_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
@@ -264,14 +265,13 @@ class HeatFenicsxFormulation:
         t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
-        tables = context.material_tables("thermal_conductivity")
-        if _own(tables):
-            a: Any = zero * t * v * dx  # conduction with k(T) is in :meth:`nonlinear`
-        else:  # constant, or tabulated in another physics' field (k(V), ADR 0018)
+        if context.material_nonlinear(CONDUCTIVITY, FIELD):
+            a: Any = zero * t * v * dx  # k(T, |grad T|, t, ...) is in :meth:`nonlinear`
+        else:  # constant, in space, or in another physics' field (k(V), ADR 0018, 0045)
             k = (
-                context.material_expression("thermal_conductivity", {})
-                if tables
-                else context.material_field("thermal_conductivity")
+                context.material_expression(CONDUCTIVITY, {})
+                if context.material_varies(CONDUCTIVITY)
+                else context.material_field(CONDUCTIVITY)
             )
             a = k * ufl.inner(ufl.grad(t), ufl.grad(v)) * dx
         advection = self._advection(context, setup)
@@ -437,9 +437,9 @@ class HeatFenicsxFormulation:
         v = ufl.TestFunction(u.function_space)
         fields = {FIELD: u}
         terms: list[Any] = []
-        tables = _own(context.material_tables("thermal_conductivity"))
-        if tables:
-            k = context.material_expression("thermal_conductivity", fields)
+        tables = _own(context.material_tables(CONDUCTIVITY))
+        if context.material_nonlinear(CONDUCTIVITY, FIELD):  # tables or ADR 0045 expressions
+            k = context.material_expression(CONDUCTIVITY, fields)
             terms.append(k * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx())
         for condition in setup.boundary_conditions:
             kind = str(condition.type)
@@ -561,7 +561,7 @@ class HeatFenicsxFormulation:
         dx = context.dx(advection.regions)
         u = advection.velocity
         transport = advection.capacity * ufl.dot(u, ufl.grad(t))
-        k_of_t = bool(_own(context.material_tables("thermal_conductivity")))
+        k_of_t = context.material_nonlinear(CONDUCTIVITY, FIELD)
         if advection.timed == own:
             terms.append(transport * v * dx)
         if test is None:
@@ -582,11 +582,18 @@ class HeatFenicsxFormulation:
 
         A conductivity tabulated in another physics' field reads that field.
         """
-        tables = context.material_tables("thermal_conductivity")
-        if not tables:
-            return context.material_field("thermal_conductivity")
-        if not _own(tables):
-            return context.material_expression("thermal_conductivity", {})
+        if not context.material_varies(CONDUCTIVITY):
+            return context.material_field(CONDUCTIVITY)
+        if not context.material_nonlinear(CONDUCTIVITY, FIELD):
+            return context.material_expression(CONDUCTIVITY, {})
+        if context.material_expressions(CONDUCTIVITY):
+            msg = (
+                "advection with streamline stabilisation needs a reference conductivity: a "
+                "thermal_conductivity given as an expression of the temperature, time, a state "
+                "or a global variable is not supported with it yet (ADR 0045); use a table"
+            )
+            raise SimulationError(msg)
+        tables = context.material_tables(CONDUCTIVITY)
         points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
         middle = context.constant(Quantity.of(0.5 * (min(points) + max(points)), "K"))
         return context.material_expression("thermal_conductivity", {FIELD: middle})
@@ -713,10 +720,10 @@ class HeatFenicsxFormulation:
         """
         import ufl
 
-        if context.material_tables("thermal_conductivity"):
-            k = context.material_expression("thermal_conductivity", {FIELD: u})
+        if context.material_varies(CONDUCTIVITY):
+            k = context.material_expression(CONDUCTIVITY, {FIELD: u})
         else:
-            k = context.material_field("thermal_conductivity")
+            k = context.material_field(CONDUCTIVITY)
         n = ufl.FacetNormal(context.mesh)
         flux = -k * ufl.dot(ufl.grad(u), n)
         return BoundaryIntegrand(name, HEAT_FLOW_UNITS[context.boundary_measure_unit], flux)
@@ -732,15 +739,16 @@ def _capacity(context: FenicsxContext, setup: PhysicsSetup) -> Any:
     """
     parts = []
     for name in CAPACITY:
-        tables = context.material_tables(name)
-        if _own(tables):
+        if context.material_nonlinear(name, FIELD):
             msg = (
                 f"physics {setup.label}: advection needs {name} that does not depend on "
-                "the temperature (ADR 0040)"
+                "the temperature, time, a state or a global variable (ADR 0040, ADR 0045)"
             )
             raise SimulationError(msg)
         parts.append(
-            context.material_expression(name, {}) if tables else context.material_field(name)
+            context.material_expression(name, {})
+            if context.material_varies(name)
+            else context.material_field(name)
         )
     return parts[0] * parts[1]
 
