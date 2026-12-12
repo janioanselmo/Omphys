@@ -3,11 +3,18 @@ from pathlib import Path
 import pytest
 
 from omphys.domain.expressions import Dependence
-from omphys.domain.physics import BoundaryConditionKind, Placement
-from omphys.domain.shared import InvariantViolationError, Quantity, UnitError
+from omphys.domain.geometry import Space
+from omphys.domain.physics import (
+    BoundaryCondition,
+    BoundaryConditionKind,
+    Parameters,
+    PhysicsSetup,
+    Placement,
+)
+from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 from omphys_electric import MANIFEST
-from omphys_electric.domain import ELECTRIC_CURRENTS
+from omphys_electric.domain import ELECTRIC_CURRENTS, electroquasistatic
 
 EXAMPLE = Path(__file__).parents[3] / "examples" / "electric" / "busbar" / "model.yaml"
 JOINT = EXAMPLE.parents[1] / "busbar_joint" / "model.yaml"
@@ -36,25 +43,60 @@ def test_variables_conditions_sources_and_properties() -> None:
     [source] = ELECTRIC_CURRENTS.source_types
     assert str(source.name) == "current_source"
     assert source.parameters[0].unit == "A/m**3"
-    [sigma] = ELECTRIC_CURRENTS.material_properties
+    sigma, _ = ELECTRIC_CURRENTS.material_properties
     assert str(sigma.name) == "electrical_conductivity" and sigma.required
     sigma.check(Quantity.of(5.8e7, "S/m"))
     assert ELECTRIC_CURRENTS.degrees == (1, 2, 3)
 
 
-def test_quasi_static_without_transient_properties() -> None:
+def test_quasi_static_unless_electroquasistatic() -> None:
     assert ELECTRIC_CURRENTS.quasi_static
-    assert not any(p.needed_by_transient for p in ELECTRIC_CURRENTS.material_properties)
+    _, eps = ELECTRIC_CURRENTS.material_properties
+    assert str(eps.name) == "relative_permittivity" and eps.unit == ""
+    assert not eps.required and eps.needed_by_transient
+    eps.check(Quantity.dimensionless(80))
+    with pytest.raises(InvariantViolationError, match="relative_permittivity must be greater"):
+        eps.check(Quantity.dimensionless(0))
+    option = ELECTRIC_CURRENTS.option("formulation")
+    assert option.choices == ("quasi_static", "electroquasistatic")
+    assert option.default == "quasi_static"
+    assert option.time_dependent == ("electroquasistatic",)
+    plain = PhysicsSetup(Identifier("e"), ELECTRIC_CURRENTS)
+    assert plain.quasi_static and not electroquasistatic(plain)
+    eqs = PhysicsSetup(
+        Identifier("e"),
+        ELECTRIC_CURRENTS,
+        options=((Identifier("formulation"), "electroquasistatic"),),
+    )
+    assert not eqs.quasi_static and electroquasistatic(eqs)
+
+
+def test_electroquasistatic_refuses_contact_conditions() -> None:
+    contact = BoundaryCondition(
+        Identifier("electrical_contact"),
+        (Identifier("joint"),),
+        Parameters.of({"contact_resistance": Quantity.of(1e-6, "ohm*m**2")}),
+    )
+    options = ((Identifier("formulation"), "electroquasistatic"),)
+    setup = PhysicsSetup(
+        Identifier("e"), ELECTRIC_CURRENTS, boundary_conditions=(contact,), options=options
+    )
+    [rule] = ELECTRIC_CURRENTS.rules
+    [finding] = rule(setup, Space.PLANE)
+    assert "not solved with formulation electroquasistatic" in finding.message
+    assert finding.path == ("boundary_conditions", 0, "type")
+    plain = PhysicsSetup(Identifier("e"), ELECTRIC_CURRENTS, boundary_conditions=(contact,))
+    assert not list(rule(plain, Space.PLANE))
 
 
 def test_conductivity_must_not_be_negative() -> None:
-    [sigma] = ELECTRIC_CURRENTS.material_properties
+    sigma, _ = ELECTRIC_CURRENTS.material_properties
     with pytest.raises(InvariantViolationError, match="electrical_conductivity must be at least"):
         sigma.check(Quantity.of(-1, "S/m"))
 
 
 def test_wrong_dimension_is_reported_in_named_units() -> None:
-    [sigma] = ELECTRIC_CURRENTS.material_properties
+    sigma, _ = ELECTRIC_CURRENTS.material_properties
     with pytest.raises(UnitError, match=r"must have the dimension of 'S/m', got 2 ohm\*m$"):
         sigma.check(Quantity.of(2, "ohm*m"))
     [potential] = ELECTRIC_CURRENTS.boundary_condition_type("electric_potential").parameters

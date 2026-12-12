@@ -1,4 +1,4 @@
-r"""Electric currents for FEniCSx, stationary and quasi-static.
+r"""Electric currents for FEniCSx: stationary, quasi-static and electroquasistatic.
 
 Weak form, for :math:`V` in V and every test function :math:`v` vanishing
 where the potential is fixed:
@@ -24,10 +24,31 @@ such as :math:`\sigma(T)` with the temperature of a heat transfer physics
 backend takes the temperature from ``FenicsxContext.fields``, frozen or
 iterated with the heat physics.
 
-The physics has no time derivative (``ELECTRIC_CURRENTS.quasi_static``): a
-transient step solves it at each instant of its span with the data of that
+By default the physics has no time derivative (``ELECTRIC_CURRENTS.quasi_static``):
+a transient step solves it at each instant of its span with the data of that
 instant, and this formulation has no mass (:meth:`ElectricFenicsxFormulation.mass`
 returns ``None``).
+
+With ``formulation: electroquasistatic`` (ADR 0044) the displacement current
+:math:`\partial \mathbf{D} / \partial t = -\varepsilon \nabla \partial_t V`, with
+:math:`\varepsilon = \varepsilon_0 \varepsilon_r`, enters through the mass form
+
+.. math::
+
+    m(V, v) = \int_\Omega \varepsilon_0 \varepsilon_r \nabla V \cdot \nabla v \, dx,
+
+so that :math:`m(\partial_t V, v) + a(V, v) = L(v)` is integrated by the
+backend's θ schemes (backward Euler, Crank-Nicolson, adaptive steps) like any
+first-order physics. A permittivity tabulated in the potential makes the
+stored quantity nonlinear, :math:`S(V; v) = \int \varepsilon(V) \nabla V \cdot
+\nabla v \, dx` (:meth:`ElectricFenicsxFormulation.storage`, ADR 0024: the
+backend takes :math:`(S(V^{n+1}) - S(V^n)) / \Delta t` with Newton's method);
+one tabulated in another physics' field stays in the mass. The consistent
+``current`` through a boundary then holds the displacement current too (the
+residual of the step has the term :math:`m(V^{n+1} - V^n, v) / \Delta t`); the
+derived fields add ``displacement_current_density``
+:math:`-\varepsilon \nabla \partial_t V` and ``total_current_density``, from the
+rate of change of the last step (``FenicsxContext.rate``).
 
 After solving, the current out of the domain through each named boundary,
 :math:`I = \int_\Gamma \mathbf{J} \cdot \mathbf{n} \, ds = \int_\Gamma -\sigma \nabla V
@@ -82,9 +103,13 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
+from omphys_electric.domain import electroquasistatic
 
 FIELD = "electric_potential"
 CONDUCTIVITY = "electrical_conductivity"
+PERMITTIVITY = "relative_permittivity"
+VACUUM_PERMITTIVITY = 8.8541878188e-12
+"""Electric constant eps_0, in F/m (CODATA 2022)."""
 CURRENT_UNITS = {"m^2": "A", "m": "A/m", "1": "A/m^2"}
 """Unit of the boundary current, by the unit of the boundary measure."""
 POWER_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
@@ -198,13 +223,58 @@ class ElectricFenicsxFormulation:
                 form = term if form is None else form + term
         return form
 
-    def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> None:
-        """Return ``None``: the physics has no time derivative (quasi-static).
+    def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
+        """Build ``m(V, v) = eps_0 eps_r grad V . grad v dx`` (electroquasistatic, ADR 0044).
 
-        The backend does not call it (``ELECTRIC_CURRENTS.quasi_static``); it is
-        here to satisfy the formulation protocol.
+        In F/m times the gradients: ``m(dV/dt, v)`` is the displacement current
+        through the test function. ``eps_r`` is constant per region or tabulated
+        in another physics' field (a permittivity tabulated in the potential goes
+        through :meth:`storage`, and the backend then does not call this method).
+        ``None`` for the quasi-static formulation, which has no time derivative
+        (the backend does not call it then, ``PhysicsSetup.quasi_static``).
+
+        Raises
+        ------
+        SimulationError
+            If a material lacks ``relative_permittivity``.
         """
-        return None
+        if not electroquasistatic(setup):
+            return None
+        import ufl
+
+        u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        return self.permittivity(context, {}) * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx()
+
+    def storage(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
+        """Build ``S(V; v) = eps(V) grad V . grad v dx`` for a permittivity tabulated in V.
+
+        The electric displacement ``D = -eps(V) grad V`` through the test function
+        (ADR 0044); the backend takes ``(S(V^{n+1}; v) - S(V^n; v)) / dt`` with
+        Newton's method (ADR 0024). ``None`` when no permittivity is tabulated in
+        the potential, or for the quasi-static formulation: :meth:`mass` applies.
+        """
+        if not electroquasistatic(setup):
+            return None
+        if not context.material_nonlinear(PERMITTIVITY, FIELD):
+            return None
+        import ufl
+
+        v = ufl.TestFunction(u.function_space)
+        eps = self.permittivity(context, {FIELD: u})
+        return eps * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx()
+
+    @staticmethod
+    def permittivity(context: FenicsxContext, fields: Mapping[str, Any]) -> Any:
+        """Return ``eps_0 eps_r`` in F/m, as UFL: constant per region, or tabulated.
+
+        ``fields`` holds the field the tables may depend on (``{FIELD: u}``);
+        the fields of the other physics are added by the context.
+        """
+        if context.material_varies(PERMITTIVITY):
+            relative = context.material_expression(PERMITTIVITY, fields)
+        else:
+            relative = context.material_field(PERMITTIVITY)
+        return VACUUM_PERMITTIVITY * relative
 
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -260,6 +330,12 @@ class ElectricFenicsxFormulation:
     ) -> list[DerivedField]:
         """Return ``current_density`` (A/m^2), ``electric_field``, ``electric_field_norm`` (V/m).
 
+        ``current_density`` is the conduction current. After a transient step of
+        the electroquasistatic formulation (``context.rate`` set, ADR 0044), also
+        ``displacement_current_density``, ``-eps grad(dV/dt)``, with the rate of
+        change of the last step, and ``total_current_density``, their sum (A/m^2),
+        in the same space (projected).
+
         ``J = -sigma grad V`` and ``E = -grad V`` have one component per
         coordinate (``(J_r, J_z)`` on axisymmetric models, a scalar ``J_x`` in
         1D), in discontinuous Lagrange elements of one degree less than the
@@ -300,11 +376,30 @@ class ElectricFenicsxFormulation:
         norm = fem.Function(norm_space)
         magnitude = abs(electric) if dimension == 1 else ufl.sqrt(ufl.dot(electric, electric))
         norm.interpolate(fem.Expression(magnitude, norm_space.element.interpolation_points))
-        return [
+        items = [
             DerivedField("current_density", "A/m^2", density),
             DerivedField("electric_field", "V/m", electric),
             DerivedField("electric_field_norm", "V/m", norm),
         ]
+        if electroquasistatic(setup) and context.rate is not None:
+            eps = self.permittivity(context, {FIELD: u})
+            displacement = -eps * ufl.grad(context.rate)
+            total = -sigma * gradient + displacement
+            if dimension == 1:
+                displacement, total = displacement[0], total[0]
+            items += [
+                DerivedField(
+                    "displacement_current_density",
+                    "A/m^2",
+                    project(context, displacement, element, f"omphys_jd_{setup.label}_"),
+                ),
+                DerivedField(
+                    "total_current_density",
+                    "A/m^2",
+                    project(context, total, element, f"omphys_jt_{setup.label}_"),
+                ),
+            ]
+        return items
 
     @staticmethod
     def gradient_current(

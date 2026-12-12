@@ -7,7 +7,9 @@ formats, the way the solved field is written
 (:class:`~omphys.infrastructure.fenicsx.output.FieldOutput`), and its range
 added to the field summaries of the run. In a transient step they are
 evaluated once, at the final time. With probes they are sampled too, to
-``<stem>_<name>_probes.csv`` (ADR 0040).
+``<stem>_<name>_probes.csv`` (ADR 0040). After a transient step that integrated
+the field in time, the context's ``rate`` holds the field's rate of change over
+the last step (ADR 0044).
 
 Region aggregates (``output.region_aggregates``, ADR 0040): for each scalar
 field asked for, the solved one or a derived one, the minimum and maximum of
@@ -131,7 +133,7 @@ def write_derived_fields(
     """
     from mpi4py import MPI
 
-    from omphys.infrastructure.fenicsx.backend import load_formulation
+    from omphys.infrastructure.fenicsx.backend import RATE_KEY, load_formulation
     from omphys.infrastructure.fenicsx.state import state_key  # state imports this module
 
     formulation = load_formulation(str(setup.interface.name))
@@ -152,6 +154,7 @@ def write_derived_fields(
     if global_values is not None:  # ADR 0043
         context.global_fields = global_values.fields_for(context.mesh)
     solution = states[str(setup.label)]
+    context.rate = states.get(str(setup.label) + RATE_KEY)  # ADR 0044
     items: list[DerivedField] = []
     if derive is not None:
         try:

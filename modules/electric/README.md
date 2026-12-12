@@ -21,7 +21,11 @@ Contact resistance on interfaces (ADR 0020, PR 8): `electrical_contact`
 `electrical_conductivity`), the potential jumping by `R_c J_n`; the current through
 the contact and `contact_power` (W) on it; stationary steps, not coupled yet.
 Stationary, and quasi-static in transient steps: no time derivative, solved at
-each instant, no initial value. Plane 1D/2D/3D and `2d_axisymmetric`; Lagrange
+each instant, no initial value. With `options: {formulation: electroquasistatic}`
+(ADR 0044) the displacement current is added (material property
+`relative_permittivity`, dimensionless; an initial potential), integrated in time
+by the step's scheme; the `current` is then the total one, and the derived fields
+add `displacement_current_density` and `total_current_density`. Plane 1D/2D/3D and `2d_axisymmetric`; Lagrange
 P1 (default), P2 or P3 (`discretization: {degree: 2}`, ADR 0017). Values of the
 conditions and sources may be expressions or tables in space and time (ADR 0015).
 

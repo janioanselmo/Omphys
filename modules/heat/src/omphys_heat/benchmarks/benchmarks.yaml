@@ -1,0 +1,50 @@
+# Benchmarks of omphys-heat (RF-11, ADR 0047): `omphys bench heat` runs them,
+# `omphys bench heat --quick` the quick ones. Every reference is a closed-form
+# solution that the elements represent exactly, so the tolerances are round-off.
+# The convergence of the weak forms (MMS) is in tests/integration/test_heat_mms.py;
+# cross-comparisons with COMSOL are in benchmarks/validation/ of the repository.
+benchmarks: 1
+cases:
+  steel_wall:
+    description: 3D wall, fixed temperature and convection, linear 1D solution (P1 exact)
+    model: steel_wall.yaml
+    quick: true
+    checks:
+      cooled_face_temperature:
+        probes: {probe: cooled_centre, field: temperature}
+        expected: 427.9238693 K
+        tolerance: 1e-6 K
+      cooled_face_heat_flow:
+        boundary_quantities: {name: heat_flow, boundary: cooled_face}
+        expected: 269.5477387 W
+        relative_tolerance: 1e-8
+      hot_face_heat_flow:
+        boundary_quantities: {name: heat_flow, boundary: hot_face}
+        expected: -269.5477387 W
+        relative_tolerance: 1e-8
+      across_highest:
+        probes: {probe: across}
+        key: max
+        expected: 200 degC
+        tolerance: 1e-6 K
+  heated_slab:
+    description: 2D slab with a uniform source, parabolic 1D solution (P2 exact)
+    model: heated_slab.yaml
+    quick: true
+    checks:
+      middle_temperature:
+        probes: {probe: middle}
+        expected: 305.65 K
+        tolerance: 1e-6 K
+      quarter_temperature:
+        probes: {probe: quarter}
+        expected: 302.525 K
+        tolerance: 1e-6 K
+      left_heat_flow:
+        boundary_quantities: {name: heat_flow, boundary: left}
+        expected: 250 W/m
+        relative_tolerance: 1e-8
+      right_heat_flow:
+        boundary_quantities: {name: heat_flow, boundary: right}
+        expected: 250 W/m
+        relative_tolerance: 1e-8

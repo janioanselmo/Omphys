@@ -8,6 +8,15 @@ example. It declares each in :attr:`PhysicsInterface.options
 ``options`` block, and the module's formulation reads the choice with
 :meth:`PhysicsSetup.option <omphys.domain.physics.PhysicsSetup.option>`. The
 core checks the name and the choice and knows nothing of what they mean.
+
+An option of a quasi-static physics may name choices that give it a time
+derivative (:attr:`PhysicsOption.time_dependent`, ADR 0044): the
+electroquasistatic formulation of electric currents, whose displacement
+current needs a first-order time integration. Under such a choice the setup is
+no longer quasi-static (:attr:`PhysicsSetup.quasi_static
+<omphys.domain.physics.PhysicsSetup.quasi_static>`), so transient steps
+integrate it with the step's scheme, it needs an initial value and its
+materials the properties ``needed_by_transient``.
 """
 
 from __future__ import annotations
@@ -34,22 +43,37 @@ class PhysicsOption:
         The choice of a setup that does not give one; one of ``choices``.
     description : str, optional
         One line, with what each choice means.
+    time_dependent : tuple of str, optional
+        Choices under which a quasi-static physics
+        (:attr:`PhysicsInterface.quasi_static
+        <omphys.domain.physics.PhysicsInterface.quasi_static>`) has a
+        first-order time derivative (ADR 0044); each one of ``choices``. Empty
+        by default: the option does not change how time is treated.
 
     Raises
     ------
     InvariantViolationError
-        If there is no choice, one repeats or is not a lowercase name, or the
-        default is not among them.
+        If there is no choice, one repeats or is not a lowercase name, the
+        default is not among them, or a ``time_dependent`` choice is not one
+        of them.
     """
 
     name: Identifier
     choices: tuple[str, ...]
     default: str
     description: str = ""
+    time_dependent: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Check the choices and the default."""
         object.__setattr__(self, "choices", tuple(self.choices))
+        object.__setattr__(self, "time_dependent", tuple(self.time_dependent))
+        if unknown := [c for c in self.time_dependent if c not in self.choices]:
+            msg = (
+                f"option {self.name}: time_dependent choices {', '.join(unknown)} are not "
+                f"among {', '.join(self.choices)}"
+            )
+            raise InvariantViolationError(msg)
         if not self.choices:
             msg = f"option {self.name} needs at least one choice"
             raise InvariantViolationError(msg)

@@ -6,6 +6,7 @@ scripts, the CLI and future GUIs rely on.
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -14,8 +15,19 @@ from typing import Any, TextIO
 
 from omphys import __version__
 from omphys.application.dto.convert import Problem, quantity
+from omphys.application.ports.benchmarks import (
+    BenchmarkDeclaration,
+    ConvergenceOutcome,
+    RunOutcome,
+)
 from omphys.application.ports.progress import ProgressReporter, ScopedProgress, progress_schema
 from omphys.application.ports.sweep import PointOutcome, PointRunner, PointTask
+from omphys.application.use_cases.bench_modules import (
+    BenchReport,
+    CaseOutcome,
+    list_benchmarks,
+    run_benchmarks,
+)
 from omphys.application.use_cases.list_modules import (
     InterfaceReport,
     ModuleReport,
@@ -23,6 +35,7 @@ from omphys.application.use_cases.list_modules import (
     list_modules,
 )
 from omphys.application.use_cases.preview_model import PreviewReport, preview_model
+from omphys.application.use_cases.report_run import ReportOutcome, report_run
 from omphys.application.use_cases.run_model import RunReport, run_model
 from omphys.application.use_cases.sweep_model import SerialPointRunner, SweepReport, sweep_model
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
@@ -44,9 +57,11 @@ from omphys.infrastructure.io.manifest import (
 )
 from omphys.infrastructure.io.processes import ProcessPointRunner
 from omphys.infrastructure.io.progress import JsonLinesProgress
+from omphys.infrastructure.io.report import CsvTableReader, ReportFileWriter
 from omphys.infrastructure.io.vtu import VtuPreviewWriter
-from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
+from omphys.infrastructure.io.yaml_reader import YamlDocumentReader, YamlMappingReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
+from omphys.infrastructure.plugins.benchmarks import ModuleBenchmarkSource, file_declaration
 from omphys.infrastructure.plugins.coupling_catalog import EntryPointCouplingCatalog
 from omphys.infrastructure.plugins.entry_points import EntryPointModuleSource
 from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
@@ -493,6 +508,136 @@ def verify(
         solver=FenicsxManufacturedSolver(),
         couplings=EntryPointCouplingCatalog(),
         per_term=per_term,
+    )
+
+
+def report(
+    target: str | Path,
+    output: str | Path | None = None,
+    *,
+    html: bool = False,
+    plots: bool = True,
+) -> ReportOutcome:
+    """Write the report of a run from its manifest, without solving again (ADR 0047).
+
+    Parameters
+    ----------
+    target : str or Path
+        The results folder of :func:`run` (``omphys run``) or its ``manifest.json``.
+    output : str or Path, optional
+        The report file; ``.html`` gives HTML, anything else Markdown. Default:
+        ``report.md`` (``report.html`` with ``html``) in the results folder.
+    html : bool, optional
+        Default to HTML.
+    plots : bool, optional
+        Draw the probe and region series (PNG next to the report) when
+        matplotlib is installed; the report says so when it is not.
+
+    Returns
+    -------
+    ReportOutcome
+        ``outcome.ok``, ``outcome.written`` (``path``, ``plots``, ``notes``) and
+        ``outcome.problems``.
+    """
+    return report_run(
+        Path(target),
+        manifests=JsonManifestReader(),
+        tables=CsvTableReader(),
+        writer=ReportFileWriter(),
+        output=Path(output) if output is not None else None,
+        html=html,
+        plots=plots,
+    )
+
+
+class _ApiCaseRunner:
+    """Runs a benchmark case with :func:`run` and :func:`verify` (the FEM engine)."""
+
+    def run(self, model: Path, output_dir: Path) -> RunOutcome:
+        found = run(model, output_dir)
+        if not found.ok:
+            return RunOutcome(None, tuple(str(p) for p in found.problems))
+        return RunOutcome(found.manifest)
+
+    def verify(self, model: Path) -> ConvergenceOutcome:
+        found = verify(model)
+        problems = tuple(str(p) for p in found.problems)
+        if not found.solved:
+            problems = problems or ("the convergence study did not run",)
+            return ConvergenceOutcome(math.nan, math.nan, (0, 0), problems)
+        return ConvergenceOutcome(found.l2_rate, found.h1_rate, found.expected, problems)
+
+
+def _benchmark_source() -> ModuleBenchmarkSource:
+    return ModuleBenchmarkSource(EntryPointModuleSource(core_version=__version__))
+
+
+def _given(files: Iterable[str | Path]) -> list[BenchmarkDeclaration]:
+    return [file_declaration(Path(f)) for f in files]
+
+
+def benchmarks(modules: Iterable[str] = (), *, files: Iterable[str | Path] = ()) -> BenchReport:
+    """List the benchmark cases the installed modules declare, without running them.
+
+    Parameters
+    ----------
+    modules : iterable of str, optional
+        Module names; every module with a declaration when empty.
+    files : iterable of str or Path, optional
+        Declaration files given by hand (e.g. ``benchmarks/validation/benchmarks.yaml``);
+        with files and no module, only the files.
+
+    Returns
+    -------
+    BenchReport
+        ``report.suites`` (each with its ``cases``) and ``report.problems``.
+    """
+    return list_benchmarks(_benchmark_source(), modules=tuple(modules), extra=_given(files))
+
+
+def bench(
+    modules: Iterable[str] = (),
+    *,
+    files: Iterable[str | Path] = (),
+    output_dir: str | Path = "omphys-bench",
+    quick: bool = False,
+    on_case: Callable[[CaseOutcome], None] | None = None,
+) -> BenchReport:
+    """Run the benchmarks the modules declare and decide each case (ADR 0047, RF-11).
+
+    A ``run`` case is solved as :func:`run` and its checks compare manifest
+    values with references; a ``convergence`` case runs :func:`verify`. A case
+    whose required files or reference file are missing is skipped, not failed.
+    Needs the FEM engine.
+
+    Parameters
+    ----------
+    modules : iterable of str, optional
+        Module names; every module with a declaration when empty.
+    files : iterable of str or Path, optional
+        As in :func:`benchmarks`.
+    output_dir : str or Path, optional
+        Results of the runs, in ``<output_dir>/<suite>/<case>``.
+    quick : bool, optional
+        Only the cases marked ``quick``.
+    on_case : callable, optional
+        Called with each case's outcome as soon as it is decided.
+
+    Returns
+    -------
+    BenchReport
+        ``report.outcomes`` (verdict, checks with measured value, expected and
+        bound), ``report.ok`` and ``report.problems``.
+    """
+    return run_benchmarks(
+        _benchmark_source(),
+        _ApiCaseRunner(),
+        YamlMappingReader(),
+        Path(output_dir),
+        modules=tuple(modules),
+        extra=_given(files),
+        quick=quick,
+        on_case=on_case,
     )
 
 

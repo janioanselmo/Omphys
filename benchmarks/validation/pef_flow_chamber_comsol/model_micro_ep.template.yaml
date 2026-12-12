@@ -1,0 +1,145 @@
+# Cell-scale model with electroporation, stage 3 of the benchmark.
+#
+# The layered cell of stage 2b (model_micro.template.yaml) under the pulse train, with:
+#   * electroquasistatic currents (ADR 0044): div(sigma grad V + eps0 eps_r grad dV/dt) = 0,
+#     V = E_macro micro_distance gate(t) on top, 0 on the bottom, uncharged at t = 0;
+#   * the pore density Nt, a state variable of the membrane (ADR 0042):
+#       dNt/dt = alpha_ep exp((Vm/V_ep)^2) [1 - Nt/N_eq exp(-q_ep (Vm/V_ep)^2)],  Vm = |grad V| d_m;
+#   * the membrane conductivity as an expression of Nt and |grad V| (ADR 0045):
+#       sigma_m = sigma_membrane + Nt Sigma_p A_pore K(vm),  vm = q_elementary Vm/(k_boltzmann T_cell),
+#       K = (e^vm - 1)/(Kb + Kc), Kb = (w0 e^(w0 - n vm) - n vm)/(w0 - n vm) e^vm,
+#       Kc = (w0 e^(w0 + n vm) + n vm)/(w0 + n vm)   (w0 = w0_pore, n = n_pore; the reference's form);
+#   * the memory N_eq, a global variable (ADR 0043) set to Nt at the pole probe by a periodic
+#     event, memory_lead before the end of every repetition period.
+#
+# Placeholders that build_models.py expands (this file is not run directly):
+#   MESH_FILE           the Gmsh file of build_micro_mesh.py;
+#   PULSE_GATE          the pulse train gate(t), one smoothed-step pair per pulse (stage 0);
+#   VM_REDUCED          the reduced transmembrane voltage vm (dimensionless);
+#   HEAVISIDE(x, s)     the C2 smoothed step of half-width s (COMSOL's flc2hs);
+#   TIME_SCHEDULE       the transient steps: fine inside each pulse window, coarse between,
+#                       ending on every event instant.
+# build_models.py also adds the parameters, the probes every few degrees and the sweep over
+# the cases. Every value is a parameter ($name, or a name inside an expression).
+schema_version: 1
+name: pef_cell_micro_ep
+description: Layered cell under a pulse train, electroquasistatic, with electroporation and memory.
+
+geometry:
+  space: 2d_axisymmetric
+  regions: [medium, wall, membrane, cytoplasm]
+  boundaries: [top, bottom, outer, axis]
+  source:
+    mesh: MESH_FILE
+    unit: um
+
+materials:
+  medium:
+    regions: medium
+    properties: {electrical_conductivity: $sigma_medium, relative_permittivity: $eps_medium}
+  wall:
+    regions: wall
+    properties: {electrical_conductivity: $sigma_wall, relative_permittivity: $eps_wall}
+  membrane:
+    regions: membrane
+    properties:
+      electrical_conductivity:
+        expression: &sigma_m >-
+          sigma_membrane + Nt*Sigma_p*A_pore*(exp(VM_REDUCED) - 1)/(
+          (w0_pore*exp(w0_pore - n_pore*VM_REDUCED) - n_pore*VM_REDUCED)
+          /(w0_pore - n_pore*VM_REDUCED)*exp(VM_REDUCED)
+          + (w0_pore*exp(w0_pore + n_pore*VM_REDUCED) + n_pore*VM_REDUCED)
+          /(w0_pore + n_pore*VM_REDUCED))
+      relative_permittivity: $eps_membrane
+  cytoplasm:
+    regions: cytoplasm
+    properties: {electrical_conductivity: $sigma_cytoplasm, relative_permittivity: $eps_cytoplasm}
+
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    options: {formulation: electroquasistatic}
+    initial: {electric_potential: 0 V}
+    boundary_conditions:
+      - type: electric_potential
+        boundaries: top
+        electric_potential: {expression: "V_applied/H_channel*micro_distance*(PULSE_GATE)"}
+      - {type: ground, boundaries: bottom}
+
+state_variables:
+  Nt:
+    physics: electric
+    regions: [membrane]
+    unit: 1/m^2
+    initial: $N0
+    rate: >-
+      alpha_ep*exp((norm(grad(electric_potential))*d_membrane/V_ep)^2)
+      *(1 - Nt/N_eq*exp(-q_ep*(norm(grad(electric_potential))*d_membrane/V_ep)^2))
+    scheme: exponential
+
+global_variables:
+  N_eq: {unit: 1/m^2, initial: $N_eq0}
+
+events:
+  memory:
+    physics: electric
+    at: {start: $(1/f_rep - memory_lead), period: $(1/f_rep)}
+    set: N_eq
+    value: "Nt"
+    probe: pole_membrane
+
+studies:
+  pulses:
+    steps: TIME_SCHEDULE
+
+output:
+  formats: [xdmf]
+  region_aggregates: [Nt]
+  region_integrals:
+    # The reference's membrane and wall descriptors (means weighted by 2 pi r).
+    membrane_mean_vm:
+      expression: "norm(grad(electric_potential))*d_membrane"
+      regions: membrane
+      operation: mean
+    membrane_mean_logNt:
+      expression: "log(1 + Nt/Nt0)/log(10)"
+      regions: membrane
+      operation: mean
+    membrane_frac_D2:
+      expression: "HEAVISIDE(log(1 + Nt/Nt0)/log(10) - logNt_D2, smooth_D)"
+      regions: membrane
+      operation: mean
+    membrane_frac_D4:
+      expression: "HEAVISIDE(log(1 + Nt/Nt0)/log(10) - logNt_D4, smooth_D)"
+      regions: membrane
+      operation: mean
+    membrane_frac_D6:
+      expression: "HEAVISIDE(log(1 + Nt/Nt0)/log(10) - logNt_D6, smooth_D)"
+      regions: membrane
+      operation: mean
+    membrane_frac_vm_low:
+      expression: "HEAVISIDE(norm(grad(electric_potential))*d_membrane/Vm_low - 1, smooth_V)"
+      regions: membrane
+      operation: mean
+    membrane_frac_vm_high:
+      expression: "HEAVISIDE(norm(grad(electric_potential))*d_membrane/Vm_high - 1, smooth_V)"
+      regions: membrane
+      operation: mean
+    wall_frac_vw_low:
+      expression: "HEAVISIDE(norm(grad(electric_potential))*d_wall/Vw_low - 1, smooth_V)"
+      regions: wall
+      operation: mean
+    wall_frac_vw_high:
+      expression: "HEAVISIDE(norm(grad(electric_potential))*d_wall/Vw_high - 1, smooth_V)"
+      regions: wall
+      operation: mean
+    membrane_mean_sigma:
+      expression: *sigma_m
+      regions: membrane
+      operation: mean
+
+probes:
+  # The pole probes of the reference: membrane and wall mid-lines on the axis.
+  pole_membrane: {point: [0 m, $(R_cell - d_wall - d_membrane/2)]}
+  pole_wall: {point: [0 m, $(R_cell - d_wall/2)]}

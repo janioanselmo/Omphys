@@ -835,6 +835,15 @@ class FenicsxContext:
         that only passes ``{"electric_potential": u}``; the formulation never
         knows whether such a field is held fixed or iterated.
         """
+        self.rate: Any = None
+        """Rate of change of the physics' own field at the end of the last transient step.
+
+        A dolfinx function on the field's space, ``(u1 - u0) / dt`` of
+        the last step, set by the backend for the derived fields after a transient
+        step that integrated the field in time (ADR 0044: the displacement current
+        of the electroquasistatic formulation); ``None`` otherwise (a stationary
+        step, a quasi-static physics, a coupled group or a broken field).
+        """
         self.state_fields: dict[str, Any] = {}
         """UFL of the user state variables (ADR 0042) the forms may read, by name.
 

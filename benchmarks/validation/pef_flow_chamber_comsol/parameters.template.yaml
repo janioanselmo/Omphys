@@ -40,6 +40,44 @@ micro:
   sigma_wall: <S/m>                # conductivity of the wall
   sigma_membrane: <S/m>            # conductivity of the membrane (no pores)
   sigma_cytoplasm: <S/m>           # conductivity of the cytoplasm
+  # Stage 3 (model_micro_ep.template.yaml): relative permittivities, for the
+  # electroquasistatic currents (displacement current in every region).
+  eps_medium: <1>                  # relative permittivity of the medium
+  eps_wall: <1>                    # relative permittivity of the wall
+  eps_membrane: <1>                # relative permittivity of the membrane
+  eps_cytoplasm: <1>               # relative permittivity of the cytoplasm
+
+# Stage 3: electroporation of the membrane, its memory and the reference's descriptors
+# (model_micro_ep.template.yaml). The pulse train uses t_start, w_pulse, edge_smoothing
+# and n_pulses above and f_rep of each case.
+electroporation:
+  # Pore conductance: sigma_m = sigma_membrane + Nt Sigma_p A_pore K(vm), with
+  # Sigma_p = (sigma_wall - sigma_cytoplasm)/ln(sigma_wall/sigma_cytoplasm), A_pore = pi r_pore^2
+  # (both computed by build_models.py) and vm = q_elementary Vm/(k_boltzmann T_cell).
+  r_pore: <length>                 # pore radius
+  w0_pore: <1>                     # energy barrier coefficient of the pore conductance
+  n_pore: <1>                      # relative entrance length of the pore conductance
+  q_elementary: <C>                # elementary charge, as the reference writes it
+  k_boltzmann: <J/K>               # Boltzmann constant, as the reference writes it
+  # Pore density: dNt/dt = alpha_ep exp((Vm/V_ep)^2) [1 - Nt/N_eq exp(-q_ep (Vm/V_ep)^2)].
+  alpha_ep: <1/(m^2*s)>            # pore creation rate coefficient
+  V_ep: <voltage>                  # characteristic voltage of electroporation
+  q_ep: <1>                        # exponent of the relaxation term
+  N0: <1/m^2>                      # initial pore density
+  N_eq0: <1/m^2>                   # initial value of the memory N_eq
+  memory_lead: <time>              # N_eq <- Nt(pole) at k/f_rep - memory_lead, k >= 1
+  # Descriptors (output only): logNt = log10(1 + Nt/Nt0), fractions above thresholds
+  # through a smoothed step of half-width smooth_D (logNt) or smooth_V (voltage ratios).
+  Nt0: <1/m^2>                     # reference density of logNt
+  logNt_D2: <1>                    # low logNt threshold
+  logNt_D4: <1>                    # intermediate logNt threshold
+  logNt_D6: <1>                    # high logNt threshold
+  smooth_D: <1>                    # half-width of the logNt steps
+  Vm_low: <voltage>                # low transmembrane threshold
+  Vm_high: <voltage>               # high transmembrane threshold
+  Vw_low: <voltage>                # low trans-wall threshold
+  Vw_high: <voltage>               # high trans-wall threshold
+  smooth_V: <1>                    # half-width of the voltage-ratio steps
 
 # One entry per case: the swept values and the reference files, relative to the
 # folder in the environment variable OMPHYS_THESIS_DATA.
@@ -48,5 +86,6 @@ cases:
     V_applied: <voltage>           # electrode potential difference
     f_rep: <frequency>             # pulse repetition rate
     Q: <volume/time>               # volumetric flow rate
+    T_cell: <temperature>          # stage 3: cell temperature (the reference's macro mean at t_res)
     macro_csv: <relative path of the macro time-series table>
     micro_csv: <relative path of the cell-scale pulse table>

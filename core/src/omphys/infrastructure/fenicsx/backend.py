@@ -103,6 +103,11 @@ VELOCITY_KEY = ".velocity"
 """Suffix of the key, in the solved states, of the velocity of a physics solved with inertia
 (ADR 0028): a later dynamic step starts from both its displacement and velocity."""
 
+RATE_KEY = ".rate"
+"""Suffix of the key, in the solved states, of the rate of change of a first-order field
+over the last step of a transient step (ADR 0044): the derived fields read it
+(``FenicsxContext.rate``), e.g. the displacement current."""
+
 #: Newton iterations allowed with exact non-local terms without their own ``jacobian``,
 #: per ``solver.max_iterations``: the Jacobian is then only the local one, so the
 #: convergence is linear (ADR 0022 option B). With every term's ``jacobian`` (option C)
@@ -1056,6 +1061,8 @@ class FenicsxSolverBackend:
                         nonlocal residual, flow_instant
                         residual, flow_instant = form, at
 
+                    rate = None if quasi_static else fem.Function(forms.space)  # ADR 0044
+
                     with tracked:
                         tracked.start(step.span.start.si_value, view.of(uh))
                         integrate(
@@ -1075,9 +1082,12 @@ class FenicsxSolverBackend:
                             storage,
                             observe,
                             extra,
+                            rate,
                             instants,
                         )
                         instant = step.span.end.si_value
+                        if rate is not None:
+                            states[label + RATE_KEY] = rate
                         kept = tracked.keep(instant)
                     if accumulated is not None:
                         accumulated.extend(kept)
@@ -1101,6 +1111,8 @@ class FenicsxSolverBackend:
         states[label] = uh
         if not (isinstance(step, Transient) and _dynamic(setup)):
             states.pop(label + VELOCITY_KEY, None)  # a static result: the next start is at rest
+        if not isinstance(step, Transient) or setup.quasi_static or _dynamic(setup):
+            states.pop(label + RATE_KEY, None)  # no first-order rate of change in this step
         if departures is not None:
             departures.extend(monitor.departures())
         shown = view.of(uh)  # the field, without the auxiliary unknowns of a mixed space
@@ -1685,7 +1697,7 @@ def known_fields(
             ):
                 found[name] = function
             continue
-        if label in exclude or label.endswith(VELOCITY_KEY):
+        if label in exclude or label.endswith((VELOCITY_KEY, RATE_KEY)):
             continue
         name = str(model.physics_setup(label).interface.variables[0].name)
         if name in found:
