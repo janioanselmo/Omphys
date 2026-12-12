@@ -318,7 +318,8 @@ class ElectrostaticsFenicsxFormulation:
         import ufl
 
         eps = ElectricFenicsxFormulation.permittivity(context, {_field(setup): u})
-        density = 0.5 * eps * ufl.inner(ufl.grad(u), ufl.grad(u))
+        gradient = ufl.grad(u)
+        density = 0.5 * ufl.inner(eps * gradient, gradient)  # eps may be a tensor (ADR 0048)
         return [
             RegionIntegrand("electric_energy", ENERGY_UNITS[context.volume_measure_unit], density)
         ]

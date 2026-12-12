@@ -57,7 +57,7 @@ materials:
     # density and heat_capacity may be tables in temperature too (ADR 0024).
     # A property may be an expression: see "Material properties as expressions".
     references:
-      book: {citation: "Author, Title, Publisher, Year.", doi: 10.xxxx/yyyy}
+      book: {citation: "Author, Title, Publisher, Year.", doi: 10.1000/xyz123}
 
 physics:
   heat:                           # setup label
@@ -922,6 +922,7 @@ each region):
 
 ```yaml
 parameters: {sigma0: 1e-7 S/m, c: 2e-18 S*m, d: 5 nm, Vep: 0.258 V}
+# N: the pore density (1/m^2), a state variable (ADR 0042) declared under state_variables
 materials:
   membrane:
     regions: membrane
