@@ -124,6 +124,17 @@ def test_instants_of_a_periodic_event() -> None:
         EventTimes(start=q(0.0), period=q(1e-9)).within(0.0, 1.0)
 
 
+def test_an_instant_on_a_step_boundary_belongs_to_one_step_only() -> None:
+    # start + 2 period = 0.014998000000000001, one bit above the boundary 0.014998
+    times = EventTimes(start=Quantity.of(0.004998, "s"), period=Quantity.of(0.005, "s"))
+    boundary = 0.014998
+    assert times.within(0.010006, boundary) == pytest.approx((boundary,))
+    assert times.within(boundary, 0.0150007) == ()
+    listed = EventTimes(times=(Quantity.of(boundary * (1 + 1e-15), "s"),))
+    assert listed.within(0.010006, boundary) == pytest.approx((boundary,))
+    assert listed.within(boundary, 0.02) == ()
+
+
 def test_a_global_variable_checks_its_unit() -> None:
     peak = GlobalVariable(i("peak"), "V", Quantity.of(1, "V"))
     assert peak.dimension == Quantity.of(1, "V").dimension

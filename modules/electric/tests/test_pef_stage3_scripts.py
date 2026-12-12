@@ -216,7 +216,9 @@ def _fake_run(folder: Path) -> None:
             "value": 2.5e9,
         }
     ]
-    (folder / "manifest.json").write_text(json.dumps({"events": events}), encoding="utf-8")
+    (folder / "manifest.json").write_text(
+        json.dumps({"engine": {"events": events}}), encoding="utf-8"
+    )
 
 
 def test_read_run_joins_the_steps_and_builds_every_series(tmp_path: Path) -> None:

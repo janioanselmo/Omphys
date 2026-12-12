@@ -13,7 +13,7 @@ r"""Stage 3: the cell-scale model with electroporation, against the COMSOL expor
 * the region integrals (``..._regions.csv``): mean of |grad V| d_m, of logNt and of
   the membrane conductivity, and the fractions of the membrane (wall) above the
   thresholds;
-* the memory: every reset of ``N_eq`` is in the manifest (``events``).
+* the memory: every reset of ``N_eq`` is in the manifest (``engine.events``).
 
 **E5** (folder in ``OMPHYS_COMSOL_E5``): per case and COMSOL variant, a series table
 ``e5_<case>_<variant>_grid.csv`` (fixed output grid) or ``..._steps.csv`` (the solver's
@@ -366,7 +366,8 @@ def read_run(folder: Path) -> EpRun:
     integrals = read_region_series(_step_files(folder, "_regions.csv"))
     pores_regions = read_region_series(_step_files(folder, "_Nt_regions.csv"))
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    changes = [c for c in manifest.get("events", []) if c.get("variable") == "N_eq"]
+    recorded = manifest.get("engine", {}).get("events", [])  # the backend's changes (ADR 0043)
+    changes = [c for c in recorded if c.get("variable") == "N_eq"]
     return EpRun(
         vm_pole=Series.of(time, np.abs(vm[0])),
         vw_pole=Series.of(time, np.abs(vw[0])),
