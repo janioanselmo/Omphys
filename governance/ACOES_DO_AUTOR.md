@@ -106,7 +106,7 @@ A SignPath assina scripts PowerShell (`.ps1`) por Authenticode (elemento `<power
 | # | Requisito (signpath.org/terms) | Omphys em 09/12/2026 | Ação |
 | --- | --- | --- | --- |
 | 1 | Licença OSI, sem dupla licença comercial | BSD-3-Clause (ADR 0007) | ok |
-| 2 | Sem componentes proprietários | ok no código; o COMSOL só aparece como referência de validação, fora do git | ok |
+| 2 | Sem componentes proprietários | ok no código; o código de referência só aparece como referência de validação, fora do git | ok |
 | 3 | Mantido ativamente | ok (commits diários) | ok |
 | 4 | **Já lançado na forma que será assinada** | **Não cumpre**: não há release; o `Install-Omphys.ps1` está no PR #141, ainda aberto | Inscrever-se **depois** da v0.1.0 com o script anexado à release |
 | 5 | Funcionalidade descrita na página de download | `docs/how-to/use-on-windows.md` (PR #141) | ok depois do merge |
@@ -335,7 +335,7 @@ pelo nome; formato `https://ror.org/0xxxxxx`); regras do JOSS em
 | `paper/paper.md:190` | Financiamento e agradecimentos | Se não houve: `This work received no specific funding.` Se houve bolsa (CAPES, CNPq, FAPESC…), nome da agência e número do processo, do termo de outorga | Exigência comum; não inventar agência |
 | `paper/paper.bib:4` | Aviso geral dos itens a conferir | Nada a escrever; some quando os itens abaixo forem resolvidos | — |
 | `paper/paper.bib:130` | Citação do Elmer | Decidir: manter como software pelo site (como está) ou citar o livro/capítulo usual do Elmer (Malinen e Råback, 2013) se você tiver a referência completa | A referência usual não foi confirmada na web |
-| `paper/paper.bib:139` | Versões do COMSOL e do Ansys | COMSOL: `6.4` está certo (é a versão usada no benchmark, `benchmarks/validation/heat_plate_comsol`). Ansys: não foi usado em nenhuma comparação; sugestão: tirar a versão e citar só como produto (como está), ou tirar a citação se o texto não precisar | Citar versão só do que foi usado |
+| `paper/paper.bib:139` | Versões do código de referência e do outro código comercial | código de referência: `6.4` está certo (é a versão usada no benchmark, `benchmarks/validation/heat_plate_reference`). outro código comercial: não foi usado em nenhuma comparação; sugestão: tirar a versão e citar só como produto (como está), ou tirar a citação se o texto não precisar | Citar versão só do que foi usado |
 | `paper/paper.bib:176` | Manter ou tirar Cockburn (2005) | Sugestão: **manter** (é a origem do termo "arquitetura hexagonal", citada em `paper.md:95`) e acrescentar `note = {Accessed …}` com a data | Artigo web sem DOI é aceito como `@misc` com URL |
 
 **Avisar a sessão principal:** os dados (ORCID, afiliação, financiamento) e as decisões por

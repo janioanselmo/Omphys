@@ -18,9 +18,9 @@ escopo**; o resto está aqui: "Siga `governance/AGENTES.md`".
   vale a pré-aprovação do Jânio (09/12/2026): ADR com Status "Accepted (pre-approved,
   2026-12-09)" e perguntas abertas no fim.
 - O Omphys é genérico: casos do Jânio (tese, Petri) são benchmarks; nada específico deles no
-  núcleo nem nos módulos. **A tese nunca é alterada** (Jânio, 11/12/2026): COMSOL só em cópias;
+  núcleo nem nos módulos. **A tese nunca é alterada** (Jânio, 11/12/2026): código de referência só em cópias;
   achado que pareça erro vai para o relatório, com a prova.
-- Dados privados (tese, COMSOL, testes à mão): só em `.claude/local/<data>-<tema>/`, fora do git;
+- Dados privados (tese, código de referência, testes à mão): só em `.claude/local/<data>-<tema>/`, fora do git;
   valores só em arquivos `*.local.yaml` (ignorados).
 
 ## 2. Ambiente
@@ -32,7 +32,8 @@ escopo**; o resto está aqui: "Siga `governance/AGENTES.md`".
 - **MPI (WSL compartilhado):** no máximo 2 processos (`mpirun -n 2`), o script ou o pytest como
   argumento do `mpirun`, sempre sob `timeout`; `UCX_TLS=self,sm,tcp`. Nunca `pkill` de nome
   genérico (mata a rodada de outro agente); parar só os próprios processos, pelo PID.
-- **COMSOL 6.4** (licença do Jânio) pelo pacote `mph`: só em cópias; a segurança padrão proíbe
+- **Código de referência comercial** (licença do Jânio), só interno e só em cópias; o nome do produto
+  nunca vai para nada público (código, docs, commits, PRs); como usar: `.claude/local/2026-12-12-referencia-interna/`; a segurança padrão proíbe
   `getenv` e escrita de arquivo pelo Java (avaliar e gravar pelo Python); **sem gráficos**
   (desligar plots e sondas que abrem janelas); fechar cliente e servidor ao terminar.
 
