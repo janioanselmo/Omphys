@@ -1,8 +1,10 @@
-# Two electrodes in a saline-filled Petri dish, DC Joule heating (first version).
+# Two electrodes in a saline-filled Petri dish, DC Joule heating.
 # Variant of ADR 0025: electric currents only in the electrolyte and the two films, with
 # the potential on the film faces towards the metal; heat in every region; Joule heat in
 # the electrolyte and the films (the coupling's default regions). No lid, no bubbles,
-# insulated outer faces (Jânio, 2026-12-09). Mesh: python make_mesh.py petri.msh
+# insulated outer faces (Jânio, 2026-12-09); the tapes cover the edges of the metal and
+# the films, so the current crosses the films (Jânio, 2026-12-11).
+# Mesh: python make_mesh.py petri.msh --near 0.25   (--open-edges: the first version)
 schema_version: 1
 name: petri_electrodes
 description: Petri dish, 8 V between two electrodes, 20 s of Joule heating (COMSOL case).

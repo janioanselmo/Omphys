@@ -48,16 +48,22 @@ cases:
   petri_electrodes_comsol:
     description: Two electrodes in saline in a Petri dish, DC Joule heating, against the author's COMSOL model
     model: petri_electrodes_comsol/model.yaml
-    # The mesh is made by `python make_mesh.py petri.msh` (Gmsh); the reference values
-    # (name: quantity lines) are the author's, kept in reference.local.yaml (not in git).
+    # The mesh is made by `python make_mesh.py petri.msh --near 0.25` (Gmsh, taped edges);
+    # the reference values (name: quantity lines) are COMSOL's on a copy of the author's
+    # model with the same tapes, kept in reference.local.yaml (not in git). Tolerances: a
+    # few times COMSOL's own mesh spread (Normal - Fine), see the folder's README.
     requires: [petri_electrodes_comsol/petri.msh]
     reference: petri_electrodes_comsol/reference.local.yaml
     checks:
       gap_potential:
         probes: {probe: gap, field: electric_potential}
         expected_from: gap_potential
-        tolerance: 0.05 V
+        tolerance: 0.002 V
       gap_temperature_20s:
         probes: {probe: gap, field: temperature}
         expected_from: gap_temperature_20s
-        tolerance: 0.1 K
+        tolerance: 0.002 K
+      above_gap_temperature_20s:
+        probes: {probe: above_gap, field: temperature}
+        expected_from: above_gap_temperature_20s
+        tolerance: 0.002 K

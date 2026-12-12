@@ -254,6 +254,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Benchmark `petri_electrodes_comsol`: taped edges (author's decision, 2026-12-11). `make_mesh.py` encloses the metal and the film edges in the tapes, so only the film's gap face meets the electrolyte (`--open-edges` rebuilds the first version); COMSOL rerun on a copy of the author's model with the same tapes. The Joule power now converges with the mesh in both codes (0.15 % and 0.24 % between their two meshes) and agrees to 0.01 %; the temperature rise at 20 s to 0.01 % (gap centre) and 0.14 % (above the gap). `benchmarks.yaml` checks the gap potential (±2 mV) and the temperatures at 20 s (±2 mK) against the private reference.
 - FreeCAD add-on version in lockstep with the release (0.1.0; `release.py bump`/`check` cover `package.xml`, `pyproject.toml`, `__version__`), so *Check Omphys engine* passes without the version warning; the FreeCAD GUI CI also runs `thermal_stress` and `current`.
 - `omphys-runner` joins the release (`scripts/release.py` PACKAGES, `release.yml` matrix with environment `pypi-omphys-runner`, conda-forge recipe): first PyPI upload at the next tag, once its trusted publisher is registered.
 - conda-forge recipes (`packaging/conda-forge/`): `sha256` of the 0.1.0 sdists from PyPI
