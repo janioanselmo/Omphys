@@ -4,6 +4,8 @@
 #   OMPHYS_THESIS_DATA=/path/to/reference bash run_variants.sh [variant ...]
 # Stage 2b (cell scale, compared by compare_micro.py; OMPHYS_COMSOL_E4 for the export E4):
 #   bash run_variants.sh micro_far_L1 micro_far_L2 micro_far_L3 micro_L1 micro_L2 micro_L3
+# Stage 3 (electroporation, compared by compare_ep.py; OMPHYS_COMSOL_E5 for the export E5):
+#   bash run_variants.sh ep_L1 ep_L2 ep_L1_dt5
 # Models go to runs/ and results to results/<variant> (both git-ignored).
 set -euo pipefail
 case_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,14 +17,17 @@ if [ ${#variants[@]} -eq 0 ]; then
 fi
 macro=()
 micro=()
+ep=()
 for name in "${variants[@]}"; do
   start=$SECONDS
   case "$name" in
     micro_far_*) omphys run "runs/$name.yaml" -o "results/$name"; micro+=("$name") ;;
     micro_*) omphys sweep "runs/$name.yaml" -o "results/$name" --jobs 2; micro+=("$name") ;;
+    ep_*) omphys sweep "runs/$name.yaml" -o "results/$name" --jobs 2; ep+=("$name") ;;
     *) omphys sweep "runs/$name.yaml" -o "results/$name" --jobs 2; macro+=("$name") ;;
   esac
   echo "    $name: wall time $((SECONDS - start)) s"
 done
 if [ ${#macro[@]} -gt 0 ]; then python compare.py "${macro[@]}"; fi
 if [ ${#micro[@]} -gt 0 ]; then python compare_micro.py "${micro[@]}"; fi
+if [ ${#ep[@]} -gt 0 ]; then python compare_ep.py "${ep[@]}"; fi

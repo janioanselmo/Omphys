@@ -17,11 +17,20 @@ the ``micro`` block of ``parameters.local.yaml``; ``micro_far_*`` puts the same 
 in a box ``FAR_BOX`` times its radius (a uniform field far away), for the comparison
 with the closed-form solution.
 
+Stage 3 (``model_micro_ep.template.yaml``, variants ``ep_*``) is the same cell under
+the pulse train, electroquasistatic, with the pore density as a state variable of the
+membrane, the membrane conductivity as an expression and the memory ``N_eq`` reset by
+a periodic event. This script expands the template's placeholders (the pulse gate of
+stage 0, the reduced voltage, the smoothed steps), writes the mesh and the transient
+steps (:func:`ep_schedule`: fine steps inside each pulse window, coarse ones between,
+every step boundary on an event instant), and sweeps the cases ``MICRO_CASES``.
+
 Usage (any Python with PyYAML; the ``micro_*`` variants also need ``gmsh`` and ``pint``)::
 
     python build_models.py                 # every variant of stages 1 and 2a
     python build_models.py p1_h100 p2_h50  # some of them
     python build_models.py micro_L1 micro_far_L1
+    python build_models.py ep_L1 ep_L2
 """
 
 from __future__ import annotations
@@ -29,6 +38,8 @@ from __future__ import annotations
 import math
 import re
 import sys
+from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 
 import yaml
@@ -38,6 +49,7 @@ TEMPLATES = {
     "pde": CASE_DIR / "model.template.yaml",
     "ht": CASE_DIR / "model_heat_transfer.template.yaml",
     "micro": CASE_DIR / "model_micro.template.yaml",
+    "ep": CASE_DIR / "model_micro_ep.template.yaml",
 }
 LOCAL = CASE_DIR / "parameters.local.yaml"
 
@@ -93,6 +105,25 @@ MICRO_PROBES = {
     "wall_mid": lambda r0, r1, r2: (r0 + r1) / 2,
     "wall_out": lambda r0, r1, r2: r0,
 }
+
+# Stage 3: name -> (mesh level, time step inside the pulse windows, time step between).
+# Inside a window the scheme is Crank-Nicolson, outputs every EP_OUTPUT; between windows
+# backward Euler (L-stable: the membrane discharges much faster than the coarse step).
+EP_VARIANTS: dict[str, tuple[int, str, str]] = {
+    "ep_L1": (1, "10 ns", "10 us"),
+    "ep_L2": (2, "10 ns", "10 us"),
+    "ep_L1_dt5": (1, "5 ns", "5 us"),
+}
+EP_WINDOW = (0.3e-6, 1.0e-6)  # s: a window runs from t_k - 0.3 us to t_k + w_pulse + 1 us
+EP_OUTPUT = 10e-9  # s: output interval inside the windows
+EP_PERMITTIVITIES = ("eps_medium", "eps_wall", "eps_membrane", "eps_cytoplasm")
+# Formulas of the pore conductance (no data): the effective pore conductivity and the
+# pore's cross-section; and the reduced transmembrane voltage vm of the template.
+EP_DERIVED = {
+    "Sigma_p": "$((sigma_wall - sigma_cytoplasm)/log(sigma_wall/sigma_cytoplasm))",
+    "A_pore": "$(pi*r_pore^2)",
+}
+VM_REDUCED = "(q_elementary*norm(grad(electric_potential))*d_membrane/(k_boltzmann*T_cell))"
 
 
 def load_local() -> dict:
@@ -163,13 +194,11 @@ def micro_probes(lengths: dict[str, float]) -> dict[str, dict[str, list[str]]]:
     return probes
 
 
-def build_micro(name: str, local: dict, runs: Path) -> str:
-    """Write the mesh of micro variant ``name`` to ``runs/`` and return the model text."""
+def write_micro_mesh(name: str, level: int, lengths: dict[str, float], runs: Path) -> Path:
+    """Write the Gmsh mesh of level ``level`` for ``lengths`` (um) to ``runs/<name>.msh``."""
     from build_micro_mesh import CellGeometry, MeshLevel
     from build_micro_mesh import build as build_mesh
 
-    level, box = MICRO_VARIANTS[name]
-    lengths = micro_lengths(local, box)
     geometry = CellGeometry(
         lengths["R_cell"],
         lengths["d_wall"],
@@ -181,6 +210,14 @@ def build_micro(name: str, local: dict, runs: Path) -> str:
     mesh = runs / f"{name}.msh"
     counts = build_mesh(mesh, geometry, MeshLevel.of(level, h_far))
     print(f"wrote {mesh.relative_to(CASE_DIR)}: {sum(counts.values())} triangles")
+    return mesh
+
+
+def build_micro(name: str, local: dict, runs: Path) -> str:
+    """Write the mesh of micro variant ``name`` to ``runs/`` and return the model text."""
+    level, box = MICRO_VARIANTS[name]
+    lengths = micro_lengths(local, box)
+    mesh = write_micro_mesh(name, level, lengths, runs)
     micro = local["micro"]
     parameters = {
         "H_channel": local["parameters"]["H_channel"],
@@ -206,6 +243,213 @@ def build_micro(name: str, local: dict, runs: Path) -> str:
     return text
 
 
+@dataclass(frozen=True)
+class Segment:
+    """One transient step of the stage 3 schedule (times in s)."""
+
+    start: float
+    end: float
+    step: float
+    fine: bool
+
+
+def ep_schedule(
+    pulse_starts: list[float],
+    width: float,
+    end: float,
+    events: list[float],
+    dt_fine: float,
+    dt_coarse: float,
+    window: tuple[float, float] = EP_WINDOW,
+) -> list[Segment]:
+    """Split [0, end] into transient steps: fine inside each pulse window, coarse between.
+
+    A pulse starting at ``t_k`` (width ``width``) has the window
+    ``[t_k - window[0], t_k + width + window[1]]`` (overlapping windows merge). The
+    steps end on every window edge and on every event instant, so the stepper lands
+    on them; each step is divided into equal time steps no longer than its ``dt``
+    (rounded up by 1e-12 relative, so the last step is not a sliver).
+    """
+    windows: list[list[float]] = []
+    for t0 in sorted(pulse_starts):
+        a, b = max(0.0, t0 - window[0]), min(end, t0 + width + window[1])
+        if windows and a <= windows[-1][1]:
+            windows[-1][1] = max(windows[-1][1], b)
+        else:
+            windows.append([a, b])
+    tolerance = 1e-9 * dt_fine
+    breaks = sorted({0.0, end, *(x for w in windows for x in w), *events})
+    breaks = [x for x in breaks if -tolerance <= x <= end + tolerance]
+    merged: list[float] = []
+    for x in breaks:
+        if not merged or x - merged[-1] > tolerance:
+            merged.append(x)
+    merged[-1] = end
+    segments = []
+    for a, b in pairwise(merged):
+        fine = any(w[0] - tolerance <= a and b <= w[1] + tolerance for w in windows)
+        dt = dt_fine if fine else dt_coarse
+        count = max(1, math.ceil((b - a) / dt - 1e-9))
+        segments.append(Segment(a, b, (b - a) / count * (1 + 1e-12), fine))
+    return segments
+
+
+def smooth_step(argument: str) -> str:
+    """Return the C2 smoothed step of ``argument`` (already scaled) in the expression language.
+
+    1/2 + 15/16 y - 5/8 y^3 + 3/16 y^5, y = ``argument`` clamped to [-1, 1]: 0 below
+    -1, 1 above 1, continuous second derivative (COMSOL's ``flc2hs`` with the
+    argument divided by the half-width).
+    """
+    y = f"min(1, max(-1, {argument}))"
+    return f"(0.5 + {y}*(15/16 - {y}^2*(5/8 - 3/16*{y}^2)))"
+
+
+def gate_expressions(n_pulses: int) -> list[str]:
+    """Return the pulse gate in the Omphys expression language, one expression per pulse.
+
+    Each edge is a :func:`smooth_step` over ``[-edge_smoothing, edge_smoothing]``
+    around the instant. The gate is the sum of the returned expressions (stage 0
+    evaluates them one by one; stage 3 writes the sum, ADR 0041 allows long
+    expressions).
+    """
+    pulses = []
+    for k in range(n_pulses):
+        start = f"t_start + {k}/f_rep"
+        rise = smooth_step(f"(t - ({start}))/edge_smoothing")
+        fall = smooth_step(f"(t - ({start} + w_pulse))/edge_smoothing")
+        pulses.append(f"{rise} - {fall}")
+    return pulses
+
+
+def expand_heaviside(text: str) -> str:
+    """Replace every ``HEAVISIDE(x, s)`` by the :func:`smooth_step` of ``(x)/(s)``."""
+    key = "HEAVISIDE("
+    while (at := text.find(key)) >= 0:
+        depth, comma, i = 1, -1, at + len(key)
+        while depth:
+            if i == len(text):
+                msg = f"unbalanced parentheses after {text[at : at + 40]!r}"
+                raise ValueError(msg)
+            char = text[i]
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            elif char == "," and depth == 1:
+                comma = i
+            i += 1
+        if comma < 0:
+            msg = f"HEAVISIDE needs two arguments: {text[at:i]}"
+            raise ValueError(msg)
+        x, s = text[at + len(key) : comma].strip(), text[comma + 1 : i - 1].strip()
+        text = text[:at] + smooth_step(f"({x})/({s})") + text[i:]
+    return text
+
+
+def _seconds(text: str) -> float:
+    import pint
+
+    return float(pint.UnitRegistry().Quantity(str(text)).to("s").magnitude)
+
+
+def ep_pulse_times(local: dict) -> tuple[list[float], float, float, list[float]]:
+    """Pulse starts, width, end of the run and event instants of stage 3 (s)."""
+    params, electroporation = local["parameters"], local["electroporation"]
+    rates = {_seconds(f"1 / ({local['cases'][c]['f_rep']})") for c in MICRO_CASES}
+    if len(rates) != 1:
+        sys.exit(f"stage 3 needs one repetition rate for the cases {MICRO_CASES}")
+    (period,) = rates
+    start, n_pulses = _seconds(params["t_start"]), int(params["n_pulses"])
+    starts = [start + k * period for k in range(n_pulses)]
+    end = start + n_pulses * period
+    lead = _seconds(electroporation["memory_lead"])
+    events = [k * period - lead for k in range(1, n_pulses + 2) if 0 < k * period - lead < end]
+    return starts, _seconds(params["w_pulse"]), end, events
+
+
+def ep_steps(local: dict, dt_fine: str, dt_coarse: str) -> list[dict]:
+    """Return the transient steps of stage 3, as model-file entries."""
+    starts, width, end, events = ep_pulse_times(local)
+    fine, coarse = _seconds(dt_fine), _seconds(dt_coarse)
+    every = max(1, round(EP_OUTPUT / fine))
+    steps = []
+    for segment in ep_schedule(starts, width, end, events, fine, coarse):
+        span = {
+            "start": f"{segment.start!r} s",
+            "end": f"{segment.end!r} s",
+            "step": f"{segment.step!r} s",
+        }
+        entry: dict = {
+            "type": "transient",
+            "scheme": "crank_nicolson" if segment.fine else "backward_euler",
+            "span": span,
+        }
+        if segment.fine and every > 1:
+            entry["output_every"] = every
+        steps.append(entry)
+    return steps
+
+
+def build_ep(name: str, local: dict, runs: Path) -> str:
+    """Write the mesh of stage 3 variant ``name`` to ``runs/`` and return the model text."""
+    lengths = micro_lengths(local, "real")
+    mesh = write_micro_mesh(name, EP_VARIANTS[name][0], lengths, runs)
+    return ep_model_text(name, local, lengths, mesh.name)
+
+
+def ep_model_text(name: str, local: dict, lengths: dict[str, float], mesh: str) -> str:
+    """Return the model of stage 3 variant ``name``, reading the mesh file ``mesh``.
+
+    ``lengths`` are those of :func:`micro_lengths` (um), for the probes.
+    """
+    _, dt_fine, dt_coarse = EP_VARIANTS[name]
+    params, micro, cases = local["parameters"], local["micro"], local["cases"]
+    first = cases[MICRO_CASES[0]]
+    parameters = {
+        "H_channel": params["H_channel"],
+        "micro_distance": f"{lengths['micro_distance']!r} um",
+        "V_applied": first["V_applied"],
+        "T_cell": first["T_cell"],
+        "f_rep": first["f_rep"],
+        **{key: params[key] for key in ("t_start", "w_pulse", "edge_smoothing")},
+        "R_cell": micro["R_cell"],
+        "d_wall": micro["d_wall"],
+        "d_membrane": micro["d_membrane"],
+        "sigma_medium": params["sigma"],
+        **{key: micro[key] for key in ("sigma_wall", "sigma_membrane", "sigma_cytoplasm")},
+        **{key: micro[key] for key in EP_PERMITTIVITIES},
+        **local["electroporation"],
+        **EP_DERIVED,
+    }
+    gate = " + ".join(gate_expressions(int(params["n_pulses"])))
+    text = TEMPLATES["ep"].read_text(encoding="utf-8")
+    # The header explains the placeholders: drop it before expanding them.
+    body = [line for line in text.splitlines() if not line.startswith("#")]
+    text = f"# Written by build_models.py from {TEMPLATES['ep'].name}.\n" + "\n".join(body) + "\n"
+    text = re.sub(r"^name: \S+$", f"name: {name}", text, count=1, flags=re.MULTILINE)
+    text = text.replace("mesh: MESH_FILE", f"mesh: {mesh}", 1)
+    text = text.replace("PULSE_GATE", gate).replace("VM_REDUCED", VM_REDUCED)
+    text = expand_heaviside(text)
+    steps = yaml.safe_dump(ep_steps(local, dt_fine, dt_coarse), sort_keys=False, width=200)
+    steps = "".join(f"      {line}\n" for line in steps.splitlines())
+    assert "    steps: TIME_SCHEDULE\n" in text, "the template's study changed"
+    text = text.replace("    steps: TIME_SCHEDULE\n", f"    steps:\n{steps}", 1)
+    block = yaml.safe_dump({"parameters": parameters}, sort_keys=False, allow_unicode=True)
+    text = text.replace("\ngeometry:\n", f"\n{block}\ngeometry:\n", 1)
+    probes = yaml.safe_dump(micro_probes(lengths), sort_keys=False, default_flow_style=None)
+    text += "".join(f"  {line}\n" for line in probes.splitlines())
+    sweep = {
+        "parameters": {
+            "V_applied": [cases[case]["V_applied"] for case in MICRO_CASES],
+            "T_cell": [cases[case]["T_cell"] for case in MICRO_CASES],
+        },
+        "combine": "zip",
+    }
+    text += "\n" + yaml.safe_dump({"sweep": sweep}, sort_keys=False, allow_unicode=True)
+    return text
+
+
 def main(names: list[str]) -> None:
     """Write ``runs/<name>.yaml`` for each requested variant (stages 1 and 2a by default)."""
     local = load_local()
@@ -215,10 +459,12 @@ def main(names: list[str]) -> None:
         path = runs / f"{name}.yaml"
         if name in MICRO_VARIANTS:
             path.write_text(build_micro(name, local, runs), encoding="utf-8")
+        elif name in EP_VARIANTS:
+            path.write_text(build_ep(name, local, runs), encoding="utf-8")
         elif name in VARIANTS:
             path.write_text(build(name, local), encoding="utf-8")
         else:
-            known = ", ".join([*VARIANTS, *MICRO_VARIANTS])
+            known = ", ".join([*VARIANTS, *MICRO_VARIANTS, *EP_VARIANTS])
             sys.exit(f"unknown variant {name!r}; variants: {known}")
         print(f"wrote {path.relative_to(CASE_DIR)}")
 
