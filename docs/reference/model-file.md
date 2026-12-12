@@ -944,6 +944,7 @@ materials:
   uniform field; near `v = 0` its derivative is large, and a model that needs a
   smooth one writes `sqrt(dot(v, v) + e^2)`.
 - **Which properties.** `electrical_conductivity` (`electric_currents`),
+  `relative_permittivity` (`electrostatics`, ADR 0049),
   `thermal_conductivity` (`heat_transfer`) and `diffusivity` (species) take any
   expression. Every other property of every physics takes an expression of the
   coordinates and parameters only (it may then vary in space in any form);

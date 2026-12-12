@@ -1,0 +1,128 @@
+"""The electrostatics physics (ADR 0049): domain description and published formulation."""
+
+from __future__ import annotations
+
+from importlib.metadata import entry_points
+
+import pytest
+
+from omphys.domain.geometry import Space
+from omphys.domain.physics import (
+    BoundaryCondition,
+    BoundaryConditionKind,
+    Parameters,
+    PhysicsSetup,
+    Placement,
+)
+from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
+from omphys.domain.study import Stationary, TimeSpan, Transient
+from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
+from omphys_electric import MANIFEST
+from omphys_electric.domain import ELECTROSTATICS, floating_conductors
+from omphys_electric.infrastructure.fenicsx import (
+    ELECTROSTATICS_FENICSX,
+    ElectrostaticsFenicsxFormulation,
+)
+from omphys_electric.infrastructure.fenicsx.electrostatics import (
+    CHARGE_UNITS,
+    ENERGY_UNITS,
+    _charge,
+)
+
+
+def _condition(kind: str, boundaries: tuple[str, ...], **values: Quantity) -> BoundaryCondition:
+    return BoundaryCondition(
+        Identifier(kind),
+        tuple(Identifier(b) for b in boundaries),
+        Parameters.of(values),
+    )
+
+
+def _setup(*conditions: BoundaryCondition) -> PhysicsSetup:
+    return PhysicsSetup(Identifier("es"), ELECTROSTATICS, boundary_conditions=conditions)
+
+
+def test_interface_matches_manifest_and_entry_points() -> None:
+    assert str(ELECTROSTATICS.name) in MANIFEST.physics
+    assert EntryPointPhysicsCatalog().get("electrostatics") is ELECTROSTATICS
+    [ep] = [ep for ep in entry_points(group="omphys.fenicsx") if ep.name == "electrostatics"]
+    assert ep.load() is ELECTROSTATICS_FENICSX
+
+
+def test_variables_conditions_sources_and_permittivity() -> None:
+    potential = ELECTROSTATICS.variable("electric_potential")
+    assert potential.dimension == Quantity.of(1, "V").dimension
+    assert ELECTROSTATICS.renamable_field and ELECTROSTATICS.quasi_static
+    kinds = {str(b.name): b.kind for b in ELECTROSTATICS.boundary_condition_types}
+    assert kinds == {
+        "electric_potential": BoundaryConditionKind.DIRICHLET,
+        "ground": BoundaryConditionKind.DIRICHLET,
+        "zero_charge": BoundaryConditionKind.NEUMANN,
+        "surface_charge_density": BoundaryConditionKind.NEUMANN,
+        "floating_potential": BoundaryConditionKind.DIRICHLET,
+    }
+    placements = {str(b.name): b.placement for b in ELECTROSTATICS.boundary_condition_types}
+    assert placements["surface_charge_density"] is Placement.ANY
+    assert placements["floating_potential"] is Placement.OUTER
+    assert placements["zero_charge"] is Placement.OUTER
+    [rho_s] = ELECTROSTATICS.boundary_condition_type("surface_charge_density").parameters
+    rho_s.check(Quantity.of(1e-6, "C/m**2"))
+    with pytest.raises(UnitError):
+        rho_s.check(Quantity.of(1e-6, "C/m**3"))
+    [charge] = ELECTROSTATICS.boundary_condition_type("floating_potential").parameters
+    assert not charge.required and charge.default == Quantity.of(0, "C")
+    [source] = ELECTROSTATICS.source_types
+    assert str(source.name) == "space_charge_density"
+    assert source.parameters[0].unit == "C/m**3"
+    [eps] = ELECTROSTATICS.material_properties
+    assert str(eps.name) == "relative_permittivity" and eps.required and eps.unit == ""
+    eps.check(Quantity.dimensionless(2.1))
+    with pytest.raises(InvariantViolationError, match="relative_permittivity must be greater"):
+        eps.check(Quantity.dimensionless(0))
+    assert ELECTROSTATICS.degrees == (1, 2, 3)
+
+
+def test_an_essential_condition_excludes_others_on_the_same_boundary() -> None:
+    with pytest.raises(InvariantViolationError, match="essential condition"):
+        _setup(
+            _condition("ground", ("plate",)),
+            _condition("floating_potential", ("plate",)),
+        )
+
+
+def test_floating_conductor_needs_a_fixed_potential_elsewhere() -> None:
+    lone = _setup(_condition("floating_potential", ("body",), charge=Quantity.of(1e-9, "C")))
+    assert floating_conductors(lone) == 1
+    [rule] = ELECTROSTATICS.rules
+    [finding] = rule(lone, Space.SOLID)
+    assert "needs an electric_potential or a ground" in finding.message
+    grounded = _setup(
+        _condition("floating_potential", ("body",)), _condition("ground", ("shield",))
+    )
+    assert not list(rule(grounded, Space.SOLID))
+    assert not list(rule(_setup(_condition("ground", ("shield",))), Space.SOLID))
+
+
+def test_floating_conductor_only_in_stationary_steps() -> None:
+    setup = _setup(_condition("floating_potential", ("body",)), _condition("ground", ("shield",)))
+    [rule] = ELECTROSTATICS.step_rules
+    assert not list(rule(setup, Stationary()))
+    step = Transient(TimeSpan(end=Quantity.of(1, "s"), step=Quantity.of(0.1, "s")))
+    [finding] = rule(setup, step)
+    assert "stationary steps only" in finding.message
+    assert finding.path == ("boundary_conditions", 0, "type")
+
+
+def test_formulation_units_and_defaults() -> None:
+    assert isinstance(ELECTROSTATICS_FENICSX, ElectrostaticsFenicsxFormulation)
+    assert ELECTROSTATICS_FENICSX.degree is None
+    assert ELECTROSTATICS_FENICSX.supports_axisymmetric
+    with pytest.raises(ValueError, match="degree must be at least 1"):
+        ElectrostaticsFenicsxFormulation(0)
+    assert CHARGE_UNITS == {"m^2": "C", "m": "C/m", "1": "C/m^2"}
+    assert ENERGY_UNITS == {"m^3": "J", "m^2": "J/m", "m": "J/m^2"}
+    assert _charge(_condition("floating_potential", ("b",))) == 0.0
+    given = _condition("floating_potential", ("b",), charge=Quantity.of(2, "nC"))
+    assert _charge(given) == pytest.approx(2e-9)
+    for method in ("derived_fields", "boundary_quantities", "region_quantities", "nonlinear"):
+        assert callable(getattr(ELECTROSTATICS_FENICSX, method))

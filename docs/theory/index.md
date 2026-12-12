@@ -9,6 +9,7 @@ reviewer or a thesis committee reads.
 
 heat-transfer
 electric-currents
+electrostatics
 solid-mechanics
 species-transport
 pde

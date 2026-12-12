@@ -7,7 +7,8 @@ stack that `omphys run` needs (dolfinx, PETSc, MPI, Gmsh) comes from conda-forge
 the [Omphys README](https://github.com/janioanselmo/Omphys#readme).
 
 Physics module: **electric currents** in conductors (ADR 0018, implementation
-plan item 1). Type `PHYSICS`; depends on no module.
+plan item 1) and **electrostatics** in dielectrics (ADR 0049). Type `PHYSICS`;
+depends on no module.
 
 Status: `electric_currents`, field `electric_potential` (V), material property
 `electrical_conductivity` (S/m, constant or tabulated in the potential),
@@ -30,17 +31,31 @@ P1 (default), P2 or P3 (`discretization: {degree: 2}`, ADR 0017). Values of the
 conditions and sources may be expressions or tables in space and time (ADR 0015).
 
 σ(T) (a table in `temperature`) and Joule heating come with `omphys-multiphysics`
-(ADR 0018, item 2). Not yet: floating potential / current-driven terminal,
-electrostatics.
+(ADR 0018, item 2). Not yet: floating potential / current-driven terminal in
+`electric_currents`.
+
+`electrostatics` (ADR 0049, RF-14): −∇·(ε₀ε_r∇V) = ρ_v, field `electric_potential`
+(renamable, ADR 0035), material property `relative_permittivity` (required;
+constant, table or expression, ADR 0045; one that reads the potential or the time
+goes to Newton's residual), source `space_charge_density` (C/m³), conditions
+`electric_potential`, `ground`, `zero_charge` (the default), `surface_charge_density`
+(C/m², on outer boundaries or interfaces) and `floating_potential` (a conductor at
+an unknown constant potential with a given `charge`, 0 C by default; solved by
+superposition with one LU factorisation, stationary steps, linear permittivity).
+Outputs: the consistent `charge` on every boundary (C, C/m, C/m²), derived fields
+`electric_field`, `electric_field_norm`, `electric_displacement`,
+`electric_energy_density`, region quantity `electric_energy` (½∫E·D). Not yet:
+capacitance matrix, `thin_dielectric_layer`, tensor permittivity, forces. Theory:
+`docs/theory/electrostatics.md`.
 
 ## Layout (ADR 0008)
 
 | Item | Where |
 | --- | --- |
 | Manifest | `src/omphys_electric/manifest.py` |
-| Declarative physics description (domain) | `src/omphys_electric/domain/electric_currents.py` |
-| Weak form (FEniCSx) | `src/omphys_electric/infrastructure/fenicsx/formulation.py` |
-| Theory page and tutorial | `docs/theory/electric-currents.md` (main docs) |
+| Declarative physics description (domain) | `src/omphys_electric/domain/electric_currents.py`, `electrostatics.py` |
+| Weak form (FEniCSx) | `src/omphys_electric/infrastructure/fenicsx/formulation.py`, `electrostatics.py` |
+| Theory page and tutorial | `docs/theory/electric-currents.md`, `docs/theory/electrostatics.md` (main docs) |
 | Example | `examples/electric/busbar/` |
 | Tests | `tests/` (unit), `tests/integration/` (FEM) |
 | Entry points | `pyproject.toml`: `omphys.modules`, `omphys.physics`, `omphys.fenicsx` |

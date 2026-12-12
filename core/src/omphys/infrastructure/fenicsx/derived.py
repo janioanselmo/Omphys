@@ -21,7 +21,14 @@ axisymmetric models), and the same over all the regions (``region: None``), as
 final time of the step. Those of the solved field come from
 :class:`~omphys.infrastructure.fenicsx.region_series.RegionSeries`, at every
 instant written (ADR 0041), except where the backend does not run it (a field
-broken on contact interfaces). dolfinx is imported lazily.
+broken on contact interfaces).
+
+Region quantities of a formulation (ADR 0049): a formulation that defines
+``region_quantities(context, setup, u)``, returning a list of
+:class:`~omphys.infrastructure.fenicsx.coupling.RegionIntegrand`, gets each
+integrand integrated over every region of the physics and over all of them
+(``region: None``), with the context's measure, at the final time of the step
+(e.g. the electric energy of electrostatics). dolfinx is imported lazily.
 """
 
 from __future__ import annotations
@@ -37,6 +44,7 @@ from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Step
 from omphys.infrastructure.fenicsx.context import DerivedField, FenicsxContext
+from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints, ProbeSummaryValues
 
@@ -138,9 +146,10 @@ def write_derived_fields(
 
     formulation = load_formulation(str(setup.interface.name))
     derive = getattr(formulation, "derived_fields", None)
+    integrands_of = getattr(formulation, "region_quantities", None)  # ADR 0049
     result = DerivedOutput()
     wanted = model.output.region_aggregates
-    if derive is None and not wanted:
+    if derive is None and integrands_of is None and not wanted:
         return result
     context = FenicsxContext(model, mesh, setup, step)
     context.fields = dict(fields or {})
@@ -161,6 +170,10 @@ def write_derived_fields(
             items = derive(context, setup, solution)
         except SimulationError as error:
             raise SimulationError(f"physics {setup.label}: {error}") from error
+    if integrands_of is not None:
+        result.quantities.extend(
+            region_integrals(context, integrands_of(context, setup, solution), summary.time)
+        )
     at = summary.time if summary.time is not None else 0.0
     for item in items:
         function = item.function
@@ -198,6 +211,30 @@ def write_derived_fields(
                     region_aggregates(context, name, unit, function, summary.time)
                 )
     return result
+
+
+def region_integrals(
+    context: FenicsxContext, integrands: list[RegionIntegrand], time: float | None
+) -> list[RegionEntry]:
+    """Integral of each integrand over each region of the physics, and over all of them.
+
+    With the context's measure (weighted by ``2 pi r`` on axisymmetric models),
+    summed over the processes; the total has the region ``None``.
+    """
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    comm = context.mesh.comm
+    regions = context.regions()
+    groups: list[tuple[str | None, tuple[Identifier, ...]]] = [(str(r), (r,)) for r in regions]
+    groups.append((None, tuple(regions)))
+    entries: list[RegionEntry] = []
+    for item in integrands:
+        for label, members in groups:
+            form = context.form(item.integrand * context.dx(members))
+            value = comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM)
+            entries.append((item.name, label, item.unit, value, time))
+    return entries
 
 
 def _is_scalar(function: Any) -> bool:
