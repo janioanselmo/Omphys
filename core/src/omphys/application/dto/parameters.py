@@ -45,6 +45,7 @@ PARAMETERS_KEY = "parameters"
 SWEEP_KEY = "sweep"
 EXPRESSION_KEY = "expression"
 STATES_KEY = "state_variables"
+EVENTS_KEY = "events"
 """The rate of a state variable (ADR 0042) is an expression written as plain text."""
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -262,6 +263,7 @@ def _walk(
                 key == EXPRESSION_KEY
                 or (location == ("verification",) and key == "solution")
                 or (len(location) == 2 and location[0] == STATES_KEY and key == "rate")
+                or (len(location) == 2 and location[0] == EVENTS_KEY and key == "value")
             ):
                 out[key] = _expression(item, where, values, problems)
             else:

@@ -415,8 +415,8 @@ def bind_user_states(context: FenicsxContext, u: Any) -> list[UserStateVariable]
     """Compile the rates of a context's user state variables with the solution ``u``.
 
     The rate of each one sees the carrier's field (``u``), the other physics'
-    fields (:attr:`FenicsxContext.fields`) and the stored values of the other
-    state variables.
+    fields (:attr:`FenicsxContext.fields`), the stored values of the other
+    state variables and the global variables (ADR 0043).
     """
     variables = user_states(context)
     for variable in variables:
@@ -428,5 +428,5 @@ def bind_user_states(context: FenicsxContext, u: Any) -> list[UserStateVariable]
                 if key not in others and key != variable.name
             }
         )
-        variable.bind(u, {**context.fields, **others})
+        variable.bind(u, {**context.global_fields, **context.fields, **others})
     return variables
