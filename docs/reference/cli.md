@@ -23,6 +23,8 @@ Open, modular multiphysics simulation for STEM.
 | `run` | command | | Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json. |
 | `sweep` | command | | Solve a model at every point of its sweep block (ADR 0031). |
 | `verify` | command | | Check the convergence rates of a physics with a manufactured solution (ADR 0026). |
+| `report` | command | | Write a report of a run from its manifest, without solving again (ADR 0047). |
+| `bench` | command | | Run the benchmarks the modules declare and check them (ADR 0047, RF-11). |
 | `cad` | command | | List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's groups. |
 | `mesh` | command | | Build a model's geometry with the names the solver uses, without solving (ADR 0036). |
 | `schema` | command | | Print the JSON Schema of model files, for editor autocompletion. |
@@ -64,7 +66,7 @@ omphys run [OPTIONS] {model}
 
 Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json.
 
-In parallel (``mpirun -n 4 omphys run ...``) only the first process prints. A sweep block is ignored here (omphys sweep runs it); --set changes a parameter. With --progress jsonl, standard error also gets one JSON event per line.
+In parallel (``mpirun -n 4 omphys run ...``) only the first process prints. A sweep block is ignored here (omphys sweep runs it); --set changes a parameter. With --progress jsonl, standard error also gets one JSON event per line; with --report, report.md is written next to the manifest.
 
 | Parameter | Type | Default | Help |
 | --- | --- | --- | --- |
@@ -73,6 +75,7 @@ In parallel (``mpirun -n 4 omphys run ...``) only the first process prints. A sw
 | `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
 | `-s, --set` | `<list[str]>` | none | Give a model parameter another value, e.g. --set 'k=20 W/(m\*K)'; repeat for more. |
 | `--progress` | `<jsonl>` | none | Also write progress events to standard error, one JSON object per line (jsonl), for a GUI or script; see the progress events reference. |
+| `--report` | `<bool>` | off | Also write report.md from the manifest, as omphys report does (ADR 0047). |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys sweep`
@@ -110,6 +113,43 @@ Solves the physics named by the model's verification block on meshes with mesh.m
 | `model` | `<path>` | required | Model file (YAML) with a verification block. \[required\] |
 | `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
 | `--per-term` | `<bool>` | off | Also verify each term of the equation alone (with diffusion) and each flux condition alone. |
+| `--help` | | | Show the help of this command and exit. |
+
+### `omphys report`
+
+```text
+omphys report [OPTIONS] {target}
+```
+
+Write a report of a run from its manifest, without solving again (ADR 0047).
+
+The report says what was solved and what came out: the model, versions and times, parameters, mesh and geometry, each physics, the solver statistics (Newton, time steps, coupled solves), field ranges, modes, boundary and region quantities, probes, warnings and notes, and the files. With matplotlib installed, the probe and region series are plotted next to it (\<report\>\_plots/).
+
+| Parameter | Type | Default | Help |
+| --- | --- | --- | --- |
+| `target` | `<path>` | required | Results folder of omphys run, or its manifest.json. \[required\] |
+| `-o, --output` | `<path>` | none | Report file; .html gives HTML (default: report.md in the results folder). |
+| `--html` | `<bool>` | off | Write report.html instead of report.md (the default name). |
+| `--plots / --no-plots` | `<bool>` | on | Draw probes and region series (PNG; needs matplotlib, skipped without it). \[default: plots\] |
+| `--help` | | | Show the help of this command and exit. |
+
+### `omphys bench`
+
+```text
+omphys bench [OPTIONS] [modules]...
+```
+
+Run the benchmarks the modules declare and check them (ADR 0047, RF-11).
+
+A run case is solved as omphys run and each check compares a manifest value (probe, boundary or region quantity, field range, mode) with its reference within a tolerance; a convergence case runs omphys verify and checks the rates. A case whose data is not distributed (a missing required or reference file) is skipped, never failed. Prints PASS, FAIL or SKIP per case, with the measured value, the reference and the tolerance of each check; exits with 1 when a case fails.
+
+| Parameter | Type | Default | Help |
+| --- | --- | --- | --- |
+| `modules...` | `<list[str]>` | none | Modules whose benchmarks to run (default: every module). |
+| `--file` | `<list[Path]>` | none | A benchmark declaration file (e.g. benchmarks/validation/benchmarks.yaml); repeat for more. |
+| `--list` | `<bool>` | off | List the cases without running them. |
+| `--quick` | `<bool>` | off | Only the cases marked quick (seconds each). |
+| `-o, --output` | `<path>` | `omphys-bench` | Folder for the runs, \<output\>/\<module\>/\<case\>. \[default: omphys-bench\] |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys cad`

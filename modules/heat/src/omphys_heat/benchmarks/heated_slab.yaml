@@ -1,0 +1,44 @@
+# Benchmark of omphys-heat (ADR 0047): a slab with a uniform heat source, both ends at
+# 20 degC, insulated sides. The solution is the 1D parabola
+#   T(x) = T0 + Q x (L - x) / (2 k),  so T(L/2) = T0 + Q L^2 / (8 k) = 293.15 K + 12.5 K,
+# which P2 elements represent exactly; each end takes half the source, Q L H / 2 = 250 W
+# per metre of depth.
+schema_version: 1
+name: heated_slab
+description: Slab 10 cm x 5 cm with a uniform source of 100 kW/m^3, both ends at 20 degC.
+
+geometry:
+  space: 2d
+  regions: [slab]
+  boundaries: [left, right]
+  source:
+    primitive: rectangle
+    size: [10 cm, 5 cm]
+    sides: {left: xmin, right: xmax}   # ymin and ymax are insulated
+
+mesh:
+  max_size: 1 cm
+
+materials:
+  solid:
+    regions: slab
+    properties:
+      thermal_conductivity: 10 W/(m*K)
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    sources:
+      - {type: heat_source, regions: slab, power_density: 100 kW/m^3}
+    boundary_conditions:
+      - {type: temperature, boundaries: [left, right], temperature: 20 degC}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  middle: {point: [5 cm, 2.5 cm]}
+  quarter: {point: [2.5 cm, 1 cm]}

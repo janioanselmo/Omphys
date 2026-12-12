@@ -9,6 +9,7 @@ from enum import Enum
 from omphys.domain.shared.errors import InvariantViolationError
 
 _NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
+_RESOURCE_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*:[^:]+$")
 _VERSION_PATTERN = re.compile(r"^\d+\.\d+\.\d+([.+-]?[0-9A-Za-z][0-9A-Za-z.+-]*)?$")
 
 
@@ -56,6 +57,10 @@ class ModuleManifest:
         Identifiers of the material libraries the module provides.
     depends_on : tuple of str, optional
         Names of the modules this module requires.
+    benchmarks : str, optional
+        Where the module declares its benchmarks (RF-11, ADR 0047): a file in
+        one of its packages, ``"<package>:<path>"``, e.g.
+        ``"omphys_heat:benchmarks/benchmarks.yaml"``; empty when it declares none.
 
     Raises
     ------
@@ -72,6 +77,7 @@ class ModuleManifest:
     couplings: tuple[str, ...] = ()
     materials: tuple[str, ...] = ()
     depends_on: tuple[str, ...] = ()
+    benchmarks: str = ""
 
     def __post_init__(self) -> None:
         """Validate the manifest invariants."""
@@ -85,6 +91,12 @@ class ModuleManifest:
             raise InvariantViolationError(msg)
         if not self.core_compatibility.strip():
             msg = f"module {self.name!r} must declare core_compatibility"
+            raise InvariantViolationError(msg)
+        if self.benchmarks and not _RESOURCE_PATTERN.match(self.benchmarks):
+            msg = (
+                f"module {self.name!r}: benchmarks must be '<package>:<path>', "
+                f"got {self.benchmarks!r}"
+            )
             raise InvariantViolationError(msg)
         if self.name in self.depends_on:
             msg = f"module {self.name!r} cannot depend on itself"
