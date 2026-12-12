@@ -21,8 +21,10 @@ from omphys.application.dto.schema import (
     DiscretizationDoc,
     EigenfrequencyDoc,
     EigenvalueDoc,
+    EventDoc,
     ExpressionDoc,
     GeometryDoc,
+    GlobalVariableDoc,
     InterfaceDoc,
     MaterialDoc,
     MaterialFileDoc,
@@ -76,6 +78,7 @@ from omphys.domain.materials import (
 )
 from omphys.domain.model import MaterialAssignment, ModelValidationError, SimulationModel
 from omphys.domain.physics import (
+    Aggregate,
     BoundaryCondition,
     ConfigurablePhysics,
     ConfiguredPhysics,
@@ -83,7 +86,10 @@ from omphys.domain.physics import (
     Dynamics,
     EquationBlock,
     EquationValue,
+    Event,
+    EventTimes,
     FieldVariable,
+    GlobalVariable,
     InitialCondition,
     ParameterInput,
     Parameters,
@@ -458,7 +464,7 @@ class _Converter:
             for variable in interface.variables:
                 if variable.name not in names:
                     found.setdefault(variable.name, variable)
-        for variable in self.state_fields.values():  # every physics may read them (ADR 0042)
+        for variable in self.state_fields.values():  # every physics may (ADR 0042, 0043)
             if variable.name not in names:
                 found.setdefault(variable.name, variable)
         return tuple(found.values())
@@ -504,6 +510,13 @@ class _Converter:
             )
             if variable is not None:
                 self.state_fields[key] = variable
+        for key, value in doc.global_variables.items():  # read like fields (ADR 0043)
+            variable = self.attempt(
+                ("global_variables", key, "unit"),
+                lambda n=key, u=value.unit: FieldVariable(Identifier(n), u),
+            )
+            if variable is not None:
+                self.state_fields.setdefault(key, variable)
         for label, p in doc.physics.items():
             try:
                 found = self.catalog.get(p.type)
@@ -525,6 +538,11 @@ class _Converter:
         studies = [self.study(label, s) for label, s in doc.studies.items()]
         probes = [self.probe(label, p) for label, p in doc.probes.items()]
         states = [self.state_variable(name, d) for name, d in doc.state_variables.items()]
+        globals_ = [
+            self.attempt(("global_variables", k), _global_variable, k, d)
+            for k, d in doc.global_variables.items()
+        ]
+        events = [self.event(k, d) for k, d in doc.events.items()]
         output = self.attempt(("output", "formats"), _output, doc.output)
         integrals = [
             self.region_integral(name, i) for name, i in doc.output.region_integrals.items()
@@ -548,6 +566,8 @@ class _Converter:
                 output=output,
                 couplings=tuple(c for c in couplings if c is not None),
                 state_variables=tuple(s for s in states if s is not None),
+                global_variables=tuple(g for g in globals_ if g is not None),
+                events=tuple(e for e in events if e is not None),
             )
         except ModelValidationError as error:
             self.problems.extend(
@@ -1041,6 +1061,31 @@ class _Converter:
             ),
         )
 
+    def event(self, name: str, doc: EventDoc) -> Event | None:
+        """Convert an event (ADR 0043), reporting a bad value or bad times at their keys."""
+        where: Location = ("events", name)
+        try:
+            value = Expression.parse(doc.value)
+        except ExpressionError as error:
+            self.problems.append(Problem.of(error, (*where, "value")))
+            return None
+        when = self.attempt((*where, "at"), _event_times, doc)
+        if when is None:
+            return None
+        return self.attempt(
+            where,
+            lambda: Event(
+                Identifier(name),
+                Identifier(doc.physics),
+                when,
+                Identifier(doc.set),
+                value,
+                None if doc.probe is None else Identifier(doc.probe),
+                None if doc.region is None else Identifier(doc.region),
+                Aggregate(doc.aggregate),
+            ),
+        )
+
     def probe(self, label: str, doc: ProbeDoc) -> Probe | None:
         """Convert a probe, reporting a coordinate that is not a length at its own index."""
         where: Location = ("probes", label)
@@ -1075,6 +1120,23 @@ def _interface(base: Geometry, name: str, doc: InterfaceDoc, restricted: bool) -
     )
     Geometry(base.space, base.regions, (interface,))  # the domain's checks, for this entry
     return interface
+
+
+def _global_variable(name: str, doc: GlobalVariableDoc) -> GlobalVariable:
+    """Build a global variable (ADR 0043)."""
+    return GlobalVariable(Identifier(name), doc.unit, quantity(doc.initial))
+
+
+def _event_times(doc: EventDoc) -> EventTimes:
+    """Read the instants of an event (ADR 0043)."""
+    at = doc.at
+
+    def time(value: QuantityText | None) -> Quantity | None:
+        return None if value is None else quantity(value)
+
+    return EventTimes(
+        time(at.start), time(at.period), time(at.end), tuple(quantity(t) for t in at.times)
+    )
 
 
 def _region_integral(name: str, doc: RegionIntegralDoc) -> RegionIntegral:

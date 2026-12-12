@@ -569,6 +569,7 @@ def integrate(
     storage: Any = None,
     observe: Callable[[float, Any], None] | None = None,
     nonlocal_terms: Sequence[NonlocalTerm] = (),
+    instants: Sequence[float] = (),
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -624,6 +625,10 @@ def integrate(
     nonlocal_terms : sequence of NonlocalTerm, optional
         Non-local terms of ``nonlinear`` (ADR 0022): see :class:`NewtonThetaStepper`;
         the forms are compiled with the context's entity maps.
+    instants : sequence of float, optional
+        Other instants (s) the march must land on, such as those of events
+        (ADR 0043): steps end there too, ``observe`` is called there, and the
+        output instants do not change.
 
     Returns
     -------
@@ -651,6 +656,8 @@ def integrate(
     step = for_field(step, context)  # the absolute tolerance only in its unit
     times = step.span.times
     last = len(times) - 1
+    outputs = set(times)
+    marched = _with_instants(times, instants)
     context.time.value = times[0]
     quasi_static = mass is None and storage is None
     if quasi_static and isinstance(forms, BlockForms):
@@ -703,19 +710,25 @@ def integrate(
             if write is not None:
                 write(times[0], state)
         if step.adaptive is not None and not quasi_static:
-            counts = _march_adaptive(stepper, step, state, theta, write, observe)
+            counts = _march_adaptive(stepper, step, state, theta, write, observe, instants)
             if steps is not None:
                 steps.add(counts)
         else:
-            for number, (old, new) in enumerate(pairwise(times), start=1):
+            number = 0
+            for taken, (old, new) in enumerate(pairwise(marched), start=1):
                 if quasi_static:
                     stepper.advance(new, QUASI_STATIC_STEP)
-                elif number <= startup:  # Rannacher: two backward Euler half-steps
+                elif taken <= startup:  # Rannacher: two backward Euler half-steps
                     half = (new - old) / 2
                     stepper.advance(old + half, half, theta=1.0)
                     stepper.advance(new, half, theta=1.0)
                 else:
                     stepper.advance(new, new - old)
+                if new not in outputs:  # an instant of an event, not an output (ADR 0043)
+                    if observe is not None:
+                        observe(new, state)
+                    continue
+                number += 1
                 progress.time_step(number, last, new, new - old, times[-1])
                 if observe is not None:
                     observe(new, state)
@@ -745,6 +758,7 @@ def _march_adaptive(
     theta: float,
     write: Callable[[float, Any], None] | None,
     observe: Callable[[float, Any], None] | None = None,
+    instants: Sequence[float] = (),
 ) -> StepStatistics:
     r"""Integrate over ``step.span`` with adaptive steps chosen by step doubling.
 
@@ -797,11 +811,13 @@ def _march_adaptive(
     startup = STARTUP_STEPS if theta != 1 else 0
     times = span.times
     last = len(times) - 1
+    outputs = set(times)
     now = times[0]
+    number = 0
     newton = getattr(stepper, "newton", None)  # NewtonSolver of a NewtonThetaStepper
     if newton is not None:
         newton.continuation = False
-    for number, target in enumerate(times[1:], start=1):
+    for target in _with_instants(times, instants)[1:]:
         while now < target:
             new = controller.propose(now, target)
             dt = new - now
@@ -856,9 +872,22 @@ def _march_adaptive(
                     f"the tolerance {controller.tolerance:g}"
                 )
                 raise SimulationError(msg)
+        if target not in outputs:  # an instant of an event (ADR 0043)
+            continue
+        number += 1
         if write is not None and (number % step.output_every == 0 or number == last):
             write(target, state)
     return controller.statistics
+
+
+def _with_instants(times: Sequence[float], instants: Sequence[float]) -> list[float]:
+    """Return the span's instants and the others inside it, sorted, near duplicates merged."""
+    if not instants:
+        return list(times)
+    from omphys.infrastructure.fenicsx.events import merge_instants
+
+    step = (times[-1] - times[0]) / max(len(times) - 1, 1)
+    return merge_instants(times, instants, step)
 
 
 class _System:

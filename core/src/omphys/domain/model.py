@@ -34,8 +34,10 @@ from omphys.domain.materials import (
     TabulatedModel,
 )
 from omphys.domain.physics import (
+    Event,
     FieldVariable,
     Finding,
+    GlobalVariable,
     ParameterSpec,
     PhysicsInterface,
     PhysicsSetup,
@@ -45,8 +47,15 @@ from omphys.domain.physics import (
     StateVariableSpec,
     ValuedSpecification,
 )
-from omphys.domain.results import IntegralOperation, OutputSettings, Probe, RegionIntegral
+from omphys.domain.results import (
+    IntegralOperation,
+    OutputSettings,
+    PointProbe,
+    Probe,
+    RegionIntegral,
+)
 from omphys.domain.shared import (
+    Dimension,
     DomainError,
     Identifier,
     InvariantViolationError,
@@ -292,6 +301,12 @@ class SimulationModel:
         physics. To the rest of the model a state variable is a field of its
         carrier: expressions read it by name, and a physics that reads it is
         solved after (or with) the carrier.
+    global_variables : tuple of GlobalVariable, optional
+        Scalars of the whole model (ADR 0043), read by name in the rates of the
+        state variables, the region integrals and the events.
+    events : tuple of Event, optional
+        Actions at given instants of a physics' transient steps (ADR 0043): set a
+        global variable to a value read at a probe or over a region.
 
     Raises
     ------
@@ -335,10 +350,21 @@ class SimulationModel:
     output: OutputSettings = field(default_factory=OutputSettings)
     couplings: tuple[CouplingSetup, ...] = ()
     state_variables: tuple[StateVariableSpec, ...] = ()
+    global_variables: tuple[GlobalVariable, ...] = ()
+    events: tuple[Event, ...] = ()
 
     def __post_init__(self) -> None:
         """Check that the parts fit together."""
-        for attr in ("materials", "physics", "studies", "probes", "couplings", "state_variables"):
+        for attr in (
+            "materials",
+            "physics",
+            "studies",
+            "probes",
+            "couplings",
+            "state_variables",
+            "global_variables",
+            "events",
+        ):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         problems = [
             *self._check_labels(),
@@ -347,6 +373,7 @@ class SimulationModel:
             *self._check_material_properties(),
             *self._check_couplings(),
             *self._check_state_variables(),
+            *self._check_events(),
             *self._check_field_needs(),
             *self._check_studies(),
             *self._check_varying_values(),
@@ -480,7 +507,18 @@ class SimulationModel:
     def integral_scope(self) -> Scope:
         """Scope of a region integral (ADR 0041): every field, with its gradient."""
         fields = {str(n): v.dimension for n, v in self._field_units().items()}
-        return Scope.of(fields, self.geometry.space.coordinates, derivatives=tuple(fields))
+        derivatives = tuple(fields)
+        fields.update(self._global_units())
+        return Scope.of(fields, self.geometry.space.coordinates, derivatives=derivatives)
+
+    def _global_units(self) -> dict[str, Dimension]:
+        """Return the global variables (ADR 0043) by name, with their dimensions."""
+        return {str(g.name): g.dimension for g in self.global_variables}
+
+    def events_of(self, label: Identifier | str) -> list[Event]:
+        """Events whose instants a physics' transient steps land on (ADR 0043)."""
+        wanted = Identifier(str(label))
+        return [e for e in self.events if e.physics == wanted]
 
     def integral_physics(self, integral: RegionIntegral) -> PhysicsSetup:
         """Physics at whose output instants a region integral is evaluated (ADR 0041).
@@ -533,9 +571,14 @@ class SimulationModel:
         )
 
     def own_fields(self, setup: PhysicsSetup) -> set[Identifier]:
-        """Names a physics holds itself: its solved fields and the state variables it carries."""
+        """Names a physics holds itself, never needs from another physics.
+
+        Its solved fields, the state variables it carries (ADR 0042) and the
+        model's global variables (ADR 0043).
+        """
         own = {v.name for v in setup.interface.variables}
         own.update(s.name for s in self.state_variables if s.physics == setup.label)
+        own.update(g.name for g in self.global_variables)
         return own
 
     def state_variables_of(self, label: Identifier | str) -> tuple[StateVariableSpec, ...]:
@@ -551,6 +594,7 @@ class SimulationModel:
         """
         fields = {str(n): v.dimension for n, v in self._field_units().items()}
         solved = [str(n) for n, v in self._field_units().items() if not self._is_state(n)]
+        fields.update(self._global_units())
         return Scope.of(fields, self.geometry.space.coordinates, derivatives=solved)
 
     def _is_state(self, name: Identifier | str) -> bool:
@@ -611,16 +655,27 @@ class SimulationModel:
         for coupling in self.couplings:
             needs.extend(self._coupling_needs(coupling))
         labels = {p.label: p for p in self.physics}
+        for event in self.events:  # ADR 0043: the value is evaluated with the physics
+            reader = labels.get(event.physics)
+            if reader is None:
+                continue
+            own = self.own_fields(reader)
+            path = ("events", str(event.name), "value")
+            needs.extend(
+                FieldNeed(event.physics, Identifier(name), f"event {event.name}", path)
+                for name in event.value.fields
+                if Identifier(name) not in own and name not in self._global_units()
+            )
         for spec in self.state_variables:  # ADR 0042: the rate is evaluated with the carrier
             carrier = labels.get(spec.physics)
             if carrier is None:
                 continue
             own = self.own_fields(carrier)
-            path: ProblemPath = ("state_variables", str(spec.name), "rate")
+            path = ("state_variables", str(spec.name), "rate")
             needs.extend(
                 FieldNeed(spec.physics, Identifier(name), f"state variable {spec.name}", path)
                 for name in spec.rate.fields
-                if Identifier(name) not in own
+                if Identifier(name) not in own and name not in self._global_units()
             )
         return tuple(needs)
 
@@ -1063,6 +1118,67 @@ class SimulationModel:
                             "only in space"
                         )
                         problems.append((msg, (*path, "initial")))
+        return problems
+
+    def _check_events(self) -> list[Located]:
+        """Check the global variables and the events (ADR 0043)."""
+        problems: list[Located] = []
+        taken = {str(n) for n in self._field_units()} | {*COORDINATES, TIME, TABLE_TIME}
+        taken |= set(CONSTANTS)
+        for name in _repeated(g.name for g in self.global_variables):
+            problems.append((f"global variable {name} is declared more than once", ()))
+        for variable in self.global_variables:
+            if str(variable.name) in taken:
+                msg = f"global variable {variable.name}: the name is taken; choose another"
+                problems.append((msg, ("global_variables", str(variable.name))))
+        globals_ = {g.name: g for g in self.global_variables}
+        labels = {p.label: p for p in self.physics}
+        probes = {p.name: p for p in self.probes}
+        for name in _repeated(e.name for e in self.events):
+            problems.append((f"event {name} is declared more than once", ()))
+        for event in self.events:
+            path: ProblemPath = ("events", str(event.name))
+            where = f"event {event.name}"
+            setup = labels.get(event.physics)
+            if setup is None:
+                msg = f"{where}: unknown physics {event.physics}; physics: {_listing(labels)}"
+                problems.append((msg, (*path, "physics")))
+                continue
+            target = globals_.get(event.target)
+            if target is None:
+                msg = (
+                    f"{where}: {event.target} is not a global variable; declared: "
+                    f"{_listing(globals_) or 'none'}"
+                )
+                problems.append((msg, (*path, "set")))
+            if event.probe is not None and not isinstance(probes.get(event.probe), PointProbe):
+                msg = f"{where}: {event.probe} is not a point probe of the model"
+                problems.append((msg, (*path, "probe")))
+            if event.region is not None and event.region not in self.regions_of(setup):
+                msg = (
+                    f"{where}: region {event.region} is not a region of physics "
+                    f"{setup.label} (regions: {_listing(self.regions_of(setup))})"
+                )
+                problems.append((msg, (*path, "region")))
+            scope = Scope.of(
+                {
+                    **{str(n): v.dimension for n, v in self._field_units().items()},
+                    **self._global_units(),
+                },
+                self.geometry.space.coordinates,
+                derivatives=[str(n) for n in self._field_units() if not self._is_state(n)],
+            )
+            try:
+                checked = check(event.value, scope)
+            except DomainError as error:
+                problems.append((f"{where}: value: {error}", (*path, "value")))
+                continue
+            if target is not None and checked.dimension != target.dimension:
+                msg = (
+                    f"{where}: the value has the dimension of {checked.dimension}, not that of "
+                    f"{target.name} ({target.unit})"
+                )
+                problems.append((msg, (*path, "value")))
         return problems
 
     def _field_units(self) -> dict[Identifier, FieldVariable]:

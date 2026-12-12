@@ -155,6 +155,7 @@ from omphys.infrastructure.fenicsx.coupling import (
     load_coupling,
 )
 from omphys.infrastructure.fenicsx.derived import DerivedOutput
+from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
@@ -954,6 +955,7 @@ def solve_cluster(
     points: Mapping[str, ProbePoints | None],
     nonlinear_storage: list[str],
     entity_maps: Sequence[Any] = (),
+    global_values: GlobalValues | None = None,
 ) -> ClusterResult:
     """Solve the physics of a cluster together over a step (see the module docstring).
 
@@ -993,6 +995,8 @@ def solve_cluster(
         Entity maps relating the sub-meshes to the whole mesh, when the members
         (or the fields they read) live on different meshes: every form is
         compiled with them (ADR 0025, PR 3).
+    global_values : GlobalValues or None, optional
+        The study's global variables (ADR 0043), which the forms and rates may read.
 
     Raises
     ------
@@ -1036,8 +1040,17 @@ def solve_cluster(
         )
         for label in labels
     }
+    for label in labels:
+        if model.events_of(label) and isinstance(step, Transient):
+            msg = (
+                f"physics {label}: events (ADR 0043) are not available in a group of physics "
+                "solved together yet; solve the physics on its own"
+            )
+            raise SimulationError(msg)
     for member in members.values():
         member.context.entity_maps = list(entity_maps)
+        if global_values is not None:
+            member.context.global_fields = global_values.fields_for(member.context.mesh)
         prepare_user_states(model, member.context, member.setup, states, transient=transient)
     for member in members.values():  # members on the same mesh read each other's (ADR 0042)
         for other in members.values():

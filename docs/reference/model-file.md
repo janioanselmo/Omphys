@@ -904,6 +904,34 @@ state_variables:
   `output.region_aggregates` lists it, its minimum, maximum and mean per region at
   every output instant (`<stem>_<name>_regions.csv`).
 
+## Global variables and events
+
+`global_variables` (ADR 0043) declares scalars of the whole model, each with a
+`unit` (default `"1"`) and an `initial` value; every expression (coefficients,
+rates of the state variables, region integrals, events) reads them by name.
+`events` set them at given instants of a physics' transient steps:
+
+```yaml
+global_variables:
+  peak: {unit: V, initial: 0 V}
+events:
+  sample:
+    physics: electric          # its transient steps land on the instants
+    at: {start: 1 us, period: 10 us, end: 1 ms}   # or: at: {times: [1 us, 5 us]}
+    set: peak
+    value: "V"                 # fields, gradients, state variables, globals, t
+    probe: centre              # a point probe ...
+    # region: membrane         # ... or a region, with aggregate: max | min | mean
+```
+
+The stepper ends a step at every event instant (fixed steps split there, the
+adaptive controller lands there); the output instants do not change. At an
+instant, after the step is accepted and the state variables advanced, each event
+due evaluates `value` with the solution there and sets its variable; forms and
+rates read the new value from the next step on. Several events at one instant run
+in model order. The changes go to the run manifest under `events`. Events are not
+yet available for physics solved together with others, nor with inertia.
+
 ## Discretization (element degree)
 
 Each physics chooses the polynomial degree of its finite elements (ADR 0017):

@@ -598,6 +598,40 @@ class StateVariableDoc(_Strict):
     degree: int | None = Field(default=None, strict=True)
 
 
+class GlobalVariableDoc(_Strict):
+    """A scalar of the whole model, set by events (ADR 0043): ``unit``, ``initial`` value."""
+
+    unit: str = "1"
+    initial: QuantityText
+
+
+class EventTimesDoc(_Strict):
+    """When an event happens: ``start``, ``period`` and an optional ``end``, or ``times``."""
+
+    start: QuantityText | None = None
+    period: QuantityText | None = None
+    end: QuantityText | None = None
+    times: list[QuantityText] = Field(default_factory=list)
+
+
+class EventDoc(_Strict):
+    """An event (ADR 0043): at the instants ``at``, set the global variable ``set``.
+
+    ``value`` is an expression (fields and gradients of the physics, state
+    variables, global variables, ``t``) read at the point ``probe`` or reduced over
+    ``region`` by ``aggregate`` (``max``, the default, ``min`` or ``mean``);
+    ``physics`` is the physics whose transient steps land on the instants.
+    """
+
+    physics: str = Field(json_schema_extra=picks("physics"))
+    at: EventTimesDoc
+    set: str
+    value: str
+    probe: str | None = None
+    region: str | None = Field(default=None, json_schema_extra=picks("regions"))
+    aggregate: Literal["max", "min", "mean"] = "max"
+
+
 # --------------------------------------------------------------------------- verification
 
 
@@ -702,4 +736,6 @@ class ModelDoc(_Strict):
     probes: dict[str, ProbeDoc] = Field(default_factory=dict)
     output: OutputDoc = Field(default_factory=OutputDoc)
     state_variables: dict[str, StateVariableDoc] = Field(default_factory=dict)
+    global_variables: dict[str, GlobalVariableDoc] = Field(default_factory=dict)
+    events: dict[str, EventDoc] = Field(default_factory=dict)
     verification: VerificationDoc | None = None

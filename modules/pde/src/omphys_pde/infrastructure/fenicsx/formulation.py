@@ -540,12 +540,12 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
 
 
 def _reads_state(context: FenicsxContext, value: CoefficientValue) -> bool:
-    """Whether a value reads a user state variable (ADR 0042): it changes between steps.
+    """Whether a value reads a user state or global variable (ADR 0042, 0043).
 
-    The backend assembles ``a`` once, so such a term goes to Newton's residual,
-    as a term of ``a`` that varies in time does.
+    Both change between steps; the backend assembles ``a`` once, so such a term
+    goes to Newton's residual, as a term of ``a`` that varies in time does.
     """
-    names = set(context.state_fields)
+    names = set(context.state_fields) | set(getattr(context, "global_fields", {}))
     return bool(names) and any(
         isinstance(s, Expression) and names.intersection(s.fields) for s in _scalars(value)
     )
