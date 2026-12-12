@@ -157,6 +157,7 @@ from omphys.infrastructure.fenicsx.coupling import (
 from omphys.infrastructure.fenicsx.derived import DerivedOutput
 from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
+from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import FieldOutput
@@ -270,6 +271,8 @@ class ClusterResult:
     """Counts of adaptive time stepping (ADR 0023), for an adaptive transient step."""
     notes: list[str] = field(default_factory=list)
     """What the members' formulations left in :attr:`FenicsxContext.notes` (e.g. Péclet)."""
+    matrices: list[tuple[str, MatrixReport]] = field(default_factory=list)
+    """What the members' formulations left in :attr:`FenicsxContext.matrices`, by label."""
 
 
 class _Member:
@@ -1460,7 +1463,10 @@ def solve_cluster(
         if quantities_of:
             report_entry["quantities"] = quantities_of
     notes = [n for member in members.values() for n in member.context.notes]
-    return ClusterResult(results, report_entry, dynamics, stepping, list(dict.fromkeys(notes)))
+    matrices = [(m.label, r) for m in members.values() for r in m.context.matrices]
+    return ClusterResult(
+        results, report_entry, dynamics, stepping, list(dict.fromkeys(notes)), matrices
+    )
 
 
 def _linear_report(solver: SolverSettings, blocks: Sequence[_Block]) -> dict[str, Any]:

@@ -121,7 +121,8 @@ handful of scalars. A floating conductor with a nonlinear permittivity is refuse
   question 3).
 - **Capacitance matrix**, on request: `physics.<label>.capacitance: {terminals: [t1, t2,
   ...]}`, each terminal one boundary or a list of boundaries that carry a Dirichlet or
-  floating condition. The formulation solves with terminal `j` at 1 V and the others at 0
+  floating condition (*declared by a `terminal` name on the conditions instead: see the
+  addendum of 2026-12-12*). The formulation solves with terminal `j` at 1 V and the others at 0
   (the superposition of decision 4, the same factorisation) and writes the Maxwell
   capacitance matrix `C_ij` (F, F/m in plane 2D), its symmetry error, the mutual
   capacitances `−C_ij` and, for two terminals, the two-terminal capacitance
@@ -227,3 +228,39 @@ fringing fields, its capacitance against the ideal one) and a theory page
    `solid_mechanics` for electrostatic actuators): a later ADR, after v1?
 6. **Open (infinite) domains:** truncation with `zero_charge` or `ground` far away is the
    v1 answer; a Kelvin transform or infinite elements would avoid large air boxes. Wanted?
+
+## Addendum (2026-12-12): how terminals are declared and where the matrix goes
+
+Implemented in the ticket `ELECTROSTATICS_EXTRAS` (pre-approved, 2026-12-09).
+
+1. **Declaration.** Not a `capacitance` block under the physics: that would be a key the
+   core schema knows for one physics (rule 2). The conditions `electric_potential`,
+   `ground` and `floating_potential` take an optional identifier parameter `terminal`
+   (the generic mechanism of ADR 0022); the boundaries of every condition with the same
+   name form one terminal, in the order the names first appear. A setup that names at
+   least one terminal gets the matrix; one that names none is solved as before. A
+   terminal goes on outer faces of the physics' regions and needs a permittivity that does
+   not read the potential or the time.
+2. **Conductors that are not terminals.** Fixed potentials are held at 0 V (grounded
+   shields). Floating conductors stay floating and uncharged: the matrix `M` over the
+   terminals `T` and those conductors `F` is reduced, `C = M_TT − M_TF M_FF⁻¹ M_FT`.
+3. **Solves.** One per terminal and per floating conductor that is not a terminal, on
+   the matrix with every fixed and floating boundary held, factorised once (LU) and shared
+   with the floating-conductor solves (decision 4); unit solves are cached by their set
+   of raised boundaries. The model's own solve is unchanged.
+4. **Two-terminal capacitance** computed as `−C₁₂ + C₁g C₂g/(C₁g + C₂g)` with the row sums
+   `C_ig` (the formula of decision 5, written so that it stays defined, `−C₁₂`, when
+   nothing else is grounded and the row sums vanish).
+5. **Output, a small generic hook in the core.** A formulation may append a
+   `MatrixReport` (name, unit, row and column labels, values, extra JSON keys) to
+   `FenicsxContext.matrices`; the backend writes `<stem>_<name>.csv` (process 0) and an
+   entry of `engine.matrices` in the manifest (study, step, physics, the matrix, the
+   extra keys, the file), for single and coupled solves. The core does not know what the
+   matrix means. Electrostatics reports `capacitance_matrix` in F (F/m in plane 2D, F/m²
+   in 1D) with `terminals`, `symmetry_error`, `mutual_capacitance`, `ground_capacitance`,
+   `solves` and, for two terminals, `two_terminal_capacitance`.
+6. **Verification 7** extended: parallel plates (1D, 2D, 3D), layered dielectric (one and
+   two terminals), plane and axisymmetric coaxial lines, concentric spheres, three
+   concentric conductors (closed form, `C₁₃ = 0`, rows adding up to zero, and the middle
+   one floating), two wires in a grounded box (mirror symmetry); serial and
+   `mpirun -n 2`.

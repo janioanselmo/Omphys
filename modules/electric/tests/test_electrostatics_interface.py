@@ -18,19 +18,22 @@ from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, 
 from omphys.domain.study import Stationary, TimeSpan, Transient
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 from omphys_electric import MANIFEST
-from omphys_electric.domain import ELECTROSTATICS, floating_conductors
+from omphys_electric.domain import ELECTROSTATICS, floating_conductors, terminals
 from omphys_electric.infrastructure.fenicsx import (
     ELECTROSTATICS_FENICSX,
     ElectrostaticsFenicsxFormulation,
 )
 from omphys_electric.infrastructure.fenicsx.electrostatics import (
+    CAPACITANCE_UNITS,
     CHARGE_UNITS,
     ENERGY_UNITS,
     _charge,
 )
 
 
-def _condition(kind: str, boundaries: tuple[str, ...], **values: Quantity) -> BoundaryCondition:
+def _condition(
+    kind: str, boundaries: tuple[str, ...], **values: Quantity | Identifier
+) -> BoundaryCondition:
     return BoundaryCondition(
         Identifier(kind),
         tuple(Identifier(b) for b in boundaries),
@@ -69,7 +72,8 @@ def test_variables_conditions_sources_and_permittivity() -> None:
     rho_s.check(Quantity.of(1e-6, "C/m**2"))
     with pytest.raises(UnitError):
         rho_s.check(Quantity.of(1e-6, "C/m**3"))
-    [charge] = ELECTROSTATICS.boundary_condition_type("floating_potential").parameters
+    charge, terminal = ELECTROSTATICS.boundary_condition_type("floating_potential").parameters
+    assert str(terminal.name) == "terminal" and terminal.is_identifier
     assert not charge.required and charge.default == Quantity.of(0, "C")
     [source] = ELECTROSTATICS.source_types
     assert str(source.name) == "space_charge_density"
@@ -126,3 +130,39 @@ def test_formulation_units_and_defaults() -> None:
     assert _charge(given) == pytest.approx(2e-9)
     for method in ("derived_fields", "boundary_quantities", "region_quantities", "nonlinear"):
         assert callable(getattr(ELECTROSTATICS_FENICSX, method))
+
+
+def test_terminals_gather_the_conditions_that_name_them() -> None:
+    setup = _setup(
+        _condition(
+            "electric_potential",
+            ("top",),
+            electric_potential=Quantity.of(5, "V"),
+            terminal=Identifier("a"),
+        ),
+        _condition("ground", ("bottom", "side"), terminal=Identifier("b")),
+        _condition("floating_potential", ("inner",), terminal=Identifier("a")),
+        _condition("ground", ("shield",)),
+        _condition("floating_potential", ("plate",)),
+    )
+    assert terminals(setup) == (
+        ("a", (Identifier("top"), Identifier("inner"))),
+        ("b", (Identifier("bottom"), Identifier("side"))),
+    )
+    assert terminals(_setup(_condition("ground", ("bottom",)))) == ()
+
+
+def test_terminal_only_on_fixed_or_floating_potentials() -> None:
+    for kind in ("electric_potential", "ground", "floating_potential"):
+        names = {str(p.name) for p in ELECTROSTATICS.boundary_condition_type(kind).parameters}
+        assert "terminal" in names
+    with pytest.raises(InvariantViolationError, match="terminal"):
+        _setup(_condition("zero_charge", ("side",), terminal=Identifier("a")))
+
+
+def test_capacitance_units_follow_the_charge() -> None:
+    assert CAPACITANCE_UNITS == {"m^2": "F", "m": "F/m", "1": "F/m^2"}
+    for measure, unit in CAPACITANCE_UNITS.items():
+        farad = Quantity.of(1, unit.replace("^", "**"))
+        per_volt = Quantity.of(1, f"({CHARGE_UNITS[measure].replace('^', '**')})/V")
+        assert farad.dimension == per_volt.dimension

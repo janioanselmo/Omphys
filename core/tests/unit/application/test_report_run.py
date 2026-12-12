@@ -77,6 +77,19 @@ MANIFEST: dict[str, Any] = {
         ],
         "events": [{"time": 1.0, "name": "reset", "value": 0.0}],
         "nonlocal": [{"physics": "heat", "summary": "1 enclosure"}],
+        "matrices": [
+            {
+                "study": "s",
+                "step": 1,
+                "physics": "es",
+                "name": "capacitance_matrix",
+                "unit": "F/m",
+                "rows": ["a", "b"],
+                "columns": ["a", "b"],
+                "values": [[2e-11, -1e-11], [-1e-11, 2e-11]],
+                "file": "s_es_capacitance_matrix.csv",
+            }
+        ],
         "notes": ["physics heat: SUPG on"],
     },
     "fields": [
@@ -254,8 +267,11 @@ def test_results_warnings_and_files() -> None:
         "Boundary quantities",
         "Region quantities (no region: the total)",
         "Probes, at the last instant written",
+        "es: capacitance_matrix (study s, step 1)",
     ]
     assert "file" not in results.tables[3].header
+    assert results.tables[4].header == ("row", "a [F/m]", "b [F/m]")
+    assert results.tables[4].rows[1] == ("b", "-1e-11", "2e-11")
     assert "-269.5" in _text(results) and "427.9" in _text(results)
     notes = _text(_section(document, "Warnings and notes"))
     assert "note: physics heat: SUPG on" in notes and "extrapolated" in notes

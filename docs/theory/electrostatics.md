@@ -7,7 +7,7 @@ model. Everything here follows the code:
 
 - declarative interface (unknown, conditions, property, units):
   `modules/electric/src/omphys_electric/domain/electrostatics.py`;
-- weak form, floating conductors and outputs (FEniCSx):
+- weak form, floating conductors, capacitance matrix and outputs (FEniCSx):
   `modules/electric/src/omphys_electric/infrastructure/fenicsx/electrostatics.py`.
 
 ## Strong form
@@ -46,6 +46,9 @@ in the residual); so does a space charge density that reads the potential.
 | `zero_charge` | natural, outer | none | $\mathbf{n} \cdot \mathbf{D} = 0$, also the default |
 | `surface_charge_density` | Neumann, outer or interface | `surface_charge_density` (C/m²) | outer: $-\mathbf{n} \cdot \mathbf{D} = \rho_s$; interface: $\mathbf{n}_1 \cdot (\mathbf{D}_2 - \mathbf{D}_1) = \rho_s$ |
 | `floating_potential` | non-local, outer | `charge` (C, 0 by default) | a conductor at an unknown constant potential carrying $Q$ |
+
+`electric_potential`, `ground` and `floating_potential` also take an optional
+`terminal` name, for the [capacitance matrix](#capacitance-matrix).
 
 Values may vary in space and time (ADR 0015); `charge` is a constant (C; per
 metre of depth on plane 2D models, per square metre in 1D, like the reported
@@ -124,6 +127,64 @@ potential (ADR 0049, open question 2).
   With a permittivity that reads the field this is the stored energy only for a
   linear medium (ADR 0049, open question 3).
 
+## Capacitance matrix
+
+Name the **terminals** on the conditions with a fixed or floating potential,
+with the optional parameter `terminal`; the boundaries of every condition that
+gives the same name form one terminal:
+
+```yaml
+    boundary_conditions:
+      - {type: electric_potential, boundaries: wire_1, electric_potential: 1 V, terminal: w1}
+      - {type: ground, boundaries: wire_2, terminal: w2}
+      - {type: ground, boundaries: box}                 # a grounded shield, not a terminal
+```
+
+The run then also reports the **Maxwell capacitance matrix** of the terminals,
+
+$$
+C_{ij} = Q_i \quad \text{with } V_j = 1\ \mathrm{V}, \ V_k = 0 \ (k \neq j),
+$$
+
+the consistent charge on terminal $i$ (as `charge` above) when terminal $j$ is at
+1 V and every other terminal at 0 V. In those solves:
+
+- the space and surface charges are left out (capacitance is a property of the
+  geometry and the dielectrics);
+- the fixed potentials that are not terminals are at 0 V (grounded shields stay
+  grounded): the row sums $\sum_j C_{ij}$ are the capacitances of each terminal to
+  them, and vanish when the terminals enclose the field (e.g. the outer conductor
+  is a terminal);
+- a floating conductor that is not a terminal stays floating and uncharged: its
+  potential is eliminated, $C = M_{TT} - M_{TF} M_{FF}^{-1} M_{FT}$, with $M$ the
+  matrix over the terminals $T$ and those conductors $F$.
+
+The $n$ terminals (plus the floating conductors that are not terminals) take one
+solve each with the **same** matrix and LU factorisation as the floating
+conductors, before the model itself is solved, whose results do not change. The
+consistent charges make the discrete matrix symmetric,
+$C_{ij} = a(arphi_j, arphi_i) = C_{ji}$, to round-off.
+
+**Units:** F (3D and axisymmetric, the full revolution), F/m on plane 2D models
+(per metre of depth), F/m² in 1D (per square metre).
+
+**Outputs:** `<study>_<physics>_capacitance_matrix.csv` (first column the row
+terminal, one column per terminal, `w1 [F/m]`, ...) and, in `manifest.json`, an
+entry of `engine.matrices` with the study, step, physics, `name:
+capacitance_matrix`, `unit`, `rows`, `columns`, `values` (rows of $C_{ij}$), the
+terminals and their boundaries, `symmetry_error`
+($\max |C_{ij} - C_{ji}| / \max C_{ii}$), `mutual_capacitance` ($-C_{ij}$ off the
+diagonal), `ground_capacitance` (the row sums), the number of `solves` and, for
+two terminals, `two_terminal_capacitance`
+$(C_{11} C_{22} - C_{12}^2) / (C_{11} + C_{22} + 2 C_{12})$, the capacitance seen
+between them with every other conductor as it is (equal to $-C_{12}$ when nothing
+else is grounded). One line of the run's notes gives the terminals and the
+symmetry error.
+
+A terminal goes on outer boundaries of the physics' regions (the surface of a
+conductor left out of them, ADR 0025), and needs a permittivity that does not
+read the potential or the time (the problem must be linear).
+
 ## Relation to electric currents and electroquasistatics
 
 Electrostatics is the limit of electroquasistatics (`electric_currents` with
@@ -170,6 +231,23 @@ renames one (`field`, ADR 0035).
   inner sphere with charge $Q$ inside a grounded one, $V_f = Q / C$ to 3.4e-4
   and its reported charge $Q$ to 1e-9.
 
+- **Capacitance matrix**
+  (`modules/electric/tests/integration/test_electrostatics_capacitance.py`, serial
+  and `mpirun -n 2`), symmetry error below 1e-12 in every case:
+  parallel plates in 1D, 2D and 3D (P1), $\varepsilon A / d$ to 1e-15; three
+  dielectric layers in series (1D, P2), one terminal against an unnamed ground and
+  both plates as terminals, series capacitance to 1e-13; plane 2D coaxial annulus
+  (P2), $2 \pi \varepsilon / \ln(b/a)$ F/m to 9.2e-3 on a 0.4 mm mesh and 2.4e-3
+  on 0.2 mm (rate 1.9: the circles are polygons); axisymmetric coaxial section
+  (P2) to 1.8e-6; concentric spheres (axisymmetric, P2), $4 \pi \varepsilon a b
+  / (b - a)$ to 3.4e-4; three concentric conductors (a metal shell left out of the
+  physics), the tridiagonal closed form to 4.8e-4 with $C_{13} = 0$ exactly
+  (shielding) and rows adding up to zero, and with the shell floating (not a
+  terminal) the series capacitance to 4.2e-4; two equal wires in a grounded box
+  (plane 2D), $C_{11} = C_{22}$ to 3e-7 (mirror symmetry, up to the mesh), and with
+  the box as a third terminal the rows add up to zero and the wires' block is
+  unchanged.
+
 ## A first model
 
 A parallel-plate capacitor with a PTFE dielectric:
@@ -206,7 +284,6 @@ top plate divided by 1 kV: $\varepsilon_0 \cdot 2.1 \cdot 0.02 / 0.001$ =
 
 ## Not yet
 
-From ADR 0049, for later pull requests: the Maxwell capacitance matrix on request
-(`capacitance: {terminals: [...]}`), the `thin_dielectric_layer` contact
+From ADR 0049, for later pull requests: the `thin_dielectric_layer` contact
 condition, the EQS consistency check, a tensor permittivity (ADR 0048), Maxwell
 stress forces and open domains (open questions 5 and 6).
