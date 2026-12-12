@@ -10,7 +10,7 @@ Standard library only, Python 3.11 or newer, no GUI toolkit: the FreeCAD add-on 
 copy of it and the Omphys GUI (ADR 0036) builds on it. Design: ADR 0036, section 5.
 Guide: <https://janioanselmo.github.io/Omphys/how-to/run-the-engine-from-python.html>.
 
-On PyPI from the release after 0.1.0 (`pip install omphys-runner`); until then, install
+On PyPI from release 1.0.0 (`pip install omphys-runner`); until then, install
 it from the repository: `pip install -e runner`.
 
 ```python

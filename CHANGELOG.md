@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+First stable release (author's decision, 2026-12-12). Since 0.1.0 it brings: the mandatory
+v1.0 requirements (RF-01 round primitives and boolean shapes, RF-08 anisotropic properties,
+RF-14 electrostatics, RF-28 `omphys report` and `omphys bench`); material properties as
+expressions, state variables (ODEs per point), global variables and events, the
+electroquasistatic formulation and region integrals and aggregates; Pennes bioheat with
+Arrhenius damage and vascular stasis (`omphys-bio`, first on PyPI with this release),
+advection in heat transfer, hyperelastic dynamics and thermal expansion in solids, the
+weak and general forms of `pde`; the engine runner `omphys-runner` (first on PyPI with this
+release), progress events, the complete model schema and the first milestones of the own
+GUI; the Linux installer; and new validation cases against COMSOL. Versioning from here on
+follows Semantic Versioning for 1.x: modules require `omphys>=1.0,<2`. conda-forge and the
+arXiv preprint come after this release (ADR 0030, answer 4, as amended).
+
 ### Added
 
 - Anisotropy, the tests left from ADR 0048 (ticket `ANISOTROPY_EXTRAS`), serial and `mpirun -n 2`: a scalar and a rotated tensor conductivity in one model (layers in series through `omphys run`, P1 and P2: piecewise-linear temperature exact, outer flows and the flows leaving each side of the interface equal and opposite to 1e-9); electroquasistatic MMS with a full σ tensor and a rotated ε_r (L2 fitted: 2D P1 1.98, P2 3.05; axisymmetric 2.08, 2.99); a rotated slab heating from one face against the erfc solution with the normal conductivity k_nn = K_xx (backward Euler 0.97, Crank-Nicolson 1.96); Pennes bioheat in a muscle slab with fibres at 30° against the cosh profile with m² = h_v/K_xx (temperature to 1e-5 K, skin and side flows to 1e-5). The consistent flow of two fixed boundaries that meet at a corner is off by the corner's share, about h(f_a − f_b)/4 per shared node, first order in h (the total is exact): documented in `reaction.py` and "Run a model", with a test on a rotated slab held on every face (each face 6 % to 12 % off on 0.25 m cells, half on 0.125 m, the sum zero to round-off).
@@ -1343,5 +1358,6 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/janioanselmo/Omphys/releases/tag/v0.1.0

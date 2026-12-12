@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-gui"
-version = "0.1.0"
+version = "1.0.0"
 description = "Desktop interface of Omphys: build, validate and run a model (preview, ADR 0036)."
 readme = "README.md"
 requires-python = ">=3.12"

@@ -504,7 +504,7 @@ def test_engine_physics_reads_omphys_modules() -> None:
     assert check.missing_modules((("pde", "pde"),), lines) == []
     (error,) = check.missing_modules((("bio", "bioheat"),), lines)
     assert "has no physics bioheat (module bio, package omphys-bio)" in error
-    assert "release after Omphys 0.1.0" in error
+    assert "with Omphys 1.0.0" in error
 
 
 class _Process:

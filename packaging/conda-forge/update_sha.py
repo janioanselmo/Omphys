@@ -5,7 +5,7 @@ One recipe per published package (``PACKAGES`` in ``scripts/release.py``), in
 script
 
 1. writes the package's version (from its ``pyproject.toml``) into ``context.version`` and the
-   release-series pins of the internal dependencies (``omphys >=0.1,<0.2``), as
+   release-series pins of the internal dependencies (``omphys >=1.0,<2``), as
    ``scripts/release.py bump`` does for the packages;
 2. unless ``--no-fetch``, reads the sha256 of that version's sdist from PyPI
    (``https://pypi.org/pypi/<name>/<version>/json``) and writes it into ``source.sha256``.
@@ -63,7 +63,7 @@ def sync(text: str, version: str, internal: list[str], series: str) -> str:
     """Return ``text`` with ``version`` in the context and ``series`` on the internal pins.
 
     ``internal`` lists the distribution names of the published packages; a run requirement
-    ``- <name> <spec>`` on one of them gets ``series`` (``>=0.1,<0.2``) as its spec.
+    ``- <name> <spec>`` on one of them gets ``series`` (``>=1.0,<2``) as its spec.
     """
     text = RE_VERSION.sub(rf'\g<1>"{version}"', text, count=1)
     names = "|".join(re.escape(name) for name in internal)

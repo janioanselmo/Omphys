@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-species"
-version = "0.1.0"
+version = "1.0.0"
 description = "Omphys physics module: transport of a diluted species (diffusion, advection, reaction)."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,7 +19,7 @@ authors = [
 ]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "species transport", "diffusion", "advection", "reaction"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
@@ -31,7 +31,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-dependencies = ["omphys>=0.1,<0.2"]
+dependencies = ["omphys>=1.0,<2"]
 
 # This line is what makes the module visible to the core (ADR 0008).
 [project.entry-points."omphys.modules"]

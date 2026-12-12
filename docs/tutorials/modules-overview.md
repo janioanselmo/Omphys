@@ -3,7 +3,7 @@
 The core of Omphys knows no physics: geometry, mesh, materials, studies and the
 solver driver are generic. Each physics comes from a **module**, a separate
 Python package; `omphys modules` lists the installed ones. This page says what
-each module of release 0.1.0 solves. The equations, assumptions and
+each module of release 1.0.0 solves. The equations, assumptions and
 verification of each are in the [theory manual](../theory/index.md); every key
 of the model file is in the [model file reference](../reference/model-file.md).
 
@@ -12,10 +12,11 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | Package | Kind | Physics or coupling (`type`) | Field (unit) | Studies |
 | --- | --- | --- | --- | --- |
 | `omphys-heat` | physics | `heat_transfer` | `temperature` (K) | stationary, transient, eigenvalue (decay rates) |
-| `omphys-electric` | physics | `electric_currents` | `electric_potential` (V) | stationary; quasi-static in transient steps |
+| `omphys-electric` | physics | `electric_currents`, `electrostatics` | `electric_potential` (V) | stationary; in transient steps quasi-static or electroquasistatic |
 | `omphys-solid` | physics | `solid_mechanics`, `solid_mechanics_plane_stress` | `displacement` (m, vector) | stationary, transient (quasi-static or dynamic), eigenfrequency |
 | `omphys-species` | physics | `species_transport` | `concentration` (mol/m³) | stationary, transient |
 | `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
+| `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
 
 Common to the physics modules:
@@ -34,11 +35,16 @@ Common to the physics modules:
 - Results: one XDMF file per study and physics, `manifest.json`, and a CSV per
   field when the model has [probes](../how-to/sample-fields-with-probes.md).
 
-Not in release 0.1.0, though planned (see the
-[architecture document](../explanation/architecture.md)): electrostatics,
-hyperelastic solids, thermal damage, and the first application module
-(`omphys-bio`); after 1.0, as demand comes, laminar flow, magnetics,
-acoustics and others.
+Since 0.1.0, release 1.0.0 added electrostatics and the electroquasistatic
+formulation, hyperelastic solids, anisotropic properties
+([how-to](../how-to/model-an-anisotropic-material.md)) and the first application
+module, `omphys-bio` (Pennes bioheat with thermal damage; theory:
+[Bioheat](../theory/bioheat.md), tutorial: [RF ablation](rf-ablation.md),
+electrostatics: [theory](../theory/electrostatics.md)). The sections below describe
+each module's core; the [model file reference](../reference/model-file.md) has
+every option. After 1.0, as demand comes (see the
+[architecture document](../explanation/architecture.md)): laminar flow,
+magnetics, acoustics and others.
 
 ## Heat transfer (`omphys-heat`)
 

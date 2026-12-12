@@ -235,7 +235,7 @@ else:
         print(problem)
 ```
 
-## What runs in 0.1.0
+## What runs in 1.0
 
 Stationary, transient and eigenvalue studies (natural frequencies of solids,
 decay rates of heat), of one physics or of several coupled ones

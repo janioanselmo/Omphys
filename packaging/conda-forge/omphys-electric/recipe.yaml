@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys-electric
-  version: "0.1.0"
+  version: "1.0.0"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_electric-${{ version }}.tar.gz
-  sha256: 511fb00811033b59c04ef3b016e5740096dee17f3e035085d61e64348565b2cb
+  sha256: 0000000000000000000000000000000000000000000000000000000000000000
 
 build:
   noarch: python
@@ -30,7 +30,7 @@ requirements:
     - pip
   run:
     - python >=${{ python_min }}
-    - omphys >=0.1,<0.2
+    - omphys >=1.0,<2
 
 tests:
   - python:
