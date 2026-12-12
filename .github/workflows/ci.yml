@@ -126,4 +126,21 @@ jobs:
       - run: pip install -e ./core -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio
       - run: python -m pytest -m integration -q
       - name: Integration tests with MPI (2 processes)
-        run: mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider
+        # One mpirun per test folder: in a single run of ~880 tests both processes aborted inside
+        # dolfinx (create_mesh, locate_dofs) at ~75-85 % of the run, at different tests, on PRs
+        # #239, #243 and #244 (11/12/2026), while modules/pde and modules/solid pass alone with MPI; a fresh pair of
+        # processes per folder keeps the run short. Exit code 5 (nothing collected) is fine.
+        run: |
+          set +e
+          status=0
+          for dir in core/tests modules/*/tests integrations/freecad_workbench/tests; do
+            echo "::group::mpirun -n 2 pytest $dir"
+            mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider "$dir"
+            rc=$?
+            echo "::endgroup::"
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
+              echo "::error::MPI integration tests failed in $dir (exit $rc)"
+              status=1
+            fi
+          done
+          exit "$status"
