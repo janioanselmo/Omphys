@@ -32,6 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -768,16 +769,34 @@ def cmd_falta(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------------------- ship
-def _checks(pr: str) -> tuple[list[str], str]:
-    """Names of the checks that did not pass, and an error text when they cannot be read."""
+UNSETTLED = ("pending", "cancel")
+"""Buckets of checks still to run: queued, running, or cancelled because a newer push restarted
+them (``gh`` keeps the cancelled run until the new one reports)."""
+SHIP_ROUNDS = 6
+"""Rounds of ``--watch`` before ``ship`` gives up on checks that never settle."""
+
+
+def _checks(pr: str) -> tuple[list[str], str, bool]:
+    """Read the checks of ``pr``.
+
+    Returns the names of those that did not pass, an error text when they cannot be read, and
+    whether any is still unsettled (pending or cancelled by a newer push).
+    """
     rc, out = run(["gh", "pr", "checks", pr, "--json", "name,bucket"])
     try:
         checks = json.loads(out) if out else []
     except json.JSONDecodeError:
-        return [], out.splitlines()[0][:120] if out else f"gh saiu com {rc}"
+        return [], out.splitlines()[0][:120] if out else f"gh saiu com {rc}", False
     if not checks:
-        return [], "nenhum check"
-    return [c["name"] for c in checks if c.get("bucket") not in ("pass", "skipping")], ""
+        return [], "nenhum check", False
+    failing = [c["name"] for c in checks if c.get("bucket") not in ("pass", "skipping")]
+    return failing, "", any(c.get("bucket") in UNSETTLED for c in checks)
+
+
+def _remote_branch_exists(branch: str) -> bool:
+    """Whether ``origin`` still has ``branch`` (GitHub may delete it on merge by itself)."""
+    _, out = run(["git", "ls-remote", "--heads", "origin", branch])
+    return bool(out.strip())
 
 
 def _worktrees() -> list[dict[str, str]]:
@@ -799,8 +818,12 @@ def ship(pr: str) -> tuple[int, list[str]]:
     Never forces: no merge on a failing or missing check, no ``--force`` worktree removal, no
     ``branch -D``. Returns the exit code and one line per outcome.
     """
-    run(["gh", "pr", "checks", pr, "--watch", "--interval", "30"])
-    failing, error = _checks(pr)
+    for _ in range(SHIP_ROUNDS):
+        run(["gh", "pr", "checks", pr, "--watch", "--interval", "30"])
+        failing, error, unsettled = _checks(pr)
+        if error or not unsettled:
+            break
+        time.sleep(30)  # a newer push cancelled a run: wait for the new one
     if error or failing:
         return 1, [f"failed #{pr}: {error or ', '.join(failing)}"]
     rc, out = run(["gh", "pr", "view", pr, "--json", "headRefName"])
@@ -813,7 +836,7 @@ def ship(pr: str) -> tuple[int, list[str]]:
     report = [f"merged #{pr}"]
     code = 0
     rc, out = run(["git", "push", "origin", "--delete", branch])
-    if rc == 0 or "remote ref does not exist" in out:
+    if rc == 0 or "remote ref does not exist" in out or not _remote_branch_exists(branch):
         report.append(f"ramo remoto {branch} apagado")
     else:
         report.append(f"ramo remoto {branch} não apagado: {out[:100]}")

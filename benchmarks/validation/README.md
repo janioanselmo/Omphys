@@ -1,6 +1,8 @@
 # Validation cases (cross-comparison with other codes and experiments)
 
-How to set up a comparison: `docs/how-to/compare-with-another-code.md`.
+How to set up a comparison: `docs/how-to/compare-with-another-code.md`. The headline numbers
+are checked by `omphys bench --file benchmarks/validation/benchmarks.yaml` (ADR 0047; cases
+without their private data are skipped); the full comparisons are the `compare.py` scripts.
 
 | Case | Reference | Question |
 | --- | --- | --- |

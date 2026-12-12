@@ -222,6 +222,44 @@ def test_ship_does_not_merge_on_a_failing_check(monkeypatch: pytest.MonkeyPatch)
     assert not any(c.startswith("gh pr merge") for c in fake.calls)
 
 
+class SequencedRun(FakeRun):
+    """``FakeRun`` whose answer to the checks query changes on every call."""
+
+    def __init__(self, answers: dict[str, tuple[int, str]], checks: list[str]) -> None:
+        super().__init__(answers)
+        self.checks = checks
+
+    def __call__(self, cmd: list[str]) -> tuple[int, str]:
+        if " ".join(cmd).startswith("gh pr checks 7 --json"):
+            self.calls.append(" ".join(cmd))
+            return 0, self.checks.pop(0) if len(self.checks) > 1 else self.checks[0]
+        return super().__call__(cmd)
+
+
+def test_ship_waits_again_when_a_newer_push_cancelled_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cancelled = json.dumps([{"name": "lint", "bucket": "cancel"}])
+    passed = json.dumps([{"name": "lint", "bucket": "pass"}])
+    fake = SequencedRun(_ship_answers([]), [cancelled, passed])
+    monkeypatch.setattr(session, "run", fake)
+    monkeypatch.setattr(session.time, "sleep", lambda _: None)
+    code, report = session.ship("7")
+    assert code == 0
+    assert report[0] == "merged #7"
+    assert sum(c.startswith("gh pr checks 7 --watch") for c in fake.calls) == 2
+
+
+def test_ship_accepts_a_branch_github_already_deleted(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = _ship_answers([{"name": "lint", "bucket": "pass"}])
+    answers["git push origin --delete"] = (1, "! [remote rejected] feat/x (cannot delete)")
+    answers["git ls-remote"] = (0, "")
+    monkeypatch.setattr(session, "run", FakeRun(answers))
+    code, report = session.ship("7")
+    assert code == 0
+    assert "ramo remoto feat/x apagado" in report
+
+
 def test_ship_keeps_a_dirty_worktree(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakeRun(_ship_answers([{"name": "lint", "bucket": "pass"}], status=" M a.py"))
     monkeypatch.setattr(session, "run", fake)

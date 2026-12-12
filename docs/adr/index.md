@@ -51,5 +51,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0042-user-state-variables
 0043-global-variables-and-events
 0044-electroquasistatics-and-permittivity
+0047-run-report-and-module-benchmarks
 template
 ```

@@ -22,7 +22,17 @@ def test_cli_reference_is_up_to_date() -> None:
 
 def test_cli_reference_lists_every_command() -> None:
     text = cli_reference.render()
-    for command in ("modules", "validate", "run", "verify", "cad", "schema", "engine-file write"):
+    for command in (
+        "modules",
+        "validate",
+        "run",
+        "verify",
+        "report",
+        "bench",
+        "cad",
+        "schema",
+        "engine-file write",
+    ):
         assert f"`omphys {command}`" in text
 
 
