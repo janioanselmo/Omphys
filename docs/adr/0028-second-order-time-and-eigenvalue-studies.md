@@ -11,7 +11,7 @@ RF-21 (`docs/explanation/architecture.md`) asks for "stationary, transient
 PR #82, ticket `SOLID_MECHANICS_MODULE`) is stationary only: its formulation's
 `mass` refuses transient steps with "transient (elastodynamics) and natural
 modes come later", and the ticket lists both as missing. ADR 0026 (generic PDE,
-proposed) writes COMSOL's coefficient form with a term `e_a ∂²u/∂t²` and an
+proposed) writes the coefficient form with a term `e_a ∂²u/∂t²` and an
 eigenvalue mode, and defers both "to their own ADRs, with mechanics" (its
 question 7). This ADR is that decision, for both families:
 
@@ -20,8 +20,8 @@ question 7). This ADR is that decision, for both families:
   `omphys-pde` (`e_a ≠ 0`) and, if ever wanted, acoustics in the time domain.
 - **Eigenvalue studies:** `K φ = λ M φ` with the same `K` and `M`. For a
   second-order physics `λ = ω²` gives natural frequencies and mode shapes
-  (COMSOL's *Eigenfrequency* study); for a first-order physics (heat, species,
-  `pde` with `d_a`) `λ` is a decay rate in 1/s (COMSOL's *Eigenvalue* study),
+  (an *eigenfrequency* study in commercial suites); for a first-order physics (heat, species,
+  `pde` with `d_a`) `λ` is a decay rate in 1/s (an *eigenvalue* study in commercial suites),
   whose inverse is a time constant.
 
 What the code offers today:
@@ -64,18 +64,18 @@ spectra; same results on any number of processes (RF-24); units explicit
 ### How comparable tools do it
 
 As recalled from the manuals, not re-read page by page for this ADR (the
-COMSOL 6.4 installation on this machine can confirm the COMSOL items before
-acceptance):
+reference code installed on this machine can confirm the commercial-suite items
+before acceptance):
 
-- **COMSOL** (Structural Mechanics and Multiphysics reference manuals): study
-  types *Eigenfrequency* (solid, acoustics; reports frequencies, by default
-  six around a shift, with mass-normalised or max-normalised modes),
-  *Eigenvalue* (other physics), *Time Dependent* whose solver offers BDF and
+- **Commercial multiphysics suites** (their structural mechanics and general
+  reference manuals): study types *eigenfrequency* (solid, acoustics; reports
+  frequencies, by default six around a shift, with mass-normalised or max-normalised modes),
+  *eigenvalue* (other physics), *time dependent* whose solver offers BDF and
   the generalized-α method, the latter used for structural dynamics;
   damping as a sub-node of the material model (Rayleigh: mass and stiffness
   coefficients, or two frequency–damping-ratio pairs; loss factor in the
-  frequency domain); *Prestressed Analysis, Eigenfrequency* and *Linear
-  Buckling* chain a stationary step with an eigenvalue step.
+  frequency domain); prestressed eigenfrequency and linear
+  buckling studies chain a stationary step with an eigenvalue step.
 - **Code_Aster:** `DYNA_VIBRA` (Newmark, HHT, generalized-α among others),
   `CALC_MODES` with shift-and-invert Lanczos/IRAM and a frequency band, mass
   normalisation and modal participation factors; Rayleigh damping via
@@ -205,7 +205,7 @@ itself is `αm = αf = 0` with free β, γ.
 **Eigenvalue problem:** `K φ = λ M φ`. Second-order physics: `λ = ω²`,
 `f = ω/(2π)` in Hz. First-order physics: `u = φ e^{−λt}`, `λ` in 1/s, time
 constant `1/λ`. Homogeneous conditions (Dirichlet values and loads are
-ignored, as in COMSOL), Robin terms kept in `K`.
+ignored, as in commercial suites), Robin terms kept in `K`.
 
 ## Options
 
@@ -220,7 +220,7 @@ ignored, as in COMSOL), Robin terms kept in `K`.
   every ρ∞, ρ∞ = 1 is average acceleration (energy-conserving, measured
   3e-13), smaller ρ∞ damps the high, mesh-dependent frequencies and hardly the
   low ones (measured: ρ∞ = 0.8 loses 3.3e-4 of the first mode's energy in 10
-  periods but 6.2e-2 of a rough state's). Also offered by COMSOL and
+  periods but 6.2e-2 of a rough state's). Also offered by commercial suites and
   Code_Aster for structural dynamics.
 - **T4. Explicit central difference.** Needs a lumped mass and a CFL step;
   suited to impact and wave propagation, not to the structural loads Omphys
@@ -267,7 +267,7 @@ ignored, as in COMSOL), Robin terms kept in `K`.
 
 - **S1. One step type `eigenvalue`**, whose result is shown as frequencies for
   second-order physics and decay rates for first-order ones.
-- **S2. Two types, `eigenfrequency` and `eigenvalue`,** as in COMSOL: the
+- **S2. Two types, `eigenfrequency` and `eigenvalue`,** as in commercial suites: the
   name says what comes out (Hz or 1/s); the step refuses a physics of the
   wrong time order with a message naming the other type.
 
@@ -295,7 +295,7 @@ Adopt **T3 + E1 + D1 + W1 + S2**, in steps (PR plan below).
   physics of the right time order, no nonlinear physics unless linearized
   around the previous step, see §5).
 - Rayleigh damping is a physics setting (it describes the material response,
-  as in COMSOL), not a study setting: `physics.<label>.damping: {rayleigh:
+  as in commercial suites), not a study setting: `physics.<label>.damping: {rayleigh:
   {mass: 1.2 1/s, stiffness: 2e-5 s}}` or `{rayleigh: {ratios: [{frequency:
   10 Hz, ratio: 0.02}, {frequency: 100 Hz, ratio: 0.02}]}}`, which the domain
   converts to the two coefficients. Per region only after material
@@ -422,7 +422,7 @@ studies:
 - **Prestressed eigenfrequencies and linear buckling:** a stationary step,
   then an eigenvalue step on `K + K_σ` (geometric stiffness from the
   stationary stress) for modes, or `K φ = −λ K_σ φ` for the critical load
-  factor (COMSOL's *Linear Buckling*). Needs the geometric stiffness form
+  factor (a *linear buckling* study). Needs the geometric stiffness form
   (`omphys-solid`, nonlinear kinematics); the step syntax adds `prestress:
   previous` and a `type: buckling` step. Own ADR note when hyperelasticity
   arrives.
@@ -480,7 +480,7 @@ Rule 6 for every new path; each test serial and with `mpirun -n 2`.
 - **Frequency as the XDMF time of a mode:** breaks on repeated frequencies.
 - **One `eigenvalue` step type (S1):** fewer types, but the output unit (Hz
   or 1/s) and the meaning of `around` would depend on the physics; two names
-  read better and match COMSOL.
+  read better and match commercial suites.
 - **Requiring an explicit initial displacement and velocity** (like a
   temperature): zero is the physical rest state of an unloaded structure; a
   forgotten initial value cannot silently give a wrong answer as with a
@@ -541,7 +541,7 @@ Rule 6 for every new path; each test serial and with `mpirun -n 2`.
    removed; energy-check tests set ρ∞ = 1 explicitly.
 3. **Eigenvalue step types.** Two types `eigenfrequency` (Hz, second-order
    physics) and `eigenvalue` (1/s, first-order), or one `eigenvalue` type for
-   both? *Recommendation:* two, as COMSOL; the output unit and the unit of
+   both? *Recommendation:* two, as commercial suites; the output unit and the unit of
    `around` follow from the name.
 4. **Initial values of a dynamic step.** Default displacement and velocity to
    zero (rest state) when no previous step gives them, or require them like a
@@ -590,8 +590,8 @@ energies always in the manifest; mass normalisation by default, `max` available;
 Zienkiewicz–Xie estimate for the adaptive step; `slepc4py` listed in
 `environment.yml` in PR 1; prestress and buckling as a note after the first five
 PRs; modes first (PRs 2–3), then dynamics (PRs 4–6), PR 7 after ADR 0026 PR 4.
-The COMSOL and Code_Aster comparisons in this ADR were written from memory and are
-to be checked against COMSOL 6.4 in the verification PRs.
+The commercial-suite and Code_Aster comparisons in this ADR were written from memory and
+are to be checked against the reference code in the verification PRs.
 
 ## Notes
 
@@ -813,3 +813,5 @@ to be checked against COMSOL 6.4 in the verification PRs.
   **Not yet:** a hyperelastic solid with inertia in a coupled group (`_Inertia` still
   refuses nonlinear terms: its balance and θ-like old level would need the same hooks),
   the mixed formulation with inertia, the work of a follower pressure in `work_J`.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

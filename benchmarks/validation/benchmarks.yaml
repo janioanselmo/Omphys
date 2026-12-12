@@ -1,62 +1,67 @@
-# Cross-comparisons with COMSOL that `omphys bench` can decide by itself (ADR 0047):
+# Cross-comparisons with an independent reference solution that `omphys bench` can decide
+# by itself (ADR 0047):
 #     omphys bench --file benchmarks/validation/benchmarks.yaml
 # The full comparisons (cut lines, every instant, several meshes) are the compare.py
 # scripts of each folder; these cases check the headline numbers of each README.
-# Cases whose data is not in the repository (a mesh made by a script, the author's
-# private reference values in a *.local.yaml) are skipped until the files are there.
+# Cases whose data is not in the repository (a mesh made by a script, the private
+# reference values in a *.local.yaml) are skipped until the files are there. Cross-checks
+# against an independent reference solution are run internally; the repository publishes
+# only relative differences, so no reference value is written here.
 benchmarks: 1
 cases:
-  heat_plate_comsol:
-    description: Steel plate with a heated copper block against COMSOL 6.4 Extra fine (P2, 4 mm)
-    model: heat_plate_comsol/model.yaml
+  heat_plate_reference:
+    description: Steel plate with a heated copper block against the reference's finest mesh (P2, 4 mm)
+    model: heat_plate_reference/model.yaml
+    # The reference values (name: quantity lines) are kept in reference.local.yaml.
+    reference: heat_plate_reference/reference.local.yaml
     checks:
-      # Stationary. Tolerances about COMSOL's own mesh spread (Finer - Extra fine),
-      # from heat_plate_comsol/README.md.
+      # Stationary. Tolerances about the reference's own mesh spread (its two finest
+      # meshes), from heat_plate_reference/README.md.
       copper_centre:
         probes: {study: steady, probe: copper_centre}
-        expected: 360.05420 K
+        expected_from: copper_centre
         tolerance: 0.01 K
       plate_middle:
         probes: {study: steady, probe: plate_middle}
-        expected: 321.59008 K
+        expected_from: plate_middle
         tolerance: 0.002 K
       near_cold_face:
         probes: {study: steady, probe: near_cold_face}
-        expected: 300.16089 K
+        expected_from: near_cold_face
         tolerance: 0.001 K
       top_far:
         probes: {study: steady, probe: top_far}
-        expected: 327.95637 K
+        expected_from: top_far
         tolerance: 0.002 K
       heat_flow_cold:
         boundary_quantities: {study: steady, name: heat_flow, boundary: cold}
-        expected: 15.58092 W
+        expected_from: heat_flow_cold
         tolerance: 5e-4 W
       heat_flow_top:
         boundary_quantities: {study: steady, name: heat_flow, boundary: top}
-        expected: 4.41908 W
+        expected_from: heat_flow_top
         tolerance: 5e-4 W
-      # Transient, at 300 s (COMSOL BDF at relative tolerance 1e-6).
+      # Transient, at 300 s (reference: BDF at relative tolerance 1e-6).
       copper_centre_300s:
         probes: {study: warm_up, probe: copper_centre}
-        expected: 341.69285 K
+        expected_from: copper_centre_300s
         tolerance: 0.015 K
       plate_middle_300s:
         probes: {study: warm_up, probe: plate_middle}
-        expected: 310.33217 K
+        expected_from: plate_middle_300s
         tolerance: 0.003 K
-  petri_electrodes_comsol:
-    description: Two electrodes in saline in a Petri dish, DC Joule heating, against the author's COMSOL model
-    model: petri_electrodes_comsol/model.local.yaml
+  petri_electrodes_reference:
+    description: Two electrodes in saline in a Petri dish, DC Joule heating, against the author's reference model
+    model: petri_electrodes_reference/model.local.yaml
     # Nothing of the author's model is in git (Jânio, 2026-12-12): the values are in
     # parameters.local.yaml (template: parameters.example.yaml, fictitious values), from
     # which `python make_mesh.py petri.msh --near 0.25` (Gmsh, taped edges) and
     # `python build_model.py` write the mesh and model.local.yaml. The reference values
-    # (name: quantity lines) are COMSOL's on a copy of the author's model with the same
-    # tapes, kept in reference.local.yaml. Tolerances: a few times COMSOL's own mesh
-    # spread (Normal - Fine), see the folder's README.
-    requires: [petri_electrodes_comsol/petri.msh, petri_electrodes_comsol/model.local.yaml]
-    reference: petri_electrodes_comsol/reference.local.yaml
+    # (name: quantity lines) are the reference code's on a copy of the author's model with
+    # the same tapes, kept in reference.local.yaml. Tolerances: a few times the reference's
+    # own mesh spread (its two coarsest meshes), see the folder's README.
+    requires: [petri_electrodes_reference/petri.msh, petri_electrodes_reference/model.local.yaml]
+    reference: petri_electrodes_reference/reference.local.yaml
     checks:
       gap_potential:
         probes: {probe: gap, field: electric_potential}

@@ -124,8 +124,8 @@ cells of 0.1 m): refine there or use the displacement form where $\nu$ allows.
 
 For each named boundary and each component, `omphys run` reports
 `reaction_force_<axis>`: the force the surroundings exert on the body through
-the boundary, in N (3D, axisymmetric) or N/m (plane 2D); this is COMSOL's
-convention, kept on purpose (Jânio, 2026-12-09). It is the consistent,
+the boundary, in N (3D, axisymmetric) or N/m (plane 2D); this is the
+convention of commercial multiphysics suites, kept on purpose (Jânio, 2026-12-09). It is the consistent,
 residual-based force, $R_i = \sum_{j \in \Gamma} r(\mathbf{u}_h; \mathbf{e}_i
 \varphi_j)$ at the fixed degrees of freedom (the residual
 $r = a - L$ tested with the shape functions of the boundary), plus the

@@ -1,9 +1,9 @@
 # Compare a result with another code
 
 This page says how to set up a cross-comparison between Omphys and another
-finite-element code (COMSOL Multiphysics, ANSYS, Abaqus…), so that a difference
-between the two means something. The first case planned is a heat-transfer model
-from COMSOL (phase 1, task 11).
+finite-element code, so that a difference between the two means something.
+Cross-checks against an independent reference solution are run internally; the
+repository publishes only relative differences.
 
 A comparison is only fair when both codes solve **the same problem** (geometry,
 materials, conditions, time span) **to a known accuracy**. Most disagreements
@@ -12,15 +12,18 @@ steps below remove both before the numbers are compared.
 
 ## 1. What to bring from the other code
 
-Keep the original files untouched in `benchmarks/validation/<case>/reference/`.
+Keep the original files untouched in `benchmarks/validation/<case>/reference/`. When
+the other code's licence does not allow its files or results to be published, keep
+them private (for example `reference/*.local.csv`, ignored by git) and publish only
+the differences.
 
-| Item | Why | Example (COMSOL) |
+| Item | Why | Example |
 | --- | --- | --- |
-| The model file and a full report | Every setting, including defaults one forgets | the `.mph` file and a report (*Report* node, "complete" level) as PDF or HTML |
+| The model file and a full report | Every setting, including defaults one forgets | the native model file and a complete report of the model (every node and setting) as PDF or HTML |
 | Geometry | The same shape, to the micrometre | STEP export of the geometry, if the licence has a CAD export; otherwise the dimensions written down |
 | Material data with units | Constant or tabulated values as entered | the material nodes in the report |
 | Boundary conditions and sources | Kind, value, unit, on which faces | the physics nodes in the report, with a picture naming each face |
-| Discretisation | The element degree changes the answer | element order of the temperature (for COMSOL heat transfer this is a setting of the physics, *Discretization*) and mesh statistics (number of elements, minimum and maximum size) |
+| Discretisation | The element degree changes the answer | element order of each field (in many codes a setting of the physics, not of the mesh) and mesh statistics (number of elements, minimum and maximum size) |
 | Solver and time stepping | Tolerances and the time scheme | relative tolerance; for transient studies the time-stepping method and the output times |
 | Results to compare | Numbers, not pictures | see section 3 |
 
@@ -68,6 +71,7 @@ estimated from the refinement, and record the tolerance and the evidence in the 
 ## 5. Record the case
 
 A finished case is a folder `benchmarks/validation/<case>/` with `model.yaml`,
-`reference/` (the other code's files and tables), `README.md` (origin, settings,
-tolerance, result) and the comparison script, so that the comparison can be run again
-after each release.
+`reference/` (the other code's files and tables, private when they cannot be
+published), `README.md` (settings, tolerance, result as differences Omphys − reference
+and the reference's own mesh spread) and the comparison script, so that the comparison
+can be run again after each release.

@@ -1,6 +1,6 @@
 """A sphere with two concentric shells in a uniform field, on a Gmsh mesh (2d_axisymmetric).
 
-Stage 2b of ``benchmarks/validation/pef_flow_chamber_comsol`` with generic values:
+Stage 2b of ``benchmarks/validation/pef_flow_chamber_reference`` with generic values:
 the case's own scripts build the mesh (``build_micro_mesh.py``: structured layers
 in the shells, read through the mesh-file source with ``unit: um``) and give the
 exact solution (``compare_micro.LayeredSphere``: potential (A_k r + B_k / r^2) cos
@@ -28,7 +28,7 @@ from omphys.interfaces.api import run
 
 pytestmark = pytest.mark.integration
 
-CASE = Path(__file__).parents[4] / "benchmarks" / "validation" / "pef_flow_chamber_comsol"
+CASE = Path(__file__).parents[4] / "benchmarks" / "validation" / "pef_flow_chamber_reference"
 # Generic cell (micrometres) and conductivities (S/m): not the benchmark's values.
 RADIUS, WALL, MEMBRANE, BOX = 10.0, 1.0, 0.2, 20.0
 SIGMAS = (1.0, 0.1, 1e-4, 0.5)  # medium, wall, membrane, core

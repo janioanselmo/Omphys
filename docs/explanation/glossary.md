@@ -89,7 +89,7 @@ lists every one.
 | Term | Meaning | Portuguese |
 | --- | --- | --- |
 | Verification | Evidence that the equations are solved right: convergence rates against manufactured solutions and agreement with closed forms. Every physics has both. | Verificação |
-| Validation | Evidence that the model describes reality: comparison with experiments or with another code (benchmarks, e.g. COMSOL). | Validação |
+| Validation | Evidence that the model describes reality: comparison with experiments or with an independent reference solution (benchmarks; the repository publishes only relative differences). | Validação |
 | Manufactured solution (MMS) | A chosen smooth function made exact by building the matching sources and boundary data; the error must then fall at the elements' rate. `omphys verify` does this for a `pde`. | Solução manufaturada |
 | Convergence rate | The slope of the error against the cell size on refined meshes: for P*p* elements, *p* + 1 in the L2 norm and *p* in the H1 norm. | Taxa de convergência |
 | Analytical (closed-form) solution | An exact formula for a simple case, used to check a run (the tutorials' hand calculations). | Solução analítica |

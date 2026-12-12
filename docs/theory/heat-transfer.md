@@ -189,15 +189,17 @@ $H = 0.0125$ m, graded ($\mu = 0.25$) 3.05, then 3.2, with an error 5700 times
 smaller for 3.4 times the unknowns. Omphys takes graded meshes as files
 (`geometry.source.mesh`; Gmsh's size fields make them).
 
-**Against COMSOL.** COMSOL's "Thermal Contact" with a constriction conductance
-$h_c = 1/R_c$ is the same condition. On the copper block in a steel plate of
-`benchmarks/validation/heat_contact_comsol` ($R_c = 2 \cdot 10^{-4}$ m²·K/W,
-about 19.24 W through the contact, jump about 10 K), the contact flow of Omphys
-P2 (2 mm) differs from COMSOL's finest mesh by $3.8 \cdot 10^{-6}$ W stationary
-(COMSOL's own mesh spread $8.2 \cdot 10^{-6}$ W) and $10^{-4}$ W at the end of a
-300 s transient; the temperatures and the jump next to the face agree within
-COMSOL's spread. COMSOL's flow from the jump equals its copper balance to
-$10^{-11}$ W, while its gradient surface integrals still miss it by 0.06 % and
+**Against an independent reference solution.** A contact conductance
+$h_c = 1/R_c$ is the same condition. Cross-checks against an independent
+reference solution are run internally; the repository publishes only relative
+differences. On the copper block in a steel plate of
+`benchmarks/validation/heat_contact_reference` ($R_c = 2 \cdot 10^{-4}$ m²·K/W),
+the contact flow of Omphys P2 (2 mm) differs from the reference's finest mesh by
+$3.8 \cdot 10^{-6}$ W stationary (the reference's own mesh spread
+$8.2 \cdot 10^{-6}$ W) and $10^{-4}$ W at the end of a 300 s transient; the
+temperatures and the jump next to the face agree within the reference's spread.
+In the reference code the flow from the jump equals the copper balance to
+$10^{-11}$ W, while gradient surface integrals still miss it by 0.06 % and
 0.28 %, which is why Omphys reports the flow from the jump.
 
 ### Volumetric source
@@ -790,7 +792,7 @@ Confirmed by the code, as of this version:
   tabulated in temperature (with `extrapolation: constant`).
 - **Fixed mesh with $\rho(T)$.** The model conserves $\int_\Omega H \, dx$ as
   defined above; thermal expansion of the body (mass conservation, a moving
-  mesh) is not represented, the usual "heat transfer in solids" assumption.
+  mesh) is not represented, the usual assumption for heat conduction in solids.
 - **Data that vary (ADR 0015).** $q$, $h$, $T_\infty$, $\varepsilon$,
   $T_{amb}$ and $Q$ may be expressions or tables in space, time and $T$; the θ
   scheme evaluates them at $t_n$ and $t_{n+1}$, and those that depend on $T$

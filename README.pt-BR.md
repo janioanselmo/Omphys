@@ -18,14 +18,14 @@ física específica.
 > **Situação: 1.0.0, a primeira versão principal, em beta (13 de dezembro de 2026).** Núcleo, arquivo
 > de modelo (`schema_version: 1`), adaptadores do Gmsh e do FEniCSx e todos os módulos abaixo
 > rodam de ponta a ponta, estão verificados (soluções manufaturadas e analíticas) e
-> concordam com casos de referência do COMSOL. A partir da 1.0, o arquivo de modelo e a API
+> concordam com uma solução de referência independente nos casos de validação. A partir da 1.0, o arquivo de modelo e a API
 > pública só mudam de forma compatível dentro da série 1.x (versionamento semântico). Ainda
 > por vir: pacotes no conda-forge e o preprint do artigo, depois a submissão ao JOSS.
 
 ## Por que o Omphys: o que ele acrescenta
 
 O Omphys é **simulação multifísica baseada em equações, verificada e reprodutível, em
-código aberto**. Na abordagem, fica mais perto do COMSOL (físicas escolhidas numa descrição
+código aberto**. Na abordagem, fica mais perto das suítes multifísicas comerciais (físicas escolhidas numa descrição
 do modelo, equações que o próprio usuário escreve, acoplamentos entre elas) do que de um
 conjunto fixo de solvers; na licença e na transparência, é código aberto sobre o FEniCSx.
 O que ele acrescenta:
@@ -46,7 +46,7 @@ O que ele acrescenta:
   [páginas de teoria](docs/theory/index.md); `omphys verify` faz o mesmo estudo de
   convergência numa equação escrita pelo usuário
   ([guia](docs/how-to/verify-your-own-equation.md)); casos de transferência de calor são
-  comparados com o COMSOL 6.4 em [`benchmarks/validation`](benchmarks/validation/README.md).
+  comparados com uma solução de referência independente em [`benchmarks/validation`](benchmarks/validation/README.md).
 - **Execuções reprodutíveis.** Cada `omphys run` grava um `manifest.json` com o SHA-256 do
   modelo (e do arquivo CAD), as versões do Omphys, do Python e da plataforma, a malha
   (células, vértices), o grau dos elementos e os parâmetros de cada física em unidades SI
@@ -69,12 +69,12 @@ FreeCAD, pelo Elmer e pelo CalculiX, que são maduros e mais amplos em vários a
 Nesses problemas, a contribuição do Omphys é a verificação, o manifesto da execução e o uso
 por scripts, pela linha de comando ou pelo Python, sem interface gráfica.
 
-| | Omphys | FreeCAD FEM + Elmer / CalculiX | COMSOL Multiphysics |
-| --- | --- | --- | --- |
-| Licença | Código aberto (BSD-3-Clause) | Código aberto (LGPL / GPL) | Comercial, código fechado |
-| Problema descrito em | Um arquivo de texto YAML, rodado pela linha de comando ou pela API Python | Um documento do FreeCAD, montado na interface ou por script Python | Um modelo `.mph`, montado na interface ou pelas APIs dele |
-| Transferência de calor, mecânica dos sólidos, acoplamento termomecânico | Sim | Sim | Sim |
-| Equações escritas pelo usuário | Forma de coeficientes e forma geral; forma fraca planejada | Não (equações prontas) | Forma de coeficientes, geral e fraca |
+| | Omphys | FreeCAD FEM + Elmer / CalculiX |
+| --- | --- | --- |
+| Licença | Código aberto (BSD-3-Clause) | Código aberto (LGPL / GPL) |
+| Problema descrito em | Um arquivo de texto YAML, rodado pela linha de comando ou pela API Python | Um documento do FreeCAD, montado na interface ou por script Python |
+| Transferência de calor, mecânica dos sólidos, acoplamento termomecânico | Sim | Sim |
+| Equações escritas pelo usuário | Forma de coeficientes e forma geral; forma fraca planejada | Não (equações prontas) |
 
 ## Arquitetura em resumo
 
@@ -118,7 +118,7 @@ No Windows, use WSL2 ou Docker.
 | Fase | Escopo | Portão de qualidade |
 | --- | --- | --- |
 | 0 | Repositório, CI, regras de arquitetura, ADRs | CI verde e regras de camada aplicadas ✅ |
-| 1 | Domínio do núcleo, YAML, Gmsh, módulo de calor, CLI, XDMF | MMS + solução analítica + igual a um caso COMSOL de referência |
+| 1 | Domínio do núcleo, YAML, Gmsh, módulo de calor, CLI, XDMF | MMS + solução analítica + igual a um caso de referência independente |
 | 2 | Módulos elétrico, mecânico e multifísico; MPI; leitura de `.FCStd` | Um caso de validação publicado reproduzido |
 | 3 | Módulo biomédico, transporte de espécies, PDE genérica, varreduras | Simulações reais da tese rodando no omphys |
 | 4 | v1.0: documentação completa, workbench do FreeCAD, DOI, artigo | 1.0.0 lançada em 13/12/2026 com DOI ✅; ainda por vir: conda-forge e o artigo. Artigo pronto e publicado como preprint (submissão ao JOSS por volta de junho de 2027, depois de seis meses de histórico público) |

@@ -86,7 +86,7 @@ physics. PR #166 (field-split preconditioner) is changing the block machinery.
 - **Mixed form of the compressible `neo_hookean`** (`p = −λ ln J`). Rejected as
   the default incompressible model: its multiplier is not the hydrostatic
   pressure; the uncoupled form gives the pressure directly and is the usual
-  model for nearly incompressible rubber (COMSOL's "nearly incompressible").
+  model for nearly incompressible rubber (the "nearly incompressible" option of commercial suites).
 
 ## Consequences
 
@@ -122,3 +122,5 @@ physics. PR #166 (field-split preconditioner) is changing the block machinery.
 - D. Boffi, F. Brezzi, M. Fortin, *Mixed Finite Element Methods and Applications*,
   Springer, 2013, ch. 8 (Taylor–Hood, nearly incompressible elasticity).
   <https://doi.org/10.1007/978-3-642-36519-5>
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

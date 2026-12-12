@@ -1,6 +1,6 @@
 """The restricted weak form (ADR 0026, item 8; CLAUDE.md rule 6).
 
-**Strong-form MMS.** A nonlinear weak form, written in COMSOL's sign,
+**Strong-form MMS.** A nonlinear weak form, written in the usual sign convention,
 
     -(1 + u^2) grad u . grad v - (u^3 + du/dx) v + f v = 0   in the body
     (g - q u) v + h v = 0                                     on ``fed``

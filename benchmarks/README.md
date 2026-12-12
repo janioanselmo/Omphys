@@ -8,12 +8,13 @@ external references:
 | Folder | Question | Runs |
 | --- | --- | --- |
 | `verification/` | Does a coupled problem converge and match an analytical or manufactured solution? | CI |
-| `validation/` | Does the model reproduce published experiments or another software (cross-comparison with COMSOL)? | Weekly workflow and before each release |
+| `validation/` | Does the model reproduce published experiments or an independent reference solution? Cross-checks against an independent reference solution are run internally; the repository publishes only relative differences. | Weekly workflow and before each release |
 
 Each case is a folder `<level>/<name>/` with:
 
 - `model.yaml`: the omphys model;
-- `reference/`: the reference solution or data;
+- `reference/`: the reference solution or data (private reference solutions stay out of
+  git, in `*.local.csv` / `*.local.yaml`);
 - `README.md`: origin of the reference (citation), accepted tolerance and how it was obtained.
 
 `validation/benchmarks.yaml` declares the headline numbers of the validation cases for

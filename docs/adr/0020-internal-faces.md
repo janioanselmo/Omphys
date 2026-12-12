@@ -7,7 +7,7 @@
 
 Every condition and every boundary quantity today lives on the **outer**
 surface of the domain. Models with several regions (the layered plate, the
-COMSOL benchmark with a copper block in a steel plate, the electrodes of the
+reference-solution benchmark with a copper block in a steel plate, the electrodes of the
 Petri dish in ADR 0018) need things on the faces **between** regions:
 
 - **Thermal contact resistance** between two solids pressed together: the
@@ -16,7 +16,7 @@ Petri dish in ADR 0018) need things on the faces **between** regions:
 - **Surface heat source on an interface**: a heater film, friction, a
   reaction at a membrane; the temperature is continuous and the flux jumps,
   `[-k∇T·n] = q_s`.
-- **Heat flow through an interface**: how much of the 20 W of the COMSOL
+- **Heat flow through an interface**: how much of the 20 W of the reference
   benchmark goes from the copper into the steel; nothing changes in the
   equations, only a measurement.
 - **Later:** electrical contact resistance (same jump, for the potential,
@@ -93,7 +93,7 @@ domain shape for the second, whose implementation needs a spike first.
 - **Y3. Interfaces with their own conditions section**
   (`interface_conditions:` next to `boundary_conditions:`). Explicit, but
   doubles the schema, the validation and the formulation loop for what is,
-  to the user and in COMSOL, a boundary condition on an interior boundary.
+  to the user and in commercial multiphysics suites, a boundary condition on an interior boundary.
 
 ### D. Domain model
 
@@ -430,13 +430,13 @@ physics:
   exact to 1e-9, MMS orders P1 1.95 and P2 4.2, MPI equal. Gradient-type
   `BoundaryIntegrand`s on interfaces are not evaluated (no module asks for
   one).
-- **COMSOL benchmark, copper → steel (2026-12-08).**
-  `benchmarks/validation/heat_interface_comsol` (the `heat_plate_comsol` problem with
-  `joint` between copper and steel). COMSOL's reference is the copper's energy balance
-  (source − convective flow through its top face − storage): 19.333140 W stationary,
-  18.584829 W at 299.5 s (Extremely fine; mesh spread 6.7e-5 and 1.0e-4 W). Omphys P2
+- **Reference-solution benchmark, copper → steel (2026-12-08).**
+  `benchmarks/validation/heat_interface_reference` (the `heat_plate_reference` problem with
+  `joint` between copper and steel). The reference value is the copper's energy balance
+  (source − convective flow through its top face − storage), stationary and at 299.5 s,
+  on the reference's finest mesh (its mesh spread 6.7e-5 and 1.0e-4 W). Omphys P2
   2 mm: +3.4e-5 and −3.9e-5 W, within that spread; P2 4 mm +1.3e-4 W; P1 converges
-  (1.6e-3 → 2.4e-4 W); `mpirun -n 2` equal to 1e-11 W. COMSOL's own surface integral of
+  (1.6e-3 → 2.4e-4 W); `mpirun -n 2` equal to 1e-11 W. The reference's own surface integral of
   the gradient flux on the two faces is 2.5 % high (copper side) and 1.1 % low (steel side)
   even on its finest mesh, as the gradient flow of Omphys here: the consistent flow is the
   one to publish.
@@ -453,10 +453,10 @@ physics:
   +4 % to +9 % cells per process. Rule 7 gains: refuse an interface facet with one
   local cell. Surface source on the 1D composite wall exact to round-off (P1, P2);
   MMS L2 rates p+1. Gradient flow converges at order p; the consistent (residual)
-  flow at ≥ 2p (3D P2: 3.9e-5 → 1.4e-8): publish the consistent one. COMSOL
+  flow at ≥ 2p (3D P2: 3.9e-5 → 1.4e-8): publish the consistent one. Reference
   benchmark, copper → steel: **19.333172 W** (P2, 2 mm, consistent), balance closed to
   1e-11 W serial and MPI; the gradient flow is off by 4–12 % (re-entrant edge); the
-  COMSOL side still needs the surface integral over the block faces. J2 spike
+  reference side still needs the surface integral over the block faces. J2 spike
   (sub-meshes, `entity_maps`, block system) assembles and solves without
   workarounds: linear jump exact, MMS p+1, interface flow 2.6e-5 → 9.3e-9 (3D P2),
   MPI equal to serial; J2 confirmed, J3 dropped, so PR 5 reduces to this note. Not
@@ -507,7 +507,7 @@ physics:
   to the jump solution at order **2.0** (the in-plane conduction of the layer is O(d²);
   the net flow is the same for every d, the mean field being 1D). Not done: transient and
   Newton on blocks (PR 7), `R_c → 0` (J5), axisymmetric contact (the forms are the same, not
-  measured), a COMSOL "Thermal Contact" check.
+  measured), a contact check against the reference code.
 
 - **PR 7, broken fields in transient and nonlinear problems (2026-12-09).** The steppers of
   `transient.py` (`ThetaStepper`, `NewtonThetaStepper`, the adaptive march) and
@@ -562,8 +562,8 @@ physics:
   perfect for any purpose and the condition should be left out. The Robin-Nitsche blend
   (Juntunen and Stenberg) that would remove the bound is not done; it stays out of scope
   until a case needs `R_c` that small. Not done either: an explicit per-step energy balance
-  test (the consistent flows close each group's balance by construction) and the COMSOL
-  "Thermal Contact" check.
+  test (the consistent flows close each group's balance by construction) and the contact
+  check against the reference code.
 
 - **Practical limit of `R_c` (Jânio, 2026-12-09).** Answer to question 1 of the PR #81
   review: the lower bound `R_c ≈ 1e-6 h/k` (`h` the element size at the interface, `k`
@@ -619,10 +619,10 @@ by the partition (checked by counting interface facets on both processes):
   for P1, P2 (and P3); interface flow of order 2p.
 - **Axisymmetric**: two coaxial cylinders with a surface source on the
   interface (logarithmic solution); rate check of the weight on `dS`.
-- **Perfect contact measurement**: the COMSOL benchmark case
-  (`benchmarks/validation/heat_plate_comsol`) with `joint` between copper
+- **Perfect contact measurement**: the reference-solution benchmark case
+  (`benchmarks/validation/heat_plate_reference`) with `joint` between copper
   and steel: interface flow equals the 20 W source minus storage, and
-  matches COMSOL's surface integral on that face.
+  matches the reference's surface integral on that face.
 - **Fixed value on an internal surface**: 1D wall with T fixed at an
   interior point (analytic).
 - **Validation tests** (unit, no FEM): every rule of section 2.
@@ -637,7 +637,7 @@ Class 2 (contact resistance):
   thickness `d` and `k = d/R_c` converges to the jump solution as `d → 0`.
 - **Transient**: long-time limit equals the steady solution; energy balance
   per step (storage + outer flows = sources).
-- **Optional COMSOL check** ("Thermal Contact" in Heat Transfer in Solids)
+- **Optional check against the reference code** (its contact condition)
   on the benchmark geometry, with the author's licence.
 
 1D cases need two regions, which Gmsh primitives do not offer: the tests
@@ -699,7 +699,7 @@ Small PRs, in this order:
    axisymmetric, MPI.
 4. **Interface quantities:** `BoundaryIntegrand` with `dS`, consistent
    `BoundaryReaction` on interfaces in `reaction.py`, manifest with
-   orientation; energy-balance tests; then the COMSOL benchmark reports the
+   orientation; energy-balance tests; then the reference-solution benchmark reports the
    copper-to-steel flow.
 5. **Spike (branch, not merged, or test-only):** a jump problem on two
    sub-meshes with `entity_maps` in dolfinx 0.11, serial and MPI, P1 and P2;
@@ -733,7 +733,7 @@ interface refused; the mean temperature for field-dependent interface data;
    comes first, or let contact resistance wait for coupling phase 3?
    *Recommendation:* do class 1 (PRs 1–4) now, the spike (PR 5) soon, and
    build the block machinery once, for whichever the author needs first
-   (the COMSOL benchmark needs only class 1).
+   (the reference-solution benchmark needs only class 1).
 4. **Source and contact on the same interface** (a heater film with
    resistance on each side): refuse for now, or split `q_s` half to each
    side? *Recommendation:* refuse; a model that needs it can mesh the film.
@@ -746,7 +746,9 @@ interface refused; the mean temperature for field-dependent interface data;
    useful for tutorials and the analytic tests.
 7. **Contact parameter.** `contact_resistance` (m²·K/W, what thermal
    interface material datasheets give) or `contact_conductance` `h_c`
-   (W/(m²·K), what COMSOL asks)? *Recommendation:* resistance, > 0; perfect
+   (W/(m²·K), what commercial suites ask)? *Recommendation:* resistance, > 0; perfect
    contact is no condition.
 8. **Ghosting for every model (G1)** or only for models with interfaces?
    *Recommendation:* every model, one code path.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

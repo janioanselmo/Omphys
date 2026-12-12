@@ -33,8 +33,13 @@ notes, and the files written.
 omphys bench --list              # what each installed module declares
 omphys bench heat --quick        # the quick cases of omphys-heat (seconds)
 omphys bench                     # every case of every module
-omphys bench --file benchmarks/validation/benchmarks.yaml   # the COMSOL comparisons
+omphys bench --file benchmarks/validation/benchmarks.yaml   # the comparisons with a reference code
 ```
+
+Cross-checks against an independent reference solution are run internally; the
+repository publishes only relative differences. The reference tables of the
+`benchmarks/validation` cases are not distributed, so those cases print `SKIP` on a
+fresh checkout.
 
 Each case prints `PASS`, `FAIL` or `SKIP`, and each check its measured value, the
 reference, the accepted difference and the actual one:
@@ -44,7 +49,7 @@ PASS heat/steel_wall (4.7 s)
      ok  cooled_face_temperature: 427.9238693 K, reference 427.9238693 K +- 1e-06 K (difference 4.67e-08 K)
 PASS pde/manufactured (10.1 s)
      ok  L2 rate: 3.256, expected 3 (at least 2.75)
-SKIP validation/petri_electrodes_comsol: missing petri_electrodes_comsol/petri.msh, petri_electrodes_comsol/model.local.yaml, petri_electrodes_comsol/reference.local.yaml (data not distributed)
+SKIP validation/petri_electrodes_reference: missing petri_electrodes_reference/petri.msh, petri_electrodes_reference/model.local.yaml, petri_electrodes_reference/reference.local.yaml (data not distributed)
 ```
 
 The command exits with 1 when a case fails; a skipped case (its data is not distributed)

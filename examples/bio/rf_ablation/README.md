@@ -75,5 +75,5 @@ integral and the lesion volume against closed forms, see the theory page).
 The liver's thermal values are those of the library at 37 °C (the run warns
 that the tissue leaves their range); no vaporization above 100 °C; RF power
 held at a constant voltage, not regulated by impedance or temperature as a
-generator would. The comparison with a COMSOL ablation case is a later step
+generator would. The comparison with an independent reference ablation case is a later step
 (ticket `BIO_MODULE`).

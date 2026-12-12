@@ -13,5 +13,5 @@ The convergence studies of the weak forms (MMS: P1 L2 rate 2, P2 rate 3, Euler a
 Crank-Nicolson in time, radiation) are integration tests in
 [`tests/integration/test_heat_mms.py`](../tests/integration/test_heat_mms.py) and the files
 beside it; they become `convergence` cases once the heat formulation offers a manufactured
-right-hand side (ADR 0026, item 5). Cross-comparisons with COMSOL are in the repository's
+right-hand side (ADR 0026, item 5). Cross-comparisons with an independent reference solution are in the repository's
 `benchmarks/validation/` (`omphys bench --file benchmarks/validation/benchmarks.yaml`).

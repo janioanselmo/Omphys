@@ -9,7 +9,7 @@ modules, and every module ships its own verification.
 ## What Omphys adds
 
 Omphys is equation-based, verified and reproducible multiphysics simulation, in the open.
-In approach it is closer to COMSOL (physics chosen in a model description, equations you
+In approach it is closer to commercial multiphysics suites (physics chosen in a model description, equations you
 can type yourself, couplings between them) than to a fixed set of solvers.
 
 - **Your own PDE in the model file**, in coefficient or general form, unit-checked and
@@ -21,7 +21,9 @@ can type yourself, couplings between them) than to a fixed set of solvers.
   Arrhenius factor ([theory](theory/species-transport.md)).
 - **Built-in verification**: MMS convergence rates and analytical cases for every
   physics, run in CI ([theory pages](theory/index.md)); `omphys verify` for an equation you
-  wrote ([how-to](how-to/verify-your-own-equation.md)); cross-comparison with COMSOL in
+  wrote ([how-to](how-to/verify-your-own-equation.md)). Cross-checks against an
+  independent reference solution are run internally; the repository publishes only
+  relative differences, in
   [`benchmarks/validation`](https://github.com/janioanselmo/Omphys/tree/main/benchmarks/validation)
   ([how-to](how-to/compare-with-another-code.md)).
 - **Reproducible runs**: every run writes a manifest with the inputs' SHA-256, versions,

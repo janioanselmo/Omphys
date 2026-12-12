@@ -27,8 +27,8 @@ through the backend's ``storage`` protocol (ADR 0024), with ``damping`` folded
 into it as :math:`d_a u + S(u)`; without ``storage``, ``damping`` gives the
 mass form as in the coefficient form.
 
-**Weak form.** The contributions are written in COMSOL's sign (they sum to
-zero), so the residual is their negative:
+**Weak form.** The contributions are written in the usual weak-form sign
+convention (they sum to zero), so the residual is their negative:
 
 .. math::
 
@@ -446,7 +446,7 @@ class PdeFenicsxFormulation:
         tests = {own: v}
 
         def weak(contribution: ParameterValue, measure: Any) -> None:
-            """Add a weak contribution W, in COMSOL's sign: the residual takes -W."""
+            """Add a weak contribution W (contributions sum to zero): the residual takes -W."""
             goes_to_n = weak_destination(contribution, own) == "N"
             if goes_to_n != nonlinear:
                 return

@@ -66,31 +66,28 @@ The forces are:
 
 ### How comparable tools do it (primary sources)
 
-- **COMSOL Multiphysics 6.4**, *Heat Transfer Module User's Guide* (shipped as
-  `doc/pdf/Heat_Transfer_Module/HeatTransferModuleUsersGuide.pdf`, also at
-  <https://doc.comsol.com/>):
-  - Theory (pp. 284–286, "The Radiosity Method for Diffuse-Gray Surfaces"):
-    radiosity `J` is a dependent variable (a shape function on the
-    boundaries), `J = ρ_d (G_m(J) + G_ext + G_amb) + ε e_b(T)`; the ambient
-    view factor `F_amb` is "the fraction of the field of view that is not
-    covered by other boundaries".
-  - View factor methods (pp. 493–495): **Hemicube** (default; z-buffered
-    projection on the faces of a hemicube, "with generalizations to 2D and
-    1D", accounts for shadowing; resolution 256), **Direct area integration**
-    (integration order 4; "shadowing effects ... are not taken into account";
-    "if shadowing is ignored, global energy is not conserved"; elements facing
-    away are excluded) and **Ray shooting** (backward ray tracing; needed for
-    specular and semitransparent surfaces). For 2D axisymmetric models the
-    hemicube is evaluated on "a virtual 3D geometry obtained by revolving the
-    2D boundaries", with a number of azimuthal sectors.
-  - Radiation groups (p. 739): sets of boundaries that can see one another,
-    "to speed up the radiation calculations".
-  - Solver (pp. 123–124): the default Jacobian keeps "only local
-    contributions to radiosity", a lumped Jacobian that saves memory; the
-    option "Include contributions from total irradiation" gives a partly dense
-    Jacobian in the radiosity rows and columns; the radiosity is P1 whatever
-    the temperature degree; the default solver puts temperature and radiosity
-    in **separate segregated groups**.
+- **Commercial multiphysics suites** (their heat-transfer documentation):
+  - Theory (the radiosity method for diffuse-gray surfaces): radiosity `J` is
+    a dependent variable (a shape function on the boundaries),
+    `J = ρ_d (G_m(J) + G_ext + G_amb) + ε e_b(T)`; the ambient view factor
+    `F_amb` is the fraction of the field of view not covered by other
+    boundaries.
+  - View factor methods: **hemicube** (default; z-buffered projection on the
+    faces of a hemicube, with generalisations to 2D and 1D, accounts for
+    shadowing; resolution 256), **direct area integration** (integration
+    order 4; shadowing not taken into account, so global energy is not
+    conserved when something blocks the view; elements facing away are
+    excluded) and **ray shooting** (backward ray tracing; needed for specular
+    and semitransparent surfaces). For 2D axisymmetric models the hemicube is
+    evaluated on a virtual 3D geometry obtained by revolving the 2D
+    boundaries, with a number of azimuthal sectors.
+  - Radiation groups: sets of boundaries that can see one another, to speed
+    up the radiation calculations.
+  - Solver: the default Jacobian keeps only local contributions to radiosity,
+    a lumped Jacobian that saves memory; an option including the total
+    irradiation gives a partly dense Jacobian in the radiosity rows and
+    columns; the radiosity is P1 whatever the temperature degree; the default
+    solver puts temperature and radiosity in **separate segregated groups**.
 - **Elmer** (Elmer Models Manual, version 26.1, ch. 1 "Heat Equation",
   <https://www.nic.funet.fi/pub/sci/physics/elmer/doc/ElmerModelsManual.pdf>;
   sources `fem/src/ViewFactors.F90`, `fem/src/RadiationFactors.F90` in
@@ -164,7 +161,7 @@ Out of scope (each needs its own decision):
   scattering gases, glass, ceramics (radiative transfer equation, P1 or
   discrete ordinates).
 - Spectral (band) and directional properties; specular and semitransparent
-  surfaces (they need ray tracing of the reflections, COMSOL's "ray
+  surfaces (they need ray tracing of the reflections, "ray
   shooting").
 - External sources (sun, lamps) and their shadows.
 - Moving or deforming geometry (view factors are computed once per run).
@@ -185,8 +182,8 @@ term enters the FEM solve, and how it runs in MPI.
 The radiosity balance is solved on `N` **patches**, each with uniform
 radiosity and irradiation:
 
-- **(a) One patch per boundary facet** (Elmer, CalculiX; COMSOL's P1
-  radiosity is close to it). Resolves the variation of irradiation along a
+- **(a) One patch per boundary facet** (Elmer, CalculiX; the P1 radiosity of
+  commercial suites is close to it). Resolves the variation of irradiation along a
   surface; `N` grows with the mesh (`N²` cost).
 - **(b) Agglomerated patches** of a target size (facets grouped by
   proximity and normal, inside one named boundary). Decouples the radiation
@@ -221,13 +218,13 @@ with `V` the visibility (1 if the segment is not blocked). Methods:
 
 - **(a) Analytic / double-area integration without occlusion.** Polygon
   to polygon in closed form by contour integration (Schröder and Hanrahan
-  1993), or Gauss quadrature of the double integral (COMSOL's "direct area
-  integration", CalculiX's mixed one-point/analytic scheme). Exact or high
+  1993), or Gauss quadrature of the double integral ("direct area
+  integration" in commercial suites, CalculiX's mixed one-point/analytic scheme). Exact or high
   order, deterministic, cheap; **wrong when something blocks the view**
-  (COMSOL: energy then not conserved). Quadrature is inaccurate for
+  (energy then not conserved). Quadrature is inaccurate for
   adjacent patches (the kernel is singular at a shared edge): use the closed
   form there.
-- **(b) Hemicube** (Cohen and Greenberg 1985; COMSOL's default). Renders the
+- **(b) Hemicube** (Cohen and Greenberg 1985; the default of commercial suites). Renders the
   scene from each patch onto a hemicube z-buffer; handles occlusion
   naturally; error from pixel aliasing, controlled by resolution; cost
   `O(N · (resolution² + N))`; easiest fast on a GPU, which Omphys does not
@@ -269,7 +266,7 @@ Common to all:
   - *2D axisymmetric:* patches are rings (frusta) of revolution; a surface
     can see itself and its own other side of the axis. Two routes: revolve
     the boundary into a virtual 3D mesh with `M` azimuthal sectors and reuse
-    the 3D code (COMSOL), or integrate ring to ring with one azimuthal
+    the 3D code (as commercial suites do), or integrate ring to ring with one azimuthal
     integral and occlusion tested on the revolved geometry (Elmer's
     axisymmetric factors). The first reuses the 3D verification; the second
     is cheaper per pair.
@@ -300,7 +297,7 @@ ways:
 - **(B) One Newton loop with the exact residual and a local (lumped)
   Jacobian.** Before each residual evaluation the backend recomputes `E`,
   solves the radiosity system and updates `G`; the Jacobian keeps only the
-  local part `4εσT³` (COMSOL's default "only local contributions"). No nested
+  local part `4εσT³` (the default of commercial suites, "only local contributions"). No nested
   loops and the converged answer is the exact discrete solution, but the
   convergence is that of a quasi-Newton method (linear); SNES's line search
   needs the same consistent residual.
@@ -309,8 +306,8 @@ ways:
   `−B_ε F (I − R F)⁻¹ diag(1/A) B_4ᵀ` (with `R = diag(1 − ε)`, `B_ε` and `B_4`
   sparse DOF-to-patch matrices of `∫ ε φ_a` and `∫ 4εσT³ φ_a` over each patch).
   Three ways to use it:
-  - assemble it into the matrix (Elmer's Gebhart factors, COMSOL's "total
-    irradiation" option): fill-in `O(N²)` couples every radiating DOF with
+  - assemble it into the matrix (Elmer's Gebhart factors, the "total
+    irradiation" option of commercial suites): fill-in `O(N²)` couples every radiating DOF with
     every other; direct solvers lose most of their speed;
   - keep it as a **low-rank / matrix-free correction**: a PETSc shell matrix
     `J x = J_local x + B_ε (C (B_4ᵀ x))`, where applying `C` is one radiosity
@@ -320,7 +317,7 @@ ways:
     over all DOFs: too much memory for `N` in the thousands.)
   - a Woodbury update of a direct factorisation of `J_local`: exact, but
     needs `N` back-solves per Newton iteration.
-- **(D) Radiosity as an extra unknown on the boundary** (COMSOL): `J` as a
+- **(D) Radiosity as an extra unknown on the boundary** (commercial suites): `J` as a
   field on a boundary submesh, solved together with `T` (monolithic) or in its
   own segregated group. Mixed-dimensional block system in dolfinx; the
   dense block is still there (in the `J` rows), only moved.
@@ -402,15 +399,15 @@ physics:
   ROBIN), with `emissivity` (dimensionless, in [0, 1]) and optional
   `ambient_temperature` (K). A surface **with** `ambient_temperature` sends
   what it does not see of the enclosure to a black ambient at that
-  temperature (COMSOL's `F_amb`, Elmer's `Radiation Boundary Open`,
+  temperature (the ambient view factor `F_amb` of commercial suites, Elmer's `Radiation Boundary Open`,
   CalculiX's environment temperature); a surface **without** it must be
   closed: its view factors are rescaled to sum to one, and if the computed
   sum is below `1 − tolerance` (default 2 %) the run stops ("surface door sees
   8 % of the outside; give ambient_temperature or add the missing
   surfaces"). Explicit, because silently closing an open enclosure gives
   plausible wrong answers.
-- `enclosure` is an identifier (not a quantity): like COMSOL's radiation
-  groups, Elmer's `Radiation Boundary` and CalculiX's `CAVITY`, it tells which
+- `enclosure` is an identifier (not a quantity): like the radiation groups of
+  commercial suites, Elmer's `Radiation Boundary` and CalculiX's `CAVITY`, it tells which
   surfaces can see each other, so pairs across enclosures are never computed.
   Default: one enclosure per physics. This needs the schema to accept
   identifier-valued condition parameters (today every extra key is parsed as
@@ -526,7 +523,7 @@ Radiosity and coupled FEM (integration, WSL, serial and `mpirun -n 2`):
     tolerance; iteration counts recorded (C quadratic).
 12. **MPI:** same view factors, same temperatures (to tolerance) and the same
     manifest numbers on 1, 2 and 3 processes.
-13. **Cross-check with COMSOL 6.4** (installed): a small oven with a load,
+13. **Cross-check with an independent reference solution**: a small oven with a load,
     hemicube and direct area integration, as a benchmark under
     `benchmarks/validation/`.
 
@@ -539,9 +536,9 @@ Radiosity and coupled FEM (integration, WSL, serial and `mpirun -n 2`):
   fill-in couples every radiating DOF with every other, which ruins direct
   solvers and AMG beyond a few thousand facets; the matrix-free correction
   gives the same Newton convergence without it.
-- **Radiosity as a boundary field solved monolithically (COMSOL):** needs
+- **Radiosity as a boundary field solved monolithically (commercial suites):** needs
   mixed-dimensional block systems in the backend for one physics, and the
-  dense block is still there; COMSOL itself solves it segregated by default.
+  dense block is still there; commercial suites themselves solve it segregated by default.
   Revisit with the monolithic coupling of ADR 0018.
 - **Hemicube as the first method:** handles occlusion uniformly, but its
   aliasing error is harder to verify and it needs a rasteriser Omphys does
@@ -593,7 +590,7 @@ Radiosity and coupled FEM (integration, WSL, serial and `mpirun -n 2`):
 6. **Exact Jacobian (option C):** shell Jacobian with the radiosity solve,
    preconditioned by the local Jacobian; test 11; performance note.
 7. **Transient and documentation:** θ scheme with `update` at both instants,
-   transient tests; theory page, how-to, tutorial; COMSOL cross-check (test 13).
+   transient tests; theory page, how-to, tutorial; reference-solution cross-check (test 13).
 
 ### Note (2026-12-09): PRs 1 and 2 implemented (view factors, no FEM)
 
@@ -944,7 +941,7 @@ no longer formed per Jacobian, each radiosity solve is a product by `H`, and GMR
 needs 6 iterations per Newton step independently of `p`; the matrix-free radiosity
 solve is used above 4 000 patches.
 
-### Note (2026-12-09): PR 7, transient steps (partial: the COMSOL case and the tutorial remain)
+### Note (2026-12-09): PR 7, transient steps (partial: the reference case and the tutorial remain)
 
 `omphys run` solves `surface_to_surface` in transient steps (fixed and adaptive θ
 steps). Code: `NewtonThetaStepper(nonlocal_terms=..., entity_maps=...)` and
@@ -979,18 +976,17 @@ stays at 1.4e-5): the initial state is not compatible with the shell's fixed fac
 (1 000 K inside, 300 K on the face), an error that does not shrink with the step; not
 investigated further (question for the author).
 
-COMSOL 6.4 cross-check (test 13, stationary part): `benchmarks/validation/radiant_oven_comsol`,
-the radiant oven example against COMSOL's surface-to-surface radiation (hemicube), three
-meshes each. On 2.5 mm, P2, facet patches: temperatures within 0.02 K of COMSOL's finest
-mesh, boundary heat flows within 0.07 W/m (0.01 %), both inside COMSOL's own mesh spread
-(0.04 K, 0.23 W/m).
+Reference-solution cross-check (test 13, stationary part):
+`benchmarks/validation/radiant_oven_reference`, the radiant oven example against an
+independent reference solution (hemicube view factors), three meshes each. On 2.5 mm, P2,
+facet patches: temperatures within 0.02 K of the reference's finest mesh, boundary heat
+flows within 0.07 W/m (0.01 %), both inside the reference's own mesh spread (0.04 K,
+0.23 W/m).
 
-Still to do for PR 7: the tutorial and the transient part of the COMSOL case.
+Still to do for PR 7: the tutorial and the transient part of the reference case.
 
 ## References
 
-- COMSOL AB, *Heat Transfer Module User's Guide*, COMSOL 6.4:
-  pp. 123–124, 284–286, 493–495, 739. <https://doc.comsol.com/>
 - CSC – IT Center for Science, *Elmer Models Manual*, version 26.1 (January
   2026), ch. 1 "Heat Equation".
   <https://www.nic.funet.fi/pub/sci/physics/elmer/doc/ElmerModelsManual.pdf>;
@@ -1018,7 +1014,7 @@ Still to do for PR 7: the tutorial and the transient part of the COMSOL case.
 - F. P. Incropera et al., *Fundamentals of Heat and Mass Transfer*, ch. 13
   (radiation exchange between surfaces; enclosure examples).
 
-The COMSOL, Elmer and CalculiX statements above were checked in those
+The commercial-suite, Elmer and CalculiX statements above were checked in those
 documents on 2026-12-08; bibliographic details of the papers (pages, issue)
 should be checked before they are copied into the public theory page.
 
@@ -1028,7 +1024,7 @@ Jânio (2026-12-08) accepted every recommendation below, as written: `facets` by
 default with the 20 000-patch limit; closed by default with the 98 % check;
 `enclosure` as an identifier parameter; solver path B first, C later, A as a
 fallback; hybrid view factors only; revolve for axisymmetric models; a small
-COMSOL oven with constant ε as the first benchmark; cache next to the results.
+reference oven with constant ε as the first benchmark; cache next to the results.
 
 1. **Patches by default.** Per facet (accurate, `N²` grows with the mesh) or
    agglomerated to a size (cheaper, one more setting)? *Recommendation:*
@@ -1050,15 +1046,17 @@ COMSOL oven with constant ε as the first benchmark; cache next to the results.
    visibility) as the only method at first, hemicube later only if needed?
    *Recommendation:* yes.
 6. **Axisymmetric view factors.** Revolve to a virtual 3D surface with `M`
-   sectors (COMSOL; reuses the 3D code and tests) or ring-to-ring
+   sectors (as commercial suites; reuses the 3D code and tests) or ring-to-ring
    integration (cheaper)? *Recommendation:* revolve first, ring-to-ring as an
    optimisation.
 7. **Target case.** Is there a model in mind (oven, vacuum furnace,
    electronics box, Petri dish incubator)? Sizes, temperatures and whether
    emissivity varies with temperature decide the first benchmark and
    whether ε(T) is needed in the first release. *Recommendation:* a small
-   oven built in COMSOL 6.4 as the cross-check, constant ε first.
+   oven built in the reference code as the cross-check, constant ε first.
 8. **Cache location.** Next to the results (`results/<name>/cache/`) or in a
    user cache directory shared between runs and models? *Recommendation:*
    next to the results by default (reproducible, easy to delete), with an
    option for a shared directory.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

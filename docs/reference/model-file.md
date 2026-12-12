@@ -288,8 +288,8 @@ physics:
 - **`contact_resistance`** `R_c`, in m²·K/W (or any unit of that dimension,
   such as `K*cm^2/W`), greater than 0; it may vary in space and time (an
   expression or a table), not with the temperature. Perfect contact is no
-  condition. A thermal interface material datasheet gives `R_c`; COMSOL's
-  conductance is `h_c = 1/R_c`.
+  condition. A thermal interface material datasheet gives `R_c`; the
+  equivalent contact conductance is `h_c = 1/R_c`.
 - **Rules.** One contact condition per interface, without a fixed
   `temperature` or a `surface_heat_source` on the same interface (mesh the
   layer to put a source between two resistances). The two regions must not

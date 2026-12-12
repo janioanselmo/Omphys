@@ -5,11 +5,11 @@
 
 ## Context
 
-Comparing Omphys with another code (task 11, the COMSOL benchmark) or with a
+Comparing Omphys with another code (task 11, the reference-solution benchmark) or with a
 measurement needs the value of a field at given points and along lines, at
 given instants. Until now this meant opening the XDMF or VTX files in a
-viewer, or writing a script against dolfinx. COMSOL offers "probes" and
-"cut points/lines" for this. Four questions: where the probes live in the
+viewer, or writing a script against dolfinx. Commercial multiphysics suites offer
+probes and cut points/lines for this. Four questions: where the probes live in the
 model file, which fields and instants they sample, how they are evaluated in
 parallel, and in which files the values go.
 
@@ -72,10 +72,12 @@ parallel, and in which files the values go.
 
 ## Consequences
 
-- `compare.py` of the COMSOL benchmark reads the CSV instead of dolfinx files.
+- `compare.py` of the reference-solution benchmark reads the CSV instead of dolfinx files.
 - Derived quantities at probes (gradients, fluxes) and probes restricted to some
   fields, steps or instants are not covered; they would extend this format.
 - A probe samples every field, also outside the regions of a physics restricted
   to some regions, where the value has no meaning (documented).
 - The points are located on the mesh once per run; adaptive meshing would
   have to locate them again.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

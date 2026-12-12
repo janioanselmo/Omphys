@@ -12,7 +12,7 @@ rule). Decision of the author, 11/12/2026.
 Rules for editing:
 
 - Every number in the paper comes from the repository and the paragraph names the file
-  (`docs/theory/*.md`, `benchmarks/validation/heat_plate_comsol/README.md`). When a
+  (`docs/theory/*.md`, `benchmarks/validation/heat_plate_reference/README.md`). When a
   number changes there, change it here.
 - A BibTeX entry goes in only with a DOI resolved at <https://doi.org> (or, for software
   without one, the project's own URL). Anything not confirmed is marked `TODO(author)`.

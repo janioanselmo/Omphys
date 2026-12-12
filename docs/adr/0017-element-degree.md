@@ -31,8 +31,8 @@ allowed, and how the degree reaches the weak forms without breaking ADR 0013.
    ```
 
    still `schema_version: 1` (the field is optional, so every existing model is
-   unchanged and means P1). COMSOL calls the same per-physics setting
-   "Discretization". The Lagrange (continuous) family is implied; a `family`
+   unchanged and means P1). Commercial multiphysics suites expose the same
+   per-physics setting. The Lagrange (continuous) family is implied; a `family`
    key, with that default, can be added when a physics needs another one.
 
 2. **Domain:** a value object `Discretization(degree: int = 1)` (whole number,
@@ -101,3 +101,5 @@ allowed, and how the degree reaches the weak forms without breaking ADR 0013.
 - Curved (high-order) geometry is a separate setting, `mesh.geometric_order`,
   still limited to 1 by the meshers.
 - `examples/thermal/pipe_insulation` uses P2 to show the setting.
+
+Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.
