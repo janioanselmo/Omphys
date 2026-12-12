@@ -130,14 +130,19 @@ class ReferenceDoc(_Strict):
 
 
 class PropertyDoc(_Strict):
-    """A material property: a constant ``value`` or a ``table`` of one variable.
+    """A material property: a constant ``value``, a ``table`` of one variable or an ``expression``.
 
     A table has the variable's points and the ``value`` list, e.g.
     ``{temperature: ["300 K", "400 K"], value: ["401 W/(m*K)", "393 W/(m*K)"]}``.
+    An expression (ADR 0045) is text in the language of ADR 0015, e.g.
+    ``"0.5[S/m] + N*2e-9[S*m]"``; it may read coordinates, ``t``, parameters,
+    global and state variables and the fields of every physics with their
+    gradients, and must have the property's dimension.
     """
 
     value: QuantityText | None = None
     table: dict[str, list[QuantityText]] | None = None
+    expression: str | None = None
     interpolation: Literal["linear"] = "linear"
     extrapolation: Literal["constant", "error"] = "constant"
     valid_for: dict[str, tuple[QuantityText, QuantityText]] = Field(default_factory=dict)
@@ -145,8 +150,9 @@ class PropertyDoc(_Strict):
 
     @model_validator(mode="after")
     def _value_or_table(self) -> PropertyDoc:
-        if (self.value is None) == (self.table is None):
-            msg = "give either 'value' or 'table'"
+        given = [x is not None for x in (self.value, self.table, self.expression)]
+        if sum(given) != 1:
+            msg = "give exactly one of 'value', 'table' or 'expression'"
             raise ValueError(msg)
         return self
 

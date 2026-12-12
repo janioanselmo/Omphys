@@ -28,6 +28,7 @@ from omphys.domain.expressions import (
 from omphys.domain.geometry import Geometry, MeshSpec, Space
 from omphys.domain.materials import (
     ConstantModel,
+    ExpressionModel,
     Extrapolation,
     Material,
     Property,
@@ -511,6 +512,17 @@ class SimulationModel:
         fields.update(self._global_units())
         return Scope.of(fields, self.geometry.space.coordinates, derivatives=derivatives)
 
+    def property_scope(self) -> Scope:
+        """Scope of a material property given as an expression (ADR 0045).
+
+        Every field (solved fields with their gradients, the state variables
+        without), the global variables, the coordinates and ``t``.
+        """
+        fields = {str(n): v.dimension for n, v in self._field_units().items()}
+        solved = [str(n) for n in self._field_units() if not self._is_state(n)]
+        fields.update(self._global_units())
+        return Scope.of(fields, self.geometry.space.coordinates, derivatives=solved)
+
     def _global_units(self) -> dict[str, Dimension]:
         """Return the global variables (ADR 0043) by name, with their dimensions."""
         return {str(g.name): g.dimension for g in self.global_variables}
@@ -724,10 +736,16 @@ class SimulationModel:
     def _table_needs(
         self, label: Identifier, properties: Iterable[Identifier], regions: Iterable[Identifier]
     ) -> list[FieldNeed]:
-        """Fields that the tables of some material properties are in, over some regions."""
+        """Fields that some material properties read, over some regions.
+
+        The variable of a table, the fields and state variables an expression
+        reads (ADR 0045); global variables are never needs (ADR 0043).
+        """
         needs: list[FieldNeed] = []
         seen: set[tuple[str, Identifier, Identifier]] = set()
         names = tuple(properties)
+        globals_ = self._global_units()
+        known = self._field_units()  # an expression's unknown names are reported by its check
         for region in regions:
             material = self.material_of(region)
             if material is None:
@@ -737,20 +755,21 @@ class SimulationModel:
                 if not material.has_property(name):
                     continue
                 model = material.get_property(name).model
-                if not isinstance(model, TabulatedModel):
-                    continue
-                key = (str(material.id), name, model.variable)
-                if key in seen:
-                    continue
-                seen.add(key)
-                needs.append(
-                    FieldNeed(
-                        label,
-                        model.variable,
-                        f"material {material.id}: {name}",
-                        _property_path(assignment, name),
+                for variable in model.variables:
+                    key = (str(material.id), name, variable)
+                    if key in seen or str(variable) in globals_:
+                        continue
+                    if isinstance(model, ExpressionModel) and variable not in known:
+                        continue
+                    seen.add(key)
+                    needs.append(
+                        FieldNeed(
+                            label,
+                            variable,
+                            f"material {material.id}: {name}",
+                            _property_path(assignment, name),
+                        )
                     )
-                )
         return needs
 
     def _coupling_needs(self, coupling: CouplingSetup) -> list[FieldNeed]:
@@ -881,7 +900,12 @@ class SimulationModel:
                     problems.extend(
                         (message, _property_path(label, spec.name))
                         for message in _check_property(
-                            setup, region, material, spec, self._field_units()
+                            setup,
+                            region,
+                            material,
+                            spec,
+                            self._field_units(),
+                            self.property_scope(),
                         )
                     )
         return problems
@@ -1057,7 +1081,12 @@ class SimulationModel:
                     problems.extend(
                         (f"coupling {coupling.label}, role {role.name}: {message}", at)
                         for message in _check_property(
-                            setup, region, material, spec, self._field_units()
+                            setup,
+                            region,
+                            material,
+                            spec,
+                            self._field_units(),
+                            self.property_scope(),
                         )
                     )
         return problems
@@ -1580,7 +1609,10 @@ class SimulationModel:
         own: set[Identifier],
         exclude: set[Identifier] | None = None,
     ) -> list[Located]:
-        """Material tables in another physics' field, in regions where that field is not solved."""
+        """Material properties that read another physics' field where it is not solved.
+
+        Tables in that field and expressions reading it (ADR 0045).
+        """
         problems: list[Located] = []
         names = tuple(properties)
         for region in regions:
@@ -1591,21 +1623,23 @@ class SimulationModel:
                 if not material.has_property(name):
                     continue
                 model = material.get_property(name).model
-                if not isinstance(model, TabulatedModel) or model.variable in own:
-                    continue
-                outside = self._outside_solver(model.variable, (region,), exclude)
-                if outside is None:
-                    continue
-                solver = outside[0]
-                label = self._assignment_of(region)
-                problems.append(
-                    (
-                        f"{reader}: material {material.id} in region {region}: {name} is "
-                        f"tabulated in {model.variable}, which physics {solver.label} solves "
-                        f"only in {_listing(self.regions_of(solver))}",
-                        _property_path(label, name),
+                how = "tabulated in" if isinstance(model, TabulatedModel) else "an expression of"
+                for variable in model.variables:
+                    if variable in own:
+                        continue
+                    outside = self._outside_solver(variable, (region,), exclude)
+                    if outside is None:
+                        continue
+                    solver = outside[0]
+                    label = self._assignment_of(region)
+                    problems.append(
+                        (
+                            f"{reader}: material {material.id} in region {region}: {name} is "
+                            f"{how} {variable}, which physics {solver.label} solves "
+                            f"only in {_listing(self.regions_of(solver))}",
+                            _property_path(label, name),
+                        )
                     )
-                )
         return problems
 
     def _outside_solver(
@@ -1768,17 +1802,32 @@ def _check_property(
     material: Material,
     spec: ParameterSpec,
     fields: Mapping[Identifier, FieldVariable] | None = None,
+    scope: Scope | None = None,
 ) -> list[str]:
     """Check a material property a physics reads: present if required, table points, bounds.
 
     The points of a table must have the dimension of the field it is in: a
     field of the physics or, through ``fields``, of another physics of the
-    model (ADR 0018, section 5).
+    model (ADR 0018, section 5). An expression (ADR 0045) must be valid in
+    ``scope`` (:meth:`SimulationModel.property_scope`) and have the dimension
+    of the property; its values are not checked against the bounds (ADR 0015).
     """
     where = f"physics {setup.label}: material {material.id} in region {region}"
     if not material.has_property(spec.name):
         return [f"{where} lacks {spec.name}"] if spec.required else []
     prop: Property = material.get_property(spec.name)
+    if isinstance(prop.model, ExpressionModel):
+        try:
+            checked = check(prop.model.expression, scope)
+        except DomainError as error:
+            return [f"{where}: {spec.name}: {error}"]
+        expected = Quantity.of(1, spec.unit).dimension
+        if checked.dimension != expected:
+            return [
+                f"{where}: the expression of {spec.name} has the dimension of "
+                f"{checked.dimension}, not that of {spec.unit!r}"
+            ]
+        return []
     if isinstance(prop.model, TabulatedModel):
         solved = {**(fields or {}), **{v.name: v for v in setup.interface.variables}}
         variable = solved.get(prop.model.variable)

@@ -52,8 +52,10 @@ materials:
         table: {temperature: [300 K, 400 K], value: [8933 kg/m^3, 8900 kg/m^3]}
         extrapolation: constant   # constant | error (the FEniCSx backend needs constant)
         valid_for: {temperature: [250 K, 450 K]}
+      # electrical_conductivity: {expression: "0.5[S/m]*(1 + x/1[m])"}   # ADR 0045
     # Heat: thermal_conductivity may be a table in temperature (solved with Newton);
     # density and heat_capacity may be tables in temperature too (ADR 0024).
+    # A property may be an expression: see "Material properties as expressions".
     references:
       book: {citation: "Author, Title, Publisher, Year.", doi: 10.xxxx/yyyy}
 
@@ -904,6 +906,51 @@ state_variables:
   `output.region_aggregates` lists it, its minimum, maximum and mean per region at
   every output instant (`<stem>_<name>_regions.csv`).
 
+## Material properties as expressions
+
+A material property may be given as an `expression` (ADR 0045) instead of a
+`value` or a `table`, region by region as any property (through the material of
+each region):
+
+```yaml
+parameters: {sigma0: 1e-7 S/m, c: 2e-18 S*m, d: 5 nm, Vep: 0.258 V}
+materials:
+  membrane:
+    regions: membrane
+    properties:
+      electrical_conductivity:
+        expression: "sigma0 + N*c*exp(-(norm(grad(electric_potential))*d/Vep)^2)"
+```
+
+- The expression may read the coordinates, `t`, the parameters (by name), the
+  global variables (ADR 0043), the state variables (ADR 0042), the fields of
+  every physics and the gradients of the solved fields (`grad`, `dot`, `inner`,
+  `norm`), the physics' own field included. Its result must have the dimension
+  the physics expects of the property (`omphys validate` checks it, like the
+  dimension of every other expression); its values are not checked against the
+  property's bounds.
+- **Where it goes.** A property that reads the physics' own field or its
+  gradient makes the problem nonlinear: the formulation puts the term in
+  Newton's residual and UFL derives the exact Jacobian (as for a table in the
+  field, ADR 0024), with the line search and the pseudo-transient fallback. One
+  that reads `t`, a state variable (its explicit predictor over the step) or a
+  global variable goes to the residual too, because the backend assembles the
+  bilinear form once; a term linear in the field converges in one Newton
+  iteration. One that reads only the coordinates, parameters or another
+  physics' field stays in the bilinear form.
+- `norm(v)` has the subgradient 0 where `v = 0`, so Newton can start from a
+  uniform field; near `v = 0` its derivative is large, and a model that needs a
+  smooth one writes `sqrt(dot(v, v) + e^2)`.
+- **Which properties.** `electrical_conductivity` (`electric_currents`),
+  `thermal_conductivity` (`heat_transfer`) and `diffusivity` (species) take any
+  expression. Every other property of every physics takes an expression of the
+  coordinates and parameters only (it may then vary in space in any form);
+  one that reads a field, a variable or `t` is refused with a message, until
+  its formulation places it in the residual. Not with the enthalpy form of a
+  tabulated `density`/`heat_capacity` (ADR 0024), nor as the reference
+  conductivity of streamline stabilisation when it reads the temperature, `t`
+  or a variable.
+
 ## Global variables and events
 
 `global_variables` (ADR 0043) declares scalars of the whole model, each with a
@@ -1503,7 +1550,7 @@ For species transport (`species_transport`), the boundary values, the velocity, 
 rate constants and the production may vary in space and time; the diffusivity of the
 `diffusion` source may vary in space and in solved fields (the `concentration`, which
 makes the problem nonlinear, or a field of another physics such as `temperature`), not
-in time. The material `diffusivity` is a constant or a table in one of those fields.
+in time. The material `diffusivity` is a constant, a table in one of those fields or an expression (ADR 0045).
 The `temperature` of Arrhenius' law (sources `power_law_reaction` and
 `michaelis_menten`) may vary in space, time and solved fields, such as the
 `temperature` of a heat transfer physics; the reaction `order`,

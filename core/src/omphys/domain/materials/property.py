@@ -7,8 +7,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from itertools import pairwise
+from typing import TYPE_CHECKING
 
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
+
+if TYPE_CHECKING:  # the expressions package imports this one (Extrapolation)
+    from omphys.domain.expressions import Expression
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,8 +205,53 @@ class TabulatedModel:
         return Quantity(si_value=y0 + (y1 - y0) * (x - x0) / (x1 - x0), si_unit=self.si_unit)
 
 
-PropertyModel = ConstantModel | TabulatedModel
-"""How a property value is given. Expressions and anisotropy come in phase 2 (RF-08)."""
+@dataclass(frozen=True, slots=True)
+class ExpressionModel:
+    """A property given as an expression (ADR 0045).
+
+    The expression (ADR 0015) may read the coordinates, ``t``, the model's
+    parameters (replaced by their values when the file is read), the global
+    variables (ADR 0043), the user state variables (ADR 0042) and the fields of
+    every physics, its own included, with their gradients (``norm(grad(V))``,
+    ADR 0041). The model checks its dimension against the one the physics
+    expects of the property; it has no unit of its own.
+
+    Parameters
+    ----------
+    expression : Expression
+        The value; a table (``Expression.tabulated``) is refused: a property
+        tabulated in one variable is a :class:`TabulatedModel`.
+
+    Raises
+    ------
+    InvariantViolationError
+        If the expression is a table or uses a test function.
+    """
+
+    expression: Expression
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        if self.expression.table is not None:
+            msg = "a material property tabulated in one variable is a 'table', not an expression"
+            raise InvariantViolationError(msg)
+        if self.expression.tests:
+            msg = f"a material property cannot use test(...): {self.expression}"
+            raise InvariantViolationError(msg)
+
+    @property
+    def si_unit(self) -> None:
+        """No unit of its own: the dimension is checked against the physics' (ADR 0045)."""
+        return None
+
+    @property
+    def variables(self) -> tuple[Identifier, ...]:
+        """Names the expression reads that are not coordinates or ``t``: fields and variables."""
+        return tuple(Identifier(name) for name in self.expression.fields)
+
+
+PropertyModel = ConstantModel | TabulatedModel | ExpressionModel
+"""How a property value is given: a constant, a table or an expression (ADR 0045)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,7 +264,7 @@ class Property:
         Property name (e.g. ``thermal_conductivity``). Physics modules check
         its dimension when they use it.
     model : PropertyModel
-        Constant or tabulated value.
+        Constant, tabulated or expression value.
     reference : Identifier
         Key of the :class:`~omphys.domain.materials.Reference` that gives the value.
     valid_for : tuple of ValidityRange, optional
@@ -242,8 +291,8 @@ class Property:
             raise InvariantViolationError(msg)
 
     @property
-    def si_unit(self) -> str:
-        """SI base unit of the property."""
+    def si_unit(self) -> str | None:
+        """SI base unit of the property; ``None`` for an expression (ADR 0045)."""
         return self.model.si_unit
 
     def out_of_range(self, conditions: Mapping[Identifier, Quantity]) -> tuple[ValidityRange, ...]:

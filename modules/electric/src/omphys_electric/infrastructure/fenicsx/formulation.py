@@ -67,12 +67,11 @@ inside the methods.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Expression, constant_value
-from omphys.domain.materials import TabulatedModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx import (
@@ -126,7 +125,7 @@ class ElectricFenicsxFormulation:
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
         """Build ``a(V, v) = L(v)`` and the fixed-potential conditions.
 
-        A conductivity tabulated in the potential is left to :meth:`nonlinear`,
+        A conductivity in the residual (``material_nonlinear``) is left to :meth:`nonlinear`,
         the contact conditions to :meth:`contact`.
 
         Raises
@@ -141,13 +140,12 @@ class ElectricFenicsxFormulation:
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
-        tables = context.material_tables(CONDUCTIVITY)
-        if _on_potential(tables):
-            a: Any = zero * u * v * dx  # conduction with sigma(V) is in :meth:`nonlinear`
-        else:  # constant, or tabulated in another physics' field (sigma(T), ADR 0018)
+        if context.material_nonlinear(CONDUCTIVITY, FIELD):
+            a: Any = zero * u * v * dx  # sigma(V, |grad V|, t, N, ...) is in :meth:`nonlinear`
+        else:  # constant, in space, or in another physics' field (sigma(T), ADR 0018, 0045)
             sigma = (
                 context.material_expression(CONDUCTIVITY, {})
-                if tables
+                if context.material_varies(CONDUCTIVITY)
                 else context.material_field(CONDUCTIVITY)
             )
             a = sigma * ufl.inner(ufl.grad(u), ufl.grad(v)) * dx
@@ -211,16 +209,18 @@ class ElectricFenicsxFormulation:
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:
-        """Build ``sigma(V) grad V . grad v dx`` for a conductivity tabulated in the potential.
+        """Build ``sigma grad V . grad v dx`` for a conductivity in the residual.
 
-        ``None`` when no conductivity is tabulated in the potential (the problem
-        is linear in it).
+        A conductivity tabulated in the potential, or an expression (ADR 0045) of
+        the potential or its gradient (Newton), of time, of a state or a global
+        variable (``FenicsxContext.material_nonlinear``). ``None`` otherwise
+        (the conduction term is then in the bilinear form).
         Newton starts from the mean of the constant potentials given in the
         conditions (ground counts as 0 V), or else from 0 V.
         """
         import ufl
 
-        if not _on_potential(context.material_tables(CONDUCTIVITY)):
+        if not context.material_nonlinear(CONDUCTIVITY, FIELD):
             return None
         v = ufl.TestFunction(u.function_space)
         sigma = context.material_expression(CONDUCTIVITY, {FIELD: u})
@@ -281,7 +281,7 @@ class ElectricFenicsxFormulation:
         import ufl
         from dolfinx import fem
 
-        if context.material_tables(CONDUCTIVITY):
+        if context.material_varies(CONDUCTIVITY):
             sigma = context.material_expression(CONDUCTIVITY, {FIELD: u})
         else:
             sigma = context.material_field(CONDUCTIVITY)
@@ -318,7 +318,7 @@ class ElectricFenicsxFormulation:
         """
         import ufl
 
-        if context.material_tables(CONDUCTIVITY):
+        if context.material_varies(CONDUCTIVITY):
             sigma = context.material_expression(CONDUCTIVITY, {FIELD: u})
         else:
             sigma = context.material_field(CONDUCTIVITY)
@@ -384,11 +384,6 @@ def project(context: FenicsxContext, expression: Any, element: Any, prefix: str)
         msg = f"projection of a derived field did not converge (PETSc reason {reason})"
         raise SimulationError(msg)
     return result
-
-
-def _on_potential(tables: Iterable[TabulatedModel]) -> bool:
-    """Whether a conductivity table is in the potential itself (then the problem is nonlinear)."""
-    return any(str(table.variable) == FIELD for table in tables)
 
 
 def _guess(setup: PhysicsSetup) -> float:

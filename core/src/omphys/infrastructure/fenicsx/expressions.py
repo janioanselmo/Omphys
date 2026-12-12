@@ -290,12 +290,18 @@ def _functions() -> dict[str, Callable[..., Any]]:
 def _norm(value: Any) -> Any:
     """Euclidean norm of a UFL vector, absolute value of a scalar (ADR 0041).
 
-    ``sqrt(inner(v, v))``: its derivative is infinite where ``v`` vanishes.
+    ``sqrt(inner(v, v))`` where ``v`` is not zero, and 0 where it is (ADR 0045):
+    the same value, but UFL's derivative is then the subgradient 0 at ``v = 0``
+    instead of ``0/0``, so Newton's method can start from a uniform field
+    (a conductivity that reads ``norm(grad(V))``). Near ``v = 0`` the derivative
+    is still large; a model that needs a smooth one writes
+    ``sqrt(dot(v, v) + e^2)``.
     """
     import ufl
 
     if ufl.shape(value):
-        return ufl.sqrt(ufl.inner(value, value))
+        square = ufl.inner(value, value)
+        return ufl.conditional(ufl.gt(square, 0), ufl.sqrt(square), 0)
     return abs(value)
 
 

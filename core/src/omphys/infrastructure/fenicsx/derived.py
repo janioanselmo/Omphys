@@ -82,6 +82,7 @@ def write_derived_fields(
     entity_maps: list[Any] | None = None,
     points: ProbePoints | None = None,
     solved_aggregates: bool = True,
+    global_values: Any = None,
 ) -> DerivedOutput:
     """Write the derived fields of one physics in one step, and its region aggregates.
 
@@ -117,6 +118,11 @@ def write_derived_fields(
     solved_aggregates : bool, optional
         Whether to evaluate the region aggregates of the solved field here;
         ``False`` where a :class:`RegionSeries` already did (ADR 0041).
+    global_values : GlobalValues, optional
+        The study's global variables (ADR 0043), which the formulation's
+        material expressions may read (ADR 0045); the user state variables the
+        physics carries are read from ``states`` (their values at the end of
+        the step).
 
     Raises
     ------
@@ -126,6 +132,7 @@ def write_derived_fields(
     from mpi4py import MPI
 
     from omphys.infrastructure.fenicsx.backend import load_formulation
+    from omphys.infrastructure.fenicsx.state import state_key  # state imports this module
 
     formulation = load_formulation(str(setup.interface.name))
     derive = getattr(formulation, "derived_fields", None)
@@ -138,6 +145,12 @@ def write_derived_fields(
     context.store.update(store or {})
     context.entity_maps = list(entity_maps or [])
     context.time.value = summary.time if summary.time is not None else now
+    for spec in model.state_variables_of(setup.label):  # ADR 0042, read by ADR 0045
+        stored = states.get(state_key(str(setup.label), str(spec.name)))
+        if stored is not None:
+            context.state_fields[str(spec.name)] = stored
+    if global_values is not None:  # ADR 0043
+        context.global_fields = global_values.fields_for(context.mesh)
     solution = states[str(setup.label)]
     items: list[DerivedField] = []
     if derive is not None:
