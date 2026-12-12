@@ -372,9 +372,11 @@ SPECIES_TRANSPORT = PhysicsInterface(
             "diffusivity",
             "m**2/s",
             "Diffusivity D of the species in the medium (> 0); constant, or tabulated in "
-            "the concentration or in a field of another physics (e.g. temperature).",
+            "the concentration or in a field of another physics (e.g. temperature); may be "
+            "a tensor (ADR 0048).",
             minimum=Quantity.of(0, "m**2/s"),
             exclusive_minimum=True,
+            tensor=True,
         ),
     ),
     degrees=(1, 2),

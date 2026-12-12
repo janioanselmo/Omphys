@@ -206,8 +206,8 @@ class SpeciesFenicsxFormulation:
         if self.concentration_dependent(context, setup):  # D(c): in :meth:`nonlinear`
             a: Any = zero * c * v * dx
         else:
-            diffusivity = self.diffusivity(context, setup, None)
-            a = diffusivity * ufl.inner(ufl.grad(c), ufl.grad(v)) * dx
+            diffusivity = self.diffusivity(context, setup, None)  # or a tensor (ADR 0048)
+            a = ufl.inner(diffusivity * ufl.grad(c), ufl.grad(v)) * dx
         for term in self._operator(context, setup, c, v, timed=False):
             a = a + term
         rhs: Any = zero * v * dx
@@ -308,7 +308,7 @@ class SpeciesFenicsxFormulation:
                 terms.append(-production * test * context.dx(shared))
         if self.concentration_dependent(context, setup):
             diffusivity = self.diffusivity(context, setup, u)
-            terms.append(diffusivity * ufl.inner(ufl.grad(u), ufl.grad(v)) * context.dx())
+            terms.append(ufl.inner(diffusivity * ufl.grad(u), ufl.grad(v)) * context.dx())
             if advection is not None and test is not None:
                 residual = _diffusive_residual(context, diffusivity, u)
                 terms.append(residual * test * context.dx(advection.regions))
@@ -359,6 +359,7 @@ class SpeciesFenicsxFormulation:
             If D depends on the concentration and ``c`` is ``None``, or on a
             field neither solved nor read from another physics.
         """
+        import ufl
         from dolfinx import fem
 
         fields = {} if c is None else {field_name(setup): c}
@@ -366,13 +367,15 @@ class SpeciesFenicsxFormulation:
             msg = f"physics {setup.label}: the diffusivity depends on the concentration here"
             raise SimulationError(msg)
         if context.material_varies(DIFFUSIVITY):
-            value: Any = context.material_expression(DIFFUSIVITY, fields)
+            value: Any = context.material_tensor_expression(DIFFUSIVITY, fields)
         else:
-            value = context.material_field(DIFFUSIVITY)
+            value = context.material_tensor_field(DIFFUSIVITY)
         for source in setup.sources:
             if str(source.type) != "diffusion":
                 continue
             given = context.value(source.parameters.value(DIFFUSIVITY), fields)
+            if ufl.shape(value):  # an anisotropic material's tensor (ADR 0048): D I
+                given = given * ufl.Identity(ufl.shape(value)[0])
             indicator = fem.Function(fem.functionspace(context.mesh, ("DG", 0)))
             for region in source.regions or context.regions():
                 indicator.x.array[context.cell_tags.find(context.region_tag(region))] = 1.0
@@ -488,7 +491,7 @@ class SpeciesFenicsxFormulation:
             return None
         u = advection.velocity
         h = ufl.CellDiameter(context.mesh) / _degree_of(v)
-        diffusivity = self._reference_diffusivity(context, setup)
+        diffusivity = context.along(self._reference_diffusivity(context, setup), u)  # ADR 0048
         speed = ufl.sqrt(ufl.dot(u, u))
         peclet = speed * h / (2 * diffusivity)
         small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
@@ -626,14 +629,15 @@ def _self_produced(setup: PhysicsSetup, source: Source) -> bool:
 def _diffusive_residual(context: FenicsxContext, diffusivity: Any, c: Any) -> Any:
     """Diffusive part of the strong residual, ``-div(D grad c)``, in mol/(m^3*s).
 
-    Axisymmetric models add the cylindrical term: (1/r) d/dr (r D dc/dr) = ... + D (dc/dr) / r.
+    ``D`` is a scalar or a tensor (ADR 0048). Axisymmetric models add the
+    cylindrical term of the radial flux: (1/r) d/dr (r q_r) = dq_r/dr + q_r / r.
     """
     import ufl
 
-    grad = ufl.grad(c)
-    residual = -ufl.div(diffusivity * grad)
+    flux = diffusivity * ufl.grad(c)
+    residual = -ufl.div(flux)
     if context.axisymmetric:
-        residual = residual - diffusivity * grad[0] / context.radius
+        residual = residual - flux[0] / context.radius
     return residual
 
 

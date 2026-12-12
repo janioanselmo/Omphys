@@ -30,8 +30,10 @@ from omphys.application.dto.schema import (
     MaterialFileDoc,
     MeshDoc,
     ModelDoc,
+    OrientationDoc,
     OutputDoc,
     PhysicsDoc,
+    PrincipalValueDoc,
     ProbeDoc,
     PropertyDoc,
     QuantityText,
@@ -63,18 +65,27 @@ from omphys.domain.expressions import (
     Scope,
     Table,
     check,
+    constant_value,
 )
 from omphys.domain.geometry import Boundary, CellShape, Geometry, MeshSize, MeshSpec, Region, Space
 from omphys.domain.materials import (
+    Angle2D,
+    Axes3D,
     ConstantModel,
+    EulerZYX,
     ExpressionModel,
     Extrapolation,
+    Identity,
     Material,
     MaterialId,
+    Orientation,
+    PrincipalModel,
     Property,
     PropertyModel,
     Reference,
+    ScalarModel,
     TabulatedModel,
+    TensorModel,
     ValidityRange,
 )
 from omphys.domain.model import MaterialAssignment, ModelValidationError, SimulationModel
@@ -353,7 +364,23 @@ def to_reference(key: str, doc: ReferenceDoc) -> Reference:
 
 
 def to_property_model(doc: PropertyDoc) -> PropertyModel:
-    """Convert the value, table or expression of a property document."""
+    """Convert the value, table, expression, tensor or principal values of a property document."""
+    if doc.tensor is not None:  # ADR 0048
+        return TensorModel(
+            tuple(tuple(ConstantModel(quantity(c)) for c in row) for row in doc.tensor)
+        )
+    if doc.principal is not None:
+        values = tuple(
+            _scalar_model(v if isinstance(v, PrincipalValueDoc) else PrincipalValueDoc(value=v))
+            for v in doc.principal
+        )
+        orientation = Identity() if doc.orientation is None else to_orientation(doc.orientation)
+        return PrincipalModel(values, orientation)
+    return _scalar_model(doc)
+
+
+def _scalar_model(doc: PropertyDoc | PrincipalValueDoc) -> ScalarModel:
+    """Convert a constant ``value``, a ``table`` or an ``expression``."""
     if doc.value is not None:
         return ConstantModel(quantity(doc.value))
     if doc.expression is not None:  # ADR 0045
@@ -375,6 +402,55 @@ def to_property_model(doc: PropertyDoc) -> PropertyModel:
     )
 
 
+def to_orientation(doc: OrientationDoc) -> Orientation:
+    """Convert an orientation (ADR 0048): an angle (2D), two axes or three angles (3D).
+
+    Raises
+    ------
+    DomainError
+        If a value is neither a quantity nor an expression, ``angles`` does not
+        have three items, or constant axes are zero or not orthogonal.
+    """
+    if doc.angle is not None:
+        return Angle2D(_angle(doc.angle))
+    if doc.axes is not None:
+        return Axes3D(
+            tuple(_component(c) for c in doc.axes.e1),
+            tuple(_component(c) for c in doc.axes.e2),
+        )
+    angles = doc.angles or []
+    if len(angles) != 3:
+        msg = f"'angles' needs three angles [alpha, beta, gamma] (Z-Y'-X''), got {len(angles)}"
+        raise InvariantViolationError(msg)
+    alpha, beta, gamma = (_angle(a) for a in angles)
+    return EulerZYX(alpha, beta, gamma)
+
+
+def _angle(value: QuantityText | ExpressionDoc) -> Quantity | Expression:
+    """Read an angle: a quantity (``"30 deg"``; a bare number is in rad) or an expression."""
+    if isinstance(value, ExpressionDoc):
+        text = value.expression
+    elif isinstance(value, str):
+        try:
+            return Quantity.parse(value)
+        except DomainError:
+            text = value
+    else:
+        return quantity(value)
+    expression = Expression.parse(text)
+    folded = constant_value(expression)
+    return expression if folded is None else Quantity.dimensionless(folded)
+
+
+def _component(value: float | str) -> float | Expression:
+    """Read a component of a direction: a number, or an expression of the coordinates."""
+    if not isinstance(value, str):
+        return float(value)
+    expression = Expression.parse(value)
+    folded = constant_value(expression)
+    return expression if folded is None else folded
+
+
 def to_property(name: str, doc: PropertyDoc, *, default_reference: str) -> Property:
     """Convert a property document; ``default_reference`` is used when it cites none."""
     return Property(
@@ -391,7 +467,8 @@ def to_property(name: str, doc: PropertyDoc, *, default_reference: str) -> Prope
 def to_library_material(doc: MaterialFileDoc) -> Material:
     """Convert a material library file, enforcing RNF-04.
 
-    Every property must cite a reference and give a validity range.
+    Every property must cite a reference and give a validity range; an
+    anisotropic one is given by principal values without orientation (ADR 0048).
 
     Raises
     ------
@@ -399,6 +476,13 @@ def to_library_material(doc: MaterialFileDoc) -> Material:
         If the material is invalid or a property lacks a reference or a range.
     """
     for name, prop in doc.properties.items():
+        if prop.tensor is not None or prop.orientation is not None:
+            msg = (
+                f"property {name}: a library gives an anisotropic property by its 'principal' "
+                "values in the material's own axes; 'tensor' and 'orientation' belong to the "
+                "model, which places the material (ADR 0048)"
+            )
+            raise InvariantViolationError(msg)
         if prop.reference is None:
             msg = f"property {name} must cite a reference (RNF-04)"
             raise InvariantViolationError(msg)
@@ -670,7 +754,14 @@ class _Converter:
             self.attempt((*where, "references", key), to_reference, key, ref_doc)
             for key, ref_doc in doc.references.items()
         ]
-        if any(item is None for item in [*props, *refs]):
+        orientation = (
+            None
+            if doc.orientation is None
+            else self.attempt((*where, "orientation"), to_orientation, doc.orientation)
+        )
+        if any(item is None for item in [*props, *refs]) or (
+            doc.orientation is not None and orientation is None
+        ):
             return None
         props_ok = [p for p in props if p is not None]
         refs_ok = [r for r in refs if r is not None]
@@ -693,6 +784,8 @@ class _Converter:
                     tuple(props_ok),
                     tuple(refs_ok),
                 )
+            if orientation is not None:
+                material = _oriented(material, orientation, doc)
             return MaterialAssignment(
                 Identifier(label), material, tuple(Identifier(r) for r in doc.regions)
             )
@@ -1168,6 +1261,35 @@ def _output(doc: OutputDoc) -> OutputSettings:
 def _length(value: QuantityText) -> Quantity:
     """Read a probe coordinate, which must be a length (a bare number is not)."""
     return quantity(value).require_dimension("m", name="probe coordinate")
+
+
+def _oriented(material: Material, orientation: Orientation, doc: MaterialDoc) -> Material:
+    """Apply a material entry's ``orientation`` to its principal properties (ADR 0048).
+
+    A property given in the entry with its own ``orientation`` keeps it.
+
+    Raises
+    ------
+    InvariantViolationError
+        If the material has no property given by principal values.
+    """
+    own = {
+        name
+        for name, value in doc.properties.items()
+        if isinstance(value, PropertyDoc) and value.orientation is not None
+    }
+    principal = [p for p in material.properties if isinstance(p.model, PrincipalModel)]
+    if not principal:
+        msg = (
+            f"material {material.id}: 'orientation' places the local axes of properties given "
+            "by 'principal' values, and it has none"
+        )
+        raise InvariantViolationError(msg)
+    return material.with_overrides(
+        replace(p, model=p.model.with_orientation(orientation))
+        for p in principal
+        if str(p.name) not in own and isinstance(p.model, PrincipalModel)
+    )
 
 
 def _model_property(name: str, value: PropertyDoc | QuantityText) -> Property:

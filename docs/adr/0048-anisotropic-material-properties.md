@@ -1,6 +1,7 @@
 # ADR 0048: Anisotropic material properties: second-order tensors given in full or by principal values and local axes
 
-- **Status:** Accepted (pre-approved, 2026-12-09)
+- **Status:** Accepted (pre-approved, 2026-12-09); implemented 2026-12-12 (domain, schema,
+  checks, manifest, heat, bioheat, electric, electrostatics, Joule, species)
 - **Date:** 2026-12-11
 - **Ticket:** `ANISOTROPIC_PROPERTIES` (RF-08, mandatory: "constant, tabulated, anisotropic or
   dependent on variables")

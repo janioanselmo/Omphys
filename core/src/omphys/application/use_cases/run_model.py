@@ -34,6 +34,7 @@ from omphys.application.ports.simulation import (
     SolveResult,
 )
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.domain.materials import PrincipalModel, TensorModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup, RecordedSpecification
 from omphys.domain.results import LineProbe, PointProbe, Probe
@@ -455,6 +456,7 @@ def _run_model(
         "platform": platform.platform(),
         "mesh": {"cells": mesh.cells, "vertices": mesh.vertices},
         "physics": {str(setup.label): _physics_entry(setup) for setup in model.physics},
+        **({"anisotropic_materials": aniso} if (aniso := anisotropic_entry(model)) else {}),
         **({"geometry": dict(mesh.report)} if mesh.report else {}),
         "engine": dict(result.info),
         "fields": [_field_entry(f) for f in result.fields],
@@ -475,6 +477,31 @@ def _run_model(
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
     return RunReport(validation, output_dir, mesh, result, (), manifest)
+
+
+def anisotropic_entry(model: SimulationModel) -> dict[str, Any]:
+    """Manifest entry of the anisotropic properties (ADR 0048, section 4), by material label.
+
+    Each tensor property with its regions, as given (the matrix, or the principal
+    values and the orientation) and, for constant principal values with a
+    constant orientation, the global matrix in SI (``matrix_si``). Empty when
+    every property is a scalar.
+    """
+    entry: dict[str, Any] = {}
+    dimension = model.geometry.space.dimension
+    for assignment in model.materials:
+        for prop in assignment.material.properties:
+            model_ = prop.model
+            if not isinstance(model_, TensorModel | PrincipalModel):
+                continue
+            item: dict[str, Any] = {
+                "regions": [str(r) for r in assignment.regions],
+                **model_.describe(),
+            }
+            if isinstance(model_, PrincipalModel) and model_.is_constant and dimension > 1:
+                item["matrix_si"] = [list(row) for row in model_.matrix(dimension)]
+            entry.setdefault(str(assignment.label), {})[str(prop.name)] = item
+    return entry
 
 
 def _physics_entry(setup: PhysicsSetup) -> dict[str, Any]:

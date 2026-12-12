@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "omphys-electric"
 version = "0.1.0"
-description = "Omphys physics module: electric currents in conductors (stationary, quasi-static)."
+description = "Omphys physics module: electric currents in conductors and electrostatics in dielectrics."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
@@ -17,7 +17,7 @@ authors = [
   { name = "Guilherme Brasil Pintarelli" },
   { name = "Daniela Ota Hisayasu Suzuki" },
 ]
-keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "electric currents", "conductors", "Joule"]
+keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "electric currents", "conductors", "Joule", "electrostatics", "capacitance"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Education",
@@ -40,10 +40,12 @@ electric = "omphys_electric.manifest:MANIFEST"
 # One entry per physics interface (ADR 0012); the name must match the interface name.
 [project.entry-points."omphys.physics"]
 electric_currents = "omphys_electric.domain.electric_currents:ELECTRIC_CURRENTS"
+electrostatics = "omphys_electric.domain.electrostatics:ELECTROSTATICS"
 
 # FEniCSx weak form of each physics, by physics name (ADR 0013).
 [project.entry-points."omphys.fenicsx"]
 electric_currents = "omphys_electric.infrastructure.fenicsx:ELECTRIC_FENICSX"
+electrostatics = "omphys_electric.infrastructure.fenicsx:ELECTROSTATICS_FENICSX"
 
 [project.urls]
 Homepage = "https://github.com/janioanselmo/Omphys"

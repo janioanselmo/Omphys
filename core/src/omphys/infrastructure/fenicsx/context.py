@@ -17,11 +17,20 @@ from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
 from omphys.domain.materials import (
+    TENSOR_MODELS,
+    Angle2D,
+    Axes3D,
     ConstantModel,
+    EulerZYX,
     ExpressionModel,
     Extrapolation,
     Material,
+    Orientation,
+    PrincipalModel,
+    ScalarModel,
     TabulatedModel,
+    TensorModel,
+    scalar_parts,
 )
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
@@ -1333,35 +1342,51 @@ class FenicsxContext:
             models.append((region, material, prop.model))
         return models
 
+    def _scalar_models(self, name: str) -> list[tuple[Identifier, Material, ScalarModel]]:
+        """(region, material, scalar model): the property, or each principal value (ADR 0048)."""
+        return [
+            (region, material, part)
+            for region, material, model in self._property_models(name)
+            for part in scalar_parts(model)
+        ]
+
     def material_tables(self, name: str) -> tuple[TabulatedModel, ...]:
         """Tables of a property over the physics' regions (empty if it is constant everywhere).
 
         A formulation uses this to know whether a property depends on a field
-        (then its terms are nonlinear, see :meth:`material_expression`).
+        (then its terms are nonlinear, see :meth:`material_expression`). The
+        principal values of an anisotropic property count (ADR 0048).
         """
-        return tuple(m for _, _, m in self._property_models(name) if isinstance(m, TabulatedModel))
+        models = self._scalar_models(name)
+        return tuple(m for _, _, m in models if isinstance(m, TabulatedModel))
 
     def material_expressions(self, name: str) -> tuple[ExpressionModel, ...]:
         """Expressions of a property over the physics' regions (ADR 0045); empty if none."""
-        models = self._property_models(name)
+        models = self._scalar_models(name)
         return tuple(m for _, _, m in models if isinstance(m, ExpressionModel))
 
     def material_varies(self, name: str) -> bool:
-        """Whether a property is tabulated or an expression in some region (ADR 0045).
+        """Whether a property (or a principal value) is tabulated or an expression somewhere.
 
-        Then a formulation builds it with :meth:`material_expression`; otherwise
-        :meth:`material_field` gives the cell-wise constants.
+        Then a formulation builds it with :meth:`material_expression` (or
+        :meth:`material_tensor_expression`); otherwise :meth:`material_field`
+        (:meth:`material_tensor_field`) gives the cell-wise constants (ADR 0045, 0048).
         """
-        return any(not isinstance(m, ConstantModel) for _, _, m in self._property_models(name))
+        return any(not isinstance(m, ConstantModel) for _, _, m in self._scalar_models(name))
+
+    def material_is_tensor(self, name: str) -> bool:
+        """Whether some region gives the property as a tensor or principal values (ADR 0048)."""
+        return any(isinstance(m, TENSOR_MODELS) for _, _, m in self._property_models(name))
 
     def material_reads(self, name: str) -> frozenset[str]:
         """Names a property reads over the physics' regions (ADR 0045).
 
         The variable of each table and the fields, state and global variables of
-        each expression, plus ``"t"`` when an expression reads the time.
+        each expression, plus ``"t"`` when an expression reads the time; for an
+        anisotropic property, those of its principal values (ADR 0048).
         """
         found: set[str] = set()
-        for _, _, model in self._property_models(name):
+        for _, _, model in self._scalar_models(name):
             found.update(str(v) for v in model.variables)
             if isinstance(model, ExpressionModel) and (
                 Dependence.TIME in model.expression.depends_on()
@@ -1396,10 +1421,12 @@ class FenicsxContext:
         SimulationError
             If a region's material lacks the property, or the property is
             tabulated or an expression of time or of a field (use
-            :meth:`material_expression`, and :meth:`material_nonlinear` to place it).
+            :meth:`material_expression`, and :meth:`material_nonlinear` to place it),
+            or a tensor (use :meth:`material_tensor_field`, ADR 0048).
         """
         from dolfinx import fem
 
+        self._refuse_tensor(name, "material_field", "material_tensor_field")
         space = fem.functionspace(self.mesh, ("DG", 0))
         values = fem.Function(space, name=name)
         expression: Any = values
@@ -1466,11 +1493,13 @@ class FenicsxContext:
         ------
         SimulationError
             If a material lacks the property, a table or an expression depends
-            on a variable not in ``fields``, or a table refuses extrapolation
-            (not supported).
+            on a variable not in ``fields``, a table refuses extrapolation
+            (not supported), or the property is a tensor (use
+            :meth:`material_tensor_expression`, ADR 0048).
         """
         from dolfinx import fem
 
+        self._refuse_tensor(name, "material_expression", "material_tensor_expression")
         fields = self._merged(fields)
         space = fem.functionspace(self.mesh, ("DG", 0))
         constant = fem.Function(space, name=name)
@@ -1496,6 +1525,195 @@ class FenicsxContext:
             expression = expression + indicator * interpolate_table(model, fields[variable])
         constant.x.scatter_forward()
         return expression
+
+    def _refuse_tensor(self, name: str, helper: str, tensor_helper: str) -> None:
+        """Raise if a property is anisotropic: a scalar helper must not read it (ADR 0048)."""
+        for _, material, model in self._property_models(name):
+            if isinstance(model, TENSOR_MODELS):
+                msg = (
+                    f"material {material.id}: {name} is anisotropic (a tensor, ADR 0048), "
+                    f"and physics {self.setup.label} reads it as a scalar here ({helper}; "
+                    f"a formulation that supports tensors uses {tensor_helper})"
+                )
+                raise SimulationError(msg)
+
+    def material_tensor_field(self, name: str) -> Any:
+        """Tensor of an anisotropic material property over the physics' regions (ADR 0048).
+
+        A ``d x d`` UFL matrix (``d`` the size of the gradient): ``R diag(k_1, ...,
+        k_d) R^T`` for principal values (the columns of ``R`` the normalised local
+        axes, in UFL, so an orientation that varies in space works), the matrix
+        for a full tensor (its ``(r, z)`` block on axisymmetric models), and
+        ``k I`` for a region that gives a scalar. Regions with constant matrices
+        share a cell-wise (DG0) tensor function; the others add their matrix times
+        the region's indicator. Where no region gives a tensor, the result is
+        :meth:`material_field`'s scalar, so isotropic forms are unchanged
+        (``K * grad(u)`` is then ``k grad(u)``).
+
+        Raises
+        ------
+        SimulationError
+            As :meth:`material_field`: a value (or principal value) that is
+            tabulated or reads time or a field.
+        """
+        if not self.material_is_tensor(name):
+            return self.material_field(name)
+        return self._tensor(name, None)
+
+    def material_tensor_expression(self, name: str, fields: Mapping[str, Any]) -> Any:
+        """Tensor of an anisotropic property whose principal values may read fields (ADR 0048).
+
+        As :meth:`material_tensor_field`, with principal values tabulated in, or
+        expressions of, the fields given and those of the other physics (as
+        :meth:`material_expression`). Where no region gives a tensor, the
+        result is :meth:`material_expression`'s scalar.
+
+        Raises
+        ------
+        SimulationError
+            As :meth:`material_expression`.
+        """
+        if not self.material_is_tensor(name):
+            return self.material_expression(name, fields)
+        return self._tensor(name, self._merged(fields))
+
+    @staticmethod
+    def along(value: Any, direction: Any) -> Any:
+        """Directional value ``(u . K u) / |u|^2`` of a tensor along ``u`` (ADR 0048).
+
+        The scalar a stabilisation parameter (SUPG) needs: ``k`` itself for a
+        scalar, exact for a flow along a principal axis, ``tr(K)/d`` where ``u`` is
+        zero.
+        """
+        import ufl
+
+        if ufl.shape(value) == ():
+            return value
+        norm2 = ufl.dot(direction, direction)
+        safe = ufl.conditional(ufl.gt(norm2, 0), norm2, 1.0)
+        mean = ufl.tr(value) / ufl.shape(value)[0]
+        return ufl.conditional(
+            ufl.gt(norm2, 0), ufl.dot(direction, value * direction) / safe, mean
+        )
+
+    def _tensor(self, name: str, fields: dict[str, Any] | None) -> Any:
+        """Build the tensor of ``material_tensor_field`` (``fields=None``) or ``_expression``."""
+        import numpy as np
+        from dolfinx import fem
+
+        d = self.mesh.geometry.dim
+        space = fem.functionspace(self.mesh, ("DG", 0, (d, d)))
+        constant = fem.Function(space, name=name)
+        blocks = constant.x.array.reshape(-1, d * d)
+        expression: Any = constant
+        for region, material, model in self._property_models(name):
+            cells = self.cell_tags.find(self.region_tag(region))
+            matrix = _constant_matrix(model, d)
+            if matrix is not None:
+                blocks[cells] = np.asarray(matrix, dtype=float).ravel()
+                continue
+            value = self._varying_tensor(material, name, model, d, fields)
+            expression = expression + self._region_indicator(cells) * value
+        constant.x.scatter_forward()
+        return expression
+
+    def _varying_tensor(
+        self,
+        material: Material,
+        name: str,
+        model: Any,
+        d: int,
+        fields: dict[str, Any] | None,
+    ) -> Any:
+        """UFL matrix of a property that varies: a scalar times I, or rotated principal values."""
+        import ufl
+
+        if not isinstance(model, PrincipalModel):  # a varying scalar (a tensor is constant)
+            return self._scalar_ufl(material, name, model, fields) * ufl.Identity(d)
+        values = [self._scalar_ufl(material, name, v, fields) for v in model.values[:d]]
+        rotation = self._rotation_ufl(material, name, model.orientation, d)
+        return ufl.as_matrix(
+            [
+                [
+                    sum(rotation[i][k] * values[k] * rotation[j][k] for k in range(d))
+                    for j in range(d)
+                ]
+                for i in range(d)
+            ]
+        )
+
+    def _scalar_ufl(
+        self, material: Material, name: str, model: ScalarModel, fields: dict[str, Any] | None
+    ) -> Any:
+        """UFL of one scalar value; ``fields=None`` refuses what reads time or a field."""
+        if isinstance(model, ConstantModel):
+            return self.constant(model.value)
+        if fields is None and (
+            isinstance(model, TabulatedModel)
+            or model.expression.fields
+            or Dependence.TIME in model.expression.depends_on()
+        ):
+            what = (
+                f"tabulated in {model.variable}"
+                if isinstance(model, TabulatedModel)
+                else f"an expression of time or of a field ({model.expression})"
+            )
+            msg = (
+                f"material {material.id}: a principal value of {name} is {what}; the "
+                f"physics {self.setup.label} needs it constant here, or varying only in space"
+            )
+            raise SimulationError(msg)
+        if isinstance(model, ExpressionModel):
+            try:
+                return self._expression_ufl(model, fields or {})
+            except SimulationError as error:
+                msg = f"material {material.id}: {name}: {error}"
+                raise SimulationError(msg) from error
+        assert fields is not None
+        self._check_table(material, name, model, fields)
+        return interpolate_table(model, fields[str(model.variable)])
+
+    def _rotation_ufl(
+        self, material: Material, name: str, orientation: Orientation, d: int
+    ) -> list[list[Any]]:
+        """Columns of ``R`` (the local axes) as nested lists of UFL or floats."""
+        import ufl
+
+        if isinstance(orientation, Angle2D):
+            angle = self._orientation_value(orientation.angle)
+            c, s = ufl.cos(angle), ufl.sin(angle)
+            return [[c, -s], [s, c]]
+        if isinstance(orientation, Axes3D):
+            e1 = ufl.as_vector([self._orientation_value(c) for c in orientation.e1])
+            e2 = ufl.as_vector([self._orientation_value(c) for c in orientation.e2])
+            e1, e2 = e1 / ufl.sqrt(ufl.dot(e1, e1)), e2 / ufl.sqrt(ufl.dot(e2, e2))
+            e3 = ufl.cross(e1, e2)
+            note = (
+                f"material {material.id}: the local axes of {name} vary in space; they are "
+                "normalised, and keeping them orthogonal is the model's responsibility "
+                "(ADR 0048)"
+            )
+            if note not in self.notes:
+                self.notes.append(note)
+            return [[e1[i], e2[i], e3[i]] for i in range(3)]
+        if isinstance(orientation, EulerZYX):
+            a, b, g = (self._orientation_value(x) for x in orientation.angles)
+            ca, sa, cb, sb = ufl.cos(a), ufl.sin(a), ufl.cos(b), ufl.sin(b)
+            cg, sg = ufl.cos(g), ufl.sin(g)
+            rz = ufl.as_matrix([[ca, -sa, 0], [sa, ca, 0], [0, 0, 1]])
+            ry = ufl.as_matrix([[cb, 0, sb], [0, 1, 0], [-sb, 0, cb]])
+            rx = ufl.as_matrix([[1, 0, 0], [0, cg, -sg], [0, sg, cg]])
+            r = ufl.dot(ufl.dot(rz, ry), rx)
+            return [[r[i, j] for j in range(3)] for i in range(3)]
+        return [[1.0 if i == j else 0.0 for j in range(d)] for i in range(d)]
+
+    def _orientation_value(self, value: Quantity | Expression | float) -> Any:
+        """UFL of an angle (in rad) or a direction component; expressions read only space."""
+        if isinstance(value, Expression):
+            return to_ufl(value, UflScope(self.coordinates, self.time, {}))
+        if isinstance(value, Quantity):
+            return self.constant(value)
+        return self.constant(Quantity.dimensionless(value))
 
     def material_integral(
         self, names: Iterable[str], fields: Mapping[str, Any], reference: float
@@ -1611,3 +1829,20 @@ class FenicsxContext:
             [self.facet_tags.find(self.facet_tag(b)) for b in boundaries]
         ).astype(np.int32)
         return fem.locate_dofs_topological(space, self.dimension - 1, facets)
+
+
+def _constant_matrix(model: Any, d: int) -> list[list[float]] | None:
+    """SI matrix of a property that is the same in every cell of a region; else ``None``.
+
+    ``k I`` for a constant scalar, the ``d x d`` block of a full tensor (the
+    ``(r, z)`` block of an axisymmetric ``(r, z, theta)`` one), ``R diag(k) R^T`` for
+    constant principal values with a constant orientation (ADR 0048).
+    """
+    if isinstance(model, ConstantModel):
+        k = model.value.si_value
+        return [[k if i == j else 0.0 for j in range(d)] for i in range(d)]
+    if isinstance(model, TensorModel):
+        return [list(row[:d]) for row in model.matrix[:d]]
+    if isinstance(model, PrincipalModel) and model.is_constant:
+        return [list(row) for row in model.matrix(d)]
+    return None

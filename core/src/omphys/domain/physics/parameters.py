@@ -113,6 +113,11 @@ class ParameterSpec:
         Fields whose derivatives (``diff``, ``grad``) an expression of this
         parameter may use, besides those of the scope it is checked in (ADR
         0026). Empty by default.
+    tensor : bool, optional
+        For a material property: whether it may be anisotropic, a symmetric
+        tensor given in full or by principal values and local axes (RF-08,
+        ADR 0048). The bounds then apply to its eigenvalues (or to each
+        principal value). ``False`` by default: a tensor is refused.
 
     Raises
     ------
@@ -139,6 +144,7 @@ class ParameterSpec:
     default: Quantity | None = None
     tests: tuple[str, ...] = ()
     derivatives: tuple[str, ...] = ()
+    tensor: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -155,6 +161,7 @@ class ParameterSpec:
                     ("varies_in", bool(self.varies_in)),
                     ("needed_by_transient", self.needed_by_transient),
                     ("default", self.default is not None),
+                    ("tensor", self.tensor),
                 )
                 if given
             ]

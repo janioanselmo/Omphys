@@ -1,6 +1,6 @@
-"""Domain of the electric module: the declarative ``ELECTRIC_CURRENTS`` physics interface.
+"""Domain of the electric module: the ``ELECTRIC_CURRENTS`` and ``ELECTROSTATICS`` physics.
 
-Pure Python: never imports the FEM engine. The weak form lives in
+Pure Python: never imports the FEM engine. The weak forms live in
 ``omphys_electric.infrastructure.fenicsx``.
 """
 
@@ -9,5 +9,12 @@ from omphys_electric.domain.electric_currents import (
     FORMULATION,
     electroquasistatic,
 )
+from omphys_electric.domain.electrostatics import ELECTROSTATICS, floating_conductors
 
-__all__ = ["ELECTRIC_CURRENTS", "FORMULATION", "electroquasistatic"]
+__all__ = [
+    "ELECTRIC_CURRENTS",
+    "ELECTROSTATICS",
+    "FORMULATION",
+    "electroquasistatic",
+    "floating_conductors",
+]

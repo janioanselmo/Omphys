@@ -944,6 +944,7 @@ materials:
   uniform field; near `v = 0` its derivative is large, and a model that needs a
   smooth one writes `sqrt(dot(v, v) + e^2)`.
 - **Which properties.** `electrical_conductivity` (`electric_currents`),
+  `relative_permittivity` (`electrostatics`, ADR 0049),
   `thermal_conductivity` (`heat_transfer`) and `diffusivity` (species) take any
   expression. Every other property of every physics takes an expression of the
   coordinates and parameters only (it may then vary in space in any form);
@@ -952,6 +953,83 @@ materials:
   tabulated `density`/`heat_capacity` (ADR 0024), nor as the reference
   conductivity of streamline stabilisation when it reads the temperature, `t`
   or a variable.
+
+## Anisotropic material properties
+
+Where the physics allows it, a property may be a symmetric tensor (ADR 0048,
+RF-08): `thermal_conductivity` (`heat_transfer`, `bioheat`),
+`electrical_conductivity` (`electric_currents`, `joule_heating`),
+`relative_permittivity` (`electric_currents` electroquasistatic, `electrostatics`)
+and `diffusivity` (species). Any other property refuses a tensor, naming the
+material, the property and the physics. Two forms, beside `value`, `table` and
+`expression`:
+
+```yaml
+materials:
+  crystal:                       # full tensor, in the model's axes (constants)
+    regions: sample
+    properties:
+      thermal_conductivity:
+        tensor:
+          - ["12 W/(m*K)", "3 W/(m*K)", "0 W/(m*K)"]
+          - ["3 W/(m*K)", "8 W/(m*K)", "0 W/(m*K)"]
+          - ["0 W/(m*K)", "0 W/(m*K)", "5 W/(m*K)"]
+
+  ply_45:                        # principal values along local axes, then placed
+    regions: ply_2
+    orientation: {angle: 45 deg} # 2D: axis 1 from x (or r) towards y (or z)
+    properties:
+      thermal_conductivity: {principal: ["5 W/(m*K)", "0.5 W/(m*K)"]}
+
+  muscle:                        # 3D, axes that vary in space
+    regions: muscle
+    orientation:
+      axes: {e1: ["cos(atan2(y, x))", "sin(atan2(y, x))", 0], e2: [0, 0, 1]}
+    properties:
+      electrical_conductivity:
+        principal:
+          - {table: {temperature: ["300 K", "320 K"], value: ["0.50 S/m", "0.55 S/m"]}}
+          - "0.08 S/m"
+          - "0.08 S/m"
+```
+
+- **`tensor`**: a square matrix of quantities, 2 x 2 in plane 2D, 3 x 3 in 3D;
+  symmetric within `1e-12 max|K|` (else refused naming the entry); its
+  eigenvalues meet the scalar bounds (positive definite where the scalar must be
+  `> 0`, semi-definite where it may be 0). Constants only.
+- **`principal`**: 2 (2D) or 3 (3D) values along the local axes 1, 2(, 3), each a
+  quantity or `{value | table | expression}`, checked as a scalar would be; a
+  value that reads the own field goes to Newton's residual, as for a scalar.
+- **`orientation`**, on the material entry (all its `principal` properties) or
+  on one property (which then overrides the entry's): `{angle: ...}` in 2D and
+  axisymmetric models; `{axes: {e1: [...], e2: [...]}}` (recommended; normalised,
+  `e3 = e1 x e2`; constant axes must be orthogonal within 1e-8 rad) or
+  `{angles: [alpha, beta, gamma]}` (intrinsic rotations about z, then the new y,
+  then the new x: Z-Y'-X'') in 3D. Angles in any pint unit (a bare number is in
+  rad). Components and angles may be expressions of the coordinates and
+  parameters only (no field, variable or `t`); varying axes are normalised by the
+  solver and keeping them orthogonal is the model's responsibility (a run note
+  says so). Without `orientation` the local axes are the model's axes.
+- **1D** models refuse a tensor. **Axisymmetric** models take a 2 x 2 tensor in
+  (r, z), or 3 x 3 in (r, z, theta) with `K_r_theta = K_z_theta = 0` (helical
+  anisotropy is refused; `K_theta_theta` does not enter the solution), or 2 or 3
+  principal values with an `angle` from r towards z.
+- A **library** file may give `principal` values (in the material's own axes),
+  never `tensor` nor `orientation`: the model places the material, so two plies
+  of one library material are two `materials:` entries with different
+  `orientation`.
+- **Physics.** The weak forms use `K grad(u)`; a prescribed normal flux is
+  `-n . K grad(u)` and an insulated face is `n . K grad(u) = 0`, which with
+  off-diagonal terms is not `du/dn = 0`. Derived fields use the tensor
+  (`current_density = -sigma grad V`, `electric_displacement`, the energy
+  density `E . D / 2`); Joule heating is `E . sigma E`; SUPG uses the value along
+  the velocity, `u . K u / |u|^2`. Consistent boundary flows are unchanged.
+- The run manifest lists, under `anisotropic_materials`, each tensor property by
+  material entry with its regions, as given (matrix, or principal values and
+  orientation) and, for constant principal values, the global matrix in SI
+  (`matrix_si`).
+
+A worked example: [Model an anisotropic material](../how-to/model-an-anisotropic-material.md).
 
 ## Global variables and events
 
