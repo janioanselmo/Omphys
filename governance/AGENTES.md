@@ -29,6 +29,10 @@ escopo**; o resto está aqui: "Siga `governance/AGENTES.md`".
 - **FEniCSx no WSL2:** `wsl -d Ubuntu-26.04 -- bash -lc '~/.local/bin/micromamba run -n omphys <cmd>'`.
   O ambiente tem o checkout principal instalado em modo editável: num worktree, pôr no
   `PYTHONPATH` o `core/src` e todos os `modules/*/src` **do worktree**.
+- **Laços de espera (Jânio, 12/12/2026):** todo laço em segundo plano (esperar CI, log, arquivo)
+  tem prazo (`timeout 2h bash -c '...'` ou contagem de voltas), termina sozinho quando a condição
+  não pode mais acontecer (PR fechado, processo morto) e é encerrado por quem o criou antes de
+  entregar o relatório. Conferir com `scripts/session.py procs` (quando existir).
 - **MPI (WSL compartilhado):** no máximo 2 processos (`mpirun -n 2`), o script ou o pytest como
   argumento do `mpirun`, sempre sob `timeout`; `UCX_TLS=self,sm,tcp`. Nunca `pkill` de nome
   genérico (mata a rodada de outro agente); parar só os próprios processos, pelo PID.
