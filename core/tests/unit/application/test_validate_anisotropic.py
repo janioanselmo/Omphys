@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ import pytest
 
 from omphys.application.dto.convert import to_library_material
 from omphys.application.dto.schema import MaterialFileDoc
+from omphys.application.use_cases.run_model import anisotropic_entry
 from omphys.application.use_cases.validate_model import validate_model
 from omphys.domain.expressions import Expression
 from omphys.domain.materials import (
@@ -283,3 +285,15 @@ def test_a_library_gives_principal_values_without_orientation() -> None:
         )
     with pytest.raises(InvariantViolationError, match="belong to the model"):
         to_library_material(library_file({"tensor": [[f"1 {W}", f"0 {W}"], [f"0 {W}", f"1 {W}"]]}))
+
+
+def test_the_manifest_lists_anisotropic_properties() -> None:
+    data = model("2d", {"principal": [f"10 {W}", f"1 {W}"]}, orientation={"angle": "90 deg"})
+    report = run(data)
+    assert report.ok, messages(report)
+    entry = anisotropic_entry(report.model)["ply"]["thermal_conductivity"]
+    assert entry["regions"] == ["plate"]
+    assert entry["orientation"] == {"angle_rad": pytest.approx(math.pi / 2)}
+    assert entry["matrix_si"][0][0] == pytest.approx(1.0)
+    assert entry["matrix_si"][1][1] == pytest.approx(10.0)
+    assert anisotropic_entry(run(model("2d", f"1 {W}")).model) == {}

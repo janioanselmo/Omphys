@@ -50,7 +50,9 @@ physics:
       - {{type: concentration, boundaries: fixed, concentration: 0 mol/m^3}}
       - {{type: molar_flux, boundaries: fed, molar_flux: 0 mol/(m^2*s)}}
     sources:
-      - {{type: advection, velocity_x: {{expression: "1[m/s] + 0.5[1/s]*x"}}, velocity_y: 0.5 m/s{supg}}}
+      - type: advection
+        velocity_x: {{expression: "1[m/s] + 0.5[1/s]*x"}}
+        velocity_y: 0.5 m/s{supg}
       - {{type: reaction, rate_constant: 2 1/s}}
 studies:
   main: {{steps: [{{type: stationary}}]}}
@@ -112,7 +114,7 @@ def _errors(path: Path, degree: int) -> tuple[float, float]:
 def test_l2_rates_with_a_rotated_diffusivity(
     degree: int, supg: str, write_model: Callable[[str, str], Path]
 ) -> None:
-    stabilization = ", streamline_stabilization: 0" if supg == "off" else ""
+    stabilization = "\n        streamline_stabilization: 0" if supg == "off" else ""
     errors, sizes = [], []
     for n in (8, 16, 32):
         name = f"aniso_species_{supg}_p{degree}_{n}"

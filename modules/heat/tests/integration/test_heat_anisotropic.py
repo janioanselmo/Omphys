@@ -265,8 +265,10 @@ CASES = {  # space, primitive, size, origin, fixed, fed, material, mesh division
 
 
 def _rates(errors: list[float], sizes: list[float]) -> list[float]:
-    pairs = zip(zip(errors, sizes, strict=True), zip(errors[1:], sizes[1:], strict=True))
-    return [math.log(e0 / e1) / math.log(h0 / h1) for (e0, h0), (e1, h1) in pairs]
+    return [
+        math.log(errors[i] / errors[i + 1]) / math.log(sizes[i] / sizes[i + 1])
+        for i in range(len(errors) - 1)
+    ]
 
 
 @pytest.mark.parametrize("degree", [1, 2])

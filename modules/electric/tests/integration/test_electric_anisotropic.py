@@ -131,10 +131,8 @@ def _errors(path: Path, space: str, degree: int, statics: bool) -> tuple[float, 
     domain = context.mesh
     x = ufl.SpatialCoordinate(domain)
     exact = _exact(space, x)
-    if statics:
-        tensor = _permittivity()
-    else:
-        tensor = ufl.as_matrix(SIGMA_3D if space == "3d" else SIGMA_2D)
+    matrix = SIGMA_3D if space == "3d" else SIGMA_2D
+    tensor = _permittivity() if statics else ufl.as_matrix(matrix)
     flux = tensor * ufl.grad(exact)
     v = ufl.TestFunction(forms.space)
     rhs = forms.L - ufl.div(flux) * v * context.dx()
