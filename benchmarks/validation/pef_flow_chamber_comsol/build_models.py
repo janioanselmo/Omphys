@@ -113,14 +113,15 @@ MICRO_PROBES = {
 # within a few ns of the rising edge and the conductivity reads the pore density through
 # an explicit predictor (ADR 0042): a 10 ns step overshoots there (a spurious ring of
 # pores near the pole at 300 V, ten times the pores at 500 V), so the "_e" variants take
-# a finer step on the edges (EP_EDGE).
+# a finer step on the edges (EP_EDGE). At 500 V, 1 ns and 0.5 ns agree to 1e-4 in Vm and
+# log10 Nt at the pole after the first edge.
 EP_VARIANTS: dict[str, tuple[int, str, str, str | None]] = {
     "ep_L1": (1, "10 ns", "10 us", None),
     "ep_L2": (2, "10 ns", "10 us", None),
     "ep_L1_dt5": (1, "5 ns", "5 us", None),
+    "ep_L1_e1": (1, "10 ns", "10 us", "1 ns"),
     "ep_L1_e05": (1, "10 ns", "10 us", "0.5 ns"),
-    "ep_L1_e025": (1, "10 ns", "10 us", "0.25 ns"),
-    "ep_L2_e05": (2, "10 ns", "10 us", "0.5 ns"),
+    "ep_L2_e1": (2, "10 ns", "10 us", "1 ns"),
 }
 EP_WINDOW = (0.3e-6, 1.0e-6)  # s: a window runs from t_k - 0.3 us to t_k + w_pulse + 1 us
 EP_OUTPUT = 10e-9  # s: output interval inside the windows
