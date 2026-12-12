@@ -23,9 +23,9 @@ ROOT = Path(__file__).parents[3]
 # Case-insensitive patterns, built from pieces (see the module docstring).
 FORBIDDEN = re.compile("|".join(["com" + "sol", r"\b" + "m" + "ph" + r"\b"]), re.IGNORECASE)
 
-# Paths (relative to the repository, POSIX) not scanned yet.
-EXCLUDED_PREFIXES = ("governance/",)
-EXCLUDED_FILES = frozenset({"CLAUDE.md"})
+# Paths (relative to the repository, POSIX) not scanned: none, every tracked file is.
+EXCLUDED_PREFIXES: tuple[str, ...] = ()
+EXCLUDED_FILES: frozenset[str] = frozenset()
 
 
 def tracked_files() -> list[str]:
