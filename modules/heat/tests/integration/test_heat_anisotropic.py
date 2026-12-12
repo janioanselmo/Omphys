@@ -302,7 +302,7 @@ def test_mms_rates(case: str, degree: int, write_model: Callable[[str, str], Pat
         h1.append(errors[1])
         sizes.append(errors[2])
     l2_rates, h1_rates = _rates(l2, sizes), _rates(h1, sizes)
-    print(case, degree, "L2", l2, l2_rates, "H1", h1, h1_rates)  # noqa: T201
+    print(case, degree, "L2", l2, l2_rates, "H1", h1, h1_rates)
     assert l2_rates[-1] > degree + 1 - 0.25
     assert h1_rates[-1] > degree - 0.15
 
@@ -366,7 +366,7 @@ def test_orthotropic_plate_and_rotation_invariance(
             if angle == 0.0:
                 sizes.append(h)
     rates = _rates(errors[0.0], sizes)
-    print("plate", degree, errors, rates)  # noqa: T201
+    print("plate", degree, errors, rates)
     assert rates[-1] > degree + 1 - 0.25
     for straight, turned in zip(errors[0.0], errors[30.0], strict=True):
         assert turned == pytest.approx(straight, rel=1e-6)
