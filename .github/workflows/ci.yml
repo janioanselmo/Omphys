@@ -7,7 +7,9 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request cancels its older run; on main every merge finishes its own run
+  # (a complete result per merge, and no cancellation e-mails; Jânio, 11/12/2026).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Least privilege: jobs only read the repository (ADR 0016).
 permissions:
