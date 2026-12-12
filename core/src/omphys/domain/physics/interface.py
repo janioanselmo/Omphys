@@ -238,7 +238,9 @@ class PhysicsInterface:
         The physics has no time derivative (electric currents, ADR 0018): a
         transient step solves it as a stationary problem at each instant of
         its span, with the data of that instant, so it needs no initial value
-        and no property ``needed_by_transient``. ``False`` by default.
+        and no property ``needed_by_transient``, unless an option chosen by
+        the setup gives it a time derivative (``PhysicsOption.time_dependent``,
+        ADR 0044). ``False`` by default.
     discretization_sections : tuple of DiscretizationSection, optional
         Blocks of numerical settings a model may give under ``discretization``
         besides the degree (e.g. ``surface_to_surface``, ADR 0022); unique names.
@@ -344,7 +346,10 @@ class PhysicsInterface:
         # A second-order field keeps its inertia properties for eigenvalue steps (ADR 0028)
         # even when transient steps solve it quasi-statically.
         first_order = all(v.time_order == 1 for v in self.variables)
-        if self.quasi_static and stored and first_order:
+        # An option may give the physics a time derivative (ADR 0044): its properties for
+        # that case are then needed by transient steps under that choice only.
+        timed = any(option.time_dependent for option in self.options)
+        if self.quasi_static and stored and first_order and not timed:
             msg = (
                 f"physics {self.name} is quasi-static, so no property is needed by "
                 f"transient steps: {', '.join(stored)}"
@@ -683,10 +688,16 @@ class PhysicsSetup:
     def quasi_static(self) -> bool:
         """Whether transient steps solve the physics without a time derivative.
 
-        :attr:`dynamics` when given, otherwise :attr:`PhysicsInterface.quasi_static`.
+        :attr:`dynamics` when given, otherwise :attr:`PhysicsInterface.quasi_static`,
+        unless a chosen option gives the physics a time derivative
+        (``PhysicsOption.time_dependent``, ADR 0044).
         """
         if self.dynamics is None:
-            return self.interface.quasi_static
+            timed = any(
+                self.option(option.name) in option.time_dependent
+                for option in self.interface.options
+            )
+            return self.interface.quasi_static and not timed
         return self.dynamics is Dynamics.QUASI_STATIC
 
     def option(self, name: Identifier | str) -> str:
