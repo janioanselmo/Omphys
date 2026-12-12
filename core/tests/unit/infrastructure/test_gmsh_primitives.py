@@ -57,9 +57,11 @@ def test_valid_source_accepts_a_single_side_as_text(tmp_path: Path) -> None:
     ("source", "message"),
     [
         (None, "geometry.source is required"),
-        ({**BOX, "primitive": "sphere"}, "geometry.source.primitive"),
+        ({**BOX, "primitive": "torus"}, "geometry.source.primitive"),
+        ({**BOX, "primitive": "sphere"}, "a sphere takes radius .*size does not apply"),
         ({**BOX, "colour": "red"}, "geometry.source.colour"),
-        ({**BOX, "sides": {"hot": "zmin", "cold": "top"}}, "geometry.source.sides.cold"),
+        ({**BOX, "sides": {"hot": "zmin", "cold": "front"}}, "geometry.source.sides.cold"),
+        ({**BOX, "sides": {"hot": "zmin", "cold": "top"}}, "side top does not exist on a box"),
         ({**BOX, "primitive": "rectangle"}, "primitive rectangle does not fit space 3d"),
         ({**BOX, "sides": {"hot": "zmin"}}, "missing: cold; not declared: -"),
         (
@@ -225,7 +227,9 @@ def test_invalid_layers(tmp_path: Path, source: dict[str, Any], message: str) ->
 
 def test_layers_only_on_an_interval(tmp_path: Path) -> None:
     source = _without(BOX, "size", layers={"a": "1 cm", "b": "1 cm"})
-    with pytest.raises(SimulationError, match="only for the interval primitive, not box"):
+    with pytest.raises(
+        SimulationError, match="only for the interval, disk and sphere primitives, not box"
+    ):
         parse_source(_model(tmp_path, regions="[a, b]"), source)
 
 

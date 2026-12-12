@@ -34,12 +34,31 @@ declaration order along x from the origin::
 
 Consecutive layers share their end point, so the mesh is conforming and the
 interfaces between them are found on it (``common.tag_interfaces``).
+
+Round primitives (ADR 0046): ``disk`` and ``annulus`` (2d, 2d_axisymmetric),
+``cylinder`` and ``sphere`` (3d), with the sides ``outer``, ``inner`` (hollow
+shapes), ``bottom`` and ``top`` (cylinder) and ``axis`` (2d_axisymmetric, a
+disk or annulus centred on the axis is its half at r >= 0)::
+
+    geometry:
+      space: 2d_axisymmetric
+      regions: [core, shell]
+      boundaries: [surface]
+      source:
+        primitive: disk               # a sphere once revolved
+        center: [0 m, 0 m]
+        layers: {core: 1 cm, shell: 2 mm}    # concentric, from the centre outward
+        sides: {surface: outer}
+
+They are built by the CSG builder (``csg.py``), which also combines shapes by
+union, difference and intersection (``geometry.source.shapes``).
 Gmsh, dolfinx and mpi4py are imported inside the functions (infrastructure rule).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -67,14 +86,41 @@ from omphys.infrastructure.gmsh.common import (
     outer_boundary_names,
     tag_interfaces,
 )
+from omphys.infrastructure.gmsh.csg import (
+    CsgModel,
+    Expression,
+    Length,
+    Shape,
+    ShapeSource,
+    build_shape,
+    csg_plan,
+)
 
-Side = Literal["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"]
-_DIMENSION = {"interval": 1, "rectangle": 2, "box": 3}
+Side = Literal[
+    "xmin", "xmax", "ymin", "ymax", "zmin", "zmax", "outer", "inner", "axis", "bottom", "top"
+]
+_DIMENSION = {
+    "interval": 1,
+    "rectangle": 2,
+    "box": 3,
+    "disk": 2,
+    "annulus": 2,
+    "cylinder": 3,
+    "sphere": 3,
+}
+_PLANAR = {Space.PLANE, Space.AXISYMMETRIC}
 _SPACES = {
     "interval": {Space.LINE},
-    "rectangle": {Space.PLANE, Space.AXISYMMETRIC},
+    "rectangle": _PLANAR,
     "box": {Space.SOLID},
+    "disk": _PLANAR,
+    "annulus": _PLANAR,
+    "cylinder": {Space.SOLID},
+    "sphere": {Space.SOLID},
 }
+ROUND = ("disk", "annulus", "cylinder", "sphere")
+"""Primitives built by the CSG builder (ADR 0046)."""
+_LAYERED = ("interval", "disk", "sphere")
 
 
 def _as_list(value: Any) -> Any:
@@ -86,16 +132,24 @@ class PrimitiveSource(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    primitive: Literal["interval", "rectangle", "box"]
+    primitive: Literal["interval", "rectangle", "box", "disk", "annulus", "cylinder", "sphere"]
     size: list[str | float] | None = Field(default=None, min_length=1, max_length=3)
     layers: dict[str, str | float] | None = Field(default=None, min_length=1)
     origin: list[str | float] | None = None
+    center: list[Length] | None = None
+    radius: Length | None = None
+    inner_radius: Length | None = None
+    outer_radius: Length | None = None
+    height: Length | None = None
+    axis: Literal["x", "y", "z"] | None = None
     sides: dict[str, Annotated[list[Side], BeforeValidator(_as_list), OneOrList]] = Field(
         default_factory=dict
     )
 
     @model_validator(mode="after")
     def _size_or_layers(self) -> PrimitiveSource:
+        if self.primitive in ROUND:
+            return self
         if (self.size is None) == (self.layers is None):
             msg = "give exactly one of size and layers (layers: interval only)"
             raise ValueError(msg)
@@ -134,9 +188,13 @@ def _thicknesses(spec: PrimitiveSource) -> list[float]:
 
 def _check_layers(model: SimulationModel, spec: PrimitiveSource) -> None:
     """Raise unless ``layers`` names every declared region once, in declaration order."""
-    if spec.primitive != "interval":
-        msg = f"geometry.source.layers is only for the interval primitive, not {spec.primitive}"
+    if spec.primitive not in _LAYERED:
+        msg = (
+            "geometry.source.layers is only for the interval, disk and sphere primitives, "
+            f"not {spec.primitive}"
+        )
         raise SimulationError(msg)
+    order = "along x" if spec.primitive == "interval" else "from the centre outward"
     declared = [str(name) for name in model.geometry.region_names]
     named = list(spec.layers or {})
     if set(declared) != set(named):
@@ -150,7 +208,7 @@ def _check_layers(model: SimulationModel, spec: PrimitiveSource) -> None:
     if declared != named:
         msg = (
             "geometry.source.layers must follow the order of geometry.regions "
-            f"({', '.join(declared)}), which is their order along x; got {', '.join(named)}"
+            f"({', '.join(declared)}), which is their order {order}; got {', '.join(named)}"
         )
         raise SimulationError(msg)
     _thicknesses(spec)
@@ -189,7 +247,7 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
     elif len(geometry.regions) != 1:
         msg = (
             f"a primitive is a single region, but the model declares {len(geometry.regions)}"
-            " (an interval takes several as layers)"
+            " (an interval, a disk or a sphere takes several as layers)"
         )
         raise SimulationError(msg)
     declared = set(outer_boundary_names(model))
@@ -202,6 +260,9 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
             f"(missing: {missing}; not declared: {extra})"
         )
         raise SimulationError(msg)
+    if spec.primitive in ROUND:
+        round_geometry(model, spec)
+        return spec
     if spec.size is not None:
         sizes = _lengths(spec.size, "size", _DIMENSION[spec.primitive])
         if any(length <= 0 for length in sizes):
@@ -258,6 +319,9 @@ class GmshPrimitiveMesher:
             If the source is invalid or a mesh setting is not supported yet.
         """
         spec = parse_source(model, source)
+        if spec.primitive in ROUND:
+            check_mesh_settings(model)
+            return csg_plan(model, round_geometry(model, spec))
         dimension = _DIMENSION[spec.primitive]
         origin = _lengths(spec.origin, "origin", dimension) if spec.origin else [0.0] * dimension
         check_mesh_settings(model)
@@ -359,3 +423,89 @@ def _sides(
             elif abs(centre[axis] - (origin[axis] + size[axis])) <= tolerance:
                 found[f"{letter}max"] = tag
     return found
+
+
+_SHAPE_FIELDS = (
+    "primitive",
+    "size",
+    "origin",
+    "center",
+    "radius",
+    "inner_radius",
+    "outer_radius",
+    "height",
+    "axis",
+)
+
+
+def round_geometry(model: SimulationModel, spec: PrimitiveSource) -> CsgModel:
+    """Check a round primitive (disk, annulus, cylinder, sphere) and return it as a CSG model.
+
+    One region takes the shape; with ``layers`` (disk and sphere), each region
+    is a concentric shell, the first one from the centre (or from
+    ``inner_radius``) outward.
+
+    Raises
+    ------
+    SimulationError
+        If a field is missing or does not apply, a length is not positive, a
+        side does not exist on the shape or is named twice, or a
+        2d_axisymmetric shape crosses the axis.
+    """
+    fields = {
+        name: getattr(spec, name)
+        for name in _SHAPE_FIELDS
+        if name in spec.model_fields_set and getattr(spec, name) is not None
+    }
+    thicknesses: list[float] = []
+    if spec.layers is not None:
+        if spec.radius is not None:
+            msg = "geometry.source: give exactly one of radius and layers"
+            raise SimulationError(msg)
+        _check_layers(model, spec)
+        thicknesses = _thicknesses(spec)
+        inner = 0.0
+        if spec.inner_radius is not None:
+            inner = _lengths([spec.inner_radius], "inner_radius", 1)[0]
+        fields["radius"] = f"{inner + sum(thicknesses)!r} m"
+    base = build_shape(ShapeSource.model_validate(fields), model.geometry.space, "geometry.source")
+    regions = [str(name) for name in model.geometry.region_names]
+    used: dict[str, str] = {}
+    for name, sides in spec.sides.items():
+        for side in sides:
+            if side not in base.sides:
+                msg = (
+                    f"side {side} does not exist on this {spec.primitive}; "
+                    f"use {', '.join(base.sides)}"
+                )
+                raise SimulationError(msg)
+            if side in used:
+                msg = f"side {side} is given to both {used[side]} and {name}"
+                raise SimulationError(msg)
+            used[side] = name
+    if not thicknesses:
+        shapes: dict[str, Shape] = {regions[0]: base}
+        expressions: dict[str, Expression] = {regions[0]: regions[0]}
+        refs = {side: (regions[0], side) for side in base.sides}
+    else:
+        shapes, expressions = {}, {}
+        radius = base.inner_radius
+        previous = None
+        if radius > 0:
+            previous = "(hole)"
+            shapes[previous] = replace(base, radius=radius, inner_radius=0.0)
+        for region, thickness in zip(regions, thicknesses, strict=True):
+            radius += thickness
+            shapes[region] = replace(base, radius=radius, inner_radius=0.0)
+            expressions[region] = (
+                region if previous is None else ("difference", (region, previous))
+            )
+            previous = region
+        refs = {"outer": (regions[-1], "outer"), "axis": (regions[-1], "axis")}
+        if base.inner_radius > 0:
+            refs["inner"] = ("(hole)", "outer")
+    boundaries = {
+        name: tuple(refs[side] for side in spec.sides[name])
+        for name in outer_boundary_names(model)
+    }
+    return CsgModel(model.geometry.space, shapes, expressions, boundaries, source="primitive")

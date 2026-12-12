@@ -6,6 +6,7 @@ Recipes for a specific goal.
 :maxdepth: 1
 
 run-a-model
+build-a-geometry-from-shapes
 sample-fields-with-probes
 model-radiation-between-surfaces
 solve-a-physics-on-part-of-the-regions

@@ -580,6 +580,7 @@ def model_schema(*, modules: bool = False) -> dict[str, object]:
         return ModelDoc.model_json_schema()
     from omphys.application.dto.complete_schema import complete_model_schema
     from omphys.infrastructure.gmsh.cad import CadSource
+    from omphys.infrastructure.gmsh.csg import CsgSource
     from omphys.infrastructure.gmsh.meshfile import MeshFileSource
     from omphys.infrastructure.gmsh.primitives import PrimitiveSource
     from omphys.infrastructure.gmsh.stl import StlSource
@@ -588,6 +589,6 @@ def model_schema(*, modules: bool = False) -> dict[str, object]:
     return complete_model_schema(
         report.physics,
         report.couplings,
-        (CadSource, StlSource, MeshFileSource, PrimitiveSource),
+        (CadSource, StlSource, MeshFileSource, PrimitiveSource, CsgSource),
         problems=report.problems,
     )

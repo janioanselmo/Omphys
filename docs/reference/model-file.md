@@ -1040,8 +1040,10 @@ See the [bioheat theory page](../theory/bioheat.md).
 ## Geometry source
 
 `geometry.source` tells `omphys run` how to build the geometry; `omphys
-validate` does not read it. Today it describes one Gmsh primitive, which is
-the model's single region:
+validate` does not read it. It is one Gmsh primitive (below), Gmsh shapes
+combined by booleans ([Shapes and booleans](#shapes-and-booleans)), a CAD file,
+STL files or a Gmsh mesh file. A primitive is the model's single region
+(layers aside):
 
 ```yaml
 geometry:
@@ -1049,7 +1051,8 @@ geometry:
   regions: [slab]
   boundaries: [hot_face, cold_face, walls]
   source:
-    primitive: box                # interval (1d) | rectangle (2d, 2d_axisymmetric) | box (3d)
+    primitive: box                # interval (1d) | rectangle, disk, annulus (2d, 2d_axisymmetric)
+                                  # | box, cylinder, sphere (3d)
     size: [10 cm, 10 cm, 1 cm]    # one length per axis
     origin: [0 m, 0 m, 0 m]       # optional; default: the origin
     sides:                        # every declared boundary, one or more sides each
@@ -1093,6 +1096,87 @@ revolution: `x` is the radius r (it must be at r ≥ 0) and `y` the axial
 coordinate z. Integrals are weighed by 2πr, so fluxes, sources and results are
 those of the full 3D body. A side on the axis (r = 0) needs no condition: the
 symmetry makes it insulated. See `examples/thermal/pipe_insulation`.
+
+### Round primitives
+
+`disk`, `annulus`, `cylinder` and `sphere` (ADR 0046) take these fields
+(lengths with their unit) and have these sides:
+
+| Primitive | Space | Fields | Sides |
+| --- | --- | --- | --- |
+| `disk` | 2d, 2d_axisymmetric | `radius` (or `layers`), `center`, `inner_radius` | `outer`, `inner`, `axis` |
+| `annulus` | 2d, 2d_axisymmetric | `inner_radius`, `outer_radius`, `center` | `inner`, `outer`, `axis` |
+| `cylinder` | 3d | `radius`, `height`, `axis` (`x`, `y`, `z`; default `z`), `origin` (centre of the bottom face), `inner_radius` | `bottom`, `top`, `outer`, `inner` |
+| `sphere` | 3d | `radius` (or `layers`), `center`, `inner_radius` | `outer`, `inner` |
+
+`center` and `origin` default to the origin; `inner_radius` makes the shape
+hollow (side `inner`). On `2d_axisymmetric` models a disk or annulus centred on
+the axis (r = 0) is its half at r ≥ 0, a sphere or spherical shell once
+revolved, with the side `axis` (the segment on r = 0, insulated by symmetry);
+one centred at r ≥ its radius is a full disk (a torus); one that would cross
+the axis is refused.
+
+`layers` on a disk or a sphere makes concentric shells, one per declared
+region, in the order of `geometry.regions` from the centre (or from
+`inner_radius`) outward; interfaces between consecutive shells are found on the
+mesh:
+
+```yaml
+geometry:
+  space: 2d_axisymmetric
+  regions: [core, membrane, medium]
+  boundaries: [surface]
+  interfaces:
+    inner_face: {between: [core, membrane]}
+  source:
+    primitive: disk               # centred on the axis: a layered sphere
+    layers: {core: 1 cm, membrane: 1 mm, medium: 2 cm}
+    sides: {surface: outer}
+```
+
+### Shapes and booleans
+
+`shapes` names primitive shapes; `regions` builds each declared region from
+them by `union`, `difference` (the first operand without the others) and
+`intersection`, nested freely; `boundaries` names the outer faces of the result
+by the side of the shape they lie on (ADR 0046):
+
+```yaml
+geometry:
+  space: 3d
+  regions: [block, rod]
+  boundaries: [faces, rod_ends]
+  interfaces:
+    contact: {between: [block, rod]}
+  source:
+    shapes:                       # any primitive above, with its fields (no sides)
+      cube: {primitive: box, size: [4 cm, 4 cm, 4 cm]}
+      bar: {primitive: cylinder, radius: 5 mm, height: 4 cm, origin: [2 cm, 2 cm, 0 m]}
+    regions:                      # every declared region, once
+      block: {difference: [cube, bar]}
+      rod: {intersection: [bar, cube]}
+    boundaries:                   # every declared outer boundary: shape.side, one or a list
+      faces: [cube.xmin, cube.xmax, cube.ymin, cube.ymax]
+      rod_ends: [bar.bottom, bar.top]
+```
+
+- A boundary takes the outer faces (2D: edges; 1D: points) of the result
+  that lie on any of its sides, wherever the booleans left them: `bar.outer`
+  is the bore of `block` above. Faces between two regions are interfaces
+  (declare them under `geometry.interfaces`), not boundaries; they are skipped.
+- A face may belong to one boundary only: above, the rod's ends lie on both
+  `bar.bottom` and `cube.zmin`, so `faces` leaves out `cube.zmin` and
+  `cube.zmax` (the block's ends, with their hole, stay unnamed: insulated).
+- Regions are fragmented together, so the mesh is conforming; two regions
+  must not overlap (subtract one from the other), and none may be empty.
+- Every shape must be used by a region; a shape may be used by several.
+- `geometry.source.interfaces` does not apply.
+- The run manifest reports the mapping: each region's expression and exact
+  size, each boundary's sides, faces and size, and the outer faces left
+  unnamed; in 2d_axisymmetric also the revolved volumes and areas.
+
+See [Build a geometry from shapes](../how-to/build-a-geometry-from-shapes.md)
+and `examples/thermal/hollow_sphere`.
 
 ### CAD file
 
