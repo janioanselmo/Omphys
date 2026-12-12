@@ -58,7 +58,11 @@ materials:
 physics:
   electric:
     type: electric_currents
-    discretization: {degree: 2}
+    # The membrane conductivity nests exponentials of |grad V|: UFL's estimated degree
+    # needs ~1500 quadrature points per cell. On the first pulse edge, degree 8 changes
+    # Vm and log10 Nt at the pole by < 1e-10 and the smoothed fractions by < 1e-4 from
+    # it, and the run is about 8 times faster.
+    discretization: {degree: 2, quadrature_degree: 8}
     options: {formulation: electroquasistatic}
     initial: {electric_potential: 0 V}
     boundary_conditions:

@@ -150,7 +150,7 @@ def test_a_good_model_passes(schema: dict[str, Any]) -> None:
         boundary_conditions=[{"type": "lamp", "boundaries": "edge", "power": "3 W/m^2"}],
         sources=[{"type": "glowing", "rate": "1 cd/(m^2*s)"}],
         options={"model": "saturating"},
-        discretization={"degree": 2},
+        discretization={"degree": 2, "quadrature_degree": 4},
         parameters={"ambient": "2 cd/m^2"},
     )
     model["geometry"]["source"] = {"blob": "x"}
@@ -168,6 +168,7 @@ def test_a_good_model_passes(schema: dict[str, Any]) -> None:
         {"options": {"other": "linear"}},
         {"discretization": {"degree": 3}},
         {"discretization": {"degree": 1, "unknown_section": {}}},
+        {"discretization": {"degree": 1, "quadrature_degree": 0}},
         {"parameters": {"unknown": "1 cd/m^2"}},
     ],
 )

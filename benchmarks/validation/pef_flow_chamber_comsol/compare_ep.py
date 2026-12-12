@@ -99,7 +99,7 @@ class Series:
         t, v = t[keep], v[keep]
         order = np.argsort(t, kind="stable")
         t, v = t[order], v[order]
-        last = np.append(np.diff(t) > 0, True)  # the last of equal instants
+        last = np.append(np.diff(t) > 0, True)[: t.size]  # the last of equal instants
         return cls(t[last], v[last])
 
     def at(self, times: np.ndarray | float) -> np.ndarray:
@@ -431,7 +431,7 @@ E5_COLUMNS: dict[str, tuple[str, str]] = {
     "vw_pole": ("Vw_pole", "voltage"),
     "vm_max": ("maxop_mem(abs(Vm", "voltage"),
     "vw_max": ("maxop_wall(abs(Vw", "voltage"),
-    "nt_pole": ("Nt_pole", "log"),
+    "nt_pole": ("Nt_pole at", "log"),  # not the "Nt_pole probe ..." column
     "nt_max": ("maxop_mem(Nt", "log"),
     "nt_mean": ("aveop_mem(Nt", "log"),
     "logNt_max": ("maxop_mem(logNt", "logNt"),

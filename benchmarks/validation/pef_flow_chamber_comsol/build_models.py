@@ -116,6 +116,7 @@ EP_VARIANTS: dict[str, tuple[int, str, str]] = {
 }
 EP_WINDOW = (0.3e-6, 1.0e-6)  # s: a window runs from t_k - 0.3 us to t_k + w_pulse + 1 us
 EP_OUTPUT = 10e-9  # s: output interval inside the windows
+EP_OUTPUT_COARSE = 0.5e-3  # s: between windows (the last step of every stretch is written too)
 EP_PERMITTIVITIES = ("eps_medium", "eps_wall", "eps_membrane", "eps_cytoplasm")
 # Formulas of the pore conductance (no data): the effective pore conductivity and the
 # pore's cross-section; and the reduced transmembrane voltage vm of the template.
@@ -373,6 +374,7 @@ def ep_steps(local: dict, dt_fine: str, dt_coarse: str) -> list[dict]:
     starts, width, end, events = ep_pulse_times(local)
     fine, coarse = _seconds(dt_fine), _seconds(dt_coarse)
     every = max(1, round(EP_OUTPUT / fine))
+    every_coarse = max(1, round(EP_OUTPUT_COARSE / coarse))
     steps = []
     for segment in ep_schedule(starts, width, end, events, fine, coarse):
         span = {
@@ -387,6 +389,8 @@ def ep_steps(local: dict, dt_fine: str, dt_coarse: str) -> list[dict]:
         }
         if segment.fine and every > 1:
             entry["output_every"] = every
+        elif not segment.fine and every_coarse > 1:
+            entry["output_every"] = every_coarse
         steps.append(entry)
     return steps
 

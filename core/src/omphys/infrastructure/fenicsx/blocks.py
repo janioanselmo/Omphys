@@ -387,7 +387,9 @@ class GroupContext(FenicsxContext):
         tags = tuple(self.region_tag(r) for r in wanted if r in self.regions())
         if not tags:  # none of them in this group: a tag no cell has
             tags = (max(int(t) for t in self.meshed.region_tags.values()) + 1,)
-        measure = ufl.Measure("dx", domain=self.mesh, subdomain_data=self.cell_tags)
+        measure = ufl.Measure(
+            "dx", domain=self.mesh, subdomain_data=self.cell_tags, metadata=self.quadrature
+        )
         return self._weighted(measure(tags))
 
     def ds(self, boundaries: Iterable[Identifier]) -> Any:
@@ -395,7 +397,9 @@ class GroupContext(FenicsxContext):
         import ufl
 
         data = self.broken.exterior_data
-        measure = ufl.Measure("ds", domain=self.mesh, subdomain_data=data)
+        measure = ufl.Measure(
+            "ds", domain=self.mesh, subdomain_data=data, metadata=self.quadrature
+        )
         ids = tuple(self.broken.exterior_id(self.facet_tag(b), self.index) for b in boundaries)
         return self._weighted(measure(ids))
 

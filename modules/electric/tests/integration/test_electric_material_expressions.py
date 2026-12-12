@@ -145,6 +145,38 @@ def test_mms_with_a_conductivity_in_space_and_in_the_field_gradient(
     assert rate == pytest.approx(expected, abs=0.2), (rate, errors, unknowns)
 
 
+def test_a_fixed_quadrature_degree_keeps_the_rate(
+    write_model: Callable[[str, str], Path],
+) -> None:
+    """``discretization.quadrature_degree`` reaches every measure and keeps P2's rate.
+
+    The conductivity's estimated degree is far above 4; with the quadrature fixed
+    at 2 * degree the forms are cheaper and the L2 rate is still 3.
+    """
+    import numpy as np
+
+    errors, unknowns = [], []
+    for divisions in (12, 24, 48):
+        text = MMS.format(max_size=1 / divisions, sigma=SIGMA).replace(
+            "    type: electric_currents\n",
+            "    type: electric_currents\n    discretization: {degree: 2, quadrature_degree: 4}\n",
+        )
+        path = write_model(f"sigma_quadrature_{divisions}", text)
+        error, dofs = _mms_error(path, 2)
+        errors.append(error)
+        unknowns.append(dofs)
+    report = validate(path)
+    assert report.model is not None and report.document is not None
+    model = report.model
+    mesh = GmshPrimitiveMesher().mesh(model, report.document.geometry.source, path.parent)
+    context = FenicsxContext(model, mesh, model.physics[0], model.studies[0].steps[0])
+    assert context.dx().metadata() == {"quadrature_degree": 4}
+    assert context.ds([Identifier("fed")]).metadata() == {"quadrature_degree": 4}
+    rate = -2 * np.polyfit(np.log(unknowns), np.log(errors), 1)[0]
+    print(f"sigma(x, V, |grad V|) P2, quadrature degree 4: errors {errors}, rate {rate:.3f}")
+    assert rate == pytest.approx(3.0, abs=0.2), (rate, errors, unknowns)
+
+
 BAR = """\
 schema_version: 1
 name: {name}

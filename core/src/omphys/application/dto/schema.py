@@ -289,6 +289,8 @@ class DiscretizationDoc(BaseModel):
     )
 
     degree: int = Field(default=1, strict=True)
+    quadrature_degree: int | None = Field(default=None, strict=True, ge=1)
+    """Degree of the quadrature of the physics' integrals; estimated per integrand if absent."""
 
 
 class DampingRatioDoc(_Strict):

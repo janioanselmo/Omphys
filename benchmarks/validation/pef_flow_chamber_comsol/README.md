@@ -300,11 +300,16 @@ train of the reference, in time:
 **Numerics** (`build_models.py`, `ep_schedule`). One transient step per stretch of time:
 inside each pulse window, from `t_k − 0.3 µs` to `t_k + w_pulse + 1 µs`, Crank–Nicolson
 with Δt = 10 ns (outputs every 10 ns); between windows, backward Euler with Δt = 10 µs
-(L-stable: the membrane discharges far faster than that step). Every step ends on a
+(L-stable: the membrane discharges far faster than that step), written every 0.5 ms
+and at the end of every stretch. Every step ends on a
 window edge or on an event instant, so the memory is reset exactly there; the time step
 of each stretch is the largest one not above Δt that divides it. Variants: `ep_L1`,
 `ep_L2` (mesh levels 1 and 2 of stage 2b) and `ep_L1_dt5` (Δt halved inside and
-between windows). Cases `case01` and `case03` (the two voltages of stage 2b), a zip
+between windows). The potential is P2 with the quadrature fixed at degree 8
+(`discretization.quadrature_degree`): the membrane conductivity nests exponentials of
+|∇V|, and UFL's estimate of its degree asked for ~1500 quadrature points per cell. On the
+first pulse edge degree 8 changes Vm and log10 Nt at the pole by less than 1e-10 and the
+smoothed fractions by less than 1e-4, and is about 8 times faster. Cases `case01` and `case03` (the two voltages of stage 2b), a zip
 sweep of `V_applied` and `T_cell`; the cases must share `f_rep`.
 
 **Quantities** (`compare_ep.py`; all from generic outputs):

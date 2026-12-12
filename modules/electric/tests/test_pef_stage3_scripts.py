@@ -248,8 +248,9 @@ def test_e5_tables_columns_by_prefix_and_profiles(tmp_path: Path) -> None:
         "N_eq (1/m^2)",
         "aveop_mem(H_D2)",
         "maxop_mem(logNt)",
+        "Nt_pole probe ppb3 (1/m^2)",  # the grid's copy of the model's probe: not matched
     ]
-    rows = [[0, 0, "nan", 1e9, 1e9, 0, 0.3], [1e-6, 1, 1.5, 2e9, 1e9, 0.1, 0.5]]
+    rows = [[0, 0, "nan", 1e9, 1e9, 0, 0.3, 1e9], [1e-6, 1, 1.5, 2e9, 1e9, 0.1, 0.5, 2e9]]
     _write(tmp_path / "e5_case01_base_steps.csv", header, rows)
     _write(tmp_path / "e5_case01_base_grid.csv", header, rows)
     _write(tmp_path / "e5_case01_fine_steps.csv", header, rows)

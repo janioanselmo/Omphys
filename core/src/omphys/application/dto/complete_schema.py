@@ -271,6 +271,7 @@ def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> 
             "discretization": {
                 "properties": {
                     "degree": {"enum": sorted(interface.degrees)},
+                    "quadrature_degree": {"type": "integer", "minimum": 1},
                     **sections,
                 },
                 "additionalProperties": False,

@@ -976,6 +976,7 @@ class _Converter:
         inside the block. With an unknown physics only the degree is read.
         """
         degree = self.attempt((*where, "degree"), _degree, doc, interface)
+        quadrature = None if doc is None else doc.quadrature_degree
         sections: list[tuple[Identifier, object] | None] = []
         for name, raw in ((doc.model_extra or {}) if doc is not None else {}).items():
             if interface is None:
@@ -985,7 +986,9 @@ class _Converter:
             return None
         return self.attempt(
             where,
-            lambda: Discretization(degree, tuple(s for s in sections if s is not None)),
+            lambda: Discretization(
+                degree, tuple(s for s in sections if s is not None), quadrature
+            ),
         )
 
     def study(self, label: str, doc: StudyDoc) -> Study | None:

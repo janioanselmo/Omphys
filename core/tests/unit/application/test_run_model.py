@@ -266,6 +266,33 @@ def test_manifest_records_the_element_degree(tmp_path: Path) -> None:
     assert report.manifest["physics"]["heat"]["discretization"] == {"degree": 2}
 
 
+def test_manifest_records_a_fixed_quadrature_degree(tmp_path: Path) -> None:
+    path = tmp_path / "q.yaml"
+    text = MODEL.replace(
+        "    type: heat_transfer\n",
+        "    type: heat_transfer\n    discretization: {degree: 2, quadrature_degree: 5}\n",
+    )
+    path.write_text(text, encoding="utf-8")
+    report = _run(path, tmp_path / "out")
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.manifest["physics"]["heat"]["discretization"] == {
+        "degree": 2,
+        "quadrature_degree": 5,
+    }
+
+
+def test_a_quadrature_degree_below_one_is_reported(tmp_path: Path) -> None:
+    path = tmp_path / "q0.yaml"
+    text = MODEL.replace(
+        "    type: heat_transfer\n",
+        "    type: heat_transfer\n    discretization: {degree: 2, quadrature_degree: 0}\n",
+    )
+    path.write_text(text, encoding="utf-8")
+    report = _run(path, tmp_path / "out")
+    assert not report.ok
+    assert any("quadrature_degree" in str(p) for p in report.problems), report.problems
+
+
 class ProbingSolver(Solver):
     """Reports a stationary point probe and a transient line probe."""
 
