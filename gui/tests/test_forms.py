@@ -103,7 +103,15 @@ def test_model_geometry_mesh_and_study_forms(index: SchemaIndex, examples: Path)
     geometry = {spec.path[1:]: spec for spec in form_at(index, data, ("geometry",)).walk()}
     assert geometry[("space",)].choices[:2] == ("1d", "2d")
     assert geometry[("regions",)].kind is FieldKind.NAMES
-    assert geometry[("source", "primitive")].choices == ("interval", "rectangle", "box")
+    assert geometry[("source", "primitive")].choices == (
+        "interval",
+        "rectangle",
+        "box",
+        "disk",
+        "annulus",
+        "cylinder",
+        "sphere",
+    )
     mesh = {spec.key: spec for spec in form_at(index, data, ("mesh",)).fields}
     assert mesh["max_size"].kind is FieldKind.TEXT and mesh["max_size"].allows_number
     step = {
