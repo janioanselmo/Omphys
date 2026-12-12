@@ -107,22 +107,25 @@ MICRO_PROBES = {
 }
 
 # Stage 3: name -> (mesh level, time step inside the pulse windows, time step between,
-# adaptive tolerance inside the windows or None). Inside a window the scheme is
-# Crank-Nicolson, outputs every EP_OUTPUT; between windows backward Euler (L-stable: the
-# membrane discharges much faster than the coarse step). The pores open within a few ns
-# of the rising edge, and the conductivity reads the pore density through an explicit
-# predictor (ADR 0042), so a fixed 10 ns step overshoots there; the adaptive variants
-# (ADR 0023) take the window's step as the largest and the output interval.
-EP_VARIANTS: dict[str, tuple[int, str, str, float | None]] = {
+# time step on the rising edges or None). Inside a window the scheme is Crank-Nicolson,
+# outputs every EP_OUTPUT (EP_EDGE_OUTPUT on the edges); between windows backward Euler
+# (L-stable: the membrane discharges much faster than the coarse step). The pores open
+# within a few ns of the rising edge and the conductivity reads the pore density through
+# an explicit predictor (ADR 0042): a 10 ns step overshoots there (a spurious ring of
+# pores near the pole at 300 V, ten times the pores at 500 V), so the "_e" variants take
+# a finer step on the edges (EP_EDGE).
+EP_VARIANTS: dict[str, tuple[int, str, str, str | None]] = {
     "ep_L1": (1, "10 ns", "10 us", None),
     "ep_L2": (2, "10 ns", "10 us", None),
     "ep_L1_dt5": (1, "5 ns", "5 us", None),
-    "ep_L1_ad4": (1, "10 ns", "10 us", 1e-4),
-    "ep_L1_ad5": (1, "10 ns", "10 us", 1e-5),
-    "ep_L2_ad5": (2, "10 ns", "10 us", 1e-5),
+    "ep_L1_e05": (1, "10 ns", "10 us", "0.5 ns"),
+    "ep_L1_e025": (1, "10 ns", "10 us", "0.25 ns"),
+    "ep_L2_e05": (2, "10 ns", "10 us", "0.5 ns"),
 }
 EP_WINDOW = (0.3e-6, 1.0e-6)  # s: a window runs from t_k - 0.3 us to t_k + w_pulse + 1 us
 EP_OUTPUT = 10e-9  # s: output interval inside the windows
+EP_EDGE = (0.1e-6, 0.4e-6)  # s: rising edge from t_k - 0.1 us to t_k + 0.4 us (pores open)
+EP_EDGE_OUTPUT = 1e-9  # s: output interval on the rising edges
 EP_OUTPUT_COARSE = 0.5e-3  # s: between windows (the last step of every stretch is written too)
 EP_PERMITTIVITIES = ("eps_medium", "eps_wall", "eps_membrane", "eps_cytoplasm")
 # Formulas of the pore conductance (no data): the effective pore conductivity and the
@@ -259,6 +262,7 @@ class Segment:
     end: float
     step: float
     fine: bool
+    edge: bool = False
 
 
 def ep_schedule(
@@ -269,6 +273,8 @@ def ep_schedule(
     dt_fine: float,
     dt_coarse: float,
     window: tuple[float, float] = EP_WINDOW,
+    dt_edge: float | None = None,
+    edge: tuple[float, float] = EP_EDGE,
 ) -> list[Segment]:
     """Split [0, end] into transient steps: fine inside each pulse window, coarse between.
 
@@ -276,7 +282,9 @@ def ep_schedule(
     ``[t_k - window[0], t_k + width + window[1]]`` (overlapping windows merge). The
     steps end on every window edge and on every event instant, so the stepper lands
     on them; each step is divided into equal time steps no longer than its ``dt``
-    (rounded up by 1e-12 relative, so the last step is not a sliver).
+    (rounded up by 1e-12 relative, so the last step is not a sliver). With
+    ``dt_edge``, the stretch ``[t_k - edge[0], t_k + edge[1]]`` of every rising edge
+    (inside its window) is a step of its own with that time step.
     """
     windows: list[list[float]] = []
     for t0 in sorted(pulse_starts):
@@ -286,7 +294,10 @@ def ep_schedule(
         else:
             windows.append([a, b])
     tolerance = 1e-9 * dt_fine
-    breaks = sorted({0.0, end, *(x for w in windows for x in w), *events})
+    edges = [] if dt_edge is None else [(t0 - edge[0], t0 + edge[1]) for t0 in pulse_starts]
+    breaks = sorted(
+        {0.0, end, *(x for w in windows for x in w), *events, *(x for e in edges for x in e)}
+    )
     breaks = [x for x in breaks if -tolerance <= x <= end + tolerance]
     merged: list[float] = []
     for x in breaks:
@@ -296,9 +307,10 @@ def ep_schedule(
     segments = []
     for a, b in pairwise(merged):
         fine = any(w[0] - tolerance <= a and b <= w[1] + tolerance for w in windows)
-        dt = dt_fine if fine else dt_coarse
+        on_edge = any(e[0] - tolerance <= a and b <= e[1] + tolerance for e in edges)
+        dt = dt_edge if on_edge and dt_edge else dt_fine if fine else dt_coarse
         count = max(1, math.ceil((b - a) / dt - 1e-9))
-        segments.append(Segment(a, b, (b - a) / count * (1 + 1e-12), fine))
+        segments.append(Segment(a, b, (b - a) / count * (1 + 1e-12), fine, on_edge))
     return segments
 
 
@@ -376,20 +388,21 @@ def ep_pulse_times(local: dict) -> tuple[list[float], float, float, list[float]]
     return starts, _seconds(params["w_pulse"]), end, events
 
 
-def ep_steps(
-    local: dict, dt_fine: str, dt_coarse: str, tolerance: float | None = None
-) -> list[dict]:
+def ep_steps(local: dict, dt_fine: str, dt_coarse: str, dt_edge: str | None = None) -> list[dict]:
     """Return the transient steps of stage 3, as model-file entries.
 
-    With ``tolerance`` the steps inside the windows are adaptive, ``dt_fine`` the
-    largest step and the output interval.
+    With ``dt_edge``, the rising edges (``EP_EDGE``) take that time step.
     """
     starts, width, end, events = ep_pulse_times(local)
     fine, coarse = _seconds(dt_fine), _seconds(dt_coarse)
-    every = max(1, round(EP_OUTPUT / fine))
-    every_coarse = max(1, round(EP_OUTPUT_COARSE / coarse))
+    on_edge = None if dt_edge is None else _seconds(dt_edge)
+    every = {
+        "fine": max(1, round(EP_OUTPUT / fine)),
+        "coarse": max(1, round(EP_OUTPUT_COARSE / coarse)),
+        "edge": 1 if on_edge is None else max(1, round(EP_EDGE_OUTPUT / on_edge)),
+    }
     steps = []
-    for segment in ep_schedule(starts, width, end, events, fine, coarse):
+    for segment in ep_schedule(starts, width, end, events, fine, coarse, dt_edge=on_edge):
         span = {
             "start": f"{segment.start!r} s",
             "end": f"{segment.end!r} s",
@@ -400,12 +413,9 @@ def ep_steps(
             "scheme": "crank_nicolson" if segment.fine else "backward_euler",
             "span": span,
         }
-        if segment.fine and tolerance is not None:  # span.step: the output interval
-            entry["adaptive"] = {"tolerance": tolerance, "max_step": span["step"]}
-        elif segment.fine and every > 1:
-            entry["output_every"] = every
-        elif not segment.fine and every_coarse > 1:
-            entry["output_every"] = every_coarse
+        kind = "edge" if segment.edge else "fine" if segment.fine else "coarse"
+        if every[kind] > 1:
+            entry["output_every"] = every[kind]
         steps.append(entry)
     return steps
 
@@ -422,7 +432,7 @@ def ep_model_text(name: str, local: dict, lengths: dict[str, float], mesh: str) 
 
     ``lengths`` are those of :func:`micro_lengths` (um), for the probes.
     """
-    _, dt_fine, dt_coarse, tolerance = EP_VARIANTS[name]
+    _, dt_fine, dt_coarse, dt_edge = EP_VARIANTS[name]
     params, micro, cases = local["parameters"], local["micro"], local["cases"]
     first = cases[MICRO_CASES[0]]
     parameters = {
@@ -450,7 +460,7 @@ def ep_model_text(name: str, local: dict, lengths: dict[str, float], mesh: str) 
     text = text.replace("mesh: MESH_FILE", f"mesh: {mesh}", 1)
     text = text.replace("PULSE_GATE", gate).replace("VM_REDUCED", VM_REDUCED)
     text = expand_heaviside(text)
-    schedule = ep_steps(local, dt_fine, dt_coarse, tolerance)
+    schedule = ep_steps(local, dt_fine, dt_coarse, dt_edge)
     steps = yaml.safe_dump(schedule, sort_keys=False, width=200)
     steps = "".join(f"      {line}\n" for line in steps.splitlines())
     assert "    steps: TIME_SCHEDULE\n" in text, "the template's study changed"
