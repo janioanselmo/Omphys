@@ -12,11 +12,11 @@ Schema, version 1 (:data:`SCHEMA_VERSION`)::
     {
         "schema_version": 1,
         "mode": "wsl",  # "native", "wsl" or "docker"
-        "version": "0.1.0",  # the Omphys version installed
+        "version": "1.0.0",  # the Omphys version installed
         "omphys": "/opt/omphys/bin/omphys",
         "gmsh": "/opt/omphys/bin/gmsh",
         "wsl_distribution": "Omphys",  # wsl mode only
-        "docker_image": "ghcr.io/janioanselmo/omphys:0.1.0",  # docker mode only
+        "docker_image": "ghcr.io/janioanselmo/omphys:1.0.0",  # docker mode only
     }
 
 - ``native``: ``omphys`` and ``gmsh`` are **absolute** paths; FreeCAD started
@@ -65,7 +65,7 @@ class EngineFile:
     mode : str
         One of :data:`MODES`.
     version : str
-        The Omphys version installed (``0.1.0``).
+        The Omphys version installed (``1.0.0``).
     omphys : str, optional
         The ``omphys`` command: absolute in ``native`` mode.
     gmsh : str, optional

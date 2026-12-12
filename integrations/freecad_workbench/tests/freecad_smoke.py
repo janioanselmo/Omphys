@@ -41,7 +41,7 @@ then reads the result pipelines back:
   f = 1e5 W/m^3) with two *Omphys boundary conditions* (u = 0 K on x = 0, an
   inward flux of 1000 W/m^2 on x = 100 mm): u from 0 to 12 K, P2 exact.
 
-The ``bioheat`` case needs an engine with the ``bio`` module (Omphys after 0.1.0).
+The ``bioheat`` case needs an engine with the ``bio`` module (Omphys 1.0.0 or later).
 ``OMPHYS_SMOKE_EXECUTABLE`` sets the add-on's ``Executable`` preference (another
 ``omphys`` in the engine's environment). Run it with ``FREECAD_USER_HOME`` set to a
 scratch folder to keep your own FreeCAD settings untouched.

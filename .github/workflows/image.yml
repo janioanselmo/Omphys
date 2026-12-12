@@ -108,9 +108,24 @@ jobs:
           docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
             omphys:test python -m pytest -m integration -q -p no:cacheprovider
       - name: Integration tests inside the image (2 MPI processes)
+        # One mpirun per test folder, as in ci.yml: a single run of the whole suite was ended
+        # at ~75 % with exit code 15 and no failing test (PR #277, 12/12/2026), the abort seen
+        # in ci.yml on 11/12/2026. Exit code 5 (nothing collected) is fine.
         run: |
           docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
-            omphys:test mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider
+            omphys:test bash -c '
+              status=0
+              for dir in core/tests modules/*/tests integrations/freecad_workbench/tests; do
+                echo "::group::mpirun -n 2 pytest $dir"
+                mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider "$dir"
+                rc=$?
+                echo "::endgroup::"
+                if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
+                  echo "::error::MPI integration tests failed in $dir (exit $rc)"
+                  status=1
+                fi
+              done
+              exit "$status"'
       - name: WSL distribution and licence inventory
         run: |
           mkdir -p assets

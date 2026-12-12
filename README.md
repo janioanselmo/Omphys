@@ -4,7 +4,7 @@
 
 [Leia em português](README.pt-BR.md)
 
-![status](https://img.shields.io/badge/status-pre--alpha-orange)
+![status](https://img.shields.io/badge/status-1.0%20beta-blue)
 [![PyPI](https://img.shields.io/pypi/v/omphys)](https://pypi.org/project/omphys/)
 ![python](https://img.shields.io/badge/python-3.12%2B-blue)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25076339.svg)](https://doi.org/10.5281/zenodo.25076339)
@@ -20,10 +20,12 @@ It is built on proven open-source tools ([FEniCSx](https://fenicsproject.org/),
 **module by module**: each field enters as a package that plugs into a
 physics-agnostic core.
 
-> **Status: pre-alpha.** Phase 1 is complete: the core, the model file, the Gmsh and
-> FEniCSx adapters and heat transfer run end to end, are verified and agree with COMSOL
-> reference cases. The other modules below run and are verified, but the model file and
-> the APIs may still change; nothing here is ready for research use yet.
+> **Status: 1.0.0, the first major release, in beta (13 December 2026).** The core, the model file
+> (`schema_version: 1`), the Gmsh and FEniCSx adapters and every module below run end to
+> end, are verified (manufactured and analytical solutions) and agree with COMSOL reference
+> cases. From 1.0 on, the model file and the public API change only in a backward-compatible
+> way within 1.x (Semantic Versioning). Still to come: conda-forge packages and the paper's
+> preprint, then the JOSS submission.
 
 ## Why Omphys: what it adds
 
@@ -126,7 +128,7 @@ Each part is its own package on PyPI, all released together with one version:
 | [`omphys-solid`](https://pypi.org/project/omphys-solid/) | Solid mechanics (linear elasticity) |
 | [`omphys-species`](https://pypi.org/project/omphys-species/) | Transport of a diluted species |
 | [`omphys-multiphysics`](https://pypi.org/project/omphys-multiphysics/) | Couplings (Joule heating) |
-| [`omphys-bio`](https://pypi.org/project/omphys-bio/) | Biomedical: Pennes bioheat, Arrhenius thermal damage (from the release after 0.1.0) |
+| [`omphys-bio`](https://pypi.org/project/omphys-bio/) | Biomedical: Pennes bioheat, Arrhenius thermal damage (from 1.0.0) |
 
 ```bash
 pip install omphys-heat          # brings the core; or: uv add omphys-heat
@@ -156,7 +158,7 @@ The FEM stack (dolfinx, PETSc, MPI, Gmsh) is installed through conda-forge or Do
 ```bash
 conda-lock install -n omphys conda-lock.yml && conda activate omphys   # exact versions (or: conda env create -f environment.yml)
 # or
-docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys omphys modules   # from 0.1.0 on (or build it: docker build -f docker/Dockerfile -t omphys .)
+docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys omphys modules   # (or build it: docker build -f docker/Dockerfile -t omphys .)
 ```
 
 On Windows, use WSL2 or Docker.
@@ -237,7 +239,7 @@ docs/                 Sphinx + MyST, Diátaxis structure, ADRs
 | 1 | Core domain, YAML, Gmsh, heat module, CLI, XDMF | MMS + analytical + matches a COMSOL reference case |
 | 2 | Electric, solid, multiphysics modules; MPI; FreeCAD `.FCStd` reader | A published validation case reproduced |
 | 3 | Biomedical module, species transport, coefficient-form PDE, sweeps | Real thesis simulations run on omphys |
-| 4 | v1.0: full docs, FreeCAD workbench, DOI, paper | Paper ready (preprint on arXiv and conda-forge packages after v1.0.0, decision of 2026-12-12; JOSS submission around June 2027, after six months of public history) |
+| 4 | v1.0: full docs, FreeCAD workbench, DOI, paper | 1.0.0 released on 13/12/2026 with DOI ✅; conda-forge packages and the arXiv preprint after v1.0.0 (decision of 2026-12-12); JOSS submission around June 2027, after six months of public history |
 | 5 | Graphical interface on the same API | — |
 
 ## Contributing
@@ -250,7 +252,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 See [CITATION.cff](CITATION.cff). Each release is archived on Zenodo with a DOI: all versions
 at [10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339); 0.1.0 at
-[10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340).
+[10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340); 1.0.0 gets its own DOI
+when it is published.
 
 ## License
 

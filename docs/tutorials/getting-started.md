@@ -73,7 +73,7 @@ and every module, and runs as a non-root user `omphys`. Each release publishes i
 (from 0.1.0 on):
 
 ```bash
-docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys:0.1.0 omphys modules
+docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys:1.0.0 omphys modules
 ```
 
 or build it from a checkout of the repository (the tag is then `omphys`):
@@ -109,7 +109,7 @@ pip install omphys-solid        # solid mechanics
 pip install omphys-species      # transport of a diluted species
 pip install omphys-pde          # your own equation, written in the model file
 pip install omphys-multiphysics # couplings: Joule heating, thermal expansion
-pip install omphys-bio          # Pennes bioheat, thermal damage (after release 0.1.0)
+pip install omphys-bio          # Pennes bioheat, thermal damage (from release 1.0.0 on)
 ```
 
 From a clone of the repository, the same packages install in editable mode:

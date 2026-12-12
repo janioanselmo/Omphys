@@ -37,7 +37,7 @@ through which the [FreeCAD add-on](use-omphys-in-freecad.md) finds the engine.
 - **Updating:** run the script again. It replaces the `Omphys` distribution after
   asking, and **everything stored inside the distribution is lost**: keep models
   and results on Windows drives (`C:\`, `D:\`..., `/mnt/c`, `/mnt/d` inside WSL).
-- **Options:** `-Version 0.1.0` (default: the latest release), `-Force` (replace
+- **Options:** `-Version 1.0.0` (default: the latest release), `-Force` (replace
   without asking), `-WhatIf` (dry run: check and resolve, change nothing),
   `-InstallLocation D:\WSL\Omphys` (where the virtual disk goes),
   `-KeepDownload`, `-WslFile <file>` with `-Sha256 <hex>` (a `.wsl` already on

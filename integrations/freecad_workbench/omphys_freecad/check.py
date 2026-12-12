@@ -164,7 +164,7 @@ def check_engine(
 
 MODULE_HINTS = {
     "bio": (
-        "omphys-bio joins the engine with the release after Omphys 0.1.0: update the engine "
+        "omphys-bio joins the engine with Omphys 1.0.0: update the engine "
         "(run the installer of a newer release), or install omphys-bio in its environment"
     ),
 }

@@ -32,8 +32,8 @@ bibliography: paper.bib
 ---
 
 <!--
-Revision of 2026-12-12 (proposal for the author's review; 0.1.0 plus ADRs 0042-0049 and
-`discretization.quadrature_degree` on main, not yet released). Every number
+Revision of 2026-12-12 (proposal for the author's review; release 1.0.0 of 13/12/2026,
+which includes ADRs 0042-0049 and `discretization.quadrature_degree`). Every number
 is copied from the repository and the file it comes from is named next to it; update both
 together. Items for the author are marked TODO(author).
 -->
@@ -59,7 +59,7 @@ storage) form, alone or as coupled systems, and couplings (Joule heating, therma
 expansion), solved monolithically or segregated. Material properties are constants,
 tables, expressions of space, time and the fields, or anisotropic tensors; ordinary
 differential equations at every point, and global variables set by events at given
-instants, are written in the model file too. Release 0.1.0 is on PyPI as seven packages
+instants, are written in the model file too. Release 1.0.0 is on PyPI as nine packages
 and archived on Zenodo [@Omphys2026].
 
 # Statement of need
@@ -181,7 +181,7 @@ use (courses, theses, papers, presentations, requests from other groups). JOSS a
 evidence that is "compelling and specific, not aspirational". The PEF flow-chamber
 benchmark stays out of the text until its data are public (Jânio, 11/12/2026). -->
 
-Omphys 0.1.0 (10 December 2026) is published on PyPI as seven packages and archived on
+Omphys 1.0.0 (13 December 2026) is published on PyPI as nine packages and archived on
 Zenodo [@Omphys2026], with documentation, a theory manual and continuous integration. Its
 first research use is the authors' work at the Institute of Biomedical Engineering
 (IEB-UFSC) on pulsed electric field treatment, where electric currents and Joule heating

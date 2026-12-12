@@ -174,7 +174,7 @@ need to reproduce and trust the run (abridged):
 
 ```json
 {
-  "omphys_version": "0.1.0",
+  "omphys_version": "1.0.0",
   "model": {
     "name": "steel_wall",
     "file": "examples/thermal/steel_wall/model.yaml",
@@ -325,6 +325,6 @@ the time series shows the temperature front crossing the slab.
 
 ## Where to go next
 
-- [Run a model](../how-to/run-a-model.md): options, parallel runs, what runs in 0.1.0.
+- [Run a model](../how-to/run-a-model.md): options, parallel runs, what runs in 1.0.
 - [Model file reference](../reference/model-file.md): every key.
 - [Heat transfer theory](../theory/heat-transfer.md): equations, assumptions and verification.
