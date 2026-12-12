@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-13
+
+First stable release (author's decision, 2026-12-12). Since 0.1.0 it brings: the mandatory
+v1.0 requirements (RF-01 round primitives and boolean shapes, RF-08 anisotropic properties,
+RF-14 electrostatics, RF-28 `omphys report` and `omphys bench`); material properties as
+expressions, state variables (ODEs per point), global variables and events, the
+electroquasistatic formulation and region integrals and aggregates; Pennes bioheat with
+Arrhenius damage and vascular stasis (`omphys-bio`, first on PyPI with this release),
+advection in heat transfer, hyperelastic dynamics and thermal expansion in solids, the
+weak and general forms of `pde`; the engine runner `omphys-runner` (first on PyPI with this
+release), progress events, the complete model schema and the first milestones of the own
+GUI; the Linux installer; and new validation cases against COMSOL. Versioning from here on
+follows Semantic Versioning for 1.x: modules require `omphys>=1.0,<2`. conda-forge and the
+arXiv preprint come after this release (ADR 0030, answer 4, as amended).
+
 ### Added
 
 - Electrostatics: Maxwell capacitance matrix (ADR 0049, decision 5 and addendum of 12/12/2026; ticket `ELECTROSTATICS_EXTRAS`). The conditions `electric_potential`, `ground` and `floating_potential` take an optional `terminal` name (conditions with the same name form one terminal); when a setup names terminals, the run also reports C_ij, the consistent charge on terminal i with terminal j at 1 V and the others at 0 V (no charges; fixed potentials not named held at 0 V; floating conductors not named left floating and uncharged, eliminated), one solve per terminal with the factorisation already used for floating conductors. Written to `<stem>_capacitance_matrix.csv` and to `manifest.json` under `engine.matrices` with `symmetry_error`, `mutual_capacitance`, `ground_capacitance` (row sums) and, for two terminals, `two_terminal_capacitance`; units F, F/m on plane 2D, F/m² in 1D. Core: `FenicsxContext.matrices` and `MatrixReport` (a formulation's small matrices, written by the backend; single and coupled solves). Verified, serial and `mpirun -n 2`, symmetry error < 1e-12: parallel plates 1D/2D/3D to 1e-15; three dielectric layers in series to 1e-13 (one terminal and both); plane 2D coaxial annulus (P2) 9.2e-3 → 2.4e-3 from 0.4 mm to 0.2 mm cells (polygonal circles, rate 1.9); axisymmetric coaxial 1.8e-6; concentric spheres 3.4e-4; three concentric conductors against the closed form to 4.8e-4 with C_13 = 0 and rows adding up to zero, the middle shell floating giving the series capacitance to 4.2e-4; two equal wires in a grounded box with C_11 = C_22 to 3e-7. How-to "Compute a capacitance matrix". The superposition solves (floating conductors too) now solve into a PETSc vector destroyed at once instead of `Function.x.petsc_vec`, which the garbage collector freed at different times on each process and could hang `mpirun -n 2` in the next collective call.
@@ -290,6 +305,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Engine image (`image.yml`, run by `release.yml`): the MPI integration tests run one `mpirun -n 2` per test folder, as in `ci.yml`; one run of the whole suite was ended at ~75 % with exit code 15 and no failing test.
 - Docs: the event changes (ADR 0043) are in `manifest.json` under `engine.events`, as the backend writes them, not under a top-level `events` (model-file reference, how-to "Set a value at given instants", ADR 0043 item 5).
 - Coupled groups (ADR 0018) built their forms on DG0 placeholders, whose gradient UFL folds
   to zero, so a `diff` of another member's field vanished silently; the placeholders are now
@@ -1345,5 +1361,6 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/janioanselmo/Omphys/releases/tag/v0.1.0

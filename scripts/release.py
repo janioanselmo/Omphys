@@ -9,14 +9,14 @@ Usage (from the repository root)::
 
     uv run python scripts/release.py list              # folder and name of each package
     uv run python scripts/release.py check             # metadata and version consistency
-    uv run python scripts/release.py check --tag v0.1.0  # ... and the tag matches the version
+    uv run python scripts/release.py check --tag v1.0.0  # ... and the tag matches the version
     uv run python scripts/release.py bump 0.2.0        # one version everywhere
     uv run python scripts/release.py build <out-dir>   # sdist and wheel of every package
 
 All packages share one version (lockstep): one tag releases them together, and each module
-requires the core's minor series (``omphys>=0.1,<0.2``). The FreeCAD add-on is not on PyPI but
-follows the same version (``ADDON_VERSION_FILES``): its *Check Omphys engine* warns when its
-major.minor differs from the engine's. Standard library only, so CI runs it
+requires the core's release series (``omphys>=1.0,<2`` for 1.x). The FreeCAD add-on is not
+on PyPI but follows the same version (``ADDON_VERSION_FILES``): its *Check Omphys engine*
+warns when its major.minor differs from the engine's. Standard library only, so CI runs it
 with ``uv run --no-project``.
 """
 

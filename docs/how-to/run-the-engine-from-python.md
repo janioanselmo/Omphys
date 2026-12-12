@@ -8,10 +8,10 @@ the standard library (Python 3.11 or newer) and no GUI toolkit, and works with e
 of reaching the engine: native (Linux, macOS), the `Omphys` WSL distribution or the
 developer environment on Windows, and Docker.
 
-Install it from PyPI (from the release after 0.1.0) or, before that, from the repository:
+Install it from PyPI (from release 1.0.0 on) or, before that, from the repository:
 
 ```console
-$ pip install omphys-runner      # from the release after 0.1.0
+$ pip install omphys-runner      # from release 1.0.0 on
 $ pip install -e runner          # from a checkout of the repository
 ```
 

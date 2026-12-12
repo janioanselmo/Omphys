@@ -35,9 +35,9 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="electric",
-    version="0.1.0",
+    version="1.0.0",
     kind=ModuleKind.PHYSICS,
-    core_compatibility=">=0.1,<0.2",
+    core_compatibility=">=1.0,<2",
     summary="Electric currents and electrostatics",
     physics=("electric_currents", "electrostatics"),
 )

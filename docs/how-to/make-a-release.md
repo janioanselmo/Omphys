@@ -12,8 +12,8 @@ release (ADR 0030, Decisions 1 and 2).
 
 Every package listed in `PACKAGES` in `scripts/release.py`, all with **one version**
 (lockstep): one tag releases them together. Each module requires the core's release
-series, `omphys>=0.1,<0.2` for 0.1.x (in 0.x a minor release may break compatibility),
-and its manifest declares the same range as `core_compatibility`.
+series, `omphys>=1.0,<2` for 1.x (`omphys>=0.1,<0.2` was the 0.1.x range: in 0.x a minor
+release may break compatibility), and its manifest declares the same range as `core_compatibility`.
 
 | Folder | PyPI name |
 | --- | --- |
@@ -24,8 +24,8 @@ and its manifest declares the same range as `core_compatibility`.
 | `modules/species` | `omphys-species` |
 | `modules/pde` | `omphys-pde` |
 | `modules/multiphysics` | `omphys-multiphysics` |
-| `modules/bio` | `omphys-bio` (from the release after 0.1.0; see below) |
-| `runner` | `omphys-runner` (from the release after 0.1.0; see below) |
+| `modules/bio` | `omphys-bio` (from 1.0.0; see below) |
+| `runner` | `omphys-runner` (from 1.0.0; see below) |
 
 Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`, called by
 `release.yml`):
@@ -147,8 +147,8 @@ These steps need the author's accounts; nothing in the repository can do them.
    account start **private**: after the first release open *Your profile → Packages →
    omphys → Package settings*, set *Change visibility* to **Public** and check that the
    repository `Omphys` has *Write* access under *Manage Actions access*.
-5. **conda-forge (required before v1.0; ADR 0030, answer 4).** Once 0.1.0 is on PyPI,
-   submit the recipes in `packaging/conda-forge/` (one per package, rattler-build v1
+5. **conda-forge (after v1.0; ADR 0030, answer 4 as amended on 2026-12-12).** Once 1.0.0 is
+   on PyPI, submit the recipes in `packaging/conda-forge/` (one per package, rattler-build v1
    format) to `conda-forge/staged-recipes`, all in one pull request, after filling their
    `sha256` with `packaging/conda-forge/update_sha.py`. Step by step:
    `packaging/conda-forge/README.md`. A user then gets the core, the modules and dolfinx
@@ -191,7 +191,7 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    uvx twine check --strict "$TMPDIR"/dist/*
    ```
 
-   For 0.1.0 the versions are already set: skip `bump`, `update_sha.py` and `uv lock`.
+   (For 0.1.0 the versions were already set; 1.0.0 was bumped this way.)
 2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` (the date of
    the tag), add a new empty `## [Unreleased]` above it and update the links at the bottom.
    In `CITATION.cff`, add `date-released: "YYYY-MM-DD"`.
@@ -227,7 +227,7 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    the latest version), and check `pip install omphys-heat` in a clean environment and
    `docker run --rm ghcr.io/janioanselmo/omphys:X.Y.Z omphys modules`. Fill the conda-forge
    recipes' checksums (`uv run --no-project python packaging/conda-forge/update_sha.py`)
-   and open a PR with them; for 0.1.0, then submit them to staged-recipes (one-time
+   and open a PR with them; for 1.0.0, then submit them to staged-recipes (one-time
    setup, step 5); later, the conda-forge bot opens the version bumps on the feedstocks.
 
 If the workflow fails before publishing, fix the problem on `main`, delete the tag

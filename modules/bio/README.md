@@ -9,7 +9,7 @@ decisions: [ADR 0032](https://github.com/janioanselmo/Omphys/blob/main/docs/adr/
 Install: `pip install omphys-bio` (it brings `omphys` and `omphys-heat`); the FEM
 stack that `omphys run` needs (dolfinx, PETSc, MPI, Gmsh) comes from conda-forge, see
 the [Omphys README](https://github.com/janioanselmo/Omphys#readme). Published to PyPI
-from the release after 0.1.0 (it joined `scripts/release.py` `PACKAGES` on
+from release 1.0.0 (it joined `scripts/release.py` `PACKAGES` on
 2026-12-11); until then, install from the repository: `pip install -e modules/bio`.
 
 ## Status: Pennes bioheat

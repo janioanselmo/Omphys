@@ -92,5 +92,5 @@ uv run --no-project python scripts/release.py build dist
 sh docker/export-requirements.sh dist/requirements.txt
 micromamba create -n constructor -c conda-forge constructor=3.17.3
 CONSTRUCTOR=$(micromamba run -n constructor which constructor) \
-  bash installer/constructor/build.sh 0.1.0 dist installer-out
+  bash installer/constructor/build.sh 1.0.0 dist installer-out
 ```

@@ -11,7 +11,7 @@ lists every one.
 | Term | Meaning | Portuguese |
 | --- | --- | --- |
 | Model file | The YAML file that describes a problem: geometry, mesh, materials, physics, couplings, studies, probes, output. Checked by `omphys validate`, solved by `omphys run`. | Arquivo do modelo |
-| `schema_version` | Version of the model file format; `1` in release 0.1.0. | Versão do esquema |
+| `schema_version` | Version of the model file format; `1` since release 0.1.0 (also in 1.0.0). | Versão do esquema |
 | Label | The name you give an entry of the model (a material, a physics, a coupling, a study, a probe), e.g. `heat` in `physics: {heat: {type: heat_transfer}}`. It names results files and links entries. | Rótulo |
 | `type` | Which physics, coupling, condition, source or step an entry is (`heat_transfer`, `convection`, `transient`...). Physics and coupling types come from modules. | Tipo |
 | Space | The dimension of the model: `1d`, `2d` (plane), `3d` or `2d_axisymmetric` (a body of revolution drawn in the (r, z) plane). | Espaço |

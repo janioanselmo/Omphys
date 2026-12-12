@@ -104,7 +104,7 @@ def construct(version: str, wheels: Iterable[str]) -> dict[str, Any]:
     Parameters
     ----------
     version : str
-        The Omphys version (``0.1.0``).
+        The Omphys version (``1.0.0``).
     wheels : iterable of str
         File names of the wheels to bundle, relative to the build folder's ``wheels/``.
 
