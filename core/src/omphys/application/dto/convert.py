@@ -113,6 +113,7 @@ from omphys.domain.physics import (
     SettingsError,
     Severity,
     Source,
+    StateCoupling,
     StateScheme,
     StateVariableSpec,
     check_initial_value,
@@ -1157,6 +1158,8 @@ class _Converter:
                 tuple(Identifier(r) for r in doc.regions),
                 None if doc.scheme is None else StateScheme(doc.scheme),
                 doc.degree,
+                StateCoupling(doc.coupling),
+                doc.coupling_tolerance,
             ),
         )
 

@@ -886,6 +886,8 @@ state_variables:
     rate: "a*exp((norm(grad(V))*d/Vep)^2)*(1 - pores/N_eq*exp(-q*(norm(grad(V))*d/Vep)^2))"
     scheme: exponential         # exponential | explicit | implicit; see below
     degree: 2                   # discontinuous elements of the values; default: the carrier's
+    coupling: explicit          # explicit (default) | implicit; see below
+    coupling_tolerance: 1e-8    # implicit only: relative change at which a step stops
 ```
 
 - `rate` is an expression in the unit of the variable per second. It may read
@@ -896,8 +898,31 @@ state_variables:
   `output.region_integrals`, other rates) reads the variable by its name, as a
   field of the carrier: a physics that reads it is solved after the carrier or
   with it. In the carrier's own forms (and those of a physics marched with it)
-  it is the explicit predictor over the step (ADR 0042); later steps read the
-  values at the end of the step. Its gradient is not available.
+  it is the explicit predictor over the step (ADR 0042), or with
+  `coupling: implicit` the value solved with the field (below); later steps read
+  the values at the end of the step. Its gradient is not available.
+- `coupling` (addendum of 12/12/2026 to ADR 0042): how the carrier's forms see
+  the variable within a step.
+  - `explicit` (default): a predictor built at the start of the step (exponential
+    or forward Euler). One solve per step; the field lags the state by a step,
+    which is harmless when the state changes little over a step and costly when
+    the field and the state drive each other fast (a relaxation `k·Δt` above 1,
+    pores opening within a pulse's rise).
+  - `implicit`: the step is solved again until the state agrees with the field:
+    the field is solved with the line from `yⁿ` to an estimate of `yⁿ⁺¹`, the ODE
+    is integrated with that solution (by its `scheme`, nothing stored) and the
+    field is solved again with the new end value, relaxed by Aitken's factor,
+    until the end value changes by less than `coupling_tolerance` (relative to the
+    variable's largest value; default 1e-8). Converged, the step is the carrier's
+    θ scheme and the variable's scheme solved together at `tₙ₊₁`: backward Euler
+    order 1, Crank-Nicolson and a quasi-static carrier order 2, with no lag and no
+    stability limit from the coupling. Costs 2 to 8 solves of the field per step
+    (Newton starts each one from the last), recorded in `manifest.json` under
+    `engine.notes` (`implicit coupling of the state variables ...: N steps, M solves`).
+    It applies in every transient step of the carrier, adaptive steps and
+    coupled groups included (the group is solved again as a whole); if a step
+    does not settle in 50 solves the run stops (an adaptive step is retried
+    smaller).
 - `scheme`: `exponential` for a rate affine in the variable (`a - b*y`, with `a`
   and `b` free of it; checked on the expression): exact for constant
   coefficients, second order otherwise and stable however stiff; `explicit`

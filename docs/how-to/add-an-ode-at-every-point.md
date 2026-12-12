@@ -104,6 +104,35 @@ boundary condition, a `pde` coefficient, a region integral or another rate. In t
 carrier's own equations it enters through an explicit predictor over the step, which keeps
 the time scheme's order. Its gradient is not available.
 
+## When the field and the state drive each other fast: `coupling: implicit`
+
+The explicit predictor lets the field lag the state by one step. When the state changes a
+lot within a step *and* feeds back into the field (a conductivity that rises as pores open
+during a pulse, a relaxation whose rate `k` makes `k·Δt` larger than about 1), the lag
+needs small steps: in a relaxation `dp/dt = -k·u` with `u = p`, the explicit coupling at
+`k·Δt = 2` gives `p = -1` where the solution is `0.018`. Ask for the implicit coupling:
+
+```yaml
+state_variables:
+  cure:
+    physics: heat
+    rate: "A*exp(-Ea/(R_gas*temperature))*(1 - cure)"
+    initial: 0
+    coupling: implicit          # solve the field and the state together in each step
+    coupling_tolerance: 1e-8    # optional: relative change at which a step stops
+```
+
+Each step is then solved again, with the state the field's own solution gives (relaxed by
+Aitken's factor), until the state at the end of the step changes by less than
+`coupling_tolerance` times its size. The result is the fully implicit step of the coupled
+system: backward Euler order 1, Crank-Nicolson and quasi-static carriers order 2, with no
+stability limit from the coupling. It costs 2 to 8 solves of the field per step instead of
+one (measured: 3 to 4 per step in the tests, up to 8 with a strong coupling at a large
+step); the run's `manifest.json` reports the count under `engine.notes`. Keep the default
+(`explicit`) when the state varies little over a step: there it is as accurate and
+cheaper. A looser `coupling_tolerance` (1e-6) saves solves when the tolerance of the rest
+of the model is no tighter.
+
 ## What the run writes
 
 With the model above (stem `oven_heat`):
