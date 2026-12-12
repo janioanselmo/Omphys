@@ -76,6 +76,8 @@ Danckwerts inlet sits slightly above `T_inlet`. Both are listed in the compariso
 | `model_micro.template.yaml` | stage 2b: the cell-scale electric model without pores |
 | `build_micro_mesh.py` | stage 2b: Gmsh mesh of the layered cell (structured shells) |
 | `compare_micro.py` | stage 2b: exact solution of the layered sphere, verification, E4 |
+| `model_micro_ep.template.yaml` | stage 3: the cell-scale model with electroporation and memory |
+| `compare_ep.py` | stage 3: Omphys series against the COMSOL export E5, convergence between variants |
 
 Numerical variants (in `build_models.py`): stage 1, temperature P1 and P2 on triangles
 of `max_size` 0.1 mm and 0.05 mm with Δt = 0.01 s, and P2, 0.05 mm with Δt = 0.005 s;
@@ -265,3 +267,81 @@ Without the folder `compare_micro.py` says `skipped`.
 bash run_variants.sh micro_far_L1 micro_far_L2 micro_far_L3 micro_L1 micro_L2 micro_L3
 OMPHYS_COMSOL_E4=/path/to/e4 python compare_micro.py --out /private/folder
 ```
+
+## Stage 3: the cell-scale model with electroporation
+
+**Status:** prepared, not run. The model needs electroquasistatics (ADR 0044, PR #239)
+and material properties as expressions (ADR 0045, PR #243); state variables (ADR 0042)
+and events (ADR 0043) are in `main`. A model written by `build_models.py` with made-up
+values passes `omphys validate` on the two branches merged together.
+
+**Problem.** The cell of stage 2b (same mesh, same box, same probes) under the pulse
+train of the reference, in time:
+
+- **Electroquasistatic currents** (`options: {formulation: electroquasistatic}`),
+  `div(σ∇V + ε₀ε_r ∇∂V/∂t) = 0`, a relative permittivity per region
+  (`eps_*` in the `micro` block), uncharged at t = 0; potential
+  `E_macro · micro_distance · gate(t)` on the top, ground on the bottom. `gate(t)` is
+  the reference's train (`t_start`, `w_pulse`, `edge_smoothing`, `n_pulses`, `f_rep`), each
+  edge a C² smoothed step, written as one expression (the stage 0 check of that
+  expression applies unchanged).
+- **Pore density** `Nt`, a state variable of the membrane (`exponential` scheme; the rate
+  is affine in `Nt`):
+  `dNt/dt = α exp((Vm/V_ep)²) [1 − Nt/N_eq · exp(−q (Vm/V_ep)²)]`, `Vm = |∇V| d_m`,
+  `Nt(0) = N0`.
+- **Membrane conductivity**, an expression in the membrane's material:
+  `σ_m = σ_membrane + Nt Σ_p A_pore K(vm)`, `vm = q_e Vm/(k T_cell)`, with the
+  reference's pore-conductance factor `K` (written in the template's header), `Σ_p` and
+  `A_pore` computed from the parameters. `T_cell` is a value per case (the reference
+  takes the macro model's mean temperature at `t_res`).
+- **Memory**: the global variable `N_eq` (initially `N_eq0`), set to `Nt` at the pole
+  probe of the membrane by a periodic event at `k/f_rep − memory_lead`, k ≥ 1.
+
+**Numerics** (`build_models.py`, `ep_schedule`). One transient step per stretch of time:
+inside each pulse window, from `t_k − 0.3 µs` to `t_k + w_pulse + 1 µs`, Crank–Nicolson
+with Δt = 10 ns (outputs every 10 ns); between windows, backward Euler with Δt = 10 µs
+(L-stable: the membrane discharges far faster than that step). Every step ends on a
+window edge or on an event instant, so the memory is reset exactly there; the time step
+of each stretch is the largest one not above Δt that divides it. Variants: `ep_L1`,
+`ep_L2` (mesh levels 1 and 2 of stage 2b) and `ep_L1_dt5` (Δt halved inside and
+between windows). Cases `case01` and `case03` (the two voltages of stage 2b), a zip
+sweep of `V_applied` and `T_cell`; the cases must share `f_rep`.
+
+**Quantities** (`compare_ep.py`; all from generic outputs):
+
+| Quantity | Omphys | Compared |
+| --- | --- | --- |
+| Vm, Vw at the pole | jump of the potential across the shell, probes on the faces on the axis | relative, on the plateau of every pulse (`t_k + 0.375 w` to `t_k + 0.95 w`) |
+| largest Vm, Vw | largest jump over the probe angles (every 3°) | idem |
+| Nt at the pole; largest and mean Nt | `Nt` probe at the pole; `Nt` region aggregates per instant | log10, at the end of every pulse and of the run |
+| logNt = log10(1 + Nt/Nt0), largest and mean | from the largest Nt; region integral (mean) | absolute, idem |
+| fractions above D2, D4, D6 (logNt) and above the Vm, Vw thresholds | region integrals (mean of a smoothed step) | absolute, at every instant; and their integrals in time |
+| mean membrane conductivity | region integral of the same expression | log10, as Nt |
+| `N_eq` after every reset | the run manifest (`events`) | log10 |
+| crossing instants of the Vm thresholds at the pole | linear between outputs | up and down, in every pulse |
+| Vm(θ), Nt(θ) | probes every 3° | at the reference's labelled instants, Vm within a fraction of its largest value, Nt in log10 |
+
+The reference computes Vm as |E|·d_m at the mid-line; Omphys's derived fields
+(`electric_field_norm`) are written only at the end of a transient step, so in time the
+comparison uses the jump of the potential, which stage 2b found within 3e-5 of |E|·d_m
+at the pole (the largest values over θ are taken at the probe angles).
+
+**Tolerances** (provisional, plan of the benchmark, decision D10; replaced by the
+reference's own spread, E6, when it is measured): Vm and Vw within 1 % on the plateau;
+log10 Nt (and logNt, N_eq) within 0.05; fractions within 0.02; integrals in time within
+3 %; crossing instants within 20 ns. The same comparison runs between Omphys variants of
+one case (mesh and time-step convergence).
+
+**Reference tables** (E5, folder in `OMPHYS_COMSOL_E5`, kept out of the repository):
+`e5_<case>_<variant>_grid.csv` or `..._steps.csv` (time series: pole probes, `N_eq`, the
+membrane and wall operators) and `e5_<case>_<variant>_profiles.csv` (Vm, Nt along the
+membrane at labelled instants); columns are found by the start of their names. Without
+the folder, a run or `parameters.local.yaml`, the script says `skipped`.
+
+```bash
+bash run_variants.sh ep_L1 ep_L2 ep_L1_dt5
+OMPHYS_COMSOL_E5=/path/to/e5 python compare_ep.py --out /private/folder
+```
+
+The scripts are tested on synthetic data (no solve) in
+`modules/electric/tests/test_pef_stage3_scripts.py`.
