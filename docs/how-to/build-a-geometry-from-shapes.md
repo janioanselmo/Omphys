@@ -88,7 +88,7 @@ Check what each name took in the run manifest (`manifest.json`, key
 number of faces and size of each boundary, and how many outer faces were left
 unnamed (they get the natural condition: insulated, for heat).
 
-Common errors and their fix:
+Common errors and their fix (in 2D the messages say *edge* where 3D says *face*):
 
 - *regions a and b overlap*: subtract one from the other
   (`b: {difference: [big, small]}`).
@@ -96,5 +96,7 @@ Common errors and their fix:
   that surface is an interface; declare it under `geometry.interfaces`.
 - *face #n lies on sides of both boundaries x and y*: two sides share the face
   (a flush end); leave one of them out.
+- *geometry.source.shapes: s not used by any region*: every named shape must take
+  part in some region.
 
 Example: `examples/thermal/hollow_sphere`.

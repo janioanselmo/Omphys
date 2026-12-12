@@ -377,20 +377,24 @@ def _add_layers(
 ) -> tuple[dict[str, list[int]], dict[str, int]]:
     """Add the segments of an interval along x; consecutive ones share their end point.
 
+    The segments are made with Gmsh's built-in kernel: OpenCASCADE takes points
+    closer than its fixed precision (1e-7 m) as one, so a layer of a few
+    nanometres (a cell membrane, an oxide) failed with "Could not create line".
+
     Returns
     -------
     tuple of dict
         The line tags of each region and the point tags of ``xmin`` and ``xmax``.
     """
-    occ = gmsh.model.occ
+    geo = gmsh.model.geo
     position = start
-    points = [int(occ.addPoint(position, 0, 0))]
+    points = [int(geo.addPoint(position, 0, 0))]
     entities: dict[str, list[int]] = {}
     for region, thickness in layers:
         position += thickness
-        points.append(int(occ.addPoint(position, 0, 0)))
-        entities[region] = [int(occ.addLine(points[-2], points[-1]))]
-    occ.synchronize()
+        points.append(int(geo.addPoint(position, 0, 0)))
+        entities[region] = [int(geo.addLine(points[-2], points[-1]))]
+    geo.synchronize()
     return entities, {"xmin": points[0], "xmax": points[-1]}
 
 

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `electrostatics` with an anisotropic `relative_permittivity` (ADR 0048): the region quantity `electric_energy` multiplied the tensor by a scalar and every run stopped with a UFL error ("Can only integrate scalar expressions"); it is now ½ ∇V·ε∇V. Integration test: parallel plates with principal permittivities turned by 90° (charge, energy and energy density exact).
+- 1D `interval` with `layers` of a few nanometres (a cell membrane between electrolytes): OpenCASCADE takes points closer than 1e-7 m as one and Gmsh stopped with "Could not create line"; the segments are now made with Gmsh's built-in kernel (integration test `test_gmsh_thin_layers.py`, 5 nm between two 1 µm layers, serial and `mpirun -n 2`). An exception from Gmsh that is not a `SimulationError` is now shared by every MPI process as an error (`Gmsh failed: ...`): raised on rank 0 alone it left the other ranks waiting for ever.
+- Documentation checked by running every example of the new how-to guides (state variables, events, `formats: []`, `absolute_tolerance`, anisotropy, shapes, `omphys report`/`bench`) and of the electrostatics and electroquasistatic pages: "Add an ODE at every point" says that `initial` is a quantity (a bare number only for a dimensionless variable) and lists every file the run writes (the temperature files and the lossless `.bp` of the state variable); "Build a geometry from shapes" says that 2D messages name edges and adds the error of an unused shape; the electrostatics page no longer lists the tensor permittivity as missing; the expression example of the model file reference says where `N` comes from and its overview model has a valid placeholder DOI; `examples/thermal/hollow_sphere` has a probe at r = 1.5 cm and states the values of its mesh (332.99 K and 249.5 W against 333.33 K and 251.3 W). New tests: `core/tests/unit/test_docs_models.py` (every complete model in the how-to, reference and theory pages validates) and `core/tests/integration/test_howto_models.py` (the curing slab and the sampled thermostat run as written; files, `engine.events` and the validation message checked; serial and `mpirun -n 2`).
+
 ## [1.0.0] - 2026-12-13
 
 First stable release (author's decision, 2026-12-12). Since 0.1.0 it brings: the mandatory

@@ -208,5 +208,7 @@ top plate divided by 1 kV: $\varepsilon_0 \cdot 2.1 \cdot 0.02 / 0.001$ =
 
 From ADR 0049, for later pull requests: the Maxwell capacitance matrix on request
 (`capacitance: {terminals: [...]}`), the `thin_dielectric_layer` contact
-condition, the EQS consistency check, a tensor permittivity (ADR 0048), Maxwell
-stress forces and open domains (open questions 5 and 6).
+condition, the EQS consistency check, Maxwell stress forces and open domains (open
+questions 5 and 6). An anisotropic `relative_permittivity` (`principal` values with
+an `orientation`, or a `tensor`, ADR 0048) is available: see
+[Model an anisotropic material](../how-to/model-an-anisotropic-material.md).

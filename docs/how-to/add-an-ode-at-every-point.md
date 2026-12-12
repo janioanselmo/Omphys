@@ -86,8 +86,9 @@ omphys run curing_slab.yaml
   stationary step keeps the values.
 - `regions` (optional) restricts the variable; it is zero elsewhere. Default: the
   carrier's regions.
-- `unit` (default `"1"`) and `initial`: a value in that unit, or `{expression: ...}` of the
-  coordinates.
+- `unit` (default `"1"`) and `initial`: a quantity of that unit's dimension
+  (`initial: 1.5e9 1/m^2`; a bare number only for a dimensionless variable, as above), or
+  `{expression: ...}` of the coordinates.
 - `rate`: an expression in the unit per second. It may read the variable itself, the
   fields (`temperature`, another physics' field) and their gradients
   (`norm(grad(electric_potential))`), the other state variables, `x`, `y`, `z`, `t` and
@@ -110,7 +111,9 @@ With the model above (stem `oven_heat`):
 
 | File | Content |
 |---|---|
+| `oven_heat.xdmf`, `oven_heat_probes.csv` | the temperature, as without the block |
 | `oven_heat_cure.xdmf` | the degree of cure at the output instants |
+| `oven_heat_cure.bp` | the same, lossless, in its discontinuous elements (a folder, see [Run a model](run-a-model.md)) |
 | `oven_heat_cure_probes.csv` | `cure` at the probe `middle` |
 | `oven_heat_cure_regions.csv` | `cure_min`, `cure_max`, `cure_mean` per region and instant |
 | `oven_heat_regions.csv` | `cured_fraction`: share of the slab with `cure > 0.9` |

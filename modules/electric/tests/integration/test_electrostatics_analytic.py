@@ -165,6 +165,36 @@ def test_parallel_plates(
         assert displacement.unit == "C/m^2"
 
 
+def test_parallel_plates_with_a_rotated_permittivity(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """Principal permittivities turned by 90 deg: the plates see the second one (ADR 0048).
+
+    The energy integrand is ``(1/2) grad V . eps grad V`` with a tensor ``eps``; it
+    used to be written for a scalar and failed on an anisotropic material.
+    """
+    voltage = 100.0
+    conditions = [
+        f"{{type: electric_potential, boundaries: terminal, electric_potential: {voltage} V}}",
+        "{type: ground, boundaries: ground_plate}",
+    ]
+    text = _plates("plates_rotated", "2d", conditions).replace(
+        f"properties: {{relative_permittivity: {EPS_R}}}",
+        "orientation: {angle: 90 deg}, "
+        f"properties: {{relative_permittivity: {{principal: [1.0, {EPS_R}]}}}}",
+    )
+    assert "principal" in text
+    result = _solve(write_model("plates_rotated", text), shared_dir / "plates_rotated")
+    charge = EPS0 * EPS_R * GEOMETRIES["2d"][3] * voltage / D  # eps_xx = second principal
+    charges = _charges(result)
+    assert charges["terminal"].value == pytest.approx(charge, rel=1e-10)
+    energy = _energy(result)
+    assert energy[None].value == pytest.approx(charge * voltage / 2, rel=1e-10)
+    density = _field(result, "electric_energy_density")
+    w = EPS0 * EPS_R * (voltage / D) ** 2 / 2
+    assert (density.minimum, density.maximum) == pytest.approx((w, w), rel=1e-8)
+
+
 LAYERS = """\
 schema_version: 1
 name: {name}

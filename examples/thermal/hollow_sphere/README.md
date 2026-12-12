@@ -8,7 +8,7 @@ by the sphere they lie on (`hole.outer`, `ball.outer`). The run manifest
 region with its exact volume, and the sides, faces and area of each boundary.
 
 ```bash
-omphys run examples/thermal/hollow_sphere/model.yaml   # results in results/hollow_sphere/
+omphys run examples/thermal/hollow_sphere/model.yaml   # results in results/hollow_sphere/ next to the model
 ```
 
 ## Data
@@ -27,6 +27,11 @@ omphys run examples/thermal/hollow_sphere/model.yaml   # results in results/holl
 T(r) = Tₒ + (Tᵢ - Tₒ) (1/r - 1/rₒ) / (1/rᵢ - 1/rₒ)      T(1.5 cm) = 333.33 K
 Q = 4π k (Tᵢ - Tₒ) / (1/rᵢ - 1/rₒ) = 251.3 W
 ```
+
+`omphys run` prints the temperature at the probe `mid_wall` (r = 1.5 cm) and the
+heat flow through each sphere: 332.99 K and 249.5 W with the 2 mm mesh of
+`model.yaml`, close to the exact values: the flat facets of the mesh only
+approximate the spheres.
 
 The same shell, with P2 elements, is checked against this solution in
 `modules/heat/tests/integration/test_heat_csg.py`: the L2 error falls by about

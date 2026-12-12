@@ -136,6 +136,10 @@ def on_root[T](comm: Any, build: Callable[[], T]) -> T | None:
             result = build()
         except SimulationError as error:
             message = str(error)
+        except Exception as error:  # noqa: BLE001 - Gmsh raises plain Exception
+            # Shared too: raised on rank 0 alone, it left the other ranks waiting
+            # in the broadcast below for ever.
+            message = f"Gmsh failed: {error}"
     message = comm.bcast(message, root=0)
     if message is not None:
         raise SimulationError(message)
