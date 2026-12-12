@@ -103,7 +103,7 @@ probes:                           # optional; every solved field is sampled on e
   centre_line: {line: {from: [0 mm, 25 mm, 5 mm], to: [100 mm, 25 mm, 5 mm], points: 101}}
 
 output:                           # optional; file formats of the fields, see "Output"
-  formats: [xdmf, vtk]            # xdmf (default) | vtk; one or both
+  formats: [xdmf, vtk]            # xdmf (default) | vtk; one, both or none ([])
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
@@ -788,7 +788,7 @@ stationary step):
 
 ```yaml
 output:
-  formats: [xdmf, vtk]            # or a single one: formats: vtk
+  formats: [xdmf, vtk]            # or a single one: formats: vtk; none: formats: []
   acceleration: true              # optional: also the acceleration of dynamic fields
   region_aggregates: [temperature, electric_field_norm]   # optional, or: all
 ```
@@ -806,7 +806,13 @@ in s; a field of a higher degree also gets its lossless `.bp` folder when
 files are ASCII and grow with each instant: they suit FreeCAD and modest
 models; XDMF is more compact. Without `output`, a model writes XDMF alone;
 every file written is listed under `files` in `manifest.json`. A repeated
-format, an empty list or an unknown name is reported at `output.formats`.
+format or an unknown name is reported at `output.formats`.
+
+`formats: []` writes no field files at all (no XDMF, VTX or VTK), for long runs
+whose fields would fill the disk and whose results are read from samples: probes
+(`<stem>_probes.csv`), region series (`<stem>_regions.csv`), region integrals,
+region aggregates, events and the rest of `manifest.json` are written as usual,
+at the same instants. An eigenvalue step then records no `file` for its modes.
 
 A physics may also write *derived fields*, computed from its solution after the
 solve, each to `<stem>_<name>` in the same formats, with its range in the run
@@ -1056,7 +1062,8 @@ adaptive controller lands there); the output instants do not change. At an
 instant, after the step is accepted and the state variables advanced, each event
 due evaluates `value` with the solution there and sets its variable; forms and
 rates read the new value from the next step on. Several events at one instant run
-in model order. The changes go to the run manifest under `events`. Events are not
+in model order. The changes go to the run manifest under `engine.events`,
+with the other engine records. Events are not
 yet available for physics solved together with others, nor with inertia.
 A worked example: [Set a value at given instants](../how-to/set-a-value-with-events.md).
 

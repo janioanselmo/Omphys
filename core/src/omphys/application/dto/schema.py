@@ -641,7 +641,9 @@ class OutputDoc(_Strict):
     """Field output: the file ``formats`` the solved fields are written in.
 
     ``xdmf`` (XDMF + HDF5) and ``vtk`` (``.pvd`` + ``.pvtu``/``.vtu``); a single
-    format may be written without brackets. XDMF alone by default.
+    format may be written without brackets. XDMF alone by default; an empty
+    list (``formats: []``) writes no field files, while probes, region series
+    and integrals and the manifest are still written.
     ``acceleration: true`` also writes the acceleration of fields solved with
     inertia (ADR 0028); their velocity is always written. ``region_aggregates``
     lists scalar fields (solved or derived) whose minimum, maximum and mean over
@@ -652,7 +654,7 @@ class OutputDoc(_Strict):
     """
 
     formats: Annotated[list[FormatName], BeforeValidator(_as_list), OneOrList] = Field(
-        default_factory=_xdmf_only, min_length=1
+        default_factory=_xdmf_only
     )
     acceleration: bool = False
     region_aggregates: Literal["all"] | list[str] = Field(default_factory=list)

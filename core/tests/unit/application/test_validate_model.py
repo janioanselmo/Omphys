@@ -1025,6 +1025,7 @@ def test_output_is_xdmf_unless_the_model_says_otherwise() -> None:
         (["xdmf", "vtk"], (OutputFormat.XDMF, OutputFormat.VTK)),
         (["vtk"], (OutputFormat.VTK,)),
         ("vtk", (OutputFormat.VTK,)),  # a single format without brackets
+        ([], ()),  # no field files: probes, series and the manifest only
     ],
 )
 def test_output_formats_are_converted(formats: Any, expected: tuple[OutputFormat, ...]) -> None:
@@ -1138,8 +1139,6 @@ def test_output_problems_point_to_the_formats() -> None:
     assert messages(run(data, lines)) == (
         "model.yaml:50: output.formats: output repeats the format vtk"
     )
-    data["output"] = {"formats": []}
-    assert "output.formats: List should have at least 1 item" in messages(run(data))
     data["output"] = {"formats": ["vtu"]}
     assert "output.formats[0]: Input should be 'xdmf' or 'vtk'" in messages(run(data))
     data["output"] = {"format": "vtk"}
