@@ -1023,7 +1023,10 @@ materials:
   off-diagonal terms is not `du/dn = 0`. Derived fields use the tensor
   (`current_density = -sigma grad V`, `electric_displacement`, the energy
   density `E . D / 2`); Joule heating is `E . sigma E`; SUPG uses the value along
-  the velocity, `u . K u / |u|^2`. Consistent boundary flows are unchanged.
+  the velocity, `u . K u / |u|^2`. Consistent boundary flows are unchanged; a
+  fixed face along which the field varies carries the cross flow, so where two
+  fixed faces meet, the split of the corner's reaction between them shows (see
+  "Shared edges and corners" in [Run a model](../how-to/run-a-model.md)).
 - The run manifest lists, under `anisotropic_materials`, each tensor property by
   material entry with its regions, as given (matrix, or principal values and
   orientation) and, for constant principal values, the global matrix in SI

@@ -173,6 +173,17 @@ Heat reports `heat_flow`, the heat crossing the boundary,
   boundaries is split equally between them; the total does not depend on this
   split. Compare two fixed boundaries that meet at a corner at different
   temperatures by their sum.
+  The split is a convention, so the value of each of the two boundaries is off
+  by the corner's share, about `h/4 · (q_a − q_b)` per shared node (`h` the cell
+  size there, `q_a` and `q_b` the flux densities through the two faces): first
+  order in `h`, even when the temperature is continuous at the corner. It
+  matters when both faces carry flux, as on an anisotropic material whose
+  fixed face has a temperature varying along it (the cross term `K_yx ∂T/∂x`
+  crosses it): a 2 m × 1 m rotated slab held at `T0 + G x` on all four faces
+  had each face's flow 6 % to 12 % off on 0.25 m cells (half that on
+  0.125 m cells), while the four flows added up to zero to 1e-12. To measure
+  the flow through one face, prescribe the flux on its neighbours, refine the
+  mesh at the corners, or compare sums.
 - **Transient steps:** with backward Euler (the default) the value is the flow
   at the final time. With Crank–Nicolson it is the mean flow over the last
   time step, and its `time` is the middle of that step. Either way the stored
