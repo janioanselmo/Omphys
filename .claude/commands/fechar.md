@@ -16,6 +16,10 @@ Regras da fila e dos tickets: `governance/README.md`.
 3. `uv run ruff check . --fix` e `uv run ruff format .`, depois `uv run python scripts/session.py
    close` (portão da fila + ruff, formato, mypy, lint-imports, pytest, idade do COMECE AQUI). Achado
    se corrige agora; o que não der vira ticket.
+   Depois, `uv run python scripts/session.py procs`: não terminar com laço em segundo plano vivo
+   que não seja o próprio (`próprio`). PARADO (idade acima de `--max-age`, PR já MERGED/CLOSED ou
+   log parado há mais de 1 h) se encerra com `--kill-stale` (pela árvore do PID raiz, nunca por
+   nome); laço `vivo` de outra sessão ou agente: esperar ou encerrar, e dizer qual ao autor.
 4. Memória do projeto, se houve fato novo que não está no repositório.
 5. Fora da `main`: commit (Conventional Commits; `wip:` se pela metade) e push da branch. Nunca
    merge sem o autor pedir. Agentes em paralelo: integrar, ou registrar na fila onde ficaram.
