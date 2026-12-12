@@ -27,7 +27,7 @@ affiliations:
     ror: 041akq887
   - name: MAPEX Solutions, Palhoça, SC, Brazil
     index: 2
-date: 11 December 2026  # TODO(author): date of submission (format "%e %B %Y")
+date: 13 December 2026
 bibliography: paper.bib
 ---
 
@@ -35,7 +35,7 @@ bibliography: paper.bib
 Revision of 2026-12-12 (proposal for the author's review; release 1.0.0 of 13/12/2026,
 which includes ADRs 0042-0049 and `discretization.quadrature_degree`). Every number
 is copied from the repository and the file it comes from is named next to it; update both
-together. Items for the author are marked TODO(author).
+together. Before the JOSS submission, update the date and add any external use.
 -->
 
 # Summary
@@ -178,8 +178,8 @@ point temperatures agree within 0.0017 K.
 
 # Research impact statement
 
-<!-- TODO(author): confirm or correct every sentence marked [CONFIRM]; add any external
-use (courses, theses, papers, presentations, requests from other groups). JOSS asks for
+<!-- Before the JOSS submission: add any external use (courses, theses, papers,
+presentations, requests from other groups). JOSS asks for
 evidence that is "compelling and specific, not aspirational". The PEF flow-chamber
 benchmark stays out of the text until its data are public (Jânio, 11/12/2026). -->
 
@@ -190,19 +190,18 @@ first research use is the authors' work at the Institute of Biomedical Engineeri
 are coupled: a first cross-comparison with the authors' reference model of two electrodes in
 saline in a Petri dish is described in the repository
 (`benchmarks/validation/petri_electrodes_reference/`), so that results now obtained with a
-commercial licence can be reproduced and audited with open code. TODO(author): courses,
-theses or external users, if any [CONFIRM]. The theory manual, the analytical and
+commercial licence can be reproduced and audited with open code. The theory manual, the analytical and
 manufactured-solution tests and `omphys verify` are reproducible material that a reviewer or
 thesis committee can rerun without a commercial licence.
 
 # AI usage disclosure
 
-<!-- TODO(author): confirm the model versions. JOSS requires: tools and versions, where
+<!-- Model version from the co-author trailers of the commits. JOSS requires: tools and versions, where
 they were used, nature and scope of the assistance, and confirmation that humans reviewed
 and validated the output and made the core design decisions. -->
 
-Generative AI was used extensively. Anthropic's Claude (Claude Opus models, through the
-Claude Code agent; TODO(author): confirm versions) wrote most of the source code, tests and
+Generative AI was used extensively. Anthropic's Claude (Claude Opus 5.5, through the
+Claude Code agent) wrote most of the source code, tests and
 documentation and the first drafts of this paper; almost all non-merge commits in the
 repository carry a Claude co-author trailer. The first author directed the work: he set the
 requirements and scope, made the architecture and modelling decisions (recorded in the
