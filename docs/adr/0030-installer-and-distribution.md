@@ -406,6 +406,9 @@ escolhas, pode seguir"*).
 2. **Name:** one distribution named `Omphys`, replaced on update (as in Decision 2).
 3. **Docker image:** yes, built from the lock and published to GHCR.
 4. **conda-forge:** required before v1.0.
+   **Amended (Jânio, 2026-12-12: *"v1.0.0 amanhã, conda-forge e arXiv depois"*):** v1.0.0
+   ships on PyPI, GitHub and Zenodo without waiting for the conda-forge review
+   (`staged-recipes#36094`); the conda-forge packages follow in a later release.
 5. **macOS signing:** no paid programme for v1.0; ship the `.sh` installer only.
 6. **Windows signing:** apply to SignPath Foundation (free); until it is granted, the
    script ships unsigned with its SHA-256 published in the release notes.
