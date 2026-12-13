@@ -397,7 +397,7 @@ def mesh_groups(path: Path) -> tuple[MeshGroup, ...]:
         raise SimulationError(msg)
     try:
         import gmsh
-    except ImportError as error:
+    except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
         raise engine_missing(error) from error
     gmsh.initialize()
     try:

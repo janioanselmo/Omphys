@@ -38,20 +38,21 @@ def single_threaded() -> AbstractContextManager[object]:
     return limits
 
 
-def engine_missing(error: ImportError) -> SimulationError:
+def engine_missing(error: ImportError | OSError) -> SimulationError:
     """Turn a failed import of the FEM engine into a message for the user.
 
     Parameters
     ----------
-    error : ImportError
-        The error raised by the late import.
+    error : ImportError or OSError
+        The error raised by the late import; an ``OSError`` when a wheel is installed but
+        cannot load a system library (Gmsh's wheel without ``libGLU`` on Linux).
 
     Returns
     -------
     SimulationError
         Names the missing package and how to get the engine.
     """
-    name = error.name or str(error)
+    name = (error.name if isinstance(error, ImportError) else None) or str(error)
     return SimulationError(
         f"the FEM engine is not available ({name} is not installed); "
         "install it with conda (environment.yml) or use the Docker image, "
