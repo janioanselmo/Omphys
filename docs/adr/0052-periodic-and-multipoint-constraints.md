@@ -1,6 +1,6 @@
 # ADR 0052: Periodic conditions are model-level constraints, solved with `dolfinx_mpc` in the core's FEniCSx backend
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-13: *"concordo com as seis recomendações, pode aceitar a ADR 0052"*)
 - **Date:** 2026-12-13
 - **Ticket:** `PERIODIC_MPC` (the requirements status lists periodic conditions as a gap;
   ADR 0026 and ADR 0033 left them out "until multipoint constraints exist")
@@ -317,6 +317,9 @@ constraints need the package dolfinx_mpc (conda install -c conda-forge dolfinx_m
   eigen studies; (5) segregated coupled groups.
 
 ## Open questions (for the author)
+
+Answered by the author on 2026-12-13: all six recommendations accepted, and they are now
+part of the decision.
 
 1. **Where to declare:** model-level `constraints:` block (decision 1) or a
    `periodic` boundary-condition type per physics? Recommendation: model-level, with the
