@@ -59,5 +59,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0050-third-party-open-source-tools
 0051-eigenvalue-study
 0052-periodic-and-multipoint-constraints
+0053-co-simulation-with-precice
 template
 ```
