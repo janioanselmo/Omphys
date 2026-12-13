@@ -254,7 +254,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 See [CITATION.cff](CITATION.cff). Each release is archived on Zenodo with a DOI: all versions
 at [10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339); 0.1.0 at
 [10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340); 1.0.0 at
-[10.5281/zenodo.25162688](https://doi.org/10.5281/zenodo.25162688).
+[10.5281/zenodo.25162688](https://doi.org/10.5281/zenodo.25162688); 1.0.1 at
+[10.5281/zenodo.25163993](https://doi.org/10.5281/zenodo.25163993).
 
 ## License
 
