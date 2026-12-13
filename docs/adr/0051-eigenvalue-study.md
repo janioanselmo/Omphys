@@ -1,6 +1,6 @@
 # ADR 0051: The eigenvalue study after ADR 0028: buckling and prestressed modes through one optional formulation hook, second-order and mixed fields, SLEPc settings and a modes table
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-13: *"concordo com as sete recomendações, pode aceitar a ADR 0051"*)
 - **Date:** 2026-12-13
 - **Ticket:** `EIGEN_SLEPC` (ADR 0050, class 1 tool, "generic eigenvalue study, own ADR")
 
@@ -286,6 +286,9 @@ tests 1 and 3; (2) `pde` second-order field and test 2; (3) `buckling` step,
 tangent), test 5; (5) modal mass, test 7; (6) mixed solid, test 8.
 
 ## Open questions for the author
+
+Answered by the author on 2026-12-13: all seven recommendations accepted, and they are
+now part of the decision.
 
 1. **Buckling formulation.** `K_σ φ = μ K φ` (`GHEP`, `B = K` SPD) or shift-and-invert on
    `(K, −K_σ)`? *Recommendation:* the first; the second kept as a test cross-check.
