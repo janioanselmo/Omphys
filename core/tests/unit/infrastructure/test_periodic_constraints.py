@@ -10,7 +10,11 @@ import pytest
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
-from omphys.infrastructure.fenicsx.constraints import MISSING, require_constraints_support
+from omphys.infrastructure.fenicsx.constraints import (
+    MISSING,
+    refuse_constraints,
+    require_constraints_support,
+)
 from omphys.infrastructure.gmsh.periodic import set_periodic
 
 from ..application.test_validate_constraints import periodic
@@ -35,10 +39,21 @@ def test_constraints_without_dolfinx_mpc(monkeypatch: pytest.MonkeyPatch) -> Non
     assert "conda install -c conda-forge dolfinx_mpc" in MISSING
 
 
-def test_constraints_stop_before_the_solve(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_constraints_with_dolfinx_mpc_go_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "dolfinx_mpc", types.ModuleType("dolfinx_mpc"))
-    with pytest.raises(SimulationError, match="cell_x: the model is valid, but solving"):
-        require_constraints_support(_model(periodic()))
+    require_constraints_support(_model(periodic()))
+
+
+def test_paths_without_constraints_support_refuse_a_constrained_physics() -> None:
+    model = _model(periodic())
+    label = str(model.physics[0].label)
+    with pytest.raises(SimulationError) as error:
+        refuse_constraints(model, [label], "a transient step")
+    assert str(error.value) == (
+        f"periodic constraint cell_x on physics {label}: a transient step is not supported "
+        "yet (ADR 0052)"
+    )
+    refuse_constraints(_model(base()), [label], "a transient step")  # nothing to refuse
 
 
 class _FakeGmsh:
