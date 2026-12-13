@@ -8,7 +8,7 @@ outputs and verification: [Electrostatics](../theory/electrostatics.md#capacitan
 
 Mesh the dielectric only (or leave the metal regions out of the physics'
 `regions`, ADR 0025); each conductor's surface is a boundary. Two wires in a
-grounded box, per metre of depth:
+grounded box, per metre of depth (`two_wires.yaml`):
 
 ```yaml
 schema_version: 1
@@ -31,17 +31,6 @@ geometry:
 mesh: {max_size: 0.15 mm}
 materials:
   air: {regions: air, properties: {relative_permittivity: 1}}
-```
-
-## 2. Give each conductor a condition and a terminal name
-
-`terminal` is accepted by `electric_potential`, `ground` and
-`floating_potential`. Conditions with the same name form one terminal (a
-conductor whose surface is split into several boundaries, or several conditions).
-The values of the conditions do not matter for the matrix (each terminal is set to
-1 V in turn); they still give the ordinary solution of the model.
-
-```yaml
 physics:
   es:
     type: electrostatics
@@ -53,6 +42,17 @@ physics:
 studies:
   main: {steps: [{type: stationary}]}
 ```
+
+## 2. Give each conductor a condition and a terminal name
+
+In the model above, each wire's condition carries a `terminal` name (`w1`, `w2`);
+the box's does not.
+
+`terminal` is accepted by `electric_potential`, `ground` and
+`floating_potential`. Conditions with the same name form one terminal (a
+conductor whose surface is split into several boundaries, or several conditions).
+The values of the conditions do not matter for the matrix (each terminal is set to
+1 V in turn); they still give the ordinary solution of the model.
 
 What happens to the conductors that are **not** terminals:
 

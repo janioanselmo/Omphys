@@ -4,7 +4,7 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="multiphysics",
-    version="1.0.0",
+    version="1.0.1",
     kind=ModuleKind.COUPLING,
     core_compatibility=">=1.0,<2",
     summary="Couplings between physics: Joule heating, thermal expansion",

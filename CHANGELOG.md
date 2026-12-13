@@ -1372,6 +1372,7 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/janioanselmo/Omphys/releases/tag/v0.1.0
