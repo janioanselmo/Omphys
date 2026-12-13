@@ -13,13 +13,18 @@ authors:
     orcid: 0009-0000-3784-0204
     affiliation: 1
   - name: Afrânio de Castro Antônio Júnior
+    orcid: 0000-0002-8436-7736
     affiliation: 1
   - name: Thiago Anselmo
+    orcid: 0009-0009-1382-0335
     affiliation: 2
   - name: Guilherme Brasil Pintarelli
+    orcid: 0000-0002-6920-0049
     corresponding: true
+    email: guilherme.pintarelli@ufsc.br
     affiliation: 1
   - name: Daniela Ota Hisayasu Suzuki
+    orcid: 0000-0001-6373-1677
     affiliation: 1
 affiliations:
   - name: Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil
@@ -67,12 +72,9 @@ and archived on Zenodo [@Omphys2026].
 Commercial multiphysics suites let a user set
 up coupled problems, and even new equations, from a description of the physics, but they
 are closed and licensed per seat, so their results are hard to reproduce or audit without
-the licence. Open finite element libraries are excellent but expect each user to write
-weak forms and manage solvers, out of reach of many engineers, biomedical researchers and
-students who need simulation as a tool.
+the licence. Open finite element libraries expect each user to write weak forms and manage solvers, which many engineers, biomedical researchers and students who need simulation as a tool cannot do.
 
-Omphys fills that gap with an open, equation-based layer on a modern finite element
-engine, distinguished by: (i) a declarative, versionable model file in which equations of
+Omphys is an open, equation-based layer on a modern finite element engine. It differs from those libraries in five points: (i) a declarative, versionable model file in which equations of
 the user's own (a PDE, or an ODE at every point) can be written alongside the built-in
 physics; (ii) units parsed and dimensions checked before anything is solved (`omphys
 validate` needs no FEM engine); (iii) verification built in: every physics is merged with
@@ -99,9 +101,7 @@ Omphys is pure Python, adds physics as packages discovered through entry points,
 far younger and smaller. Elmer [@Elmer], CalculiX [@Dhondt2004] and OpenFOAM
 [@Weller1998] offer broad coupled physics, thermomechanics and finite volume CFD; Omphys
 aims at none of their breadth and has no flow solver, leaving turbulent flow to coupling
-tools such as preCICE [@Chourdakis2022]. What it adds to these open tools is the
-combination above. Against commercial multiphysics suites its
-coverage is far smaller.
+tools such as preCICE [@Chourdakis2022]. Its contribution is the combination of the five points above; its coverage is far smaller than that of the commercial suites.
 
 # Software design
 
@@ -111,7 +111,7 @@ mesher or I/O), `application` (use cases and ports written as `typing.Protocol`)
 `infrastructure` (the Gmsh, FEniCSx, FreeCAD and file adapters, importing heavy
 dependencies lazily) and `interfaces` (command line and Python API, the only place where
 adapters meet use cases). Import-linter checks these rules in CI, and each structural
-decision is an Architecture Decision Record in `docs/adr/` (49 to date).
+decision is an Architecture Decision Record in `docs/adr/` (53 to date).
 
 The core knows no concrete physics. A module declares a manifest and registers, through
 entry points, its physics (a domain object with variables, parameters and boundary
@@ -166,7 +166,7 @@ frequencies, and the Arrhenius damage (`bioheat.md`). For a user-written PDE, `o
 verify` measured $L^2$/$H^1$ rates of 2.15/1.08 (P1) and 3.26/2.13 (P2), and a weak form
 with one deliberately altered term gave an $L^2$ rate of $-0.19$ and failed (`pde.md`).
 
-Beyond code verification, five cases are compared internally with an independent reference
+Beyond code verification, six cases are compared internally with an independent reference
 solution computed with a commercial finite element code; the repository publishes the
 relative differences (`benchmarks/validation/`). In the first
 (`heat_plate_reference/README.md`), a steel plate with a heated copper insert, Omphys's
@@ -200,18 +200,7 @@ thesis committee can rerun without a commercial licence.
 they were used, nature and scope of the assistance, and confirmation that humans reviewed
 and validated the output and made the core design decisions. -->
 
-Generative AI was used extensively. Anthropic's Claude (Claude Opus 5.5, through the
-Claude Code agent) wrote most of the source code, tests and
-documentation and the first drafts of this paper; almost all non-merge commits in the
-repository carry a Claude co-author trailer. The first author directed the work: he set the
-requirements and scope, made the architecture and modelling decisions (recorded in the
-ADRs), defined the acceptance criteria and the verification and benchmark cases, ran the
-reference comparisons, approved every change, and reviewed and edited this
-paper; the authors take responsibility for the content. Correctness does not rest on review
-alone: every change reaches the main branch only through a pull request with linting,
-strict type checking, architecture rules, unit tests and FEM integration tests (including
-the convergence rates above) passing in CI, and every number in this paper is copied from
-measured results in the repository.
+Generative AI was used in the development. Anthropic's Claude (Claude Opus 5.5, through the Claude Code agent) generated most of the source code, tests and documentation and the first draft of this paper, under the direction of the first author; almost all non-merge commits carry a Claude co-author trailer. The first author set the requirements and scope, made the architecture and modelling decisions (recorded in the ADRs), defined the acceptance criteria and the verification and benchmark cases, ran the reference comparisons and approved every change; the authors reviewed and edited this paper and take responsibility for its content. Every change reaches the main branch only through continuous integration (linting, strict typing, architecture rules, unit and FEM integration tests, including the convergence rates above), and every number in this paper is copied from measured results in the repository.
 
 # Acknowledgements
 

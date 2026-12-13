@@ -226,15 +226,3 @@ class LogPanel(QPlainTextEdit):
     def write(self, line: str) -> None:
         """Add a line at the end."""
         self.appendPlainText(line)
-
-
-class ViewPlaceholder(QLabel):
-    """The place of the 3D view, which comes with the geometry preview (M1 PR 9)."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setText(self.tr("3D view: comes with the geometry preview"))
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setWordWrap(True)
-        self.setMinimumWidth(200)
-        self.setAccessibleName(self.tr("3D view"))

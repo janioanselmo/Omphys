@@ -1,4 +1,4 @@
-"""Work done off the GUI thread: reading the installed modules' schema, validating the model."""
+"""Work done off the GUI thread: the modules' schema, validation, the geometry preview."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
+from omphys_gui.model.geometry import PreviewOutcome, run_preview
 from omphys_gui.model.validation import ValidationResult, validate
 
 
@@ -79,4 +80,47 @@ class ValidationWorker(QObject):
         try:
             self.finished.emit(generation, future.result())
         except RuntimeError:  # the window went away while the check ran
+            return
+
+
+class PreviewWorker(QObject):
+    """Build geometry previews one at a time, in a separate process watched from a thread.
+
+    As :class:`ValidationWorker`: each request carries a generation; the caller keeps the
+    latest. The preview itself runs in a Python process of its own
+    (:func:`~omphys_gui.model.geometry.run_preview`).
+
+    Signals
+    -------
+    finished(int, object)
+        The generation and the :class:`~omphys_gui.model.geometry.PreviewOutcome`.
+    """
+
+    finished = Signal(int, object)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="omphys-preview")
+        self._closed = False
+
+    def request(
+        self, generation: int, text: str, path: Path | None, base_folder: Path, *, saved: bool
+    ) -> None:
+        """Queue a preview of the model; ``finished`` follows (nothing after :meth:`shutdown`)."""
+        if self._closed:
+            return
+        future = self._executor.submit(run_preview, text, path, base_folder, saved=saved)
+        future.add_done_callback(lambda done: self._done(generation, done))
+
+    def shutdown(self) -> None:
+        """Stop taking requests (a preview running ends on its own)."""
+        self._closed = True
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def _done(self, generation: int, future: Future[PreviewOutcome]) -> None:
+        if future.cancelled():
+            return
+        try:
+            self.finished.emit(generation, future.result())
+        except RuntimeError:  # the window went away while the preview ran
             return

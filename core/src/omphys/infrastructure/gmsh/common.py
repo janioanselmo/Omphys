@@ -67,7 +67,7 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
     try:
         import gmsh
         from mpi4py import MPI
-    except ImportError as error:
+    except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
         raise engine_missing(error) from error
 
     comm = MPI.COMM_WORLD

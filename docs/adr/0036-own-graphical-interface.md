@@ -622,6 +622,36 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   errors, save before the run) and with the real `omphys --version`. Not yet: a run against
   the FEM engine in the integration job (that job's environment has no Qt), adding `vtk` to
   `output.formats` for the results (§7, M2).
+- **M1 PR 9 (2026-12-13):** geometry and the 3D view. *Geometry → Import geometry file*
+  (CAD, STL, Gmsh mesh; path relative to the model; a CAD file replacing another keeps the
+  names' mapping) and *Primitive* (the seven Gmsh primitives, only those that fit the space);
+  the 3D view in `omphys_gui.view3d` (`pyvistaqt.QtInteractor`, made at the first preview, so
+  the GUI starts without OpenGL), coloured by region, boundary or interface, with a list of
+  every name and of the unnamed outer faces beside it. Chosen here: the preview runs
+  `api.preview` (and `api.cad_entities` for a CAD or STL source) in a **separate Python
+  process** (`omphys_gui.model.preview_job`, JSON back), not in a thread of the GUI as §6
+  says: Gmsh installs a signal handler when it starts, which Python allows only in the main
+  thread (measured: `ValueError` from a worker thread), and a process also keeps Gmsh's
+  global state and crashes out of the GUI; it costs about 1-2 s per preview (measured
+  1.9 s on `layered_plate`, 2.4 s for an unsaved model, written to a hidden file beside it
+  so relative paths resolve). The preview is rebuilt 0.8 s after `geometry`, `mesh` or
+  `parameters` change, or with F6. A click (press and release within 4 px; a drag rotates)
+  picks a cell with `vtkCellPicker`; the list's double-click or Enter picks without the mouse.
+  A pick goes into the form's field of names (`x-omphys-picks`; the focused field first, else
+  boundaries, interfaces, regions for a face and regions for a region cell), toggling it. An
+  unnamed outer face proposes, for a CAD or STL source, a `plane` (`line` in 2D) through a
+  flat face, else a `box` around it (OpenCASCADE's 1e-7 m padding removed, 6 significant
+  digits, `mm` below 1 m), kept only if the mesher's rule (bounding box inside the selector
+  widened by 1e-6 of the diagonal plus 1 um, outer faces only) takes exactly that face
+  against the inventory; for a box, rectangle or interval, its side. The user names it
+  (`face_<n>`), and `geometry.boundaries` and the selector are written in flow style. Tested:
+  the example `layered_plate` (a face picked gives `heated`; an unnamed side gets a box that,
+  previewed again, names exactly that face; the interface is refused), the selector rule on
+  its inventory, the list, and a real click in a VTK window where OpenGL is available (a
+  probe in a subprocess skips it elsewhere). **Not yet:** a preview of a model that does not
+  validate (the core's `api.preview` validates the whole model; a geometry-only preview would
+  be a core addition); rectangle picking; proposing interfaces; picking on a clean Windows 11
+  laptop without a GPU (§*Risks* 1).
 
 ## References
 
