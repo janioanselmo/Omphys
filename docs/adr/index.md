@@ -57,5 +57,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0048-anisotropic-material-properties
 0049-electrostatics-physics
 0050-third-party-open-source-tools
+0051-eigenvalue-study
 template
 ```
