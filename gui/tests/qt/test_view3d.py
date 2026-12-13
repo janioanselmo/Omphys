@@ -1,0 +1,261 @@
+"""The 3D view: the preview in the main window, picking by name and by click, new boundaries."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pytestqt.qtbot import QtBot
+
+from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.geometry import Pick, Preview, Proposal
+from omphys_gui.qt.forms import NamesEditor
+from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
+
+PREVIEW_TIMEOUT_MS = 180_000
+
+
+@cache
+def gmsh_loads() -> bool:
+    """Whether Gmsh loads here (its wheel needs X and OpenGL libraries on Linux)."""
+    done = subprocess.run(
+        [sys.executable, "-c", "import gmsh"], capture_output=True, timeout=120, check=False
+    )
+    return done.returncode == 0
+
+
+_RENDER_PROBE = """
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+import pyvista
+from pyvistaqt import QtInteractor
+view = QtInteractor()
+view.resize(200, 200)
+view.show()
+view.add_mesh(pyvista.Cube())
+view.render()
+import vtk
+picker = vtk.vtkCellPicker()
+assert picker.Pick(100, 100, 0, view.renderer)
+view.close()
+"""
+
+
+@cache
+def vtk_renders() -> bool:
+    """Whether VTK draws inside Qt here (in a process of its own: a failure may crash it)."""
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", _RENDER_PROBE], capture_output=True, timeout=120, check=False
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    return done.returncode == 0
+
+
+needs_gmsh = pytest.mark.skipif(not gmsh_loads(), reason="Gmsh does not load here")
+
+
+def _square() -> Preview:
+    return Preview.from_json(
+        {
+            "dimension": 2,
+            "points": [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+            "cells": [[0, 1, 2], [0, 2, 3], [0, 1], [1, 2], [2, 3], [3, 0]],
+            "cell_dimension": [2, 2, 1, 1, 1, 1],
+            "entity": [1, 1, 1, 2, 3, 4],
+            "region": [1, 1, 1, 1, 1, 1],
+            "boundary": [0, 0, 1, 0, 2, 0],
+            "interface": [0, 0, 0, 0, 0, 0],
+            "region_tags": {"plate": 1},
+            "boundary_tags": {"bottom": 1, "top": 2},
+        }
+    )
+
+
+def test_the_list_shows_the_names_and_picks_them(qtbot: QtBot) -> None:
+    view = GeometryView(render=False)
+    qtbot.addWidget(view)
+    picks: list[Pick] = []
+    view.picked.connect(picks.append)
+    view.show_preview(_square())
+    tops = [view.names.topLevelItem(i).text(0) for i in range(view.names.topLevelItemCount())]
+    assert tops == ["Regions (1)", "Boundaries (2)", "Interfaces (0)", "Unnamed edges (2)"]
+    boundaries = view.names.topLevelItem(1)
+    view.names.setCurrentItem(boundaries.child(1))  # selecting highlights
+    assert boundaries.child(1).data(0, KIND_ROLE) == ("boundaries", "top")
+    assert view.highlighted == (4,)
+    assert not picks
+    view.names.itemActivated.emit(boundaries.child(1), 0)  # Enter or double-click picks
+    assert picks[-1].boundary == "top"
+    unnamed = view.names.topLevelItem(3).child(0)
+    view.names.itemActivated.emit(unnamed, 0)
+    assert (picks[-1].entity, picks[-1].boundary) == (2, "")
+    assert view.highlighted == (3,)
+    assert "no boundary name" in view.status.text()
+    view.highlight_names("regions", ("plate",))
+    assert view.highlighted == (0, 1)
+
+
+@pytest.fixture
+def window(qtbot: QtBot, complete_schema: dict[str, Any], examples: Path) -> MainWindow:
+    main = MainWindow(schema=complete_schema, live_validation=False, render_3d=False)
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    errors: list[str] = []
+    main.report_error = errors.append  # type: ignore[method-assign]
+    main.errors = errors  # type: ignore[attr-defined]
+    return main
+
+
+def _wait_preview(window: MainWindow, qtbot: QtBot) -> Preview:
+    before = window.last_preview
+    window.update_preview()
+    qtbot.waitUntil(lambda: window.last_preview is not before, timeout=PREVIEW_TIMEOUT_MS)
+    outcome = window.last_preview
+    assert outcome is not None
+    assert outcome.preview is not None, outcome.problems
+    return outcome.preview
+
+
+def _names_editor(window: MainWindow, picks: str) -> NamesEditor:
+    form = window.form
+    assert form is not None
+    editor = next(
+        e for e in form.editors.values() if isinstance(e, NamesEditor) and e.spec.picks == picks
+    )
+    return editor
+
+
+@needs_gmsh
+def test_a_pick_fills_the_condition_and_an_unnamed_face_gets_a_boundary(
+    window: MainWindow, qtbot: QtBot, examples: Path, tmp_path: Path
+) -> None:
+    """ADR 0036, PR 9: pick a face of an example's CAD file and get its boundary."""
+    source = examples / "thermal" / "layered_plate"
+    for name in ("model.yaml", "layers.step"):
+        (tmp_path / name).write_bytes((source / name).read_bytes())
+    assert window.open_file(tmp_path / "model.yaml")
+    preview = _wait_preview(window, qtbot)
+    assert window.view.names.topLevelItemCount() == 4  # regions, boundaries, interfaces, unnamed
+
+    window.select_path(("physics", "heat", "boundary_conditions", 0))
+    condition = ("physics", "heat", "boundary_conditions", 0, "boundaries")
+    assert window.document.value(condition) == "heated"
+    assert window.view.highlighted == preview.cells_named("boundaries", "heated")
+    cooled = preview.cells_named("boundaries", "cooled")[0]
+    window.view.pick_cell(cooled)
+    assert list(window.document.value(condition)) == ["heated", "cooled"]
+    window.view.pick_cell(cooled)  # a second pick takes it out
+    assert window.document.value(condition) == "heated"
+
+    side = next(e for e in preview.unnamed_facets() if e not in (6,))  # 6: the interface
+    asked: list[tuple[str, Proposal]] = []
+
+    def name_it(default: str, proposal: Proposal) -> str:
+        asked.append((default, proposal))
+        return "side"
+
+    window.ask_boundary_name = name_it  # type: ignore[method-assign]
+    window.view.pick_cell(preview.cells_of_entity(side, 2)[0])
+    assert asked[0][0] == f"face_{side}"
+    assert asked[0][1].ok
+    assert "side" in window.document.value(("geometry", "boundaries"))
+    assert window.document.value(("geometry", "source", "boundaries", "side")) is not None
+    assert list(window.document.value(condition)) == ["heated", "side"]
+    assert "side" in window.yaml_editor.toPlainText()
+    again = _wait_preview(window, qtbot)
+    assert {again.pick(c).boundary for c in again.cells_of_entity(side, 2)} == {"side"}
+
+    window.select_path(("materials", "insulation"))
+    regions = ("materials", "insulation", "regions")
+    window.view.activate("regions", "plate")  # from the list: the region's name
+    assert list(window.document.value(regions)) == ["insulation", "plate"]
+    window.view.pick_cell(again.cells_named("boundaries", "cooled")[0])  # a face of insulation
+    assert window.document.value(regions) == "plate"
+    interface = again.cells_of_entity(6, 2)[0]
+    window.select_path(("physics", "heat", "boundary_conditions", 0))
+    window.view.pick_cell(interface)  # between two solids: no boundary is made
+    assert list(window.document.value(condition)) == ["heated", "side"]
+
+
+@needs_gmsh
+def test_import_a_cad_file_and_choose_a_primitive(
+    window: MainWindow, qtbot: QtBot, examples: Path, tmp_path: Path
+) -> None:
+    source = examples / "thermal" / "layered_plate"
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "layers.step").write_bytes((source / "layers.step").read_bytes())
+    (tmp_path / "model.yaml").write_bytes((source / "model.yaml").read_bytes())
+    assert window.open_file(tmp_path / "model.yaml")
+    window.ask_geometry_path = lambda: tmp_path / "parts" / "layers.step"  # type: ignore[method-assign]
+    assert window.import_geometry()
+    assert window.document.value(("geometry", "source", "cad")) == "parts/layers.step"
+    # Another CAD file keeps the names' mapping (and its comments).
+    assert window.document.value(("geometry", "source", "regions", "plate")) == "AluminiumPlate"
+    assert "# CAD solid name" in window.document.text
+    assert window.selected_path == ("geometry",)  # the node that holds the source
+    preview = _wait_preview(window, qtbot)
+    assert preview.source_kind == "cad"
+    assert len(preview.inventory) == 13
+
+    assert window.set_primitive("box")
+    assert window.document.value(("geometry", "source", "primitive")) == "box"
+    assert not window.set_primitive("rectangle")  # a 2d primitive in a 3d model
+    assert "does not fit" in window.errors[-1]  # type: ignore[attr-defined]
+    assert not window.import_geometry(tmp_path / "part.obj")
+
+
+def test_without_a_source_the_view_says_what_to_do(window: MainWindow) -> None:
+    window.set_document(ModelDocument("schema_version: 1\ngeometry: {space: 3d}\n"))
+    window.update_preview()
+    assert "no geometry source" in window.view.status.text()
+
+
+@needs_gmsh
+def test_a_model_that_does_not_validate_says_why_there_is_no_preview(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    window.set_document(ModelDocument("schema_version: 1\ngeometry: {space: 3d}\n"))
+    assert window.set_primitive("box")
+    before = window.last_preview
+    window.update_preview()
+    qtbot.waitUntil(lambda: window.last_preview is not before, timeout=PREVIEW_TIMEOUT_MS)
+    assert window.last_preview is not None
+    assert not window.last_preview.ok
+    assert "must validate" in window.view.status.text()
+
+
+@needs_gmsh
+@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
+def test_a_click_on_the_view_picks_the_face_under_the_mouse(
+    qtbot: QtBot, complete_schema: dict[str, Any], examples: Path
+) -> None:
+    main = MainWindow(schema=complete_schema, live_validation=False)
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    main.resize(1200, 800)
+    main.show()
+    assert main.open_file(examples / "thermal" / "layered_plate" / "model.yaml")
+    preview = _wait_preview(main, qtbot)
+    assert main.view.rendering
+    scene = main.view.scene
+    cooled = preview.cells_named("boundaries", "cooled")  # the top face, seen from above
+    corners = [preview.points[i] for i in preview.cells[cooled[len(cooled) // 2]]]
+    centre = [sum(p[a] for p in corners) / 3 for a in range(3)]
+    x, y = scene.display_point(centre)
+    picked: list[Pick] = []
+    main.view.picked.connect(picked.append)
+    pick = main.view.pick_at(x, y)
+    assert pick is not None
+    assert pick.boundary == "cooled"
+    assert picked == [pick]
+    assert main.view.highlighted == preview.cells_of_entity(pick.entity, 2)
+    main.view.color_box.setCurrentIndex(1)  # colour by boundary
+    assert scene.color_by == "boundaries"
+    main.close()

@@ -1,11 +1,10 @@
 # Use the Omphys GUI (preview)
 
 `omphys-gui` (import `omphys_gui`) is the desktop interface of Omphys planned in
-[ADR 0036](../adr/0036-own-graphical-interface.md): PySide6 (Qt) and, from the geometry
-preview on, PyVista. It is being built in the milestones of that ADR and is a **preview**:
+[ADR 0036](../adr/0036-own-graphical-interface.md): PySide6 (Qt) and PyVista. It is being built in the milestones of that ADR and is a **preview**:
 this page grows with each step of milestone M1 (build, validate and run a model).
 
-What it does now (M1 steps 1, 2, 3 and 5; the 3D view, step 4, comes next):
+What it does now (the steps of milestone M1: build, validate and run):
 
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
   and its indentation; a model nobody edited is saved byte for byte;
@@ -28,7 +27,54 @@ What it does now (M1 steps 1, 2, 3 and 5; the 3D view, step 4, comes next):
   WSL distribution or in Docker; the status bar shows the phase (meshing, step, time,
   sweep point, Newton residual) and a progress bar; the engine's output goes to the log;
   *Abort run* (Shift+F5) stops the whole process tree, MPI ranks included;
+- **shows the geometry in 3D** with the names the solver uses, coloured by region, boundary
+  or interface, and **picks** faces and regions by click or from a list into the form being
+  edited; an unnamed CAD face gets a selector that takes exactly that face (see
+  [The geometry and the 3D view](#the-geometry-and-the-3d-view));
 - keeps a **Log** of what it did.
+
+## The geometry and the 3D view
+
+*Geometry → Import geometry file...* (Ctrl+I) makes a CAD file (STEP, IGES, BREP), STL files
+or a Gmsh mesh file the model's `geometry.source`; the path is written relative to the model
+when the file is in its folder. A BREP or STL file has no unit: `unit: mm` is written, to be
+checked. A CAD file that replaces another keeps the names' mapping (`regions`, `boundaries`,
+`interfaces`). *Geometry → Primitive* starts a Gmsh primitive (interval, rectangle, disk,
+annulus, box, cylinder, sphere) with a size to edit in its form; only those that fit the
+model's `space` are accepted.
+
+The **3D view** shows the geometry as the solver will name it: Gmsh builds it with
+`omphys mesh --preview` (`api.preview`) in a separate process, 0.8 s after the geometry, the
+mesh or the parameters change, or with *Update preview* (F6). It takes a second or two; the
+model must validate (until it does, the view says why there is no preview). *Colour by*
+shows the regions, boundaries or interfaces; cells without a name are grey. The list under
+the view has every region, boundary and interface, and the outer faces (2D: edges) without a
+boundary name: selecting a name outlines its cells.
+
+**Picking.** A click on the view (without dragging, which rotates) picks the face under the
+mouse; in the list, double-click or Enter does the same. When the form shown has a field of
+names (the `boundaries` of a condition, the `regions` of a material or a physics), the
+picked name is added to it, or taken out if it was there; a face gives its boundary (or its
+interface), a region cell or a face of a region gives the region. The field that has the
+keyboard focus is filled first. The names a form holds are outlined in the view.
+
+**A face without a name.** Picking an outer face that has no boundary name, with a
+condition's form open, proposes a new boundary:
+
+- in a CAD or STL file, a `plane` (3D; `line` in 2D) through the face when no other outer
+  face lies in it, else a `box` around it; the GUI checks the selector against the file's
+  inventory (`omphys cad`) with the rule the mesher applies, so it takes exactly the picked
+  face. If neither does (a curved face inside another's box), nothing is written and the log
+  says what each would take: name the face in the CAD file, or write a selector by hand;
+- for a box, rectangle or interval, its side (`xmin` ... `zmax`) under `sides`;
+- the faces of a Gmsh mesh file and of shapes combined by booleans are named in that source.
+
+A dialog asks the boundary's name (`face_<n>` by default); `geometry.boundaries` and the
+selector are written, with the file's comments kept, and the name goes into the field. A face
+between two solids is an interface, not a boundary: it is not proposed.
+
+If the 3D view cannot start (no OpenGL, a remote desktop without it), the view says so and the
+list of names still picks.
 
 ## The engine
 

@@ -35,12 +35,16 @@ classifiers = [
     "Typing :: Typed",
 ]
 # PySide6-Essentials: the Qt modules the GUI uses (Widgets, Gui, Core), without the add-ons
-# (WebEngine, 3D, Multimedia) of the PySide6 meta-package. The 3D view (PyVista) comes in M1 PR 9.
+# (WebEngine, 3D, Multimedia) of the PySide6 meta-package. PyVista and pyvistaqt (with VTK) draw
+# the 3D view; Gmsh builds the geometry preview in the GUI's environment (ADR 0036, answer 4).
 dependencies = [
+    "gmsh>=4.13",
     "omphys",
     "omphys-runner",
     "pint>=0.24",
     "PySide6-Essentials>=6.8",
+    "pyvista>=0.44",
+    "pyvistaqt>=0.11",
     "ruamel.yaml>=0.18",
 ]
 

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- GUI (`omphys-gui`, ADR 0036 M1 PR 9): the geometry and the 3D view. *Geometry → Import geometry file* (STEP, IGES, BREP, STL, Gmsh mesh; path relative to the model; a CAD file replacing another keeps the names' mapping) and *Primitive* (interval, rectangle, disk, annulus, box, cylinder, sphere, as the space allows). The 3D view (PyVista, pyvistaqt) shows the geometry with the solver's names (`api.preview`, run in a separate process because Gmsh starts only in a main thread; about 2 s, rebuilt when the geometry, mesh or parameters change, or with F6), coloured by region, boundary or interface, with the list of names and of the unnamed outer faces beside it. Picking by click or from the list fills the form's field of names (a condition's boundaries, a material's regions); an unnamed outer face of a CAD or STL file gets a `plane` (2D: `line`) or `box` selector checked against the CAD inventory with the mesher's rule, so it takes exactly that face, and a side of a box, rectangle or interval its side name; the new boundary is declared and selected in the model, comments kept. Without OpenGL the list still picks. New dependencies of `omphys-gui`: `pyvista`, `pyvistaqt`, `gmsh`. Not yet: a preview of a model that does not validate, rectangle picking, proposing interfaces.
+
 ## [1.0.1] - 2026-12-13
 
 Two features held back from 1.0.0 (author's decision, 2026-12-12).
