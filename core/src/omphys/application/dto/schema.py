@@ -20,6 +20,10 @@ from pydantic import (
     ConfigDict,
     Field,
     GetJsonSchemaHandler,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
     WithJsonSchema,
     model_validator,
 )
@@ -537,6 +541,23 @@ class SolverDoc(_Strict):
     fieldsplit: FieldSplitDoc | None = None
 
 
+EngineOption = StrictBool | StrictInt | StrictFloat | StrictStr
+"""Value of a raw engine option (ADR 0051 §5): a flag, a number or a word."""
+
+
+class EigenSolverDoc(SolverDoc):
+    """Solver settings of an eigenvalue step (ADR 0051, section 5).
+
+    ``tolerance`` is the relative tolerance of each eigenpair (1e-10 by
+    default), ``max_iterations`` the eigensolver's iteration limit (1000 by
+    default) and ``options`` raw SLEPc/PETSc options without the leading dash,
+    e.g. ``{eps_ncv: 40}``, copied to the run manifest.
+    """
+
+    tolerance: float | None = None
+    options: dict[str, EngineOption] | None = None
+
+
 class SpanDoc(_Strict):
     """Time interval of a transient step."""
 
@@ -595,14 +616,19 @@ class TransientDoc(_Strict):
 
 
 class EigenfrequencyDoc(_Strict):
-    """Natural frequencies and modes of second-order physics (ADR 0028)."""
+    """Natural frequencies and modes of second-order physics (ADR 0028).
+
+    ``prestress: previous`` (modes about the previous step's stress, ADR 0051)
+    is refused until it is offered; ``none`` is the default.
+    """
 
     type: Literal["eigenfrequency"]
     modes: int = Field(default=6, strict=True)
     around: QuantityText | None = None
     normalization: Literal["mass", "max"] = "mass"
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    solver: SolverDoc | None = None
+    solver: EigenSolverDoc | None = None
+    prestress: Literal["none", "previous"] = "none"
 
 
 class EigenvalueDoc(_Strict):
@@ -613,11 +639,22 @@ class EigenvalueDoc(_Strict):
     around: QuantityText | None = None
     normalization: Literal["mass", "max"] = "mass"
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    solver: SolverDoc | None = None
+    solver: EigenSolverDoc | None = None
+
+
+class BucklingDoc(_Strict):
+    """Linear buckling load factors and modes about the previous step's stress (ADR 0051)."""
+
+    type: Literal["buckling"]
+    modes: int = Field(default=4, strict=True)
+    normalization: Literal["max", "stiffness"] = "max"
+    physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
+    solver: EigenSolverDoc | None = None
 
 
 StepDoc = Annotated[
-    StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc, Field(discriminator="type")
+    StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc | BucklingDoc,
+    Field(discriminator="type"),
 ]
 
 

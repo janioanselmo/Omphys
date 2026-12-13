@@ -41,9 +41,11 @@ from omphys.domain.shared import (
     UnknownEntityError,
 )
 from omphys.domain.study import (
+    Buckling,
     Eigenvalue,
     LinearSolver,
     Normalization,
+    SolverSettings,
     Stationary,
     TimeScheme,
     Transient,
@@ -332,9 +334,73 @@ def test_eigenvalue_step() -> None:
     assert defaults.model.studies[0].steps[0] == Eigenvalue()
 
 
+def test_eigenvalue_step_solver_settings() -> None:
+    solver = {
+        "tolerance": 1e-8,
+        "max_iterations": 200,
+        "options": {"eps_ncv": 40, "eps_conv_abs": True, "st_shift": 0.5, "eps_type": "lanczos"},
+    }
+    report = run(_eigen({"type": "eigenvalue", "solver": solver}))
+    assert report.ok, messages(report)
+    assert report.model is not None
+    [built] = report.model.studies[0].steps
+    assert isinstance(built, Eigenvalue)
+    assert (built.eigensolver.tolerance, built.eigensolver.max_iterations) == (1e-8, 200)
+    assert built.eigensolver.option_map == {
+        "eps_ncv": "40",
+        "eps_conv_abs": "true",
+        "st_shift": "0.5",
+        "eps_type": "lanczos",
+    }
+    assert built.solver == SolverSettings()  # max_iterations is the eigensolver's here
+
+
+def test_buckling_step_after_a_stationary_one() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [
+        {"type": "stationary"},
+        {
+            "type": "buckling",
+            "modes": 3,
+            "normalization": "stiffness",
+            "solver": {"tolerance": 1e-9},
+        },
+    ]
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    built = report.model.studies[0].steps[1]
+    assert isinstance(built, Buckling)
+    assert (built.modes, built.normalization) == (3, Normalization.STIFFNESS)
+    assert built.eigensolver.tolerance == 1e-9
+
+
+@pytest.mark.parametrize(
+    ("steps", "message"),
+    [
+        ([{"type": "buckling"}], "buckling needs the reference load: physics heat must be solved"),
+        ([{"type": "stationary"}, {"type": "buckling", "normalization": "mass"}], "normalization"),
+        (
+            [{"type": "eigenfrequency", "prestress": "previous"}],
+            "prestress: previous (prestressed modes) is not offered yet",
+        ),
+        ([{"type": "eigenvalue", "prestress": "none"}], "prestress"),
+    ],
+)
+def test_buckling_and_prestress_problems(steps: list[dict[str, Any]], message: str) -> None:
+    data = _eigen(steps[0])
+    data["studies"]["main"]["steps"] = steps
+    report = run(data)
+    assert not report.ok
+    assert message in messages(report), messages(report)
+
+
 @pytest.mark.parametrize(
     ("step", "message"),
     [
+        ({"type": "eigenvalue", "solver": {"tolerance": 2}}, "tolerance must be in"),
+        ({"type": "eigenvalue", "solver": {"options": {"-eps_ncv": 4}}}, "leading dash"),
+        ({"type": "eigenvalue", "solver": {"options": {"eps_ncv": [4]}}}, "options.eps_ncv"),
         ({"type": "eigenvalue", "modes": 0}, "modes must be a positive integer"),
         ({"type": "eigenvalue", "modes": "3"}, "studies.main.steps[0].eigenvalue.modes"),
         ({"type": "eigenvalue", "around": "1 m"}, "eigenvalue around"),

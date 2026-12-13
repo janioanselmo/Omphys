@@ -12,6 +12,7 @@ from omphys.domain.study.adaptive import AdaptiveStepping
 from omphys.domain.study.settings import (
     CouplingSettings,
     CouplingStrategy,
+    EigenSolverSettings,
     LinearSolver,
     SolverSettings,
     TimeScheme,
@@ -142,9 +143,27 @@ class Normalization(Enum):
 
     MASS = "mass"
     MAX = "max"
+    STIFFNESS = "stiffness"
+    """``phi^T K phi = 1`` with the stiffness: buckling steps only (ADR 0051)."""
 
 
-def _check_modes(step: Eigenfrequency | Eigenvalue, kind: str) -> None:
+class Prestress(Enum):
+    """Initial stress of an eigenfrequency step (ADR 0051, section 3).
+
+    Attributes
+    ----------
+    NONE
+        The stiffness of the unloaded body (the default).
+    PREVIOUS
+        The stiffness about the previous step's solution, with its geometric
+        stiffness (prestressed modes); offered from ADR 0051 PR 4.
+    """
+
+    NONE = "none"
+    PREVIOUS = "previous"
+
+
+def _check_modes(step: Eigenfrequency | Eigenvalue | Buckling, kind: str) -> None:
     """Validate what both eigenvalue steps share."""
     object.__setattr__(step, "physics", tuple(step.physics))
     _check_unique_physics(step.physics, kind)
@@ -188,12 +207,18 @@ class Eigenfrequency:
         Kept for the shape every step shares; coupled groups are refused.
     coupling : CouplingSettings, optional
         As ``coupling_strategy``.
+    eigensolver : EigenSolverSettings, optional
+        Tolerance, iteration limit and raw options of the eigensolver
+        (ADR 0051, section 5); the model file gives them under ``solver``.
+    prestress : Prestress, optional
+        Initial stress; none by default (ADR 0051, section 3).
 
     Raises
     ------
     InvariantViolationError
         If ``modes`` is not a positive integer, a physics repeats, the solver
-        is iterative or ``around`` is negative.
+        is iterative, ``around`` is negative, the normalisation is
+        ``stiffness`` or the prestress is ``previous`` (not offered yet).
     UnitError
         If ``around`` is not a frequency.
     """
@@ -205,10 +230,19 @@ class Eigenfrequency:
     solver: SolverSettings = field(default_factory=SolverSettings)
     coupling_strategy: CouplingStrategy | None = None
     coupling: CouplingSettings = field(default_factory=CouplingSettings)
+    eigensolver: EigenSolverSettings = field(default_factory=EigenSolverSettings)
+    prestress: Prestress = Prestress.NONE
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         _check_modes(self, "eigenfrequency")
+        _check_mass_normalization(self, "eigenfrequency")
+        if self.prestress is Prestress.PREVIOUS:
+            msg = (
+                "eigenfrequency prestress: previous (prestressed modes) is not offered yet "
+                "(ADR 0051, PR 4); use prestress: none"
+            )
+            raise InvariantViolationError(msg)
         self.around.require_dimension("Hz", name="eigenfrequency around")
         if self.around.si_value < 0:
             msg = f"eigenfrequency around must not be negative, got {self.around}"
@@ -247,7 +281,7 @@ class Eigenvalue:
     physics : tuple of Identifier, optional
         Labels of the physics setups; empty means all of them. Each must have
         first-order fields and a time derivative (not quasi-static).
-    solver, coupling_strategy, coupling
+    solver, coupling_strategy, coupling, eigensolver
         As in :class:`Eigenfrequency`.
 
     Raises
@@ -266,10 +300,12 @@ class Eigenvalue:
     solver: SolverSettings = field(default_factory=SolverSettings)
     coupling_strategy: CouplingStrategy | None = None
     coupling: CouplingSettings = field(default_factory=CouplingSettings)
+    eigensolver: EigenSolverSettings = field(default_factory=EigenSolverSettings)
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         _check_modes(self, "eigenvalue")
+        _check_mass_normalization(self, "eigenvalue")
         self.around.require_dimension("1/s", name="eigenvalue around")
 
     @property
@@ -283,10 +319,65 @@ class Eigenvalue:
         return self.around.si_value
 
 
-EigenStep = Eigenfrequency | Eigenvalue
-"""A step that solves an eigenvalue problem instead of marching (ADR 0028)."""
+@dataclass(frozen=True, slots=True)
+class Buckling:
+    """Linear buckling load factors and modes (ADR 0051, section 3).
 
-Step = Stationary | Transient | Eigenfrequency | Eigenvalue
+    Solves ``K phi = -lambda K_sigma phi``, where ``K`` is the stiffness of the
+    stationary forms and ``K_sigma`` the geometric stiffness of the stress of
+    the previous step's solution (the reference load): the reference loads
+    times ``lambda`` buckle the body. The ``modes`` smallest positive factors
+    are reported, then the negative ones found below the largest of them
+    (buckling under the reversed load, flagged). A mode is not a state, as in
+    :class:`Eigenfrequency`.
+
+    Parameters
+    ----------
+    modes : int, optional
+        Number of load factors wanted; 4 by default.
+    normalization : Normalization, optional
+        Scaling of the modes: ``max`` (the default) or ``stiffness``
+        (``phi^T K phi = 1``).
+    physics : tuple of Identifier, optional
+        Labels of the physics setups; empty means all of them. Each must be
+        solved by an earlier step of the study and offer a geometric stiffness.
+    solver, coupling_strategy, coupling, eigensolver
+        As in :class:`Eigenfrequency`.
+
+    Raises
+    ------
+    InvariantViolationError
+        If ``modes`` is not a positive integer, a physics repeats, the solver
+        is iterative or the normalisation is ``mass``.
+    """
+
+    modes: int = 4
+    normalization: Normalization = Normalization.MAX
+    physics: tuple[Identifier, ...] = ()
+    solver: SolverSettings = field(default_factory=SolverSettings)
+    coupling_strategy: CouplingStrategy | None = None
+    coupling: CouplingSettings = field(default_factory=CouplingSettings)
+    eigensolver: EigenSolverSettings = field(default_factory=EigenSolverSettings)
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        _check_modes(self, "buckling")
+        if self.normalization is Normalization.MASS:
+            msg = "buckling normalization must be max or stiffness (a buckling mode has no mass)"
+            raise InvariantViolationError(msg)
+
+
+def _check_mass_normalization(step: Eigenfrequency | Eigenvalue, kind: str) -> None:
+    """Refuse the stiffness normalisation, which only buckling steps use."""
+    if step.normalization is Normalization.STIFFNESS:
+        msg = f"{kind} normalization must be mass or max (stiffness is for buckling steps)"
+        raise InvariantViolationError(msg)
+
+
+EigenStep = Eigenfrequency | Eigenvalue | Buckling
+"""A step that solves an eigenvalue problem instead of marching (ADR 0028, ADR 0051)."""
+
+Step = Stationary | Transient | Eigenfrequency | Eigenvalue | Buckling
 """One step of a study."""
 
 

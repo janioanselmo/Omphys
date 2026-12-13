@@ -36,7 +36,14 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity, UnknownEntityError
-from omphys.domain.study import Eigenfrequency, Eigenvalue, Stationary, Step, Transient
+from omphys.domain.study import (
+    Buckling,
+    Eigenfrequency,
+    Eigenvalue,
+    Stationary,
+    Step,
+    Transient,
+)
 from omphys.infrastructure.fenicsx.expressions import (
     TableFactor,
     UflScope,
@@ -599,6 +606,42 @@ class DiscreteGradient(Protocol):
             The same function given to :meth:`FenicsxFormulation.nonlinear`.
         previous : Any
             The function holding the old time level.
+        """
+        ...
+
+
+class GeometricStiffness(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: the initial-stress stiffness (ADR 0051).
+
+    Used by buckling steps, ``K phi = -lambda K_sigma phi``: ``K`` is the bilinear
+    form of :meth:`FenicsxFormulation.stationary` and ``K_sigma`` this form, built
+    on the stress of the previous step's solution. A formulation without it
+    cannot be solved in a buckling step.
+    """
+
+    def geometric_stiffness(
+        self, context: FenicsxContext, setup: PhysicsSetup, space: Any, state: Any
+    ) -> Any | None:
+        """Return the bilinear form ``k_sigma(u, v) = integral of sigma_0 : (grad u^T grad v)``.
+
+        ``sigma_0`` is the stress of ``state`` (on axisymmetric models with the
+        ``2 pi r`` measure and the hoop term); ``None`` when the setup has none.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`FenicsxFormulation.stationary`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        space : Any
+            The space of the stationary forms (trial and test functions).
+        state : Any
+            dolfinx function on ``space``: the previous step's solution.
+
+        Raises
+        ------
+        SimulationError
+            For a setup whose geometric stiffness is not offered.
         """
         ...
 
@@ -1344,6 +1387,7 @@ class FenicsxContext:
             except UnknownEntityError as error:
                 kinds = {Stationary: "stationary", Transient: "transient"}
                 kinds |= {Eigenfrequency: "eigenfrequency", Eigenvalue: "eigenvalue"}
+                kinds |= {Buckling: "buckling"}
                 kind = kinds[type(self.step)]
                 msg = f"physics {self.setup.label}: {error} (needed by the {kind} step)"
                 raise SimulationError(msg) from error

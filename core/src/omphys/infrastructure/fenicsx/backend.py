@@ -352,6 +352,7 @@ class FenicsxSolverBackend:
         nonlocal_entries: list[dict[str, Any]] = []
         dynamics_entries: list[dict[str, Any]] = []
         modes: list[ModeSummary] = []
+        eigensolver: list[dict[str, Any]] = []  # settings of each eigenvalue solve (ADR 0051)
         regions: list[RegionQuantity] = []  # of the state variables (ADR 0038)
         changes: list[dict[str, Any]] = []  # of the global variables (ADR 0043)
         matrices: list[dict[str, Any]] = []  # reported by the formulations (ADR 0049)
@@ -381,9 +382,12 @@ class FenicsxSolverBackend:
                             where,
                             now,
                             frozen,
+                            states.get(labels[0]),
                         )
                         files.extend(found.files)
                         modes.extend(found.modes)
+                        if found.settings:
+                            eigensolver.append(found.settings)
                         notes.extend(note for note in found.notes if note not in notes)
                         unknowns += found.dofs
                         continue
@@ -661,6 +665,8 @@ class FenicsxSolverBackend:
             info["events"] = changes
         if matrices:
             info["matrices"] = matrices
+        if eigensolver:
+            info["eigensolver"] = eigensolver
         if subdomains.entries:
             info["subdomains"] = subdomains.entries
         if newton.continued:
@@ -690,8 +696,12 @@ class FenicsxSolverBackend:
         where: str,
         now: float,
         frozen: dict[str, Any],
+        state: Any = None,
     ) -> ModeResult:
         """Solve one physics in an eigenvalue step (see :mod:`.eigen`) and write its modes.
+
+        ``state`` is the physics' own solution of an earlier step, the reference
+        load of a buckling step (ADR 0051).
 
         Raises
         ------
@@ -729,6 +739,7 @@ class FenicsxSolverBackend:
                 place,
                 now,
                 frozen,
+                state=state,
             )
         subdomains.solved(setup, found.dofs)
         return found

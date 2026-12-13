@@ -192,6 +192,31 @@ axisymmetric modes exist, and plane 2D models have in-plane modes only. Equal
 frequencies (symmetric sections) have modes that are any basis of their
 eigenspace.
 
+## Linear buckling
+
+A `buckling` step (ADR 0051) after a stationary step solves
+$\mathbf{K} \boldsymbol{\phi} = -\lambda \mathbf{K}_\sigma \boldsymbol{\phi}$, where
+$\mathbf{K}_\sigma$ is the geometric (initial-stress) stiffness of the stress
+$\boldsymbol{\sigma}_0$ of the stationary solution,
+
+$$
+k_\sigma(\mathbf{u}, \mathbf{v}) = \int_\Omega \boldsymbol{\sigma}_0 :
+(\nabla \mathbf{u}^T \nabla \mathbf{v}) \, dx ,
+$$
+
+the second variation of the Green–Lagrange strain under $\boldsymbol{\sigma}_0$ (3×3
+gradients: zero out of plane, the hoop term $u_r / r$ on axisymmetric models). The
+loads of the stationary step times $\lambda$ buckle the body. The problem is solved
+as $\mathbf{K}_\sigma \boldsymbol{\phi} = \mu \mathbf{K} \boldsymbol{\phi}$,
+$\mu = -1/\lambda$, with $\mathbf{K}$ positive definite. The initial-displacement
+stiffness (the terms linear in the prebuckling displacement gradient) is left out,
+as in the classical linear buckling analysis; the verification checks that the
+Saint Venant–Kirchhoff tangent minus $\mathbf{K}$, that term and
+$\mathbf{K}_\sigma$ is of second order in the prestrain. Euler columns (plane
+stress, P2, $L/h = 50$): fixed–free $-2.8 \times 10^{-4}$ from
+$\pi^2 EI / (4 L^2)$ (shear), pinned–pinned within $3.4 \times 10^{-3}$ of
+$\pi^2 EI / L^2$.
+
 ## Elastodynamics
 
 With `dynamics: dynamic`, a transient step solves
