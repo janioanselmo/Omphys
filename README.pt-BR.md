@@ -131,5 +131,6 @@ Veja [CONTRIBUTING.md](CONTRIBUTING.md), [CITATION.cff](CITATION.cff) e
 distribuído que inclua o Gmsh (como a imagem Docker) fica sob GPL como um todo.
 Veja o [ADR 0007](docs/adr/0007-license.md). Cada versão fica no Zenodo com DOI: todas as
 versões em [10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339); a 0.1.0 em
-[10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340); a 1.0.0 ganha o seu DOI
-ao ser publicada.
+[10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340); a 1.0.0 em
+[10.5281/zenodo.25162688](https://doi.org/10.5281/zenodo.25162688); a 1.0.1 em
+[10.5281/zenodo.25163993](https://doi.org/10.5281/zenodo.25163993).

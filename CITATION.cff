@@ -22,7 +22,7 @@ authors:
 # Written by scripts/release.py bump; date-released and the Zenodo DOI are added at release.
 version: "1.0.1"
 date-released: "2026-12-13"
-# Concept DOI: resolves to the latest release on Zenodo (0.1.0: 10.5281/zenodo.25076340; 1.0.0: added after the release).
+# Concept DOI: resolves to the latest release on Zenodo (0.1.0: 10.5281/zenodo.25076340; 1.0.0: 10.5281/zenodo.25162688; 1.0.1: 10.5281/zenodo.25163993).
 doi: "10.5281/zenodo.25076339"
 license: BSD-3-Clause
 repository-code: "https://github.com/janioanselmo/Omphys"

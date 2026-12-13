@@ -24,8 +24,8 @@ release may break compatibility), and its manifest declares the same range as `c
 | `modules/species` | `omphys-species` |
 | `modules/pde` | `omphys-pde` |
 | `modules/multiphysics` | `omphys-multiphysics` |
-| `modules/bio` | `omphys-bio` (from 1.0.0; see below) |
-| `runner` | `omphys-runner` (from 1.0.0; see below) |
+| `modules/bio` | `omphys-bio` (from 1.0.0) |
+| `runner` | `omphys-runner` (from 1.0.0) |
 
 Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`, called by
 `release.yml`):
@@ -75,43 +75,6 @@ the unit tests and in CI, which also builds every package and runs `twine check`
 5. Create its GitHub environment `pypi-<name>` with the same protection rules as the others
    (one-time setup, step 2) and add a line for it to the matrix of the `pypi` job in
    `.github/workflows/release.yml`; add a conda-forge recipe in `packaging/conda-forge/`.
-
-**`omphys-bio` (added 2026-12-11): first upload at the next tag.** The repository side is
-done: `PACKAGES`, the `pypi` matrix, the environment `pypi-omphys-bio` (reviewer
-`janioanselmo`, tags `v*.*.*`) and the conda-forge recipe. The author registered its PyPI
-pending trusted publisher on 2026-12-11:
-
-| Field | Value |
-| --- | --- |
-| PyPI Project Name | `omphys-bio` |
-| Owner | `janioanselmo` |
-| Repository name | `Omphys` |
-| Workflow name | `release.yml` |
-| Environment name | `pypi-omphys-bio` |
-
-It takes effect at the next tag, which creates the project on PyPI. If any field differs from
-the workflow (for example the environment name), the `Publish omphys-bio to PyPI` job fails
-with `invalid-publisher` (the other packages still publish, the matrix has
-`fail-fast: false`, but the GitHub release waits for all of them). A pending publisher does
-not reserve the name, so tag soon. Remove this paragraph once `omphys-bio` is on PyPI.
-
-**`omphys-runner` (added 2026-12-11): first upload at the next tag.** The repository side is
-done: `PACKAGES`, the `pypi` matrix, the environment `pypi-omphys-runner` (reviewer
-`janioanselmo`, tags `v*.*.*`, created 2026-12-11) and the conda-forge recipe. **Before the
-next tag** the author registers its PyPI pending trusted publisher (pypi.org → *Your
-projects* → *Publishing* → *Add a new pending publisher* → GitHub):
-
-| Field | Value |
-| --- | --- |
-| PyPI Project Name | `omphys-runner` |
-| Owner | `janioanselmo` |
-| Repository name | `Omphys` |
-| Workflow name | `release.yml` |
-| Environment name | `pypi-omphys-runner` |
-
-Without it the `Publish omphys-runner to PyPI` job fails with `invalid-publisher` and the
-GitHub release, which waits for every PyPI job, is not created. Remove this paragraph once
-`omphys-runner` is on PyPI.
 
 ## One-time setup (before the first release)
 
