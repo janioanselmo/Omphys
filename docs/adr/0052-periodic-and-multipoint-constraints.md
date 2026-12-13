@@ -1,0 +1,342 @@
+# ADR 0052: Periodic conditions are model-level constraints, solved with `dolfinx_mpc` in the core's FEniCSx backend
+
+- **Status:** Accepted (Jânio, 2026-12-13: *"concordo com as seis recomendações, pode aceitar a ADR 0052"*)
+- **Date:** 2026-12-13
+- **Ticket:** `PERIODIC_MPC` (the requirements status lists periodic conditions as a gap;
+  ADR 0026 and ADR 0033 left them out "until multipoint constraints exist")
+
+## Context
+
+A periodic condition ties the field on one boundary (the *target*) to the field on another
+(the *source*) through a geometric map `x_s = g(x_t)`: `u(x_t) = s · u(g(x_t))`, with
+`s = 1` (periodic) or `s = −1` (antiperiodic). It is how a representative cell of a
+periodic medium, a strip of an infinitely long device, a channel with repeated
+sections or one sector of a rotationally symmetric part is modelled. Today Omphys has
+none: the domain says "Periodic conditions come with the physics that need them"
+(`core/src/omphys/domain/physics/conditions.py:28`), ADR 0026 (generic PDE, l. 549) and
+ADR 0033 (flow, l. 232) list them as out of scope because they need multipoint
+constraints.
+
+A periodic condition is not a boundary term of a weak form: it changes the *space* the
+field lives in (target degrees of freedom are eliminated in favour of source ones). That
+is the same for every physics, so it belongs to the core, not to a module.
+
+### Measured: `dolfinx_mpc` for dolfinx 0.11 (2026-12-13)
+
+`dolfinx_mpc` (J. S. Dokken, MIT licence, a permissive dependency under ADR 0050, accepted
+2026-12-13) implements multipoint constraints for DOLFINx by a modified local assembly:
+the constrained system `Kᵀ A K` is assembled directly, slave DOFs are recovered by
+back-substitution, and in parallel the masters owned elsewhere are added as ghosts.
+
+Read-only query of conda-forge (micromamba 2.10.0, WSL Ubuntu 26.04):
+
+- **`dolfinx_mpc 0.11.0` exists on conda-forge, linux-64**, published 2026-07-09, eight
+  builds (Python 3.11 and 3.12 × MPICH/Open MPI × real/complex PETSc). The build that
+  matches our stack is **`dolfinx_mpc-0.11.0-py312h1d9f1b0_0`** (real PETSc, MPICH). Its
+  run dependencies: `fenics-libdolfinx >=0.11.0,<0.11.1`, `petsc >=3.25.3,<3.26` (real),
+  `mpich >=5.0,<6`, `fenics-libbasix >=0.11.0,<0.11.1`, `fenics-basix-nanobind-abi 2.19.*`,
+  `nanobind-abi 19`, `libdolfinx_mpc 0.11.0`.
+- **Our lock satisfies all of them:** `environment.yml` pins `python=3.12`,
+  `fenics-dolfinx=0.11`, `mpich` (l. 15–17); `conda-lock.yml` has
+  `fenics-dolfinx 0.11.0 py312h347f9e7_101` (l. 586–614), PETSc 3.25.6 (l. 3228), MPICH
+  5.0.1 (l. 2923), basix with `fenics-basix-nanobind-abi 2.19.*` and `nanobind-abi 19`
+  (l. 555–566). The local `omphys` environment has the same versions. No conflict is
+  expected; the solve of the lock with `dolfinx_mpc` added is still to be run (nothing was
+  installed for this ADR).
+- **Not on PyPI** (`dolfinx-mpc` and `dolfinx_mpc` both 404), like dolfinx itself.
+- Not checked: osx-64/osx-arm64 builds (to confirm when the macOS installer work resumes,
+  `INSTALLER_DISTRIBUTION`).
+- Upstream tags: `v0.11.0`, `v0.11.0.post0`, then `v0.12.0.dev*`: the package follows the
+  dolfinx minor version, so a dolfinx upgrade waits for the matching `dolfinx_mpc`.
+
+Public API of `v0.11.0` we would rely on (read from the tagged sources,
+`python/src/dolfinx_mpc/`):
+
+- `MultiPointConstraint(V)`; `create_periodic_constraint_topological(V, meshtag, tag,
+  relation, bcs, scale=1.0, tol=…)` (slaves are the closure DOFs of the tagged facets;
+  `relation` maps slave coordinates to master coordinates; DOFs of `bcs` are skipped);
+  `create_periodic_constraint_geometrical(V, indicator, relation, bcs, scale, tol)`;
+  `create_general_constraint`, slip and contact constraints (not used here);
+  `finalize()`, which builds a **new function space** (`mpc.function_space`) with the
+  extended index map; `backsubstitution(u)`; `homogenize(u)`. `V` may be a sub-space of
+  the MPC's space (one component of a vector field).
+- `assemble_matrix(form, mpc, bcs, diagval)`, `assemble_vector(form, mpc)`,
+  `apply_lifting(b, forms, bcs, constraint)`, and `*_nest` variants for block systems
+  (PETSc `MatNest`; no `kind="mpi"` monolithic block assembly).
+- `LinearProblem(a, L, mpc, bcs, u, petsc_options_prefix, petsc_options, …)` and
+  `NonlinearProblem(F, u, mpc, bcs, J, P, kind, …, entity_maps)` (SNES); both subclass
+  the dolfinx classes of the same name and back-substitute after each solve. The solution
+  function must live on `mpc.function_space`; test and trial functions may stay on `V`.
+- Masters are found by a bounding-box collision search with `relation`, so the meshes on
+  source and target need **not** match (a target DOF then gets several master
+  coefficients, the interpolation weights); matching meshes give one master per slave.
+
+So the "no build for 0.11" branch of the decision does not arise. The native fallback is
+kept as an alternative (below) in case `dolfinx_mpc` lags a future dolfinx minor.
+
+### Where the backend would hook in
+
+- Formulations build their space with `context.function_space(element)`
+  (`core/src/omphys/infrastructure/fenicsx/context.py:1037-1046`) and their essential
+  conditions with `context.dirichlet(space, boundaries, value)` (`context.py:1259`); e.g.
+  heat at `modules/heat/src/omphys_heat/infrastructure/fenicsx/formulation.py:264,288`,
+  solid at `modules/solid/src/omphys_solid/infrastructure/fenicsx/formulation.py:773`
+  (Taylor–Hood, mixed) and `:779` (vector Lagrange). They return `LinearForms`
+  (`context.py:73-104`: `space`, `a`, `L`, `bcs`, `primary`).
+- The stationary path: `forms = formulation.stationary(…)` (`backend.py:810`), the unknown
+  `fem.Function(forms.space)` (`backend.py:812`) on which the nonlinear terms are built
+  (`:813`), then `_solve_linear` (`backend.py:854`, defined at `:1959-1973` with
+  `dolfinx.fem.petsc.LinearProblem`) or `NewtonSolver` (`backend.py:870`), which wraps
+  `dolfinx.fem.petsc.NonlinearProblem` with continuation, non-local updates and exact
+  Jacobians (`nonlinear.py:354-414`).
+- Transient: `_System.assemble_matrix` / `assemble_vector` (`transient.py:970-990`) for θ
+  and generalised-α linear steps, mass matrices for the initial rate
+  (`transient.py:1240,1538`), `NewtonSolver` for nonlinear steps (`transient.py:477,1479`).
+- Coupled groups: `NewtonSolver` on block residuals with `kind="mpi"` (`coupled.py:421,806`;
+  `nonlinear.py:390-397`), sub-meshes and `entity_maps`; eigen problems assemble with
+  `dolfinx.fem.petsc.assemble_matrix` (`eigen.py:254-256`).
+- Fields broken on contact interfaces use sub-meshes (`backend.py` `_solve_broken`, ADR 0020).
+
+So an MPC enters at one place per solve path: after the formulation has returned its
+space and Dirichlet conditions, before the unknown is created; the formulation itself
+does not change.
+
+### Geometry and meshing
+
+Boundaries are named in `geometry.boundaries` (`application/dto/schema.py:283-295`) and
+tagged as Gmsh physical groups (`infrastructure/gmsh/primitives.py:369-371`); the mesh is
+distributed with shared-facet ghosting (`infrastructure/gmsh/common.py:172-201`). No
+adapter calls `gmsh.model.mesh.setPeriodic` today. For primitives it is a few lines in
+`primitives._build` before `generate` (`primitives.py:336-339`, `:344-372`), since the
+sides are known; for CAD and Boolean shapes Gmsh can match the faces of two named
+boundaries given the affine map.
+
+## Decision
+
+### 1. Model file: a model-level `constraints:` block
+
+Periodicity is a relation between two boundaries and a geometric map, shared by every
+physics on them, so it is declared once, next to the geometry, not as a boundary condition
+of each physics (`BoundaryConditionDoc` has one `boundaries` list and per-physics types,
+`schema.py:310-323`):
+
+```yaml
+constraints:
+  cell_x:
+    type: periodic
+    source: [left]          # independent side (masters)
+    target: [right]         # dependent side (slaves)
+    translation: ["1 cm", "0 cm"]      # x_target = x_source + t
+    # physics: [heat]       # optional; default: every physics on both boundaries
+    # antiperiodic: false   # u(target) = -u(source)
+  sector:
+    type: periodic
+    source: [cut_a]
+    target: [cut_b]
+    rotation: {axis: [0, 0, 1], angle: "30 deg", center: ["0 m", "0 m", "0 m"]}
+```
+
+- Exactly one of `translation` (a vector, lengths with units, `geometry.space` entries) or
+  `rotation` (`axis` in 3D only, `angle` with units, `center` with lengths; in 2D only
+  `angle` and `center`). Quantities go through pint and are converted to SI at the domain
+  boundary (ADR 0005).
+- `source` and `target` are outer boundaries (lists, as elsewhere); `physics` defaults to
+  every physics whose regions touch both.
+- `type` leaves room for other constraint types later (a prescribed jump, a general linear
+  relation, `R = 0` of ADR 0026); only `periodic` is in this ADR.
+
+### 2. Domain and validation (pure Python)
+
+A frozen value object `PeriodicConstraint` (name, source, target, transform, physics,
+antiperiodic) with `Translation` and `Rotation` transforms, in a new
+`domain/physics/constraints.py`; `SimulationModel` holds them and checks, with messages
+that name the constraint:
+
+- boundaries exist, are outer boundaries, `source ∩ target = ∅`, a boundary is the target
+  of at most one constraint;
+- translation not zero, rotation angle not zero, axis not zero, dimensions match
+  `geometry.space`; `2d_axisymmetric` accepts only a translation along the symmetry axis;
+- each listed physics exists and touches both sides;
+- a physics may not have a **natural or Robin condition** (`neumann`, `robin`) or a
+  **contact interface** on a source or target boundary ("boundary `right` is periodic in
+  constraint `cell_x`; remove condition `convection` there"); a Dirichlet condition on a
+  source or target boundary itself is refused too (it would contradict the relation).
+- The docstring at `conditions.py:28` is updated: periodicity is a model-level constraint.
+
+### 3. Core, not physics
+
+The FEniCSx backend builds the constraint; formulations are unchanged. A new
+`infrastructure/fenicsx/constraints.py` imports `dolfinx_mpc` **inside its functions**
+(rule 1), and is the only module that does. It:
+
+1. after `formulation.stationary` (or the transient set-up) returns `space` and `bcs`,
+   tags the target facets, builds `MultiPointConstraint(space)`, calls
+   `create_periodic_constraint_topological` for each constraint of that physics with the
+   relation `x ↦ g(x)` (the inverse of the declared map), the Dirichlet conditions and
+   `scale = ±1`, and finalises it;
+2. creates the unknown on `mpc.function_space` (`backend.py:812`);
+3. solves with `dolfinx_mpc.LinearProblem` in `_solve_linear`, with
+   `dolfinx_mpc.NonlinearProblem` inside `NewtonSolver` (a constructor argument picks the
+   class; the continuation and statistics stay), and with `dolfinx_mpc.assemble_*` and
+   `apply_lifting(…, constraint=mpc)` in `_System` and the mass matrices;
+4. back-substitutes after every linear solve and every accepted Newton iterate (the
+   `dolfinx_mpc` problems do it; the θ/α steppers call `mpc.backsubstitution`);
+5. copies the owned values into a function on the formulation's original `space` and
+   scatters forward, so the field that other physics read, the outputs, probes, region
+   series and derived fields see an ordinary dolfinx function.
+
+Several periodic pairs on one physics (a cell periodic in x and y) are put into **one**
+`MultiPointConstraint` whose relation is the composition on the shared edges and corners
+(a target corner maps to the one source corner, not to another target); this is the
+pattern of the upstream 3D demo, to be confirmed by the test of decision 8.
+
+No new application port: constraints are an implementation detail of the existing
+`SolverBackend` adapter.
+
+### 4. Dirichlet conditions on the same nodes
+
+Dirichlet wins: DOFs fixed by any Dirichlet condition of the physics are passed as `bcs`
+and are not made slaves (the `dolfinx_mpc` rule). Typical case: a strip periodic in x with
+fixed temperatures on y = 0 and y = H; the corners belong to both. The prescribed values
+must agree at paired corners; a mismatch larger than the solver tolerance is reported as a
+warning in the run report, not silently averaged.
+
+### 5. Fields and components
+
+- Scalar Lagrange fields: translation and rotation, periodic and antiperiodic.
+- Vector Lagrange fields (displacement): **translation only**, all components, through
+  the full space. A rotation of a vector field needs `u_t = R u_s`, which couples
+  components; it is refused ("a rotational periodic condition on a vector field needs
+  rotated components; not yet") until a general-constraint implementation (with
+  `create_general_constraint` or our own MPC data) is added.
+- A prescribed jump (`u(x + t) = u(x) + E·t`, homogenisation of strains or of a
+  macroscopic gradient) is not in this ADR: `dolfinx_mpc` constraints are homogeneous
+  linear relations; the jump is obtained by splitting `u = E·x + ũ` with `ũ` periodic,
+  which is a physics-level formulation choice. A later ADR, with its own ticket.
+- Mixed spaces (`primary` not `None`, ADR 0037) are refused in the first PRs; the MPC on a
+  sub-space of a mixed space is supported upstream and can follow.
+
+### 6. Solve paths, in order
+
+1. Stationary, single physics, linear and nonlinear (with non-local terms only when lagged
+   or quasi-Newton; the exact Jacobian hook `install_jacobian` is refused with an MPC until
+   it uses the constrained assembler).
+2. Transient, θ schemes and generalised-α, linear and nonlinear.
+3. Eigenvalue and eigenfrequency studies (upstream has a generalised eigenproblem demo).
+4. Segregated coupled groups (each member is a single-physics solve).
+5. Monolithic coupled groups: `dolfinx_mpc` assembles blocks as `MatNest` only; our
+   block solves use `kind="mpi"` and field-split preconditioners. Later, with its own
+   ADR if the block assembly has to change.
+
+Every path not yet supported refuses with a message naming the constraint, the physics
+and this ADR ("periodic constraint `cell_x`: monolithic coupled groups are not supported
+yet (ADR 0052)"). Fields broken on contact interfaces (sub-meshes) are refused.
+
+### 7. Meshing, MPI, outputs
+
+- When the geometry is built by Gmsh (primitives, shapes, CAD), the adapter calls
+  `gmsh.model.mesh.setPeriodic` for each constraint (the affine 4×4 matrix of the map), so
+  source and target meshes match and each slave has one master. Mesh and STL files are
+  used as given; non-matching meshes still work (interpolated masters) and the run
+  report says which case applied.
+- Before solving, the backend checks that the map sends every target facet midpoint onto
+  the source within a tolerance relative to the mesh size, and fails with the largest
+  distance found otherwise ("constraint `cell_x`: the translation does not map `right`
+  onto `left`; largest gap 1.2 mm").
+- MPI is handled by `dolfinx_mpc` (masters owned by another process become ghosts). Every
+  test runs serial and with `mpirun -n 2`, with a partition that separates source and
+  target.
+- Output files are unchanged. The run manifest records each constraint (map, physics,
+  number of slave DOFs, matching or interpolated masters, largest gap).
+- Reaction-based boundary flows (`reaction.py`, ADR 0013 note) are not reported on a
+  source or target boundary (their residual there has no meaning once the DOFs are
+  eliminated); gradient-based fluxes are.
+
+### 8. Verification (rule 6)
+
+1. **MMS, scalar, periodic in x:** on `[0, L] × [0, H]`,
+   `u = sin(2πx/L)·cos(πy/H) + cos(2πx/L)·y` (periodic in x, not symmetric, so a natural
+   condition at x = 0, L would give a different answer), Dirichlet from `u` on y = 0, H;
+   P1 and P2: rates `p + 1` in L² and `p` in H¹. Also 3D, periodic in x and y (corners).
+2. **Analytic, steady heat in a periodic strip:** `−k Δu = q₀ (1 + cos αx)`,
+   `α = 2π/L`, `u = 0` on y = 0 and y = H. Exact:
+   `u = q₀ y (H − y)/(2k) + q₀/(k α²) · (1 − cosh(α(y − H/2)) / cosh(αH/2)) · cos αx`.
+   And the same with `sin αx`, which shows a phase that natural conditions would not.
+3. **Antiperiodic and rotation:** a 2D sector of an annulus with a known angular mode
+   (`u = r^n cos nθ`, Laplace), sector angle `π/n` and `antiperiodic: true`.
+4. **Nonlinear:** heat with `k(u)` and the periodic MMS of case 1.
+5. **Vector:** linear elasticity in a periodic strip, translation, MMS.
+6. **Transient:** case 2 with `u(t)` from the series solution, θ = 1 and ½ (rates 1 and 2).
+7. **Non-matching meshes:** case 2 read from a mesh file with different divisions on
+   source and target; error stays within the mesh-size estimate.
+
+All serial and `mpirun -n 2` (≤ 2 processes, as every MPI test here).
+
+### 9. Dependency
+
+`dolfinx_mpc=0.11` joins `environment.yml`, `conda-lock.yml` and the Docker image. The
+`omphys` wheel on PyPI does not list it (conda-only, like dolfinx). A model with
+`constraints:` but no `dolfinx_mpc` fails at the start of the solve with "periodic
+constraints need the package dolfinx_mpc (conda install -c conda-forge dolfinx_mpc)";
+`omphys validate` does not need it. The dolfinx upgrade checklist
+(`docs/how-to/maintain-and-update.md`) adds "a `dolfinx_mpc` build for the new minor".
+
+## Alternatives considered
+
+- **Periodic boundary condition type per physics** (`{type: periodic, boundaries: …}` in
+  `boundary_conditions`): every module would have to declare it, the schema would need two
+  roles in one `boundaries` list, and two physics on the same cell could disagree. The
+  relation is geometric and shared; one model-level block is clearer.
+- **Own implementation of slave–master elimination** (a prolongation matrix `P` in PETSc,
+  `A_r = Pᵀ A P` with `MatPtAP`, our own parallel master search and ghost exchange):
+  no new dependency, but weeks of work to reach what `dolfinx_mpc` already does in
+  parallel and with nonlinear support, and a global `PtAP` per Newton iteration costs more
+  than the modified local assembly. Kept as the fallback if `dolfinx_mpc` ever lags a
+  dolfinx minor we need.
+- **Periodic mesh topology** (gluing the two sides in the mesh, as some codes do):
+  dolfinx has no periodic topology; identifying vertices breaks the geometry and every
+  output. Rejected.
+- **Weak periodicity (Nitsche or penalty) or Lagrange multipliers:** work on non-matching
+  meshes without a dependency, but are inexact (penalty) or need a parameter and a
+  facet–facet pairing across processes (Nitsche), or a saddle-point system on a sub-mesh
+  (multipliers). Possible later for special cases; not the default.
+- **Wait for dolfinx to ship constraints natively:** nothing is announced; the gap stays
+  open meanwhile.
+
+## Consequences
+
+- Periodic and antiperiodic conditions for every scalar physics, and translational
+  periodicity for vector fields, without changes in any module (rule 2 holds: the core
+  learns about constraints, not about physics).
+- A new third-party dependency pinned with the dolfinx minor; upgrades need its build too.
+- `NewtonSolver`, `_System` and `_solve_linear` gain an optional constraint; the code
+  paths without `constraints:` stay byte-for-byte the same (the MPC object is `None`).
+- Implementation in small PRs: (1) schema, domain, validation, docs (`model-file.md`),
+  `setPeriodic` for primitives; (2) stationary linear and nonlinear, cases 1, 2, 4 and 7;
+  (3) transient and vector, cases 5 and 6; (4) rotation and antiperiodic, case 3, and
+  eigen studies; (5) segregated coupled groups.
+
+## Open questions (for the author)
+
+Answered by the author on 2026-12-13: all six recommendations accepted, and they are now
+part of the decision.
+
+1. **Where to declare:** model-level `constraints:` block (decision 1) or a
+   `periodic` boundary-condition type per physics? Recommendation: model-level, with the
+   optional `physics:` filter.
+2. **Names of the two sides:** `source`/`target` (as above) or `master`/`slave`,
+   `from`/`to`? Recommendation: `source`/`target`; "master/slave" stays inside the code,
+   where it is the library's term.
+3. **Dependency in the conda-forge recipe:** run dependency of `omphys` (always there) or
+   optional with the clear error of decision 9? Recommendation: run dependency in the
+   recipe and in `environment.yml`, since it is small and already follows the dolfinx pin;
+   optional only for the PyPI wheel.
+4. **Pure periodic + natural conditions** (no Dirichlet anywhere, a field defined up to a
+   constant): refuse at validation, or add a reference value (mean zero) as a later
+   constraint type? Recommendation: refuse now with a message that suggests a Dirichlet
+   point or boundary; a mean-value constraint later if a case asks.
+5. **Prescribed jump for homogenisation:** a later ADR with a physics-level
+   `u = E·x + ũ` formulation in `omphys-solid` (and heat, for an imposed macroscopic
+   gradient), after v1? Recommendation: yes, after v1, when a homogenisation case exists.
+6. **Monolithic coupled groups with periodic conditions:** needed for v1.0.x, or wait for a
+   case? Recommendation: wait for a case; segregated groups cover the first uses.
