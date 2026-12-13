@@ -444,7 +444,7 @@ class NewtonSolver:
         from dolfinx.fem.petsc import assign
 
         try:
-            if _run(self.problem, self.u, done, self.rtol, self.constraint):
+            if _run(self.problem, self.u, done, self.rtol, **_constrained(self.constraint)):
                 return done.iterations
             first = int(self.problem.solver.getConvergedReason())
             assign(start, self.u)
@@ -511,6 +511,11 @@ def _problem(
         kind="mpi" if blocked else None,
         entity_maps=list(entity_maps) or None,
     )
+
+
+def _constrained(constraint: Any) -> dict[str, Any]:
+    """Keyword arguments of :func:`_run` for a constraint; none without one (calls unchanged)."""
+    return {} if constraint is None else {"constraint": constraint}
 
 
 def _run(
@@ -671,7 +676,8 @@ class _PseudoTransient:
             while done.pseudo_steps < MAX_PSEUDO_STEPS and tau >= PSEUDO_MIN:
                 if tau >= PSEUDO_END:
                     reached = snapshot(newton.u)
-                    if _run(newton.problem, newton.u, done, newton.rtol, newton.constraint):
+                    constrained = _constrained(newton.constraint)
+                    if _run(newton.problem, newton.u, done, newton.rtol, **constrained):
                         return True
                     restore(newton.u, reached)  # keep marching from the last pseudo-step
                     tau = PSEUDO_END / PSEUDO_GROWTH
@@ -680,7 +686,7 @@ class _PseudoTransient:
                 self.kappa.value = scale / tau
                 done.pseudo_steps += 1
                 before = done.iterations
-                if not _run(self.problem, newton.u, done, constraint=newton.constraint):
+                if not _run(self.problem, newton.u, done, **_constrained(newton.constraint)):
                     copy_field(newton.u, self.old)
                     tau /= 4
                     continue
