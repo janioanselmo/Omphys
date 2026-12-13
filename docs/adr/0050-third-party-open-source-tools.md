@@ -26,7 +26,7 @@ environment, 2026-12-13):
 | --- | --- | --- | --- |
 | dolfinx, UFL, FFCx | 0.11.0, 2026.1.0, 0.11.0 | LGPL-3.0-or-later | imported (late import in `infrastructure/`), installed as separate packages |
 | Basix, PyVista, NumPy | 0.11.0, 0.49.3, 2.5.5 | MIT, MIT, BSD-3-Clause | imported |
-| PETSc, petsc4py, SLEPc, slepc4py | 3.25.x | BSD-2-Clause | imported (SLEPc installed, not used yet) |
+| PETSc, petsc4py, SLEPc, slepc4py | 3.25.x | BSD-2-Clause | imported (SLEPc by the eigenvalue steps of ADR 0028, `infrastructure/fenicsx/eigen.py`) |
 | MUMPS | 5.8.2 | CeCILL-C | through PETSc |
 | Gmsh (library and Python API) | 4.15.2 | GPL-2.0-or-later | imported (late import, ADR 0003); bundled in the image and installers with a source offer (ADR 0030) |
 | FreeCAD | 1.1 | LGPL-2.1-or-later | separate process (ADR 0021) |
@@ -96,7 +96,7 @@ Licences below are as published by each project; *to confirm* on the version ado
 
 | Ticket | Tool | Licence (to confirm) | Class | Way in |
 | --- | --- | --- | --- | --- |
-| `EIGEN_SLEPC` | SLEPc / slepc4py | BSD-2-Clause (measured, installed) | 1 | generic eigenvalue study (own ADR) |
+| `EIGEN_SLEPC` | SLEPc / slepc4py | BSD-2-Clause (measured, in the lock) | 1 | already used since ADR 0028; extensions (buckling, prestress, mixed solid, second-order `pde`) in ADR 0051 |
 | `PERIODIC_MPC` | dolfinx_mpc | MIT | 1 | periodic and multipoint constraints (own ADR) |
 | `COSIM_PRECICE` | preCICE and its FEniCSx adapter | LGPL-3.0 | 2 | coupling module; CFD and structural codes as separate processes (3) |
 | `CHEMISTRY_CANTERA` | Cantera | BSD-3-Clause | 1 | module (reactions) |
