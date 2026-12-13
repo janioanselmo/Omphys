@@ -21,6 +21,14 @@ potential stays continuous); ``floating_potential``, a conductor at an unknown
 constant potential whose boundaries carry the total charge :math:`Q` (C, zero by
 default), solved by superposition (ADR 0049, decision 4).
 
+Capacitance matrix (ADR 0049, decision 5 and addendum): the conditions with a
+fixed or floating potential take an optional ``terminal`` name; the boundaries
+of the conditions that share a name form one terminal. When a setup names at
+least one terminal, the formulation also reports the Maxwell capacitance matrix
+of its terminals, :math:`C_{ij}` the charge on terminal :math:`i` with terminal
+:math:`j` at 1 V and the others at 0 V (no charges; fixed potentials not named
+as terminals at 0 V, floating conductors not named left floating and uncharged).
+
 The physics has no time derivative (``quasi_static``): a transient step solves
 it at each instant with the data of that instant. Floating conductors are solved
 in stationary steps only, and with a permittivity that does not read the
@@ -44,10 +52,12 @@ from collections.abc import Iterator
 from omphys.domain.expressions import Dependence
 from omphys.domain.geometry import Space
 from omphys.domain.physics import (
+    BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
     FieldVariable,
     Finding,
+    ParameterKind,
     ParameterSpec,
     PhysicsInterface,
     PhysicsSetup,
@@ -58,6 +68,8 @@ from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Stationary, Step
 
 FLOATING = "floating_potential"
+TERMINAL = "terminal"
+"""Optional name of the terminal a fixed or floating potential belongs to (capacitance)."""
 
 
 def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec:
@@ -66,6 +78,41 @@ def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec
 
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
 SPACE_TIME_FIELD = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
+
+
+def _terminal_spec() -> ParameterSpec:
+    return ParameterSpec(
+        Identifier(TERMINAL),
+        "",
+        required=False,
+        description=(
+            "Terminal of the capacitance matrix these boundaries belong to; conditions "
+            "with the same name form one terminal. Omitted: not a terminal."
+        ),
+        kind=ParameterKind.IDENTIFIER,
+    )
+
+
+def terminal_of(condition: BoundaryCondition) -> str | None:
+    """Terminal named by a condition, or ``None``."""
+    if TERMINAL not in {str(n) for n in condition.parameters.names}:
+        return None
+    return str(condition.parameters.identifier(TERMINAL))
+
+
+def terminals(setup: PhysicsSetup) -> tuple[tuple[str, tuple[Identifier, ...]], ...]:
+    """Return the terminals of a setup, in the order they first appear, with their boundaries.
+
+    The boundaries of every condition that names the same terminal are gathered
+    (without repeats). Empty when no condition names a terminal: then no
+    capacitance matrix is computed.
+    """
+    found: dict[str, list[Identifier]] = {}
+    for condition in setup.boundary_conditions:
+        if (name := terminal_of(condition)) is not None:
+            boundaries = found.setdefault(name, [])
+            boundaries.extend(b for b in condition.boundaries if b not in boundaries)
+    return tuple((name, tuple(boundaries)) for name, boundaries in found.items())
 
 
 def floating_conductors(setup: PhysicsSetup) -> int:
@@ -117,6 +164,7 @@ ELECTROSTATICS = PhysicsInterface(
                     "Prescribed electric potential.",
                     varies_in=SPACE_TIME,
                 ),
+                _terminal_spec(),
             ),
             description="Fixed potential (an electrode), on outer boundaries or interfaces.",
             placement=Placement.ANY,
@@ -124,7 +172,7 @@ ELECTROSTATICS = PhysicsInterface(
         BoundaryConditionType(
             Identifier("ground"),
             BoundaryConditionKind.DIRICHLET,
-            (),
+            (_terminal_spec(),),
             description="Zero potential (V = 0), on outer boundaries or interfaces.",
             placement=Placement.ANY,
         ),
@@ -167,6 +215,7 @@ ELECTROSTATICS = PhysicsInterface(
                     required=False,
                     default=Quantity.of(0, "C"),
                 ),
+                _terminal_spec(),
             ),
             description=(
                 "The boundaries given form one conductor at an unknown constant potential "

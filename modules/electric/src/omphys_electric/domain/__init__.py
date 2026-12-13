@@ -9,7 +9,11 @@ from omphys_electric.domain.electric_currents import (
     FORMULATION,
     electroquasistatic,
 )
-from omphys_electric.domain.electrostatics import ELECTROSTATICS, floating_conductors
+from omphys_electric.domain.electrostatics import (
+    ELECTROSTATICS,
+    floating_conductors,
+    terminals,
+)
 
 __all__ = [
     "ELECTRIC_CURRENTS",
@@ -17,4 +21,5 @@ __all__ = [
     "FORMULATION",
     "electroquasistatic",
     "floating_conductors",
+    "terminals",
 ]

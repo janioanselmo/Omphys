@@ -158,6 +158,75 @@ verification (rule 6).
    equation, `by_region` coefficients).
 2. **Implicit coupling** (decision 6 alternative) as an option, if the benchmark's
    explicit predictor needs steps too small inside the pulses. Recommendation: measure
-   first.
+   first. **Answered (12/12/2026):** it did (stage 3, 1 ns steps at the rises); the
+   option `coupling: implicit` is in the addendum below.
 3. **Region ODEs** (one value per region, ADR 0041 "left for later"): a variable with
    `degree: 0` on one cell per region is not the same thing; still open.
+
+## Addendum (12/12/2026): implicit coupling as an option
+
+Ticket `PEF_STAGE3_GENERIC_GAPS`, part 3; open question 2 measured and answered. In stage
+3 of the PEF benchmark the explicit predictor of decision 6 delayed the opening of the
+pores at the pulses' rise with 10 ns steps (1 ns steps were needed there): the field and
+the state drive each other within a step, and the field lags by one step.
+
+**Decision.** A state variable may ask for `coupling: implicit` (default `explicit`, the
+behaviour above, unchanged), with `coupling_tolerance` (relative, default 1e-8):
+
+1. **Fixed point over the step, not a monolithic Newton.** The carrier's forms read the
+   line `y*(t) = yⁿ + (t − tₙ)·s`, `s` a DG function; each step solves the field, integrates
+   the ODE with that solution (the variable's own `scheme`, nothing stored), sets `s` so the
+   line ends at the new value, and solves again, until the end value changes by less than
+   `coupling_tolerance` times the variable's largest value (reduced over the processes).
+   The first `s` is the explicit predictor's (so a step where it is already right costs
+   one extra ODE evaluation and one solve); the iterates are relaxed by Aitken's factor
+   (Irons and Tuck, bounded by 2, as the segregated groups of ADR 0018), over all the
+   implicit variables of the solve; 50 solves at most, then `SimulationError` (an adaptive
+   step is retried smaller).
+2. **Where.** `transient.integrate` wraps its stepper (`_CoupledSteps`): every step,
+   Crank-Nicolson start-up half-step and adaptive attempt is iterated; the state's values
+   are still advanced only after an accepted step (by the same integration, so the stored
+   value is the converged one). Newton's method restarts from the last solution
+   (`NewtonThetaStepper.guess`); a linear carrier restores `uⁿ` and solves again with the
+   factorised matrix. In a coupled group (ADR 0018) the whole group is solved again,
+   `uⁿ` kept in each member's previous level (with a member with inertia, the whole step
+   from `uⁿ`). The cost is in the run manifest's notes (steps, solves, most per step).
+3. **Order.** Converged, the step is the carrier's θ scheme and the state's scheme solved
+   together at `tₙ₊₁`: the fully implicit step of the coupled system, so backward Euler
+   is order 1, Crank-Nicolson and a quasi-static carrier order 2, with no stability limit
+   from the coupling (the explicit predictor keeps the same asymptotic order, decision 6,
+   but with an error constant that grows with the coupling's stiffness and a stability
+   limit).
+
+**Why not monolithic** (the alternative in the list above): the state lives at the DG
+degrees of freedom and Newton at the quadrature points; writing the update in UFL as a
+function of the unknown means a mixed space or a static condensation per scheme
+(exponential, Heun, trapezoid with its own Newton), and the fixed point reuses the
+carrier's solver as is, in single physics and in groups. It may come later if a case
+needs more than a few solves per step.
+
+**Verified** (`modules/pde/tests/integration/test_user_state_implicit_coupling.py`, serial
+and `mpirun -n 2`):
+
+- Relaxation through the field, `u = p`, `dp/dt = −k u` (`k = 4 1/s`, quasi-static linear
+  carrier): implicit equals the trapezoidal rule of the coupled system,
+  `((1 − z/2)/(1 + z/2))ⁿ`, to 1e-9 at every step, orders 1.97 and 2.00 against
+  `exp(−kt)`, 3 solves per step; explicit at `kΔt = 2` gives `p(1) = −1` (exact 0.018).
+- MMS in time on a bar (P2, exact in space), `u_t − u_xx + K u = K p + f`,
+  `dp/dt = K(u − p) + g`: backward Euler (`K = 1`, Δt 0.1 to 0.025) implicit order 1.007
+  and 1.004 in `u` (explicit 0.80, 0.91), 3.0–3.4 solves per step; Crank-Nicolson
+  (`K = 20`, Δt 0.05 to 0.0125) implicit order 1.97 and 1.99 in `p` (explicit 1.77, 1.88),
+  errors 2.3 to 2.9 times smaller than explicit, 3.8–5.6 solves per step.
+- Conductivity fed back by the state (Newton in the carrier), `σ = 1 + s`,
+  `ds/dt = k|∇V|`: implicit order 2.00 and 2.00 in `s` (explicit 1.92, 1.96, as accurate:
+  a mild coupling), 3.0–3.3 solves per step.
+- A segregated group (the carrier with a physics that reads the state) gives the single
+  physics' result to 1e-6.
+- Unit tests of the block (`coupling`, `coupling_tolerance` in (0, 1)).
+
+**Cost against the explicit predictor.** Per step, 2 to 8 solves of the field instead of
+one (3 to 4 in the cases above at practical steps; most at the largest steps of the
+stiffest case), and one more integration of the ODE per solve. It pays where the explicit
+predictor would need a step several times smaller (the relaxation, the stage 3 rise);
+where the state varies little over a step the explicit predictor is as accurate and
+cheaper, and stays the default.

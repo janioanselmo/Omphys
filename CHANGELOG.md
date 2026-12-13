@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-13
+
+Two features held back from 1.0.0 (author's decision, 2026-12-12).
+
+### Added
+
+- `coupling: implicit` for user state variables (addendum of 12/12/2026 to ADR 0042, ticket `PEF_STAGE3_GENERIC_GAPS` part 3): the carrier's field and the state solved together in each step, by a fixed point over the step (the forms read the line from `yⁿ` to the estimate of `yⁿ⁺¹`; the ODE integrated with the step's solution by its own scheme; Aitken relaxation; `coupling_tolerance`, relative, default 1e-8; 50 solves at most), in single physics (every step, Crank-Nicolson start-up half-step and adaptive attempt; Newton restarts from the last solution) and in coupled groups; the default `explicit` predictor is unchanged. Converged it is the fully implicit step of the coupled system. The run manifest's notes give the cost (steps, solves, most per step). Verified, serial and `mpirun -n 2`: relaxation through the field (`u = p`, `dp/dt = −k u`) equal to the coupled trapezoidal rule to 1e-9, order 2.00, where the explicit predictor at `kΔt = 2` gives `p = −1` (exact 0.018); MMS in time on a bar with `p` exchanging with `u`: backward Euler order 1.00 in `u` (explicit 0.80–0.91 at the same steps), Crank-Nicolson order 1.97–1.99 in `p` (explicit 1.77–1.88, errors 2.3–2.9 times larger); conductivity fed back by the state through Newton order 2.00; a segregated group gives the single physics' result. Cost: 3 to 6 solves of the field per step in these cases (up to 8 at the coarsest steps of the stiff MMS). Docs: model file reference and how-to "Add an ODE at every point".
+- Electrostatics: Maxwell capacitance matrix (ADR 0049, decision 5 and addendum of 12/12/2026; ticket `ELECTROSTATICS_EXTRAS`). The conditions `electric_potential`, `ground` and `floating_potential` take an optional `terminal` name (conditions with the same name form one terminal); when a setup names terminals, the run also reports C_ij, the consistent charge on terminal i with terminal j at 1 V and the others at 0 V (no charges; fixed potentials not named held at 0 V; floating conductors not named left floating and uncharged, eliminated), one solve per terminal with the factorisation already used for floating conductors. Written to `<stem>_capacitance_matrix.csv` and to `manifest.json` under `engine.matrices` with `symmetry_error`, `mutual_capacitance`, `ground_capacitance` (row sums) and, for two terminals, `two_terminal_capacitance`; units F, F/m on plane 2D, F/m² in 1D. Core: `FenicsxContext.matrices` and `MatrixReport` (a formulation's small matrices, written by the backend; single and coupled solves). Verified, serial and `mpirun -n 2`, symmetry error < 1e-12: parallel plates 1D/2D/3D to 1e-15; three dielectric layers in series to 1e-13 (one terminal and both); plane 2D coaxial annulus (P2) 9.2e-3 → 2.4e-3 from 0.4 mm to 0.2 mm cells (polygonal circles, rate 1.9); axisymmetric coaxial 1.8e-6; concentric spheres 3.4e-4; three concentric conductors against the closed form to 4.8e-4 with C_13 = 0 and rows adding up to zero, the middle shell floating giving the series capacitance to 4.2e-4; two equal wires in a grounded box with C_11 = C_22 to 3e-7. How-to "Compute a capacitance matrix". The superposition solves (floating conductors too) now solve into a PETSc vector destroyed at once instead of `Function.x.petsc_vec`, which the garbage collector freed at different times on each process and could hang `mpirun -n 2` in the next collective call.
+
 ## [1.0.0] - 2026-12-13
 
 First stable release (author's decision, 2026-12-12). Since 0.1.0 it brings: the mandatory
@@ -1363,6 +1372,7 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/janioanselmo/Omphys/releases/tag/v0.1.0

@@ -7,7 +7,13 @@ from typing import Any
 import pytest
 
 from omphys.domain.expressions import Expression
-from omphys.domain.physics import StateScheme, StateVariableSpec, affine_in
+from omphys.domain.physics import (
+    DEFAULT_COUPLING_TOLERANCE,
+    StateCoupling,
+    StateScheme,
+    StateVariableSpec,
+    affine_in,
+)
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
 
 from .test_validate_model import base, messages, run
@@ -125,6 +131,9 @@ def test_the_rate_reads_parameters_and_gradients() -> None:
         ({"initial": {"expression": "t/1[s]"}}, "may vary only in space"),
         ({"scheme": "exponential", "rate": "damage*damage/1[s]"}, "affine"),
         ({"scheme": "rk4"}, "state_variables.damage.scheme"),
+        ({"coupling": "monolithic"}, "state_variables.damage.coupling"),
+        ({"coupling_tolerance": 0}, "state_variables.damage.coupling_tolerance"),
+        ({"coupling_tolerance": 1.5}, "state_variables.damage.coupling_tolerance"),
         ({"unit": "blorbs"}, "state_variables.damage"),
     ],
 )
@@ -137,3 +146,18 @@ def test_a_state_variable_cannot_take_a_field_name() -> None:
     data["state_variables"] = {"temperature": data["state_variables"]["damage"]}
     data["state_variables"]["temperature"]["rate"] = "0[K/s]"
     assert "temperature is a solved field" in messages(run(data))
+
+
+def test_the_coupling_is_explicit_unless_asked() -> None:
+    assert spec().coupling is StateCoupling.EXPLICIT
+    assert spec().coupling_tolerance == DEFAULT_COUPLING_TOLERANCE
+    report = run(with_state(coupling="implicit", coupling_tolerance=1e-6))
+    assert report.ok, messages(report)
+    assert report.model is not None
+    [state] = report.model.state_variables
+    assert state.coupling is StateCoupling.IMPLICIT
+    assert state.coupling_tolerance == 1e-6
+    with pytest.raises(InvariantViolationError, match="coupling_tolerance"):
+        spec(coupling_tolerance=0.0)
+    with pytest.raises(InvariantViolationError, match="coupling_tolerance"):
+        spec(coupling_tolerance=True)

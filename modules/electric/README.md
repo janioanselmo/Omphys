@@ -44,9 +44,10 @@ an unknown constant potential with a given `charge`, 0 C by default; solved by
 superposition with one LU factorisation, stationary steps, linear permittivity).
 Outputs: the consistent `charge` on every boundary (C, C/m, C/m²), derived fields
 `electric_field`, `electric_field_norm`, `electric_displacement`,
-`electric_energy_density`, region quantity `electric_energy` (½∫E·D). Not yet:
-capacitance matrix, `thin_dielectric_layer`, tensor permittivity, forces. Theory:
-`docs/theory/electrostatics.md`.
+`electric_energy_density`, region quantity `electric_energy` (½∫E·D), and the
+Maxwell capacitance matrix of the terminals named on the conditions (`terminal:
+<name>`; `<stem>_capacitance_matrix.csv` and `engine.matrices` in the manifest).
+Not yet: `thin_dielectric_layer`, forces. Theory: `docs/theory/electrostatics.md`.
 
 ## Layout (ADR 0008)
 

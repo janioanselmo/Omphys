@@ -59,6 +59,29 @@ class StateScheme(Enum):
     IMPLICIT = "implicit"
 
 
+class StateCoupling(Enum):
+    """How the forms of the carrier see a state variable within a time step (ADR 0042).
+
+    Attributes
+    ----------
+    EXPLICIT
+        The forms read an explicit predictor built from the start of the step;
+        one solve per step (the default).
+    IMPLICIT
+        The field and the state are solved together in the step: the field is
+        solved again with the state its own solution gives until the two agree
+        to ``coupling_tolerance`` (fixed point with Aitken relaxation; addendum
+        of 12/12/2026 to ADR 0042).
+    """
+
+    EXPLICIT = "explicit"
+    IMPLICIT = "implicit"
+
+
+DEFAULT_COUPLING_TOLERANCE = 1e-8
+"""Relative change of the state at the end of the step at which the implicit coupling stops."""
+
+
 def _reads(node: Node, name: str) -> bool:
     """Whether a sub-tree reads the variable ``name``."""
     for item in walk(node):
@@ -146,14 +169,20 @@ class StateVariableSpec:
     degree : int or None, optional
         Degree of the discontinuous Lagrange space the values live in (0: one
         value per cell); ``None`` (default) takes the carrier's element degree.
+    coupling : StateCoupling, optional
+        How the carrier's forms see the variable within a step: an explicit
+        predictor (default) or the implicit coupling, iterated in the step.
+    coupling_tolerance : float, optional
+        Relative tolerance of the implicit coupling: the largest change of the
+        variable at the end of the step, over its largest value (1e-8 by default).
 
     Raises
     ------
     UnitError
         If ``unit`` is unknown, or a constant ``initial`` has another dimension.
     InvariantViolationError
-        If ``degree`` is negative, or ``scheme`` is exponential and the rate is
-        not affine in the variable.
+        If ``degree`` is negative, ``scheme`` is exponential and the rate is
+        not affine in the variable, or ``coupling_tolerance`` is not in (0, 1).
     """
 
     name: Identifier
@@ -164,6 +193,8 @@ class StateVariableSpec:
     regions: tuple[Identifier, ...] = ()
     scheme: StateScheme | None = None
     degree: int | None = None
+    coupling: StateCoupling = StateCoupling.EXPLICIT
+    coupling_tolerance: float = DEFAULT_COUPLING_TOLERANCE
 
     def __post_init__(self) -> None:
         """Validate what does not need the rest of the model."""
@@ -177,6 +208,13 @@ class StateVariableSpec:
             raise InvariantViolationError(msg)
         if self.degree is not None and (type(self.degree) is not int or self.degree < 0):
             msg = f"state variable {self.name}: degree must be 0 or more, got {self.degree!r}"
+            raise InvariantViolationError(msg)
+        tolerance = self.coupling_tolerance
+        if isinstance(tolerance, bool) or not 0.0 < float(tolerance) < 1.0:
+            msg = (
+                f"state variable {self.name}: coupling_tolerance must be between 0 and 1, "
+                f"got {tolerance!r}"
+            )
             raise InvariantViolationError(msg)
         if self.scheme is StateScheme.EXPONENTIAL and not self.affine:
             msg = (

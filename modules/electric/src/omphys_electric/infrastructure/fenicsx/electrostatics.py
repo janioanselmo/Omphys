@@ -77,10 +77,11 @@ from omphys.infrastructure.fenicsx import (
     DerivedField,
     FenicsxContext,
     LinearForms,
+    MatrixReport,
     NonlinearTerms,
 )
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
-from omphys_electric.domain.electrostatics import FLOATING
+from omphys_electric.domain.electrostatics import FLOATING, terminal_of, terminals
 from omphys_electric.infrastructure.fenicsx.formulation import (
     PERMITTIVITY,
     ElectricFenicsxFormulation,
@@ -92,6 +93,12 @@ CHARGE_UNITS = {"m^2": "C", "m": "C/m", "1": "C/m^2"}
 """Unit of the boundary charge, by the unit of the boundary measure."""
 ENERGY_UNITS = {"m^3": "J", "m^2": "J/m", "m": "J/m^2"}
 """Unit of the electric energy, by the unit of the volume measure."""
+CAPACITANCE_UNITS = {"m^2": "F", "m": "F/m", "1": "F/m^2"}
+"""Unit of the capacitance matrix, by the unit of the boundary measure."""
+CAPACITANCE = "capacitance_matrix"
+"""Name of the matrix: manifest ``engine.matrices``, file ``*_capacitance_matrix.csv``."""
+ENCLOSED = 1e-9
+"""Relative row sum below which two terminals have no capacitance to ground (round-off)."""
 SINGULAR = 1e12
 """Largest condition number accepted for the matrix of the floating conductors."""
 
@@ -196,25 +203,53 @@ class ElectrostaticsFenicsxFormulation:
                 charged = True  # in :meth:`nonlinear`
                 continue
             rhs += context.value(value) * v * context.dx(source.regions)
-        if floating:
-            if nonlinear or charged:
-                msg = (
-                    f"physics {setup.label}: a floating_potential needs a linear problem "
-                    "(ADR 0049, open question 2): the permittivity and the space charge "
-                    "may not read the potential, and the permittivity may not read the time"
-                )
-                raise SimulationError(msg)
-            potentials, charges = _floating_potentials(
-                context, space, a, rhs, bcs, fixed, floating, outer
+        named = terminals(setup)
+        if not floating and not named:
+            return LinearForms(field, space, a, rhs, bcs)
+        if floating and (nonlinear or charged):
+            msg = (
+                f"physics {setup.label}: a floating_potential needs a linear problem "
+                "(ADR 0049, open question 2): the permittivity and the space charge "
+                "may not read the potential, and the permittivity may not read the time"
             )
-            for condition, held, charge in zip(floating, potentials, charges, strict=True):
-                bcs.append(context.dirichlet(space, condition.boundaries, Quantity.of(held, "V")))
-                names = ", ".join(str(b) for b in condition.boundaries)
-                unit = CHARGE_UNITS[context.boundary_measure_unit]
-                context.notes.append(
-                    f"physics {setup.label}: floating conductor ({names}) at {held!r} V, "
-                    f"charge {charge!r} {unit}"
+            raise SimulationError(msg)
+        if named and nonlinear:
+            msg = (
+                f"physics {setup.label}: the capacitance matrix (terminal) needs a permittivity "
+                "that does not read the potential or the time (ADR 0049)"
+            )
+            raise SimulationError(msg)
+        for condition in floating:
+            _refuse_inner("floating_potential", condition.boundaries, outer)
+        for name, boundaries in named:
+            _refuse_inner(f"terminal {name}", boundaries, outer)
+        solves = _UnitSolves(context, space, a, [*fixed, *floating], bcs)
+        potentials: list[float] = []
+        charges: list[float] = []
+        try:
+            if named:
+                report = _capacitance_matrix(
+                    solves, named, floating, CAPACITANCE_UNITS[context.boundary_measure_unit]
                 )
+                context.matrices.append(report)
+                listing = ", ".join(report.rows)
+                context.notes.append(
+                    f"physics {setup.label}: capacitance matrix of {listing} in {report.unit} "
+                    f"(symmetry error {report.extra['symmetry_error']:.1e}), written to "
+                    f"the run's {CAPACITANCE}.csv"
+                )
+            if floating:
+                potentials, charges = _floating_potentials(solves, rhs, bcs, floating)
+        finally:
+            solves.destroy()
+        for condition, held, charge in zip(floating, potentials, charges, strict=True):
+            bcs.append(context.dirichlet(space, condition.boundaries, Quantity.of(held, "V")))
+            names = ", ".join(str(b) for b in condition.boundaries)
+            unit = CHARGE_UNITS[context.boundary_measure_unit]
+            context.notes.append(
+                f"physics {setup.label}: floating conductor ({names}) at {held!r} V, "
+                f"charge {charge!r} {unit}"
+            )
         return LinearForms(field, space, a, rhs, bcs)
 
     def nonlinear(
@@ -325,91 +360,158 @@ class ElectrostaticsFenicsxFormulation:
         ]
 
 
-def _floating_potentials(
-    context: FenicsxContext,
-    space: Any,
-    a: Any,
-    rhs: Any,
-    bcs: Sequence[Any],
-    fixed: Sequence[BoundaryCondition],
-    floating: Sequence[BoundaryCondition],
-    outer: set[str],
-) -> tuple[list[float], list[float]]:
-    """Potentials (V) and charges of the floating conductors, by superposition (ADR 0049).
+class _UnitSolves:
+    """Solves of the dielectric's matrix with every fixed and floating boundary held (ADR 0049).
 
-    ``V_0`` (floating conductors at 0 V) and each ``phi_k`` (conductor ``k`` at
-    1 V, the rest at 0 V, no charges) are solved with one LU factorisation of
-    the matrix with every fixed and floating degree of freedom held; their
-    consistent charges give ``C V_f = Q - Q_0``.
+    The matrix is assembled and factorised (LU, MUMPS) once; each solve changes
+    only the right-hand side and the held values. :meth:`raised` solves with a
+    set of boundaries at 1 V and every other held boundary at 0 V, with no
+    charges, and caches the consistent outward flows by boundary.
+    """
+
+    def __init__(
+        self,
+        context: FenicsxContext,
+        space: Any,
+        a: Any,
+        held: Sequence[BoundaryCondition],
+        bcs: Sequence[Any],
+    ) -> None:
+        """Assemble and factorise the matrix with ``bcs`` and the ``held`` boundaries fixed."""
+        import ufl
+        from dolfinx import default_scalar_type, fem
+        from dolfinx.fem import petsc
+        from petsc4py import PETSc
+
+        self.context, self.space, self.a = context, space, a
+        self.held = [tuple(c.boundaries) for c in held]
+        self.zeros = [self.condition(0.0, boundaries) for boundaries in self.held]
+        self.bilinear = context.form(a)
+        self.matrix = petsc.assemble_matrix(self.bilinear, bcs=[*bcs, *self.zeros])
+        self.matrix.assemble()
+        self.solver = PETSc.KSP().create(context.mesh.comm)
+        self.solver.setOperators(self.matrix)
+        self.solver.setType("preonly")
+        preconditioner = self.solver.getPC()
+        preconditioner.setType("lu")
+        preconditioner.setFactorSolverType("mumps")
+        v = ufl.TestFunction(space)
+        self.nothing = fem.Constant(context.mesh, default_scalar_type(0.0)) * v * context.dx()
+        self.cache: dict[frozenset[str], dict[str, float]] = {}
+        self.solves = 0
+
+    def condition(self, value: float, boundaries: Sequence[Identifier]) -> Any:
+        """Return a Dirichlet condition holding ``boundaries`` at ``value`` volts."""
+        from dolfinx import default_scalar_type, fem
+
+        dofs = self.context.boundary_dofs(self.space, boundaries)
+        return fem.dirichletbc(default_scalar_type(value), dofs, self.space)
+
+    def flows(self, linear: Any, conditions: list[Any]) -> dict[str, float]:
+        """Solve with ``conditions`` held; return the consistent outward flow by boundary.
+
+        Raises
+        ------
+        SimulationError
+            If the solve fails.
+        """
+        import ufl
+        from dolfinx import fem
+        from dolfinx.fem import petsc
+        from petsc4py import PETSc
+
+        from omphys.infrastructure.fenicsx.reaction import boundary_reactions
+
+        compiled = self.context.form(linear)
+        vector = petsc.assemble_vector(compiled)
+        petsc.apply_lifting(vector, [self.bilinear], bcs=[conditions])
+        vector.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
+        petsc.set_bc(vector, conditions)
+        # Solve into a vector destroyed here, not into ``w.x.petsc_vec``: a PETSc object
+        # left to Python's garbage collector is freed at different times on different
+        # processes, and the collective calls that follow it no longer match (MPI hang).
+        solution = self.matrix.createVecRight()
+        self.solver.solve(vector, solution)
+        vector.destroy()
+        self.solves += 1
+        reason = self.solver.getConvergedReason()
+        w = fem.Function(self.space)
+        owned = solution.getLocalSize()
+        w.x.array[:owned] = solution.getArray(readonly=True)
+        solution.destroy()
+        if reason < 0:
+            msg = f"electrostatics: a superposition solve failed (PETSc reason {reason})"
+            raise SimulationError(msg)
+        w.x.scatter_forward()
+        return dict(boundary_reactions(self.context, ufl.action(self.a, w) - linear, conditions))
+
+    def raised(self, boundaries: Sequence[Identifier]) -> dict[str, float]:
+        """Flows with ``boundaries`` at 1 V, every other held boundary at 0 V, no charges."""
+        key = frozenset(str(b) for b in boundaries)
+        if key not in self.cache:
+            zeros = [
+                bc
+                for bc, group in zip(self.zeros, self.held, strict=True)
+                if not {str(b) for b in group} <= key
+            ]
+            self.cache[key] = self.flows(self.nothing, [*zeros, self.condition(1.0, boundaries)])
+        return self.cache[key]
+
+    def destroy(self) -> None:
+        """Free the PETSc objects."""
+        self.solver.destroy()
+        self.matrix.destroy()
+
+
+def _charge_on(flows: dict[str, float], boundaries: Sequence[Identifier]) -> float:
+    """Charge on a set of boundaries: minus their consistent outward flow."""
+    return -sum(flows[str(b)] for b in boundaries)
+
+
+def _refuse_inner(what: str, boundaries: Sequence[Identifier], outer: set[str]) -> None:
+    """Refuse boundaries that are not outer faces of the physics' regions.
 
     Raises
     ------
     SimulationError
-        If a floating boundary is not an outer one, the system is singular or a
-        solve fails.
+        If one of ``boundaries`` is an interface inside the physics' regions.
+    """
+    if inside := [str(b) for b in boundaries if str(b) not in outer]:
+        msg = (
+            f"{what} on {', '.join(inside)}: it goes on outer boundaries (the surface of a "
+            "conductor left out of the physics' regions)"
+        )
+        raise SimulationError(msg)
+
+
+def _floating_potentials(
+    solves: _UnitSolves,
+    rhs: Any,
+    bcs: Sequence[Any],
+    floating: Sequence[BoundaryCondition],
+) -> tuple[list[float], list[float]]:
+    """Potentials (V) and charges of the floating conductors, by superposition (ADR 0049).
+
+    ``V_0`` (floating conductors at 0 V) and each ``phi_k`` (conductor ``k`` at
+    1 V, the rest at 0 V, no charges) are solved with the one factorisation of
+    ``solves``; their consistent charges give ``C V_f = Q - Q_0``.
+
+    Raises
+    ------
+    SimulationError
+        If the system is singular or a solve fails.
     """
     import numpy as np
-    import ufl
-    from dolfinx import default_scalar_type, fem
-    from dolfinx.fem import petsc
-    from petsc4py import PETSc
 
-    from omphys.infrastructure.fenicsx.reaction import boundary_reactions
-
-    for condition in floating:
-        if inside := [str(b) for b in condition.boundaries if str(b) not in outer]:
-            msg = (
-                f"floating_potential on {', '.join(inside)}: it goes on outer boundaries "
-                "(the surface of a conductor left out of the physics' regions)"
-            )
-            raise SimulationError(msg)
-
-    def held(value: float, boundaries: Sequence[Identifier]) -> Any:
-        dofs = context.boundary_dofs(space, boundaries)
-        return fem.dirichletbc(default_scalar_type(value), dofs, space)
-
-    homogeneous = [held(0.0, c.boundaries) for c in fixed]
-    grounded = [held(0.0, c.boundaries) for c in floating]
-    bilinear = context.form(a)
-    matrix = petsc.assemble_matrix(bilinear, bcs=[*bcs, *grounded])
-    matrix.assemble()
-    comm = context.mesh.comm
-    solver = PETSc.KSP().create(comm)
-    solver.setOperators(matrix)
-    solver.setType("preonly")
-    preconditioner = solver.getPC()
-    preconditioner.setType("lu")
-    preconditioner.setFactorSolverType("mumps")
-    v = ufl.TestFunction(space)
-    nothing = fem.Constant(context.mesh, default_scalar_type(0.0)) * v * context.dx()
-
-    def solve(linear: Any, conditions: list[Any]) -> list[float]:
-        """Solve with ``conditions`` held; return the charge on each floating conductor."""
-        compiled = context.form(linear)
-        vector = petsc.assemble_vector(compiled)
-        petsc.apply_lifting(vector, [bilinear], bcs=[conditions])
-        vector.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
-        petsc.set_bc(vector, conditions)
-        w = fem.Function(space)
-        solver.solve(vector, w.x.petsc_vec)
-        vector.destroy()
-        if solver.getConvergedReason() < 0:
-            msg = f"floating conductors: solve failed (PETSc reason {solver.getConvergedReason()})"
-            raise SimulationError(msg)
-        w.x.scatter_forward()
-        flows = dict(boundary_reactions(context, ufl.action(a, w) - linear, conditions))
-        return [-sum(flows[str(b)] for b in c.boundaries) for c in floating]
-
-    try:
-        base = solve(rhs, [*bcs, *grounded])
-        columns = []
-        for k in range(len(floating)):
-            unit = [held(1.0 if j == k else 0.0, c.boundaries) for j, c in enumerate(floating)]
-            columns.append(solve(nothing, [*homogeneous, *unit]))
-    finally:
-        solver.destroy()
-        matrix.destroy()
-    capacitance = np.array(columns).T  # C[k, j]: charge on k with conductor j at 1 V
+    grounded = [solves.condition(0.0, c.boundaries) for c in floating]
+    flows = solves.flows(rhs, [*bcs, *grounded])
+    base = [_charge_on(flows, c.boundaries) for c in floating]
+    capacitance = np.array(
+        [
+            [_charge_on(solves.raised(j.boundaries), k.boundaries) for j in floating]
+            for k in floating
+        ]
+    )  # C[k, j]: charge on k with conductor j at 1 V
     if not np.all(np.isfinite(capacitance)) or np.linalg.cond(capacitance) > SINGULAR:
         msg = (
             "floating conductors: their capacitance matrix is singular; each one needs a path "
@@ -420,6 +522,71 @@ def _floating_potentials(
     given = np.array([_charge(c) for c in floating])
     potentials = np.linalg.solve(capacitance, given - np.array(base))
     return [float(x) for x in potentials], [float(x) for x in given]
+
+
+def _capacitance_matrix(
+    solves: _UnitSolves,
+    named: Sequence[tuple[str, tuple[Identifier, ...]]],
+    floating: Sequence[BoundaryCondition],
+    unit: str,
+) -> MatrixReport:
+    r"""Return the Maxwell capacitance matrix of the terminals, by superposition (ADR 0049).
+
+    Column ``j`` is the solve with terminal ``j`` at 1 V, every other held
+    boundary at 0 V and no charges; ``C_ij`` is the consistent charge on
+    terminal ``i``. Floating conductors that are not terminals stay floating and
+    uncharged: with ``M`` the matrix over the terminals ``T`` and those conductors
+    ``F``, :math:`C = M_{TT} - M_{TF} M_{FF}^{-1} M_{FT}` (their potentials
+    eliminated). Also reported: the symmetry error ``max |C - C^T| / max |C_ii|``,
+    the mutual capacitances ``-C_ij`` (``i != j``), the capacitances to ground
+    (row sums: to the fixed potentials that are not terminals) and, for two
+    terminals, :math:`C = (C_{11} C_{22} - C_{12}^2) / (C_{11} + C_{22} + 2 C_{12})`,
+    computed as :math:`-C_{12} + C_{1g} C_{2g} / (C_{1g} + C_{2g})` with the row
+    sums :math:`C_{ig}` (just :math:`-C_{12}` when both vanish: no ground).
+
+    Raises
+    ------
+    SimulationError
+        If the floating conductors that are not terminals have a singular matrix.
+    """
+    import numpy as np
+
+    left = [c for c in floating if terminal_of(c) is None]
+    groups = [boundaries for _, boundaries in named] + [tuple(c.boundaries) for c in left]
+    full = np.array(
+        [[_charge_on(solves.raised(j), i) for j in groups] for i in groups]
+    )  # full[i, j]: charge on group i with group j at 1 V
+    n = len(named)
+    matrix = full[:n, :n]
+    if left:
+        block = full[n:, n:]
+        if not np.all(np.isfinite(block)) or np.linalg.cond(block) > SINGULAR:
+            msg = (
+                "capacitance matrix: the floating conductors that are not terminals have a "
+                "singular matrix; each one needs a path to a fixed potential or a terminal"
+            )
+            raise SimulationError(msg)
+        matrix = matrix - full[:n, n:] @ np.linalg.solve(block, full[n:, :n])
+    scale = float(np.max(np.abs(np.diag(matrix)))) or 1.0
+    symmetry = float(np.max(np.abs(matrix - matrix.T))) / scale
+    mutual = -matrix.copy()
+    np.fill_diagonal(mutual, 0.0)
+    extra: dict[str, Any] = {
+        "terminals": {name: [str(b) for b in boundaries] for name, boundaries in named},
+        "symmetry_error": symmetry,
+        "mutual_capacitance": mutual.tolist(),
+        "ground_capacitance": matrix.sum(axis=1).tolist(),
+        "solves": solves.solves,
+    }
+    if n == 2:  # C = -C12 + C1g C2g / (C1g + C2g), C_ig the row sums
+        c12 = 0.5 * (matrix[0, 1] + matrix[1, 0])
+        c1g, c2g = matrix[0, 0] + c12, matrix[1, 1] + c12
+        grounded = abs(c1g) + abs(c2g) > ENCLOSED * scale  # else no path to ground
+        extra["two_terminal_capacitance"] = float(
+            -c12 + (c1g * c2g / (c1g + c2g) if grounded else 0.0)
+        )
+    names = [name for name, _ in named]
+    return MatrixReport(CAPACITANCE, unit, names, names, matrix.tolist(), extra)
 
 
 def _charge(condition: BoundaryCondition) -> float:

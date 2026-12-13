@@ -52,20 +52,37 @@ the exponential Euler step (bounded for stiff rates) or the forward Euler one,
 which equals :math:`y^n` at :math:`t_n` and is wrong by :math:`O(\Delta t^2)` at
 :math:`t_{n+1}`: the rule of ADR 0038 (note of 11/12/2026). A form that reads it
 depends on time, so it belongs in Newton's residual (the backend refuses it in
-``a``). Other physics, solved later, read the stored values. dolfinx, ufl and
-numpy are imported inside the functions.
+``a``). Other physics, solved later, read the stored values.
+
+**Implicit coupling** (``coupling: implicit``, addendum of 12/12/2026 to ADR
+0042). The forms read the line from :math:`y^n` to an estimate :math:`\hat y` of
+:math:`y^{n+1}`,
+
+.. math::
+
+    y^*(t) = y^n + \tau\, s, \qquad s = (\hat y - y^n) / (t_{n+1} - t_n),
+
+and :class:`ImplicitStates` iterates the step: solve the field with :math:`s`,
+integrate the ODE with that solution (the variable's scheme, nothing stored),
+and solve again with the new end value, until it changes by less than
+``coupling_tolerance`` times the variable's size. The first :math:`s` is the
+explicit predictor's; the iterates are relaxed by Aitken's factor (Irons and
+Tuck), over all the implicit variables of the solve together. Converged, the
+step is the field's θ scheme and the variable's scheme solved together, both at
+:math:`t_{n+1}`: a fully implicit step of the coupled system, with no lag.
+dolfinx, ufl and numpy are imported inside the functions.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Expression
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import PhysicsSetup, StateScheme, StateVariableSpec
+from omphys.domain.physics import PhysicsSetup, StateCoupling, StateScheme, StateVariableSpec
 from omphys.domain.shared import Quantity, si_symbol
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
@@ -81,6 +98,12 @@ NEWTON_TOLERANCE = 1e-12
 
 NEWTON_ITERATIONS = 50
 """Most Newton iterations of the implicit scheme per step."""
+
+COUPLING_ITERATIONS = 50
+"""Most solves of the field per step with the implicit coupling."""
+
+AITKEN_LIMIT = 2.0
+"""Bound on the magnitude of the implicit coupling's Aitken factor (as in the coupled groups)."""
 
 
 def phi1(z: Any) -> Any:
@@ -159,6 +182,12 @@ class UserStateVariable:
     driver: Any = None
     """Copy of the carrier's solution the rate reads."""
     rate: _Rate = field(default_factory=_Rate)
+    slope: Any = None
+    """Function holding :math:`s` of the implicit coupling (see the module)."""
+    fresh: bool = True
+    """Whether the implicit coupling has not yet set :attr:`slope` since the last record."""
+    owned: Any = None
+    """Mask of :attr:`dofs` owned by this process (inner products, sizes)."""
     _time: float = 0.0
 
     @property
@@ -171,11 +200,23 @@ class UserStateVariable:
         """The time scheme (:attr:`StateVariableSpec.resolved_scheme`)."""
         return self.spec.resolved_scheme
 
+    @property
+    def implicit(self) -> bool:
+        """Whether the carrier's forms see it through the implicit coupling."""
+        return self.spec.coupling is StateCoupling.IMPLICIT
+
+    @property
+    def recorded(self) -> float:
+        """The instant, in s, of the stored values :math:`y^n`."""
+        return self._time
+
     # ------------------------------------------------------------------ building
 
     def predicted(self, time: Any) -> Any:
         """UFL of the predictor :math:`y^*(t)` at the forms' time ``time`` (see the module)."""
         tau = time - self.last_time
+        if self.implicit:
+            return self.function + tau * self.slope
         if self.scheme is StateScheme.EXPONENTIAL:
             y = self.function
             return y + (self.last_a - self.last_b * y) * tau * _phi1_ufl(-self.last_b * tau)
@@ -259,6 +300,7 @@ class UserStateVariable:
             self.last_a.x.array[self.dofs] = self._rate_at(self.function.x.array[self.dofs])
         self._time = time
         self.last_time.value = time
+        self.fresh = True
 
     def start(self, time: float, u: Any) -> None:
         """Record the coefficients at the start of the span (``u`` the solution there)."""
@@ -276,20 +318,67 @@ class UserStateVariable:
         dt = time - self._time
         self._sample(time, u)
         if dt != 0.0:
-            y0 = self.function.x.array[self.dofs].copy()
-            if self.scheme is StateScheme.EXPONENTIAL:
-                a = 0.5 * (self.last_a.x.array[self.dofs] + self._evaluate(self.rate.a))
-                b = 0.5 * (self.last_b.x.array[self.dofs] + self._evaluate(self.rate.b))
-                y1 = y0 + (a - b * y0) * dt * phi1(-b * dt)
-            elif self.scheme is StateScheme.EXPLICIT:
-                k0 = self.last_a.x.array[self.dofs].copy()
-                k1 = self._rate_at(y0 + dt * k0)
-                y1 = y0 + 0.5 * dt * (k0 + k1)
-            else:
-                y1 = self._implicit(y0, dt)
-            self.function.x.array[self.dofs] = y1
+            self.function.x.array[self.dofs] = self._integrate(dt)
             self.function.x.scatter_forward()
         self._record(time)
+
+    def _integrate(self, dt: float) -> Any:
+        """Return :math:`y` at the dofs a step ``dt`` after the stored values (clock set)."""
+        y0 = self.function.x.array[self.dofs].copy()
+        if self.scheme is StateScheme.EXPONENTIAL:
+            a = 0.5 * (self.last_a.x.array[self.dofs] + self._evaluate(self.rate.a))
+            b = 0.5 * (self.last_b.x.array[self.dofs] + self._evaluate(self.rate.b))
+            return y0 + (a - b * y0) * dt * phi1(-b * dt)
+        if self.scheme is StateScheme.EXPLICIT:
+            k0 = self.last_a.x.array[self.dofs].copy()
+            k1 = self._rate_at(y0 + dt * k0)
+            return y0 + 0.5 * dt * (k0 + k1)
+        return self._implicit(y0, dt)
+
+    # ------------------------------------------------------------------ implicit coupling
+
+    def begin(self, time: float) -> None:
+        """Set :attr:`slope` to the explicit predictor's, toward ``time`` (s), if not yet set.
+
+        Kept when already set since the last record (the second backward Euler
+        half-step of a Crank-Nicolson start-up, the attempts of an adaptive step):
+        the last estimate is the better start.
+        """
+        if not self.fresh:
+            return
+        h = time - self._time
+        dofs = self.dofs
+        if self.scheme is StateScheme.EXPONENTIAL:
+            a, b = self.last_a.x.array[dofs], self.last_b.x.array[dofs]
+            y = self.function.x.array[dofs]
+            slope = (a - b * y) * phi1(-b * h)
+        else:
+            slope = self.last_a.x.array[dofs]
+        self.slope.x.array[:] = 0.0
+        self.slope.x.array[dofs] = slope
+        self.fresh = False
+
+    def used(self, time: float) -> Any:
+        r"""Return the value the forms read at ``time`` (s), :math:`y^n + \tau s`, at the dofs."""
+        h = time - self._time
+        return self.function.x.array[self.dofs] + h * self.slope.x.array[self.dofs]
+
+    def end(self, time: float, u: Any) -> Any:
+        """Return :math:`y` at ``time`` (s) by the scheme with the solution ``u``; not stored.
+
+        Raises
+        ------
+        SimulationError
+            If the implicit scheme's Newton iterations do not converge.
+        """
+        self._sample(time, u)
+        return self._integrate(time - self._time)
+
+    def aim(self, time: float, values: Any) -> None:
+        """Set :attr:`slope` so that the forms read ``values`` (at the dofs) at ``time`` (s)."""
+        h = time - self._time
+        self.slope.x.array[self.dofs] = (values - self.function.x.array[self.dofs]) / h
+        self.fresh = False
 
     def _implicit(self, y0: Any, dt: float) -> Any:
         """Solve the trapezoidal rule at every point by Newton's method."""
@@ -382,6 +471,8 @@ def prepare_user_states(
             last_b=fem.Function(space),
             trial=fem.Function(space),
             scratch=fem.Function(space),
+            slope=fem.Function(space),
+            owned=dofs < space.dofmap.index_map.size_local * space.dofmap.index_map_bs,
             clock=fem.Constant(mesh, default_scalar_type(float(context.time.value))),
         )
         previous = (states or {}).get(state_key(str(setup.label), name))
@@ -430,3 +521,143 @@ def bind_user_states(context: FenicsxContext, u: Any) -> list[UserStateVariable]
         )
         variable.bind(u, {**context.global_fields, **context.fields, **others})
     return variables
+
+
+@dataclass(slots=True)
+class ImplicitStates:
+    """The implicit coupling of the user state variables of one solve (see the module).
+
+    Parameters
+    ----------
+    variables : sequence of (UserStateVariable, callable)
+        Each variable with ``coupling: implicit`` and a function returning, when
+        called, the carrier's current solution (the ``u`` its rate reads).
+    """
+
+    variables: Sequence[tuple[UserStateVariable, Callable[[], Any]]]
+    solves: int = 0
+    """Solves of the field taken with the coupling active (each step's first included)."""
+    steps: int = 0
+    """Steps (and half-steps) taken with the coupling active."""
+    most: int = 0
+    """Most solves in one step."""
+
+    def __bool__(self) -> bool:
+        """Whether any variable is coupled implicitly."""
+        return bool(self.variables)
+
+    def note(self, span: tuple[float, float]) -> str:
+        """Return the line the run manifest's notes get: what the coupling cost over ``span``."""
+        names = ", ".join(sorted(v.name for v, _ in self.variables))
+        mean = self.solves / self.steps if self.steps else 0.0
+        return (
+            f"implicit coupling of the state variables {names} from {span[0]:g} s to "
+            f"{span[1]:g} s: {self.steps} steps, {self.solves} solves of the field "
+            f"({mean:.2f} per step, at most {self.most}) (ADR 0042)"
+        )
+
+    def solve(self, time: float, first: Callable[[], None], again: Callable[[], None]) -> None:
+        """Solve the field at ``time`` (s) and the states together.
+
+        ``first`` solves the field from the start of the step; ``again`` solves it
+        once more from the start, with the forms' new estimate of the states (the
+        caller restores what ``first`` changed). An instant already recorded (the
+        quasi-static first solve) is solved once.
+
+        Raises
+        ------
+        SimulationError
+            If the states do not settle in :data:`COUPLING_ITERATIONS` solves.
+        """
+        import math
+
+        import numpy as np
+
+        live = [(v, f) for v, f in self.variables if time != v.recorded]
+        if not live:
+            first()
+            return
+        for variable, _ in live:
+            variable.begin(time)
+        comm = live[0][0].function.function_space.mesh.comm
+        omega, last = 1.0, None
+        first()
+        for solves in range(1, COUPLING_ITERATIONS + 1):
+            used = [v.used(time) for v, _ in live]
+            found = [v.end(time, u()) for v, u in live]
+            local = []
+            for (variable, _), a, b in zip(live, used, found, strict=True):
+                y0 = variable.function.x.array[variable.dofs]
+                local.append(float(np.max(np.abs(b - a), initial=0.0)))
+                local.append(float(max(np.max(np.abs(b), initial=0.0),
+                                       np.max(np.abs(y0), initial=0.0))))  # fmt: skip
+            reduced = np.empty(len(local))
+            comm.Allreduce(np.array(local), reduced, op=_max())
+            scales = [s if s > 0 else 1.0 for s in reduced[1::2]]
+            ratio = max(
+                change / (v.spec.coupling_tolerance * scale)
+                for (v, _), change, scale in zip(live, reduced[0::2], scales, strict=True)
+            )
+            if ratio <= 1.0:
+                self.solves += solves
+                self.steps += 1
+                self.most = max(self.most, solves)
+                return
+            if solves == COUPLING_ITERATIONS:
+                break
+            change = np.concatenate(
+                [
+                    ((b - a) / scale)[v.owned]
+                    for (v, _), a, b, scale in zip(live, used, found, scales, strict=True)
+                ]
+            )
+            if last is not None:
+                difference = change - last
+                products = np.empty(2)
+                comm.Allreduce(
+                    np.array([float(last @ difference), float(difference @ difference)]),
+                    products,
+                    op=_sum(),
+                )
+                if products[1] > 0:
+                    factor = -omega * float(products[0]) / float(products[1])
+                    if math.isfinite(factor) and factor != 0.0:
+                        omega = min(max(factor, -AITKEN_LIMIT), AITKEN_LIMIT)
+            last = change
+            for (variable, _), a, b in zip(live, used, found, strict=True):
+                variable.aim(time, a + omega * (b - a))
+            again()
+        names = ", ".join(v.name for v, _ in live)
+        msg = (
+            f"state variables {names}: the implicit coupling did not converge in "
+            f"{COUPLING_ITERATIONS} solves at t = {time:g} s; try a smaller time step or a "
+            "larger coupling_tolerance"
+        )
+        raise SimulationError(msg)
+
+
+def _max() -> Any:
+    from mpi4py import MPI
+
+    return MPI.MAX
+
+
+def _sum() -> Any:
+    from mpi4py import MPI
+
+    return MPI.SUM
+
+
+def implicit_states(
+    pairs: Sequence[tuple[FenicsxContext, Callable[[], Any]]],
+) -> ImplicitStates:
+    """Collect the implicitly coupled user state variables of some contexts.
+
+    Parameters
+    ----------
+    pairs : sequence of (FenicsxContext, callable)
+        Each carrier's context and a function returning its current solution.
+    """
+    return ImplicitStates(
+        [(v, field) for context, field in pairs for v in user_states(context) if v.implicit]
+    )
