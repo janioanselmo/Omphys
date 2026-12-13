@@ -134,6 +134,8 @@ jobs:
         # dolfinx (create_mesh, locate_dofs) at ~75-85 % of the run, at different tests, on PRs
         # #239, #243 and #244 (11/12/2026), while modules/pde and modules/solid pass alone with MPI; a fresh pair of
         # processes per folder keeps the run short. Exit code 5 (nothing collected) is fine.
+        # Each process gets its own pytest temporary root, <tmp>/pytest-mpi-rank<PMI_RANK>/, from
+        # the repository conftest.py, so the two sessions no longer prune each other's folders.
         run: |
           set +e
           status=0
