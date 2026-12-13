@@ -7,9 +7,8 @@
 ## Context
 
 ADR 0050 (third-party open-source tools by licence class, accepted 2026-12-13) lists
-SLEPc/slepc4py (BSD-2-Clause) as a class 1 tool to enter "as a generic eigenvalue study
-(own ADR)", first in the order, and its inventory table says "SLEPc installed, not used
-yet". **That line is out of date.** The generic eigenvalue study was decided in ADR 0028
+SLEPc/slepc4py (BSD-2-Clause) as a class 1 tool, first in the order, with its own ADR.
+SLEPc is not new to Omphys: the generic eigenvalue study was decided in ADR 0028
 (accepted 2026-12-09) and implemented in PRs #106, #108 and #114 (ticket `EIGEN_STUDIES`,
 closed 09/12/2026). What exists on `main` today:
 
