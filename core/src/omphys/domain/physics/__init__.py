@@ -15,6 +15,8 @@ A physics whose field, units and conditions come from the model file (a
 user-written PDE, ADR 0026) publishes a :class:`ConfigurablePhysics`, whose
 ``configure`` turns the model's :class:`EquationBlock` into a
 :class:`ConfiguredPhysics` (an interface and an opaque specification).
+Periodic conditions are model-level :class:`PeriodicConstraint` objects
+(ADR 0052), shared by every physics on the paired boundaries.
 Concrete physics (heat transfer, electric currents, solid mechanics, ...) live
 in modules, never here, and their weak forms live in each module's
 infrastructure (ADR 0008).
@@ -38,6 +40,13 @@ from omphys.domain.physics.configurable import (
     RecordedSpecification,
     SeparableSpecification,
     ValuedSpecification,
+)
+from omphys.domain.physics.constraints import (
+    Affine,
+    PeriodicConstraint,
+    Rotation,
+    Transform,
+    Translation,
 )
 from omphys.domain.physics.damping import RayleighDamping
 from omphys.domain.physics.discretization import (
@@ -86,6 +95,7 @@ from omphys.domain.physics.variables import (
 __all__ = [
     "DEFAULT_COUPLING_TOLERANCE",
     "DEFAULT_DEGREE",
+    "Affine",
     "Aggregate",
     "BoundaryCondition",
     "BoundaryConditionKind",
@@ -111,6 +121,7 @@ __all__ = [
     "ParameterSpec",
     "ParameterValue",
     "Parameters",
+    "PeriodicConstraint",
     "PhysicsInterface",
     "PhysicsOption",
     "PhysicsSetup",
@@ -118,6 +129,7 @@ __all__ = [
     "Placement",
     "RayleighDamping",
     "RecordedSpecification",
+    "Rotation",
     "SeparableSpecification",
     "SettingsError",
     "SetupRule",
@@ -129,6 +141,8 @@ __all__ = [
     "StateScheme",
     "StateVariableSpec",
     "StepRule",
+    "Transform",
+    "Translation",
     "ValuePath",
     "ValuedSpecification",
     "affine_in",

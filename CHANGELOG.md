@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Periodic conditions, part 1 (ADR 0052, ticket `PERIODIC_MPC`): a model-level `constraints:` block (`type: periodic`, `source`, `target`, exactly one of `translation` or `rotation`, optional `physics` and `antiperiodic`), still `schema_version: 1`. Domain value objects `PeriodicConstraint`, `Translation` and `Rotation` (SI at the boundary, affine 4x4 map) and validation in `SimulationModel`: outer boundaries only, one source per target, the map's dimension against the space (no rotation in 1D or `2d_axisymmetric`, only an axial translation there), listed physics exist, no boundary condition of a constrained physics on a periodic side, no rotation of a vector field yet, and a stationary physics with only natural conditions refused (field known up to a constant; the message suggests a Dirichlet boundary or point). Gmsh `rectangle` and `box` primitives get matching meshes on the paired sides (`mesh.setPeriodic`; a side the map does not send onto the other stops meshing with the largest gap). `omphys validate` does not need `dolfinx_mpc`; `omphys run` stops at the start of the solve: with the install hint when `dolfinx_mpc` is missing, otherwise saying the constrained solve comes next. `dolfinx_mpc=0.11` joins `environment.yml` and `conda-lock.yml` (so the Docker image), not the PyPI wheel; the dolfinx upgrade checklist names it. The GUI outline shows a Constraints section. Docs: model file reference, "Periodic conditions".
+
 ## [1.0.1] - 2026-12-13
 
 Two features held back from 1.0.0 (author's decision, 2026-12-12).

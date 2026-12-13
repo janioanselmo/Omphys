@@ -48,6 +48,7 @@ from omphys.infrastructure.fenicsx.blocks import (
     contact_interfaces,
     split_blocks,
 )
+from omphys.infrastructure.fenicsx.constraints import require_constraints_support
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -310,6 +311,7 @@ class FenicsxSolverBackend:
         self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path
     ) -> SolveResult:
         """Body of :meth:`solve`, with the progress reporter current."""
+        require_constraints_support(model)  # ADR 0052
         if model.geometry.space is Space.AXISYMMETRIC:
             for setup in model.physics:
                 formulation = load_formulation(str(setup.interface.name))

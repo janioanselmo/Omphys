@@ -41,6 +41,8 @@ mesh:                             # optional
   geometric_order: 1              # 1 | 2
   cell_shape: simplex             # simplex | hypercube
 
+constraints: {}                   # optional; periodic sides, see "Periodic conditions"
+
 materials:
   copper:                         # assignment label
     library: metals/copper        # from the material library, or omit and give properties
@@ -539,6 +541,56 @@ Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
   without it, it coarsens a mesh whose default size is smaller.
 - A ready-made mesh file (`geometry.source.mesh`) is used as it is: both
   settings are ignored, and `omphys run` and `manifest.json` (`geometry.note`) say so.
+
+## Periodic conditions
+
+A periodic condition ties the field on some outer boundaries (the *target*) to
+the field on others (the *source*): a representative cell of a periodic
+medium, a strip of a long device, one sector of a part with rotational
+symmetry (ADR 0052). It is declared once for the model, next to the geometry,
+and applies to every physics on both sides:
+
+```yaml
+constraints:
+  cell_x:
+    type: periodic
+    source: [left]                # independent side
+    target: [right]               # follows the source
+    translation: [1 cm, 0 cm]     # x_target = x_source + translation
+    # physics: [heat]             # optional; default: every physics
+    # antiperiodic: false         # true: u(target) = -u(source)
+  sector:
+    type: periodic
+    source: [cut_a]
+    target: [cut_b]
+    rotation: {angle: 30 deg, center: [0 m, 0 m, 0 m], axis: [0, 0, 1]}
+```
+
+- Give exactly one of `translation` (lengths, one per coordinate) or `rotation`
+  (`angle`, with a unit, counter-clockwise about the axis; `center`, lengths;
+  `axis`, three numbers, only in 3D, where it is required; a 2D rotation is about
+  the out-of-plane axis). A 1D model takes only a translation; a
+  `2d_axisymmetric` model only a translation along the axis (`[0 m, h]`).
+- `source` and `target` are outer boundaries, not interfaces; a boundary is in
+  at most one side of a constraint and the target of at most one constraint. A
+  cell periodic in x and y has two constraints.
+- A physics the constraint applies to takes no boundary condition on a source or
+  target boundary: the constraint already sets the field there. Fixed values on
+  other boundaries that touch the periodic sides (the corners of a strip) win
+  over the constraint.
+- A physics solved by a stationary step needs at least one `dirichlet`-type or
+  `robin`-type condition (a fixed value, convection) outside the periodic sides:
+  with only natural conditions its field would be known up to a constant.
+- A rotation does not apply to a vector field (displacement) yet: it needs
+  rotated components.
+- When Omphys meshes a `rectangle` or a `box` primitive, the target sides get a
+  copy of the source mesh, so their nodes pair one to one; a side that the map
+  does not send onto the other stops the meshing with the largest gap found.
+
+`omphys validate` checks the block without the solver package. Solving needs
+`dolfinx_mpc` (in the conda environment and the Docker image: `conda install -c
+conda-forge dolfinx_mpc`); in this release `omphys run` stops at the start of the
+solve with a message that the constrained solve is not available yet.
 
 ## Time stepping
 
@@ -1979,6 +2031,7 @@ solved for the same model and values are skipped (`--restart` solves them again)
   which ignores them.
 - Couplings and fields read from other physics: see
   [Couplings between physics](#couplings-between-physics).
+- Periodic constraints: see [Periodic conditions](#periodic-conditions).
 - Probes: either `point` or `line`; coordinates are lengths, as many as the
   space has, `r >= 0` on axisymmetric models; a line has at least 2 points and
   distinct ends. Whether a point is inside the mesh is checked by `omphys run`.

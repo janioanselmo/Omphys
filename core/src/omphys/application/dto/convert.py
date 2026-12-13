@@ -32,6 +32,7 @@ from omphys.application.dto.schema import (
     ModelDoc,
     OrientationDoc,
     OutputDoc,
+    PeriodicConstraintDoc,
     PhysicsDoc,
     PrincipalValueDoc,
     ProbeDoc,
@@ -107,15 +108,18 @@ from omphys.domain.physics import (
     Parameters,
     ParameterSpec,
     ParameterValue,
+    PeriodicConstraint,
     PhysicsInterface,
     PhysicsSetup,
     RayleighDamping,
+    Rotation,
     SettingsError,
     Severity,
     Source,
     StateCoupling,
     StateScheme,
     StateVariableSpec,
+    Translation,
     check_initial_value,
     check_parameters,
 )
@@ -631,6 +635,7 @@ class _Converter:
             for k, d in doc.global_variables.items()
         ]
         events = [self.event(k, d) for k, d in doc.events.items()]
+        constraints = [self.constraint(k, d) for k, d in doc.constraints.items()]
         output = self.attempt(("output", "formats"), _output, doc.output)
         integrals = [
             self.region_integral(name, i) for name, i in doc.output.region_integrals.items()
@@ -656,6 +661,7 @@ class _Converter:
                 state_variables=tuple(s for s in states if s is not None),
                 global_variables=tuple(g for g in globals_ if g is not None),
                 events=tuple(e for e in events if e is not None),
+                constraints=tuple(c for c in constraints if c is not None),
             )
         except ModelValidationError as error:
             self.problems.extend(
@@ -1212,6 +1218,41 @@ class _Converter:
             return None
         return self.attempt((*where, "line"), LineProbe, name, start, end, doc.line.points)
 
+    def constraint(self, label: str, doc: PeriodicConstraintDoc) -> PeriodicConstraint | None:
+        """Convert a periodic constraint (ADR 0052); lengths and angles go to SI here."""
+        where: Location = ("constraints", label)
+        transform: Translation | Rotation | None
+        if doc.translation is not None:
+            vector = doc.translation
+            transform = self.attempt(
+                (*where, "translation"),
+                lambda: Translation(tuple(_constraint_length(v) for v in vector)),
+            )
+        else:
+            rotation = doc.rotation
+            assert rotation is not None  # the schema asks for one of the two
+            transform = self.attempt(
+                (*where, "rotation"),
+                lambda: Rotation(
+                    quantity(rotation.angle),
+                    tuple(_constraint_length(v) for v in rotation.center),
+                    None if rotation.axis is None else tuple(rotation.axis),
+                ),
+            )
+        if transform is None:
+            return None
+        return self.attempt(
+            where,
+            lambda: PeriodicConstraint(
+                Identifier(label),
+                tuple(Identifier(n) for n in doc.source),
+                tuple(Identifier(n) for n in doc.target),
+                transform,
+                tuple(Identifier(n) for n in doc.physics),
+                doc.antiperiodic,
+            ),
+        )
+
 
 def _interface(base: Geometry, name: str, doc: InterfaceDoc, restricted: bool) -> Boundary:
     """Build an interface of ``base`` (ADR 0020), checking its regions against the declared."""
@@ -1264,6 +1305,11 @@ def _output(doc: OutputDoc) -> OutputSettings:
 def _length(value: QuantityText) -> Quantity:
     """Read a probe coordinate, which must be a length (a bare number is not)."""
     return quantity(value).require_dimension("m", name="probe coordinate")
+
+
+def _constraint_length(value: QuantityText) -> Quantity:
+    """Read a translation component or a rotation centre coordinate, which must be a length."""
+    return quantity(value).require_dimension("m", name="constraint coordinate")
 
 
 def _oriented(material: Material, orientation: Orientation, doc: MaterialDoc) -> Material:
