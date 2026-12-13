@@ -1,6 +1,6 @@
 # ADR 0050: Third-party open-source tools are reused by licence class: permissive ones imported, LGPL ones as separate packages, GPL ones as separate processes
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-13: *"concordo com as três sugestões, pode aceitar a ADR 0050"*)
 - **Date:** 2026-12-13
 - **Ticket:** `OSS_TOOLS_POLICY`
 - **Relates to:** ADR 0007 (licence), ADR 0008 (modules), ADR 0016 (maintenance),
@@ -131,9 +131,9 @@ Licences below are as published by each project; *to confirm* on the version ado
 - New work: `licenses/third-party/` when the first code is vendored; the licence
   inventory must list each new bundled tool; the README of each module lists its
   third-party tools and licences.
-- Open questions for the author:
-  1. Accept Gmsh as the single GPL import exception (as today), or plan to move meshing
-     to a separate process too?
-  2. CeCILL-C and MPL-2.0 in class 2: agreed?
-  3. Order of the candidates: start with `EIGEN_SLEPC` and `PERIODIC_MPC` (generic,
-     cheap, already in or next to the stack), then `COSIM_PRECICE`?
+- Answers of the author (2026-12-13), all three as suggested:
+  1. **Gmsh** stays the single GPL import exception, as today; meshing is not moved to
+     a separate process.
+  2. **CeCILL-C and MPL-2.0** are class 2, with the LGPL.
+  3. **Order:** `EIGEN_SLEPC` and `PERIODIC_MPC` first (generic, cheap, already in or
+     next to the stack), then `COSIM_PRECICE`; the other candidates after them.
