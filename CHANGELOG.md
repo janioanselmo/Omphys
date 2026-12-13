@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Tests under `mpirun`: each MPI process now gets its own pytest temporary root, `<tmp>/pytest-mpi-rank<rank>/` (a repository `conftest.py` sets `PYTEST_DEBUG_TEMPROOT` from `PMI_RANK`, `OMPI_COMM_WORLD_RANK` or `PMIX_RANK`; nothing changes outside MPI or with `--basetemp`). Before, the processes shared `pytest-of-<user>/` and each pruned the other's numbered folders (`rm_rf` warnings). Applies to the CI's MPI step and to local `mpirun -n 2` runs alike (ticket `FLAKY_MPI_SOLID_INCOMPRESSIBLE`). The flaky CI failures themselves were aborts inside dolfinx's MPI exchanges, not temporary folders.
+
 ## [1.0.1] - 2026-12-13
 
 Two features held back from 1.0.0 (author's decision, 2026-12-12).
