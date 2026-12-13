@@ -13,6 +13,7 @@ authors:
     orcid: 0009-0000-3784-0204
     affiliation: 1
   - name: Afrânio de Castro Antônio Júnior
+    orcid: 0000-0002-8436-7736
     affiliation: 1
   - name: Thiago Anselmo
     orcid: 0009-0009-1382-0335
