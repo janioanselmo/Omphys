@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDockWidget,
     QFileDialog,
+    QInputDialog,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -34,23 +35,40 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
-from omphys_gui.model.forms import apply_edit, form_at, known_names
+from omphys_gui.model.forms import apply_edit, form_at, known_names, names_of
+from omphys_gui.model.geometry import (
+    IMPORT_FILTER,
+    PICK_KINDS,
+    PRIMITIVES,
+    Pick,
+    PreviewOutcome,
+    Proposal,
+    add_boundary,
+    declared,
+    import_source,
+    primitive_source,
+    primitives_for,
+    propose_selector,
+    propose_side,
+    set_source,
+    unused_name,
+)
 from omphys_gui.model.outline import OutlineNode, find, outline
 from omphys_gui.model.run import EngineSettings, RunProgress, runner_config
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.validation import Finding, Severity, ValidationResult, node_marks
-from omphys_gui.qt.forms import FormWidget
+from omphys_gui.qt.forms import FormWidget, NamesEditor
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
     LogPanel,
     ProblemRow,
     ProblemsPanel,
     SettingsPanel,
-    ViewPlaceholder,
     monospace,
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
-from omphys_gui.qt.workers import SchemaLoader, ValidationWorker
+from omphys_gui.qt.workers import PreviewWorker, SchemaLoader, ValidationWorker
+from omphys_gui.view3d.widget import GeometryView
 from omphys_runner import OutputLine, RunOutcome, engine_file
 from omphys_runner.progress import ProgressEvent, RunError, RunWarning
 
@@ -68,6 +86,9 @@ VALIDATION_DEBOUNCE_MS = 300
 
 TEXT_DEBOUNCE_MS = 300
 """Wait after the last keystroke in the YAML tab before the tree is rebuilt (ADR 0036 §4)."""
+
+PREVIEW_DEBOUNCE_MS = 800
+"""Wait after the last change of the geometry, mesh or parameters before a new preview."""
 
 MODEL_FILTER = "Omphys model (*.yaml *.yml);;All files (*)"
 
@@ -89,7 +110,12 @@ class MainWindow(QMainWindow):
         Whether to check the model in a worker 300 ms after each edit (ADR 0036 §4).
     engine_settings : EngineSettings, optional
         How to reach the engine; read from the saved settings when omitted.
+    render_3d : bool, optional
+        Whether the 3D view draws in a VTK window (off: only its list of names).
     """
+
+    auto_preview = True
+    """Whether the geometry preview is rebuilt by itself when the geometry changes."""
 
     def __init__(
         self,
@@ -99,6 +125,7 @@ class MainWindow(QMainWindow):
         load_schema: bool = True,
         live_validation: bool = True,
         engine_settings: EngineSettings | None = None,
+        render_3d: bool = True,
     ) -> None:
         super().__init__()
         self._document = document or ModelDocument()
@@ -127,6 +154,11 @@ class MainWindow(QMainWindow):
         self._runner.failed.connect(self._run_failed)
         if self._validator is not None:
             self._validator.finished.connect(self._validated)
+        self._previewer = PreviewWorker(self)
+        self._previewer.finished.connect(self._previewed)
+        self._preview_generation = 0
+        self._preview_key: str | None = None
+        self._last_preview: PreviewOutcome | None = None
 
         self.tree_model = QStandardItemModel(self)
         self.tree = QTreeView(self)
@@ -144,7 +176,9 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget(self)
         self.tabs.addTab(self.settings, self.tr("&Settings"))
         self.tabs.addTab(self.yaml_editor, self.tr("&YAML"))
-        self.view = ViewPlaceholder(self)
+        self.view = GeometryView(self, render=render_3d)
+        self.view.picked.connect(self._picked)
+        self.view.preview_requested.connect(self.update_preview)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.addWidget(self.tabs)
         splitter.addWidget(self.view)
@@ -175,6 +209,10 @@ class MainWindow(QMainWindow):
         self._validation_timer.setSingleShot(True)
         self._validation_timer.setInterval(VALIDATION_DEBOUNCE_MS)
         self._validation_timer.timeout.connect(self.validate_now)
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(PREVIEW_DEBOUNCE_MS)
+        self._preview_timer.timeout.connect(self.update_preview)
 
         self.progress_bar = QProgressBar(self)
         self.progress_bar.setRange(0, 1000)
@@ -357,6 +395,7 @@ class MainWindow(QMainWindow):
         """Show another model."""
         self._document = document
         self._selected = ()
+        self._preview_key = None
         self._show_document()
 
     # ------------------------------------------------------------------ dialogs
@@ -418,6 +457,7 @@ class MainWindow(QMainWindow):
         self._show_selected(force=True)
         self._update_title()
         self._schedule_validation()
+        self._maybe_preview()
 
     def select_path(self, path: KeyPath) -> None:
         """Select the deepest tree node that holds ``path``."""
@@ -509,6 +549,7 @@ class MainWindow(QMainWindow):
             form.edited.connect(self._form_edited)
             form.mark(self._findings)
         self.settings.show_node(node, value, form, help_text)
+        self._highlight_form_names()
 
     def _form_edited(self, path: KeyPath, value: Any) -> None:
         if self._index is None:
@@ -523,6 +564,8 @@ class MainWindow(QMainWindow):
         self._fill_tree()
         self._update_title()
         self._schedule_validation()
+        self._maybe_preview()
+        self._highlight_form_names()
         if reshaped:
             QTimer.singleShot(0, lambda: self._show_selected(force=True))
 
@@ -578,6 +621,22 @@ class MainWindow(QMainWindow):
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
 
+        geometry_menu = self.menuBar().addMenu(self.tr("&Geometry"))
+        import_action = QAction(self.tr("&Import geometry file..."), self)
+        import_action.setShortcut(QKeySequence("Ctrl+I"))
+        import_action.triggered.connect(lambda _checked=False: self.import_geometry())
+        geometry_menu.addAction(import_action)
+        primitive_menu = geometry_menu.addMenu(self.tr("&Primitive"))
+        for name, (spaces, _) in PRIMITIVES.items():
+            action = QAction(f"{name} ({', '.join(spaces)})", self)
+            action.triggered.connect(lambda _checked=False, name=name: self.set_primitive(name))
+            primitive_menu.addAction(action)
+        geometry_menu.addSeparator()
+        self.preview_action = QAction(self.tr("&Update preview"), self)
+        self.preview_action.setShortcut(QKeySequence(Qt.Key.Key_F6))
+        self.preview_action.triggered.connect(self.update_preview)
+        geometry_menu.addAction(self.preview_action)
+
         view_menu = self.menuBar().addMenu(self.tr("&View"))
         for dock in (self.tree_dock, self.problems_dock, self.log_dock):
             view_menu.addAction(dock.toggleViewAction())
@@ -622,6 +681,245 @@ class MainWindow(QMainWindow):
         name = self._document.path.name if self._document.path else self.tr("untitled")
         self.setWindowTitle(f"{name}[*] - Omphys")
         self.setWindowModified(self._document.modified)
+
+    # ------------------------------------------------------------------ geometry
+    @property
+    def last_preview(self) -> PreviewOutcome | None:
+        """The latest geometry preview built (or why it failed), or ``None`` before the first."""
+        return self._last_preview
+
+    def update_preview(self) -> None:
+        """Build the geometry preview again, in a separate process (ADR 0036 §6)."""
+        self._preview_timer.stop()
+        self._flush_text()
+        if self._document.data is None:
+            return
+        if not self._document.value(("geometry", "source")):
+            self._preview_generation += 1
+            self.view.clear()
+            self.view.show_message(
+                self.tr(
+                    "The model has no geometry source: import a file or choose a primitive "
+                    "(Geometry menu)."
+                )
+            )
+            return
+        self._preview_generation += 1
+        saved = self._document.path is not None and not self._document.modified
+        self._previewer.request(
+            self._preview_generation,
+            self._document.text,
+            self._document.path,
+            self._document.base_folder,
+            saved=saved,
+        )
+        self.view.show_message(self.tr("Building the geometry preview..."))
+
+    def import_geometry(self, path: str | Path | None = None) -> bool:
+        """Make a CAD, STL or Gmsh mesh file the geometry source, asking for it if not given."""
+        if path is None:
+            path = self.ask_geometry_path()
+            if path is None:
+                return False
+        try:
+            source = import_source(Path(path), self._document.base_folder)
+            set_source(self._document, source)
+        except (ValueError, DocumentError) as error:
+            self.report_error(str(error))
+            return False
+        self.log.write(self.tr("Geometry source: {0}").format(Path(path).name))
+        self._document_changed()
+        self.select_path(("geometry", "source"))
+        return True
+
+    def set_primitive(self, name: str) -> bool:
+        """Make a Gmsh primitive the geometry source (with a starting size to edit)."""
+        space = self._document.value(("geometry", "space"))
+        if name not in primitives_for(space):
+            self.report_error(
+                self.tr("A {0} does not fit a {1} model; it fits {2}.").format(
+                    name, space, ", ".join(PRIMITIVES[name][0])
+                )
+            )
+            return False
+        try:
+            set_source(self._document, primitive_source(name))
+        except DocumentError as error:
+            self.report_error(str(error))
+            return False
+        self.log.write(self.tr("Geometry source: primitive {0}").format(name))
+        self._document_changed()
+        self.select_path(("geometry", "source"))
+        return True
+
+    def ask_geometry_path(self) -> Path | None:
+        """Ask for a geometry file (a dialog; tests replace it)."""
+        name, _ = QFileDialog.getOpenFileName(
+            self,
+            self.tr("Import geometry file"),
+            str(self._document.base_folder),
+            self.tr(IMPORT_FILTER),
+        )
+        return Path(name) if name else None
+
+    def ask_boundary_name(self, default: str, proposal: Proposal) -> str | None:
+        """Ask the name of a new boundary for an unnamed face (a dialog; tests replace it)."""
+        name, ok = QInputDialog.getText(
+            self,
+            self.tr("New boundary"),
+            self.tr(
+                "The face has no boundary name. Selector: {0}.\nName of the new boundary:"
+            ).format(proposal.message),
+            text=default,
+        )
+        return name.strip() or None if ok else None
+
+    def _document_changed(self) -> None:
+        """Show an edit made to the document outside the forms and the YAML tab."""
+        self._sync_text()
+        self._nodes = outline(self._document.data)
+        self._fill_tree()
+        self._update_title()
+        self._schedule_validation()
+        self._maybe_preview()
+        self._show_selected(force=True)
+
+    def _maybe_preview(self) -> None:
+        data = self._document.data
+        if data is None:
+            return
+        key = json.dumps(
+            [self._document.value((section,)) for section in ("geometry", "mesh", "parameters")],
+            default=str,
+            sort_keys=True,
+        )
+        if key == self._preview_key:
+            return
+        self._preview_key = key
+        if self.auto_preview:
+            self._preview_timer.start()
+
+    def _previewed(self, generation: int, outcome: PreviewOutcome) -> None:
+        if generation != self._preview_generation:
+            return
+        self._last_preview = outcome
+        preview = outcome.preview
+        if preview is None:
+            texts = [
+                ".".join(str(k) for k in p.location) + ": " + p.message
+                if p.location
+                else p.message
+                for p in outcome.problems
+            ]
+            self.view.show_message(
+                self.tr("No preview (the model must validate): {0}").format(
+                    texts[0] if texts else ""
+                )
+            )
+            for text in texts:
+                self.log.write(self.tr("Preview: {0}").format(text))
+            return
+        self.view.show_preview(preview)
+        self.view.show_message(
+            self.tr("{0} regions, {1} boundaries, {2} interfaces; {3} cells ({4:.1f} s)").format(
+                len(preview.region_tags),
+                len(preview.boundary_tags),
+                len(preview.interface_tags),
+                len(preview.cells),
+                outcome.seconds,
+            )
+        )
+        for problem in outcome.problems:
+            self.log.write(self.tr("Preview: {0}").format(problem.message))
+        self._highlight_form_names()
+
+    def _pick_editors(self) -> list[NamesEditor]:
+        form = self.form
+        if form is None:
+            return []
+        return [
+            editor
+            for editor in form.editors.values()
+            if isinstance(editor, NamesEditor) and editor.spec.picks in PICK_KINDS
+        ]
+
+    def _pick_target(self, pick: Pick) -> NamesEditor | None:
+        editors = self._pick_editors()
+        focus = QApplication.focusWidget()
+        for editor in editors:
+            if focus is not None and (editor is focus or editor.isAncestorOf(focus)):
+                return editor
+        order = ("boundaries", "interfaces", "regions") if pick.facet else ("regions",)
+        for kind in order:
+            for editor in editors:
+                if editor.spec.picks == kind:
+                    return editor
+        return None
+
+    def _picked(self, pick: Pick) -> None:
+        """Put a picked name into the form's field (or declare a boundary for an unnamed face)."""
+        self.statusBar().showMessage(pick.text)
+        editor = self._pick_target(pick)
+        if editor is None:
+            self.log.write(self.tr("Picked {0}").format(pick.text))
+            return
+        kind = editor.spec.picks
+        name = pick.name_for(kind)
+        if not name and kind == "boundaries" and pick.facet and not pick.interface:
+            name = self._name_new_boundary(pick) or ""
+            editor = self._pick_target(pick) if name else None  # the form was drawn again
+            if editor is None:
+                return
+        if not name:
+            self.log.write(
+                self.tr("The picked {0} has no name among the {1}.").format(pick.text, kind)
+            )
+            return
+        editor.toggle(name, name not in names_of(editor.value))
+
+    def _name_new_boundary(self, pick: Pick) -> str | None:
+        outcome = self._last_preview
+        preview = outcome.preview if outcome is not None else None
+        if preview is None:
+            return None
+        if preview.source_kind in ("cad", "stl"):
+            if not preview.inventory:
+                self.log.write(self.tr("No CAD inventory: the face cannot be selected."))
+                return None
+            proposal = propose_selector(preview.inventory, pick.entity, preview.space)
+        elif preview.source_kind == "primitive":
+            proposal = propose_side(preview, pick.entity)
+        else:
+            self.log.write(
+                self.tr(
+                    "Faces of a {0} source are named there (mesh: physical groups; shapes: "
+                    "their boundaries)."
+                ).format(preview.source_kind or "geometry")
+            )
+            return None
+        if not proposal.ok:
+            self.log.write(proposal.message)
+            self.statusBar().showMessage(proposal.message)
+            return None
+        base = proposal.selector if proposal.key == "sides" else f"face_{pick.entity}"
+        default = unused_name(declared(self._document, "boundaries"), str(base))
+        name = self.ask_boundary_name(default, proposal)
+        if not name:
+            return None
+        try:
+            add_boundary(self._document, name, proposal)
+        except DocumentError as error:
+            self.report_error(str(error))
+            return None
+        self.log.write(self.tr("New boundary {0}: {1}").format(name, proposal.message))
+        self._document_changed()
+        return name
+
+    def _highlight_form_names(self) -> None:
+        editors = self._pick_editors()
+        if editors:
+            editor = editors[0]
+            self.view.highlight_names(editor.spec.picks, names_of(editor.value))
 
     # ------------------------------------------------------------------ runs
     @property
@@ -754,8 +1052,11 @@ class MainWindow(QMainWindow):
             self._runner.cancel()
         if self.confirm_discard():
             self._validation_timer.stop()
+            self._preview_timer.stop()
             if self._validator is not None:
                 self._validator.shutdown()
+            self._previewer.shutdown()
+            self.view.close_view()
             event.accept()
         else:
             event.ignore()
