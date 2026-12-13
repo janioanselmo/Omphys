@@ -15,6 +15,7 @@ authors:
   - name: Afrânio de Castro Antônio Júnior
     affiliation: 1
   - name: Thiago Anselmo
+    orcid: 0009-0009-1382-0335
     affiliation: 2
   - name: Guilherme Brasil Pintarelli
     orcid: 0000-0002-6920-0049
