@@ -11,8 +11,8 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0050 aceitas; 0050, ferramentas open source de terceiros por classe de
-licença, em 13/12/2026).
+Decisões: `docs/adr/` (0001–0051 aceitas; 0050, ferramentas open source de terceiros por classe de
+licença, e 0051, extensões do estudo de autovalores, em 13/12/2026).
 **Pré-aprovação (Jânio, 09/12/2026):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
 aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para perguntar.
 
