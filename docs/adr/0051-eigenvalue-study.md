@@ -1,0 +1,305 @@
+# ADR 0051: The eigenvalue study after ADR 0028: buckling and prestressed modes through one optional formulation hook, second-order and mixed fields, SLEPc settings and a modes table
+
+- **Status:** Proposed
+- **Date:** 2026-12-13
+- **Ticket:** `EIGEN_SLEPC` (ADR 0050, class 1 tool, "generic eigenvalue study, own ADR")
+
+## Context
+
+ADR 0050 (third-party open-source tools by licence class, accepted 2026-12-13) lists
+SLEPc/slepc4py (BSD-2-Clause) as a class 1 tool to enter "as a generic eigenvalue study
+(own ADR)", first in the order, and its inventory table says "SLEPc installed, not used
+yet". **That line is out of date.** The generic eigenvalue study was decided in ADR 0028
+(accepted 2026-12-09) and implemented in PRs #106, #108 and #114 (ticket `EIGEN_STUDIES`,
+closed 09/12/2026). What exists on `main` today:
+
+- **Domain.** `Eigenfrequency` and `Eigenvalue` steps (`core/src/omphys/domain/study/study.py:163`
+  and `:229`, union `EigenStep` at `:286`, `Normalization` at `:130`) with `modes`, `around`,
+  `normalization` (`mass` or `max`), `physics`, `solver`; `FieldVariable.time_order` (1 or 2)
+  decides which step type a physics accepts.
+- **Schema.** `EigenfrequencyDoc` and `EigenvalueDoc` (`core/src/omphys/application/dto/schema.py:547`
+  and `:558`), members of the discriminated `StepDoc` (`:569`); documented in
+  `docs/reference/model-file.md:727` ("Eigenvalue steps").
+- **Port.** `EigenSolver` (`core/src/omphys/application/ports/eigen.py`), a `typing.Protocol`
+  taking opaque engine matrices `stiffness`, `mass` and an `EigenRequest(count, target,
+  tolerance, prefix)`, returning `EigenPairs(values, vectors, residuals, converged)`.
+- **Adapter.** `SlepcEigenSolver` (`core/src/omphys/infrastructure/fenicsx/eigen.py:61`):
+  `GHEP`, Krylov–Schur, shift-and-invert, `KSP preonly` + MUMPS LU, `eps_tol = 1e-10`,
+  options overridable from the command line under the prefix `omphys_<stem>_`;
+  `slepc4py` and `petsc4py` imported inside `solve` (`:79`). `solve_modes` (`:177`) takes `K`
+  from the formulation's stationary `a` and `M` from its `mass` (the form of the highest
+  time derivative), applies the Dirichlet conditions as homogeneous ones with diagonal 1 in
+  `K` and 0 in `M` (`:254`–`:257`, option D1 of ADR 0028: constrained dofs go to infinity),
+  uses a default shift of `−1e-6 max_i K_ii/M_ii` so free bodies factorise, mass-normalises
+  (`φᵀMφ = 1`) and fixes the sign (`normalise_mode`, `:319`).
+- **Dispatch.** The backend solves each physics of an eigenvalue step alone
+  (`core/src/omphys/infrastructure/fenicsx/backend.py:365`, `_solve_modes` at `:654`).
+- **Outputs.** One field file per physics and step, a "time series" whose time is the mode
+  number (`output.write(mode, float(number))`, `eigen.py:279`); the manifest's `modes` list
+  (`core/src/omphys/application/use_cases/run_model.py:204`, `_mode_entry`) with
+  `eigenvalue` in SI and `eigenvalue_unit` (`1/s^2` or `1/s`), `frequency` (Hz) and `rigid`,
+  or `decay_rate` and `time_constant`, and the relative `residual`. There is no CSV of the
+  eigenvalues. The `matrices.py`/`MatrixReport` of the capacitance work is not on `main`.
+- **Verification already in place** (ADR 0028 notes): heat slab rates 2.00 (P1) and
+  3.99–4.00 (P2); axial bar rates 2.01–2.05 (P1) and 4.05–4.09 (P2); 3D cantilever 40.814 Hz
+  (+0.11 % from Euler–Bernoulli); first mode shape to 2.7e-6; serial equals `mpirun -n 2`
+  to 1e-10 Hz (`modules/solid/tests/integration/test_solid_modes.py`,
+  `modules/heat/tests/integration/test_heat_eigenvalue.py`).
+- **Stack.** `environment.yml:19` lists `slepc4py` ("eigenvalue studies (ADR 0028)");
+  `conda-lock.yml` pins `slepc 3.25.2` (`:3846`) and `slepc4py 3.25.2` (`:3867`, linux-64),
+  the versions measured in the engine environment. Nothing needs adding.
+
+So the solid module does **not** refuse natural modes in general. What is still refused,
+each with its message, is the scope ADR 0028 §5–§6 left for later:
+
+1. **Mixed displacement–pressure solid** (ADR 0037),
+   `modules/solid/src/omphys_solid/infrastructure/fenicsx/formulation.py:874`–`:878`:
+   *"physics {label}: formulation mixed is not solved with inertia or for natural modes yet
+   (ADR 0037)"*.
+2. **Nonlinear physics** (hyperelastic solid, any `nonlinear` term), `eigen.py:236`–`:241`:
+   *"physics {label}: it has nonlinear terms; {kind} steps linearised around the previous
+   step's solution come later (ADR 0028, section 5)"*.
+3. **Prestressed modes and linear buckling** (ADR 0028 §6, answer 10: "a note after the
+   first five PRs"): no geometric stiffness anywhere (`grep buckl|prestress` finds nothing).
+4. **Second-order `pde` fields** (`e_a`, ADR 0026): `PdeFormulation.mass` refuses the `mass`
+   coefficient, `modules/pde/src/omphys_pde/infrastructure/fenicsx/formulation.py:185`–`:189`
+   (*"a transient step needs a second-order time scheme for mass (e_a), which Omphys does not
+   have yet (ADR 0026)"*), and no `pde` field has `time_order = 2`, so a wave-type `pde`
+   cannot have an `eigenfrequency` step although generalized-α now exists (ADR 0028 PR 7).
+5. **Coupled physics, contact-broken fields, cross-sub-domain reads**,
+   `backend.py:674`–`:690`.
+6. **Solver settings.** Only `linear_solver: direct` is accepted; tolerance and SLEPc
+   options are reachable only from the command line.
+7. **Derived modal quantities.** No participation factors or effective modal mass (ADR 0028
+   §6), no table of eigenvalues outside `manifest.json`.
+
+The forces are those of ADR 0028: the core knows no concrete physics (rule 2: `core/` never
+imports `omphys_<module>`), so whatever the solid needs (a geometric stiffness) must reach the
+core as an optional formulation hook, like `storage`, `stored_energy`, `discrete_gradient` and
+`nonlocal_terms` already do (`core/src/omphys/infrastructure/fenicsx/context.py:526`–`:633`);
+the domain stays pure Python, the port a `Protocol`, SLEPc imported late in
+`infrastructure/`; YAML stays `schema_version: 1` (additions only); every capability is
+verified against analytic results with convergence rates (rule 6).
+
+## Decision
+
+Keep ADR 0028 as the decision on the eigenvalue study, its port and its adapter; this ADR
+**extends** it. `EIGEN_SLEPC` delivers the items below; the line of ADR 0050's inventory is
+corrected to "imported, eigenvalue steps (ADR 0028)" by the main session.
+
+### 1. One generalised problem, three step types
+
+Every eigenvalue step solves `A φ = λ B φ` with symmetric `A`, `B` assembled from the
+formulation's forms; the step type says which forms and how `λ` is read:
+
+| Step | `A` | `B` | `λ` | Reported |
+| --- | --- | --- | --- | --- |
+| `eigenvalue` (exists) | `K` | `M` (first order) | decay rate, 1/s | `decay_rate`, `time_constant` |
+| `eigenfrequency` (exists) | `K` (+ `K_σ` with prestress) | `M` (second order) | `ω²`, rad²/s² | `frequency = √λ / 2π` in Hz |
+| `buckling` (new) | `K` | `−K_σ` | load factor, 1 | `load_factor`, critical loads |
+
+`K` is the bilinear form `a` of `stationary`, `M` the form of `mass`, `K_σ` the geometric
+(initial-stress) stiffness of the new hook (§2). A generic `pde` gets the same steps from its
+coefficients: `d_a` gives `eigenvalue`, `e_a` gives `eigenfrequency` (§4). No fourth kind
+with a user-chosen unit: the pure eigenproblem `−∇·(c∇u) = λ u` is an `eigenvalue` step of a
+`pde` with `d_a = 1 s` (documented in the how-to), whose `λ` in 1/s is numerically the
+eigenvalue of the operator.
+
+### 2. Port and formulation hook
+
+- **Port** (`application/ports/eigen.py`, still a `Protocol`, opaque matrices):
+  `EigenSolver.solve(a, b, request)`; `EigenRequest` gains `problem: EigenProblem`
+  (`SYMMETRIC_DEFINITE`, the default and today's `GHEP` with `B` semi-definite;
+  `BUCKLING`, `B` indefinite, see §3) and `options: Mapping[str, str]` (§5). Parameter names
+  `stiffness`, `mass` become `a`, `b`; the dataclasses stay frozen and slotted.
+- **Hook** (`context.py`, optional, discovered with `getattr` like `storage`):
+  `geometric_stiffness(context, setup, space, state) -> form | None`, the bilinear form
+  `k_σ(u, v) = ∫ σ₀ : (∇uᵀ ∇v) dx` of the stress `σ₀` of the previous step's solution
+  `state` (on axisymmetric models with the `2πr` measure and the hoop term). Only
+  `omphys-solid` implements it in this ADR; a physics without it gets *"physics {label}:
+  {type} with prestress needs a geometric stiffness, which its formulation does not offer"*.
+- **Nonlinear physics.** With `prestress: previous`, a physics with `nonlinear` terms
+  (hyperelastic solid) uses as `A` the **tangent** of its residual at the previous step's
+  solution (the exact UFL Jacobian the Newton solver already builds), which contains the
+  geometric stiffness; the hook is then not called. Without prestress a nonlinear physics is
+  still refused, with the message pointing to `prestress: previous`. Physics whose stored
+  quantity depends on the field (`storage`) or with non-local terms stay refused.
+
+### 3. Buckling and prestressed modes
+
+- **YAML** (`schema_version: 1`, additions only):
+
+  ```yaml
+  studies:
+    column:
+      steps:
+        - type: stationary                 # the reference load (prestress state)
+        - type: buckling
+          modes: 4                         # default 4
+          physics: [solid]
+          normalization: max               # max (default) or stiffness (φᵀKφ = 1)
+    tuned:
+      steps:
+        - type: stationary
+        - type: eigenfrequency
+          modes: 6
+          prestress: previous              # none (default) or previous
+  ```
+
+  `buckling` requires a previous step that solves the physics (the domain refuses it
+  otherwise); `prestress: previous` likewise.
+- **Buckling solve.** `K φ = −λ K_σ φ` is rewritten `K_σ φ = μ K φ` with `μ = −1/λ`: `B = K`
+  is symmetric positive definite once the body is supported (diagonal 1 on Dirichlet rows),
+  `A = K_σ` is indefinite with diagonal 0 on Dirichlet rows (so those dofs give `μ = 0`,
+  `λ = ∞`, never found). SLEPc `GHEP`, Krylov–Schur, spectral transformation `shift` with
+  `σ = 0` (operator `K⁻¹K_σ`, one MUMPS factorisation of `K`), largest magnitude `μ`. The
+  reported modes are the `modes` smallest positive `λ`; negative `λ` (buckling under
+  reversed load) are listed after them, flagged `reversed`. A singular `K` (unsupported
+  body) fails the factorisation and is reported as *"buckling needs a body supported
+  against rigid motion"*. Critical loads are `λ` times the previous step's loads; the
+  manifest gives `λ`, never a load it would have to guess.
+- **Prestressed frequencies.** `A = K + K_σ` (or the tangent), `B = M`, solved as today.
+  A negative `ω²` (prestress beyond a buckling load) is reported with `frequency: null` and
+  a note "unstable under this prestress", not as an error.
+
+### 4. Second-order `pde` and mixed solid
+
+- **`pde` with `e_a`** (ADR 0026, ADR 0028 PR 7): its field gets `time_order = 2` when
+  `mass` is given and not zero; `mass(...)` returns `e_a u v dx` (+ `d_a` refused in an
+  `eigenfrequency` step: damped modes are §8); the transient side follows ADR 0028's
+  generalized-α path in the same PR series.
+- **Mixed solid (ADR 0037).** Allowed in `eigenfrequency` and `buckling`: `M` and `K_σ` are
+  zero on the pressure block, which gives eigenvalues at infinity exactly like Dirichlet rows
+  under shift-and-invert; the mode file holds the displacement only (the pressure of a mode
+  is not written). The solid's `mass` stops refusing it for eigenvalue steps (it still
+  refuses inertia in transient steps until ADR 0037 is extended).
+- **Still refused**, with the current messages: coupled physics in one eigenvalue step,
+  contact-broken fields (ADR 0020), fields read across sub-domains (ADR 0025).
+
+### 5. Solver settings
+
+`solver` of an eigenvalue step accepts `tolerance` (SLEPc `eps_tol`, default 1e-10),
+`max_iterations` (default 1000) and `options`, a flat mapping of SLEPc/PETSc options without
+the leading dash, set under the step's prefix before `setFromOptions` (escape hatch:
+`{eps_ncv: 40, st_pc_factor_mat_solver_type: mumps}`); the options used are copied into the
+manifest's `engine` section. `linear_solver: iterative` stays refused (the message names
+LOBPCG): an iterative eigensolver is its own decision when a benchmark needs it (question 6).
+
+### 6. Outputs
+
+- **Fields:** unchanged (one file per physics and step, time = mode number; ADR 0028 §4).
+  Buckling modes go to `<stem>_<study>_<step>_<physics>` like the others.
+- **Table:** `<stem>_eigenvalues.csv`, one per run, one row per mode of every eigenvalue
+  step: `study, step, physics, field, kind, mode, eigenvalue, eigenvalue_unit, frequency_Hz,
+  decay_rate_1_s, time_constant_s, load_factor, residual, flag` (`rigid`, `reversed`,
+  `unstable` or empty). Written by rank 0 from the reduced values; the manifest's `modes`
+  list is unchanged and gains `load_factor` and `flag`.
+- **Modal mass** (eigenfrequency, vector second-order field, mass normalisation): for each
+  coordinate direction `d` of the model's space with a rigid translation `r_d` (the field set
+  to the unit vector `e_d`), the participation factor `Γ_d = φᵀ M r_d` and the effective mass
+  `Γ_d²` (kg, or kg/m in plane 2D), plus the total `r_dᵀ M r_d`, in the manifest and CSV
+  (`2d_axisymmetric`: `z` only). This uses only the field's rank and components, no physics.
+
+### 7. Parallel and layers
+
+- **MPI.** PETSc matrices and vectors only; norms, dot products, the diagonal ratio and the
+  sign rule reduced as today; CSV and manifest written on rank 0. Every verification test
+  runs serial and under `mpirun -n 2` (≤ 2 processes in the shared WSL environment).
+- **Layers (import-linter unchanged).** `domain/study`: `Buckling` value object
+  (`@dataclass(frozen=True, slots=True)`), `Prestress` enum, `EigenStep` becomes
+  `Eigenfrequency | Eigenvalue | Buckling`; validation (previous step, time order, modes ≥ 1)
+  in pure Python. `application`: `EigenRequest`/`EigenProblem` in the port module,
+  `BucklingDoc` and the new keys in the schema, conversion in `convert.py`, the manifest and
+  CSV entries in `run_model.py`. `infrastructure/fenicsx/eigen.py`: the only place that
+  imports `slepc4py`/`petsc4py`, inside functions. `omphys-solid` implements
+  `geometric_stiffness` in its `infrastructure/fenicsx/formulation.py`; the core calls it
+  through `getattr` and never imports `omphys_solid`.
+
+### 8. Out of scope (own ADRs when wanted)
+
+Coupled (monolithic) modes, such as piezoelectric or fluid–structure, after the monolithic
+blocks of ADR 0018; damped and gyroscopic modes (quadratic problem, SLEPc `PEP`); harmonic
+response and modal superposition (complex scalars or real 2×2 blocks); acoustic and
+electromagnetic modes (they reuse §1 once those physics exist; curl–curl needs Nédélec
+elements and a gradient-null-space treatment, its own note); nonlinear (post-) buckling by
+arc-length continuation.
+
+## Verification (rule 6)
+
+Eigenproblems have no manufactured solution in the usual sense; the rule is met by analytic
+spectra with **observed convergence rates** (eigenvalue error `O(h^{2p})` for smooth modes:
+2 for P1, 4 for P2) and, for the new form, a consistency check. Each test serial and
+`mpirun -n 2`, results equal to 1e-10 relative.
+
+1. **Laplacian, generic `pde`** (`eigenvalue`, `d_a = 1 s`, `c = 1`, Dirichlet): unit
+   square `λ = π²(m² + n²)`, including the double eigenvalue (1,2)/(2,1) compared as an
+   eigenspace (projection), not as vectors; unit cube `λ₁ = 3π²`; rates 2 and 4 on three
+   meshes.
+2. **Second-order `pde`** (`e_a`, membrane): `ω = π √(c/e_a) √(m² + n²)` on the unit square,
+   rates 2 and 4; serial and parallel.
+3. **Axial bar and cantilever** (existing, ADR 0028): kept as regression.
+4. **Linear buckling, Euler columns** (3D or plane-stress strip, P2): pinned–pinned
+   `P = π²EI/L²`, fixed–free `π²EI/(4L²)`, within the slenderness correction (Timoshenko)
+   and with rate 4 of `λ` on a slender strip; plate strip under uniaxial compression
+   against the classical plate formula.
+5. **Prestressed frequencies:** pinned–pinned beam under axial load `P`, first mode
+   `ω² = ω₀² (1 − P/P_cr)` (exact for Euler–Bernoulli); tension raises, compression lowers,
+   `P = P_cr` gives `ω → 0`; beyond it the `unstable` flag.
+6. **Consistency of `K_σ`:** on a prestressed state, the Saint Venant–Kirchhoff tangent
+   minus the linear `K` equals the solid's `K_σ` to first order in the prestrain
+   (`‖·‖ = O(ε²)`, observed slope 2), and the hyperelastic path of §2 reproduces test 5.
+7. **Modal mass:** on a small mesh with all modes, `Σ Γ_d²` equals the total mass to 1e-10;
+   cantilever first mode `Γ²/m → 0.613` (Euler–Bernoulli).
+8. **Mixed solid:** at `ν = 0.3` the frequencies equal the displacement P2 ones within the
+   discretisation error; at `ν = 0.4999` the first frequency stays within 1 % of the
+   compressible limit trend (no locking) where P1 displacement locks.
+
+## Alternatives considered
+
+- **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):
+  rejected; the two step types are accepted, documented, tested and in users' files.
+  `buckling` is a third step type, in the same style.
+- **The physics hands the core assembled `(A, B)` matrices:** rejected; the backend already
+  owns assembly, Dirichlet handling (D1) and the shift policy, and a form-level hook keeps
+  sub-meshes, axisymmetry and MPI in one place.
+- **Buckling by shift-and-invert on `(K, −K_σ)`:** `B` indefinite violates `GHEP`, and
+  `GHIEP` or `GNHEP` lose the symmetric Lanczos guarantees; the `K_σ φ = μ K φ` form keeps
+  `GHEP` with an SPD `B`. Kept as question 1.
+- **Remove the Dirichlet dofs instead of diagonal 1/0:** rejected in ADR 0028 (D1) for the
+  same reasons (index maps, parallel layout); unchanged.
+- **Separate CSV per step:** more files for nothing; one table filtered by `study, step`.
+- **Write the derived fields (stress) of each mode:** scale-dependent; still on request only.
+
+## Consequences
+
+- Structural users get buckling loads, prestressed frequencies and modal mass from the same
+  YAML and outputs; `pde` gets wave-type modes; mixed nearly incompressible solids get modes.
+- One new optional hook in the formulation contract; modules that do not implement it are
+  unchanged. The port changes its parameter names and gains two request fields (internal,
+  one adapter).
+- ADR 0050's inventory line needs the correction above (main session).
+- The verification list adds about eight integration tests, each also under MPI.
+
+**PR plan (small, each with its tests):** (1) port and settings: `EigenRequest.problem` and
+`options`, `solver.tolerance/max_iterations/options`, `<stem>_eigenvalues.csv`;
+tests 1 and 3; (2) `pde` second-order field and test 2; (3) `buckling` step,
+`geometric_stiffness` in `omphys-solid`, tests 4 and 6; (4) `prestress: previous` (linear and
+tangent), test 5; (5) modal mass, test 7; (6) mixed solid, test 8.
+
+## Open questions for the author
+
+1. **Buckling formulation.** `K_σ φ = μ K φ` (`GHEP`, `B = K` SPD) or shift-and-invert on
+   `(K, −K_σ)`? *Recommendation:* the first; the second kept as a test cross-check.
+2. **Step name.** `buckling` or `linear_buckling`? *Recommendation:* `buckling` (the only
+   eigenvalue buckling there is; nonlinear buckling would be a continuation study).
+3. **Prestress default.** `prestress: none` unless asked, or `previous` automatically after a
+   stationary step? *Recommendation:* `none`: existing results do not change and the
+   prestress is visible in the file.
+4. **Raw SLEPc/PETSc options in YAML.** Allow `solver.options`? *Recommendation:* yes, as an
+   escape hatch, copied to the manifest so a run is reproducible.
+5. **Modal mass.** Always for vector second-order fields, or on request? *Recommendation:*
+   always (a few dot products per mode).
+6. **Iterative eigensolver** (LOBPCG or generalized Davidson with AMG) for large 3D models.
+   *Recommendation:* not now; open a ticket when a benchmark exceeds MUMPS' memory.
+7. **Order.** *Recommendation:* PR 1 and PR 3 first (they serve the solid module and the
+   Laplacian checks), then 4, 2, 5, 6; all after the 1.0.1 fixes.
