@@ -44,6 +44,7 @@ from omphys.infrastructure.fenicsx.expressions import (
     interpolate_table,
     to_ufl,
 )
+from omphys.infrastructure.fenicsx.matrices import MatrixReport
 
 __all__ = [
     "BoundaryIntegrand",
@@ -872,6 +873,13 @@ class FenicsxContext:
 
         For example the largest cell Péclet number of a convection term (ADR 0026);
         the backend copies them to the run's notes (printed and in the manifest).
+        """
+        self.matrices: list[MatrixReport] = []
+        """Small matrices a formulation reports while building its forms.
+
+        For example the Maxwell capacitance matrix of electrostatics (ADR 0049); the
+        backend writes each one to a CSV file and lists it in the manifest under
+        ``engine.matrices`` (see :mod:`~omphys.infrastructure.fenicsx.matrices`).
         """
 
     @cached_property

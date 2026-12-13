@@ -869,6 +869,16 @@ output:
 SI). The values of the last instant go to `manifest.json` under
 `region_quantities`, with the physics, unit and time.
 
+A physics may also report small *matrices* computed with its forms, each to
+`<stem>_<name>.csv` (first column `row`, the row label; then one column per
+label, `<label> [<unit>]`, values in SI) and to `manifest.json` under
+`engine.matrices` (study, step, physics, `name`, `unit`, `rows`, `columns`,
+`values`, the physics' own extra keys and `file`). Electrostatics writes the
+Maxwell capacitance matrix of the terminals named on its conditions
+(`terminal: <name>`, ADR 0049; see
+[Electrostatics](../theory/electrostatics.md#capacitance-matrix)) to
+`<stem>_capacitance_matrix.csv`, in F (F/m on plane 2D models, F/m² in 1D).
+
 ## State variables (ODEs per point)
 
 `state_variables` (ADR 0042) declares fields that obey an ordinary differential
