@@ -17,9 +17,12 @@ authors:
   - name: Thiago Anselmo
     affiliation: 2
   - name: Guilherme Brasil Pintarelli
+    orcid: 0000-0002-6920-0049
     corresponding: true
+    email: guilherme.pintarelli@ufsc.br
     affiliation: 1
   - name: Daniela Ota Hisayasu Suzuki
+    orcid: 0000-0001-6373-1677
     affiliation: 1
 affiliations:
   - name: Department of Electrical and Electronic Engineering, Federal University of Santa Catarina (UFSC), Florianópolis, SC, Brazil
