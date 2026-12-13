@@ -157,6 +157,7 @@ from omphys.infrastructure.fenicsx.coupling import (
 from omphys.infrastructure.fenicsx.derived import DerivedOutput
 from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
+from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import FieldOutput
@@ -165,7 +166,7 @@ from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.state import StateVariableOutput, state_variables_of
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
-from omphys.infrastructure.fenicsx.user_state import prepare_user_states
+from omphys.infrastructure.fenicsx.user_state import implicit_states, prepare_user_states
 
 _TINY = 1e-300
 
@@ -270,6 +271,8 @@ class ClusterResult:
     """Counts of adaptive time stepping (ADR 0023), for an adaptive transient step."""
     notes: list[str] = field(default_factory=list)
     """What the members' formulations left in :attr:`FenicsxContext.notes` (e.g. Péclet)."""
+    matrices: list[tuple[str, MatrixReport]] = field(default_factory=list)
+    """What the members' formulations left in :attr:`FenicsxContext.matrices`, by label."""
 
 
 class _Member:
@@ -1309,11 +1312,33 @@ def solve_cluster(
                     for label, member in members.items():
                         flows_at[label] = new if member.quasi_static else new - (1 - weight) * dt
 
+                implicit = implicit_states([(m.context, _current(m)) for m in members.values()])
+
+                def together_with_states(new: float, dt: float, weight: float) -> None:
+                    """Solve the step with the implicitly coupled states (ADR 0042)."""
+                    start = [m.u.x.array.copy() for m in members.values()]
+                    inertia = any(m.inertia is not None for m in members.values())
+
+                    def again() -> None:
+                        if inertia:  # its stepper starts from u^n: the whole step again
+                            for m, values in zip(members.values(), start, strict=True):
+                                m.u.x.array[:] = values
+                            advance(new, dt, weight)
+                            return
+                        try:  # from the last solution, u^n kept in previous
+                            solve_instant()
+                        except SimulationError as error:
+                            raise SimulationError(f"at t = {new:g} s: {error}") from error
+
+                    implicit.solve(new, lambda: advance(new, dt, weight), again)
+
+                march = together_with_states if implicit else advance
+
                 if step.adaptive is not None:
                     stepping = _march_adaptive(
                         step,
                         list(members.values()),
-                        advance,
+                        march,
                         observe,
                         write,
                         scheme,
@@ -1324,14 +1349,17 @@ def solve_cluster(
                     for number, (before, after) in enumerate(pairwise(times), start=1):
                         if number <= startup:  # Rannacher: two backward Euler half-steps
                             half = (after - before) / 2
-                            advance(before + half, half, 1.0)
-                            advance(after, half, 1.0)
+                            march(before + half, half, 1.0)
+                            march(after, half, 1.0)
                         else:
-                            advance(after, after - before, scheme)
+                            march(after, after - before, scheme)
                         progress.time_step(number, last, after, after - before, times[-1])
                         observe()
                         if number % step.output_every == 0 or number == last:
                             write(after)
+                if implicit:
+                    leader = next(iter(members.values()))
+                    leader.context.notes.append(implicit.note((times[0], times[-1])))
                 for label in labels:
                     instants[label] = step.span.end.si_value
                 for label, tracker in tracked.items():
@@ -1460,7 +1488,10 @@ def solve_cluster(
         if quantities_of:
             report_entry["quantities"] = quantities_of
     notes = [n for member in members.values() for n in member.context.notes]
-    return ClusterResult(results, report_entry, dynamics, stepping, list(dict.fromkeys(notes)))
+    matrices = [(m.label, r) for m in members.values() for r in m.context.matrices]
+    return ClusterResult(
+        results, report_entry, dynamics, stepping, list(dict.fromkeys(notes)), matrices
+    )
 
 
 def _linear_report(solver: SolverSettings, blocks: Sequence[_Block]) -> dict[str, Any]:
@@ -1724,6 +1755,11 @@ class _Accelerator:
         gamma = np.linalg.lstsq(gram, right, rcond=ANDERSON_RCOND)[0]
         steps = np.array(self.steps).T
         return start + beta * change - (steps + beta * columns) @ gamma
+
+
+def _current(member: _Member) -> Callable[[], Any]:
+    """Return a function giving the member's current solution (the implicit coupling reads it)."""
+    return lambda: member.u
 
 
 def _march_adaptive(

@@ -4,7 +4,7 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="pde",
-    version="1.0.0",
+    version="1.0.1",
     kind=ModuleKind.PHYSICS,
     core_compatibility=">=1.0,<2",
     summary="A scalar PDE written in the model file, in coefficient or general form (ADR 0026)",

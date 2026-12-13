@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-electric"
-version = "1.0.0"
+version = "1.0.1"
 description = "Omphys physics module: electric currents in conductors and electrostatics in dielectrics."
 readme = "README.md"
 requires-python = ">=3.12"

@@ -61,6 +61,7 @@ from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
 from omphys.infrastructure.fenicsx.derived import DerivedOutput, write_derived_fields
 from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
 from omphys.infrastructure.fenicsx.events import EventRunner, GlobalValues, event_rows
+from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, write_matrix
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
@@ -95,7 +96,11 @@ from omphys.infrastructure.fenicsx.transient import (
     integrate,
     integrate_second_order,
 )
-from omphys.infrastructure.fenicsx.user_state import prepare_user_states, user_states
+from omphys.infrastructure.fenicsx.user_state import (
+    implicit_states,
+    prepare_user_states,
+    user_states,
+)
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 
@@ -347,6 +352,7 @@ class FenicsxSolverBackend:
         modes: list[ModeSummary] = []
         regions: list[RegionQuantity] = []  # of the state variables (ADR 0038)
         changes: list[dict[str, Any]] = []  # of the global variables (ADR 0043)
+        matrices: list[dict[str, Any]] = []  # reported by the formulations (ADR 0049)
         for study in model.studies:
             states: dict[str, Any] = {}
             global_values = GlobalValues.of(model)
@@ -446,6 +452,14 @@ class FenicsxSolverBackend:
                             {"study": str(study.name), "step": number, **result.report}
                         )
                         notes.extend(note for note in result.notes if note not in notes)
+                        for label, report in result.matrices:
+                            written_to = write_matrix(
+                                report, output_dir, f"{where}_{label}", comm.rank
+                            )
+                            files.append(written_to)
+                            matrices.append(
+                                matrix_entry(report, str(study.name), number, label, written_to)
+                            )
                         for entry in result.dynamics:
                             files.extend(entry.pop("files"))
                             dynamics_entries.append(
@@ -458,6 +472,7 @@ class FenicsxSolverBackend:
                     reports: list[dict[str, Any]] = []
                     dynamics: list[dict[str, Any]] = []
                     accumulated = DerivedOutput()  # state variables (ADR 0038)
+                    reported: list[MatrixReport] = []
                     with single_threaded():
                         written, summary, dofs, statistics, quantities, sampled = self._solve_one(
                             model,
@@ -478,6 +493,7 @@ class FenicsxSolverBackend:
                             notes,
                             accumulated,
                             global_values,
+                            reported,
                         )
                         subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
@@ -500,6 +516,14 @@ class FenicsxSolverBackend:
                     nonlocal_entries.extend(
                         {"study": str(study.name), "step": number, **entry} for entry in reports
                     )
+                    for report in reported:
+                        written_to = write_matrix(report, output_dir, stem, comm.rank)
+                        files.append(written_to)
+                        matrices.append(
+                            matrix_entry(
+                                report, str(study.name), number, str(setup.label), written_to
+                            )
+                        )
                     for entry in dynamics:
                         files.extend(entry.pop("files"))
                         dynamics_entries.append(
@@ -633,6 +657,8 @@ class FenicsxSolverBackend:
             info["dynamics"] = dynamics_entries
         if changes:
             info["events"] = changes
+        if matrices:
+            info["matrices"] = matrices
         if subdomains.entries:
             info["subdomains"] = subdomains.entries
         if newton.continued:
@@ -725,6 +751,7 @@ class FenicsxSolverBackend:
         notes: list[str] | None = None,
         accumulated: DerivedOutput | None = None,
         global_values: GlobalValues | None = None,
+        matrices: list[MatrixReport] | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -755,7 +782,8 @@ class FenicsxSolverBackend:
         receives the notes the formulation leaves in :attr:`FenicsxContext.notes`.
         ``accumulated`` receives the files and ranges of the formulation's state
         variables in a transient step (ADR 0038). ``global_values`` are the study's
-        global variables, which events of the physics set (ADR 0043).
+        global variables, which events of the physics set (ADR 0043). ``matrices``
+        receives the matrices the formulation leaves in :attr:`FenicsxContext.matrices`.
         """
         import ufl
         from dolfinx import fem
@@ -810,6 +838,8 @@ class FenicsxSolverBackend:
         forms = formulation.stationary(context, setup)
         if notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
+        if matrices is not None:
+            matrices.extend(context.matrices)
         unknown = fem.Function(forms.space, name=forms.field_name)
         terms = formulation.nonlinear(context, setup, unknown)
         try:
@@ -1063,6 +1093,7 @@ class FenicsxSolverBackend:
 
                     rate = None if quasi_static else fem.Function(forms.space)  # ADR 0044
 
+                    coupled_states = implicit_states([(context, partial(view.of, uh))])
                     with tracked:
                         tracked.start(step.span.start.si_value, view.of(uh))
                         integrate(
@@ -1084,8 +1115,11 @@ class FenicsxSolverBackend:
                             extra,
                             rate,
                             instants,
+                            coupled_states,
                         )
                         instant = step.span.end.si_value
+                        if coupled_states and notes is not None:
+                            notes.append(coupled_states.note((span.times[0], span.times[-1])))
                         if rate is not None:
                             states[label + RATE_KEY] = rate
                         kept = tracked.keep(instant)

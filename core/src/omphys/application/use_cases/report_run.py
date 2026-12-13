@@ -313,7 +313,23 @@ def _results_section(manifest: Mapping[str, Any]) -> Section:
         records = [r for r in manifest.get(key, ()) if isinstance(r, Mapping)]
         if records:
             tables.append(records_table(records, skip=("file",), title=title))
+    tables.extend(_matrix_table(m) for m in manifest.get("engine", {}).get("matrices", ()))
     return Section("Results", (), tuple(tables))
+
+
+def _matrix_table(entry: Mapping[str, Any]) -> Table:
+    """One matrix a physics reported (``engine.matrices``, e.g. a capacitance matrix)."""
+    unit = entry.get("unit", "")
+    header = ("row", *(f"{c} [{unit}]" for c in entry.get("columns", ())))
+    rows = tuple(
+        (str(label), *(cell(v) for v in values))
+        for label, values in zip(entry.get("rows", ()), entry.get("values", ()), strict=False)
+    )
+    title = (
+        f"{entry.get('physics', '?')}: {entry.get('name', 'matrix')} "
+        f"(study {entry.get('study', '?')}, step {entry.get('step', '?')})"
+    )
+    return Table(header, rows, title)
 
 
 def _notes_section(manifest: Mapping[str, Any]) -> list[Section]:

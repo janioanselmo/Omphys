@@ -675,7 +675,10 @@ class StateVariableDoc(_Strict):
     ``scheme`` is ``exponential`` (rates affine in the variable), ``explicit``
     or ``implicit``, by default exponential when the rate allows it; ``degree``
     of the discontinuous elements of the values (0: one per cell), by default
-    the carrier's.
+    the carrier's; ``coupling`` is ``explicit`` (the carrier's forms read a
+    predictor, the default) or ``implicit`` (field and state iterated together in
+    each step until the state changes by less than ``coupling_tolerance``,
+    relative, 1e-8 by default).
     """
 
     physics: str = Field(json_schema_extra=picks("physics"))
@@ -685,6 +688,8 @@ class StateVariableDoc(_Strict):
     initial: ParameterValueDoc
     scheme: Literal["exponential", "explicit", "implicit"] | None = None
     degree: int | None = Field(default=None, strict=True)
+    coupling: Literal["explicit", "implicit"] = "explicit"
+    coupling_tolerance: float = Field(default=1e-8, gt=0.0, lt=1.0)
 
 
 class GlobalVariableDoc(_Strict):

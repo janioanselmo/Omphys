@@ -11,6 +11,7 @@ sample-fields-with-probes
 model-radiation-between-surfaces
 solve-a-physics-on-part-of-the-regions
 model-an-anisotropic-material
+compute-a-capacitance-matrix
 add-an-ode-at-every-point
 set-a-value-with-events
 write-your-own-equation

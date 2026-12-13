@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys
-  version: "1.0.0"
+  version: "1.0.1"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
