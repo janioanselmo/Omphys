@@ -7,14 +7,20 @@ to one callback, or to two (``on_error_line``) when the caller reads
 standard error apart, as the progress reader does (``--progress jsonl``
 writes its events there).
 
-Stopping ends the whole process tree, not only the program started:
+Stopping ends the run's own process tree, and nothing else:
 
 - on Linux and macOS the process starts in a session of its own, and the
   stop signals (``SIGTERM``, then ``SIGKILL`` after :data:`GRACE_S`) go to its
-  process group, so ``mpirun`` and every MPI process it started stop together;
-- on Windows the engine runs through ``wsl.exe`` or ``docker``; ending
-  ``wsl.exe`` ends the Linux processes it started, and a Docker container is
-  stopped by name (``on_stop``, :func:`omphys_runner.engine.stop_container`).
+  process group, so ``mpirun`` and every MPI process it started stop together.
+  The group is signalled only when the process really leads one (checked
+  right after the start): a process from a ``popen`` factory that did not
+  give it a group of its own is stopped alone, as the factory made it;
+- on Windows the tree is ended from the process down (``taskkill /T /F``),
+  so the children of a run started there stop with it and no other process
+  is touched; the engine usually runs through ``wsl.exe`` or ``docker``:
+  ending ``wsl.exe`` ends the Linux processes it started, and a Docker
+  container is stopped by name (``on_stop``,
+  :func:`omphys_runner.engine.stop_container`).
 
 Lines are decoded as UTF-8 (undecodable bytes replaced), and the child gets
 ``PYTHONIOENCODING=utf-8``, so names with accents survive on Windows too.
@@ -105,9 +111,19 @@ def _creation_flags() -> int:
     return int(getattr(subprocess, "CREATE_NO_WINDOW", 0)) if sys.platform == "win32" else 0
 
 
-def _own_group(process: Any) -> bool:
-    """Whether ``process`` leads a process group of its own (started here on POSIX)."""
-    return os.name == "posix" and isinstance(process, _POPEN) and process.pid is not None
+def _leads_group(process: Any) -> bool:
+    """Whether ``process`` leads a process group of its own (POSIX only).
+
+    Asked right after the start, while the process is alive: a process started
+    with ``start_new_session`` leads its group; one an injected factory started
+    in the caller's group does not, and its group must never be signalled.
+    """
+    if os.name != "posix" or not isinstance(process, _POPEN) or process.pid is None:
+        return False
+    try:
+        return bool(os.getpgid(process.pid) == process.pid)  # type: ignore[attr-defined,unused-ignore]
+    except OSError:
+        return False  # already gone: nothing of its own to signal
 
 
 def _signal_group(process: Any, number: int) -> bool:
@@ -119,13 +135,37 @@ def _signal_group(process: Any, number: int) -> bool:
     return True
 
 
-def _stop(process: Any) -> None:
-    """Stop the process (and its group on POSIX); force it after :data:`GRACE_S`."""
-    group = _own_group(process)
+def _kill_tree_windows(process: Any) -> bool:
+    """End ``process`` and every process it started (Windows); ``False`` if that failed."""
+    if sys.platform != "win32" or not isinstance(process, _POPEN) or process.pid is None:
+        return False
+    if process.poll() is not None:
+        return False  # gone: its pid may already belong to another program
+    try:
+        done = subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            creationflags=_creation_flags(),
+            timeout=GRACE_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
+
+
+def _stop(process: Any, group: bool) -> None:
+    """Stop the process and its tree; force it after :data:`GRACE_S`.
+
+    ``group`` says whether the process leads a group of its own (POSIX), as
+    :func:`_leads_group` found at the start.
+    """
     try:
         if group:
             _signal_group(process, signal.SIGTERM)
-        else:
+        elif not _kill_tree_windows(process):
             process.terminate()
         process.wait(timeout=GRACE_S)
     except subprocess.TimeoutExpired:
@@ -204,6 +244,7 @@ def run_process(
     except OSError as error:
         on_line(f"Error: cannot start {command[0]!r}: {error}\n")
         return ProcessResult(NOT_FOUND)
+    group = _leads_group(process)
 
     lines: queue.Queue[tuple[bool, str] | None] = queue.Queue()
 
@@ -259,7 +300,7 @@ def run_process(
                 on_stop()
             except Exception as error:  # noqa: BLE001 - stopping must go on
                 on_line(f"Warning: could not stop cleanly: {error}\n")
-        _stop(process)
+        _stop(process, group)
         drain_until = time.monotonic() + GRACE_S
     for reader in readers:
         reader.join(timeout=_POLL_S)

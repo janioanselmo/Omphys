@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `omphys-runner`: stopping a run (abort or timeout) ends that run's own process tree and nothing else. The stop went to the process group of any `Popen`, also of one started by an injected `popen` factory without a group of its own, so the signal reached nobody and the run went on; the group is now signalled only when the process really leads one (checked at the start), and otherwise the process is stopped alone. On Windows the tree is ended from the process down (`taskkill /T /F`), so the children of a run stop with it; before, only the program started was ended. Tests reproduce both (Linux and Windows) and check that another process survives; the runner's unit tests now also run in the *GUI* job on Windows. The FreeCAD add-on's vendored copy is updated.
+
 ## [1.0.1] - 2026-12-13
 
 Two features held back from 1.0.0 (author's decision, 2026-12-12).
