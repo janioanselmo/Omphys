@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `omphys-runner`: stopping a run (abort or timeout) ends that run's own process tree and nothing else. The stop went to the process group of any `Popen`, also of one started by an injected `popen` factory without a group of its own, so the signal reached nobody and the run went on; the group is now signalled only when the process really leads one (checked at the start), and otherwise the process is stopped alone. On Windows the tree is ended from the process down (`taskkill /T /F`), so the children of a run stop with it; before, only the program started was ended. Tests reproduce both (Linux and Windows) and check that another process survives; the runner's unit tests now also run in the *GUI* job on Windows. The FreeCAD add-on's vendored copy is updated.
+- Tests under `mpirun`: each MPI process now gets its own pytest temporary root, `<tmp>/pytest-mpi-rank<rank>/` (a repository `conftest.py` sets `PYTEST_DEBUG_TEMPROOT` from `PMI_RANK`, `OMPI_COMM_WORLD_RANK` or `PMIX_RANK`; nothing changes outside MPI or with `--basetemp`). Before, the processes shared `pytest-of-<user>/` and each pruned the other's numbered folders (`rm_rf` warnings). Applies to the CI's MPI step and to local `mpirun -n 2` runs alike (ticket `FLAKY_MPI_SOLID_INCOMPRESSIBLE`). The flaky CI failures themselves were aborts inside dolfinx's MPI exchanges, not temporary folders.
 
 ## [1.0.1] - 2026-12-13
 
