@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from omphys.application.dto.schema import (
     AdaptiveDoc,
     BoundaryConditionDoc,
+    BucklingDoc,
     CouplingDoc,
     CouplingSettingsDoc,
     DiscretizationDoc,
@@ -140,6 +141,7 @@ from omphys.domain.shared import (
 from omphys.domain.study import (
     AdaptiveStepping,
     BlockSolver,
+    Buckling,
     CouplingAcceleration,
     CouplingSettings,
     CouplingStrategy,
@@ -150,6 +152,7 @@ from omphys.domain.study import (
     FieldSplitType,
     LinearSolver,
     Normalization,
+    Prestress,
     SolverSettings,
     Stationary,
     Step,
@@ -1113,7 +1116,7 @@ class _Converter:
         ignores them. A warning, not an error: the model still runs.
         """
         for index, step in enumerate(doc.steps):
-            if isinstance(step, EigenfrequencyDoc | EigenvalueDoc):
+            if isinstance(step, EigenfrequencyDoc | EigenvalueDoc | BucklingDoc):
                 continue  # no coupling settings: physics are solved on their own
             given = [] if step.coupling is None else list(step.coupling.model_fields_set)
             strategy = step.coupling_strategy or doc.coupling_strategy
@@ -1467,14 +1470,35 @@ def _coupling_settings(doc: CouplingSettingsDoc | None) -> CouplingSettings:
     return CouplingSettings(**given)
 
 
-def _step(doc: StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc) -> Step:
+def _step(
+    doc: StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc | BucklingDoc,
+) -> Step:
     physics = tuple(Identifier(p) for p in doc.physics)
-    if isinstance(doc, EigenfrequencyDoc | EigenvalueDoc):
-        kind = Eigenfrequency if isinstance(doc, EigenfrequencyDoc) else Eigenvalue
-        unit = "Hz" if kind is Eigenfrequency else "1/s"
-        around = Quantity.of(0, unit) if doc.around is None else quantity(doc.around)
+    if isinstance(doc, BucklingDoc):
         linear, eigensolver = _eigen_solver(doc.solver)
-        return kind(
+        return Buckling(
+            doc.modes,
+            Normalization(doc.normalization),
+            physics,
+            linear,
+            eigensolver=eigensolver,
+        )
+    if isinstance(doc, EigenfrequencyDoc):
+        linear, eigensolver = _eigen_solver(doc.solver)
+        around = Quantity.of(0, "Hz") if doc.around is None else quantity(doc.around)
+        return Eigenfrequency(
+            doc.modes,
+            around,
+            Normalization(doc.normalization),
+            physics,
+            linear,
+            eigensolver=eigensolver,
+            prestress=Prestress(doc.prestress),
+        )
+    if isinstance(doc, EigenvalueDoc):
+        linear, eigensolver = _eigen_solver(doc.solver)
+        around = Quantity.of(0, "1/s") if doc.around is None else quantity(doc.around)
+        return Eigenvalue(
             doc.modes,
             around,
             Normalization(doc.normalization),

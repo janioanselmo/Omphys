@@ -752,6 +752,40 @@ relative residual). `normalization: mass` (the default) scales each mode so that
 nodal value 1. The sign makes the largest value positive. Modes of repeated
 eigenvalues (symmetric parts) are any basis of their eigenspace.
 
+### Buckling steps
+
+A `buckling` step (ADR 0051) gives the linear buckling load factors of a
+physics that offers a geometric stiffness (`solid_mechanics`,
+`solid_mechanics_plane_stress`, linear elastic): `K φ = −λ K_σ φ`, where `K`
+is the stiffness of the stationary problem and `K_σ` the geometric
+(initial-stress) stiffness of the stress of the physics' solution in an
+earlier step of the study, the *reference load*:
+
+```yaml
+studies:
+  column:
+    steps:
+      - type: stationary                 # the reference load
+      - type: buckling
+        modes: 4                         # default 4
+        normalization: max               # max (default) or stiffness (φᵀKφ = 1)
+```
+
+The reference loads times `λ` buckle the body; the manifest and the table give
+`λ` (`load_factor`, dimensionless), never a load. The `modes` smallest positive
+factors are reported in ascending order, then the negative ones found whose
+magnitude does not exceed the largest of them, flagged `reversed` (buckling
+under the reversed loads; a body in tension has only those). The step needs an
+earlier step that solves the physics (`omphys validate` says so otherwise) and
+a body supported against rigid motion. SLEPc solves `K_σ φ = μ K φ`,
+`μ = −1/λ` (`K` positive definite, factorised once by MUMPS; the largest `|μ|`).
+Refused for now, with a message: physics without a geometric stiffness,
+hyperelastic material models and `formulation: mixed` (ADR 0051, PRs 4 and 6).
+`eigenfrequency` steps take `prestress: none` (the default); `previous`
+(prestressed modes) is refused until ADR 0051 PR 4.
+
+### Eigensolver settings and the eigenvalue table
+
 The eigensolver is set under the step's `solver` (ADR 0051, section 5):
 
 ```yaml
@@ -778,7 +812,8 @@ model's `name`), one row per mode of every eigenvalue step, with the columns
 `study, step, physics, field, kind, mode, eigenvalue, eigenvalue_unit,
 frequency_Hz, decay_rate_1_s, time_constant_s, load_factor, residual, flag`
 (values in SI; empty cells where a column does not apply; `flag` is `rigid`
-for a zero natural frequency). Each mode in the manifest also has `flag`.
+for a zero natural frequency, `reversed` for a negative load factor). Each mode
+in the manifest also has `flag`, and a buckling mode `load_factor`.
 
 The pure eigenproblem of an operator, `−∇·(c∇u) = λu`, is an `eigenvalue`
 step of a [`pde`](pde.md) with `damping: 1 s/m^2` (and the source unit

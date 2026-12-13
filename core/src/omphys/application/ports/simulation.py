@@ -309,8 +309,9 @@ class ModeSummary:
     field : str
         Field of the mode shape (e.g. ``displacement``).
     kind : str
-        ``"eigenfrequency"`` (``eigenvalue`` is ``omega^2``, in 1/s^2) or
-        ``"eigenvalue"`` (a decay rate, in 1/s).
+        ``"eigenfrequency"`` (``eigenvalue`` is ``omega^2``, in 1/s^2),
+        ``"eigenvalue"`` (a decay rate, in 1/s) or ``"buckling"`` (a load
+        factor, dimensionless; ADR 0051).
     number : int
         Mode number, from 1, in ascending order of the eigenvalue; also the
         time value of the mode in the result file.
@@ -351,9 +352,22 @@ class ModeSummary:
         return 1 / self.eigenvalue
 
     @property
+    def load_factor(self) -> float | None:
+        """Buckling load factor (times the reference loads); ``None`` for other kinds."""
+        return self.eigenvalue if self.kind == "buckling" else None
+
+    @property
     def flag(self) -> str:
-        """``rigid`` for a zero natural frequency, else empty (ADR 0051, section 6)."""
-        return "rigid" if self.kind == "eigenfrequency" and self.zero else ""
+        """``rigid`` (zero natural frequency), ``reversed`` (negative load factor) or empty.
+
+        ADR 0051, section 6: a negative load factor buckles the body under the
+        reversed reference loads.
+        """
+        if self.kind == "eigenfrequency" and self.zero:
+            return "rigid"
+        if self.kind == "buckling" and self.eigenvalue < 0:
+            return "reversed"
+        return ""
 
 
 @dataclass(frozen=True, slots=True)

@@ -70,10 +70,12 @@ from omphys.domain.shared import (
     si_symbol,
 )
 from omphys.domain.study import (
+    Buckling,
     CouplingSettings,
     CouplingStrategy,
     Eigenfrequency,
     EigenStep,
+    Eigenvalue,
     FieldSplitSettings,
     FieldSplitType,
     LinearSolver,
@@ -945,7 +947,11 @@ class SimulationModel:
                     )
                     problems.extend(self._check_transient_properties(where, in_step, reported))
                     problems.extend(_check_absolute_tolerance(where, step, in_step, path))
-                if isinstance(step, EigenStep):
+                if isinstance(step, Buckling):
+                    problems.extend(
+                        (message, path) for message in _buckling_physics(where, in_step, solved)
+                    )
+                elif isinstance(step, EigenStep):
                     problems.extend(
                         (message, path) for message in _eigen_physics(where, step, in_step)
                     )
@@ -2106,7 +2112,25 @@ def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> l
     return problems
 
 
-def _eigen_physics(where: str, step: EigenStep, in_step: list[PhysicsSetup]) -> list[str]:
+def _buckling_physics(
+    where: str, in_step: list[PhysicsSetup], solved: set[Identifier]
+) -> list[str]:
+    """Physics of a buckling step that no earlier step solves (ADR 0051, section 3).
+
+    The geometric stiffness is that of the stress of the previous solution of
+    the physics (the reference load), so an earlier step must solve it.
+    """
+    return [
+        f"{where}: buckling needs the reference load: physics {setup.label} must be solved "
+        "by an earlier step of the study (a stationary step with the loads)"
+        for setup in in_step
+        if setup.label not in solved
+    ]
+
+
+def _eigen_physics(
+    where: str, step: Eigenfrequency | Eigenvalue, in_step: list[PhysicsSetup]
+) -> list[str]:
     """Physics an eigenvalue step cannot solve: no time derivative, or the other time order.
 
     ``eigenfrequency`` is for second-order fields (natural frequencies),

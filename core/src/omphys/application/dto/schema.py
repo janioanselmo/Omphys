@@ -566,7 +566,11 @@ class TransientDoc(_Strict):
 
 
 class EigenfrequencyDoc(_Strict):
-    """Natural frequencies and modes of second-order physics (ADR 0028)."""
+    """Natural frequencies and modes of second-order physics (ADR 0028).
+
+    ``prestress: previous`` (modes about the previous step's stress, ADR 0051)
+    is refused until it is offered; ``none`` is the default.
+    """
 
     type: Literal["eigenfrequency"]
     modes: int = Field(default=6, strict=True)
@@ -574,6 +578,7 @@ class EigenfrequencyDoc(_Strict):
     normalization: Literal["mass", "max"] = "mass"
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
     solver: EigenSolverDoc | None = None
+    prestress: Literal["none", "previous"] = "none"
 
 
 class EigenvalueDoc(_Strict):
@@ -587,8 +592,19 @@ class EigenvalueDoc(_Strict):
     solver: EigenSolverDoc | None = None
 
 
+class BucklingDoc(_Strict):
+    """Linear buckling load factors and modes about the previous step's stress (ADR 0051)."""
+
+    type: Literal["buckling"]
+    modes: int = Field(default=4, strict=True)
+    normalization: Literal["max", "stiffness"] = "max"
+    physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
+    solver: EigenSolverDoc | None = None
+
+
 StepDoc = Annotated[
-    StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc, Field(discriminator="type")
+    StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc | BucklingDoc,
+    Field(discriminator="type"),
 ]
 
 

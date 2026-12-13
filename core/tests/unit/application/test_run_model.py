@@ -388,9 +388,21 @@ def test_manifest_entries_of_modes() -> None:
         2.0,
         "1/s",
     )
-    assert _mode_lines([rigid, bending, decay]) == [
+    buckled = ("column", 2, "solid", "displacement", "buckling")
+    first, pulled = ModeSummary(*buckled, 1, 16.4, 1e-9), ModeSummary(*buckled, 2, -20.0, 1e-9)
+    assert (first.load_factor, first.flag, pulled.flag) == (16.4, "", "reversed")
+    assert decay.load_factor is None and first.frequency is None and first.time_constant is None
+    entry = _mode_entry(pulled)
+    assert (entry["eigenvalue_unit"], entry["load_factor"], entry["flag"]) == (
+        "1",
+        -20.0,
+        "reversed",
+    )
+    assert "frequency" not in entry and "decay_rate" not in entry
+    assert _mode_lines([rigid, bending, decay, first, pulled]) == [
         "solid: natural frequencies (study modes, step 1): 0 (rigid), 40 Hz",
         "heat: decay rates (study decay, step 2): 0.5 1/s",
+        "solid: buckling load factors (study column, step 2): 16.4, -20 (reversed)",
     ]
 
 

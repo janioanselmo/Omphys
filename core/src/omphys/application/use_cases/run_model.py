@@ -208,7 +208,9 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     ``eigenvalue`` in SI with its ``eigenvalue_unit``; an eigenfrequency mode adds
     ``frequency`` (Hz) and ``rigid`` (a zero eigenvalue, a rigid-body motion); a
     decay mode adds ``decay_rate`` (1/s) and ``time_constant`` (s; ``None`` when the
-    rate is zero); ``residual`` is the relative residual of the pair.
+    rate is zero); a buckling mode adds ``load_factor`` (ADR 0051, the factor on the
+    previous step's loads, never a load); ``residual`` is the relative residual of
+    the pair and ``flag`` is ``rigid``, ``reversed`` or empty.
     """
     entry: dict[str, Any] = {
         "study": mode.study,
@@ -224,6 +226,9 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
         entry["frequency"] = mode.frequency
         entry["frequency_unit"] = "Hz"
         entry["rigid"] = mode.zero
+    elif mode.kind == "buckling":
+        entry["eigenvalue_unit"] = "1"
+        entry["load_factor"] = mode.load_factor
     else:
         entry["eigenvalue_unit"] = "1/s"
         entry["decay_rate"] = entry["eigenvalue"]

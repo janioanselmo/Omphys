@@ -4,6 +4,7 @@ import pytest
 
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
 from omphys.domain.study import (
+    Buckling,
     CouplingStrategy,
     Eigenfrequency,
     EigenSolverSettings,
@@ -11,6 +12,7 @@ from omphys.domain.study import (
     Eigenvalue,
     LinearSolver,
     Normalization,
+    Prestress,
     SolverSettings,
     Stationary,
     Study,
@@ -201,3 +203,25 @@ def test_eigensolver_settings_defaults_and_options() -> None:
 def test_eigensolver_settings_invariants(given: dict[str, object], message: str) -> None:
     with pytest.raises(InvariantViolationError, match=message):
         EigenSolverSettings(**given)  # type: ignore[arg-type]
+
+
+def test_buckling_step() -> None:
+    step = Buckling()
+    assert (step.modes, step.normalization, step.physics) == (4, Normalization.MAX, ())
+    assert isinstance(step, EigenStep)
+    assert Buckling(normalization=Normalization.STIFFNESS).normalization is Normalization.STIFFNESS
+    with pytest.raises(InvariantViolationError, match="buckling normalization must be max"):
+        Buckling(normalization=Normalization.MASS)
+    with pytest.raises(InvariantViolationError, match="buckling modes must be a positive"):
+        Buckling(modes=0)
+    with pytest.raises(InvariantViolationError, match="direct solver"):
+        Buckling(solver=SolverSettings(linear_solver=LinearSolver.ITERATIVE))
+
+
+def test_stiffness_normalisation_and_prestress_of_the_other_eigen_steps() -> None:
+    for kind in (Eigenfrequency, Eigenvalue):
+        with pytest.raises(InvariantViolationError, match="stiffness is for buckling steps"):
+            kind(normalization=Normalization.STIFFNESS)
+    assert Eigenfrequency().prestress is Prestress.NONE
+    with pytest.raises(InvariantViolationError, match="prestress: previous"):
+        Eigenfrequency(prestress=Prestress.PREVIOUS)

@@ -41,6 +41,7 @@ from omphys.domain.shared import (
     UnknownEntityError,
 )
 from omphys.domain.study import (
+    Buckling,
     Eigenvalue,
     LinearSolver,
     Normalization,
@@ -352,6 +353,46 @@ def test_eigenvalue_step_solver_settings() -> None:
         "eps_type": "lanczos",
     }
     assert built.solver == SolverSettings()  # max_iterations is the eigensolver's here
+
+
+def test_buckling_step_after_a_stationary_one() -> None:
+    data = base()
+    data["studies"]["main"]["steps"] = [
+        {"type": "stationary"},
+        {
+            "type": "buckling",
+            "modes": 3,
+            "normalization": "stiffness",
+            "solver": {"tolerance": 1e-9},
+        },
+    ]
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    built = report.model.studies[0].steps[1]
+    assert isinstance(built, Buckling)
+    assert (built.modes, built.normalization) == (3, Normalization.STIFFNESS)
+    assert built.eigensolver.tolerance == 1e-9
+
+
+@pytest.mark.parametrize(
+    ("steps", "message"),
+    [
+        ([{"type": "buckling"}], "buckling needs the reference load: physics heat must be solved"),
+        ([{"type": "stationary"}, {"type": "buckling", "normalization": "mass"}], "normalization"),
+        (
+            [{"type": "eigenfrequency", "prestress": "previous"}],
+            "prestress: previous (prestressed modes) is not offered yet",
+        ),
+        ([{"type": "eigenvalue", "prestress": "none"}], "prestress"),
+    ],
+)
+def test_buckling_and_prestress_problems(steps: list[dict[str, Any]], message: str) -> None:
+    data = _eigen(steps[0])
+    data["studies"]["main"]["steps"] = steps
+    report = run(data)
+    assert not report.ok
+    assert message in messages(report), messages(report)
 
 
 @pytest.mark.parametrize(

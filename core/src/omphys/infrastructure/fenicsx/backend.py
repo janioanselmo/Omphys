@@ -380,6 +380,7 @@ class FenicsxSolverBackend:
                             where,
                             now,
                             frozen,
+                            states.get(labels[0]),
                         )
                         files.extend(found.files)
                         modes.extend(found.modes)
@@ -693,8 +694,12 @@ class FenicsxSolverBackend:
         where: str,
         now: float,
         frozen: dict[str, Any],
+        state: Any = None,
     ) -> ModeResult:
         """Solve one physics in an eigenvalue step (see :mod:`.eigen`) and write its modes.
+
+        ``state`` is the physics' own solution of an earlier step, the reference
+        load of a buckling step (ADR 0051).
 
         Raises
         ------
@@ -732,6 +737,7 @@ class FenicsxSolverBackend:
                 place,
                 now,
                 frozen,
+                state=state,
             )
         subdomains.solved(setup, found.dofs)
         return found
