@@ -1,6 +1,6 @@
 # ADR 0053: Co-simulation with other programs through preCICE, in an optional module `omphys-cosim` with a thin own adapter on `pyprecice`
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-13: *"aceito as 7 recomendações"*)
 - **Date:** 2026-12-13
 - **Ticket:** `COSIM_PRECICE` (after `EIGEN_SLEPC` and `PERIODIC_MPC`, the author's order)
 
@@ -387,6 +387,9 @@ and a how-to (`docs/how-to/co-simulate-with-precice.md`) come with the implement
   comparison.
 
 ## Open questions (for the author)
+
+Answered by the author on 2026-12-13: all seven recommendations accepted, and they are now
+part of the decision.
 
 1. **Module kind:** `omphys-cosim` as a `COUPLING` module with no dependency, or a new
    kind for "integration with other programs"? Recommendation: `COUPLING`, no ADR 0008
