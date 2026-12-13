@@ -73,11 +73,13 @@ outcome = run_engine(config, arguments, folder, on_event=show, on_output=log, ca
 
 ## 3. Cancel and time out
 
-`run.cancel()` (or `Cancellation.cancel()`), from any thread, stops the **whole process
-tree**: on Linux and macOS the engine starts in a process group of its own, which gets
-`SIGTERM` and, 5 s later, `SIGKILL`, so `mpirun` and every rank stop together; on
-Windows ending `wsl.exe` ends the Linux processes it started; a Docker container is
-stopped by name (`docker stop`, then `docker rm -f`). A timeout stops the run the same way.
+`run.cancel()` (or `Cancellation.cancel()`), from any thread, stops the run's **own
+process tree** and nothing else: on Linux and macOS the engine starts in a process group of
+its own, which gets `SIGTERM` and, 5 s later, `SIGKILL`, so `mpirun` and every rank stop
+together; on Windows the tree is ended from the started program down (`taskkill /T /F`),
+and ending `wsl.exe` ends the Linux processes it started; a Docker container is stopped by
+name (`docker stop`, then `docker rm -f`). A process from a `popen` factory of your own
+that did not get a group of its own is stopped alone. A timeout stops the run the same way.
 
 ## 4. Read the outcome
 

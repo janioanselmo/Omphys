@@ -36,9 +36,9 @@ _Cell = tuple[tuple[int, ...], int, int, int, int, int]
 """Gmsh node tags, entity dimension, entity tag, region, boundary and interface tags."""
 
 
-def gmsh_missing(error: ImportError) -> SimulationError:
-    """Turn a failed import of Gmsh into a message for the user."""
-    name = error.name or str(error)
+def gmsh_missing(error: ImportError | OSError) -> SimulationError:
+    """Turn a failed import of Gmsh (or of a system library it loads) into a message."""
+    name = (error.name if isinstance(error, ImportError) else None) or str(error)
     return SimulationError(
         f"the geometry preview needs Gmsh ({name} is not installed); "
         "install it with `pip install gmsh` or conda (environment.yml)"
@@ -63,7 +63,7 @@ class GmshPreviewer:
         plan = builder.plan(model, source, base_dir)
         try:
             import gmsh
-        except ImportError as error:
+        except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
             raise gmsh_missing(error) from error
         gmsh.initialize()
         try:

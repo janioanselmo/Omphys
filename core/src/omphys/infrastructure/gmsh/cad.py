@@ -669,7 +669,7 @@ def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
     scale = _meters(f"1 {unit}", "unit") if kind == "brep" else 1.0
     try:
         import gmsh
-    except ImportError as error:
+    except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
         raise engine_missing(error) from error
     gmsh.initialize()
     try:

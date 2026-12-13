@@ -313,7 +313,10 @@ allow_indirect_imports = true
 name = "The GUI's document model has no toolkit (ADR 0036 §2: a trame or notebook front reuses it)"
 type = "forbidden"
 source_modules = ["omphys_gui.model"]
-forbidden_modules = ["omphys_gui.qt", "PySide6", "PySide", "PyQt5", "PyQt6", "pyvista", "pyvistaqt", "vtk"]
+forbidden_modules = [
+    "omphys_gui.qt", "omphys_gui.view3d", "PySide6", "PySide", "PyQt5", "PyQt6", "pyvista",
+    "pyvistaqt", "vtk",
+]
 
 [[tool.importlinter.contracts]]
 name = "Omphys and the runner never import the GUI"

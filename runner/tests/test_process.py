@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
+import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -192,3 +197,101 @@ def test_a_failing_on_stop_still_stops_the_process() -> None:
     assert result.timed_out
     assert fake.calls == ["terminate"]
     assert any("could not stop cleanly: docker is gone" in line for line in lines)
+
+
+# Stopping ends the run's own process tree and nothing else (Linux and Windows). The bug these
+# reproduce: the stop went to the process group of any Popen, also of one an injected factory
+# had started without a group of its own, so the signal reached nobody and the run went on.
+
+
+def _alive(pid: int) -> bool:
+    """Whether the process ``pid`` still runs (a zombie counts as ended)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
+        handle = kernel32.OpenProcess(0x00100000 | 0x1000, False, pid)  # SYNCHRONIZE | QUERY
+        if not handle:
+            return False
+        try:
+            return bool(kernel32.WaitForSingleObject(handle, 0) != 0)  # 0: WAIT_OBJECT_0
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    stat = Path(f"/proc/{pid}/stat")
+    with contextlib.suppress(OSError):
+        return stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    return True
+
+
+def _ended(pid: int, within: float = 10.0) -> bool:
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        if not _alive(pid):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _kill(pid: int) -> None:
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False
+        )
+    else:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+
+
+_SLEEP = "import time; print('started', flush=True); time.sleep(60)"
+
+# Starts a grandchild that sleeps, prints its pid, then sleeps too.
+_PARENT = (
+    "import subprocess, sys, time\n"
+    f"child = subprocess.Popen([sys.executable, '-c', {_SLEEP!r}], stdout=subprocess.DEVNULL)\n"
+    "print('child', child.pid, flush=True)\n"
+    "time.sleep(60)\n"
+)
+
+
+def test_a_process_from_a_factory_without_a_group_of_its_own_is_stopped() -> None:
+    def factory(command: list[str], **kwargs: Any) -> Any:
+        kwargs.pop("start_new_session", None)
+        return subprocess.Popen(command, **kwargs)  # in the caller's process group
+
+    lines: list[str] = []
+    start = time.monotonic()
+    result = run_process(
+        [sys.executable, "-c", _SLEEP], None, lines.append, timeout=2.0, popen=factory
+    )
+    elapsed = time.monotonic() - start
+    assert result.timed_out
+    assert elapsed < 2.0 + process.GRACE_S + 5.0, f"the stop did not arrive ({elapsed:.1f} s)"
+
+
+def test_stopping_a_run_ends_the_processes_it_started() -> None:
+    lines: list[str] = []
+    result = run_process([sys.executable, "-c", _PARENT], None, lines.append, timeout=3.0)
+    children = [int(line.split()[1]) for line in lines if line.startswith("child ")]
+    assert result.timed_out
+    assert children, lines
+    try:
+        assert _ended(children[0]), "the run's child outlived the stop"
+    finally:
+        _kill(children[0])
+
+
+def test_stopping_a_run_leaves_other_processes_alone() -> None:
+    other = subprocess.Popen([sys.executable, "-c", _SLEEP], stdout=subprocess.DEVNULL)
+    try:
+        result = run_process([sys.executable, "-c", _PARENT], None, lambda line: None, timeout=2.0)
+        assert result.timed_out
+        assert other.poll() is None, "stopping a run ended a process that was not its own"
+    finally:
+        other.kill()
+        other.wait()
