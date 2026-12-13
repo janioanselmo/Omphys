@@ -6,8 +6,12 @@ follows the [JOSS paper guide](https://joss.readthedocs.io/en/latest/paper.html)
 header, sections Summary, Statement of need, State of the field, Software design,
 Research impact statement and AI usage disclosure, 750 to 1750 words.
 
-Submission plan: arXiv preprint at v1.0; JOSS around June 2027 (6-month public history
-rule). Decision of the author, 11/12/2026.
+Preprint: published on Zenodo on 2026-12-13,
+[10.5281/zenodo.25166745](https://doi.org/10.5281/zenodo.25166745) (all versions:
+10.5281/zenodo.25166744). The PDF is the neutral preprint built from the LaTeX artifact of
+`paper.yml` (`paper.preprint.tex`), not the JOSS draft. Submission plan: JOSS around June
+2027 (6-month public history rule; decision of the author, 11/12/2026); arXiv only if an
+endorser is found (decision of 12/12/2026).
 
 Rules for editing:
 
