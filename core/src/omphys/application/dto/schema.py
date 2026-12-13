@@ -20,6 +20,10 @@ from pydantic import (
     ConfigDict,
     Field,
     GetJsonSchemaHandler,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
     WithJsonSchema,
     model_validator,
 )
@@ -487,6 +491,23 @@ class SolverDoc(_Strict):
     fieldsplit: FieldSplitDoc | None = None
 
 
+EngineOption = StrictBool | StrictInt | StrictFloat | StrictStr
+"""Value of a raw engine option (ADR 0051 §5): a flag, a number or a word."""
+
+
+class EigenSolverDoc(SolverDoc):
+    """Solver settings of an eigenvalue step (ADR 0051, section 5).
+
+    ``tolerance`` is the relative tolerance of each eigenpair (1e-10 by
+    default), ``max_iterations`` the eigensolver's iteration limit (1000 by
+    default) and ``options`` raw SLEPc/PETSc options without the leading dash,
+    e.g. ``{eps_ncv: 40}``, copied to the run manifest.
+    """
+
+    tolerance: float | None = None
+    options: dict[str, EngineOption] | None = None
+
+
 class SpanDoc(_Strict):
     """Time interval of a transient step."""
 
@@ -552,7 +573,7 @@ class EigenfrequencyDoc(_Strict):
     around: QuantityText | None = None
     normalization: Literal["mass", "max"] = "mass"
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    solver: SolverDoc | None = None
+    solver: EigenSolverDoc | None = None
 
 
 class EigenvalueDoc(_Strict):
@@ -563,7 +584,7 @@ class EigenvalueDoc(_Strict):
     around: QuantityText | None = None
     normalization: Literal["mass", "max"] = "mass"
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    solver: SolverDoc | None = None
+    solver: EigenSolverDoc | None = None
 
 
 StepDoc = Annotated[

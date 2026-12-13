@@ -12,6 +12,7 @@ from omphys.domain.study.adaptive import AdaptiveStepping
 from omphys.domain.study.settings import (
     CouplingSettings,
     CouplingStrategy,
+    EigenSolverSettings,
     LinearSolver,
     SolverSettings,
     TimeScheme,
@@ -188,6 +189,9 @@ class Eigenfrequency:
         Kept for the shape every step shares; coupled groups are refused.
     coupling : CouplingSettings, optional
         As ``coupling_strategy``.
+    eigensolver : EigenSolverSettings, optional
+        Tolerance, iteration limit and raw options of the eigensolver
+        (ADR 0051, section 5); the model file gives them under ``solver``.
 
     Raises
     ------
@@ -205,6 +209,7 @@ class Eigenfrequency:
     solver: SolverSettings = field(default_factory=SolverSettings)
     coupling_strategy: CouplingStrategy | None = None
     coupling: CouplingSettings = field(default_factory=CouplingSettings)
+    eigensolver: EigenSolverSettings = field(default_factory=EigenSolverSettings)
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -247,7 +252,7 @@ class Eigenvalue:
     physics : tuple of Identifier, optional
         Labels of the physics setups; empty means all of them. Each must have
         first-order fields and a time derivative (not quasi-static).
-    solver, coupling_strategy, coupling
+    solver, coupling_strategy, coupling, eigensolver
         As in :class:`Eigenfrequency`.
 
     Raises
@@ -266,6 +271,7 @@ class Eigenvalue:
     solver: SolverSettings = field(default_factory=SolverSettings)
     coupling_strategy: CouplingStrategy | None = None
     coupling: CouplingSettings = field(default_factory=CouplingSettings)
+    eigensolver: EigenSolverSettings = field(default_factory=EigenSolverSettings)
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

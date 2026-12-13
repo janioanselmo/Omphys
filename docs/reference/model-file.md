@@ -738,7 +738,7 @@ and the formulation's mass (ADR 0028), instead of marching:
 
 A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
-shift-and-invert, MUMPS LU; only the direct solver). The problem is homogeneous:
+Krylov–Schur, shift-and-invert, MUMPS LU; only the direct solver). The problem is homogeneous:
 loads, sources and the values of fixed conditions are ignored; Robin terms
 (convection) stay. A zero eigenvalue (a rigid-body motion of an unsupported
 body, the uniform temperature of an insulated one) is reported as 0 and
@@ -751,6 +751,38 @@ relative residual). `normalization: mass` (the default) scales each mode so that
 `φᵀ M φ = 1` (a displacement mode is then in 1/√kg); `max` makes its largest
 nodal value 1. The sign makes the largest value positive. Modes of repeated
 eigenvalues (symmetric parts) are any basis of their eigenspace.
+
+The eigensolver is set under the step's `solver` (ADR 0051, section 5):
+
+```yaml
+      - type: eigenfrequency
+        modes: 8
+        solver:
+          tolerance: 1e-10          # relative tolerance of each pair (SLEPc eps_tol); default 1e-10
+          max_iterations: 1000      # iteration limit of the eigensolver; default 1000
+          options: {eps_ncv: 40}    # raw SLEPc/PETSc options, without the leading dash
+```
+
+`options` is an escape hatch: each name is set under the step's own prefix
+(`omphys_<study>[_step<n>]_<physics>_`) before the solve, so it reaches the
+eigensolver, its spectral transformation and their linear solver
+(`st_pc_factor_mat_solver_type: mumps`, `eps_ncv: 40`); the values may be
+words, numbers or `true`/`false`. The settings used (problem, tolerance,
+iteration limit, options, converged pairs) are copied to `manifest.json` under
+`engine.eigensolver`, one entry per physics and step, so the run can be
+repeated. In an eigenvalue step `max_iterations` is the eigensolver's, not
+Newton's.
+
+Every run with eigenvalue steps also writes **`<name>_eigenvalues.csv`** (the
+model's `name`), one row per mode of every eigenvalue step, with the columns
+`study, step, physics, field, kind, mode, eigenvalue, eigenvalue_unit,
+frequency_Hz, decay_rate_1_s, time_constant_s, load_factor, residual, flag`
+(values in SI; empty cells where a column does not apply; `flag` is `rigid`
+for a zero natural frequency). Each mode in the manifest also has `flag`.
+
+The pure eigenproblem of an operator, `−∇·(c∇u) = λu`, is an `eigenvalue`
+step of a [`pde`](pde.md) with `damping: 1 s/m^2` (and the source unit
+`1/m^2` of a dimensionless field): its decay rate in 1/s is numerically `λ`.
 
 Rules for now: each physics of the step is solved on its own (no coupled groups
 and no physics reading the field of another physics of the same step; fields of

@@ -20,6 +20,7 @@ from omphys.application.dto.schema import (
     CouplingSettingsDoc,
     DiscretizationDoc,
     EigenfrequencyDoc,
+    EigenSolverDoc,
     EigenvalueDoc,
     EventDoc,
     ExpressionDoc,
@@ -143,6 +144,7 @@ from omphys.domain.study import (
     CouplingSettings,
     CouplingStrategy,
     Eigenfrequency,
+    EigenSolverSettings,
     Eigenvalue,
     FieldSplitSettings,
     FieldSplitType,
@@ -1412,6 +1414,28 @@ def _solver(doc: SolverDoc | None) -> SolverSettings:
     return SolverSettings(**given)
 
 
+def _option_text(value: bool | int | float | str) -> str:
+    """Text of a raw engine option: ``true``/``false`` for a flag, ``repr`` for a number."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return value if isinstance(value, str) else repr(value)
+
+
+def _eigen_solver(doc: EigenSolverDoc | None) -> tuple[SolverSettings, EigenSolverSettings]:
+    """Split an eigenvalue step's ``solver`` into linear and eigensolver settings (ADR 0051)."""
+    if doc is None:
+        return SolverSettings(), EigenSolverSettings()
+    eigen: dict[str, Any] = {}
+    if doc.tolerance is not None:
+        eigen["tolerance"] = doc.tolerance
+    if doc.max_iterations is not None:
+        eigen["max_iterations"] = doc.max_iterations
+    if doc.options:
+        eigen["options"] = tuple((k, _option_text(v)) for k, v in doc.options.items())
+    linear = SolverDoc(**doc.model_dump(exclude={"tolerance", "max_iterations", "options"}))
+    return _solver(linear), EigenSolverSettings(**eigen)
+
+
 def _adaptive(doc: AdaptiveDoc | None) -> AdaptiveStepping | None:
     if doc is None:
         return None
@@ -1449,12 +1473,14 @@ def _step(doc: StationaryDoc | TransientDoc | EigenfrequencyDoc | EigenvalueDoc)
         kind = Eigenfrequency if isinstance(doc, EigenfrequencyDoc) else Eigenvalue
         unit = "Hz" if kind is Eigenfrequency else "1/s"
         around = Quantity.of(0, unit) if doc.around is None else quantity(doc.around)
+        linear, eigensolver = _eigen_solver(doc.solver)
         return kind(
             doc.modes,
             around,
             Normalization(doc.normalization),
             physics,
-            _solver(doc.solver),
+            linear,
+            eigensolver=eigensolver,
         )
     strategy = None if doc.coupling_strategy is None else CouplingStrategy(doc.coupling_strategy)
     coupling = _coupling_settings(doc.coupling)

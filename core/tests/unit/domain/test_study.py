@@ -6,6 +6,7 @@ from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, 
 from omphys.domain.study import (
     CouplingStrategy,
     Eigenfrequency,
+    EigenSolverSettings,
     EigenStep,
     Eigenvalue,
     LinearSolver,
@@ -172,3 +173,31 @@ def test_eigen_steps_invariants() -> None:
     iterative = SolverSettings(linear_solver=LinearSolver.ITERATIVE)
     with pytest.raises(InvariantViolationError, match="direct solver"):
         Eigenfrequency(solver=iterative)
+
+
+def test_eigensolver_settings_defaults_and_options() -> None:
+    settings = Eigenfrequency().eigensolver
+    assert settings == EigenSolverSettings()
+    assert (settings.tolerance, settings.max_iterations, settings.options) == (1e-10, 1000, ())
+    given = EigenSolverSettings(1e-8, 50, (("eps_ncv", "40"), ("st_type", "sinvert")))
+    assert given.option_map == {"eps_ncv": "40", "st_type": "sinvert"}
+    assert Eigenvalue(eigensolver=given).eigensolver is given
+
+
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ({"tolerance": 0}, "tolerance must be in"),
+        ({"tolerance": 1.0}, "tolerance must be in"),
+        ({"tolerance": "1e-8"}, "tolerance must be in"),
+        ({"max_iterations": 0}, "max_iterations must be a positive integer"),
+        ({"max_iterations": 2.0}, "max_iterations must be a positive integer"),
+        ({"options": (("-eps_ncv", "40"),)}, "without the leading dash"),
+        ({"options": (("", "40"),)}, "without the leading dash"),
+        ({"options": (("eps ncv", "40"),)}, "without spaces"),
+        ({"options": (("eps_ncv", "40"), ("eps_ncv", "20"))}, "eps_ncv more than once"),
+    ],
+)
+def test_eigensolver_settings_invariants(given: dict[str, object], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        EigenSolverSettings(**given)  # type: ignore[arg-type]

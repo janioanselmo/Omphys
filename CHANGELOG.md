@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Eigenvalue studies, settings and table (ADR 0051 PR 1, ticket `EIGEN_SLEPC`). The `solver` of an `eigenfrequency` or `eigenvalue` step takes `tolerance` (SLEPc `eps_tol`, default 1e-10), `max_iterations` (the eigensolver's, default 1000) and `options`, raw SLEPc/PETSc options without the leading dash set under the step's own prefix (an escape hatch, e.g. `{eps_ncv: 40}`); the settings used are copied to `manifest.json` under `engine.eigensolver`. Every run with eigenvalue steps writes `<name>_eigenvalues.csv`, one row per mode (study, step, physics, field, kind, mode, eigenvalue and unit, frequency, decay rate, time constant, load factor, residual, flag); the manifest's modes gain `flag`. Port: `EigenSolver.solve(a, b, request)`, `EigenRequest` gains `problem` (`EigenProblem`), `max_iterations` and `options`. Verified, serial and `mpirun -n 2` (equal to round-off): eigenvalues of the Laplacian through a generic `pde` (`damping: 1 s/m^2`) on the unit square, rates 1.92–2.01 (P1) and 3.81–3.99 (P2) on the first four, the double eigenvalue (1,2)/(2,1) as an eigenspace (exact modes left outside the computed span by 1.2e-4 to 1.4e-4 at h = 0.1, P2), unit cube 3π² to 4.6e-4 (rate 3.82); raw options that move the target change the modes found; the axial bar and cantilever of ADR 0028 unchanged. Docs: model file reference, "Eigenvalue steps".
+
 ## [1.0.1] - 2026-12-13
 
 Two features held back from 1.0.0 (author's decision, 2026-12-12).

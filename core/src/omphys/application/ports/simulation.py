@@ -350,6 +350,11 @@ class ModeSummary:
             return None
         return 1 / self.eigenvalue
 
+    @property
+    def flag(self) -> str:
+        """``rigid`` for a zero natural frequency, else empty (ADR 0051, section 6)."""
+        return "rigid" if self.kind == "eigenfrequency" and self.zero else ""
+
 
 @dataclass(frozen=True, slots=True)
 class SolveResult:

@@ -31,17 +31,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from omphys.application.ports.eigen import EigenPairs, EigenRequest
+from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenRequest
 from omphys.application.ports.simulation import MeshedGeometry, ModeSummary, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldRank, PhysicsSetup
 from omphys.domain.study import Eigenfrequency, EigenStep, Normalization
+from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
 
-TOLERANCE = 1e-10
-"""Relative tolerance of each eigenpair (SLEPc's ``eps_tol``)."""
+TOLERANCE = DEFAULT_EIGEN_TOLERANCE
+"""Relative tolerance of each eigenpair by default (SLEPc's ``eps_tol``); ``solver.tolerance``."""
 
 SHIFT_FRACTION = 1e-6
 """The default shift is ``-SHIFT_FRACTION`` times the largest diagonal ratio of K to M."""
@@ -61,12 +62,13 @@ RELATIVE_ZERO = 1e-8
 class SlepcEigenSolver:
     """SLEPc adapter of the ``EigenSolver`` port: shift-and-invert Krylov-Schur, MUMPS LU.
 
-    The problem is ``GHEP`` (``K`` symmetric, ``M`` symmetric positive
-    semi-definite). The options can be overridden from the command line with
-    the request's prefix (``-<prefix>eps_...``).
+    The problem is ``GHEP`` (``A`` symmetric, ``B`` symmetric positive
+    semi-definite). The request's options are set under its prefix before
+    ``setFromOptions`` and removed after the solve; the command line can still
+    override any of them (``-<prefix>eps_...``).
     """
 
-    def solve(self, stiffness: Any, mass: Any, request: EigenRequest) -> EigenPairs:
+    def solve(self, a: Any, b: Any, request: EigenRequest) -> EigenPairs:
         """Find the ``request.count`` eigenpairs closest to ``request.target``.
 
         Raises
@@ -81,14 +83,18 @@ class SlepcEigenSolver:
             msg = f"eigenvalue steps need slepc4py ({error}); see environment.yml"
             raise SimulationError(msg) from error
 
-        eps = SLEPc.EPS().create(stiffness.getComm())
+        eps = SLEPc.EPS().create(a.getComm())
+        database = PETSc.Options()
+        given = [f"{request.prefix}{name}" for name in request.options]
         try:
+            for name, value in request.options.items():
+                database.setValue(f"{request.prefix}{name}", value)
             eps.setOptionsPrefix(request.prefix)
-            eps.setOperators(stiffness, mass)
+            eps.setOperators(a, b)
             eps.setProblemType(SLEPc.EPS.ProblemType.GHEP)
             eps.setType(SLEPc.EPS.Type.KRYLOVSCHUR)
             eps.setDimensions(request.count, PETSc.DECIDE, PETSc.DECIDE)
-            eps.setTolerances(request.tolerance, 1000)
+            eps.setTolerances(request.tolerance, request.max_iterations)
             eps.setTarget(request.target)
             eps.setWhichEigenpairs(SLEPc.EPS.Which.TARGET_REAL)
             transform = eps.getST()
@@ -99,8 +105,8 @@ class SlepcEigenSolver:
             pc = ksp.getPC()
             pc.setType(PETSc.PC.Type.LU)
             pc.setFactorSolverType("mumps")
-            eps.setFromOptions()
             try:
+                eps.setFromOptions()
                 eps.solve()
             except PETSc.Error as error:
                 msg = f"the eigensolver failed (PETSc error {error.ierr})"
@@ -108,13 +114,15 @@ class SlepcEigenSolver:
             converged = int(eps.getConverged())
             pairs: list[tuple[float, Any]] = []
             for index in range(min(converged, request.count)):
-                vector = stiffness.createVecRight()
+                vector = a.createVecRight()
                 value = eps.getEigenpair(index, vector)
                 pairs.append((float(complex(value).real), vector))
         finally:
             eps.destroy()
+            for name in given:
+                database.delValue(name)
         pairs.sort(key=lambda pair: pair[0])
-        residuals = tuple(_residual(stiffness, mass, value, x) for value, x in pairs)
+        residuals = tuple(_residual(a, b, value, x) for value, x in pairs)
         return EigenPairs(
             tuple(value for value, _ in pairs),
             tuple(x for _, x in pairs),
@@ -123,16 +131,19 @@ class SlepcEigenSolver:
         )
 
 
-def _residual(stiffness: Any, mass: Any, value: float, x: Any) -> float:
-    """``||K x - lambda M x|| / ||lambda M x||`` (``||K x||`` when ``lambda M x`` is zero)."""
-    kx = stiffness.createVecLeft()
-    mx = mass.createVecLeft()
-    stiffness.mult(x, kx)
-    mass.mult(x, mx)
-    mx.scale(value)
-    scale = float(mx.norm())
-    kx.axpy(-1.0, mx)
-    return float(kx.norm()) / scale if scale > 0 else float(kx.norm())
+def _residual(a: Any, b: Any, value: float, x: Any) -> float:
+    """Return ``||A x - lambda B x|| / ||lambda B x||`` (``||A x||`` if ``lambda B x`` is 0)."""
+    ax = a.createVecLeft()
+    bx = b.createVecLeft()
+    a.mult(x, ax)
+    b.mult(x, bx)
+    bx.scale(value)
+    scale = float(bx.norm())
+    ax.axpy(-1.0, bx)
+    residual = float(ax.norm()) / scale if scale > 0 else float(ax.norm())
+    ax.destroy()
+    bx.destroy()
+    return residual
 
 
 def diagonal_ratio(stiffness: Any, mass: Any) -> float:
@@ -166,12 +177,17 @@ class ModeResult:
     notes : list of str
         Lines for the run summary (fewer modes than requested, axisymmetric or
         in-plane modes only, a note of the output).
+    settings : dict
+        The eigensolver settings used, for the manifest's ``engine.eigensolver``
+        list (ADR 0051, section 5): problem, tolerance, iteration limit,
+        options and the number of converged pairs.
     """
 
     files: list[Path] = field(default_factory=list)
     modes: list[ModeSummary] = field(default_factory=list)
     dofs: int = 0
     notes: list[str] = field(default_factory=list)
+    settings: dict[str, Any] = field(default_factory=dict)
 
 
 def solve_modes(
@@ -261,8 +277,29 @@ def solve_modes(
         target = step.target
         if target == 0:
             target = -SHIFT_FRACTION * ratio
-        request = EigenRequest(step.modes, target, TOLERANCE, f"omphys_{stem}_")
+        settings = step.eigensolver
+        request = EigenRequest(
+            step.modes,
+            target,
+            settings.tolerance,
+            f"omphys_{stem}_",
+            settings.max_iterations,
+            EigenProblem.SYMMETRIC_DEFINITE,
+            settings.option_map,
+        )
         pairs = (solver or SlepcEigenSolver()).solve(stiffness, mass, request)
+        result.settings = {
+            "study": where[0],
+            "step": where[1],
+            "physics": label,
+            "problem": request.problem.value,
+            "target": target,
+            "tolerance": request.tolerance,
+            "max_iterations": request.max_iterations,
+            "options": dict(request.options),
+            "prefix": request.prefix,
+            "converged": pairs.converged,
+        }
         largest = max((abs(v) for v in pairs.values), default=0.0)
         threshold = max(RELATIVE_ZERO * largest, ZERO_FRACTION * ratio)
         variable = setup.interface.variable(forms.field_name)

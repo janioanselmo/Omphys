@@ -44,6 +44,7 @@ from omphys.domain.study import (
     Eigenvalue,
     LinearSolver,
     Normalization,
+    SolverSettings,
     Stationary,
     TimeScheme,
     Transient,
@@ -332,9 +333,33 @@ def test_eigenvalue_step() -> None:
     assert defaults.model.studies[0].steps[0] == Eigenvalue()
 
 
+def test_eigenvalue_step_solver_settings() -> None:
+    solver = {
+        "tolerance": 1e-8,
+        "max_iterations": 200,
+        "options": {"eps_ncv": 40, "eps_conv_abs": True, "st_shift": 0.5, "eps_type": "lanczos"},
+    }
+    report = run(_eigen({"type": "eigenvalue", "solver": solver}))
+    assert report.ok, messages(report)
+    assert report.model is not None
+    [built] = report.model.studies[0].steps
+    assert isinstance(built, Eigenvalue)
+    assert (built.eigensolver.tolerance, built.eigensolver.max_iterations) == (1e-8, 200)
+    assert built.eigensolver.option_map == {
+        "eps_ncv": "40",
+        "eps_conv_abs": "true",
+        "st_shift": "0.5",
+        "eps_type": "lanczos",
+    }
+    assert built.solver == SolverSettings()  # max_iterations is the eigensolver's here
+
+
 @pytest.mark.parametrize(
     ("step", "message"),
     [
+        ({"type": "eigenvalue", "solver": {"tolerance": 2}}, "tolerance must be in"),
+        ({"type": "eigenvalue", "solver": {"options": {"-eps_ncv": 4}}}, "leading dash"),
+        ({"type": "eigenvalue", "solver": {"options": {"eps_ncv": [4]}}}, "options.eps_ncv"),
         ({"type": "eigenvalue", "modes": 0}, "modes must be a positive integer"),
         ({"type": "eigenvalue", "modes": "3"}, "studies.main.steps[0].eigenvalue.modes"),
         ({"type": "eigenvalue", "around": "1 m"}, "eigenvalue around"),

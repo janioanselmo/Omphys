@@ -13,7 +13,7 @@ from omphys.application.ports.documents import (
     Location,
     SourceDocument,
 )
-from omphys.application.ports.eigen import EigenPairs, EigenRequest, EigenSolver
+from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenRequest, EigenSolver
 from omphys.application.ports.module_source import DiscoveredModule, ModuleSource
 from omphys.application.ports.preview import GeometryPreview, GeometryPreviewer, PreviewWriter
 from omphys.application.ports.simulation import (
@@ -39,6 +39,7 @@ __all__ = [
     "DocumentParser",
     "DocumentReader",
     "EigenPairs",
+    "EigenProblem",
     "EigenRequest",
     "EigenSolver",
     "FieldSummary",
