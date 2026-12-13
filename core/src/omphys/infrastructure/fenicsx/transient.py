@@ -89,6 +89,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     restore,
     snapshot,
 )
+from omphys.infrastructure.fenicsx.user_state import ImplicitStates
 
 THETA = {TimeScheme.BACKWARD_EULER: 1.0, TimeScheme.CRANK_NICOLSON: 0.5}
 """Weight of the new time level in each scheme."""
@@ -487,6 +488,12 @@ class NewtonThetaStepper:
             jacobians=[scaled(j, theta_now) for j in jacobians] if exact else (),
         )
         self._bcs = system.bcs_by_block()
+        self.guess: Any = None
+        """Values (:func:`snapshot`) Newton starts the next step from, if set; then cleared.
+
+        The implicit coupling of the state variables (ADR 0042) solves a step
+        again from the same :math:`u^n` and starts Newton from the last solution.
+        """
 
     def __enter__(self) -> NewtonThetaStepper:
         """Return the stepper."""
@@ -528,6 +535,9 @@ class NewtonThetaStepper:
                     old_c.x.array[:] = c.x.array
                 else:
                     old_c.value = c.value
+        if self.guess is not None:  # a step solved again: from its last solution
+            restore(self.unknown, self.guess)
+            self.guess = None
         for function, bcs in zip(parts(self.unknown), self._bcs, strict=True):
             for bc in bcs:  # start Newton from the new Dirichlet values
                 bc.set(function.x.array)
@@ -571,6 +581,7 @@ def integrate(
     nonlocal_terms: Sequence[NonlocalTerm] = (),
     rate: Any = None,
     instants: Sequence[float] = (),
+    states: ImplicitStates | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -636,6 +647,10 @@ def integrate(
         Other instants (s) the march must land on, such as those of events
         (ADR 0043): steps end there too, ``observe`` is called there, and the
         output instants do not change.
+    states : ImplicitStates, optional
+        User state variables with ``coupling: implicit`` (ADR 0042): every step
+        (and half-step, and adaptive attempt) is solved again until they agree
+        with the field (:class:`_CoupledSteps`).
 
     Returns
     -------
@@ -709,28 +724,31 @@ def integrate(
             context.entity_maps,
         )
     startup = STARTUP_STEPS if theta != 1 else 0
+    marcher: ThetaStepper | NewtonThetaStepper | _CoupledSteps = stepper
+    if states:
+        marcher = _CoupledSteps(stepper, state, states)
     with stepper:
         if quasi_static:  # the first state solves the problem at the start of the span too
-            stepper.advance(times[0], QUASI_STATIC_STEP)
+            marcher.advance(times[0], QUASI_STATIC_STEP)
             if observe is not None:
                 observe(times[0], state)
             if write is not None:
                 write(times[0], state)
         if step.adaptive is not None and not quasi_static:
-            counts = _march_adaptive(stepper, step, state, theta, write, observe, instants)
+            counts = _march_adaptive(marcher, step, state, theta, write, observe, instants)
             if steps is not None:
                 steps.add(counts)
         else:
             number = 0
             for taken, (old, new) in enumerate(pairwise(marched), start=1):
                 if quasi_static:
-                    stepper.advance(new, QUASI_STATIC_STEP)
+                    marcher.advance(new, QUASI_STATIC_STEP)
                 elif taken <= startup:  # Rannacher: two backward Euler half-steps
                     half = (new - old) / 2
-                    stepper.advance(old + half, half, theta=1.0)
-                    stepper.advance(new, half, theta=1.0)
+                    marcher.advance(old + half, half, theta=1.0)
+                    marcher.advance(new, half, theta=1.0)
                 else:
-                    stepper.advance(new, new - old)
+                    marcher.advance(new, new - old)
                 if new not in outputs:  # an instant of an event, not an output (ADR 0043)
                     if observe is not None:
                         observe(new, state)
@@ -750,7 +768,48 @@ def integrate(
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
 
 
-def last_rate(stepper: ThetaStepper | NewtonThetaStepper, state: Any, rate: Any) -> None:
+class _CoupledSteps:
+    """A stepper whose every step is iterated with the implicit user state variables.
+
+    :meth:`advance` solves the step, and while the states do not agree with
+    the field (:meth:`ImplicitStates.solve`) puts :math:`u^n` back and solves it
+    again; Newton starts again from the last solution. Everything else is the
+    wrapped stepper's.
+    """
+
+    def __init__(
+        self, stepper: ThetaStepper | NewtonThetaStepper, state: Any, states: ImplicitStates
+    ) -> None:
+        """Wrap ``stepper``, whose state is ``state``."""
+        self.stepper = stepper
+        self.state = state
+        self.states = states
+
+    def __getattr__(self, name: str) -> Any:
+        """Read the wrapped stepper's attributes (``newton``, ``residual``, ...)."""
+        return getattr(self.stepper, name)
+
+    def advance(self, new_time: float, dt: float, theta: float | None = None) -> Any:
+        """Solve the step to ``new_time`` (s) together with the states (see the class)."""
+        start = snapshot(self.state)
+        stepper = self.stepper
+
+        def first() -> None:
+            stepper.advance(new_time, dt, theta)
+
+        def again() -> None:
+            if isinstance(stepper, NewtonThetaStepper):
+                stepper.guess = snapshot(self.state)
+            restore(self.state, start)
+            stepper.advance(new_time, dt, theta)
+
+        self.states.solve(new_time, first, again)
+        return self.state
+
+
+def last_rate(
+    stepper: ThetaStepper | NewtonThetaStepper | _CoupledSteps, state: Any, rate: Any
+) -> None:
     r"""Set ``rate`` to :math:`(u^{n+1} - u^n)/\Delta t` of the stepper's last step (ADR 0044).
 
     The backward difference of the last step (of its last half-step with
@@ -774,7 +833,7 @@ def _zero_mass(space: Any) -> Any:
 
 
 def _march_adaptive(
-    stepper: ThetaStepper | NewtonThetaStepper,
+    stepper: ThetaStepper | NewtonThetaStepper | _CoupledSteps,
     step: Transient,
     state: Any,
     theta: float,

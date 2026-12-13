@@ -69,7 +69,13 @@ from omphys.domain.physics.parameters import (
     check_parameters,
     dependence_listing,
 )
-from omphys.domain.physics.state import StateScheme, StateVariableSpec, affine_in
+from omphys.domain.physics.state import (
+    DEFAULT_COUPLING_TOLERANCE,
+    StateCoupling,
+    StateScheme,
+    StateVariableSpec,
+    affine_in,
+)
 from omphys.domain.physics.variables import (
     FieldRank,
     FieldVariable,
@@ -78,6 +84,7 @@ from omphys.domain.physics.variables import (
 )
 
 __all__ = [
+    "DEFAULT_COUPLING_TOLERANCE",
     "DEFAULT_DEGREE",
     "Aggregate",
     "BoundaryCondition",
@@ -118,6 +125,7 @@ __all__ = [
     "Severity",
     "Source",
     "SourceType",
+    "StateCoupling",
     "StateScheme",
     "StateVariableSpec",
     "StepRule",

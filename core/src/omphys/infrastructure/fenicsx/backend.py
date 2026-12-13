@@ -95,7 +95,11 @@ from omphys.infrastructure.fenicsx.transient import (
     integrate,
     integrate_second_order,
 )
-from omphys.infrastructure.fenicsx.user_state import prepare_user_states, user_states
+from omphys.infrastructure.fenicsx.user_state import (
+    implicit_states,
+    prepare_user_states,
+    user_states,
+)
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 
@@ -1063,6 +1067,7 @@ class FenicsxSolverBackend:
 
                     rate = None if quasi_static else fem.Function(forms.space)  # ADR 0044
 
+                    coupled_states = implicit_states([(context, partial(view.of, uh))])
                     with tracked:
                         tracked.start(step.span.start.si_value, view.of(uh))
                         integrate(
@@ -1084,8 +1089,11 @@ class FenicsxSolverBackend:
                             extra,
                             rate,
                             instants,
+                            coupled_states,
                         )
                         instant = step.span.end.si_value
+                        if coupled_states and notes is not None:
+                            notes.append(coupled_states.note((span.times[0], span.times[-1])))
                         if rate is not None:
                             states[label + RATE_KEY] = rate
                         kept = tracked.keep(instant)
