@@ -52,6 +52,8 @@ _POLL_S = 0.1
 
 _POPEN = subprocess.Popen  # the real class, even when a test replaces subprocess.Popen
 
+_WINDOWS = sys.platform == "win32"  # a variable: mypy checks both platforms' code
+
 # FreeCAD's own Python must not leak into the engine's (a conda Python 3.12+).
 _DROPPED_VARIABLES = ("PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONUSERBASE")
 
@@ -137,7 +139,7 @@ def _signal_group(process: Any, number: int) -> bool:
 
 def _kill_tree_windows(process: Any) -> bool:
     """End ``process`` and every process it started (Windows); ``False`` if that failed."""
-    if sys.platform != "win32" or not isinstance(process, _POPEN) or process.pid is None:
+    if not _WINDOWS or not isinstance(process, _POPEN) or process.pid is None:
         return False
     if process.poll() is not None:
         return False  # gone: its pid may already belong to another program
