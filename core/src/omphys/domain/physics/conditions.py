@@ -25,7 +25,9 @@ class BoundaryConditionKind(Enum):
         (e.g. a thermal contact resistance); the field is broken along the
         interface (ADR 0020). Only on interfaces.
 
-    Periodic conditions come with the physics that need them.
+    Periodic conditions are not boundary conditions: they are model-level
+    constraints between two boundaries (:class:`~omphys.domain.physics.PeriodicConstraint`,
+    ADR 0052).
     """
 
     DIRICHLET = "dirichlet"

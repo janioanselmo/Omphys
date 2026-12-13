@@ -304,6 +304,56 @@ class MeshDoc(_Strict):
     cell_shape: Literal["simplex", "hypercube"] = "simplex"
 
 
+# --------------------------------------------------------------------------- constraints
+
+
+class RotationDoc(_Strict):
+    """Rotation of a periodic constraint (ADR 0052): ``x_target = R (x_source - center) + center``.
+
+    ``angle`` has a unit (``"30 deg"``; a bare number is in rad); ``center`` has
+    lengths, one per coordinate. ``axis`` (three numbers) only in 3D; a 2D
+    rotation is about the out-of-plane axis.
+    """
+
+    angle: QuantityText
+    center: list[QuantityText] = Field(min_length=2, max_length=3)
+    axis: list[float] | None = Field(default=None, min_length=3, max_length=3)
+
+
+class PeriodicConstraintDoc(_Strict):
+    """A periodic (or antiperiodic) condition between outer boundaries (ADR 0052).
+
+    The field on ``target`` follows the field on ``source``:
+    ``u(x_target) = u(x_source)`` (``-u`` with ``antiperiodic: true``), where
+    the target point is the source point moved by exactly one of
+    ``translation`` (lengths, ``x_target = x_source + translation``) or
+    ``rotation``. ``physics`` restricts it to some physics (every physics on
+    both sides by default). For example::
+
+        constraints:
+          cell_x:
+            type: periodic
+            source: [left]
+            target: [right]
+            translation: ["1 cm", "0 cm"]
+    """
+
+    type: Literal["periodic"]
+    source: NameList = Field(min_length=1, json_schema_extra=picks("boundaries"))
+    target: NameList = Field(min_length=1, json_schema_extra=picks("boundaries"))
+    translation: list[QuantityText] | None = Field(default=None, min_length=1, max_length=3)
+    rotation: RotationDoc | None = None
+    physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
+    antiperiodic: bool = False
+
+    @model_validator(mode="after")
+    def _one_map(self) -> PeriodicConstraintDoc:
+        if (self.translation is None) == (self.rotation is None):
+            msg = "give exactly one of translation and rotation"
+            raise ValueError(msg)
+        return self
+
+
 # --------------------------------------------------------------------------- physics
 
 
@@ -810,8 +860,9 @@ PARAMETERS_JSON_SCHEMA: dict[str, Any] = {
 class ModelDoc(_Strict):
     """A model file.
 
-    ``parameters`` and ``sweep`` (ADR 0031) were added to ``schema_version: 1``
-    as optional blocks: every file written before them keeps its meaning.
+    ``parameters`` and ``sweep`` (ADR 0031) and ``constraints`` (ADR 0052) were
+    added to ``schema_version: 1`` as optional blocks: every file written before
+    them keeps its meaning.
     """
 
     schema_version: Literal[1]
@@ -823,6 +874,7 @@ class ModelDoc(_Strict):
     sweep: SweepDoc | None = None
     geometry: GeometryDoc
     mesh: MeshDoc = Field(default_factory=MeshDoc)
+    constraints: dict[str, PeriodicConstraintDoc] = Field(default_factory=dict)
     materials: dict[str, MaterialDoc] = Field(default_factory=dict)
     physics: dict[str, PhysicsDoc] = Field(min_length=1)
     couplings: dict[str, CouplingDoc] = Field(default_factory=dict)

@@ -95,6 +95,7 @@ from omphys.infrastructure.gmsh.csg import (
     build_shape,
     csg_plan,
 )
+from omphys.infrastructure.gmsh.periodic import set_periodic
 
 Side = Literal[
     "xmin", "xmax", "ymin", "ymax", "zmin", "zmax", "outer", "inner", "axis", "bottom", "top"
@@ -369,6 +370,11 @@ def _build(
     for name, side_list in spec.sides.items():
         tags = [sides[side] for side in side_list]
         gmsh.model.addPhysicalGroup(dimension - 1, tags, boundary_tags[name], name=name)
+    if model.constraints and not layers:  # matching meshes on periodic sides (ADR 0052)
+        named = {
+            name: [sides[side] for side in side_list] for name, side_list in spec.sides.items()
+        }
+        set_periodic(gmsh, model, dimension, named, 1e-6 * max(size))
     apply_mesh_settings(gmsh, model)
 
 

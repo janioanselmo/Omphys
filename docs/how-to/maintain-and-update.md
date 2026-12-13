@@ -32,7 +32,9 @@ then recreate the local environment (`bash scripts/setup-wsl.sh`).
 1. Read its release notes (`python/doc/source/release_notes.md` in the dolfinx
    repository): removed and changed APIs. Search our code for each removed name.
 2. Change the dolfinx version in `environment.yml`; PETSc, UFL, basix and FFCx follow
-   it. Regenerate `conda-lock.yml`.
+   it. `dolfinx_mpc` (periodic constraints, ADR 0052) is pinned to the same minor and
+   needs a conda-forge build for it: change its pin too, and wait for that build before
+   upgrading. Regenerate `conda-lock.yml`.
 3. Recreate the WSL environment and run `python -m pytest -m integration` serially and
    with `mpirun -n 2`; the MMS rates and analytical comparisons must not change.
 4. Record the upgrade in the changelog and in `environment.yml`'s "checked on" line.
