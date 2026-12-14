@@ -130,17 +130,17 @@ medido", no fim dos requisitos não funcionais.
 
 ### Estado medido (13/12/2026)
 
-Contagem sobre as tabelas acima, com Done = 1, Partial = ½ e Missing = 0 (entre parênteses, só
-os itens Done):
+Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
+e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 
-| Grupo | Itens | Done | Partial | Missing | Atendido |
-| --- | --- | --- | --- | --- | --- |
-| RF, prioridade M | 24 | 21 | 3 | 0 | 93,8 % (87,5 %) |
-| RF, prioridade S | 7 | 4 | 1 | 2 | 64,3 % (57,1 %) |
-| RF, prioridade C | 3 | 0 | 1 | 2 | 16,7 % (0 %) |
-| RF, total | 34 | 25 | 5 | 4 | 80,9 % (73,5 %) |
-| RNF | 12 | 7 | 4 | 1 | 75,0 % (58,3 %) |
-| Todos | 46 | 32 | 9 | 5 | 79,3 % (69,6 %) |
+| Grupo | Itens | Done | Partial | Missing | Atendido, só Done | Atendido, Partial = ½ |
+| --- | --- | --- | --- | --- | --- | --- |
+| RF, prioridade M | 24 | 21 | 3 | 0 | 87,5 % | 93,8 % |
+| RF, prioridade S | 7 | 4 | 1 | 2 | 57,1 % | 64,3 % |
+| RF, prioridade C | 3 | 0 | 1 | 2 | 0,0 % | 16,7 % |
+| RF, total | 34 | 25 | 5 | 4 | 73,5 % | 80,9 % |
+| RNF | 12 | 7 | 4 | 1 | 58,3 % | 75,0 % |
+| Todos | 46 | 32 | 9 | 5 | 69,6 % | 79,3 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,
