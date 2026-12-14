@@ -228,7 +228,8 @@ arc-length continuation.
 Eigenproblems have no manufactured solution in the usual sense; the rule is met by analytic
 spectra with **observed convergence rates** (eigenvalue error `O(h^{2p})` for smooth modes:
 2 for P1, 4 for P2) and, for the new form, a consistency check. Each test serial and
-`mpirun -n 2`, results equal to 1e-10 relative.
+`mpirun -n 2`, results equal to 1e-10 relative, about 1e-8 relative on slender bodies
+(see the note of 2026-12-13).
 
 1. **Laplacian, generic `pde`** (`eigenvalue`, `d_a = 1 s`, `c = 1`, Dirichlet): unit
    square `λ = π²(m² + n²)`, including the double eigenvalue (1,2)/(2,1) compared as an
@@ -244,14 +245,41 @@ spectra with **observed convergence rates** (eigenvalue error `O(h^{2p})` for sm
 5. **Prestressed frequencies:** pinned–pinned beam under axial load `P`, first mode
    `ω² = ω₀² (1 − P/P_cr)` (exact for Euler–Bernoulli); tension raises, compression lowers,
    `P = P_cr` gives `ω → 0`; beyond it the `unstable` flag.
-6. **Consistency of `K_σ`:** on a prestressed state, the Saint Venant–Kirchhoff tangent
-   minus the linear `K` equals the solid's `K_σ` to first order in the prestrain
-   (`‖·‖ = O(ε²)`, observed slope 2), and the hyperelastic path of §2 reproduces test 5.
+6. **Consistency of `K_σ`:** on a prestressed state `u₀ = ε w`, the Saint
+   Venant–Kirchhoff tangent minus the linear `K`, minus the initial-displacement stiffness
+   `K_u` (the terms linear in `∇u₀` of the strain variation) equals the solid's `K_σ` to
+   second order (`‖K_T − K − K_u − K_σ‖ = O(ε²)`, observed slope 2); without `K_u` the
+   difference is only `O(ε)` (see the note of 2026-12-13). The hyperelastic path of §2
+   reproduces test 5.
 7. **Modal mass:** on a small mesh with all modes, `Σ Γ_d²` equals the total mass to 1e-10;
    cantilever first mode `Γ²/m → 0.613` (Euler–Bernoulli).
 8. **Mixed solid:** at `ν = 0.3` the frequencies equal the displacement P2 ones within the
    discretisation error; at `ν = 0.4999` the first frequency stays within 1 % of the
    compressible limit trend (no locking) where P1 displacement locks.
+
+## Notes
+
+**2026-12-13, corrections decided by the author (Jânio) after PRs 1 and 3.**
+
+1. *Test 6.* As first written, "the tangent minus `K` equals `K_σ` to `O(ε²)`" is
+   false: the Saint Venant–Kirchhoff tangent at `u₀` is `K + K_σ + K_u + O(ε²)`, and the
+   initial-displacement stiffness `K_u` is itself `O(ε)`. The slope 2 is obtained only
+   after subtracting `K_u` too; without it the observed slope is 1. The item now says so,
+   and `modules/solid/tests/integration/test_solid_buckling.py` checks both slopes.
+2. *Serial and parallel.* The target "serial equals `mpirun -n 2` to 1e-10" holds for
+   compact bodies; on slender ones (the `L/h = 50` columns and beams of tests 4 and 5)
+   the conditioning of `K` grows like `(L/h)²` and the factorisations differ in their
+   pivot order, so the two runs agree to between 1e-9 and 1e-8 relative (PR 4 measured
+   7e-10 on the load factor and 1e-9 on `ω²/ω₀²` of the `L/h = 50` beam). The target is
+   1e-10 in general and about 1e-8 on slender bodies; no test asks the two runs, or a run
+   and a quantity computed from the same matrices by another path, to agree closer than
+   that.
+3. *PR 4 (`prestress: previous`).* For a nonlinear physics, the buckling step takes
+   `K = K_T(0)` and `K_σ ≈ K_T(u₀) − K_T(0)` (the change of the tangent from the unloaded
+   body to the reference load, extrapolated linearly in the load factor; it holds `K_u`
+   as well, `O(ε)` smaller than `K_σ`); a prestressed `eigenfrequency` step takes
+   `A = K_T(u₀)` as §2 says. A tangent must be symmetric for `GHEP`: a follower pressure
+   makes it non-symmetric and is refused with a message.
 
 ## Alternatives considered
 

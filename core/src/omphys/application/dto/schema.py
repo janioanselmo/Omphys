@@ -618,8 +618,9 @@ class TransientDoc(_Strict):
 class EigenfrequencyDoc(_Strict):
     """Natural frequencies and modes of second-order physics (ADR 0028).
 
-    ``prestress: previous`` (modes about the previous step's stress, ADR 0051)
-    is refused until it is offered; ``none`` is the default.
+    ``prestress: previous`` gives the modes about the previous step's solution
+    (its stress, or the tangent of a nonlinear physics; ADR 0051); ``none`` is
+    the default.
     """
 
     type: Literal["eigenfrequency"]

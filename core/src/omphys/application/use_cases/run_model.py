@@ -210,7 +210,8 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     decay mode adds ``decay_rate`` (1/s) and ``time_constant`` (s; ``None`` when the
     rate is zero); a buckling mode adds ``load_factor`` (ADR 0051, the factor on the
     previous step's loads, never a load); ``residual`` is the relative residual of
-    the pair and ``flag`` is ``rigid``, ``reversed`` or empty.
+    the pair and ``flag`` is ``rigid``, ``unstable`` (a negative ``omega^2`` under a
+    prestress, with ``frequency`` ``None``), ``reversed`` or empty.
     """
     entry: dict[str, Any] = {
         "study": mode.study,

@@ -646,7 +646,14 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
     lines = []
     for (study, step, physics, kind), found in groups.items():
         if kind == "eigenfrequency":
-            values = ", ".join("0 (rigid)" if m.zero else f"{m.frequency:.6g}" for m in found)
+            values = ", ".join(
+                "0 (rigid)"
+                if m.zero
+                else "unstable"
+                if m.frequency is None
+                else f"{m.frequency:.6g}"
+                for m in found
+            )
             lines.append(
                 f"{physics}: natural frequencies (study {study}, step {step}): {values} Hz"
             )

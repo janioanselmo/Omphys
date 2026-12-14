@@ -339,10 +339,18 @@ class ModeSummary:
 
     @property
     def frequency(self) -> float | None:
-        """Natural frequency ``sqrt(lambda) / (2 pi)`` in Hz; ``None`` for a decay rate."""
+        """Natural frequency ``sqrt(lambda) / (2 pi)`` in Hz.
+
+        ``None`` for a decay rate or a load factor, and for a negative
+        ``omega^2`` (a prestress beyond a buckling load, flagged ``unstable``).
+        """
         if self.kind != "eigenfrequency":
             return None
-        return 0.0 if self.zero else math.sqrt(max(self.eigenvalue, 0.0)) / (2 * math.pi)
+        if self.zero:
+            return 0.0
+        if self.eigenvalue < 0:
+            return None
+        return math.sqrt(self.eigenvalue) / (2 * math.pi)
 
     @property
     def time_constant(self) -> float | None:
@@ -358,13 +366,17 @@ class ModeSummary:
 
     @property
     def flag(self) -> str:
-        """``rigid`` (zero natural frequency), ``reversed`` (negative load factor) or empty.
+        """``rigid``, ``unstable``, ``reversed`` or empty.
 
-        ADR 0051, section 6: a negative load factor buckles the body under the
-        reversed reference loads.
+        ``rigid``: a zero natural frequency; ``unstable``: a negative
+        ``omega^2`` (a prestress beyond a buckling load); ``reversed``: a
+        negative load factor, which buckles the body under the reversed
+        reference loads (ADR 0051, sections 3 and 6).
         """
         if self.kind == "eigenfrequency" and self.zero:
             return "rigid"
+        if self.kind == "eigenfrequency" and self.eigenvalue < 0:
+            return "unstable"
         if self.kind == "buckling" and self.eigenvalue < 0:
             return "reversed"
         return ""
