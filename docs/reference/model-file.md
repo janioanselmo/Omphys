@@ -602,15 +602,18 @@ target values are set back from the source after every linear solve and every
 Newton iterate, and the field written, probed and read by other physics is an
 ordinary field of the physics' space. The formulations do not change.
 
-- **Available now:** stationary steps of a single physics with a scalar field,
+- **Available now:** stationary and transient steps of a single physics,
   linear or nonlinear (Newton's method, with its pseudo-transient
-  continuation), translations, several constraints on one physics (a cell
-  periodic in x and y: a target edge or corner follows the one source edge or
-  corner; their targets must be planar), serial and MPI.
-- **Refused with a message, for now:** transient and eigenvalue steps, coupled
-  physics, vector fields (displacement), mixed formulations, rotations,
-  `antiperiodic: true`, physics with non-local terms, fields broken on contact
-  interfaces.
+  continuation): the θ schemes (backward Euler, Crank-Nicolson, adaptive
+  steps, quasi-static physics) and generalized-alpha (elastodynamics, linear
+  or with Newton's method); scalar fields and vector fields (a displacement:
+  every component of the target follows the source); translations; several
+  constraints on one physics (a cell periodic in x and y: a target edge or
+  corner follows the one source edge or corner; their targets must be planar);
+  serial and MPI.
+- **Refused with a message, for now:** eigenvalue steps, coupled physics,
+  mixed formulations, rotations, `antiperiodic: true`, physics with non-local
+  terms, fields broken on contact interfaces.
 - Meshes read from a file are used as given: when the two sides do not match,
   each target node follows an interpolation of the source field (several
   masters, with their weights). Before solving, the backend checks that the map
@@ -626,14 +629,21 @@ ordinary field of the physics' space. The formulations do not change.
   boundaries: their degrees of freedom are eliminated. Flows computed from the
   gradient are.
 
-Verification (heat, serial and `mpirun -n 2`): a manufactured solution periodic
+Verification (serial and `mpirun -n 2`). Stationary heat: a manufactured solution periodic
 in x with a nonzero normal derivative on the periodic sides converges at L² rate
 2.18 (P1) and 3.13 (P2) and H¹ rate 1.09 and 2.05, with a constant or a
 temperature-dependent conductivity; in 3D, periodic in x and y, P2 gives 3.12
 and 1.98; a periodic strip heated by `q₀ (1 + cos αx)` or `q₀ (1 + sin αx)`
 matches the closed-form solution to 4e-3 K on a P2 mesh of 6 cm cells (wave
 amplitude 12.7 K); on a mesh file with 8 and 11 facets on the two sides the
-error is 2.4e-2 K and falls to 4.1e-3 K when both are halved.
+error is 2.4e-2 K and falls to 4.1e-3 K when both are halved. Transient (heat): with a
+solution periodic in x that P3 holds exactly, the time rates are 0.98 (backward
+Euler) and 2.07 (Crank-Nicolson), also with k(T); the L² space rates of a
+transient MMS are 2.18 (P1) and 3.13 (P2); a decaying mode of a periodic strip
+matches its closed form to 1.5e-3 K. Vector (linear elasticity, plane strain,
+periodic in x): L² rates 2.13 (P1) and 3.19 (P2), H¹ 1.09 and 2.08, both sides
+equal to round-off; generalized-alpha time rate 1.99; a neo-Hookean strip with
+`spectral_radius: 1` keeps `kinetic + strain` to 5e-13.
 
 ## Time stepping
 

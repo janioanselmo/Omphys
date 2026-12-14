@@ -297,14 +297,40 @@ def snapshot(u: Any) -> list[Any]:
 
 
 def restore(u: Any, values: Sequence[Any]) -> None:
-    """Put back values taken by :func:`snapshot` (or the arrays of another field)."""
+    """Put back values taken by :func:`snapshot` (or the arrays of another field).
+
+    Arrays of another length come from a function of a space that numbers the
+    owned degrees of freedom alike but has other ghosts (the constrained space
+    of a periodic condition, ADR 0052): only the owned values are copied, and
+    the ghosts are left as they were (whether the lengths differ can change from
+    one process to another, so no collective update is made here; use
+    :func:`copy_field` between functions).
+    """
     for p, v in zip(parts(u), values, strict=True):
-        p.x.array[:] = v
+        if len(v) == len(p.x.array):
+            p.x.array[:] = v
+            continue
+        space = p.function_space
+        owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+        p.x.array[:owned] = v[:owned]
 
 
 def copy_field(target: Any, source: Any) -> None:
-    """Copy the values of ``source`` into ``target``, block by block."""
-    restore(target, [p.x.array for p in parts(source)])
+    """Copy the values of ``source`` into ``target``, block by block.
+
+    Between functions of different spaces that number the owned degrees of
+    freedom alike (a field and the unknown on the constrained space of a
+    periodic condition, ADR 0052) the owned values are copied and the ghosts
+    of ``target`` updated, on every process alike.
+    """
+    for t, s in zip(parts(target), parts(source), strict=True):
+        if t.function_space is s.function_space:
+            t.x.array[:] = s.x.array
+            continue
+        space = t.function_space
+        owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+        t.x.array[:owned] = s.x.array[:owned]
+        t.x.scatter_forward()
 
 
 class NewtonSolver:
