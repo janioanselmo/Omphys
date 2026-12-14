@@ -12,7 +12,8 @@ import pytest
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
-from omphys_gui.model.geometry import Pick, Preview, Proposal
+from omphys_gui.model.geometry import Pick, Preview, PreviewOutcome, Proposal
+from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
@@ -100,6 +101,41 @@ def test_the_list_shows_the_names_and_picks_them(qtbot: QtBot) -> None:
     assert "no boundary name" in view.status.text()
     view.highlight_names("regions", ("plate",))
     assert view.highlighted == (0, 1)
+
+
+def test_too_old_an_opengl_keeps_the_view_off_and_the_list_picking(qtbot: QtBot) -> None:
+    """A driver below OpenGL 3.2 (remote desktop, no GPU driver): no VTK window, no crash."""
+    old = GraphicsCheck(
+        ok=False, reason="the driver offers OpenGL 1.1, GDI Generic", version=(1, 1)
+    )
+    view = GeometryView(render=True, graphics=old)
+    qtbot.addWidget(view)
+    picks: list[Pick] = []
+    view.picked.connect(picks.append)
+    view.show_preview(_square())
+    assert not view.rendering
+    assert view.plotter is None
+    assert view.graphics == old
+    assert "OpenGL 1.1, GDI Generic" in view.placeholder.text()
+    assert "needs OpenGL 3.2" in view.placeholder.text()
+    assert view.status.text().startswith("3D view off:")
+    view.names.itemActivated.emit(view.names.topLevelItem(1).child(1), 0)
+    assert picks[-1].boundary == "top"
+    view.show_preview(_square())  # asked once: the next preview does not ask again
+    assert not view.rendering
+
+
+def test_the_main_window_logs_the_opengl_found(
+    qtbot: QtBot, complete_schema: dict[str, Any], examples: Path
+) -> None:
+    old = GraphicsCheck(ok=False, reason="turned off by OMPHYS_GUI_3D=off")
+    main = MainWindow(schema=complete_schema, live_validation=False, graphics=old)
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    main._previewed(main._preview_generation, PreviewOutcome(_square(), (), 0.1))
+    log = main.log.toPlainText()
+    assert "No 3D view: turned off by OMPHYS_GUI_3D=off" in log
+    assert not main.view.rendering
 
 
 @pytest.fixture
@@ -236,7 +272,8 @@ def test_a_model_that_does_not_validate_says_why_there_is_no_preview(
 def test_a_click_on_the_view_picks_the_face_under_the_mouse(
     qtbot: QtBot, complete_schema: dict[str, Any], examples: Path
 ) -> None:
-    main = MainWindow(schema=complete_schema, live_validation=False)
+    ok = GraphicsCheck(ok=True, reason="vtk_renders() drew in Qt")
+    main = MainWindow(schema=complete_schema, live_validation=False, graphics=ok)
     qtbot.addWidget(main)
     main.confirm_discard = lambda: True  # type: ignore[method-assign]
     main.resize(1200, 800)

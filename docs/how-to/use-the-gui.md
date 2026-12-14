@@ -1,8 +1,11 @@
 # Use the Omphys GUI (preview)
 
 `omphys-gui` (import `omphys_gui`) is the desktop interface of Omphys planned in
-[ADR 0036](../adr/0036-own-graphical-interface.md): PySide6 (Qt) and PyVista. It is being built in the milestones of that ADR and is a **preview**:
-this page grows with each step of milestone M1 (build, validate and run a model).
+[ADR 0036](../adr/0036-own-graphical-interface.md): PySide6 (Qt) and PyVista. It is a
+**preview**: milestone M1 of that ADR (build, validate and run a model) is in, and it is
+published to try it and to collect problems; results in the GUI come with milestone M2,
+the first full release of the GUI. Until then the results open in ParaView. See
+[Known limitations](#known-limitations) and [Report a problem](#report-a-problem).
 
 What it does now (the steps of milestone M1: build, validate and run):
 
@@ -73,8 +76,14 @@ A dialog asks the boundary's name (`face_<n>` by default); `geometry.boundaries`
 selector are written, with the file's comments kept, and the name goes into the field. A face
 between two solids is an interface, not a boundary: it is not proposed.
 
-If the 3D view cannot start (no OpenGL, a remote desktop without it), the view says so and the
-list of names still picks.
+**OpenGL.** The 3D view (VTK) needs OpenGL 3.2 or later. Before it draws for the first
+time, the GUI checks that in a separate process (`python -m omphys_gui.view3d.glprobe`), so
+that a driver offering less (a remote desktop, a virtual machine, *Microsoft Basic Display
+Adapter*, a very old driver) cannot end the GUI. If the check fails, the view stays off and
+says why (the OpenGL version and renderer found), and the list of names still picks; the
+*Log* names the OpenGL found either way. `python -m omphys_gui --check-graphics` runs the
+same check from a terminal (exit code 0 when the view can draw). The environment variable
+`OMPHYS_GUI_3D` overrides it: `off` keeps the view off, `on` draws without checking.
 
 ## The engine
 
@@ -108,17 +117,104 @@ kept; the YAML tab shows them.
 
 ## Install and start
 
-From the repository (it is not on PyPI yet), with the development environment:
+The GUI is a Python package (Python 3.12 or later) with the modules whose forms it shows; it
+imports Omphys and its modules but never the FEM engine: runs go to the engine as a separate
+process, through [`omphys-runner`](run-the-engine-from-python.md). So install the engine
+first ([Windows: WSL](use-on-windows.md), [Linux](install-on-linux.md), or Docker), then the
+GUI on the desktop, with pip in a virtual environment:
 
 ```console
-$ uv sync
-$ uv run omphys-gui examples/bio/muscle_slab/model.yaml
+$ python -m venv omphys-gui-env
+$ omphys-gui-env\Scripts\activate          # Linux and macOS: source omphys-gui-env/bin/activate
+$ pip install omphys-gui omphys-heat omphys-electric omphys-solid omphys-species omphys-pde omphys-multiphysics omphys-bio
+$ omphys-gui
 ```
 
-or `python -m omphys_gui [model.yaml]` in an environment where `pip install -e core -e runner
--e gui` (and the modules) ran. The GUI imports Omphys and its modules but never the FEM engine:
-runs will go to the engine as a separate process, through
-[`omphys-runner`](run-the-engine-from-python.md).
+or with [uv](https://docs.astral.sh/uv/), as a tool of its own:
+
+```console
+$ uv tool install omphys-gui --with omphys-heat --with omphys-bio   # and the other modules
+$ omphys-gui model.yaml
+```
+
+The GUI's modules should be the engine's version: *Check engine* warns when they differ.
+On Windows `omphys-gui` opens no console; `python -m omphys_gui [model.yaml]` does the same
+with one (useful to see errors), and `python -m omphys_gui --version` prints the version.
+
+**Point it at the engine.** *Run → Engine settings...*:
+
+- **Windows, engine in WSL** (the [installer](use-on-windows.md) made the `Omphys`
+  distribution): the installer wrote `%APPDATA%\Omphys\engine.json`, and the GUI reads it;
+  nothing to type. Without the installer, choose the mode `wsl` and give the distribution
+  (`Ubuntu-24.04`, say) and, if Omphys is in a micromamba environment there, its name.
+- **Linux, native engine:** the [Linux installer](install-on-linux.md) writes the engine file
+  too; or mode `native` and the `omphys` command (its full path if it is not on `PATH`).
+- **Docker:** mode `docker` and the image (`ghcr.io/janioanselmo/omphys:<version>`).
+
+Then *Check engine*: it runs `omphys --version` there and says the engine's version.
+
+From the repository, with the development environment: `uv sync`, then
+`uv run omphys-gui examples/bio/muscle_slab/model.yaml`.
+
+## Known limitations
+
+What the preview does not do yet (ADR 0036, milestones M2 and M3):
+
+- **Results:** not shown in the GUI. The engine writes them next to the model (XDMF,
+  `manifest.json`); open them in [ParaView](https://www.paraview.org) (reader *XDMF3*).
+- **Sweeps:** a model with a `sweep:` block runs (`omphys sweep`), but the sweep is set up
+  in the YAML, not in a form, and its table is not shown.
+- **Picking:** one face or region per click; no selection by rectangle, and interfaces are
+  not proposed for an unnamed face between two solids.
+- **The 3D view only previews a model that validates** (the preview of the geometry alone is
+  planned).
+- **Installer:** no Windows `.exe` with the GUI yet; it is installed with pip or uv.
+- **Tried on:** Windows 11 and Ubuntu 24.04 in CI (offscreen Qt, no real display). A machine
+  without a dedicated GPU (Intel UHD) has OpenGL 4.5 or 4.6, enough for the 3D view; please
+  report what you see.
+
+## Report a problem
+
+Open a bug report at <https://github.com/janioanselmo/Omphys/issues/new/choose> with a title
+starting `[GUI]`, and give: the GUI's version (`python -m omphys_gui --version`); the system
+(Windows 11, Ubuntu ...); the engine mode (WSL, native, Docker) and *Check engine*'s
+answer; the first lines of the *Log* panel (they name the OpenGL found); what you did and
+what happened, with a screenshot if it is about the window; the model file if you can share
+it. If the GUI closes by itself, start it with `python -m omphys_gui` in a terminal and copy
+the last lines it printed.
+
+## Try the preview: a short manual check
+
+About 15 minutes, on the machine where the GUI will be used (a notebook with integrated
+graphics included). Each step says what to expect; a step that does not do that is a
+problem to report.
+
+1. **Install** as in [Install and start](#install-and-start), with all the modules.
+   `python -m omphys_gui --version` prints `omphys-gui X.Y.Z (preview)`.
+2. **OpenGL:** `python -m omphys_gui --check-graphics` prints `3D view: OpenGL 4.x, <your
+   graphics>` and ends with exit code 0 (on an Intel UHD: OpenGL 4.5 or 4.6, about 10 s the
+   first time). If it says *No 3D view*, keep going: the rest must work without the view.
+3. **Open:** get the examples (`git clone https://github.com/janioanselmo/Omphys` or the
+   source archive of the release) and open `examples/bio/muscle_slab/model.yaml` (Ctrl+O).
+   The tree shows the model; the log says *Forms ready.* after a few seconds.
+4. **Forms:** select a boundary condition in the tree, change a value with a unit (25 degC
+   → K converts it); the YAML tab shows the change with the comments kept.
+5. **Validation:** in the YAML tab, misspell a boundary name. Within a second the *Problems*
+   panel shows an error with its line; double-click goes there. Undo the change: it goes.
+6. **3D view:** the geometry appears coloured by region (two seconds or so); *Colour by →
+   Boundaries*; rotate with a drag; click a face: the status line says what was picked.
+   With a boundary condition's form open, the click adds its boundary to the field. The
+   first log lines name the OpenGL found.
+7. **Engine:** *Run → Engine settings...*, then *Check engine*: the engine's version, and a
+   warning only if it differs from the GUI's.
+8. **Run:** F5. The status bar shows the phase and a progress bar, the log the engine's
+   output; it ends with the run's result. Run again and abort it (Shift+F5): it stops in a
+   few seconds and nothing of the run is left in the Task Manager (`omphys`, `mpirun`,
+   `python`).
+9. **Results:** open the `.xdmf` written next to the model in ParaView (*XDMF3* reader).
+10. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
+
+Write down for each step: works, works with a remark, or fails (with the log lines).
 
 ## Keyboard
 
