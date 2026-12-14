@@ -14,7 +14,7 @@ Documento de projeto completo: `docs/explanation/architecture.md`.
 Decisões: `docs/adr/` (0001–0053 aceitas; em 13/12/2026: 0050, ferramentas open source de terceiros por
 classe de licença; 0051, extensões do estudo de autovalores; 0052, condições periódicas;
 0053, co-simulação com o preCICE).
-**Pré-aprovação (Jânio, 09/12/2026):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
+**Pré-aprovação (Jânio, 09/12/2026; mantida depois da v1.0 em 13/12/2026: *"pode mesclar os PRs com CI verde"*, *"Libero a edição do CLAUDE.md"*):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
 aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para perguntar.
 
 ## Situação atual

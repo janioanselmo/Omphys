@@ -37,6 +37,8 @@ def test_constraints_without_dolfinx_mpc(monkeypatch: pytest.MonkeyPatch) -> Non
         require_constraints_support(_model(periodic()))
     assert str(error.value) == MISSING
     assert "conda install -c conda-forge dolfinx_mpc" in MISSING
+    assert "win-64" in MISSING
+    assert "WSL" in MISSING
 
 
 def test_constraints_with_dolfinx_mpc_go_on(monkeypatch: pytest.MonkeyPatch) -> None:
