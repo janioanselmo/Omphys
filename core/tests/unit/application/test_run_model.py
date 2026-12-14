@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -448,6 +448,45 @@ def test_eigenvalue_table_is_written_with_the_modes(model_file: Path, tmp_path: 
     assert rows[0][9:11] == [0.0, ""]  # a zero rate: no time constant
     assert [m["flag"] for m in report.manifest["modes"]] == ["", ""]
     _run(model_file, tmp_path / "plain")  # no modes, no table writer: nothing written
+
+
+class Provenance:
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], list[str]]] = []
+
+    def describe(self, physics: Sequence[str], couplings: Sequence[str]) -> Mapping[str, Any]:
+        self.calls.append((list(physics), list(couplings)))
+        return {
+            "core": {"distribution": "omphys", "version": "9.9.9", "commit": "c" * 40},
+            "modules": [{"distribution": "omphys-heat", "version": "1.0.0"}],
+        }
+
+
+def test_manifest_records_the_provenance_of_core_and_modules(
+    model_file: Path, tmp_path: Path
+) -> None:
+    source = Provenance()
+    report = run_model(
+        model_file,
+        tmp_path,
+        reader=YamlDocumentReader(),
+        catalog=EntryPointPhysicsCatalog(),
+        materials=YamlMaterialLibrary(()),
+        mesher=Mesher(),
+        solver=Solver(),
+        manifest_writer=Writer(),
+        core_version="9.9.9",
+        clock=Clock(),
+        provenance=source,
+    )
+    assert source.calls == [(["heat_transfer"], [])]
+    provenance = report.manifest["provenance"]
+    assert provenance["core"]["commit"] == "c" * 40
+    assert provenance["modules"][0]["distribution"] == "omphys-heat"
+
+
+def test_manifest_without_provenance_source_has_no_entry(model_file: Path, tmp_path: Path) -> None:
+    assert "provenance" not in _run(model_file, tmp_path).manifest
 
 
 def test_manifest_without_probes_has_no_probe_section(model_file: Path, tmp_path: Path) -> None:
