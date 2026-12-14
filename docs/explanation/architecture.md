@@ -70,59 +70,84 @@ e meios porosos.
 
 Prioridade: M = obrigatório, S = desejável, C = se der tempo.
 
-| ID | Contexto | Requisito | Prior. | Fase |
-| --- | --- | --- | --- | --- |
-| RF-01 | Geometria | Gerar geometrias primitivas (caixa, cilindro, esfera, união e subtração) via Gmsh, em 1D, 2D, 2D axissimétrico e 3D | M | 1 |
-| RF-02 | Geometria | Importar malhas (.msh, .xdmf) e geometrias CAD em STEP, IGES, BREP e STL (OpenCASCADE, pelo Gmsh) | M | 1 |
-| RF-03 | Geometria | Nomear regiões e contornos por tags físicas, usados em todo o modelo | M | 1 |
-| RF-04 | Geometria | Relatório de qualidade de malha | S | 2 |
-| RF-05 | Geometria | Refinamento local por região ou distância a uma entidade | S | 2 |
-| RF-06 | Geometria | Importar malhas geradas a partir de imagens (tomografia, ressonância, micro-CT) por ferramenta externa | C | 4 |
-| RF-07 | Materiais | Biblioteca de materiais versionada e organizada por área, cada propriedade com unidade e referência | M | 1 |
-| RF-08 | Materiais | Propriedades constantes, tabeladas, anisotrópicas ou dependentes de variáveis (T, \|E\|, deformação) | M | 2 |
-| RF-09 | Materiais | Atribuir materiais a regiões e sobrescrever propriedades no modelo | M | 1 |
-| RF-10 | Módulos | Registrar módulos como plugins (entry points) | M | 1 |
-| RF-11 | Módulos | Cada módulo declara variáveis, parâmetros, condições de contorno, acoplamentos e benchmarks | M | 1 |
-| RF-12 | Módulos | `omphys modules` lista módulos instalados, versões e problemas | S | 2 (feito na fase 0) |
-| RF-13 | Física | Transferência de calor (condução, convecção, radiação de superfície, fontes) | M | 1 |
-| RF-14 | Física | Correntes elétricas e eletrostática | M | 2 |
-| RF-15 | Física | Mecânica dos sólidos: elástica linear e hiperelástica | M | 2 |
-| RF-16 | Física | Transporte de espécies (difusão, convecção, reação) | M | 3 |
-| RF-17 | Física | PDE em forma de coeficientes definida no YAML | M | 3 |
-| RF-18 | Física | Condições de contorno: Dirichlet, Neumann, Robin, periódica, contato entre regiões | M | 1 |
-| RF-19 | Acoplamento | Aquecimento Joule, expansão térmica, propriedades dependentes de outro campo | M | 2 |
-| RF-20 | Aplicação | Módulo biomédico: biocalor de Pennes, dano de Arrhenius, eletroporação, tecidos | M | 3 |
-| RF-21 | Estudo | Estacionário, transiente (passo fixo e adaptativo) e autovalores | M | 1 |
-| RF-22 | Estudo | Varredura paramétrica | S | 3 |
-| RF-23 | Estudo | Acoplamento monolítico e segregado | M | 2 |
-| RF-24 | Execução | Serial e paralelo (MPI) com o mesmo arquivo | M | 2 |
-| RF-25 | Resultados | Exportar campos em XDMF/VTX para o ParaView | M | 1 |
-| RF-26 | Resultados | Sondas e grandezas derivadas (integrais, máximos, fluxos, energias) | M | 2 |
-| RF-27 | Resultados | Gráficos e relatório automático por execução | S | 3 |
-| RF-28 | Interfaces | CLI: `validate`, `run`, `report`, `bench` | M | 1 |
-| RF-29 | Interfaces | API Python pública e estável | M | 1 |
-| RF-30 | Interfaces | Interface gráfica sobre a mesma API | C | 5 |
-| RF-31 | Geometria | Preservar nomes de sólidos e faces do CAD como regiões e contornos, com relatório do mapeamento | M | 2 |
-| RF-32 | Geometria | Adaptador FreeCAD opcional: ler `.FCStd` com rótulos e grupos | S | 2 |
-| RF-33 | Geometria | Parâmetros da planilha do FreeCAD como parâmetros de varredura | C | 3 |
-| RF-34 | Interfaces | Workbench do FreeCAD: selecionar faces, atribuir materiais e condições, exportar YAML e rodar | S | 4 |
+Estado: Done (feito, com teste), Partial (em parte; o que falta está na célula) ou Missing
+(ausente), conferido no código e nos testes da `main` em 13/12/2026; percentuais em "Estado
+medido", no fim dos requisitos não funcionais.
+
+| ID | Contexto | Requisito | Prior. | Fase | Estado | Prova (conferida no código em 13/12/2026) |
+| --- | --- | --- | --- | --- | --- | --- |
+| RF-01 | Geometria | Gerar geometrias primitivas (caixa, cilindro, esfera, união e subtração) via Gmsh, em 1D, 2D, 2D axissimétrico e 3D | M | 1 | Done | PRs #12, #56, #244 (ADR 0046); `core/tests/unit/infrastructure/test_gmsh_primitives.py`, `core/tests/integration/test_gmsh_csg.py`, `modules/heat/tests/integration/test_heat_axisymmetric.py`; `docs/how-to/build-a-geometry-from-shapes.md` |
+| RF-02 | Geometria | Importar malhas (.msh, .xdmf) e geometrias CAD em STEP, IGES, BREP e STL (OpenCASCADE, pelo Gmsh) | M | 1 | Partial | .msh (#14), STEP/IGES/BREP (#11, #43), STL (#45): `core/tests/unit/infrastructure/test_gmsh_meshfile.py`, `test_gmsh_cad.py`, `test_gmsh_stl.py`; `docs/reference/model-file.md` (Geometry source). **Falta:** ler malha `.xdmf` (`meshfile.py` aceita só `.msh`) |
+| RF-03 | Geometria | Nomear regiões e contornos por tags físicas, usados em todo o modelo | M | 1 | Done | PR #14, ADR 0014; `core/tests/unit/domain/test_geometry.py`, `core/tests/unit/domain/test_model.py`; `docs/reference/model-file.md` |
+| RF-04 | Geometria | Relatório de qualidade de malha | S | 2 | Missing | Nenhum código mede a qualidade das células (só `cells` e `vertices` no manifesto) |
+| RF-05 | Geometria | Refinamento local por região ou distância a uma entidade | S | 2 | Missing | Só `mesh.max_size`/`min_size` globais (#39; `core/tests/integration/test_gmsh_mesh_size.py`); `MeshSpec` diz "comes in phase 2" |
+| RF-06 | Geometria | Importar malhas geradas a partir de imagens (tomografia, ressonância, micro-CT) por ferramenta externa | C | 4 | Missing | Sem leitor além do `.msh` e sem guia; uma malha de imagem só entra se a ferramenta externa gravar `.msh` com grupos físicos |
+| RF-07 | Materiais | Biblioteca de materiais versionada e organizada por área, cada propriedade com unidade e referência | M | 1 | Done | PR #152; 16 materiais em `data/materials/` (5 áreas); `core/tests/unit/infrastructure/test_material_data.py`, `test_material_library.py`; `docs/reference/materials.md` |
+| RF-08 | Materiais | Propriedades constantes, tabeladas, anisotrópicas ou dependentes de variáveis (T, \|E\|, deformação) | M | 2 | Done | Tabelas #15, #54; expressões em campos #243 (ADR 0045, \|E\| por `norm(grad(V))`); tensores #259 (ADR 0048); deformação pelas leis hiperelásticas #153; `core/tests/unit/domain/test_materials_tensor.py`, `modules/electric/tests/integration/test_electric_material_expressions.py`; `docs/how-to/model-an-anisotropic-material.md` |
+| RF-09 | Materiais | Atribuir materiais a regiões e sobrescrever propriedades no modelo | M | 1 | Done | PR #10; `core/tests/unit/application/test_validate_model.py` (`test_library_material_with_overrides_and_default_reference`); `docs/reference/model-file.md` |
+| RF-10 | Módulos | Registrar módulos como plugins (entry points) | M | 1 | Done | Fase 0, ADR 0008 e 0012; `core/tests/unit/infrastructure/test_entry_points.py`, `core/tests/unit/domain/test_registry.py`; `docs/how-to/create-a-module.md` |
+| RF-11 | Módulos | Cada módulo declara variáveis, parâmetros, condições de contorno, acoplamentos e benchmarks | M | 1 | Done | ADR 0012, benchmarks por módulo #242 (ADR 0047); `modules/*/tests/test_*_manifest.py`, `core/tests/unit/domain/test_benchmarks.py`; `docs/how-to/create-a-module.md` |
+| RF-12 | Módulos | `omphys modules` lista módulos instalados, versões e problemas | S | 2 (feito na fase 0) | Done | `core/tests/unit/application/test_list_modules.py`; passo `omphys modules` no CI; `docs/reference/cli.md` |
+| RF-13 | Física | Transferência de calor (condução, convecção, radiação de superfície, fontes) | M | 1 | Done | PRs #10, #11, #72, #91, #100, #116, #119 (radiação entre superfícies, ADR 0022), #207 (advecção); `modules/heat/tests/integration/test_heat_mms.py`, `test_heat_radiation.py`, `test_heat_transient.py`; `docs/theory/heat-transfer.md` |
+| RF-14 | Física | Correntes elétricas e eletrostática | M | 2 | Done | PRs #73, #239 (ADR 0044), #256 (ADR 0049); `modules/electric/tests/integration/test_electric_mms.py`, `test_electrostatics_mms.py`, `test_electric_eqs_mms.py`; `docs/theory/electric-currents.md`, `docs/theory/electrostatics.md` |
+| RF-15 | Física | Mecânica dos sólidos: elástica linear e hiperelástica | M | 2 | Done | PRs #82, #153, #176, #209; `modules/solid/tests/integration/test_solid_mms.py`, `test_solid_hyperelastic.py`; `docs/theory/solid-mechanics.md` |
+| RF-16 | Física | Transporte de espécies (difusão, convecção, reação) | M | 3 | Done | PRs #83, #115, #118, #162; `modules/species/tests/integration/test_species_mms.py`, `test_species_kinetics.py`; `docs/theory/species-transport.md` |
+| RF-17 | Física | PDE em forma de coeficientes definida no YAML | M | 3 | Done | PRs #113, #191, #203 (ADR 0026); `modules/pde/tests/integration/test_pde_mms.py`, `test_pde_general_form.py`; `docs/reference/pde.md`, `docs/theory/pde.md` |
+| RF-18 | Física | Condições de contorno: Dirichlet, Neumann, Robin, periódica, contato entre regiões | M | 1 | Partial | Dirichlet, Neumann, Robin em todas as físicas; contato #68, #81, #161 (ADR 0020, `modules/heat/tests/integration/test_heat_contact.py`); periódica estacionária #302, #307 (ADR 0052, `modules/heat/tests/integration/test_heat_periodic.py`, `core/tests/unit/infrastructure/test_periodic_constraints.py`; `docs/reference/model-file.md`, Periodic conditions). **Falta:** periódica em passos transientes, de autovalores e acoplados (`refuse_constraints` os recusa) |
+| RF-19 | Acoplamento | Aquecimento Joule, expansão térmica, propriedades dependentes de outro campo | M | 2 | Done | PRs #89, #111, #115 (ADR 0018); `modules/multiphysics/tests/integration/test_joule_mms.py`, `test_thermal_expansion.py`, `test_field_of_another_physics.py`; `docs/theory/multiphysics.md` |
+| RF-20 | Aplicação | Módulo biomédico: biocalor de Pennes, dano de Arrhenius, eletroporação, tecidos | M | 3 | Partial | Pennes e tecidos #175, dano #180, SAR #181, estase #215 (ADR 0032); `modules/bio/tests/integration/test_bioheat_mms.py`, `test_bioheat_damage.py`; `docs/theory/bioheat.md`, `docs/tutorials/rf-ablation.md`. **Falta:** eletroporação no módulo (item 4 de `modules/bio/README.md`); hoje só genérica, por σ(\|E\|) em expressão (ADR 0045) e variável de estado (ADR 0042) |
+| RF-21 | Estudo | Estacionário, transiente (passo fixo e adaptativo) e autovalores | M | 1 | Done | PRs #10, #11, #51 (ADR 0023), #108, #114 (ADR 0028), #304 (ADR 0051); `modules/heat/tests/integration/test_heat_transient.py`, `test_heat_adaptive.py`, `test_heat_eigenvalue.py`, `modules/solid/tests/integration/test_solid_modes.py`; `docs/reference/model-file.md` (Time stepping, Eigenvalue steps) |
+| RF-22 | Estudo | Varredura paramétrica | S | 3 | Done | PR #144 (ADR 0031); `core/tests/unit/application/test_sweep_model.py`, `modules/heat/tests/integration/test_heat_sweep.py`; `docs/how-to/run-a-parameter-sweep.md` |
+| RF-23 | Estudo | Acoplamento monolítico e segregado | M | 2 | Done | PRs #89, #101, #166 (ADR 0018); `modules/multiphysics/tests/integration/test_joule_monolithic.py`, `test_joule_fieldsplit.py`; `docs/how-to/choose-a-coupling-strategy.md` |
+| RF-24 | Execução | Serial e paralelo (MPI) com o mesmo arquivo | M | 2 | Done | Job de integração do CI roda cada pasta de testes também com `mpirun -n 2` (#247, `.github/workflows/ci.yml`); `modules/solid/tests/integration/test_solid_mixed_bc_mpi.py`; `docs/how-to/run-a-model.md` |
+| RF-25 | Resultados | Exportar campos em XDMF/VTX para o ParaView | M | 1 | Done | XDMF #10, VTX #28, VTK #58; `modules/heat/tests/integration/test_heat_output.py`, `test_heat_vtk_output.py`; `docs/reference/model-file.md` (Output) |
+| RF-26 | Resultados | Sondas e grandezas derivadas (integrais, máximos, fluxos, energias) | M | 2 | Done | PRs #19, #34, #38 (ADR 0019), #207 (ADR 0040), #230 (ADR 0041); `modules/heat/tests/integration/test_heat_probes.py`, `modules/multiphysics/tests/integration/test_region_series.py`, `test_joule_energy.py`; `docs/how-to/sample-fields-with-probes.md` |
+| RF-27 | Resultados | Gráficos e relatório automático por execução | S | 3 | Done | PR #242 (ADR 0047): `omphys report` em Markdown ou HTML, gráficos PNG com matplotlib (opcional); `core/tests/unit/application/test_report_run.py`, `core/tests/unit/infrastructure/test_report_and_benchmark_files.py`; `docs/how-to/write-a-report-and-run-benchmarks.md` |
+| RF-28 | Interfaces | CLI: `validate`, `run`, `report`, `bench` | M | 1 | Done | PRs #10, #242; `core/tests/unit/interfaces/test_cli.py`, `test_report_bench_commands.py`; `docs/reference/cli.md` |
+| RF-29 | Interfaces | API Python pública e estável | M | 1 | Done | `omphys.interfaces.api`, compatível para trás desde a 1.0.0 (#277, `README.md`); `core/tests/unit/interfaces/test_validate_text.py`, `test_preview.py`; `docs/reference/index.md` (autodoc da API), `docs/how-to/run-the-engine-from-python.md` |
+| RF-30 | Interfaces | Interface gráfica sobre a mesma API | C | 5 | Partial | `gui/` (ADR 0036), prévia: M0 e M1 até o PR 9 (#305); `gui/tests/`, jobs *GUI* no CI; `docs/how-to/use-the-gui.md`. **Falta:** o resto do M1 e os marcos seguintes da ADR 0036 |
+| RF-31 | Geometria | Preservar nomes de sólidos e faces do CAD como regiões e contornos, com relatório do mapeamento | M | 2 | Done | PR #11, ADR 0014; `core/tests/unit/infrastructure/test_gmsh_cad.py`, `modules/heat/tests/integration/test_heat_cad.py`; `docs/reference/model-file.md` (CAD file) |
+| RF-32 | Geometria | Adaptador FreeCAD opcional: ler `.FCStd` com rótulos e grupos | S | 2 | Partial | Dentro do FreeCAD, o complemento traduz a análise com rótulos e grupos (#57, #66, #163; ADR 0021; `integrations/freecad_workbench/tests/test_translator.py`). **Falta:** ler `.FCStd` pelo `omphys run` (`core/src/omphys/infrastructure/freecad/` só tem a docstring; prioridade baixa, ADR 0021 item 9) |
+| RF-33 | Geometria | Parâmetros da planilha do FreeCAD como parâmetros de varredura | C | 3 | Missing | Nenhum código lê a planilha (Spreadsheet) |
+| RF-34 | Interfaces | Workbench do FreeCAD: selecionar faces, atribuir materiais e condições, exportar YAML e rodar | S | 4 | Done | Como solver do FEM (ADR 0021, opção C; ADR 0039): #57, #66, #163, #183; `integrations/freecad_workbench/tests/test_analytic_cases.py`, `freecad_smoke.py` no workflow `FreeCAD`; `docs/how-to/use-omphys-in-freecad.md` |
 
 ## Requisitos não funcionais
 
-| ID | Atributo | Requisito verificável |
-| --- | --- | --- |
-| RNF-01 | Correção | Toda física tem teste MMS com taxa de convergência verificada no CI |
-| RNF-02 | Reprodutibilidade | Cada execução grava um manifesto: hash do modelo, versões, commit, malha, data, nº de processos MPI |
-| RNF-03 | Unidades | Toda grandeza entra com unidade explícita (pint); conversão para SI na fronteira do domínio |
-| RNF-04 | Rastreabilidade | Toda propriedade de material tem fonte e faixa de validade |
-| RNF-05 | Extensibilidade | Novo módulo entra como plugin em pacote próprio; o núcleo não importa nenhum módulo |
-| RNF-06 | Isolamento do domínio | `domain/` não importa motor, malhador, CAD ou I/O; checado pelo import-linter |
-| RNF-07 | Desempenho | Caso termo-elétrico com ~1 milhão de elementos em < 10 min com 8 processos (meta inicial) |
-| RNF-08 | Portabilidade | Linux e macOS via conda-forge; Windows via WSL2; imagem Docker oficial |
-| RNF-09 | Qualidade | Ruff sem avisos, mypy estrito, cobertura ≥ 85% em domain e application |
-| RNF-10 | Estabilidade | SemVer; `schema_version` no YAML com migração automática |
-| RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão |
-| RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release |
+| ID | Atributo | Requisito verificável | Estado | Prova (conferida no código em 13/12/2026) |
+| --- | --- | --- | --- | --- |
+| RNF-01 | Correção | Toda física tem teste MMS com taxa de convergência verificada no CI | Done | MMS de cada física no job de integração: `modules/heat/tests/integration/test_heat_mms.py`, `modules/electric/tests/integration/test_electric_mms.py`, `test_electric_eqs_mms.py`, `test_electrostatics_mms.py`, `modules/solid/tests/integration/test_solid_mms.py`, `modules/species/tests/integration/test_species_mms.py`, `modules/pde/tests/integration/test_pde_mms.py`, `modules/bio/tests/integration/test_bioheat_mms.py`, `modules/multiphysics/tests/integration/test_joule_mms.py`, `test_thermal_expansion.py` (MMS acoplado) |
+| RNF-02 | Reprodutibilidade | Cada execução grava um manifesto: hash do modelo, versões, commit, malha, data, nº de processos MPI | Partial | `run_model.py` grava `model.sha256`, `omphys_version`, Python, plataforma, dolfinx, PETSc, `mesh` (células e vértices), `started`/`finished` e `engine.processes`; `core/tests/unit/application/test_run_model.py`. **Falta:** o commit (ou a origem do pacote) e as versões dos módulos usados |
+| RNF-03 | Unidades | Toda grandeza entra com unidade explícita (pint); conversão para SI na fronteira do domínio | Done | ADR 0005 e 0010; `core/tests/unit/domain/test_quantity.py`, `test_units.py`; contrato do import-linter "Only the shared kernel imports pint" |
+| RNF-04 | Rastreabilidade | Toda propriedade de material tem fonte e faixa de validade | Done | `convert.py` recusa propriedade da biblioteca sem `reference` ou sem `valid_for`; `core/tests/unit/infrastructure/test_material_library.py` (`test_rnf04_is_enforced`), `test_material_data.py`; `docs/reference/materials.md` |
+| RNF-05 | Extensibilidade | Novo módulo entra como plugin em pacote próprio; o núcleo não importa nenhum módulo | Done | Contrato "Core never imports modules" (`pyproject.toml`, `lint-imports` no CI); sete módulos em pacotes próprios (`modules/*`) |
+| RNF-06 | Isolamento do domínio | `domain/` não importa motor, malhador, CAD ou I/O; checado pelo import-linter | Done | Contrato "Domain is pure" em `pyproject.toml`, passo `lint-imports` do job de lint |
+| RNF-07 | Desempenho | Caso termo-elétrico com ~1 milhão de elementos em < 10 min com 8 processos (meta inicial) | Missing | Nenhuma medida nem caso de desempenho no repositório |
+| RNF-08 | Portabilidade | Linux e macOS via conda-forge; Windows via WSL2; imagem Docker oficial | Partial | Imagem no GHCR (#135, `.github/workflows/image.yml`), WSL2 (`scripts/setup-wsl.sh`, `docs/how-to/use-on-windows.md`), instalador Linux (#199). **Falta:** pacotes no conda-forge (receitas em `packaging/conda-forge/`, ainda em revisão no staged-recipes) e macOS (`conda-lock.yml` só tem `linux-64`) |
+| RNF-09 | Qualidade | Ruff sem avisos, mypy estrito, cobertura ≥ 85% em domain e application | Done | Ruff e mypy estrito no job de lint; cobertura medida em 13/12/2026 nos testes unitários: `domain` + `application` do núcleo 98,0 % das instruções (97,5 % com ramos); ver "Estado medido" abaixo |
+| RNF-10 | Estabilidade | SemVer; `schema_version` no YAML com migração automática | Partial | SemVer (1.0.0 e 1.0.1, #277, #291); `schema_version: 1` obrigatório (`schema.py`). **Falta:** mecanismo de migração (só existe a versão 1; nada a migrar ainda) |
+| RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Partial | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais com "did you mean"). **Falta:** sugestão para chave mal escrita (`materails:` dá só "Extra inputs are not permitted") |
+| RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release | Done | BSD-3-Clause (ADR 0007, `LICENSE`), `CITATION.cff`, DOIs do Zenodo por release (#190, #297) |
+
+### Estado medido (13/12/2026)
+
+Contagem sobre as tabelas acima, com Done = 1, Partial = ½ e Missing = 0 (entre parênteses, só
+os itens Done):
+
+| Grupo | Itens | Done | Partial | Missing | Atendido |
+| --- | --- | --- | --- | --- | --- |
+| RF, prioridade M | 24 | 21 | 3 | 0 | 93,8 % (87,5 %) |
+| RF, prioridade S | 7 | 4 | 1 | 2 | 64,3 % (57,1 %) |
+| RF, prioridade C | 3 | 0 | 1 | 2 | 16,7 % (0 %) |
+| RF, total | 34 | 25 | 5 | 4 | 80,9 % (73,5 %) |
+| RNF | 12 | 7 | 4 | 1 | 75,0 % (58,3 %) |
+| Todos | 46 | 32 | 9 | 5 | 79,3 % (69,6 %) |
+
+Cobertura dos testes unitários, medida com o mesmo comando do CI
+(`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,
+Python 3.14; 2811 passaram, 20 pulados): total 62,8 % das instruções (61,6 % com ramos);
+núcleo `domain` 97,7 %, `application` 98,5 %, `interfaces` 92,1 %, `infrastructure` 38,2 %.
+A `infrastructure` e as formas fracas dos módulos rodam só nos testes de integração (motor
+FEM no WSL ou no Docker), que esta medida não inclui.
 
 ## Decisões de arquitetura
 
