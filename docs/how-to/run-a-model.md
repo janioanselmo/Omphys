@@ -87,6 +87,38 @@ no field file (no `.xdmf`, `.bp` or `.pvd`); probes, `<stem>_regions.csv`,
 region integrals and aggregates, events and `manifest.json` are written as
 usual, at the same instants.
 
+### What produced the run (`provenance`)
+
+`manifest.json` records, besides `omphys_version`, Python, the platform and the
+engine's versions, the packages the run used under `provenance` (RNF-02):
+
+```json
+"provenance": {
+  "core": {"distribution": "omphys", "version": "1.0.1",
+           "commit": "3f9c...e21", "dirty": false, "source": "checkout"},
+  "modules": [
+    {"distribution": "omphys-heat", "version": "1.0.1",
+     "commit": "3f9c...e21", "dirty": false, "source": "checkout",
+     "provides": ["heat_transfer"]}
+  ]
+}
+```
+
+`modules` lists only the installed packages that provide a physics or a
+coupling of the model, with the types they provide. `version` is the installed
+version (`importlib.metadata`). `commit` is there only when it is known:
+
+- `"source": "checkout"`: the package was imported from a git work tree (an
+  editable install, or `PYTHONPATH`); `commit` is its `HEAD` and `dirty` tells
+  whether tracked files differed from it, so the code that ran may not be that
+  commit;
+- `"source": "vcs"`: installed with `pip install git+https://...`; `commit` is
+  the one pip recorded.
+
+A wheel or conda package has no commit: its version names it. Without git, or
+outside a work tree, the entry carries the version only and the run goes on.
+`omphys report` prints the same as a `Packages:` line.
+
 ### Choose the element degree
 
 A physics is solved with linear (P1) elements unless its model asks for more.

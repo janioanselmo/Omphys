@@ -22,6 +22,12 @@ FOLDER = Path("/results/wall")
 
 MANIFEST: dict[str, Any] = {
     "omphys_version": "0.1.0",
+    "provenance": {
+        "core": {"distribution": "omphys", "version": "0.1.0", "commit": "0123456789abcdef"},
+        "modules": [
+            {"distribution": "omphys-heat", "version": "0.1.0", "commit": "fedcba", "dirty": True}
+        ],
+    },
     "model": {"name": "wall", "file": "wall.yaml", "sha256": "abc", "source_sha256": "def"},
     "parameters": {"k": {"value": 14.9, "unit": "W/(m*K)"}},
     "started": "2026-12-11T10:00:00+00:00",
@@ -224,6 +230,10 @@ def test_report_has_every_part_of_the_run() -> None:
     assert "Model: wall (wall.yaml)" in run
     assert "Omphys 0.1.0, engine fenicsx, dolfinx 0.11.0, petsc 3.25, Python 3.12.1" in run
     assert "Processes: 2" in run and "(5 s)" in run and "def" in run
+    assert (
+        "Packages: omphys 0.1.0 (commit 0123456789ab), omphys-heat 0.1.0 (commit fedcba, dirty)"
+        in run
+    )
     assert "14.9 W/(m*K)" in _text(_section(document, "Parameters"))
 
 

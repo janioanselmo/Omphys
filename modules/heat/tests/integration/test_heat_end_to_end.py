@@ -131,3 +131,31 @@ def test_heat_source_between_fixed_temperatures(
     # T(x) = T0 + Q x (L - x) / (2 k); the mesh has a node at x = L/2 (10 equal cells).
     assert field.minimum == pytest.approx(20 + C, rel=1e-10)
     assert field.maximum == pytest.approx(20 + C + power * L**2 / (8 * K), rel=1e-9)
+
+
+def test_manifest_records_the_versions_and_commits_used(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    import omphys
+
+    model = _wall(
+        "1d",
+        [
+            "{type: temperature, boundaries: hot_face, temperature: 100 degC}",
+            "{type: temperature, boundaries: cooled_face, temperature: 0 degC}",
+        ],
+    )
+    out = shared_dir / "provenance"
+    report = run(write_model("provenance", model), out)
+    assert report.ok, [str(p) for p in report.problems]
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    provenance = manifest["provenance"]
+    assert provenance["core"]["distribution"] == "omphys"
+    assert provenance["core"]["version"] == omphys.__version__ == manifest["omphys_version"]
+    [heat] = provenance["modules"]
+    assert heat["distribution"] == "omphys-heat"
+    assert heat["provides"] == ["heat_transfer"]
+    for entry in (provenance["core"], heat):
+        if "commit" in entry:  # from a checkout or a git install; never required
+            assert len(entry["commit"]) == 40
+            assert int(entry["commit"], 16) >= 0

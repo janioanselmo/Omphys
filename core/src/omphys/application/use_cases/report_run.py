@@ -196,6 +196,8 @@ def _run_section(manifest: Mapping[str, Any]) -> Section:
     versions += [f"{k} {engine[k]}" for k in ("engine", "dolfinx", "petsc") if k in engine]
     versions.append(f"Python {manifest.get('python', '?')}")
     lines.append("Versions: " + ", ".join(versions))
+    if packages := _packages(manifest.get("provenance", {})):
+        lines.append("Packages: " + ", ".join(packages))
     lines.append(f"Platform: {manifest.get('platform', '?')}")
     if "processes" in engine:
         lines.append(f"Processes: {engine['processes']}")
@@ -204,6 +206,19 @@ def _run_section(manifest: Mapping[str, Any]) -> Section:
         f"({cell(manifest.get('elapsed_s'))} s)"
     )
     return Section("Run", tuple(lines))
+
+
+def _packages(provenance: Mapping[str, Any]) -> list[str]:
+    """``omphys 1.0.1 (commit 0123abc, dirty)``, per package of ``provenance`` (RNF-02)."""
+    entries = [provenance["core"]] if isinstance(provenance.get("core"), Mapping) else []
+    entries += [m for m in provenance.get("modules", ()) if isinstance(m, Mapping)]
+    texts = []
+    for entry in entries:
+        text = f"{entry.get('distribution', '?')} {entry.get('version', '?')}"
+        if commit := entry.get("commit"):
+            text += f" (commit {str(commit)[:12]}{', dirty' if entry.get('dirty') else ''})"
+        texts.append(text)
+    return texts
 
 
 def _parameters_section(parameters: Mapping[str, Any]) -> list[Section]:
