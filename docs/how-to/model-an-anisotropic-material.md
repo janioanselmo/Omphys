@@ -4,7 +4,9 @@ A printed circuit board conducts heat far better along its copper layers than
 through them; a fibre ply conducts along its fibres. Give such a property by its
 principal values along the material's own axes and place those axes with an
 `orientation` (ADR 0048). The full reference is in
-[Model file: anisotropic material properties](../reference/model-file.md#anisotropic-material-properties).
+[Model file: anisotropic material properties](../reference/model-file.md#anisotropic-material-properties);
+the theory (rotation, weak form, boundary conditions, verification) is in
+[Anisotropic material properties](../theory/anisotropy.md).
 
 ## A ply at 30 degrees
 
