@@ -26,6 +26,7 @@ from omphys.application.dto.schema import (
     EventDoc,
     ExpressionDoc,
     GeometryDoc,
+    GeometryOnlyDoc,
     GlobalVariableDoc,
     InterfaceDoc,
     MaterialDoc,
@@ -1699,6 +1700,57 @@ def to_model(
     if notes is not None:
         notes.extend(converter.notes)
     return model, tuple(converter.problems)
+
+
+class _NoPhysics:
+    """The physics catalog of a geometry-only conversion: never asked."""
+
+    def names(self) -> tuple[str, ...]:
+        return ()
+
+    def get(self, name: str) -> PhysicsInterface | ConfigurablePhysics:
+        msg = f"no physics in a geometry-only model (asked for {name!r})"
+        raise UnknownEntityError(msg)
+
+
+class _NoMaterials:
+    """The material library of a geometry-only conversion: never asked."""
+
+    def get(self, material_id: MaterialId) -> Material:
+        msg = f"no materials in a geometry-only model (asked for {material_id})"
+        raise UnknownEntityError(msg)
+
+
+def to_geometry_model(doc: GeometryOnlyDoc) -> tuple[SimulationModel | None, tuple[Problem, ...]]:
+    """Convert the geometry part of a model file into a geometry-only model (ADR 0036).
+
+    Only ``geometry`` and ``mesh`` are converted, with the same checks and locations as
+    :func:`to_model`; the result is :meth:`SimulationModel.geometry_only`, which only the
+    geometry adapters (the preview) may be given. A ``name`` that is not an identifier is
+    replaced by ``geometry``: it only names Gmsh's model.
+
+    Parameters
+    ----------
+    doc : GeometryOnlyDoc
+        The shape-checked geometry part.
+
+    Returns
+    -------
+    tuple
+        The model (``None`` if the geometry or the mesh is wrong) and every problem found.
+    """
+    converter = _Converter(_NoPhysics(), _NoMaterials())
+    converter.space = Space(doc.geometry.space)
+    converter.coordinates = converter.space.coordinates
+    geometry = converter.geometry(doc.geometry)
+    mesh = converter.mesh(doc.mesh)
+    if converter.problems or geometry is None or mesh is None:
+        return None, tuple(converter.problems)
+    try:
+        name = Identifier(doc.name)
+    except DomainError:
+        name = Identifier("geometry")
+    return SimulationModel.geometry_only(name, geometry, mesh), ()
 
 
 def to_verification(

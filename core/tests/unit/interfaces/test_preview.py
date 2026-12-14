@@ -223,3 +223,132 @@ def test_cli_mesh_reports_problems(
     result = runner.invoke(app, ["mesh", str(model_file), "-p", str(tmp_path / "p.vtu")])
     assert result.exit_code == 1
     assert "geometry: bad face" in result.output
+
+
+# ---------------------------------------------------------------- geometry only (ADR 0036)
+BROKEN_PHYSICS = """\
+schema_version: 1
+name: joined_bar
+parameters: {L: 1 m}
+geometry:
+  space: 1d
+  regions: [rod, wire]
+  boundaries: [left, right]
+  interfaces:
+    joint: {between: [rod, wire]}
+  source:
+    primitive: interval
+    layers: {rod: $L, wire: 1 m}
+    sides: {left: xmin, right: xmax}
+materials:
+  steel: {regions: [nowhere]}
+physics:
+  heat:
+    type: not_a_physics
+    boundary_conditions: [{type: temperature, boundaries: [nowhere]}]
+"""
+"""Geometry and mesh right; a material on an unknown region, an unknown physics, no study."""
+
+
+def _geometry_only(path: Path, previewer: Previewer) -> Any:
+    return preview_model(
+        path,
+        None,
+        reader=YamlDocumentReader(),
+        catalog=EntryPointPhysicsCatalog(),
+        materials=YamlMaterialLibrary([]),
+        previewer=previewer,
+        geometry_only=True,
+    )
+
+
+@pytest.fixture
+def broken_physics(tmp_path: Path) -> Path:
+    path = tmp_path / "draft.yaml"
+    path.write_text(BROKEN_PHYSICS, encoding="utf-8")
+    return path
+
+
+def test_a_model_with_broken_physics_is_previewed_geometry_only(broken_physics: Path) -> None:
+    assert not _preview(broken_physics, None, Previewer()).ok  # the whole model is invalid
+    previewer = Previewer()
+    report = _geometry_only(broken_physics, previewer)
+    assert report.ok, report.problems
+    assert report.preview is PREVIEW
+    source, base_dir = previewer.calls[0]
+    assert source is not None and source["layers"]["rod"] == "1.0 m"  # the parameter, resolved
+    assert base_dir == broken_physics.parent
+    model = report.validation.model
+    assert model is not None and str(model.name) == "joined_bar"
+    assert model.physics == () and model.studies == () and model.materials == ()
+    assert [str(n) for n in model.geometry.region_names] == ["rod", "wire"]
+    assert [str(n) for n in model.geometry.interface_names] == ["joint"]
+
+
+def test_geometry_only_needs_no_name_and_ignores_the_unknown_blocks(tmp_path: Path) -> None:
+    path = tmp_path / "draft.yaml"
+    path.write_text(
+        "schema_version: 1\nwhatever: [1, 2]\ngeometry:\n  space: 2d\n  regions: [plate]\n"
+        "  source: {primitive: rectangle, size: [1 m, 1 m]}\n",
+        encoding="utf-8",
+    )
+    report = _geometry_only(path, Previewer())
+    assert report.ok, report.problems
+    assert report.validation.model is not None
+    assert str(report.validation.model.name) == "geometry"
+
+
+def test_a_broken_geometry_is_reported_with_its_line_geometry_only(tmp_path: Path) -> None:
+    path = tmp_path / "draft.yaml"
+    text = BROKEN_PHYSICS.replace("joint: {between: [rod, wire]}", "joint: {between: [rod, x]}")
+    path.write_text(text, encoding="utf-8")
+    previewer = Previewer()
+    report = _geometry_only(path, previewer)
+    assert not report.ok and report.preview is None and previewer.calls == []
+    problem = report.problems[0]
+    assert problem.location[:3] == ("geometry", "interfaces", "joint")
+    assert problem.line == text.splitlines().index("    joint: {between: [rod, x]}") + 1
+    assert problem.origin == str(path)
+    assert "x" in problem.message
+
+
+def test_a_missing_regions_list_is_located_geometry_only(tmp_path: Path) -> None:
+    path = tmp_path / "draft.yaml"
+    path.write_text("schema_version: 1\ngeometry:\n  space: 3d\n", encoding="utf-8")
+    report = _geometry_only(path, Previewer())
+    assert not report.ok
+    assert report.problems[0].location == ("geometry", "regions")
+    assert report.problems[0].line == 2  # the closest located parent: geometry
+
+
+def test_a_broken_mesh_and_parameter_are_reported_geometry_only(tmp_path: Path) -> None:
+    path = tmp_path / "draft.yaml"
+    path.write_text(BROKEN_PHYSICS + "mesh: {max_size: 3 kg}\n", encoding="utf-8")
+    report = _geometry_only(path, Previewer())
+    assert not report.ok and report.problems[0].location == ("mesh", "max_size")
+    path.write_text(BROKEN_PHYSICS.replace("$L", "$nothing"), encoding="utf-8")
+    report = _geometry_only(path, Previewer())
+    assert not report.ok and "nothing" in report.problems[0].message
+    assert report.problems[0].line is not None
+
+
+def test_an_unreadable_file_is_reported_geometry_only(tmp_path: Path) -> None:
+    path = tmp_path / "draft.yaml"
+    path.write_text("geometry: [unclosed\n", encoding="utf-8")
+    report = _geometry_only(path, Previewer())
+    assert not report.ok and report.problems[0].origin == str(path)
+
+
+def test_api_and_cli_preview_geometry_only(
+    broken_physics: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("omphys.interfaces.api.GmshPreviewer", lambda: Previewer(), raising=True)
+    assert not api.preview(broken_physics).ok
+    report = api.preview(broken_physics, tmp_path / "a.vtu", geometry_only=True)
+    assert report.ok, report.problems
+    out = tmp_path / "b.vtu"
+    plain = runner.invoke(app, ["mesh", str(broken_physics), "-p", str(out)])
+    assert plain.exit_code == 1
+    result = runner.invoke(app, ["mesh", str(broken_physics), "-p", str(out), "--geometry-only"])
+    assert result.exit_code == 0, result.output
+    assert out.is_file() and "region" in result.output

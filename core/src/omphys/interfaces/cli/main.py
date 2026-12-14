@@ -895,13 +895,28 @@ def mesh_command(
         typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
     ] = None,
     settings: SetOption = None,
+    geometry_only: Annotated[
+        bool,
+        typer.Option(
+            "--geometry-only",
+            "-g",
+            help="Check and build only the geometry and mesh blocks: materials, physics and "
+            "studies may be missing or wrong (a model being written).",
+        ),
+    ] = False,
 ) -> None:
     """Build a model's geometry with the names the solver uses, without solving (ADR 0036)."""
     if preview_file is None:
         typer.echo("ERR give --preview out.vtu (the preview is the only output for now)", err=True)
         raise typer.Exit(code=1)
     report = _guarded(
-        lambda: preview(model, preview_file, materials or (), parameters=_settings(settings))
+        lambda: preview(
+            model,
+            preview_file,
+            materials or (),
+            parameters=_settings(settings),
+            geometry_only=geometry_only,
+        )
     )
     if not report.ok or report.preview is None:
         typer.echo(f"ERR {model}: {len(report.problems)} problem(s)", err=True)

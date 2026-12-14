@@ -180,6 +180,7 @@ Build a model's geometry with the names the solver uses, without solving (ADR 00
 | `-p, --preview` | `<path>` | none | Write a coarse tessellation of the geometry with the solver's region, boundary and interface tags to this .vtu file (needs Gmsh only). |
 | `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
 | `-s, --set` | `<list[str]>` | none | Give a model parameter another value, e.g. --set 'k=20 W/(m\*K)'; repeat for more. |
+| `-g, --geometry-only` | `<bool>` | off | Check and build only the geometry and mesh blocks: materials, physics and studies may be missing or wrong (a model being written). |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys schema`

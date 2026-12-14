@@ -922,3 +922,22 @@ class ModelDoc(_Strict):
     global_variables: dict[str, GlobalVariableDoc] = Field(default_factory=dict)
     events: dict[str, EventDoc] = Field(default_factory=dict)
     verification: VerificationDoc | None = None
+
+
+GEOMETRY_ONLY_KEYS = ("schema_version", "name", "description", "parameters", "geometry", "mesh")
+"""The blocks of a model file that a geometry-only preview reads (ADR 0036, addendum)."""
+
+
+class GeometryOnlyDoc(_Strict):
+    """The geometry part of a model file: what a geometry-only preview checks (ADR 0036).
+
+    Only the blocks of :data:`GEOMETRY_ONLY_KEYS` are given to it, so the materials,
+    physics and studies may be missing or wrong. ``name`` may be missing too.
+    """
+
+    schema_version: Literal[1]
+    name: str = "geometry"
+    description: str = ""
+    parameters: dict[str, QuantityText] = Field(default_factory=dict)
+    geometry: GeometryDoc
+    mesh: MeshDoc = Field(default_factory=MeshDoc)

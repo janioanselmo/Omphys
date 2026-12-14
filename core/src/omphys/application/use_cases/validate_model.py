@@ -9,9 +9,9 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from omphys.application.dto.convert import Problem, to_model, to_verification
+from omphys.application.dto.convert import Problem, to_geometry_model, to_model, to_verification
 from omphys.application.dto.parameters import PARAMETERS_KEY, resolve_parameters
-from omphys.application.dto.schema import ModelDoc
+from omphys.application.dto.schema import GEOMETRY_ONLY_KEYS, GeometryOnlyDoc, ModelDoc
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
     MaterialRepository,
@@ -238,6 +238,61 @@ def validate_document(
         resolution.sweep,
         document.data,
     )
+
+
+def validate_geometry(
+    document: SourceDocument, overrides: Mapping[str, Quantity] | None = None
+) -> tuple[ValidationReport, GeometryOnlyDoc | None]:
+    """Check only the geometry part of a parsed model: for a geometry-only preview (ADR 0036).
+
+    The blocks of :data:`~omphys.application.dto.schema.GEOMETRY_ONLY_KEYS`
+    (``parameters``, ``geometry``, ``mesh``...) are resolved and checked as in
+    :func:`validate_document`, with the same locations and lines; the materials,
+    physics, studies and the rest are not read, so they may be missing or wrong.
+
+    Parameters
+    ----------
+    document : SourceDocument
+        The parsed model and the line of each value.
+    overrides : mapping of str to Quantity, optional
+        As in :func:`validate_model`.
+
+    Returns
+    -------
+    tuple
+        The report (its ``model`` is :meth:`SimulationModel.geometry_only`, never a
+        model to solve; ``document`` is ``None``) and the checked geometry part, or
+        ``None`` when it has problems.
+    """
+    origin = document.origin
+
+    def locate(problem: Problem) -> Problem:
+        line = document.line_of(problem.location) if problem.location else None
+        return replace(problem, line=line, origin=origin)
+
+    data = document.data
+    if not isinstance(data, dict):
+        problem = Problem("expected a mapping (a model file)", ())
+        return ValidationReport(origin, None, (locate(problem),), data=data), None
+    part = {key: value for key, value in data.items() if key in GEOMETRY_ONLY_KEYS}
+    resolution = resolve_parameters(part, overrides)
+    if resolution.problems:
+        located = tuple(locate(p) for p in resolution.problems)
+        return ValidationReport(origin, None, located, data=data), None
+    try:
+        doc = GeometryOnlyDoc.model_validate(resolution.data)
+    except ValidationError as error:
+        return ValidationReport(origin, None, schema_problems(error, document)), None
+    model, problems = to_geometry_model(doc)
+    report = ValidationReport(
+        origin,
+        model,
+        tuple(locate(p) for p in problems),
+        data=resolution.data,
+        parameters=resolution.parameters,
+        source=data,
+    )
+    return report, doc if model is not None else None
 
 
 def _shadowed_fields(
