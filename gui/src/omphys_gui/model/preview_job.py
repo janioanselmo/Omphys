@@ -3,10 +3,12 @@
 ``python -m omphys_gui.model.preview_job model.yaml preview.json``: runs ``api.preview`` (Gmsh,
 no FEM engine) and, for a CAD or STL source, ``api.cad_entities`` for the selector check, and
 writes one JSON object: ``version``, ``problems`` (message, location, line), ``preview`` (the
-fields of ``GeometryPreview``, or ``null``), ``inventory``, ``space``, ``source_kind`` and
-``primitive``. The GUI runs it as a separate process
-(:func:`omphys_gui.model.geometry.run_preview`): Gmsh starts only in a main thread, and its
-crashes stay out of the GUI.
+fields of ``GeometryPreview``, or ``null``), ``geometry_only``, ``inventory``, ``space``,
+``source_kind`` and ``primitive``. A model that does not validate yet is previewed from its
+``geometry`` and ``mesh`` alone (``api.preview(..., geometry_only=True)``, ADR 0036 addendum of
+2026-12-13): ``geometry_only`` is then ``true`` and ``problems`` are those of the geometry.
+The GUI runs it as a separate process (:func:`omphys_gui.model.geometry.run_preview`): Gmsh
+starts only in a main thread, and its crashes stay out of the GUI.
 """
 
 from __future__ import annotations
@@ -34,12 +36,16 @@ def preview_data(model: Path) -> dict[str, Any]:
         "version": FORMAT_VERSION,
         "problems": [],
         "preview": None,
+        "geometry_only": False,
         "inventory": [],
         "space": str(document.value(("geometry", "space")) or ""),
         "source_kind": kind,
         "primitive": str(source.get("primitive", "")) if isinstance(source, Mapping) else "",
     }
     report = api.preview(model)
+    if report.preview is None and not report.validation.ok:  # a model being written
+        report = api.preview(model, geometry_only=True)
+        data["geometry_only"] = True
     data["problems"] = [
         {"message": p.message, "location": list(p.location), "line": p.line}
         for p in report.problems

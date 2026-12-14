@@ -59,6 +59,20 @@ component, plane stress outside plane 2D, and 1D models.
 | Pressure | `pressure` with `pressure` (Pa) | $\boldsymbol{\sigma} \mathbf{n} = -p \mathbf{n}$; positive pushes on the body |
 | none | | free surface, $\boldsymbol{\sigma} \mathbf{n} = 0$ |
 
+A `traction` or a `pressure` may share a boundary with a `prescribed_displacement`
+(or a `fixed` support): a loaded roller, e.g. `displacement_y: 0 m` with
+`traction_x` on the same edge (normal component held, shear applied), or the
+inverse. The test functions vanish along the fixed components, so the load acts
+only on the free ones; its part along the fixed components is taken up by the
+support and appears in the reaction force (`reaction_force_*` of that boundary
+is the total force the surroundings exert, support plus load), not in the
+displacement.
+
+```yaml
+    - {type: prescribed_displacement, boundaries: top, displacement_y: 0 m}
+    - {type: traction, boundaries: top, traction_x: 50 MPa}
+```
+
 Prescribed displacements, tractions, pressures and body forces may vary in space
 and time (expressions or tables, ADR 0015): in a transient step the solid is
 solved at each instant with that instant's values (load increments). `fixed` and `prescribed_displacement` may also go on an interface
@@ -322,8 +336,12 @@ $$
 - **Thermal expansion**: with the coupling `thermal_expansion`, see
   [Thermal expansion of a hyperelastic solid](#thermal-expansion-of-a-hyperelastic-solid).
 - **Dynamics** (`dynamics: dynamic`): see [Elastodynamics](#elastodynamics).
+- **Natural modes and buckling** (ADR 0051): about the solution of an earlier step,
+  with `prestress: previous` (the tangent `K_T(u₀)` as stiffness) or a `buckling` step
+  (`K = K_T(0)`, `K_σ = K_T(u₀) − K_T(0)`); see the model file reference.
 - **Not available** (refused with a message): natural modes of a hyperelastic solid
-  (prestressed modes), and its inertia in a coupled group. Incompressible materials: see
+  without prestress, a follower pressure in an eigenvalue step (non-symmetric
+  tangent), and its inertia in a coupled group. Incompressible materials: see
   the next section.
 
 ### Hyperelastic plane stress (thin plates)

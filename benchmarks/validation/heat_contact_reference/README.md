@@ -198,6 +198,52 @@ Transient points at 300 s, P2 2 mm: −0.0022, −0.0024, −0.0035, −0.0010, 
   tell whether it is in the reference.
 - A graded mesh along the re-entrant edge in 3D, in both codes.
 
+## Open reference: scikit-fem (ADR 0054)
+
+The same problem redone with an open-source code whose values can be published:
+**scikit-fem** 12.0.2 (BSD-3-Clause; T. Gustafsson and G. D. McBain, "scikit-fem: A Python
+package for finite element assembly", *JOSS* 5(52), 2369, 2020,
+[DOI 10.21105/joss.02369](https://doi.org/10.21105/joss.02369)). Its own formulation and
+meshes: one structured tetrahedral grid per metal (sizes 5, 2.5, 1.25 and, P1 only, 0.625
+mm), whose `joint` faces match, each metal with its own unknowns, coupled by
+`(1/R_c) ∫ (T_cu − T_st)(v_cu − v_st) dS`; P1 and P2, the same Crank-Nicolson scheme and
+start-up as Omphys. Scripts and data in [`reference_open/`](reference_open/); full tables
+in [`reference_open/comparison_open.md`](reference_open/comparison_open.md).
+
+Measured 2026-12-13. Yardstick: scikit-fem P2 on the 1.25 mm grids (222 802 unknowns);
+its own change from the 2.5 mm grids is given as the yardstick's mesh error:
+
+| Quantity | scikit-fem P2 2.5 mm − yardstick | Omphys P2 4 mm − yardstick | Omphys P2 2 mm − yardstick |
+| --- | --- | --- | --- |
+| Contact flow, stationary (W) | +9.0e-6 (4.7e-7) | +1.9e-5 (9.9e-7) | +4.7e-6 (2.4e-7) |
+| Heat flow `cold`, stationary (W) | +2.1e-5 (1.4e-6) | +3.6e-5 (2.3e-6) | +1.2e-5 (7.9e-7) |
+| Largest temperature, stationary (K) | −8.9e-4 | −1.9e-3 | −4.6e-4 |
+| `copper_face` − `steel_face` (K) | −1.2e-3 | −2.4e-3 | −8.1e-4 |
+| `steel_corner`, 1 mm from the re-entrant edge (K) | +2.0e-2 | +4.7e-2 | +9.1e-3 |
+| Diagonal, largest / RMS difference (K) | 3.6e-2 / 5.9e-3 | 4.7e-2 / 8.7e-3 | 1.9e-2 / 2.6e-3 |
+| Contact flow, last step (W) | +1.5e-5 (7.9e-7) | +2.9e-5 (1.6e-6) | +7.9e-6 (4.3e-7) |
+| Six points, every 30 s to 300 s, largest \|difference\| (K) | 2.0e-2 | 4.7e-2 | 9.0e-3 |
+
+(relative differences in brackets.)
+
+- **The contact flow agrees to 2.4e-7 (relative)** between Omphys P2 2 mm and the
+  yardstick, stationary, and to 4.3e-7 at the end of the transient; the mean jump
+  (flow / (h_c A)) likewise. Both codes give about 19.236 W through the contact.
+- The largest differences are at `steel_corner`, next to the steel's re-entrant edge,
+  where the temperature is singular: both codes converge slowly there (scikit-fem 5 →
+  2.5 → 1.25 mm: +0.109, +0.020 K from its finest), and Omphys on its 2 mm mesh is closer
+  to the yardstick than scikit-fem on its 2.5 mm grids.
+- Every Omphys refinement moves towards the yardstick, as scikit-fem's own refinements do.
+
+```bash
+# scikit-fem (any machine with uv; about 45 min, most of it P2 1.25 mm)
+uv run --group reference python \
+    benchmarks/validation/heat_contact_reference/reference_open/solve_skfem.py
+# Omphys (FEM environment): run_variants.sh below, then, with plain Python
+uv run --group reference python \
+    benchmarks/validation/heat_contact_reference/reference_open/compare.py --from-runs
+```
+
 ## Test
 
 `modules/heat/tests/integration/test_heat_contact_reference.py` (integration marker, also

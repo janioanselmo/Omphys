@@ -223,5 +223,4 @@ def test_stiffness_normalisation_and_prestress_of_the_other_eigen_steps() -> Non
         with pytest.raises(InvariantViolationError, match="stiffness is for buckling steps"):
             kind(normalization=Normalization.STIFFNESS)
     assert Eigenfrequency().prestress is Prestress.NONE
-    with pytest.raises(InvariantViolationError, match="prestress: previous"):
-        Eigenfrequency(prestress=Prestress.PREVIOUS)
+    assert Eigenfrequency(prestress=Prestress.PREVIOUS).prestress is Prestress.PREVIOUS

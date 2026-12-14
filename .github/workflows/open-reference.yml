@@ -1,0 +1,37 @@
+# Open-source reference solvers (ADR 0054): scikit-fem redoes validation cases and is checked
+# against the committed Omphys numbers (benchmarks/validation/<case>/reference_open/). Needs
+# only the `reference` dependency group (no FEM stack), so it runs on a plain runner in about a
+# minute. Weekly, by hand and on pull requests that touch these files; not a required check (a
+# new release of the open tool must not turn unrelated pull requests red).
+name: Open reference
+
+on:
+  schedule:
+    - cron: "41 5 * * 1" # Mondays, 05:41 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "benchmarks/validation/*/reference_open/**"
+      - "benchmarks/validation/open_reference_*.py"
+      - ".github/workflows/open-reference.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scikit-fem:
+    name: scikit-fem against the committed results
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked --group reference
+      - name: Coarse runs against results_skfem.json and results_omphys.json
+        run: uv run --group reference python benchmarks/validation/open_reference_check.py

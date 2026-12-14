@@ -20,7 +20,11 @@ displacement (some or all components, the others free), a traction vector
 :math:`\boldsymbol{\sigma} \mathbf{n} = \mathbf{t}` (Pa) or a pressure
 :math:`\boldsymbol{\sigma} \mathbf{n} = -p \mathbf{n}` (positive pushes on the
 body). Boundaries without a condition are free (:math:`\boldsymbol{\sigma}
-\mathbf{n} = 0`).
+\mathbf{n} = 0`). A traction or a pressure may share a boundary with a
+prescribed displacement (or a fixed support), e.g. a roller carrying a load:
+the load then acts on the free components only, since the test functions
+vanish along the fixed ones, and its part along the fixed components is taken
+up by the support (it shows in the reaction force, not in the displacement).
 
 Vector data are given by component: ``displacement_x``, ``traction_y``,
 ``force_density_z``... with the coordinate names of the model's space (``x``,
@@ -108,6 +112,7 @@ from omphys.domain.physics import (
     PhysicsOption,
     PhysicsSetup,
     Placement,
+    Severity,
     Source,
     SourceType,
 )
@@ -178,7 +183,12 @@ BOUNDARY_CONDITIONS = (
         Identifier("traction"),
         BoundaryConditionKind.NEUMANN,
         _vector("traction", "Pa", "Traction (force per unit area) on the body"),
-        description="Traction vector sigma . n = t; components left out are zero.",
+        description=(
+            "Traction vector sigma . n = t; components left out are zero. It may share a "
+            "boundary with a prescribed_displacement (a loaded roller): it then acts on the "
+            "free components, and its part along the fixed ones goes to the reaction."
+        ),
+        with_essential=True,
     ),
     BoundaryConditionType(
         Identifier("pressure"),
@@ -191,7 +201,12 @@ BOUNDARY_CONDITIONS = (
                 varies_in=SPACE_TIME,
             ),
         ),
-        description="Normal pressure: sigma . n = -p n.",
+        description=(
+            "Normal pressure: sigma . n = -p n. Like traction, it may share a boundary "
+            "with a prescribed_displacement; its part along the fixed components goes to "
+            "the reaction."
+        ),
+        with_essential=True,
     ),
 )
 
@@ -285,6 +300,44 @@ def solid_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
                     + ", ".join(f"{prefix}_{a}" for a in axes),
                     (where, index),
                 )
+    yield from _absorbed_loads(setup.boundary_conditions, axes)
+
+
+LOADS = frozenset({"traction", "pressure"})
+"""Boundary loads that act only on the free components of their boundary."""
+
+
+def _absorbed_loads(
+    conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]
+) -> Iterator[Finding]:
+    """Warn of a load on a boundary whose every component is prescribed.
+
+    A ``traction`` or ``pressure`` next to ``fixed`` (or a
+    ``prescribed_displacement`` giving every component) on the same boundary
+    is accepted, but the whole load goes into the reaction and moves nothing:
+    most likely a mistake in the model (author's decision of 2026-12-13).
+    """
+    clamped: set[Identifier] = set()
+    for condition in conditions:
+        kind = str(condition.type)
+        given = {
+            str(n).removeprefix("displacement_")
+            for n in condition.parameters.names
+            if str(n).startswith("displacement_")
+        }
+        if kind == "fixed" or (kind == "prescribed_displacement" and set(axes) <= given):
+            clamped.update(condition.boundaries)
+    for index, condition in enumerate(conditions):
+        if str(condition.type) not in LOADS:
+            continue
+        held = [str(b) for b in condition.boundaries if b in clamped]
+        if held:
+            yield Finding(
+                f"{condition.type} on {', '.join(held)}, where every displacement component "
+                "is prescribed: the whole load goes into the reaction and deforms nothing",
+                ("boundary_conditions", index),
+                severity=Severity.WARNING,
+            )
 
 
 DISPLACEMENT = FieldVariable(
