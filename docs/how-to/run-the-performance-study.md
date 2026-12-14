@@ -60,7 +60,7 @@ python plot_series.py results/2026-12-XX-i7-8565U
 
 | File | Content |
 | --- | --- |
-| `machine.json` | CPU, cores, memory, power plan and battery, versions, lock hash, git commit |
+| `machine.json` | CPU, cores, memory, power plan and battery (`windows_on_battery` is Windows' `BatteryStatus`: 2 means on mains power), versions, lock hash, git commit (`git_dirty` is empty when git cannot read the checkout from WSL) |
 | `records/*.json` | One record per run: every phase, memory, mesh, unknowns, field extremes |
 | `series.csv` | One row per run |
 | `summary.csv` | Per tool, case and process count: median, minimum and maximum of each time; median peak memory; `overhead_ratio` (Omphys / plain FEniCSx, median wall time) |
