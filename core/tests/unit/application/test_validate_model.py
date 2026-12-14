@@ -382,7 +382,7 @@ def test_buckling_step_after_a_stationary_one() -> None:
         ([{"type": "stationary"}, {"type": "buckling", "normalization": "mass"}], "normalization"),
         (
             [{"type": "eigenfrequency", "prestress": "previous"}],
-            "prestress: previous (prestressed modes) is not offered yet",
+            "prestress: previous needs the prestress state: physics heat must be solved",
         ),
         ([{"type": "eigenvalue", "prestress": "none"}], "prestress"),
     ],

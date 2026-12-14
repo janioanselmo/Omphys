@@ -83,6 +83,7 @@ from omphys.domain.study import (
     FieldSplitSettings,
     FieldSplitType,
     LinearSolver,
+    Prestress,
     Stationary,
     Step,
     Study,
@@ -409,6 +410,47 @@ class SimulationModel:
         ]
         if problems:
             raise ModelValidationError(problems)
+
+    @classmethod
+    def geometry_only(
+        cls, name: Identifier, geometry: Geometry, mesh: MeshSpec | None = None
+    ) -> SimulationModel:
+        """Return a model with only a geometry and a mesh, for a geometry preview (ADR 0036).
+
+        It has no materials, physics or studies, so it is **not** a model that can be
+        solved: the checks of the constructor, which need at least one physics and one
+        study, are skipped (the geometry checks its own names when it is built). Only the
+        geometry adapters (meshing, preview) may be given it.
+
+        Parameters
+        ----------
+        name : Identifier
+            The model's name.
+        geometry : Geometry
+            Its regions, boundaries and interfaces.
+        mesh : MeshSpec, optional
+            Its meshing settings; the defaults when omitted.
+        """
+        model = object.__new__(cls)
+        values: dict[str, object] = {
+            "name": name,
+            "geometry": geometry,
+            "materials": (),
+            "physics": (),
+            "studies": (),
+            "mesh": mesh if mesh is not None else MeshSpec(),
+            "description": "",
+            "probes": (),
+            "output": OutputSettings(),
+            "couplings": (),
+            "state_variables": (),
+            "global_variables": (),
+            "events": (),
+            "constraints": (),
+        }
+        for key, value in values.items():
+            object.__setattr__(model, key, value)
+        return model
 
     # ------------------------------------------------------------ queries
 
@@ -971,6 +1013,11 @@ class SimulationModel:
                     problems.extend(
                         (message, path) for message in _eigen_physics(where, step, in_step)
                     )
+                    if isinstance(step, Eigenfrequency) and step.prestress is Prestress.PREVIOUS:
+                        problems.extend(
+                            (message, path)
+                            for message in _prestress_physics(where, in_step, solved)
+                        )
                     kind = "eigenfrequency" if isinstance(step, Eigenfrequency) else "eigenvalue"
                     problems.extend(
                         self._check_transient_properties(where, in_step, reported, f"{kind} steps")
@@ -2292,6 +2339,22 @@ def _buckling_physics(
     return [
         f"{where}: buckling needs the reference load: physics {setup.label} must be solved "
         "by an earlier step of the study (a stationary step with the loads)"
+        for setup in in_step
+        if setup.label not in solved
+    ]
+
+
+def _prestress_physics(
+    where: str, in_step: list[PhysicsSetup], solved: set[Identifier]
+) -> list[str]:
+    """Physics of a prestressed eigenfrequency step that no earlier step solves (ADR 0051).
+
+    ``prestress: previous`` takes the stress (or the tangent) about the previous
+    solution of the physics, so an earlier step must solve it.
+    """
+    return [
+        f"{where}: prestress: previous needs the prestress state: physics {setup.label} must "
+        "be solved by an earlier step of the study (a stationary step with the loads)"
         for setup in in_step
         if setup.label not in solved
     ]

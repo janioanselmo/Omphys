@@ -155,8 +155,9 @@ class Prestress(Enum):
     NONE
         The stiffness of the unloaded body (the default).
     PREVIOUS
-        The stiffness about the previous step's solution, with its geometric
-        stiffness (prestressed modes); offered from ADR 0051 PR 4.
+        The stiffness about the previous step's solution of the physics, with
+        its geometric stiffness, or the tangent of a nonlinear physics at that
+        solution (prestressed modes; ADR 0051, PR 4).
     """
 
     NONE = "none"
@@ -211,14 +212,17 @@ class Eigenfrequency:
         Tolerance, iteration limit and raw options of the eigensolver
         (ADR 0051, section 5); the model file gives them under ``solver``.
     prestress : Prestress, optional
-        Initial stress; none by default (ADR 0051, section 3).
+        Initial stress; none by default (ADR 0051, section 3). With
+        ``previous``, ``K`` becomes ``K + K_sigma`` (or the tangent of a
+        nonlinear physics) about the physics' solution of an earlier step,
+        which the model requires.
 
     Raises
     ------
     InvariantViolationError
         If ``modes`` is not a positive integer, a physics repeats, the solver
-        is iterative, ``around`` is negative, the normalisation is
-        ``stiffness`` or the prestress is ``previous`` (not offered yet).
+        is iterative, ``around`` is negative or the normalisation is
+        ``stiffness``.
     UnitError
         If ``around`` is not a frequency.
     """
@@ -237,12 +241,6 @@ class Eigenfrequency:
         """Validate the invariants."""
         _check_modes(self, "eigenfrequency")
         _check_mass_normalization(self, "eigenfrequency")
-        if self.prestress is Prestress.PREVIOUS:
-            msg = (
-                "eigenfrequency prestress: previous (prestressed modes) is not offered yet "
-                "(ADR 0051, PR 4); use prestress: none"
-            )
-            raise InvariantViolationError(msg)
         self.around.require_dimension("Hz", name="eigenfrequency around")
         if self.around.si_value < 0:
             msg = f"eigenfrequency around must not be negative, got {self.around}"

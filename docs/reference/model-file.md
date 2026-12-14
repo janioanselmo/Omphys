@@ -884,10 +884,38 @@ under the reversed loads; a body in tension has only those). The step needs an
 earlier step that solves the physics (`omphys validate` says so otherwise) and
 a body supported against rigid motion. SLEPc solves `K_σ φ = μ K φ`,
 `μ = −1/λ` (`K` positive definite, factorised once by MUMPS; the largest `|μ|`).
-Refused for now, with a message: physics without a geometric stiffness,
-hyperelastic material models and `formulation: mixed` (ADR 0051, PRs 4 and 6).
-`eigenfrequency` steps take `prestress: none` (the default); `previous`
-(prestressed modes) is refused until ADR 0051 PR 4.
+A hyperelastic solid (`material_model` other than `linear_elastic`) has no
+separate `K_σ`: its buckling step takes `K` as the tangent of the unloaded body
+and `K_σ` as the change of the tangent up to the reference load. Refused for
+now, with a message: physics without a geometric stiffness (or nonlinear
+terms), a tangent that is not symmetric (follower pressure) and
+`formulation: mixed` (ADR 0051, PR 6).
+
+### Prestressed modes
+
+An `eigenfrequency` step with `prestress: previous` (ADR 0051) gives the natural
+frequencies about the solution of an earlier step of the study, the *prestress
+state*: `(K + K_σ) φ = ω² M φ` with the geometric stiffness of its stress, or,
+for a hyperelastic solid, `K_T(u₀) φ = ω² M φ` with the tangent at that
+solution (the Jacobian of Newton's method). Tension raises the frequencies,
+compression lowers them; at a buckling load `ω → 0`.
+
+```yaml
+studies:
+  tuned:
+    steps:
+      - type: stationary                 # the prestress state
+      - type: eigenfrequency
+        modes: 6
+        prestress: previous              # none (default) or previous
+```
+
+The step needs an earlier step that solves the physics (`omphys validate` says
+so otherwise). Beyond a buckling load a mode has a negative `ω²`: it is
+reported with `frequency: null` and the flag `unstable` (and a note), not as an
+error. Without `prestress` (`none`, the default) a hyperelastic solid is
+refused in an `eigenfrequency` step, with a message pointing to
+`prestress: previous`.
 
 ### Eigensolver settings and the eigenvalue table
 
@@ -1729,6 +1757,11 @@ and the field data `region_names` with `region_tags` (likewise for `boundary` an
 `interface`) to turn tags into names. An interface without a selector takes, as in a run,
 the faces between its two regions.
 
+With `--geometry-only` (Python: `api.preview(..., geometry_only=True)`) only `parameters`,
+`geometry` and `mesh` are checked: a model being written, without materials, physics or
+studies, or with wrong ones, is previewed (`name` may be missing too). Periodic
+`constraints` are not applied there.
+
 ## Values that vary: expressions and tables
 
 A parameter of a boundary condition or source, and an initial value, is written
@@ -1944,7 +1977,9 @@ components of `prescribed_displacement`, `traction` and the sources, and
 `pressure`, may vary in space; nothing in time or in the field. So may the initial
 `displacement` and `velocity` (whole or by component) of a dynamic step. Vector values are given by component, named after the
 model's coordinates (`traction_x`, `displacement_r`, ...); see the
-[theory page](../theory/solid-mechanics.md).
+[theory page](../theory/solid-mechanics.md). A `traction` or a `pressure` may
+share a boundary with a `prescribed_displacement` (a loaded roller): the load acts
+on the free components, and its part along the fixed ones goes to the reaction.
 
 For species transport (`species_transport`), the boundary values, the velocity, the
 rate constants and the production may vary in space and time; the diffusivity of the

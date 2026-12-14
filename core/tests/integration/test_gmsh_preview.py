@@ -206,3 +206,44 @@ boundaries: {hot: {plane: {x: 0 m}}, cold: {plane: {x: 2 m}}}"""
     text = path.read_text("utf-8").replace("geometry:\n", "mesh: {max_size: 0.5 m}\ngeometry:\n")
     path.write_text(text, "utf-8")
     _compare(path, tmp_path)
+
+
+GEOMETRY_KEYS = ("schema_version", "name", "parameters", "geometry", "mesh")
+
+
+@pytest.mark.parametrize(
+    "path",
+    EXAMPLES,
+    ids=lambda p: f"{p.parent.name}/{p.stem}" if p.stem != "model" else p.parent.name,
+)
+def test_geometry_only_preview_is_the_full_preview(path: Path, tmp_path: Path) -> None:
+    """ADR 0036, addendum of 2026-12-13: without materials, physics and studies, same names.
+
+    The example's folder is copied (its CAD, STL or mesh files are relative to the model)
+    and the model rewritten with only its geometry blocks, so it no longer validates.
+    """
+    import shutil
+
+    import yaml
+
+    full = preview(path)
+    if not full.ok and any("unknown physics type" in str(p) for p in full.problems):
+        pytest.skip(f"a module of {path.name} is not installed")
+    assert full.ok and full.preview is not None, [str(p) for p in full.problems]
+    folder = tmp_path / "example"
+    shutil.copytree(path.parent, folder, ignore=shutil.ignore_patterns("results*", "*.vtu"))
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    draft = folder / "draft.yaml"
+    draft.write_text(
+        yaml.safe_dump({k: v for k, v in data.items() if k in GEOMETRY_KEYS}), encoding="utf-8"
+    )
+    assert not validate(draft).ok
+    shown = preview(draft, geometry_only=True)
+    assert shown.ok and shown.preview is not None, [str(p) for p in shown.problems]
+    assert shown.validation.model is not None and shown.validation.model.physics == ()
+    result, expected = shown.preview, full.preview
+    assert dict(result.region_tags) == dict(expected.region_tags)
+    assert dict(result.boundary_tags) == dict(expected.boundary_tags)
+    assert dict(result.interface_tags) == dict(expected.interface_tags)
+    assert _preview_counts(result) == _preview_counts(expected)
+    assert len(result.cells) == len(expected.cells)

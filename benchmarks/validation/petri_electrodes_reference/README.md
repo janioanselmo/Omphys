@@ -382,6 +382,45 @@ Findings:
   `petri.msh` and `model.local.yaml` (from `make_mesh.py` and `build_model.py` with
   `parameters.local.yaml`) and is skipped without them.
 
+## Open reference: scikit-fem (ADR 0054)
+
+An open-source code redoes the case so that the numbers can be published: **scikit-fem**
+12.0.2 (BSD-3-Clause; T. Gustafsson and G. D. McBain, "scikit-fem: A Python package for
+finite element assembly", *JOSS* 5(52), 2369, 2020,
+[DOI 10.21105/joss.02369](https://doi.org/10.21105/joss.02369)). The author's values stay
+private, so both codes use the **fictitious** `parameters.example.yaml`; nothing here says
+anything about the author's model.
+
+- **Same meshes in both codes** (`make_mesh.py --near N --far 6`, N = 0.8, 0.4 and 0.25
+  mm; 21 946, 53 660 and 118 685 tetrahedra): the comparison checks the formulation and
+  the assembly (electric currents on the conducting sub-mesh only, potential on the
+  interior film | metal faces, Joule load σ|∇V|² mapped into the heat problem of every
+  region, backward Euler), not the mesher. scikit-fem reads the `.msh` through meshio and
+  writes its own assembly, quadrature and linear solvers (SuperLU, or pyamg-preconditioned
+  CG); P2 for both fields, as in the Omphys model.
+- **Result (measured 2026-12-13):** on each mesh Omphys and scikit-fem agree to round-off:
+  current 2e-15 relative (Omphys's terminal current; scikit-fem's Joule power over the
+  voltage), potential at the probes within 2e-13 V, temperature at the three probes
+  within 1.8e-9 K at every output (the iterative solvers' tolerance). Each code's change
+  between meshes (finest minus coarser, identical in both): current +1.5e-3 and +3.4e-4
+  relative on the 0.8 and 0.4 mm meshes, ΔT at the gap centre +7.0e-3 and +3.1e-5, above
+  the gap −2.7e-3 and +2.2e-3; the agreement between codes is therefore far below the
+  discretisation error.
+- Full tables: [`reference_open/comparison_open.md`](reference_open/comparison_open.md);
+  data: `reference_open/results_skfem.json`, `reference_open/results_omphys.json`.
+
+```bash
+# FEM environment: meshes, models and Omphys runs into reference_open/results/ (git-ignored)
+bash benchmarks/validation/petri_electrodes_reference/reference_open/run_omphys.sh
+# any machine with uv (Windows included)
+uv run --group reference python \
+    benchmarks/validation/petri_electrodes_reference/reference_open/solve_skfem.py \
+    benchmarks/validation/petri_electrodes_reference/reference_open/results/petri_near*.msh
+uv run --group reference python \
+    benchmarks/validation/petri_electrodes_reference/reference_open/compare.py \
+    --from-runs benchmarks/validation/petri_electrodes_reference/reference_open/results
+```
+
 ## Questions for the author
 
 1. Is the missing lid / air above the liquid intended (insulated free surface), or should

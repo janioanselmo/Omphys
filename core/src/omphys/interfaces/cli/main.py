@@ -656,7 +656,14 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
     lines = []
     for (study, step, physics, kind), found in groups.items():
         if kind == "eigenfrequency":
-            values = ", ".join("0 (rigid)" if m.zero else f"{m.frequency:.6g}" for m in found)
+            values = ", ".join(
+                "0 (rigid)"
+                if m.zero
+                else "unstable"
+                if m.frequency is None
+                else f"{m.frequency:.6g}"
+                for m in found
+            )
             lines.append(
                 f"{physics}: natural frequencies (study {study}, step {step}): {values} Hz"
             )
@@ -905,6 +912,15 @@ def mesh_command(
         typer.Option("--materials", "-m", help="Material library folder; repeat for more."),
     ] = None,
     settings: SetOption = None,
+    geometry_only: Annotated[
+        bool,
+        typer.Option(
+            "--geometry-only",
+            "-g",
+            help="Check and build only the geometry and mesh blocks: materials, physics and "
+            "studies may be missing or wrong (a model being written).",
+        ),
+    ] = False,
     quality: Annotated[
         bool,
         typer.Option(
@@ -924,7 +940,13 @@ def mesh_command(
     if preview_file is None:
         return
     report = _guarded(
-        lambda: preview(model, preview_file, materials or (), parameters=_settings(settings))
+        lambda: preview(
+            model,
+            preview_file,
+            materials or (),
+            parameters=_settings(settings),
+            geometry_only=geometry_only,
+        )
     )
     if not report.ok or report.preview is None:
         typer.echo(f"ERR {model}: {len(report.problems)} problem(s)", err=True)
