@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
@@ -48,7 +49,14 @@ from omphys.infrastructure.fenicsx.blocks import (
     contact_interfaces,
     split_blocks,
 )
-from omphys.infrastructure.fenicsx.constraints import require_constraints_support
+from omphys.infrastructure.fenicsx.constraints import (
+    PeriodicSpace,
+    constrained_linear_problem,
+    periodic_space,
+    refuse_constraints,
+    require_constraints_support,
+    tested_on,
+)
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -356,6 +364,7 @@ class FenicsxSolverBackend:
         regions: list[RegionQuantity] = []  # of the state variables (ADR 0038)
         changes: list[dict[str, Any]] = []  # of the global variables (ADR 0043)
         matrices: list[dict[str, Any]] = []  # reported by the formulations (ADR 0049)
+        periodic: list[dict[str, Any]] = []  # constrained solves (ADR 0052)
         for study in model.studies:
             states: dict[str, Any] = {}
             global_values = GlobalValues.of(model)
@@ -397,6 +406,7 @@ class FenicsxSolverBackend:
                     sampled_on = subdomains.points_of(labels[0])
                     if coupled:
                         _refuse_mixed(model, labels, "coupled to other physics")
+                        refuse_constraints(model, labels, "a coupled solve")
                         with single_threaded():
                             result = solve_cluster(
                                 model,
@@ -479,6 +489,7 @@ class FenicsxSolverBackend:
                     dynamics: list[dict[str, Any]] = []
                     accumulated = DerivedOutput()  # state variables (ADR 0038)
                     reported: list[MatrixReport] = []
+                    constrained: list[dict[str, Any]] = []
                     with single_threaded():
                         written, summary, dofs, statistics, quantities, sampled = self._solve_one(
                             model,
@@ -500,6 +511,7 @@ class FenicsxSolverBackend:
                             accumulated,
                             global_values,
                             reported,
+                            constrained,
                         )
                         subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
@@ -521,6 +533,10 @@ class FenicsxSolverBackend:
                         derived.extend(accumulated)
                     nonlocal_entries.extend(
                         {"study": str(study.name), "step": number, **entry} for entry in reports
+                    )
+                    periodic.extend(
+                        {"study": str(study.name), "step": number, **entry}
+                        for entry in constrained
                     )
                     for report in reported:
                         written_to = write_matrix(report, output_dir, stem, comm.rank)
@@ -667,6 +683,8 @@ class FenicsxSolverBackend:
             info["matrices"] = matrices
         if eigensolver:
             info["eigensolver"] = eigensolver
+        if periodic:
+            info["constraints"] = periodic
         if subdomains.entries:
             info["subdomains"] = subdomains.entries
         if newton.continued:
@@ -714,6 +732,7 @@ class FenicsxSolverBackend:
             raise SimulationError(msg)
         setup = model.physics_setup(labels[0])
         _refuse_mixed(model, labels, "in an eigenvalue step")
+        refuse_constraints(model, labels, "an eigenvalue step")
         if contact_interfaces(setup):
             msg = (
                 f"physics {setup.label}: a field broken on contact interfaces cannot be solved "
@@ -765,6 +784,7 @@ class FenicsxSolverBackend:
         accumulated: DerivedOutput | None = None,
         global_values: GlobalValues | None = None,
         matrices: list[MatrixReport] | None = None,
+        constrained: list[dict[str, Any]] | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -797,6 +817,8 @@ class FenicsxSolverBackend:
         variables in a transient step (ADR 0038). ``global_values`` are the study's
         global variables, which events of the physics set (ADR 0043). ``matrices``
         receives the matrices the formulation leaves in :attr:`FenicsxContext.matrices`.
+        ``constrained`` receives the record of the physics' periodic constraints
+        (ADR 0052; stationary steps only).
         """
         import ufl
         from dolfinx import fem
@@ -805,6 +827,7 @@ class FenicsxSolverBackend:
         own = str(setup.interface.variables[0].name)
         reads = {name: f for name, f in (fields or {}).items() if name != own}
         if contact_interfaces(setup):
+            refuse_constraints(model, [str(setup.label)], "a field broken on contact interfaces")
             if any(need.physics == setup.label for need in model.field_needs()):
                 msg = (
                     f"physics {setup.label}: a physics with a condition that breaks its field on "
@@ -853,12 +876,23 @@ class FenicsxSolverBackend:
             notes.extend(note for note in context.notes if note not in notes)
         if matrices is not None:
             matrices.extend(context.matrices)
-        unknown = fem.Function(forms.space, name=forms.field_name)
+        if isinstance(step, Transient):
+            refuse_constraints(model, [label], "a transient step")
+        periodic = periodic_space(model, context, setup, forms)  # None without constraints
+        unknown = fem.Function(
+            forms.space if periodic is None else periodic.space, name=forms.field_name
+        )
         terms = formulation.nonlinear(context, setup, unknown)
+        if periodic is not None and terms is not None:  # one test function (ADR 0052)
+            terms = dataclasses.replace(terms, form=tested_on(terms.form, forms.space))
         try:
             extra = _nonlocal_terms(formulation, context, setup, unknown, terms)
         except SimulationError as error:
             raise SimulationError(f"physics {label}: {error}") from error
+        if periodic is not None and extra:
+            refuse_constraints(model, [label], "a physics with non-local terms")
+        if periodic is not None and constrained is not None:
+            constrained.append(periodic.entry)
         _refuse_time_in_bilinear_form(context, forms)
         options = petsc_options(step.solver)
         prefix = f"omphys_{stem}_"
@@ -894,7 +928,7 @@ class FenicsxSolverBackend:
         ):
             try:
                 if isinstance(step, Stationary) and terms is None:
-                    uh = _solve_linear(forms, options, prefix)
+                    uh = _solve_linear(forms, options, prefix, periodic)
                     residual = ufl.action(forms.a, uh) - forms.L
                 elif isinstance(step, Stationary) and terms is not None:
                     uh = unknown
@@ -919,6 +953,7 @@ class FenicsxSolverBackend:
                         update=update if extra and not lagged else None,
                         jacobians=jacobians if exact else (),
                         entity_maps=context.entity_maps,
+                        constraint=None if periodic is None else periodic.mpc,
                     )
                     outer = None
                     try:
@@ -937,6 +972,8 @@ class FenicsxSolverBackend:
                         newton.close()  # the exact Jacobian's PETSc objects, on every process
                     update(uh)  # consistent with the solution, for the boundary flows
                     statistics = newton.statistics
+                    if periodic is not None:  # on the formulation's own space (ADR 0052)
+                        uh = periodic.restore(uh)
                     if nonlocal_reports is not None:
                         nonlocal_reports.extend(
                             _nonlocal_report(label, term, outer, exact) for term in extra
@@ -1177,6 +1214,8 @@ class FenicsxSolverBackend:
             [] if report is None else report(context, setup, uh)
         )
         quantities: list[_Integral] = []
+        # a reaction has no meaning where the degrees of freedom were eliminated (ADR 0052)
+        periodic_sides = {str(b) for c in model.constraints_of(label) for b in c.boundaries}
         for item in items:
             if isinstance(item, BoundaryReaction):
                 sign = -1.0 if item.inward else 1.0
@@ -1187,7 +1226,9 @@ class FenicsxSolverBackend:
                 except SimulationError as error:
                     raise SimulationError(f"physics {label}: {error}") from error
                 quantities.extend(
-                    (item.name, b, item.unit, sign * v + 0.0, flow_instant, None) for b, v in flows
+                    (item.name, b, item.unit, sign * v + 0.0, flow_instant, None)
+                    for b, v in flows
+                    if b not in periodic_sides
                 )
                 quantities.extend(
                     (item.name, b, item.unit, sign * v + 0.0, flow_instant, (leaves, enters))
@@ -2003,19 +2044,34 @@ def _refuse_time_in_bilinear_form(context: FenicsxContext, forms: LinearForms) -
         raise SimulationError(msg)
 
 
-def _solve_linear(forms: LinearForms, options: dict[str, Any], prefix: str) -> Any:
-    """Solve ``a(u, v) = L(v)``; return the solution, named after the field."""
-    from dolfinx.fem.petsc import LinearProblem
+def _solve_linear(
+    forms: LinearForms,
+    options: dict[str, Any],
+    prefix: str,
+    periodic: PeriodicSpace | None = None,
+) -> Any:
+    """Solve ``a(u, v) = L(v)``; return the solution, named after the field.
 
-    problem = LinearProblem(
-        forms.a, forms.L, bcs=forms.bcs, petsc_options=options, petsc_options_prefix=prefix
-    )
+    With ``periodic`` (ADR 0052) the constrained system is solved and the
+    solution, slaves set from their masters, is returned on the formulation's
+    own space.
+    """
+    if periodic is None:
+        from dolfinx.fem.petsc import LinearProblem
+
+        problem = LinearProblem(
+            forms.a, forms.L, bcs=forms.bcs, petsc_options=options, petsc_options_prefix=prefix
+        )
+    else:
+        problem = constrained_linear_problem(forms, periodic, options, prefix)
     solution = problem.solve()
     uh = solution[0] if isinstance(solution, tuple) else solution
     reason = problem.solver.getConvergedReason()
     if reason < 0:
         msg = f"linear solver did not converge (PETSc reason {reason})"
         raise SimulationError(msg)
+    if periodic is not None:
+        uh = periodic.restore(uh)
     uh.name = forms.field_name
     return uh
 

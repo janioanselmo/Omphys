@@ -589,8 +589,49 @@ constraints:
 
 `omphys validate` checks the block without the solver package. Solving needs
 `dolfinx_mpc` (in the conda environment and the Docker image: `conda install -c
-conda-forge dolfinx_mpc`); in this release `omphys run` stops at the start of the
-solve with a message that the constrained solve is not available yet.
+conda-forge dolfinx_mpc`); without it `omphys run` stops at the start of the
+solve with that install hint.
+
+How the solve imposes it: the degrees of freedom of the target are eliminated
+in favour of those of the source, `u(x_t) = u(g⁻¹(x_t))`, by a multipoint
+constraint built by the FEniCSx backend after the physics has built its space
+and Dirichlet conditions; the constrained system is assembled directly, the
+target values are set back from the source after every linear solve and every
+Newton iterate, and the field written, probed and read by other physics is an
+ordinary field of the physics' space. The formulations do not change.
+
+- **Available now:** stationary steps of a single physics with a scalar field,
+  linear or nonlinear (Newton's method, with its pseudo-transient
+  continuation), translations, several constraints on one physics (a cell
+  periodic in x and y: a target edge or corner follows the one source edge or
+  corner; their targets must be planar), serial and MPI.
+- **Refused with a message, for now:** transient and eigenvalue steps, coupled
+  physics, vector fields (displacement), mixed formulations, rotations,
+  `antiperiodic: true`, physics with non-local terms, fields broken on contact
+  interfaces.
+- Meshes read from a file are used as given: when the two sides do not match,
+  each target node follows an interpolation of the source field (several
+  masters, with their weights). Before solving, the backend checks that the map
+  sends the midpoint of every target facet onto the source, within 5 % of the
+  largest target facet, and stops with the largest gap otherwise ("constraint
+  `cell_x`: the translation does not map right onto left; largest gap ...").
+- `manifest.json` records, under `engine.constraints`, one entry per physics and
+  step: `study`, `step`, `physics`, the `constraints` (name, sides,
+  `translation_m`, `largest_gap_m`), `slave_dofs` (target degrees of freedom
+  eliminated) and `masters`: `matching` (one source node per target node) or
+  `interpolated`.
+- The consistent (reaction) boundary flows are not reported on source or target
+  boundaries: their degrees of freedom are eliminated. Flows computed from the
+  gradient are.
+
+Verification (heat, serial and `mpirun -n 2`): a manufactured solution periodic
+in x with a nonzero normal derivative on the periodic sides converges at L² rate
+2.18 (P1) and 3.13 (P2) and H¹ rate 1.09 and 2.05, with a constant or a
+temperature-dependent conductivity; in 3D, periodic in x and y, P2 gives 3.12
+and 1.98; a periodic strip heated by `q₀ (1 + cos αx)` or `q₀ (1 + sin αx)`
+matches the closed-form solution to 4e-3 K on a P2 mesh of 6 cm cells (wave
+amplitude 12.7 K); on a mesh file with 8 and 11 facets on the two sides the
+error is 2.4e-2 K and falls to 4.1e-3 K when both are halved.
 
 ## Time stepping
 

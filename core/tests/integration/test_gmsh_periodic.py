@@ -13,9 +13,7 @@ from typing import Any
 
 import pytest
 
-from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
-from omphys.infrastructure.fenicsx.constraints import require_constraints_support
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
 from omphys.interfaces.api import validate
 
@@ -128,10 +126,3 @@ def test_the_dolfinx_mesh_matches_on_periodic_sides(tmp_path: Path) -> None:
     np.testing.assert_allclose(
         np.unique(np.round(front + np.array([0.0, LY, 0.0]), 10), axis=0), back, atol=1e-9
     )
-
-
-def test_a_model_with_constraints_stops_before_the_solve(tmp_path: Path) -> None:
-    pytest.importorskip("dolfinx_mpc")
-    model, _ = _model(tmp_path)
-    with pytest.raises(SimulationError, match="cell_x, cell_y: the model is valid, but solving"):
-        require_constraints_support(model)

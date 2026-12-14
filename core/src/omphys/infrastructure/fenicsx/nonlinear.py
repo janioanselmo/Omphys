@@ -349,6 +349,12 @@ class NewtonSolver:
     preconditioner : ProblemPreconditioner, optional
         Set up on the problem (and on the continuation's) after it is built,
         and entered around every solve (block residuals: the field split).
+    constraint : Any, optional
+        A finalised ``dolfinx_mpc.MultiPointConstraint`` of periodic
+        conditions (ADR 0052; single-field residuals without non-local terms):
+        ``u`` lives on its constrained space, the problems assemble the
+        constrained system, and the slave values are set back after every
+        solve and every pseudo-time step.
     """
 
     def __init__(
@@ -364,10 +370,9 @@ class NewtonSolver:
         update: Callable[[Any], None] | None = None,
         jacobians: Sequence[Callable[[], Any]] = (),
         preconditioner: ProblemPreconditioner | None = None,
+        constraint: Any = None,
     ) -> None:
         """Compile the residual and its Jacobian; the continuation is compiled on first need."""
-        from dolfinx.fem.petsc import NonlinearProblem
-
         from omphys.infrastructure.fenicsx.nonlocal_terms import (
             exact_jacobian_options,
             install_jacobian,
@@ -387,14 +392,15 @@ class NewtonSolver:
         self.entity_maps = list(entity_maps)
         self.measures = list(measures)
         self.mesh = parts(u)[0].function_space.mesh if mesh is None else mesh
-        self.problem = NonlinearProblem(
-            list(residual) if self.blocked else residual,
-            list(parts(u)) if self.blocked else u,
-            bcs=self.bcs,
-            petsc_options=self.options,
-            petsc_options_prefix=prefix,
-            kind="mpi" if self.blocked else None,
-            entity_maps=self.entity_maps or None,
+        self.constraint = constraint
+        if constraint is not None and (self.blocked or self.jacobians or update is not None):
+            msg = (
+                "periodic constraints are not available with block residuals or non-local "
+                "terms yet (ADR 0052)"
+            )
+            raise SimulationError(msg)
+        self.problem = _problem(
+            residual, u, self.bcs, self.options, prefix, self.entity_maps, constraint
         )
         self.preconditioner = preconditioner
         if preconditioner is not None:
@@ -438,7 +444,7 @@ class NewtonSolver:
         from dolfinx.fem.petsc import assign
 
         try:
-            if _run(self.problem, self.u, done, self.rtol):
+            if _run(self.problem, self.u, done, self.rtol, **_constrained(self.constraint)):
                 return done.iterations
             first = int(self.problem.solver.getConvergedReason())
             assign(start, self.u)
@@ -479,7 +485,46 @@ class NewtonSolver:
             release_jacobian(self._pseudo.problem)
 
 
-def _run(problem: Any, u: Any, done: NewtonStatistics, rtol: float | None = None) -> bool:
+def _problem(
+    residual: Any,
+    u: Any,
+    bcs: list[Any],
+    options: Mapping[str, Any],
+    prefix: str,
+    entity_maps: Sequence[Any],
+    constraint: Any,
+) -> Any:
+    """Build the SNES problem: dolfinx's, or ``dolfinx_mpc``'s with a constraint (ADR 0052)."""
+    if constraint is not None:
+        from omphys.infrastructure.fenicsx.constraints import constrained_nonlinear_problem
+
+        return constrained_nonlinear_problem(residual, u, constraint, bcs, dict(options), prefix)
+    from dolfinx.fem.petsc import NonlinearProblem
+
+    blocked = isinstance(residual, list | tuple)
+    return NonlinearProblem(
+        list(residual) if blocked else residual,
+        list(parts(u)) if blocked else u,
+        bcs=bcs,
+        petsc_options=dict(options),
+        petsc_options_prefix=prefix,
+        kind="mpi" if blocked else None,
+        entity_maps=list(entity_maps) or None,
+    )
+
+
+def _constrained(constraint: Any) -> dict[str, Any]:
+    """Keyword arguments of :func:`_run` for a constraint; none without one (calls unchanged)."""
+    return {} if constraint is None else {"constraint": constraint}
+
+
+def _run(
+    problem: Any,
+    u: Any,
+    done: NewtonStatistics,
+    rtol: float | None = None,
+    constraint: Any = None,
+) -> bool:
     """Solve ``problem`` from ``u`` (which receives the last iterate); return whether it converged.
 
     Same steps as ``NonlinearProblem.solve`` of dolfinx. With ``rtol`` (the
@@ -487,7 +532,8 @@ def _run(problem: Any, u: Any, done: NewtonStatistics, rtol: float | None = None
     smaller of the starting residual and the zero-field residual (see
     :func:`scaled_rtol`), and a stop by a loose explicit absolute tolerance
     warns (see :func:`poor_absolute_stop`); without it, against the starting
-    residual only.
+    residual only. With a periodic ``constraint`` (ADR 0052) the slave values
+    of ``u`` are set from its masters after the solve.
     """
     from dolfinx.fem.petsc import assign
     from petsc4py import PETSc
@@ -502,6 +548,10 @@ def _run(problem: Any, u: Any, done: NewtonStatistics, rtol: float | None = None
     snes.solve(None, x)
     x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
     assign(x, u)
+    if constraint is not None:
+        from omphys.infrastructure.fenicsx.constraints import back_substitute
+
+        back_substitute(constraint, u)
     iterations = int(snes.getIterationNumber())
     done.iterations += iterations
     done.linear_iterations += int(snes.getLinearSolveIterations())
@@ -560,7 +610,7 @@ class _PseudoTransient:
         """Compile ``F(u) + kappa inner(u - u_old, v) dx`` and the mass matrix."""
         import ufl
         from dolfinx import default_scalar_type, fem
-        from dolfinx.fem.petsc import NonlinearProblem, assemble_matrix
+        from dolfinx.fem.petsc import assemble_matrix
 
         unknowns = parts(newton.u)
         rows = list(newton.residual) if newton.blocked else [newton.residual]
@@ -575,21 +625,25 @@ class _PseudoTransient:
         for u, old, row, dx in zip(unknowns, self.old, rows, measures, strict=True):
             v = row.arguments()[0]
             pseudo.append(row + self.kappa * ufl.inner(u - old, v) * dx)
-            trial = ufl.TrialFunction(u.function_space)
+            # the test function's space: with a periodic constraint the unknown lives on the
+            # constrained space, whose ghosts differ (ADR 0052); otherwise it is the same
+            trial = ufl.TrialFunction(
+                u.function_space if newton.constraint is None else v.ufl_function_space()
+            )
             mass = assemble_matrix(fem.form(ufl.inner(trial, v) * dx, entity_maps=maps))
             mass.assemble()
             diagonal = mass.getDiagonal()
             self.mass_norm += float(diagonal.norm(1))
             diagonal.destroy()
             mass.destroy()
-        self.problem = NonlinearProblem(
+        self.problem = _problem(
             pseudo if newton.blocked else pseudo[0],
-            unknowns if newton.blocked else unknowns[0],
-            bcs=newton.bcs,
-            petsc_options=newton.options,
-            petsc_options_prefix=f"{newton.prefix}ptc_",
-            kind="mpi" if newton.blocked else None,
-            entity_maps=maps,
+            newton.u,
+            newton.bcs,
+            newton.options,
+            f"{newton.prefix}ptc_",
+            newton.entity_maps,
+            newton.constraint,
         )
         if newton.preconditioner is not None:
             newton.preconditioner.configure(self.problem)
@@ -622,7 +676,8 @@ class _PseudoTransient:
             while done.pseudo_steps < MAX_PSEUDO_STEPS and tau >= PSEUDO_MIN:
                 if tau >= PSEUDO_END:
                     reached = snapshot(newton.u)
-                    if _run(newton.problem, newton.u, done, newton.rtol):
+                    constrained = _constrained(newton.constraint)
+                    if _run(newton.problem, newton.u, done, newton.rtol, **constrained):
                         return True
                     restore(newton.u, reached)  # keep marching from the last pseudo-step
                     tau = PSEUDO_END / PSEUDO_GROWTH
@@ -631,7 +686,7 @@ class _PseudoTransient:
                 self.kappa.value = scale / tau
                 done.pseudo_steps += 1
                 before = done.iterations
-                if not _run(self.problem, newton.u, done):
+                if not _run(self.problem, newton.u, done, **_constrained(newton.constraint)):
                     copy_field(newton.u, self.old)
                     tau /= 4
                     continue
