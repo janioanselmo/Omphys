@@ -28,6 +28,7 @@ run-the-engine-from-python
 use-the-gui
 compare-with-another-code
 write-a-report-and-run-benchmarks
+run-the-performance-study
 maintain-and-update
 make-a-release
 ```

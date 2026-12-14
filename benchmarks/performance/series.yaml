@@ -1,0 +1,34 @@
+# Series of the performance study (ADR 0055). `run_series.py --series <name>` runs one.
+# Each block of `cases` is a Cartesian product of its lists; `size` is mesh.max_size in m
+# on the unit square (2D) or cube (3D). A run that passes `timeout_s` is recorded as failed.
+
+pilot:
+  # Only to check the scripts (shared WSL, at most 2 processes). Not results.
+  processes: [1, 2]
+  repetitions: 1
+  warmup: 1
+  timeout_s: 600
+  tools: [omphys, fenicsx]
+  cases:
+    - {physics: [heat, electric, solid, transient, joule], dimension: [2], degree: [1, 2],
+       size: [0.05], solver: [direct]}
+    - {physics: [heat, solid], dimension: [3], degree: [1, 2], size: [0.2], solver: [direct, iterative]}
+
+final:
+  # The study: the author's PC, nothing else running, on mains power, high performance.
+  # 2D: about 2.3/h^2 triangles (h = 0.003: ~260k); 3D: about 5.5/h^3 tetrahedra
+  # (h = 0.025: ~350k). Direct solves of 3D P2 stop at the size that fits the memory.
+  processes: [1, 2, 4]
+  repetitions: 5
+  warmup: 1
+  timeout_s: 3600
+  tools: [omphys, fenicsx]
+  cases:
+    - {physics: [heat, electric, solid, transient, joule], dimension: [2], degree: [1, 2],
+       size: [0.03, 0.015, 0.0075, 0.005, 0.003], solver: [direct, iterative]}
+    - {physics: [heat, electric, solid, transient, joule], dimension: [3], degree: [1],
+       size: [0.1, 0.07, 0.05, 0.035, 0.025], solver: [direct, iterative]}
+    - {physics: [heat, electric, solid, transient, joule], dimension: [3], degree: [2],
+       size: [0.1, 0.07, 0.05], solver: [direct, iterative]}
+    - {physics: [heat, electric, transient], dimension: [3], degree: [2],
+       size: [0.035, 0.025], solver: [iterative]}

@@ -1,0 +1,3 @@
+# Field files and scratch of the runs; the CSV, JSON and PNG of a final series are kept.
+results/*/work/
+results/pilot*/
