@@ -126,7 +126,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = [
     "core/tests", "modules", "scripts/tests", "runner/tests", "gui/tests",
-    "integrations/freecad_workbench/tests",
+    "integrations/freecad_workbench/tests", "benchmarks/performance/tests",
 ]
 addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
 # The FreeCAD add-on needs no install to be tested (the FEM CI job installs only core and heat).
