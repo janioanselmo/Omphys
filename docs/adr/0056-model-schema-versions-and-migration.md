@@ -82,7 +82,8 @@ keep the line marks of the keys they move when the reader provides them.
   keeping comments, key order, quoting and blank lines where `ruamel.yaml` allows.
 - Options: `--check` (exit 1 if a migration is needed, writes nothing; for CI of user
   repositories), `--diff` (prints a unified diff, writes nothing), `-o out.yaml` (writes
-  elsewhere). Without `-o` the original is kept as `model.yaml.bak`.
+  elsewhere). Without `-o` the original is kept as `model.yaml.bak` by default;
+  `--no-backup` skips it.
 - Several files at once (`omphys migrate examples/**/*.yaml`); material files likewise
   (their `schema_version` follows the same rules with their own chain).
 - `ruamel.yaml` becomes a dependency of the core (infrastructure layer only, imported
@@ -167,13 +168,12 @@ test end to end.
 - `ruamel.yaml` joins the core's dependencies when `omphys migrate` lands.
 - Module authors get one more manifest field and one entry point group to know.
 
-## Open questions
+## Answers (Jânio, 2026-12-14: *"pode seguir com as quatro sugestões"*)
 
-1. Keep `model.yaml.bak` by default in `omphys migrate`, or rely on version control and
-   write in place (with `--backup` to opt in)?
-2. Minimum support window: "the whole major series and at least 12 months" is a
-   proposal; is a fixed number of minor releases preferred?
-3. Name of the top-level map of module versions: `schemas:` is proposed; `modules:`
-   reads well but could be confused with module selection.
-4. Should `omphys run` refuse (instead of warn) a file that needs migration when run
-   non-interactively in CI (`--strict`)?
+1. `omphys migrate` keeps `model.yaml.bak` by default; `--no-backup` writes in place
+   without it.
+2. Support window: an older schema version is read for the whole major series and for at
+   least 12 months after it is superseded (section 7).
+3. The top-level map of module versions is named `schemas:` (section 5).
+4. `omphys run --strict` (optional) refuses a file that needs migration; without it, the
+   file is migrated in memory with a warning (section 3).
