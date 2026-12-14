@@ -884,10 +884,38 @@ under the reversed loads; a body in tension has only those). The step needs an
 earlier step that solves the physics (`omphys validate` says so otherwise) and
 a body supported against rigid motion. SLEPc solves `K_σ φ = μ K φ`,
 `μ = −1/λ` (`K` positive definite, factorised once by MUMPS; the largest `|μ|`).
-Refused for now, with a message: physics without a geometric stiffness,
-hyperelastic material models and `formulation: mixed` (ADR 0051, PRs 4 and 6).
-`eigenfrequency` steps take `prestress: none` (the default); `previous`
-(prestressed modes) is refused until ADR 0051 PR 4.
+A hyperelastic solid (`material_model` other than `linear_elastic`) has no
+separate `K_σ`: its buckling step takes `K` as the tangent of the unloaded body
+and `K_σ` as the change of the tangent up to the reference load. Refused for
+now, with a message: physics without a geometric stiffness (or nonlinear
+terms), a tangent that is not symmetric (follower pressure) and
+`formulation: mixed` (ADR 0051, PR 6).
+
+### Prestressed modes
+
+An `eigenfrequency` step with `prestress: previous` (ADR 0051) gives the natural
+frequencies about the solution of an earlier step of the study, the *prestress
+state*: `(K + K_σ) φ = ω² M φ` with the geometric stiffness of its stress, or,
+for a hyperelastic solid, `K_T(u₀) φ = ω² M φ` with the tangent at that
+solution (the Jacobian of Newton's method). Tension raises the frequencies,
+compression lowers them; at a buckling load `ω → 0`.
+
+```yaml
+studies:
+  tuned:
+    steps:
+      - type: stationary                 # the prestress state
+      - type: eigenfrequency
+        modes: 6
+        prestress: previous              # none (default) or previous
+```
+
+The step needs an earlier step that solves the physics (`omphys validate` says
+so otherwise). Beyond a buckling load a mode has a negative `ω²`: it is
+reported with `frequency: null` and the flag `unstable` (and a note), not as an
+error. Without `prestress` (`none`, the default) a hyperelastic solid is
+refused in an `eigenfrequency` step, with a message pointing to
+`prestress: previous`.
 
 ### Eigensolver settings and the eigenvalue table
 

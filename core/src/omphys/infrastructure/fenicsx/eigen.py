@@ -28,6 +28,18 @@ solution, written ``K_sigma phi = mu K phi`` with ``mu = -1/lambda``: ``B = K`` 
 positive definite once the body is supported, ``A = K_sigma`` indefinite with 0 on
 the Dirichlet rows (``mu = 0``, never found). ``GHEP``, Krylov-Schur, spectral
 transformation ``shift`` at 0 (one MUMPS factorisation of ``K``), largest ``|mu|``.
+
+An ``eigenfrequency`` step with ``prestress: previous`` (ADR 0051, PR 4) replaces
+``K`` by ``K + K_sigma`` about the previous step's solution ``u_0``. A physics with
+nonlinear terms (a hyperelastic solid) has no separate ``K_sigma``: its tangent
+at ``u_0``, ``K_T(u_0) = a + dN/du(u_0)``, the exact Jacobian of Newton's method,
+already holds it and replaces ``K``. A buckling step of such a physics takes
+``K = K_T(0)`` and ``K_sigma = K_T(u_0) - K_T(0)``: the change of the tangent from
+the unloaded body to the reference load, extrapolated linearly in the load
+factor (it holds the initial-displacement stiffness too, ``O(u_0)`` smaller than
+``K_sigma`` when the strains are small). A tangent must be symmetric (no follower
+loads) for the ``GHEP`` solve.
+
 ``slepc4py``, ``petsc4py`` and dolfinx are imported inside the functions.
 """
 
@@ -43,7 +55,7 @@ from omphys.application.ports.simulation import MeshedGeometry, ModeSummary, Sim
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldRank, PhysicsSetup
-from omphys.domain.study import Buckling, Eigenfrequency, EigenStep, Normalization
+from omphys.domain.study import Buckling, Eigenfrequency, EigenStep, Normalization, Prestress
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
@@ -64,6 +76,9 @@ precision times it (measured 2.5e-17 on the free-free bar of ADR 0028).
 
 RELATIVE_ZERO = 1e-8
 """An eigenvalue below ``RELATIVE_ZERO`` times the largest one returned is also zero."""
+
+SYMMETRY_TOLERANCE = 1e-10
+"""A tangent is symmetric when ``||A - A^T||_F <= SYMMETRY_TOLERANCE ||A||_F``."""
 
 BUCKLING_SEARCH = 2
 """A buckling step asks SLEPc for this many times its ``modes`` (both signs of ``mu``)."""
@@ -236,7 +251,8 @@ def solve_modes(
     ----------
     formulation : FenicsxFormulation
         The physics' formulation; ``stationary`` and ``mass`` are used, and
-        ``geometric_stiffness`` in a buckling step.
+        ``geometric_stiffness`` (or ``nonlinear``, for the tangent) in a
+        buckling step or with ``prestress: previous``.
     model, mesh, setup, step
         The model, the mesh the physics is formulated on, the physics and the step.
     output_dir : Path
@@ -254,16 +270,19 @@ def solve_modes(
         The eigensolver; :class:`SlepcEigenSolver` by default.
     state : Any, optional
         The physics' own solution of the previous step (dolfinx function): the
-        reference load of a buckling step.
+        reference load of a buckling step, the prestress state with
+        ``prestress: previous``.
 
     Raises
     ------
     SimulationError
-        For a physics with nonlinear or non-local terms or a nonlinear stored
-        quantity (their linearisation is not offered yet), a buckling step of a
-        physics without a geometric stiffness, without a previous solution or
-        of an unsupported body, or if the solver fails.
+        For a physics with non-local terms or a nonlinear stored quantity, with
+        nonlinear terms outside a buckling or prestressed step, or whose tangent
+        is not symmetric; a buckling or prestressed step of a linear physics
+        without a geometric stiffness, without a previous solution, or (buckling)
+        of an unsupported body; or if the solver fails.
     """
+    import ufl
     from dolfinx import fem
     from dolfinx.fem.petsc import assemble_matrix
 
@@ -276,20 +295,24 @@ def solve_modes(
     probe = fem.Function(forms.space, name=forms.field_name)
     kind = _kind(step)
     buckling = isinstance(step, Buckling)
-    if buckling and getattr(formulation, "geometric_stiffness", None) is None:
-        msg = (
-            f"physics {label}: {kind} needs a geometric stiffness, which its formulation does "
-            "not offer"
-        )
-        raise SimulationError(msg)
-    if formulation.nonlinear(context, setup, probe) is not None:
+    prestressed = isinstance(step, Eigenfrequency) and step.prestress is Prestress.PREVIOUS
+    about_state = buckling or prestressed
+    nonlinear = formulation.nonlinear(context, setup, probe) is not None
+    if nonlinear and not about_state:
         later = (
-            "buckling of a nonlinear physics (about its tangent) comes with ADR 0051, PR 4"
-            if buckling
+            "solve its modes about the previous step's solution with prestress: previous "
+            "(ADR 0051)"
+            if isinstance(step, Eigenfrequency)
             else f"{kind} steps linearised around the previous step's solution come later "
             "(ADR 0028, section 5)"
         )
         msg = f"physics {label}: it has nonlinear terms; {later}"
+        raise SimulationError(msg)
+    if about_state and not nonlinear and getattr(formulation, "geometric_stiffness", None) is None:
+        msg = (
+            f"physics {label}: {_with_prestress(kind, prestressed)} needs a geometric "
+            "stiffness, which its formulation does not offer"
+        )
         raise SimulationError(msg)
     terms_of = getattr(formulation, "nonlocal_terms", None)
     if terms_of is not None and terms_of(context, setup, probe):
@@ -302,18 +325,45 @@ def solve_modes(
             f"property); {kind} steps need it constant (ADR 0028, section 5)"
         )
         raise SimulationError(msg)
+    stiffness = forms.a  # K
+    geometric: Any = None  # K_sigma
+    if about_state:
+        reference = _reference(state, forms.space, label, _with_prestress(kind, prestressed))
+        if nonlinear:
+            trial = ufl.TrialFunction(forms.space)
+            at_state = _tangent(formulation, context, setup, reference, trial)
+            if buckling:
+                unloaded = fem.Function(forms.space, name="unloaded")
+                at_zero = _tangent(formulation, context, setup, unloaded, trial)
+                stiffness = forms.a + at_zero
+                geometric = at_state - at_zero
+            else:
+                stiffness = forms.a + at_state
+        else:
+            hook = formulation.geometric_stiffness  # type: ignore[attr-defined]
+            geometric = hook(context, setup, forms.space, reference)
+            if geometric is None:
+                msg = (
+                    f"physics {label}: {_with_prestress(kind, prestressed)} needs a geometric "
+                    "stiffness, which its formulation does not offer"
+                )
+                raise SimulationError(msg)
+            if prestressed:
+                stiffness = forms.a + geometric
     if buckling:
-        b_form = _geometric_stiffness(formulation, context, setup, forms.space, state, kind)
-        a = assemble_matrix(context.form(b_form), bcs=forms.bcs, diag=0.0)  # K_sigma
+        a = assemble_matrix(context.form(geometric), bcs=forms.bcs, diag=0.0)  # K_sigma
         a.assemble()
-        b = assemble_matrix(context.form(forms.a), bcs=forms.bcs, diag=1.0)  # K
+        b = assemble_matrix(context.form(stiffness), bcs=forms.bcs, diag=1.0)  # K
         b.assemble()
     else:
-        a = assemble_matrix(context.form(forms.a), bcs=forms.bcs, diag=1.0)  # K
+        a = assemble_matrix(context.form(stiffness), bcs=forms.bcs, diag=1.0)  # K
         a.assemble()
         m = formulation.mass(context, setup, forms.space)
         b = assemble_matrix(context.form(m), bcs=forms.bcs, diag=0.0)  # M
         b.assemble()
+    if nonlinear:  # the tangents: K_sigma and K of a buckling step, K otherwise
+        for matrix in (a, b) if buckling else (a,):
+            _require_symmetric(matrix, label, kind)
     result = ModeResult()
     try:
         settings = step.eigensolver
@@ -397,6 +447,13 @@ def solve_modes(
     finally:
         a.destroy()
         b.destroy()
+    unstable = [m.number for m in result.modes if m.flag == "unstable"]
+    if unstable:
+        result.notes.append(
+            f"study {where[0]}, step {where[1]}, physics {label}: mode(s) "
+            f"{', '.join(str(n) for n in unstable)} unstable under this prestress (negative "
+            "omega^2: beyond a buckling load)"
+        )
     wanted = step.modes
     got = sum(1 for m in result.modes if m.eigenvalue > 0) if buckling else pairs.converged
     if got < wanted:
@@ -424,43 +481,69 @@ def _kind(step: EigenStep) -> str:
     return "eigenfrequency" if isinstance(step, Eigenfrequency) else "eigenvalue"
 
 
-def _geometric_stiffness(
-    formulation: FenicsxFormulation,
-    context: FenicsxContext,
-    setup: PhysicsSetup,
-    space: Any,
-    state: Any,
-    kind: str,
-) -> Any:
-    """Return the formulation's geometric stiffness about ``state`` (ADR 0051, section 2).
+def _with_prestress(kind: str, prestressed: bool) -> str:
+    """Return the step's type for a message, with ``prestress: previous`` if it has it."""
+    return f"{kind} with prestress: previous" if prestressed else kind
+
+
+def _reference(state: Any, space: Any, label: str, what: str) -> Any:
+    """Return the previous step's solution on the step's space (ADR 0051, section 2).
 
     Raises
     ------
     SimulationError
-        If the formulation has none or there is no previous solution.
+        If there is no previous solution (the model refuses it too).
     """
     from dolfinx import fem
 
-    label = setup.label
-    hook = getattr(formulation, "geometric_stiffness", None)
-    missing = (
-        f"physics {label}: {kind} needs a geometric stiffness, which its formulation does "
-        "not offer"
-    )
-    if hook is None:
-        raise SimulationError(missing)
-    if state is None:  # the model refuses it too
+    if state is None:
         msg = (
-            f"physics {label}: {kind} needs the reference load, the solution of an earlier "
+            f"physics {label}: {what} needs the reference load, the solution of an earlier "
             "step of the study"
         )
         raise SimulationError(msg)
     reference = fem.Function(space, name="reference")
     reference.interpolate(state)
-    form = hook(context, setup, space, reference)
-    if form is None:
-        raise SimulationError(missing)
-    return form
+    return reference
+
+
+def _tangent(
+    formulation: FenicsxFormulation,
+    context: FenicsxContext,
+    setup: PhysicsSetup,
+    at: Any,
+    trial: Any,
+) -> Any:
+    """``dN/du`` of the formulation's nonlinear terms at the function ``at`` (bilinear)."""
+    import ufl
+
+    terms = formulation.nonlinear(context, setup, at)
+    assert terms is not None  # the caller checked
+    return ufl.derivative(terms.form, at, trial)
+
+
+def _require_symmetric(matrix: Any, label: str, kind: str) -> None:
+    """Refuse a non-symmetric assembled tangent (follower loads): ``GHEP`` needs symmetry.
+
+    Raises
+    ------
+    SimulationError
+        If ``||A - A^T||_F > SYMMETRY_TOLERANCE ||A||_F``.
+    """
+    from petsc4py import PETSc
+
+    size = float(matrix.norm(PETSc.NormType.FROBENIUS))
+    transposed = matrix.transpose(PETSc.Mat())
+    transposed.axpy(-1.0, matrix, PETSc.Mat.Structure.DIFFERENT_NONZERO_PATTERN)
+    skew = float(transposed.norm(PETSc.NormType.FROBENIUS))
+    transposed.destroy()
+    if skew > SYMMETRY_TOLERANCE * size:
+        msg = (
+            f"physics {label}: its tangent is not symmetric (relative {skew / size:.2g}; "
+            f"follower loads such as a pressure on the deformed surface); {kind} steps need "
+            "a symmetric one"
+        )
+        raise SimulationError(msg)
 
 
 def _load_factors(pairs: EigenPairs, modes: int) -> list[tuple[float, Any, float]]:

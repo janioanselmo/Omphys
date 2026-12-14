@@ -336,8 +336,12 @@ $$
 - **Thermal expansion**: with the coupling `thermal_expansion`, see
   [Thermal expansion of a hyperelastic solid](#thermal-expansion-of-a-hyperelastic-solid).
 - **Dynamics** (`dynamics: dynamic`): see [Elastodynamics](#elastodynamics).
+- **Natural modes and buckling** (ADR 0051): about the solution of an earlier step,
+  with `prestress: previous` (the tangent `K_T(u₀)` as stiffness) or a `buckling` step
+  (`K = K_T(0)`, `K_σ = K_T(u₀) − K_T(0)`); see the model file reference.
 - **Not available** (refused with a message): natural modes of a hyperelastic solid
-  (prestressed modes), and its inertia in a coupled group. Incompressible materials: see
+  without prestress, a follower pressure in an eigenvalue step (non-symmetric
+  tangent), and its inertia in a coupled group. Incompressible materials: see
   the next section.
 
 ### Hyperelastic plane stress (thin plates)

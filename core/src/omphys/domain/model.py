@@ -83,6 +83,7 @@ from omphys.domain.study import (
     FieldSplitSettings,
     FieldSplitType,
     LinearSolver,
+    Prestress,
     Stationary,
     Step,
     Study,
@@ -1012,6 +1013,11 @@ class SimulationModel:
                     problems.extend(
                         (message, path) for message in _eigen_physics(where, step, in_step)
                     )
+                    if isinstance(step, Eigenfrequency) and step.prestress is Prestress.PREVIOUS:
+                        problems.extend(
+                            (message, path)
+                            for message in _prestress_physics(where, in_step, solved)
+                        )
                     kind = "eigenfrequency" if isinstance(step, Eigenfrequency) else "eigenvalue"
                     problems.extend(
                         self._check_transient_properties(where, in_step, reported, f"{kind} steps")
@@ -2333,6 +2339,22 @@ def _buckling_physics(
     return [
         f"{where}: buckling needs the reference load: physics {setup.label} must be solved "
         "by an earlier step of the study (a stationary step with the loads)"
+        for setup in in_step
+        if setup.label not in solved
+    ]
+
+
+def _prestress_physics(
+    where: str, in_step: list[PhysicsSetup], solved: set[Identifier]
+) -> list[str]:
+    """Physics of a prestressed eigenfrequency step that no earlier step solves (ADR 0051).
+
+    ``prestress: previous`` takes the stress (or the tangent) about the previous
+    solution of the physics, so an earlier step must solve it.
+    """
+    return [
+        f"{where}: prestress: previous needs the prestress state: physics {setup.label} must "
+        "be solved by an earlier step of the study (a stationary step with the loads)"
         for setup in in_step
         if setup.label not in solved
     ]
