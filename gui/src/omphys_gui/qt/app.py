@@ -1,4 +1,9 @@
-"""Start the Omphys GUI: ``omphys-gui [model.yaml]`` or ``python -m omphys_gui``."""
+"""Start the Omphys GUI: ``omphys-gui [model.yaml]`` or ``python -m omphys_gui``.
+
+Two options answer without opening a window (use ``python -m omphys_gui``, which has a
+console, on Windows): ``--version`` and ``--check-graphics`` (whether this machine's OpenGL
+can draw the 3D view, tested in a separate process; exit code 0 when it can).
+"""
 
 from __future__ import annotations
 
@@ -18,11 +23,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns
     -------
     int
-        The exit code of the Qt event loop.
+        The exit code of the Qt event loop (or of ``--check-graphics``).
     """
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if "--version" in arguments:
+        from omphys_gui import __version__
+
+        print(f"omphys-gui {__version__} (preview)")
+        return 0
+    if "--check-graphics" in arguments:
+        from omphys_gui.model.graphics import check_graphics
+
+        check = check_graphics()
+        print(check.message())
+        print(f"({check.seconds:.1f} s)")
+        return 0 if check.ok else 1
+
     from omphys_gui.qt.main_window import MainWindow, application
 
-    arguments = list(sys.argv[1:] if argv is None else argv)
     app = application()
     window = MainWindow()
     if arguments:

@@ -47,6 +47,9 @@ PACKAGES: tuple[str, ...] = (
     # The engine runner of the FreeCAD add-on and the GUI (ADR 0036, section 5): standard
     # library only, it depends on no other package.
     "runner",
+    # The desktop GUI (ADR 0036), a preview until milestone M2: same version as the others,
+    # marked "Development Status :: 3 - Alpha" (answer 8). It depends on the core and runner.
+    "gui",
 )
 
 # Not on PyPI (FreeCAD's Addon Manager installs it), but in lockstep with the packages: the

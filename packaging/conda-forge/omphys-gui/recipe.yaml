@@ -1,0 +1,67 @@
+# conda-forge recipe (rattler-build v1 format, CEP 13) for conda-forge/staged-recipes.
+# Kept in step with the package's pyproject.toml (scripts/tests/test_conda_forge.py); the
+# sha256 comes from PyPI: packaging/conda-forge/update_sha.py. How to submit:
+# packaging/conda-forge/README.md. A preview (ADR 0036, answer 8): submit it after its first
+# PyPI release, once the preview has been tried on Windows.
+schema_version: 1
+
+context:
+  name: omphys-gui
+  version: "1.0.1"
+  python_min: "3.12"
+
+package:
+  name: ${{ name }}
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_gui-${{ version }}.tar.gz
+  sha256: 0000000000000000000000000000000000000000000000000000000000000000
+
+build:
+  noarch: python
+  number: 0
+  script: ${{ PYTHON }} -m pip install . -vv --no-deps --no-build-isolation
+  python:
+    entry_points:
+      - omphys-gui = omphys_gui.qt.app:main
+
+requirements:
+  host:
+    - python ${{ python_min }}.*
+    - hatchling >=1.27
+    - pip
+  # PyPI's PySide6-Essentials is conda-forge's pyside6, and PyPI's gmsh is python-gmsh.
+  run:
+    - python >=${{ python_min }}
+    - python-gmsh >=4.13
+    - omphys >=1.0,<2
+    - omphys-runner >=1.0,<2
+    - pint >=0.24
+    - pyside6 >=6.8
+    - pyvista >=0.44
+    - pyvistaqt >=0.11
+    - ruamel.yaml >=0.18
+
+tests:
+  - python:
+      imports:
+        - omphys_gui
+        - omphys_gui.model
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
+      # pip check would ask for the PyPI names PySide6-Essentials and gmsh (see run).
+      pip_check: false
+
+about:
+  homepage: https://github.com/janioanselmo/Omphys
+  repository: https://github.com/janioanselmo/Omphys
+  documentation: https://janioanselmo.github.io/Omphys/
+  summary: "Desktop interface of Omphys (preview): build, validate and run a model."
+  license: BSD-3-Clause
+  license_file: LICENSE
+
+extra:
+  recipe-maintainers:
+    - janioanselmo

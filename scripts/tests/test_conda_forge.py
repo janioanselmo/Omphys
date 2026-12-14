@@ -28,11 +28,16 @@ def _recipe(name: str) -> dict[str, Any]:
     return data
 
 
+CONDA_NAMES = {"pyside6-essentials": "pyside6", "gmsh": "python-gmsh"}
+"""PyPI names whose conda-forge package has another name (the GUI's Qt and Gmsh)."""
+
+
 def _conda_spec(requirement: str) -> str:
     """``pyyaml>=6`` (PEP 508) as conda writes it: ``pyyaml >=6``."""
     match = re.fullmatch(r"([A-Za-z0-9_.-]+)\s*(.*)", requirement)
     assert match is not None
-    return f"{match[1].lower()} {match[2]}".strip()
+    name = match[1].lower()
+    return f"{CONDA_NAMES.get(name, name)} {match[2]}".strip()
 
 
 def test_one_recipe_per_released_package() -> None:

@@ -26,6 +26,7 @@ release may break compatibility), and its manifest declares the same range as `c
 | `modules/multiphysics` | `omphys-multiphysics` |
 | `modules/bio` | `omphys-bio` (from 1.0.0) |
 | `runner` | `omphys-runner` (from 1.0.0) |
+| `gui` | `omphys-gui`, a preview (`Development Status :: 3 - Alpha`) until milestone M2 of ADR 0036; from the release after 1.0.1, see below |
 
 Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`, called by
 `release.yml`):
@@ -75,6 +76,37 @@ the unit tests and in CI, which also builds every package and runs `twine check`
 5. Create its GitHub environment `pypi-<name>` with the same protection rules as the others
    (one-time setup, step 2) and add a line for it to the matrix of the `pypi` job in
    `.github/workflows/release.yml`; add a conda-forge recipe in `packaging/conda-forge/`.
+
+### `omphys-gui`: first upload at the next tag
+
+Added on 2026-12-14. The repository side is done: `PACKAGES`, the line
+`pypi-omphys-gui` in the `pypi` matrix and a conda-forge recipe (to submit after the first
+PyPI upload). **Before the next tag** the author:
+
+1. creates the GitHub environment `pypi-omphys-gui` (*Settings → Environments → New
+   environment*; *Required reviewers*: `janioanselmo`; *Deployment branches and tags*: only
+   tags matching `v*.*.*`), as for the others;
+2. registers its PyPI pending trusted publisher (pypi.org → *Your account* → *Publishing* →
+   *Add a new pending publisher* → GitHub):
+
+   | Field | Value |
+   | --- | --- |
+   | PyPI Project Name | `omphys-gui` |
+   | Owner | `janioanselmo` |
+   | Repository name | `Omphys` |
+   | Workflow name | `release.yml` |
+   | Environment name | `pypi-omphys-gui` |
+
+Without them the `Publish omphys-gui to PyPI` job fails (a missing environment is created
+without protection by the first run, so create it first; a missing publisher fails with
+`invalid-publisher`) and the GitHub release, which waits for every PyPI job, is not created.
+A pending publisher does not reserve the name (free on 2026-12-14): tag soon after. Remove
+this section once `omphys-gui` is on PyPI.
+
+The GUI's version is the shared one (lockstep): the preview is the GUI of the next tag,
+`X.Y.Z` like the others, and its classifier says it is a preview, not its version number.
+A PEP 440 pre-release of the GUI alone (`1.1.0a1`) would need a tag of its own and a
+release series of its own, which `release.py` does not have (one tag, one `X.Y.Z`).
 
 ## One-time setup (before the first release)
 
