@@ -61,7 +61,7 @@ def test_recipe_matches_the_package(package: Any) -> None:
 
 def test_core_recipe_brings_the_fem_stack_and_the_cli() -> None:
     recipe = _recipe("omphys")
-    names = {spec.split()[0] for spec in recipe["requirements"]["run"]}
+    names = {spec.split()[0] for spec in recipe["requirements"]["run"] if isinstance(spec, str)}
     assert {"fenics-dolfinx", "petsc4py", "mpi4py", "python-gmsh"} <= names
     scripts = PACKAGES[0].project["scripts"]
     entry_points = [f"{name} = {target}" for name, target in scripts.items()]
@@ -90,3 +90,26 @@ def test_set_sha256() -> None:
     assert f"  sha256: {digest}\n" in update_sha.set_sha256(text, digest)
     with pytest.raises(ValueError, match="not a sha256"):
         update_sha.set_sha256(text, "xyz")
+
+
+def test_core_recipe_brings_dolfinx_mpc_only_on_unix() -> None:
+    """dolfinx_mpc has no win-64 build: a __unix variant with it and a __win one without.
+
+    conda-forge, "noarch packages with OS-specific dependencies": the virtual packages pick
+    the variant, and ``noarch_platforms`` builds one per OS family.
+    """
+    recipe = _recipe("omphys")
+    selectors = [spec for spec in recipe["requirements"]["run"] if isinstance(spec, dict)]
+    assert selectors == [
+        {"if": "unix", "then": ["__unix", "dolfinx_mpc >=0.11,<0.12"], "else": ["__win"]}
+    ]
+    dolfinx = next(
+        spec for spec in recipe["requirements"]["run"] if str(spec).startswith("fenics-dolfinx ")
+    )
+    assert dolfinx.split(" ", 1)[1] == ">=0.11,<0.12"  # the same minor release
+    forge = yaml.safe_load(
+        (update_sha.recipe_path("omphys").parent / "conda-forge.yml").read_text(encoding="utf-8")
+    )
+    assert forge["noarch_platforms"] == ["linux_64", "win_64"]
+    script = recipe["tests"][1]["script"]
+    assert {"if": "unix", "then": 'python -c "import dolfinx_mpc"'} in script
