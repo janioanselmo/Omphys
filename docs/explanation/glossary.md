@@ -77,7 +77,7 @@ lists every one.
 | Term | Meaning | Portuguese |
 | --- | --- | --- |
 | Run | One execution of `omphys run`, with its results folder and manifest. | Execução |
-| Manifest (`manifest.json`) | The record of a run: versions, platform, the model's SHA-256, mesh, unknowns, timings, field ranges, boundary quantities, notes, warnings and files written. | Manifesto da execução |
+| Manifest (`manifest.json`) | The record of a run: versions and commits of the packages used, platform, the model's SHA-256, mesh, unknowns, timings, field ranges, boundary quantities, notes, warnings and files written. | Manifesto da execução |
 | Boundary quantity | A value integrated over a named boundary: `heat_flow` (W), `current` (A), `molar_flow` (mol/s), `reaction_force_<axis>` (N), `flow` (`pde`). Positive leaving the domain (reactions: the force on the body). | Grandeza de contorno |
 | Consistent (reaction) flow | A boundary quantity computed from the residual of the weak form, not from the gradient of the field; the balance over all boundaries closes to round-off. | Fluxo consistente (reação) |
 | Derived quantity (`DerivedQuantity`) | A quantity computed from the fields: `von_mises_stress`, `joule_power`, energies. | Grandeza derivada |

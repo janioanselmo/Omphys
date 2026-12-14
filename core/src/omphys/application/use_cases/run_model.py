@@ -19,6 +19,7 @@ from omphys.application.ports.catalogs import (
 )
 from omphys.application.ports.documents import DocumentReader
 from omphys.application.ports.progress import NullProgress, ProgressReporter
+from omphys.application.ports.provenance import ProvenanceSource
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
     FieldSummary,
@@ -355,6 +356,7 @@ def run_model(
     overrides: Mapping[str, Quantity] | None = None,
     progress: ProgressReporter | None = None,
     table_writer: TableWriter | None = None,
+    provenance: ProvenanceSource | None = None,
 ) -> RunReport:
     """Validate, mesh and solve a model, then write a manifest of the run (RNF-02).
 
@@ -391,6 +393,10 @@ def run_model(
     table_writer : TableWriter, optional
         Writes ``<model name>_eigenvalues.csv`` when the run has eigenvalue
         steps (ADR 0051, section 6); no table without it.
+    provenance : ProvenanceSource, optional
+        Gives the manifest's ``provenance`` entry (RNF-02): the version of the
+        core and of each module that provides a physics or coupling of the
+        model, with the commit when installed from a checkout. No entry without it.
 
     Returns
     -------
@@ -415,6 +421,7 @@ def run_model(
             overrides=overrides,
             events=events,
             table_writer=table_writer,
+            provenance=provenance,
         )
     except Exception as error:
         events.emit("error", {"message": f"{type(error).__name__}: {error}"})
@@ -464,6 +471,7 @@ def _run_model(
     overrides: Mapping[str, Quantity] | None,
     events: ProgressReporter,
     table_writer: TableWriter | None = None,
+    provenance: ProvenanceSource | None = None,
 ) -> RunReport:
     """Body of :func:`run_model`; problems go to ``events`` from there."""
     validation = validate_model(path, reader, catalog, materials, couplings, overrides)
@@ -508,6 +516,7 @@ def _run_model(
         files.append(str(table))
     manifest: dict[str, Any] = {
         "omphys_version": core_version,
+        **({"provenance": _provenance_entry(provenance, model)} if provenance else {}),
         "model": {
             "name": str(model.name),
             "file": str(path),
@@ -551,6 +560,13 @@ def _run_model(
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
     return RunReport(validation, output_dir, mesh, result, (), manifest)
+
+
+def _provenance_entry(source: ProvenanceSource, model: SimulationModel) -> dict[str, Any]:
+    """Manifest entry ``provenance`` (RNF-02), for the physics and couplings the model uses."""
+    physics = sorted({str(setup.interface.name) for setup in model.physics})
+    couplings = sorted({str(coupling.interface.name) for coupling in model.couplings})
+    return dict(source.describe(physics, couplings))
 
 
 def anisotropic_entry(model: SimulationModel) -> dict[str, Any]:

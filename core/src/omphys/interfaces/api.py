@@ -65,6 +65,7 @@ from omphys.infrastructure.plugins.benchmarks import ModuleBenchmarkSource, file
 from omphys.infrastructure.plugins.coupling_catalog import EntryPointCouplingCatalog
 from omphys.infrastructure.plugins.entry_points import EntryPointModuleSource
 from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
+from omphys.infrastructure.plugins.provenance import PackageProvenance
 
 DEFAULT_MATERIAL_FOLDERS = (Path("materials"), Path("data") / "materials")
 """Folders searched for materials, relative to the model file and then to the current folder."""
@@ -263,6 +264,7 @@ def run(
             overrides=parameter_overrides(parameters),
             progress=progress,
             table_writer=CsvTableWriter(),
+            provenance=PackageProvenance(),
         )
 
 
@@ -437,6 +439,7 @@ def sweep(
                 overrides=task.point.overrides,
                 progress=scoped,
                 table_writer=CsvTableWriter(),
+                provenance=PackageProvenance(),
             )
             if report.ok:
                 return PointOutcome(task, report.manifest)

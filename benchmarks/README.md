@@ -8,6 +8,7 @@ external references:
 | Folder | Question | Runs |
 | --- | --- | --- |
 | `verification/` | Does a coupled problem converge and match an analytical or manufactured solution? | CI |
+| `performance/` | How long does a run take, phase by phase, and how much memory, against plain FEniCSx? (ADR 0055) | By hand, on a dedicated machine |
 | `validation/` | Does the model reproduce published experiments or an independent reference solution? Cross-checks against an independent reference solution are run internally; the repository publishes only relative differences. | Weekly workflow and before each release |
 
 Each case is a folder `<level>/<name>/` with:
