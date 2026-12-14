@@ -168,6 +168,47 @@ def test_rules_check_the_space(
         assert any(problem in m for m in messages), messages
 
 
+ROLLER = "{type: prescribed_displacement, boundaries: b, displacement_y: 0 m}"
+
+
+@pytest.mark.parametrize(
+    ("load", "problem"),
+    [
+        ("{type: traction, boundaries: b, traction_x: 1 Pa}", None),
+        ("{type: traction, boundaries: b, traction_x: 1 Pa, traction_y: 2 Pa}", None),
+        ("{type: pressure, boundaries: b, pressure: 1 Pa}", None),
+        ("{type: fixed, boundaries: b}", "has the essential condition"),
+        (
+            "{type: prescribed_displacement, boundaries: b, displacement_x: 0 m}",
+            "prescribed_displacement more than once",
+        ),
+    ],
+)
+def test_a_load_may_share_a_boundary_with_a_prescribed_displacement(
+    load: str, problem: str | None, tmp_path: Path
+) -> None:
+    """A loaded roller: a traction or a pressure next to a prescribed component."""
+    path = tmp_path / "model.yaml"
+    path.write_text(
+        RULES_MODEL.format(
+            space="2d",
+            primitive="rectangle",
+            size="[1 m, 1 m]",
+            physics="solid_mechanics",
+            condition=f"{ROLLER}\n      - {load}",
+        ),
+        encoding="utf-8",
+    )
+    report = validate(path)
+    messages = [str(p) for p in report.problems]
+    if problem is None:
+        assert report.ok, messages
+    else:
+        assert any(problem in m for m in messages), messages
+    for name in ("traction", "pressure"):
+        assert SOLID_MECHANICS.boundary_condition_type(name).with_essential
+
+
 DYNAMIC_MODEL = """\
 schema_version: 1
 name: dynamic
