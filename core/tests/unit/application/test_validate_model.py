@@ -1176,6 +1176,33 @@ def test_output_region_integrals() -> None:
     assert model.integral_unit(volume) == "m^3"
 
 
+def test_output_region_extremes() -> None:
+    data = base()
+    data["output"] = {
+        "region_integrals": {
+            "hottest": {"expression": "temperature", "operation": "max"},
+            "steepest": {
+                "expression": "norm(grad(temperature))",
+                "operation": "min",
+                "points_degree": 0,
+            },
+        }
+    }
+    report = run(data)
+    assert report.ok, messages(report)
+    model = report.model
+    assert model is not None
+    hottest, steepest = model.output.region_integrals
+    assert hottest.operation is IntegralOperation.MAX
+    assert hottest.operation.extreme
+    assert hottest.points_degree is None
+    assert model.integral_unit(hottest) == "K"
+    assert steepest.operation is IntegralOperation.MIN
+    assert steepest.points_degree == 0
+    assert model.integral_unit(steepest) == "K/m"
+    assert not IntegralOperation.MEAN.extreme
+
+
 @pytest.mark.parametrize(
     ("integral", "message"),
     [
@@ -1190,6 +1217,14 @@ def test_output_region_integrals() -> None:
         ({"expression": "grad(temperature)"}, "the value is a vector"),
         ({"expression": "pressure"}, "unknown variable 'pressure'"),
         ({"expression": "1", "operation": "sum"}, "operation"),
+        (
+            {"expression": "temperature", "operation": "mean", "points_degree": 2},
+            "points_degree applies only to operation max or min",
+        ),
+        (
+            {"expression": "temperature", "operation": "max", "points_degree": -1},
+            "points_degree",
+        ),
     ],
 )
 def test_output_region_integral_problems(integral: dict[str, Any], message: str) -> None:

@@ -142,6 +142,19 @@ output:
       expression: *sigma_m
       regions: membrane
       operation: mean
+    # Largest |E| d over each shell at the Lagrange points of degree 2 of its cells (the
+    # vertices and edge midpoints; the reference's maximum operator evaluates at the same
+    # nodes), the inner and outer faces included, on the shell's side.
+    membrane_max_vm:
+      expression: "norm(grad(electric_potential))*d_membrane"
+      regions: membrane
+      operation: max
+      points_degree: 2
+    wall_max_vw:
+      expression: "norm(grad(electric_potential))*d_wall"
+      regions: wall
+      operation: max
+      points_degree: 2
 
 probes:
   # The pole probes of the reference: membrane and wall mid-lines on the axis.

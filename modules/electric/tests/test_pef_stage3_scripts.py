@@ -241,6 +241,41 @@ def test_read_run_joins_the_steps_and_builds_every_series(tmp_path: Path) -> Non
     assert quantities["logNt_max"].value == pytest.approx(np.log10([2, 3, 4]))
 
 
+def test_read_run_takes_the_pointwise_largest_values_when_written(tmp_path: Path) -> None:
+    folder = tmp_path / "point_000"
+    _fake_run(folder)
+    regions = folder / "pulses_step2_electric_regions.csv"
+    with regions.open("a", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        for t, value in ((1e-6, 0.012), (2e-6, 0.024)):
+            writer.writerow([t, "wall_max_vw", "wall", "V", value])
+            writer.writerow([t, "membrane_max_vm", "membrane", "V", 1.6 * t / 1e-6])
+    run = ep.read_run(folder)
+    assert run.vw_max.value == pytest.approx([0.012, 0.024])
+    assert run.vm_max.value == pytest.approx([1.6, 3.2])
+    assert run.vw_max_jump.value == pytest.approx([0.0, 0.01, 0.02])
+    quantities = ep.run_quantities(run, 1e9)
+    assert quantities["vm_max_jump"].value == pytest.approx([0.0, 1.5, 3.0])
+
+
+@pytest.mark.parametrize("sigma_membrane", [3e-7, 0.6])
+def test_layered_sphere_shell_max_is_the_largest_field_over_the_shell(
+    sigma_membrane: float,
+) -> None:
+    micro = _load("compare_micro")
+    radii = (4e-6, 3.78e-6, 3.772e-6)
+    sphere = micro.LayeredSphere(radii, (0.7, 0.02, sigma_membrane, 0.6), 3e5)
+    theta = np.linspace(0, np.pi / 2, 181)
+    for shell in (1, 2):
+        outer, inner = radii[shell - 1], radii[shell]
+        rho = np.linspace(inner * (1 + 1e-12), outer * (1 - 1e-12), 201)
+        brute = max(float(np.max(sphere.field_norm(r, theta))) for r in rho)
+        assert sphere.shell_max(shell) == pytest.approx(brute * (outer - inner), rel=1e-6)
+    if sigma_membrane > 0.1:  # porated: the current crosses the wall, radial, ~1/r^2
+        _, middle = sphere.shell_voltages(1, np.array([0.0]))
+        assert sphere.shell_max(1) > 1.04 * middle[0]
+
+
 def test_e5_tables_columns_by_prefix_and_profiles(tmp_path: Path) -> None:
     header = [
         "t (s)",

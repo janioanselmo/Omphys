@@ -1027,7 +1027,14 @@ output:
   gradient (`grad`, `diff`, `norm`); it must be a scalar.
 - `operation: integral` (default) gives ∫f dx in the unit of f times m³ (3D and
   axisymmetric, weighted by 2πr), m² (plane 2D, per metre of depth) or m (1D);
-  `mean` gives ∫f dx / ∫dx in the unit of f.
+  `mean` gives ∫f dx / ∫dx in the unit of f; `max` and `min` give the largest and
+  the smallest value of f, in the unit of f, at the interpolation points of a
+  discontinuous Lagrange element of degree `points_degree` in every cell of the
+  region (default: the degree of the physics' field; 0 is the centroid, 1 the
+  vertices, 2 the vertices and the edge midpoints). Only the cells of the region
+  count, so a gradient that jumps at an interface is taken on the region's side:
+  `{expression: "norm(grad(electric_potential))*0.2[um]", operation: max, regions: wall}`
+  is the largest |∇V|·d in the wall, its inner face included.
 - `regions` (default: those of the physics) are reported one by one and in total
   (`region: null`).
 - `physics` is the physics at whose output instants it is evaluated, with the

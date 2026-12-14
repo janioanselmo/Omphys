@@ -133,3 +133,18 @@ language for things they did not do, all of them generic:
   depth logarithmic, a long pulse train), of the checker (`norm`, gradients outside
   weak forms, scalar result), of the `pde` flow unit; integration tests of the
   region series and integrals against analytic values, serial and `mpirun -n 2`.
+
+## Addendum (2026-12-13): largest and smallest values over regions
+
+`operation` also takes `max` and `min`: the largest or smallest value of the
+expression, in the unit of the expression. It is evaluated cell by cell at the
+interpolation points of a discontinuous Lagrange element of degree `points_degree`
+(optional, 0 or more; default: the degree of the physics' field; 0 is the centroid,
+1 the vertices, 2 the vertices and the edge midpoints), over the cells of the region
+only. A quantity that jumps across an interface, such as a gradient, is then taken on
+the side of the region asked for, as a pointwise maximum over the nodes of the
+region's elements. `points_degree` with `integral` or `mean` is refused. Verified:
+two conducting layers in series (1D, P1 and P2), the largest and smallest `|∇V|`
+of each layer equal to its own uniform field to 1e-9, those over both layers the
+larger and the smaller, the largest coordinate at the vertices and at the centroids;
+serial and `mpirun -n 2`.

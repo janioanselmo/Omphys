@@ -12,7 +12,10 @@ end of a stationary one) it evaluates:
   (``output.region_integrals``, :meth:`SimulationModel.integral_physics`):
   :math:`\int_R f \, dx` or the mean, for the expression :math:`f` (UFL of
   :meth:`FenicsxContext.value`, with the physics' field, the fields of the other
-  physics it sees and ``t`` at the instant written);
+  physics it sees and ``t`` at the instant written), or its largest or smallest
+  value at the interpolation points of a discontinuous Lagrange element in every
+  cell of the region (the cells of the region only, so a gradient on a face
+  between two regions is the one-sided value of the region asked for);
 
 for each region and for all of them (``region: None``), with the context's
 measure (weighted by :math:`2 \pi r` on axisymmetric models). Every instant goes
@@ -233,9 +236,62 @@ class RegionSeries:
                 entries.append((f"{self._field}_{suffix}", label, self._unit, value, at))
         return entries
 
+    def _extreme(
+        self, item: RegionIntegral, u: Any, fields: Mapping[str, Any], at: float
+    ) -> list[RegionEntry]:
+        """Largest or smallest value of the expression at the Lagrange points of each cell."""
+        import numpy as np
+        import ufl
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        context = self._context
+        name = str(item.name)
+        key = (name, "\0extreme")
+        cached = self._forms.get(key)
+        if cached is None or cached[0] != id(u):
+            try:
+                f = context.value(item.expression, {**fields, self._field: u})
+            except SimulationError as error:
+                raise SimulationError(f"region integral {name}: {error}") from error
+            if getattr(f, "ufl_shape", ()) != ():
+                msg = f"region integral {name}: the expression must be a scalar"
+                raise SimulationError(msg)
+            degree = context.degree if item.points_degree is None else item.points_degree
+            space = fem.functionspace(context.mesh, ("DG", degree))
+            # A value UFL folded to a number has no mesh to compile on: add a zero
+            # that reads the coordinates.
+            zero = context.constant(Quantity.dimensionless(0))
+            nothing = zero * ufl.SpatialCoordinate(context.mesh)[0]
+            compiled = fem.Expression(f + nothing, space.element.interpolation_points)
+            cached = (id(u), fem.Function(space), compiled)
+            self._forms[key] = cached
+        target, compiled = cached[1], cached[2]
+        largest = item.operation is IntegralOperation.MAX
+        comm = context.mesh.comm
+        dofmap = target.function_space.dofmap.list
+        entries: list[RegionEntry] = []
+        for label, members in self._groups(item.regions):
+            cells = self._cells_of(label, members)
+            if len(cells):
+                target.interpolate(compiled, cells0=cells)
+                local = target.x.array[np.unique(dofmap[cells].ravel())]
+            else:
+                local = np.empty(0)
+            if largest:
+                value = comm.allreduce(float(local.max(initial=-np.inf)), op=MPI.MAX)
+            else:
+                value = comm.allreduce(float(local.min(initial=np.inf)), op=MPI.MIN)
+            if not np.isfinite(value):
+                value = float("nan")
+            entries.append((name, label, self._units[name], float(value), at))
+        return entries
+
     def _integral(
         self, item: RegionIntegral, u: Any, fields: Mapping[str, Any], at: float
     ) -> list[RegionEntry]:
+        if item.operation.extreme:
+            return self._extreme(item, u, fields, at)
         context = self._context
         name = str(item.name)
         mean = item.operation is IntegralOperation.MEAN

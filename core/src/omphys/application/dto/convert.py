@@ -1297,6 +1297,7 @@ def _region_integral(name: str, doc: RegionIntegralDoc) -> RegionIntegral:
         tuple(Identifier(r) for r in doc.regions),
         None if doc.physics is None else Identifier(doc.physics),
         IntegralOperation(doc.operation),
+        doc.points_degree,
     )
 
 

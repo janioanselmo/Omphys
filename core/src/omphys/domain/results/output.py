@@ -8,8 +8,8 @@ run setting (``omphys run -o``).
 ``region_aggregates`` (ADR 0040) asks for the minimum, maximum and mean of scalar
 fields over each region of their physics, recorded in the run manifest; those of
 the solved fields at every instant written, to a CSV file (ADR 0041).
-``region_integrals`` (ADR 0041) asks for the integral or the mean of an
-expression over regions, at the same instants.
+``region_integrals`` (ADR 0041) asks for the integral, the mean, the largest or
+the smallest value of an expression over regions, at the same instants.
 """
 
 from __future__ import annotations
@@ -52,10 +52,22 @@ class IntegralOperation(Enum):
         axisymmetric models).
     MEAN
         The integral divided by the measure of the region.
+    MAX
+        The largest value of the expression at the Lagrange points of every cell
+        of the region (:attr:`RegionIntegral.points_degree`).
+    MIN
+        The smallest value, at the same points.
     """
 
     INTEGRAL = "integral"
     MEAN = "mean"
+    MAX = "max"
+    MIN = "min"
+
+    @property
+    def extreme(self) -> bool:
+        """Whether the operation is a pointwise extreme (``max`` or ``min``)."""
+        return self in (IntegralOperation.MAX, IntegralOperation.MIN)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,12 +89,20 @@ class RegionIntegral:
         fields it sees; when ``None``, the only physics whose fields the
         expression reads (the model checks that there is one).
     operation : IntegralOperation, optional
-        The integral (default) or the mean.
+        The integral (default), the mean, the largest or the smallest value.
+    points_degree : int or None, optional
+        For ``max`` and ``min`` only: the expression is evaluated, cell by cell,
+        at the interpolation points of a discontinuous Lagrange element of this
+        degree (0: the centroid; 1: the vertices; 2: the vertices and the edge
+        midpoints), so that a value on a face between two regions is taken from
+        the cells of the region asked for. ``None`` (default): the degree of the
+        physics' field.
 
     Raises
     ------
     InvariantViolationError
-        If a region repeats.
+        If a region repeats, or ``points_degree`` is negative or given with an
+        operation other than ``max`` or ``min``.
     """
 
     name: Identifier
@@ -90,6 +110,7 @@ class RegionIntegral:
     regions: tuple[Identifier, ...] = ()
     physics: Identifier | None = None
     operation: IntegralOperation = IntegralOperation.INTEGRAL
+    points_degree: int | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -97,6 +118,16 @@ class RegionIntegral:
         if len(set(self.regions)) != len(self.regions):
             msg = f"region integral {self.name}: a region repeats"
             raise InvariantViolationError(msg)
+        if self.points_degree is not None:
+            if not self.operation.extreme:
+                msg = (
+                    f"region integral {self.name}: points_degree applies only to "
+                    "operation max or min"
+                )
+                raise InvariantViolationError(msg)
+            if self.points_degree < 0:
+                msg = f"region integral {self.name}: points_degree must be 0 or more"
+                raise InvariantViolationError(msg)
 
 
 @dataclass(frozen=True, slots=True)
