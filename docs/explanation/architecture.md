@@ -124,11 +124,11 @@ medido", no fim dos requisitos não funcionais.
 | RNF-07 | Desempenho | Série de desempenho medida e publicada, reproduzível: tempo de parede por fase (malha, montagem, solve, saída) e memória de pico × graus de liberdade, em 2D e 3D, P1 e P2, até algumas centenas de milhares de células, com 1, 2 e 4 processos MPI, numa máquina de referência descrita no resultado; custo do Omphys sobre o FEniCSx puro no mesmo problema. Reformulado em 13/12/2026 (Jânio): a meta inicial (caso termo-elétrico com ~1 milhão de elementos em < 10 min com 8 processos) passa a ser meta para quando houver uma máquina com 8 ou mais núcleos físicos; a máquina de referência atual tem 4. | Missing | Nenhuma medida nem caso de desempenho no repositório; ticket `PERFORMANCE_STUDY` |
 | RNF-08 | Portabilidade | Linux e macOS via conda-forge; Windows via WSL2; imagem Docker oficial | Partial | Imagem no GHCR (#135, `.github/workflows/image.yml`), WSL2 (`scripts/setup-wsl.sh`, `docs/how-to/use-on-windows.md`), instalador Linux (#199). **Falta:** pacotes no conda-forge (receitas em `packaging/conda-forge/`, ainda em revisão no staged-recipes) e macOS (`conda-lock.yml` só tem `linux-64`) |
 | RNF-09 | Qualidade | Ruff sem avisos, mypy estrito, cobertura ≥ 85% em domain e application | Done | Ruff e mypy estrito no job de lint; cobertura medida em 13/12/2026 nos testes unitários: `domain` + `application` do núcleo 98,0 % das instruções (97,5 % com ramos); ver "Estado medido" abaixo |
-| RNF-10 | Estabilidade | SemVer; `schema_version` no YAML com migração automática | Partial | SemVer (1.0.0 e 1.0.1, #277, #291); `schema_version: 1` obrigatório (`schema.py`). **Falta:** mecanismo de migração (só existe a versão 1; nada a migrar ainda) |
-| RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Partial | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais com "did you mean"). **Falta:** sugestão para chave mal escrita (`materails:` dá só "Extra inputs are not permitted") |
+| RNF-10 | Estabilidade | SemVer; `schema_version` no YAML com migração automática | Partial | SemVer (1.0.0 e 1.0.1, #277, #291); `schema_version: 1` obrigatório (`schema.py`); ADR 0056 e registro de migradores (`application/dto/migration.py`, #329). **Falta:** aviso no `validate`/`run` e comando `omphys migrate`, com o primeiro migrador (só existe a versão 1) |
+| RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Done | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais); chave mal escrita em qualquer nível e nomes de parâmetros, opções, campos e seções com "did you mean" via difflib, lista das chaves válidas em bloco pequeno (#328; `core/tests/unit/interfaces/test_unknown_key_suggestion.py`, `core/tests/unit/domain/test_suggest.py`) |
 | RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release | Done | BSD-3-Clause (ADR 0007, `LICENSE`), `CITATION.cff`, DOIs do Zenodo por release (#190, #297) |
 
-### Estado medido (13/12/2026)
+### Estado medido (13/12/2026; RNF-11 em 14/12/2026)
 
 Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
 e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
@@ -139,8 +139,8 @@ e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 | RF, prioridade S | 7 | 4 | 1 | 2 | 57,1 % | 64,3 % |
 | RF, prioridade C | 3 | 0 | 1 | 2 | 0,0 % | 16,7 % |
 | RF, total | 34 | 25 | 5 | 4 | 73,5 % | 80,9 % |
-| RNF | 12 | 7 | 4 | 1 | 58,3 % | 75,0 % |
-| Todos | 46 | 32 | 9 | 5 | 69,6 % | 79,3 % |
+| RNF | 12 | 8 | 3 | 1 | 66,7 % | 79,2 % |
+| Todos | 46 | 33 | 8 | 5 | 71,7 % | 80,4 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,
