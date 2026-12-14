@@ -21,7 +21,10 @@ from omphys.interfaces.cli.main import app
 
 pytestmark = pytest.mark.integration
 
-gmsh = pytest.importorskip("gmsh")
+try:  # OSError: the gmsh wheel misses a system library (libGLU on bare CI runners)
+    import gmsh
+except (ImportError, OSError) as error:
+    pytest.skip(f"gmsh cannot be imported: {error}", allow_module_level=True)
 
 FLAT_HEIGHT = 1e-3
 """Height of the flat triangle on a unit base: SICN about 2 h / sqrt(3), far below 0.1."""
