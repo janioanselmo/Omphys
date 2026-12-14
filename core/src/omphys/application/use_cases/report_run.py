@@ -38,6 +38,7 @@ from omphys.application.ports.report import (
     TableReader,
     WrittenReport,
 )
+from omphys.application.use_cases.mesh_quality import quality_lines
 
 MANIFEST_FILE = "manifest.json"
 LINE_INSTANTS = 5
@@ -231,6 +232,8 @@ def _parameters_section(parameters: Mapping[str, Any]) -> list[Section]:
 def _mesh_section(manifest: Mapping[str, Any]) -> Section:
     mesh = manifest.get("mesh", {})
     lines = [f"{cell(mesh.get('cells'))} cells, {cell(mesh.get('vertices'))} vertices."]
+    if isinstance(quality := mesh.get("quality"), Mapping):
+        lines += quality_lines(quality)
     geometry = manifest.get("geometry", {})
     tables = []
     for key, value in geometry.items():
