@@ -14,6 +14,13 @@ escopo**; o resto está aqui: "Siga `governance/AGENTES.md`".
 - Branch a partir da `main`, num worktree em `.claude/worktrees/` (nada fora da pasta do Omphys).
 - **Não editar** `CLAUDE.md` nem `governance/`: só a sessão principal. O agente relata; a sessão
   principal registra na fila.
+- **Arquivos compartilhados (Jânio, 13/12/2026: *"só rodamos atividades em paralelo desde que não tenha
+  conflito com as atividades concorrentes"*):** agente em paralelo **não edita** `CHANGELOG.md` nem as
+  tabelas de requisitos do `docs/explanation/architecture.md`; manda no relatório o texto pronto (seção
+  e linha) e a sessão principal aplica no merge. Antes de lançar uma leva, a sessão principal confere que
+  nenhum arquivo (índices de docs e de ADRs incluídos) é tocado por dois agentes.
+- **Rascunho:** scripts e temporários só numa subpasta própria do scratchpad, com o nome do worktree
+  (em 13/12/2026 dois `wt.sh` colidiram e rodadas caíram no worktree errado).
 - Mudança estrutural: ADR nova em `docs/adr/` (número livre combinado no briefing). Até a v1.0
   vale a pré-aprovação do Jânio (09/12/2026): ADR com Status "Accepted (pre-approved,
   2026-12-09)" e perguntas abertas no fim.
