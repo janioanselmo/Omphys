@@ -16,6 +16,15 @@ PHYSICS = ("heat", "electric", "solid", "joule", "transient")
 """Physics of the series: steady heat, electric currents, linear elasticity, Joule
 heating (two-way coupled) and transient heat."""
 
+PRIMARY_FIELD = {
+    "heat": "temperature",
+    "transient": "temperature",
+    "electric": "electric_potential",
+    "solid": "displacement",
+    "joule": "temperature",
+}
+"""Field compared between the two tools (extremes over all components, as the manifest)."""
+
 # Constants, in SI.
 CONDUCTIVITY = 50.0  # thermal conductivity, W/(m K)
 HOT = 373.15  # temperature on xmin, K

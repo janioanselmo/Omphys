@@ -150,6 +150,7 @@ def plot(folder: Path) -> list[Path]:
         if counts:
             top = max(counts)
             axes.plot([1, top], [1, top], color="#666666", linewidth=1, linestyle="--")
+            axes.set_xticks(sorted(counts))
         path = out / f"scaling-{tool}.png"
         _save(figure, path, axes)
         written.append(path)

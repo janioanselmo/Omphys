@@ -38,7 +38,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
-from cases import Case  # noqa: E402
+from cases import PRIMARY_FIELD, Case  # noqa: E402
 from profiling import PHASES  # noqa: E402
 
 SCRIPTS = {"omphys": HERE / "run_omphys.py", "fenicsx": HERE / "run_fenicsx.py"}
@@ -131,7 +131,8 @@ def row(
 ) -> dict[str, Any]:
     """CSV row of one run."""
     fields = record.get("fields") or {}
-    first = next(iter(fields.values()), [None, None])
+    primary = PRIMARY_FIELD[case.physics]
+    first = next((v for k, v in fields.items() if k.split(".")[-1] == primary), [None, None])
     return {
         **dict.fromkeys(COLUMNS, ""),
         **{k: record.get(k, "") for k in COLUMNS},
@@ -233,13 +234,16 @@ def machine() -> dict[str, Any]:
         ["powershell.exe", "-NoProfile", "-Command",
          "(Get-CimInstance Win32_Battery | Select-Object -First 1).BatteryStatus"]
     )  # fmt: skip
-    info["mpirun"] = (_command(["mpirun", "--version"]) or "").splitlines()[:1]
+    mpirun = (_command(["mpirun", "--version"]) or "").splitlines()
+    info["mpirun"] = [line.strip() for line in mpirun if "ersion" in line][:2]
     info["versions"] = _versions()
     lock = ROOT / "conda-lock.yml"
     if lock.exists():
         info["conda_lock_sha256"] = hashlib.sha256(lock.read_bytes()).hexdigest()
-    info["git_commit"] = _command(["git", "-C", str(ROOT), "rev-parse", "HEAD"])
-    info["git_dirty"] = bool(_command(["git", "-C", str(ROOT), "status", "--porcelain"]))
+    info["git_commit"] = _command(["git", "-C", str(ROOT), "rev-parse", "HEAD"]) or _head(ROOT)
+    status = _command(["git", "-C", str(ROOT), "status", "--porcelain=v1", "--branch"])
+    # None: git could not read the checkout (a Windows worktree seen from WSL)
+    info["git_dirty"] = None if status is None else len(status.splitlines()) > 1
     return info
 
 
@@ -268,6 +272,31 @@ def _versions() -> dict[str, str]:
     except ImportError:
         pass
     return versions
+
+
+def _head(root: Path) -> str | None:
+    """Commit of the checkout read from ``.git`` without git (a Windows worktree in WSL)."""
+    dot = root / ".git"
+    folder = dot
+    if dot.is_file():  # a worktree: "gitdir: F:/.../.git/worktrees/<name>"
+        target = dot.read_text(encoding="utf-8").split(":", 1)[1].strip()
+        if not Path(target).exists() and target[1:2] == ":":  # Windows path, seen from WSL
+            target = f"/mnt/{target[0].lower()}{target[2:]}"
+        folder = Path(target)
+    head = _read(str(folder / "HEAD")).strip()
+    if not head.startswith("ref: "):
+        return head or None
+    ref = head[5:]
+    common = folder
+    if (folder / "commondir").exists():
+        common = (folder / _read(str(folder / "commondir")).strip()).resolve()
+    for base in (folder, common):
+        if value := _read(str(base / ref)).strip():
+            return value
+    for line in _read(str(common / "packed-refs")).splitlines():
+        if line.endswith(" " + ref):
+            return line.split()[0]
+    return None
 
 
 def _read(path: str) -> str:

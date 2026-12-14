@@ -118,9 +118,7 @@ def solve(case: Any, data: Any, folder: Path, profiler: Any) -> dict[str, Any]:
         rhs = h * c.AMBIENT * v * ds(COOLED_TAG)
         bcs = [fem.dirichletbc(scalar(c.HOT), hot, space)]
 
-    name = {"solid": "displacement", "electric": "electric_potential"}.get(
-        case.physics, "temperature"
-    )
+    name = c.PRIMARY_FIELD[case.physics]
     if case.physics == "transient":
         uh, steps = _transient(case, space, a, rhs, bcs, u, v, options, profiler, folder, name)
     else:
@@ -133,8 +131,6 @@ def solve(case: Any, data: Any, folder: Path, profiler: Any) -> dict[str, Any]:
         steps = 0
     index_map = space.dofmap.index_map
     values = uh.x.array[: index_map.size_local * space.dofmap.index_map_bs].real
-    if vector:
-        values = np.linalg.norm(values.reshape(-1, dim), axis=1)
     comm = mesh.comm
     from mpi4py import MPI
 
