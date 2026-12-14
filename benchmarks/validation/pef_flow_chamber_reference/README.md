@@ -227,7 +227,10 @@ the angles k·3° are mesh nodes on every level.
   and as the jump of the potential across the shell (probes on both faces);
 - Vm and Vw at the reference's pole probes, (0, R − d_w − d_m/2) and (0, R − d_w/2);
 - the terminal current (the consistent `current` of the top boundary);
-- the mean of |∇V|·d over each shell (`output.region_integrals`, ADR 0041).
+- the mean of |∇V|·d over each shell (`output.region_integrals`, ADR 0041);
+- the largest |∇V|·d over each shell, faces included (`operation: max` with
+  `points_degree: 2`, the vertices and edge midpoints of the shell's cells, the points
+  of the reference's maximum operator), against the exact largest value over the shell.
 
 The mid-lines are arcs; Omphys's probes are points and straight lines, so
 `build_models.py` writes one point probe per angle and line.
@@ -326,7 +329,7 @@ sweep of `V_applied` and `T_cell`; the cases must share `f_rep`.
 | Quantity | Omphys | Compared |
 | --- | --- | --- |
 | Vm, Vw at the pole | jump of the potential across the shell, probes on the faces on the axis | relative, on the plateau of every pulse (`t_k + 0.375 w` to `t_k + 0.95 w`) |
-| largest Vm, Vw | largest jump over the probe angles (every 3°) | idem |
+| largest Vm, Vw | largest \|∇V\|·d over the shell, faces included (region `max`, `points_degree: 2`); the largest jump over the probe angles (every 3°) as `vm_max_jump`, `vw_max_jump` | idem |
 | Nt at the pole; largest and mean Nt | `Nt` probe at the pole; `Nt` region aggregates per instant | log10, at the end of every pulse and of the run |
 | logNt = log10(1 + Nt/Nt0), largest and mean | from the largest Nt; region integral (mean) | absolute, idem |
 | fractions above D2, D4, D6 (logNt) and above the Vm, Vw thresholds | region integrals (mean of a smoothed step) | absolute, at every instant; and their integrals in time |
@@ -335,6 +338,11 @@ sweep of `V_applied` and `T_cell`; the cases must share `f_rep`.
 | crossing instants of the Vm thresholds at the pole | linear between outputs | up and down, in every pulse |
 | Vm(θ), Nt(θ) | probes every 3° | at the reference's labelled instants, Vm within a fraction of its largest value, Nt in log10 |
 
+The reference's largest Vm and Vw are pointwise, |E|·d at the nodes of the shell's
+elements; in the wall the radial field falls like 1/r², so its largest value sits on
+the inner face, about (R_mid/R_inner)² above the jump (d times the field averaged
+across the wall): the jump is no measure of that maximum, and `compare_ep.py` takes
+the region maximum when the run has it.
 The reference computes Vm as |E|·d_m at the mid-line; Omphys's derived fields
 (`electric_field_norm`) are written only at the end of a transient step, so in time the
 comparison uses the jump of the potential, which stage 2b found within 3e-5 of |E|·d_m

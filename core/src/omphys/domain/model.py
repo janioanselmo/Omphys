@@ -583,9 +583,9 @@ class SimulationModel:
     def integral_unit(self, integral: RegionIntegral) -> str:
         """SI unit of a region integral, by the names of the derived units (ADR 0041).
 
-        The unit of the expression for a mean; times the volume measure for an
-        integral: m^3 in 3D and axisymmetric models, m^2 (per metre of depth) in
-        plane 2D, m in 1D. ``"1"`` if dimensionless.
+        The unit of the expression for a mean, a largest or a smallest value;
+        times the volume measure for an integral: m^3 in 3D and axisymmetric
+        models, m^2 (per metre of depth) in plane 2D, m in 1D. ``"1"`` if dimensionless.
         """
         dimension = check(integral.expression, self.integral_scope()).dimension
         unit = dimension.base_units()
