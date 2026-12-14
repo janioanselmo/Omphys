@@ -326,6 +326,8 @@ class PreviewOutcome:
     preview: Preview | None
     problems: tuple[PreviewProblem, ...] = ()
     seconds: float = 0.0
+    geometry_only: bool = False
+    """Whether only ``geometry`` and ``mesh`` were checked (the whole model does not validate)."""
 
     @property
     def ok(self) -> bool:
@@ -426,7 +428,7 @@ def outcome_from_json(data: Mapping[str, Any], start: float | None = None) -> Pr
     raw = data.get("preview")
     preview = Preview.from_json({**raw, **_extras(data)}) if isinstance(raw, Mapping) else None
     seconds = time.monotonic() - start if start is not None else 0.0
-    return PreviewOutcome(preview, problems, seconds)
+    return PreviewOutcome(preview, problems, seconds, bool(data.get("geometry_only", False)))
 
 
 def _extras(data: Mapping[str, Any]) -> dict[str, Any]:

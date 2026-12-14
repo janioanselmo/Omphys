@@ -20,7 +20,11 @@ displacement (some or all components, the others free), a traction vector
 :math:`\boldsymbol{\sigma} \mathbf{n} = \mathbf{t}` (Pa) or a pressure
 :math:`\boldsymbol{\sigma} \mathbf{n} = -p \mathbf{n}` (positive pushes on the
 body). Boundaries without a condition are free (:math:`\boldsymbol{\sigma}
-\mathbf{n} = 0`).
+\mathbf{n} = 0`). A traction or a pressure may share a boundary with a
+prescribed displacement (or a fixed support), e.g. a roller carrying a load:
+the load then acts on the free components only, since the test functions
+vanish along the fixed ones, and its part along the fixed components is taken
+up by the support (it shows in the reaction force, not in the displacement).
 
 Vector data are given by component: ``displacement_x``, ``traction_y``,
 ``force_density_z``... with the coordinate names of the model's space (``x``,
@@ -178,7 +182,12 @@ BOUNDARY_CONDITIONS = (
         Identifier("traction"),
         BoundaryConditionKind.NEUMANN,
         _vector("traction", "Pa", "Traction (force per unit area) on the body"),
-        description="Traction vector sigma . n = t; components left out are zero.",
+        description=(
+            "Traction vector sigma . n = t; components left out are zero. It may share a "
+            "boundary with a prescribed_displacement (a loaded roller): it then acts on the "
+            "free components, and its part along the fixed ones goes to the reaction."
+        ),
+        with_essential=True,
     ),
     BoundaryConditionType(
         Identifier("pressure"),
@@ -191,7 +200,12 @@ BOUNDARY_CONDITIONS = (
                 varies_in=SPACE_TIME,
             ),
         ),
-        description="Normal pressure: sigma . n = -p n.",
+        description=(
+            "Normal pressure: sigma . n = -p n. Like traction, it may share a boundary "
+            "with a prescribed_displacement; its part along the fixed components goes to "
+            "the reaction."
+        ),
+        with_essential=True,
     ),
 )
 

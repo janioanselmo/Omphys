@@ -410,6 +410,47 @@ class SimulationModel:
         if problems:
             raise ModelValidationError(problems)
 
+    @classmethod
+    def geometry_only(
+        cls, name: Identifier, geometry: Geometry, mesh: MeshSpec | None = None
+    ) -> SimulationModel:
+        """Return a model with only a geometry and a mesh, for a geometry preview (ADR 0036).
+
+        It has no materials, physics or studies, so it is **not** a model that can be
+        solved: the checks of the constructor, which need at least one physics and one
+        study, are skipped (the geometry checks its own names when it is built). Only the
+        geometry adapters (meshing, preview) may be given it.
+
+        Parameters
+        ----------
+        name : Identifier
+            The model's name.
+        geometry : Geometry
+            Its regions, boundaries and interfaces.
+        mesh : MeshSpec, optional
+            Its meshing settings; the defaults when omitted.
+        """
+        model = object.__new__(cls)
+        values: dict[str, object] = {
+            "name": name,
+            "geometry": geometry,
+            "materials": (),
+            "physics": (),
+            "studies": (),
+            "mesh": mesh if mesh is not None else MeshSpec(),
+            "description": "",
+            "probes": (),
+            "output": OutputSettings(),
+            "couplings": (),
+            "state_variables": (),
+            "global_variables": (),
+            "events": (),
+            "constraints": (),
+        }
+        for key, value in values.items():
+            object.__setattr__(model, key, value)
+        return model
+
     # ------------------------------------------------------------ queries
 
     def findings(self) -> tuple[Finding, ...]:

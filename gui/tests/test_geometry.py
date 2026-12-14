@@ -317,6 +317,12 @@ def test_problems_from_the_preview_process_keep_their_place() -> None:
     assert outcome.problems[0].line == 7
 
 
+def test_a_geometry_only_preview_is_marked() -> None:
+    assert not outcome_from_json({"preview": None}).geometry_only
+    outcome = outcome_from_json({"preview": _square_json(), "geometry_only": True})
+    assert outcome.ok and outcome.geometry_only
+
+
 # ---------------------------------------------------------------------- with Gmsh
 @cache
 def gmsh_loads() -> bool:
@@ -359,3 +365,33 @@ def test_pick_a_face_of_the_example_cad_and_get_its_boundary(examples: Path) -> 
     cells = again.preview.cells_of_entity(side, 2)
     assert {again.preview.pick(c).boundary for c in cells} == {"side"}
     assert again.preview.cells_named("boundaries", "heated") == heated
+
+
+DRAFT = """\
+schema_version: 1
+name: draft
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [left]
+  source: {primitive: rectangle, size: [2 cm, 1 cm], sides: {left: xmin}}
+physics:
+  heat: {type: heat_transfer}
+"""
+"""A model being written: its geometry is right; no material, no condition, no study."""
+
+
+@needs_gmsh
+def test_a_model_that_does_not_validate_is_previewed_from_its_geometry(tmp_path: Path) -> None:
+    """ADR 0036, addendum of 2026-12-13: the 3D view works before the model validates."""
+    outcome = run_preview(DRAFT, None, tmp_path, saved=False)
+    assert outcome.ok, outcome.problems
+    assert outcome.geometry_only
+    assert outcome.preview is not None
+    assert set(outcome.preview.region_tags) == {"plate"}
+    assert set(outcome.preview.boundary_tags) == {"left"}
+    broken = DRAFT.replace("regions: [plate]", "regions: []")
+    failed = run_preview(broken, None, tmp_path, saved=False)
+    assert not failed.ok and failed.geometry_only
+    assert failed.problems[0].location == ("geometry", "regions")
+    assert failed.problems[0].line == 5

@@ -7,13 +7,13 @@ stationary loads.
 - Euler columns, plane stress strip ``L = 1 m``, ``h = 20 mm`` (``L/h = 50``),
   ``nu = 0``, P2, compressed by 1 MPa (``P = 20 kN/m``): fixed-free
   ``lambda_1 = pi^2 E I / (4 L^2 P)`` (shear lowers it by about 3e-4 at this
-  slenderness) and ``lambda_2 / lambda_1 = 9``; pinned-pinned ``pi^2 E I / (L^2 P)``
-  on a half column (symmetry at mid-span; the pinned end carries a roller on the
-  middle third of its edge and the load on the outer thirds, as the solid module
-  takes no roller and load on one boundary), within 0.5 %. The load factors
-  converge as the mesh is refined; the clamped corners and the split end edge
-  are stress singularities, so the observed rate is below the ``h^4`` of smooth
-  modes.
+  slenderness) and ``lambda_2 / lambda_1 = 9``. The load factors converge as the
+  mesh is refined; the clamped corners are stress singularities, so the observed
+  rate is below the ``h^4`` of smooth modes.
+- Pinned-pinned ``pi^2 E I / (L^2 P)`` on a half column (symmetry at mid-span),
+  the pinned end a loaded roller (``u_y = 0`` and the compression on the same
+  edge): a uniform prestress and smooth modes, so the load factors converge at
+  the ``h^4`` of P2 eigenvalues (observed 4.8; shear lowers the factor by 1.1e-3).
 - Shift-and-invert on ``(K, -K_sigma)`` (a non-symmetric solve, the cross-check
   of ADR 0051, question 1) gives the same first factor.
 - Tension: no positive factor, the negative ones flagged ``reversed``.
@@ -81,42 +81,12 @@ FIXED_FREE = (
     "      - {type: traction, boundaries: right, traction_x: -1 MPa}"
 )
 
-PINNED_HALF = """\
-schema_version: 1
-name: {name}
-geometry:
-  space: 2d
-  regions: [low, middle, high]
-  boundaries: [roller, loaded, centre]
-  source:
-    shapes:
-      a: {{primitive: rectangle, size: [{half} m, {t} m]}}
-      b: {{primitive: rectangle, size: [{half} m, {t} m], origin: [0 m, {t} m]}}
-      c: {{primitive: rectangle, size: [{half} m, {t} m], origin: [0 m, {t2} m]}}
-    regions: {{low: a, middle: b, high: c}}
-    boundaries:
-      roller: [b.xmin]
-      loaded: [a.xmin, c.xmin]
-      centre: [a.xmax, b.xmax, c.xmax]
-mesh: {{max_size: {size} m}}
-materials:
-  steel:
-    regions: [low, middle, high]
-    properties: {{youngs_modulus: {e} Pa, poissons_ratio: 0, density: 7850 kg/m^3}}
-physics:
-  solid:
-    type: solid_mechanics_plane_stress
-    discretization: {{degree: 2}}
-    boundary_conditions:
-      - {{type: prescribed_displacement, boundaries: roller, displacement_y: 0 m}}
-      - {{type: traction, boundaries: loaded, traction_x: 1.5 MPa}}
-      - {{type: prescribed_displacement, boundaries: centre, displacement_x: 0 m}}
-studies:
-  column:
-    steps:
-      - {{type: stationary}}
-      - {{type: buckling, modes: 2}}
-"""
+PINNED_END = (
+    "      - {type: prescribed_displacement, boundaries: left, displacement_y: 0 m}\n"
+    "      - {type: traction, boundaries: left, traction_x: 1 MPa}\n"
+    "      - {type: prescribed_displacement, boundaries: right, displacement_x: 0 m}"
+)
+"""A half column: the pinned end a loaded roller, symmetry at mid-span (``right``)."""
 
 
 def _strip(
@@ -125,10 +95,11 @@ def _strip(
     conditions: str = FIXED_FREE,
     modes: int = 2,
     extra: str = "",
+    length: float = L,
 ) -> str:
     return STRIP.format(
         name=name,
-        length=L,
+        length=length,
         h=H,
         size=size,
         e=E,
@@ -195,13 +166,28 @@ def test_pinned_column_against_euler(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     exact = math.pi**2 * EI / (L**2 * P)
-    name = "pinned_half"
-    text = PINNED_HALF.format(name=name, half=L / 2, t=H / 3, t2=2 * H / 3, size=0.005, e=E)
-    report = _run(write_model(name, text), shared_dir / name)
-    first, second = (m.eigenvalue for m in report.result.modes)
-    print(f"pinned column: load factors {first}, {second}; Euler {exact:.6f}")
-    assert first == pytest.approx(exact, rel=5e-3)
-    assert second / first == pytest.approx(9.0, rel=1e-2)  # symmetric modes only: sin(3 pi x/L)
+    factors = []
+    for size in (0.01, 0.005, 0.0025):
+        name = f"pinned_half_{round(1 / size)}"
+        text = _strip(name, size, PINNED_END, length=L / 2)
+        report = _run(write_model(name, text), shared_dir / name)
+        modes = report.result.modes
+        assert all(m.residual < 1e-6 and m.flag == "" for m in modes)
+        factors.append([m.eigenvalue for m in modes])
+    first = [f[0] for f in factors]
+    steps = [abs(first[0] - first[1]), abs(first[1] - first[2])]
+    rate = math.log2(steps[0] / steps[1])
+    print(
+        f"pinned column: load factors {factors}; Euler {exact:.6f}; "
+        f"relative {[(f - exact) / exact for f in first]}; successive changes {steps}, "
+        f"rate {rate:.2f}"
+    )
+    # shear lowers it by about 1.1e-3 at this slenderness (Engesser's 1 + pi^2 h^2 / (5 L^2)
+    # gives 7.9e-4; the fixed-free column shows the same ratio, 2.8e-4 against 2.0e-4)
+    assert first[-1] == pytest.approx(exact, rel=1.5e-3)
+    assert first[-1] < exact
+    assert factors[-1][1] / first[-1] == pytest.approx(9.0, rel=1e-2)  # symmetric: sin(3 pi x/L)
+    assert rate > 3.5  # smooth modes: h^4 of P2
 
 
 def test_tension_gives_reversed_factors_only(

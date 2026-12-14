@@ -45,8 +45,11 @@ model's `space` are accepted.
 
 The **3D view** shows the geometry as the solver will name it: Gmsh builds it with
 `omphys mesh --preview` (`api.preview`) in a separate process, 0.8 s after the geometry, the
-mesh or the parameters change, or with *Update preview* (F6). It takes a second or two; the
-model must validate (until it does, the view says why there is no preview). *Colour by*
+mesh or the parameters change, or with *Update preview* (F6). It takes a second or two. A
+model that does not validate yet (no material, physics or study, or a wrong one) is shown
+from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the view says
+*geometry only*; when the geometry itself is wrong, the view says why there is no preview,
+with the place in the file in the log. *Colour by*
 shows the regions, boundaries or interfaces; cells without a name are grey. The list under
 the view has every region, boundary and interface, and the outer faces (2D: edges) without a
 boundary name: selecting a name outlines its cells.

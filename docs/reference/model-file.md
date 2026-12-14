@@ -1729,6 +1729,11 @@ and the field data `region_names` with `region_tags` (likewise for `boundary` an
 `interface`) to turn tags into names. An interface without a selector takes, as in a run,
 the faces between its two regions.
 
+With `--geometry-only` (Python: `api.preview(..., geometry_only=True)`) only `parameters`,
+`geometry` and `mesh` are checked: a model being written, without materials, physics or
+studies, or with wrong ones, is previewed (`name` may be missing too). Periodic
+`constraints` are not applied there.
+
 ## Values that vary: expressions and tables
 
 A parameter of a boundary condition or source, and an initial value, is written
@@ -1944,7 +1949,9 @@ components of `prescribed_displacement`, `traction` and the sources, and
 `pressure`, may vary in space; nothing in time or in the field. So may the initial
 `displacement` and `velocity` (whole or by component) of a dynamic step. Vector values are given by component, named after the
 model's coordinates (`traction_x`, `displacement_r`, ...); see the
-[theory page](../theory/solid-mechanics.md).
+[theory page](../theory/solid-mechanics.md). A `traction` or a `pressure` may
+share a boundary with a `prescribed_displacement` (a loaded roller): the load acts
+on the free components, and its part along the fixed ones goes to the reaction.
 
 For species transport (`species_transport`), the boundary values, the velocity, the
 rate constants and the production may vary in space and time; the diffusivity of the
