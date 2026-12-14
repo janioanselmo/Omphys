@@ -15,6 +15,17 @@ omphys validate examples/thermal/steel_wall/model.yaml
 This runs anywhere (also natively on Windows) and reports every problem with
 file, line and field. `omphys run` repeats the same checks before meshing.
 
+A misspelt key, at any level, gets the close valid ones; a block with few
+keys lists them all:
+
+```text
+model.yaml:23: materails: Extra inputs are not permitted; did you mean materials?
+model.yaml:21: mesh.max_sise: Extra inputs are not permitted; did you mean max_size, min_size? Valid keys: max_size, min_size, geometric_order, cell_shape
+model.yaml:44: physics.heat.boundary_conditions[1].external_temprature: convection: unknown parameters external_temprature; accepted: heat_transfer_coefficient, external_temperature; did you mean external_temperature?
+```
+
+A name far from every valid one gets no guess.
+
 ## 2. Run it
 
 ```bash

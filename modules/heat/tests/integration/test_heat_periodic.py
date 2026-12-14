@@ -397,23 +397,3 @@ def test_a_wrong_translation_is_refused(
     message = " ".join(str(p) for p in report.problems)
     assert "constraint strip_x: the translation does not map right onto left" in message
     assert "largest gap 0.1 m" in message
-
-
-def test_a_transient_step_is_refused_until_its_pull_request(
-    write_model: Callable[[str, str], Path], shared_dir: Path
-) -> None:
-    text = (
-        _strip(PRIMITIVE, "cos")
-        .replace(
-            "thermal_conductivity: 2 W/(m*K)",
-            "thermal_conductivity: 2 W/(m*K), density: 1 kg/m^3, heat_capacity: 1 J/(kg*K)",
-        )
-        .replace("    sources:", "    initial: {temperature: 300 K}\n    sources:")
-        .replace("{type: stationary}", "{type: transient, span: {end: 1 s, step: 0.5 s}}")
-    )
-    report = run(write_model("strip_transient", text), shared_dir / "transient")
-    assert not report.ok
-    message = " ".join(str(p) for p in report.problems)
-    assert "periodic constraint strip_x on physics heat: a transient step is not supported" in (
-        message
-    )

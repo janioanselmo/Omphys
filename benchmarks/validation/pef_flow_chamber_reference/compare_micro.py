@@ -143,6 +143,19 @@ class LayeredSphere:
         ) * np.cos(theta)
         return jump, self.field_norm(middle, theta) * (outer - inner)
 
+    def shell_max(self, shell: int) -> float:
+        """Largest |E| d over shell ``shell`` (1 the outer), its faces included (V).
+
+        |E|^2 = R(rho)^2 cos^2 + P(rho)^2 sin^2 is affine in cos^2, so its largest value
+        over theta is max(|R|, |P|); over rho it is taken on a fine grid, ends included.
+        """
+        outer, inner = self.radii[shell - 1], self.radii[shell]
+        a_coef, b_coef = self.coefficients()
+        rho = np.linspace(inner, outer, 2001)
+        radial = np.abs(a_coef[shell] - 2 * b_coef[shell] / rho**3)
+        polar = np.abs(a_coef[shell] + b_coef[shell] / rho**3)
+        return float(np.max(np.maximum(radial, polar)) * (outer - inner))
+
 
 # --------------------------------------------------------------------------- Omphys runs
 
@@ -173,6 +186,8 @@ class MicroResult:
     current_balance: float  # top + bottom, relative to the current
     mean_vm: float
     mean_vw: float
+    max_vm: float  # largest |E| d_m over the membrane, its faces included (region series)
+    max_vw: float  # idem over the wall
     triangles: int
     elapsed: float
 
@@ -212,6 +227,8 @@ def read_run(
         current_balance=(currents["top"] + currents["bottom"]) / current,
         mean_vm=regions.get("membrane_mean_vm", math.nan),
         mean_vw=regions.get("wall_mean_vw", math.nan),
+        max_vm=regions.get("membrane_max_vm", math.nan),
+        max_vw=regions.get("wall_max_vw", math.nan),
         triangles=int(manifest.get("mesh", {}).get("cells", 0)),
         elapsed=float(manifest.get("elapsed_s", math.nan)),
     )
@@ -235,6 +252,9 @@ def verification_errors(result: MicroResult, sphere: LayeredSphere) -> dict[str,
     ):
         errors[name] = float(np.max(np.abs(found - exact)) / np.max(np.abs(exact)))
         errors[f"{name}_pole"] = float((found[0] - exact[0]) / exact[0])
+    for name, found, shell in (("vm_max", result.max_vm, 2), ("vw_max", result.max_vw, 1)):
+        exact_max = sphere.shell_max(shell)
+        errors[name] = float((found - exact_max) / exact_max)
     errors["vm_pole_probe"] = float((result.pole_vm - vm_field[0]) / vm_field[0])
     errors["vw_pole_probe"] = float((result.pole_vw - vw_field[0]) / vw_field[0])
     return errors
@@ -407,9 +427,9 @@ def main(argv: list[str]) -> None:
         )
         lines.append(
             "| variant | triangles | Vm jump | Vm = abs(E) d_m | Vw jump | Vw = abs(E) d_w "
-            "| pole probes Vm, Vw | current | mean Vm |"
+            "| pole probes Vm, Vw | current | mean Vm | largest Vm, Vw (region max) |"
         )
-        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
         history: dict[str, list[float]] = {}
         for variant in far:
             lengths = micro_lengths(local, "far")
@@ -427,7 +447,8 @@ def main(argv: list[str]) -> None:
                     for k in ("vm_jump", "vm_field", "vw_jump", "vw_field")
                 )
                 + f" | {errors['vm_pole_probe']:+.1e}, {errors['vw_pole_probe']:+.1e}"
-                + f" | {current_error:+.1e} | {result.mean_vm:.6g} V |"
+                + f" | {current_error:+.1e} | {result.mean_vm:.6g} V"
+                + f" | {errors['vm_max']:+.1e}, {errors['vw_max']:+.1e} |"
             )
         if len(far) > 1:
             lines.append("")

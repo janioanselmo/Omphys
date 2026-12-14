@@ -713,15 +713,19 @@ class RegionIntegralDoc(_Strict):
     """An expression integrated over regions at every output instant (ADR 0041).
 
     ``expression`` may read coordinates, ``t``, every field and its gradient
-    (``norm(grad(V))``); ``operation`` is ``integral`` (default) or ``mean``;
-    ``regions`` default to those of the physics; ``physics`` may be left out when
-    the expression reads the fields of one physics only.
+    (``norm(grad(V))``); ``operation`` is ``integral`` (default), ``mean``,
+    ``max`` or ``min``; for the last two, ``points_degree`` is the degree of the
+    Lagrange points of each cell where the expression is evaluated (default: the
+    degree of the physics' field); ``regions`` default to those of the physics;
+    ``physics`` may be left out when the expression reads the fields of one
+    physics only.
     """
 
     expression: str
     regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
     physics: str | None = Field(default=None, json_schema_extra=picks("physics"))
-    operation: Literal["integral", "mean"] = "integral"
+    operation: Literal["integral", "mean", "max", "min"] = "integral"
+    points_degree: int | None = Field(default=None, ge=0)
 
 
 class OutputDoc(_Strict):

@@ -121,7 +121,7 @@ medido", no fim dos requisitos não funcionais.
 | RNF-04 | Rastreabilidade | Toda propriedade de material tem fonte e faixa de validade | Done | `convert.py` recusa propriedade da biblioteca sem `reference` ou sem `valid_for`; `core/tests/unit/infrastructure/test_material_library.py` (`test_rnf04_is_enforced`), `test_material_data.py`; `docs/reference/materials.md` |
 | RNF-05 | Extensibilidade | Novo módulo entra como plugin em pacote próprio; o núcleo não importa nenhum módulo | Done | Contrato "Core never imports modules" (`pyproject.toml`, `lint-imports` no CI); sete módulos em pacotes próprios (`modules/*`) |
 | RNF-06 | Isolamento do domínio | `domain/` não importa motor, malhador, CAD ou I/O; checado pelo import-linter | Done | Contrato "Domain is pure" em `pyproject.toml`, passo `lint-imports` do job de lint |
-| RNF-07 | Desempenho | Caso termo-elétrico com ~1 milhão de elementos em < 10 min com 8 processos (meta inicial) | Missing | Nenhuma medida nem caso de desempenho no repositório |
+| RNF-07 | Desempenho | Série de desempenho medida e publicada, reproduzível: tempo de parede por fase (malha, montagem, solve, saída) e memória de pico × graus de liberdade, em 2D e 3D, P1 e P2, até algumas centenas de milhares de células, com 1, 2 e 4 processos MPI, numa máquina de referência descrita no resultado; custo do Omphys sobre o FEniCSx puro no mesmo problema. Reformulado em 13/12/2026 (Jânio): a meta inicial (caso termo-elétrico com ~1 milhão de elementos em < 10 min com 8 processos) passa a ser meta para quando houver uma máquina com 8 ou mais núcleos físicos; a máquina de referência atual tem 4. | Missing | Nenhuma medida nem caso de desempenho no repositório; ticket `PERFORMANCE_STUDY` |
 | RNF-08 | Portabilidade | Linux e macOS via conda-forge; Windows via WSL2; imagem Docker oficial | Partial | Imagem no GHCR (#135, `.github/workflows/image.yml`), WSL2 (`scripts/setup-wsl.sh`, `docs/how-to/use-on-windows.md`), instalador Linux (#199). **Falta:** pacotes no conda-forge (receitas em `packaging/conda-forge/`, ainda em revisão no staged-recipes) e macOS (`conda-lock.yml` só tem `linux-64`) |
 | RNF-09 | Qualidade | Ruff sem avisos, mypy estrito, cobertura ≥ 85% em domain e application | Done | Ruff e mypy estrito no job de lint; cobertura medida em 13/12/2026 nos testes unitários: `domain` + `application` do núcleo 98,0 % das instruções (97,5 % com ramos); ver "Estado medido" abaixo |
 | RNF-10 | Estabilidade | SemVer; `schema_version` no YAML com migração automática | Partial | SemVer (1.0.0 e 1.0.1, #277, #291); `schema_version: 1` obrigatório (`schema.py`). **Falta:** mecanismo de migração (só existe a versão 1; nada a migrar ainda) |
@@ -130,17 +130,17 @@ medido", no fim dos requisitos não funcionais.
 
 ### Estado medido (13/12/2026)
 
-Contagem sobre as tabelas acima, com Done = 1, Partial = ½ e Missing = 0 (entre parênteses, só
-os itens Done):
+Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
+e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 
-| Grupo | Itens | Done | Partial | Missing | Atendido |
-| --- | --- | --- | --- | --- | --- |
-| RF, prioridade M | 24 | 21 | 3 | 0 | 93,8 % (87,5 %) |
-| RF, prioridade S | 7 | 4 | 1 | 2 | 64,3 % (57,1 %) |
-| RF, prioridade C | 3 | 0 | 1 | 2 | 16,7 % (0 %) |
-| RF, total | 34 | 25 | 5 | 4 | 80,9 % (73,5 %) |
-| RNF | 12 | 7 | 4 | 1 | 75,0 % (58,3 %) |
-| Todos | 46 | 32 | 9 | 5 | 79,3 % (69,6 %) |
+| Grupo | Itens | Done | Partial | Missing | Atendido, só Done | Atendido, Partial = ½ |
+| --- | --- | --- | --- | --- | --- | --- |
+| RF, prioridade M | 24 | 21 | 3 | 0 | 87,5 % | 93,8 % |
+| RF, prioridade S | 7 | 4 | 1 | 2 | 57,1 % | 64,3 % |
+| RF, prioridade C | 3 | 0 | 1 | 2 | 0,0 % | 16,7 % |
+| RF, total | 34 | 25 | 5 | 4 | 73,5 % | 80,9 % |
+| RNF | 12 | 7 | 4 | 1 | 58,3 % | 75,0 % |
+| Todos | 46 | 32 | 9 | 5 | 69,6 % | 79,3 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,

@@ -318,8 +318,10 @@ class EpRun:
 
     vm_pole: Series
     vw_pole: Series
-    vm_max: Series
-    vw_max: Series
+    vm_max: Series  # largest |E| d_m over the membrane (region series), else the largest jump
+    vw_max: Series  # idem over the wall
+    vm_max_jump: Series  # largest jump of the potential over the probe angles
+    vw_max_jump: Series
     nt_pole: Series
     nt_max: Series
     nt_mean: Series
@@ -368,11 +370,20 @@ def read_run(folder: Path) -> EpRun:
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     recorded = manifest.get("engine", {}).get("events", [])  # the backend's changes (ADR 0043)
     changes = [c for c in recorded if c.get("variable") == "N_eq"]
+    vm_jump = Series.of(time, np.max(np.abs(vm), axis=0))
+    vw_jump = Series.of(time, np.max(np.abs(vw), axis=0))
+    # The reference's largest values are pointwise, |E| d at the nodes of the shell's
+    # elements (faces included); the jump is d times the field averaged across the shell,
+    # a few per cent lower in the wall, where the radial field falls like 1/r^2.
+    vm_pointwise = integrals.get(("membrane_max_vm", "membrane"))
+    vw_pointwise = integrals.get(("wall_max_vw", "wall"))
     return EpRun(
         vm_pole=Series.of(time, np.abs(vm[0])),
         vw_pole=Series.of(time, np.abs(vw[0])),
-        vm_max=Series.of(time, np.max(np.abs(vm), axis=0)),
-        vw_max=Series.of(time, np.max(np.abs(vw), axis=0)),
+        vm_max=vm_pointwise or vm_jump,
+        vw_max=vw_pointwise or vw_jump,
+        vm_max_jump=vm_jump,
+        vw_max_jump=vw_jump,
         nt_pole=pores.get("pole_membrane", pores[f"membrane_mid_{angles[0]:03d}"]),
         nt_max=region_quantity(pores_regions, "Nt_max", "membrane"),
         nt_mean=region_quantity(pores_regions, "Nt_mean", "membrane"),
@@ -432,6 +443,8 @@ E5_COLUMNS: dict[str, tuple[str, str]] = {
     "vw_pole": ("Vw_pole", "voltage"),
     "vm_max": ("maxop_mem(abs(Vm", "voltage"),
     "vw_max": ("maxop_wall(abs(Vw", "voltage"),
+    "vm_max_jump": ("maxop_mem(abs(Vm", "voltage"),
+    "vw_max_jump": ("maxop_wall(abs(Vw", "voltage"),
     "nt_pole": ("Nt_pole at", "log"),  # not the "Nt_pole probe ..." column
     "nt_max": ("maxop_mem(Nt", "log"),
     "nt_mean": ("aveop_mem(Nt", "log"),
@@ -455,6 +468,8 @@ def run_quantities(run: EpRun, nt0: float) -> dict[str, Series]:
         "vw_pole": run.vw_pole,
         "vm_max": run.vm_max,
         "vw_max": run.vw_max,
+        "vm_max_jump": run.vm_max_jump,
+        "vw_max_jump": run.vw_max_jump,
         "nt_pole": run.nt_pole,
         "nt_max": run.nt_max,
         "nt_mean": run.nt_mean,

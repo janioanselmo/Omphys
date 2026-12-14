@@ -38,6 +38,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from omphys.application.dto.convert import Problem
+from omphys.application.dto.keys import error_message
 from omphys.domain.benchmarks import TABLES, BenchmarkCase, CaseKind, Check, Tolerance
 from omphys.domain.shared import DomainError, Quantity
 from omphys.domain.verification import RATE_TOLERANCE
@@ -155,7 +156,8 @@ def to_benchmark_cases(
         doc = BenchmarkFileDoc.model_validate(data)
     except ValidationError as error:
         problems = tuple(
-            Problem(item["msg"], tuple(str(p) for p in item["loc"])) for item in error.errors()
+            Problem(error_message(item, BenchmarkFileDoc), tuple(str(p) for p in item["loc"]))
+            for item in error.errors()
         )
         return (), problems
     cases: list[BenchmarkCase] = []

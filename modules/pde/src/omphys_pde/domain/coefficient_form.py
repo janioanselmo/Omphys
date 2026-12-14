@@ -122,6 +122,7 @@ from omphys.domain.shared import (
     Identifier,
     InvariantViolationError,
     Quantity,
+    did_you_mean,
     si_symbol,
 )
 from omphys.domain.study import Step, Transient
@@ -743,6 +744,8 @@ def _coefficients(
         if info is None:
             known = ", ".join(f"{c.name} ({c.symbol})" for c in table.values())
             msg = f"unknown coefficient {name!r}; coefficients of the {form} form: {known}"
+            if hint := did_you_mean(name, table):
+                msg += f"; {hint}"
             raise SettingsError(msg, (*path, name))
         value = node.get(name)
         assert value is not None
@@ -828,6 +831,8 @@ def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
     for key in equation.keys:
         if key not in KEYS:
             msg = f"unknown key {key!r}; the equation takes: {', '.join(KEYS)}"
+            if hint := did_you_mean(key, KEYS):
+                msg += f"; {hint}"
             raise SettingsError(msg, (key,))
     form_name = _text(equation.get("form"), ("form",), "form")
     if form_name not in FORMS:
@@ -837,6 +842,8 @@ def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
         if key not in FORM_KEYS[form_name]:
             allowed = ", ".join(FORM_KEYS[form_name])
             msg = f"{key} is not a key of the {form_name} form; it takes: {allowed}"
+            if hint := did_you_mean(key, FORM_KEYS[form_name]):
+                msg += f"; {hint}"
             raise SettingsError(msg, (key,))
     name = _text(equation.get("field"), ("field",), "field (the unknown's name)")
     try:

@@ -50,6 +50,7 @@ from omphys.domain.shared import (
     Quantity,
     UnitError,
     UnknownEntityError,
+    did_you_mean,
 )
 from omphys.domain.study import Step
 
@@ -402,6 +403,7 @@ class PhysicsInterface:
                 return option
         offered = _listing(o.name for o in self.options) if self.options else "none"
         msg = f"physics {self.name} has no option {name} (options: {offered})"
+        msg += _hint(name, (o.name for o in self.options))
         raise UnknownEntityError(msg)
 
     def parameter(self, name: Identifier | str) -> ParameterSpec:
@@ -418,6 +420,7 @@ class PhysicsInterface:
                 return spec
         offered = _listing(p.name for p in self.parameters) if self.parameters else "none"
         msg = f"physics {self.name} has no parameter {str(wanted)!r} (parameters: {offered})"
+        msg += _hint(wanted, (p.name for p in self.parameters))
         raise UnknownEntityError(msg)
 
     def variable(self, name: Identifier | str) -> FieldVariable:
@@ -434,6 +437,7 @@ class PhysicsInterface:
                 return variable
         names = _listing(v.name for v in self.variables)
         msg = f"physics {self.name} has no field {str(wanted)!r}; fields: {names}"
+        msg += _hint(wanted, (v.name for v in self.variables))
         raise UnknownEntityError(msg)
 
     def initial_target(self, name: Identifier | str) -> InitialTarget:
@@ -489,6 +493,7 @@ class PhysicsInterface:
             f"{where}physics {self.name} has no discretization setting {str(wanted)!r}; "
             f"available: {offered}"
         )
+        msg += _hint(wanted, ["degree", *(s.name for s in self.discretization_sections)])
         raise InvariantViolationError(msg)
 
     def scope(self, coordinates: Iterable[str] = COORDINATES) -> Scope:
@@ -903,3 +908,9 @@ class PhysicsSetup:
         named = set(self.regions) | {r for s in self.sources for r in s.regions}
         named |= {r for r, _ in self.equation_regions}
         return tuple(sorted(named))
+
+
+def _hint(wanted: object, valid: Iterable[object]) -> str:
+    """``; did you mean ...?`` when a valid name is close to the one written (RNF-11)."""
+    hint = did_you_mean(wanted, valid)
+    return f"; {hint}" if hint else ""

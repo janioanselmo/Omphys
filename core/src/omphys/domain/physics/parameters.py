@@ -31,6 +31,8 @@ from omphys.domain.shared import (
     Quantity,
     UnitError,
     UnknownEntityError,
+    close_names,
+    did_you_mean,
 )
 
 ParameterValue = Quantity | Expression
@@ -482,7 +484,7 @@ def check_parameters(
     if unknown:
         msg = (
             f"{context}: unknown parameters {_listing(tuple(unknown))}; "
-            f"accepted: {_listing(tuple(by_name))}"
+            f"accepted: {_listing(tuple(by_name))}{_hints(unknown, tuple(by_name))}"
         )
         raise InvariantViolationError(msg)
     missing = [spec.name for spec in specs if spec.required and spec.name not in given]
@@ -491,6 +493,16 @@ def check_parameters(
         raise InvariantViolationError(msg)
     for name, value in given.given:
         by_name[name].check(value, context=context, scope=scope)
+
+
+def _hints(unknown: list[Identifier], valid: tuple[Identifier, ...]) -> str:
+    """``; did you mean ...?`` for misspelt names (RNF-11), naming each one when several."""
+    if len(unknown) == 1:
+        hint = did_you_mean(unknown[0], valid)
+        return f"; {hint}" if hint else ""
+    pairs = [(name, close_names(name, valid)) for name in unknown]
+    named = [f"{', '.join(found)} for {name}" for name, found in pairs if found]
+    return f"; did you mean {'; '.join(named)}?" if named else ""
 
 
 def _listing(names: tuple[Identifier, ...]) -> str:

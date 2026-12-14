@@ -133,6 +133,11 @@ class ThetaStepper:
         1 (the default) for a fixed step. Adaptive stepping alternates a step and
         its half and keeps two, so neither is factorised again while the step
         does not change.
+    constraint : Any, optional
+        A finalised ``dolfinx_mpc.MultiPointConstraint`` of the physics' periodic
+        conditions (ADR 0052): each step is solved on the constrained space and
+        the state, on the formulation's space, receives the solution with the
+        target values set from the source.
     """
 
     def __init__(
@@ -146,12 +151,13 @@ class ThetaStepper:
         prefix: str,
         update: Callable[[], None] | None = None,
         keep: int = 1,
+        constraint: Any = None,
     ) -> None:
         """Compile the forms and set up the solver."""
         import ufl
         from dolfinx import default_scalar_type, fem
 
-        system = _System(forms)
+        system = _System(forms, constraint)
         self.system = system
         mesh = system.mesh
         self.time = time
@@ -372,6 +378,10 @@ class NewtonThetaStepper:
         order, ADR 0022 §3).
     entity_maps : sequence, optional
         Entity maps the forms need (e.g. the sub-mesh of the radiating facets).
+    constraint : Any, optional
+        A finalised ``dolfinx_mpc.MultiPointConstraint`` (ADR 0052): ``unknown``
+        then lives on its space, the forms' test functions on the formulation's,
+        and Newton's method solves the constrained system.
     """
 
     def __init__(
@@ -389,6 +399,7 @@ class NewtonThetaStepper:
         storage: Any = None,
         nonlocal_terms: Sequence[NonlocalTerm] = (),
         entity_maps: Sequence[Any] = (),
+        constraint: Any = None,
     ) -> None:
         """Build the residual of one step and the Newton solver."""
         import ufl
@@ -397,6 +408,9 @@ class NewtonThetaStepper:
         from omphys.infrastructure.fenicsx.nonlocal_terms import combined_update, scaled
 
         system = _System(forms)
+        if constraint is not None and system.blocked:
+            msg = "periodic constraints are not available on a field broken on interfaces"
+            raise SimulationError(msg)
         if nonlocal_terms and system.blocked:
             msg = "non-local terms are not solved with a field broken on interfaces"
             raise SimulationError(msg)
@@ -486,6 +500,7 @@ class NewtonThetaStepper:
             mesh,
             update=self._update_nonlocal if self.nonlocal_terms else None,
             jacobians=[scaled(j, theta_now) for j in jacobians] if exact else (),
+            constraint=constraint,
         )
         self._bcs = system.bcs_by_block()
         self.guess: Any = None
@@ -538,6 +553,9 @@ class NewtonThetaStepper:
         if self.guess is not None:  # a step solved again: from its last solution
             restore(self.unknown, self.guess)
             self.guess = None
+            for u, x in zip(parts(self.unknown), parts(self.state), strict=True):
+                if u.function_space is not x.function_space:  # constrained (ADR 0052)
+                    u.x.scatter_forward()
         for function, bcs in zip(parts(self.unknown), self._bcs, strict=True):
             for bc in bcs:  # start Newton from the new Dirichlet values
                 bc.set(function.x.array)
@@ -582,6 +600,7 @@ def integrate(
     rate: Any = None,
     instants: Sequence[float] = (),
     states: ImplicitStates | None = None,
+    constraint: Any = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -651,6 +670,10 @@ def integrate(
         User state variables with ``coupling: implicit`` (ADR 0042): every step
         (and half-step, and adaptive attempt) is solved again until they agree
         with the field (:class:`_CoupledSteps`).
+    constraint : Any, optional
+        A finalised ``dolfinx_mpc.MultiPointConstraint`` of the physics' periodic
+        conditions (ADR 0052). ``state`` stays on the formulation's space;
+        ``unknown``, when given, lives on the constrained space.
 
     Returns
     -------
@@ -701,7 +724,16 @@ def integrate(
     if nonlinear is None and storage is None:
         keep = 1 if step.adaptive is None else 2
         stepper = ThetaStepper(
-            forms, mass, context.time, state, theta, petsc_options, prefix, update, keep
+            forms,
+            mass,
+            context.time,
+            state,
+            theta,
+            petsc_options,
+            prefix,
+            update,
+            keep,
+            constraint,
         )
     else:
         if unknown is None:
@@ -722,6 +754,7 @@ def integrate(
             storage,
             nonlocal_terms,
             context.entity_maps,
+            constraint,
         )
     startup = STARTUP_STEPS if theta != 1 else 0
     marcher: ThetaStepper | NewtonThetaStepper | _CoupledSteps = stepper
@@ -978,12 +1011,23 @@ class _System:
     :meth:`compile` give dolfinx a single form for a continuous field (as
     before blocks existed) and the nested lists, with the sub-meshes' entity
     maps, for a broken one. Matrices and vectors of a broken field are single
-    PETSc objects (``kind="mpi"``).
+    PETSc objects (``kind="mpi"``). With a periodic ``constraint`` (ADR 0052)
+    the matrices and vectors are those of the constrained space
+    (:class:`~omphys.infrastructure.fenicsx.constraints.ConstrainedAssembly`);
+    the state stays on the formulation's space.
     """
 
-    def __init__(self, forms: LinearForms | BlockForms) -> None:
-        """Read the blocks of ``forms``."""
+    def __init__(self, forms: LinearForms | BlockForms, constraint: Any = None) -> None:
+        """Read the blocks of ``forms``; ``constraint`` is a finalised multipoint constraint."""
         self.blocked = isinstance(forms, BlockForms)
+        self.constrained: Any = None
+        if constraint is not None:
+            if self.blocked:
+                msg = "periodic constraints are not available on a field broken on interfaces"
+                raise SimulationError(msg)
+            from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly
+
+            self.constrained = ConstrainedAssembly(constraint)
         if isinstance(forms, BlockForms):
             self.a: list[list[Any]] = [list(row) for row in forms.a]
             self.L: list[Any] = list(forms.L)
@@ -1022,6 +1066,8 @@ class _System:
         """Create a PETSc vector for the right-hand side or the solution."""
         from dolfinx.fem.petsc import create_vector
 
+        if self.constrained is not None:
+            return self.constrained.create_vector()
         if self.blocked:
             return create_vector(self.spaces, kind="mpi")
         return create_vector(self.spaces[0])
@@ -1030,6 +1076,8 @@ class _System:
         """Assemble the compiled left-hand side with the Dirichlet conditions."""
         from dolfinx.fem.petsc import assemble_matrix
 
+        if self.constrained is not None:
+            return self.constrained.assemble_matrix(lhs, self.bcs)
         if self.blocked:
             matrix = assemble_matrix(lhs, bcs=self.bcs, kind="mpi")
         else:
@@ -1043,6 +1091,12 @@ class _System:
         from dolfinx.fem.petsc import apply_lifting, assemble_vector, set_bc
         from petsc4py import PETSc
 
+        if self.constrained is not None:
+            self.constrained.assemble_vector(vector, rhs)
+            self.constrained.apply_lifting(vector, lhs, self.bcs)
+            vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+            set_bc(vector, self.bcs)
+            return
         with vector.localForm() as local:
             local.set(0.0)
         assemble_vector(vector, rhs)
@@ -1055,11 +1109,30 @@ class _System:
         vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
         set_bc(vector, self.bcs)
 
+    def assemble_load(self, vector: Any, form: Any) -> None:
+        """Assemble a compiled linear ``form`` into ``vector``, without lifting (ghosts summed)."""
+        from dolfinx.fem.petsc import assemble_vector
+        from petsc4py import PETSc
+
+        if self.constrained is not None:
+            self.constrained.assemble_vector(vector, form)
+        else:
+            with vector.localForm() as local:
+                local.set(0.0)
+            assemble_vector(vector, form)
+        vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+
     def assign(self, vector: Any, state: Any) -> None:
-        """Copy a solved PETSc vector into the state (ghosts updated)."""
+        """Copy a solved PETSc vector into the state (ghosts updated).
+
+        With a constraint the slaves are set from their masters first.
+        """
         from dolfinx.fem.petsc import assign
         from petsc4py import PETSc
 
+        if self.constrained is not None:
+            self.constrained.assign(vector, state)
+            return
         vector.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
         assign(vector, list(parts(state)) if self.blocked else state)
 
@@ -1166,6 +1239,11 @@ class GeneralizedAlphaStepper:
         Interpolates time-dependent Dirichlet data at the constant ``time``.
     rayleigh : tuple of float, optional
         :math:`(a_M, b_K)`, in 1/s and s; no damping by default.
+    constraint : Any, optional
+        A finalised ``dolfinx_mpc.MultiPointConstraint`` of the physics' periodic
+        conditions (ADR 0052): the initial acceleration and every step are solved
+        on the constrained space; state, velocity and acceleration stay on the
+        formulation's space, with the target values set from the source.
     """
 
     def __init__(
@@ -1180,12 +1258,13 @@ class GeneralizedAlphaStepper:
         prefix: str,
         update: Callable[[], None] | None = None,
         rayleigh: tuple[float, float] = (0.0, 0.0),
+        constraint: Any = None,
     ) -> None:
         """Compile the forms; :meth:`start` computes the initial acceleration."""
         import ufl
         from dolfinx import default_scalar_type, fem
 
-        self.system = _System(forms)
+        self.system = _System(forms, constraint)
         space = forms.space
         mesh = space.mesh
         self.comm = mesh.comm
@@ -1290,18 +1369,11 @@ class GeneralizedAlphaStepper:
         ``at`` is the initial time, in s. Constrained degrees of freedom start
         with zero acceleration.
         """
-        from dolfinx.fem.petsc import assemble_matrix, assemble_vector
-        from petsc4py import PETSc
-
         self.time.value = at
         if self.update is not None:
             self.update()
-        matrix = assemble_matrix(self.mass_form, bcs=self.bcs)
-        matrix.assemble()
-        with self.vector.localForm() as local:
-            local.set(0.0)
-        assemble_vector(self.vector, self.initial_rhs)
-        self.vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+        matrix = self.system.assemble_matrix(self.mass_form)
+        self.system.assemble_load(self.vector, self.initial_rhs)
         with self.vector.localForm() as local:
             for bc in self.bcs:
                 local.array[bc.dof_indices()[0]] = 0.0
@@ -1465,6 +1537,14 @@ class NewtonAlphaStepper:
         ``rho_inf = 1`` it replaces :math:`N(u_{n+1/2})`, and the step conserves
         the energy to Newton's tolerance (see the class docstring); otherwise it is
         not used.
+    unknown : Any, optional
+        With a ``constraint``: the function on the constrained space that
+        ``nonlinear``, ``energy`` and ``conserving`` are built on (in place of
+        ``state``); it holds :math:`u^{n+1}` while Newton's method solves a step,
+        and ``state`` (on the formulation's space) receives it.
+    constraint : Any, optional
+        A finalised ``dolfinx_mpc.MultiPointConstraint`` of the physics' periodic
+        conditions (ADR 0052); needs ``unknown``.
     """
 
     def __init__(
@@ -1482,11 +1562,18 @@ class NewtonAlphaStepper:
         rayleigh: tuple[float, float] = (0.0, 0.0),
         energy: Any = None,
         conserving: Callable[[Any], Any] | None = None,
+        unknown: Any = None,
+        constraint: Any = None,
     ) -> None:
         """Build the residual of a step, its Newton solver and the energy forms."""
         import ufl
         from dolfinx import default_scalar_type, fem
 
+        if constraint is not None and unknown is None:
+            msg = "a constrained generalized-alpha Newton step needs its unknown"
+            raise ValueError(msg)
+        self.system = _System(forms, constraint)
+        self.unknown = state if unknown is None else unknown
         space = forms.space
         mesh = space.mesh
         self.comm = mesh.comm
@@ -1507,7 +1594,7 @@ class NewtonAlphaStepper:
         self.on_damping = fem.Function(space)  # known part of v_{n+1-alpha_f}
         self.increment = fem.Function(space)  # u_{n+1} - u_n
         self.mid_velocity = fem.Function(space)  # v_{n+1-alpha_f}
-        u = state
+        u = self.unknown
         internal = ufl.action(forms.a, u) + nonlinear
         spatial = internal - forms.L
         middle = {u: (1 - self.alpha_f) * u + self.alpha_f * self.previous}
@@ -1535,7 +1622,11 @@ class NewtonAlphaStepper:
         internal_step = ufl.replace(nonlinear, middle) if gradient is None else gradient
         linear_part = ufl.action(forms.a, u) - forms.L
         residual += ufl.replace(linear_part, middle) + internal_step
-        self.newton = NewtonSolver(residual, u, self.bcs, self.options, prefix)
+        self.newton = NewtonSolver(
+            residual, u, self.bcs, self.options, prefix, constraint=constraint
+        )
+        if u is not state:
+            copy_field(u, state)  # the energies at the start are those of the state
         self.mass_form = fem.form(mass)
         self.initial_rhs = fem.form(start)
         self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
@@ -1587,21 +1678,17 @@ class NewtonAlphaStepper:
         SimulationError
             If the linear solver does not converge.
         """
-        from dolfinx.fem.petsc import assemble_matrix, assemble_vector, create_vector
         from petsc4py import PETSc
 
         self.time.value = at
         if self.update is not None:
             self.update()
-        space = self.acceleration.function_space
-        matrix = assemble_matrix(self.mass_form, bcs=self.bcs)
-        matrix.assemble()
-        vector = create_vector(space)
+        if self.unknown is not self.state:
+            copy_field(self.unknown, self.state)  # initial_rhs is built on the unknown
+        matrix = self.system.assemble_matrix(self.mass_form)
+        vector = self.system.create_vector()
         solution = vector.duplicate()
-        with vector.localForm() as local:
-            local.set(0.0)
-        assemble_vector(vector, self.initial_rhs)
-        vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
+        self.system.assemble_load(vector, self.initial_rhs)
         with vector.localForm() as local:
             for bc in self.bcs:
                 local.array[bc.dof_indices()[0]] = 0.0
@@ -1621,9 +1708,7 @@ class NewtonAlphaStepper:
             if reason < 0:
                 msg = f"linear solver did not converge at t = {at:g} s (PETSc reason {reason})"
                 raise SimulationError(msg)
-            solution.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
-            with solution.localForm() as local:
-                self.acceleration.x.array[:] = local.array_r
+            self.system.assign(solution, self.acceleration)
         finally:
             solver.destroy()
             matrix.destroy()
@@ -1662,11 +1747,15 @@ class NewtonAlphaStepper:
             bc.set(self.state.x.array)
         self.state.x.scatter_forward()
         self.time.value = new_time - a_f * dt  # loads at t_{n+1-alpha_f}
+        if self.unknown is not self.state:
+            copy_field(self.unknown, self.state)
         try:
             self.newton.solve()
         except SimulationError as error:
             self.state.x.array[:] = u0
             raise SimulationError(f"at t = {new_time:g} s: {error}") from error
+        if self.unknown is not self.state:
+            copy_field(self.state, self.unknown)
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
@@ -1724,6 +1813,8 @@ def integrate_second_order(
     nonlinear: NonlinearTerms | None = None,
     energy: Any = None,
     conserving: Callable[[Any], Any] | None = None,
+    unknown: Any = None,
+    constraint: Any = None,
 ) -> SecondOrderStepper:
     """Integrate a second-order physics over a transient step (ADR 0028).
 
@@ -1755,6 +1846,11 @@ def integrate_second_order(
     energy, conserving : optional
         The functional ``E(u)`` of the nonlinear terms, built on ``state``, and the
         discrete gradient (see :class:`NewtonAlphaStepper`).
+    unknown, constraint : optional
+        A periodic constraint (ADR 0052) and, with ``nonlinear``, the function on
+        its space that the nonlinear terms are built on (see
+        :class:`NewtonAlphaStepper`); ``state`` and ``velocity`` stay on the
+        formulation's space.
 
     Returns
     -------
@@ -1787,6 +1883,8 @@ def integrate_second_order(
             rayleigh,
             energy,
             conserving,
+            unknown,
+            constraint,
         )
         stepper.newton.continuation = step.adaptive is None  # adaptive: shrink the step
     else:
@@ -1801,6 +1899,7 @@ def integrate_second_order(
             prefix,
             update,
             rayleigh,
+            constraint,
         )
     with stepper:
         stepper.start(times[0])
