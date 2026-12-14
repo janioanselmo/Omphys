@@ -19,6 +19,20 @@ check are skipped without them.
 | [`pef_flow_chamber_reference`](pef_flow_chamber_reference/README.md) | Author's unpublished reference model (values and tables kept out of the repository) | Plane flow chamber between parallel-plate electrodes: uniform field, duty-averaged Joule heating, prescribed Poiseuille convection in the `pde` physics; outlet temperatures and energy balance over a sweep of voltages, flow rates and repetition rates |
 | [`radiant_oven_reference`](radiant_oven_reference/README.md) | Independent reference solution (private tables) | Temperatures and heat flows of a closed radiant cavity (surface-to-surface radiation, ADR 0022 test 13), stationary and transient |
 
+## Open references (ADR 0054)
+
+Some cases are also redone with an **open-source** finite-element code, whose values can be
+published and cited next to Omphys's: the scripts are in `<case>/reference_open/`, the tool
+is a test-only dependency group (`uv run --group reference ...`), and a weekly workflow
+(`open-reference.yml`, `open_reference_check.py`) reruns the coarse configurations. These
+comparisons never read the private tables of the internal reference.
+
+| Case | Open code | What is compared |
+| --- | --- | --- |
+| [`heat_plate_reference`](heat_plate_reference/README.md#open-reference-scikit-fem-adr-0054) | scikit-fem 12.0.2 ([DOI 10.21105/joss.02369](https://doi.org/10.21105/joss.02369)) | points, cut line, boundary flows; stationary and transient; each code on its own meshes |
+| [`heat_contact_reference`](heat_contact_reference/README.md#open-reference-scikit-fem-adr-0054) | scikit-fem 12.0.2 | contact flow and jump, points, diagonal, boundary flows; stationary and transient |
+| [`petri_electrodes_reference`](petri_electrodes_reference/README.md#open-reference-scikit-fem-adr-0054) | scikit-fem 12.0.2 | current, potential and temperature rise at the probes, on the same meshes; example (fictitious) parameters |
+
 Each case is a folder `<name>/` with `model.yaml` (or a model template), a comparison
 script, a `README.md` that follows this template and, kept out of git, the reference's
 tables in `reference/*.local.csv` or its values in `reference.local.yaml`. A case whose

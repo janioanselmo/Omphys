@@ -203,6 +203,49 @@ reference spread over the same instants:
 - Transient flows at the intermediate output times: the manifest reports the flows only at
   the end of the study.
 
+## Open reference: scikit-fem (ADR 0054)
+
+The same problem redone with an open-source code, so that both codes' values can be
+published: **scikit-fem** 12.0.2 (BSD-3-Clause; T. Gustafsson and G. D. McBain,
+"scikit-fem: A Python package for finite element assembly", *JOSS* 5(52), 2369, 2020,
+[DOI 10.21105/joss.02369](https://doi.org/10.21105/joss.02369)). It shares no code with
+FEniCSx and here not even the mesh: scikit-fem uses its own structured tetrahedral grids
+(sizes 5, 2.5, 1.25 and, P1 only, 0.625 mm; grid lines on the block faces), P1 and P2,
+the same Crank-Nicolson scheme and start-up, and consistent (residual) boundary flows, as
+Omphys. Scripts and data in [`reference_open/`](reference_open/); full tables in
+[`reference_open/comparison_open.md`](reference_open/comparison_open.md).
+
+Measured 2026-12-13. Yardstick: scikit-fem P2 on the 1.25 mm grid (221 697 unknowns);
+its own change from the 2.5 mm grid is given as the yardstick's mesh error:
+
+| Quantity | scikit-fem P2 2.5 mm − yardstick | Omphys P2 4 mm − yardstick | Omphys P2 2 mm − yardstick |
+| --- | --- | --- | --- |
+| Heat flow `cold`, stationary (W) | +8.0e-5 (5.1e-6) | +1.6e-4 (1.0e-5) | +5.0e-5 (3.2e-6) |
+| Largest temperature, stationary (K) | −7.1e-3 | −1.4e-2 | −4.3e-3 |
+| Four points, stationary, largest \|difference\| (K) | 7.2e-3 | 1.4e-2 | 4.3e-3 |
+| Cut line, largest / RMS difference (K) | 7.3e-3 / 3.5e-3 | 1.4e-2 / 6.8e-3 | 4.5e-3 / 2.1e-3 |
+| Heat flow `cold`, last step (W) | +2.3e-4 (2.5e-5) | +4.3e-4 (4.9e-5) | +1.4e-4 (1.5e-5) |
+| Four points, every 30 s to 300 s, largest \|difference\| (K) | 6.4e-3 | 1.2e-2 | 3.8e-3 |
+
+(relative differences in brackets.)
+
+- **Both codes converge to the same solution.** Omphys P2 on its 2 mm Gmsh mesh is closer
+  to the yardstick than scikit-fem's own 2.5 mm grid in every quantity, and each Omphys
+  refinement (4 → 2 mm, P1 4 → 2 → 1 mm) moves towards it, as scikit-fem's own
+  refinements do (P1 grid 5 → 0.625 mm: line RMS 0.12 → 0.0038 K).
+- Both codes' boundary flows add up to the 20 W source (stationary) in every run.
+- The remaining difference, a few millikelvin at the copper, is the yardstick's own mesh
+  error (its 2.5 → 1.25 mm change is 7 mK there), not a disagreement between the codes.
+
+```bash
+# scikit-fem (any machine with uv, Windows included; about 45 min, most of it P2 1.25 mm)
+uv run --group reference python \
+    benchmarks/validation/heat_plate_reference/reference_open/solve_skfem.py
+# Omphys (FEM environment): run_variants.sh below, then, with plain Python
+uv run --group reference python \
+    benchmarks/validation/heat_plate_reference/reference_open/compare.py --from-runs
+```
+
 ## Regenerate
 
 Reference: the reference model and its tables are kept by the maintainers outside the
