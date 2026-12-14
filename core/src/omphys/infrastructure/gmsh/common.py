@@ -22,6 +22,7 @@ from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
+from omphys.infrastructure.gmsh.quality import safe_mesh_quality
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +58,8 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
     """Build the plan on rank 0, mesh it fully and distribute it as a dolfinx mesh.
 
     The interfaces are not tagged yet (:func:`tag_interfaces`), and the
-    coordinates are not scaled by ``plan.scale``.
+    coordinates are not scaled by ``plan.scale``. The cells' quality (RF-04) is
+    measured on rank 0, before distribution.
 
     Raises
     ------
@@ -76,7 +78,12 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         report = on_root(comm, lambda: plan.build(gmsh, plan.dimension))
-        return to_dolfinx(gmsh, comm, plan.dimension, region_tags, boundary_tags, report)
+        quality = on_root(
+            comm,
+            lambda: safe_mesh_quality(gmsh, plan.dimension, region_tags, scale=plan.scale),
+        )
+        meshed = to_dolfinx(gmsh, comm, plan.dimension, region_tags, boundary_tags, report)
+        return replace(meshed, quality=quality or {})
     finally:
         gmsh.finalize()
 

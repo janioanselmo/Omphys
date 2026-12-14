@@ -34,6 +34,7 @@ from omphys.application.use_cases.list_modules import (
     list_interfaces,
     list_modules,
 )
+from omphys.application.use_cases.mesh_quality import MeshQualityReport, inspect_mesh
 from omphys.application.use_cases.preview_model import PreviewReport, preview_model
 from omphys.application.use_cases.report_run import ReportOutcome, report_run
 from omphys.application.use_cases.run_model import RunReport, run_model
@@ -45,7 +46,7 @@ from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
-from omphys.infrastructure.gmsh.mesher import GmshMesher
+from omphys.infrastructure.gmsh.mesher import GmshMesher, GmshQualityInspector
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
 from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
 from omphys.infrastructure.gmsh.preview import GmshPreviewer
@@ -344,6 +345,45 @@ def preview(
         materials=_material_library(model_file, material_folders),
         previewer=GmshPreviewer(),
         writer=VtuPreviewWriter(),
+        couplings=EntryPointCouplingCatalog(),
+        overrides=parameter_overrides(parameters),
+    )
+
+
+def mesh_quality(
+    path: str | Path,
+    material_folders: Iterable[str | Path] = (),
+    *,
+    parameters: ParameterValues | None = None,
+) -> MeshQualityReport:
+    """Mesh a model's geometry as :func:`run` does and measure its cells, without solving (RF-04).
+
+    Needs Gmsh only (no dolfinx, MPI or PETSc). ``omphys run`` records the same
+    report in ``manifest.json`` under ``mesh.quality``.
+
+    Parameters
+    ----------
+    path : str or Path
+        The model file (YAML); it must validate.
+    material_folders : iterable of str or Path, optional
+        As in :func:`validate`.
+    parameters : mapping, optional
+        As in :func:`validate`.
+
+    Returns
+    -------
+    MeshQualityReport
+        ``report.ok``, ``report.quality`` (SICN and gamma: ``min``, ``mean``,
+        ``p1``, ``p5``, ``p50``, overall and per region, ``below_threshold``,
+        ``inverted`` and the ``worst`` cells) and ``report.problems``.
+    """
+    model_file = Path(path)
+    return inspect_mesh(
+        model_file,
+        reader=YamlDocumentReader(),
+        catalog=EntryPointPhysicsCatalog(),
+        materials=_material_library(model_file, material_folders),
+        inspector=GmshQualityInspector(),
         couplings=EntryPointCouplingCatalog(),
         overrides=parameter_overrides(parameters),
     )

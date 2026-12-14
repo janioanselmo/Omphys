@@ -10,10 +10,11 @@ from typing import Any, Protocol
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import GmshCadMesher
-from omphys.infrastructure.gmsh.common import GmshPlan
+from omphys.infrastructure.gmsh.common import GmshPlan, model_tags
 from omphys.infrastructure.gmsh.csg import GmshCsgMesher
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
+from omphys.infrastructure.gmsh.quality import mesh_quality
 from omphys.infrastructure.gmsh.stl import GmshStlMesher, is_stl
 
 
@@ -84,3 +85,42 @@ def builder_for(source: Mapping[str, Any] | None) -> GmshBuilder:
         "a CAD file (cad: part.step or part.stl) or a Gmsh mesh (mesh: part.msh)"
     )
     raise SimulationError(msg)
+
+
+class GmshQualityInspector:
+    """Mesh a model's geometry with Gmsh alone, as a run does, and measure its cells (RF-04).
+
+    No dolfinx, MPI or PETSc: the mesh is built in this process and dropped.
+    """
+
+    def quality(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> Mapping[str, Any]:
+        """Return the quality report of :func:`~omphys.infrastructure.gmsh.quality.mesh_quality`.
+
+        Raises
+        ------
+        SimulationError
+            If the source is invalid or cannot be built, or Gmsh is missing.
+        """
+        plan = builder_for(source).plan(model, source, base_dir)
+        try:
+            import gmsh
+        except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
+            name = (error.name if isinstance(error, ImportError) else None) or str(error)
+            msg = f"measuring the mesh needs Gmsh ({name} is not installed)"
+            raise SimulationError(msg) from error
+        region_tags, _, _ = model_tags(model)
+        gmsh.initialize()
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            try:
+                plan.build(gmsh, plan.dimension)
+            except SimulationError:
+                raise
+            except Exception as error:
+                msg = f"Gmsh failed: {error}"
+                raise SimulationError(msg) from error
+            return mesh_quality(gmsh, plan.dimension, region_tags, scale=plan.scale)
+        finally:
+            gmsh.finalize()
