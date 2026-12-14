@@ -228,7 +228,27 @@ def test_a_model_that_does_not_validate_says_why_there_is_no_preview(
     qtbot.waitUntil(lambda: window.last_preview is not before, timeout=PREVIEW_TIMEOUT_MS)
     assert window.last_preview is not None
     assert not window.last_preview.ok
-    assert "must validate" in window.view.status.text()
+    assert window.last_preview.geometry_only
+    assert "geometry must validate" in window.view.status.text()
+    assert "regions" in window.view.status.text()
+
+
+@needs_gmsh
+def test_a_model_that_does_not_validate_shows_its_geometry(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    """ADR 0036, addendum of 2026-12-13: no physics or study yet, and the view shows the box."""
+    window.set_document(
+        ModelDocument("schema_version: 1\nname: draft\ngeometry: {space: 3d, regions: [block]}\n")
+    )
+    assert window.set_primitive("box")
+    before = window.last_preview
+    window.update_preview()
+    qtbot.waitUntil(lambda: window.last_preview is not before, timeout=PREVIEW_TIMEOUT_MS)
+    outcome = window.last_preview
+    assert outcome is not None and outcome.ok, outcome.problems if outcome else None
+    assert outcome.geometry_only
+    assert "geometry only" in window.view.status.text()
 
 
 @needs_gmsh

@@ -304,6 +304,7 @@ def preview(
     material_folders: Iterable[str | Path] = (),
     *,
     parameters: ParameterValues | None = None,
+    geometry_only: bool = False,
 ) -> PreviewReport:
     """Build a model's geometry with the names the solver uses, without the FEM engine.
 
@@ -318,7 +319,7 @@ def preview(
     Parameters
     ----------
     path : str or Path
-        The model file (YAML); it must validate.
+        The model file (YAML); it must validate, unless ``geometry_only``.
     output : str or Path, optional
         A ``.vtu`` file to write the tessellation to (VTK XML, for ParaView or
         PyVista); nothing is written when omitted.
@@ -326,6 +327,12 @@ def preview(
         As in :func:`validate`.
     parameters : mapping, optional
         As in :func:`validate` (a parameter may set a size of the geometry).
+    geometry_only : bool, optional
+        Check and build only the ``geometry`` and ``mesh`` blocks (and the
+        ``parameters``): materials, physics and studies may be missing or wrong,
+        as while a model is being written (the GUI's 3D view). Problems in the
+        geometry are still reported with their line. Periodic constraints are not
+        applied (ADR 0036, addendum of 2026-12-13).
 
     Returns
     -------
@@ -344,6 +351,7 @@ def preview(
         writer=VtuPreviewWriter(),
         couplings=EntryPointCouplingCatalog(),
         overrides=parameter_overrides(parameters),
+        geometry_only=geometry_only,
     )
 
 

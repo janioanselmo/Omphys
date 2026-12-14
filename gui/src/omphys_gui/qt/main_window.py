@@ -812,9 +812,11 @@ class MainWindow(QMainWindow):
                 for p in outcome.problems
             ]
             self.view.show_message(
-                self.tr("No preview (the model must validate): {0}").format(
+                self.tr("No preview (the geometry must validate): {0}").format(
                     texts[0] if texts else ""
                 )
+                if outcome.geometry_only
+                else self.tr("No preview: {0}").format(texts[0] if texts else "")
             )
             for text in texts:
                 self.log.write(self.tr("Preview: {0}").format(text))
@@ -827,6 +829,11 @@ class MainWindow(QMainWindow):
                 len(preview.interface_tags),
                 len(preview.cells),
                 outcome.seconds,
+            )
+            + (
+                self.tr("; geometry only (the model does not validate yet)")
+                if outcome.geometry_only
+                else ""
             )
         )
         for problem in outcome.problems:

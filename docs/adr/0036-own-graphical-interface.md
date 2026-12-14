@@ -652,6 +652,27 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   validate (the core's `api.preview` validates the whole model; a geometry-only preview would
   be a core addition); rectangle picking; proposing interfaces; picking on a clean Windows 11
   laptop without a GPU (§*Risks* 1).
+- **Addendum (2026-12-13, Jânio's decision, ticket `OWN_GUI`): a geometry-only preview.**
+  The 3D view must work while a model is being written, before it validates. The core gets
+  `api.preview(..., geometry_only=True)` and `omphys mesh --preview out.vtu --geometry-only`:
+  only the blocks `schema_version`, `name` (optional, `geometry` when missing or not an
+  identifier), `description`, `parameters`, `geometry` and `mesh` are resolved and checked
+  (schema `GeometryOnlyDoc`, the same conversion of `geometry` and `mesh` as a run, the same
+  locations and lines in the problems); `materials`, `physics`, `studies` and every other
+  block are not read, so they may be missing or wrong. The geometry adapters still take a
+  `SimulationModel`: `SimulationModel.geometry_only(name, geometry, mesh)` builds one with
+  no materials, physics or studies, skipping the constructor's checks (which need a physics
+  and a study); it is not a model to solve, and only the preview use case makes one. Its
+  periodic `constraints` are not applied (they name physics; the preview's coarse
+  tessellation does not need matching meshes). A problem raised by the geometry adapter
+  (Gmsh: a selector that takes nothing, a bad side name) keeps, as in a full preview, its
+  message without a location. The GUI's preview process runs the full preview first and,
+  when the model does not validate, the geometry-only one (`"geometry_only": true` in its
+  JSON); the view then says *geometry only (the model does not validate yet)*, and *No
+  preview (the geometry must validate)* when the geometry itself is wrong. Measured: a 2D
+  rectangle with a physics and no material or study is previewed with its region and
+  boundary; a box primitive in a model with only `geometry` shows in the 3D view. Not done:
+  locating the adapter's problems (a later change, for every preview).
 
 ## References
 

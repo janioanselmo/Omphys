@@ -1709,6 +1709,11 @@ and the field data `region_names` with `region_tags` (likewise for `boundary` an
 `interface`) to turn tags into names. An interface without a selector takes, as in a run,
 the faces between its two regions.
 
+With `--geometry-only` (Python: `api.preview(..., geometry_only=True)`) only `parameters`,
+`geometry` and `mesh` are checked: a model being written, without materials, physics or
+studies, or with wrong ones, is previewed (`name` may be missing too). Periodic
+`constraints` are not applied there.
+
 ## Values that vary: expressions and tables
 
 A parameter of a boundary condition or source, and an initial value, is written
