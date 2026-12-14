@@ -1926,7 +1926,9 @@ components of `prescribed_displacement`, `traction` and the sources, and
 `pressure`, may vary in space; nothing in time or in the field. So may the initial
 `displacement` and `velocity` (whole or by component) of a dynamic step. Vector values are given by component, named after the
 model's coordinates (`traction_x`, `displacement_r`, ...); see the
-[theory page](../theory/solid-mechanics.md).
+[theory page](../theory/solid-mechanics.md). A `traction` or a `pressure` may
+share a boundary with a `prescribed_displacement` (a loaded roller): the load acts
+on the free components, and its part along the fixed ones goes to the reaction.
 
 For species transport (`species_transport`), the boundary values, the velocity, the
 rate constants and the production may vary in space and time; the diffusivity of the
