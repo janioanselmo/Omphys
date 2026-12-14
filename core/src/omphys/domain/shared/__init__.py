@@ -16,6 +16,7 @@ from omphys.domain.shared.errors import (
 )
 from omphys.domain.shared.identifiers import MAX_IDENTIFIER_LENGTH, Identifier
 from omphys.domain.shared.quantity import Quantity
+from omphys.domain.shared.suggest import close_names, did_you_mean
 from omphys.domain.shared.units import NAMED_SI_UNITS, si_symbol
 
 __all__ = [
@@ -29,5 +30,7 @@ __all__ = [
     "Quantity",
     "UnitError",
     "UnknownEntityError",
+    "close_names",
+    "did_you_mean",
     "si_symbol",
 ]

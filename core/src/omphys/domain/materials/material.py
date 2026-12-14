@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-import difflib
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from omphys.domain.materials.property import Property
 from omphys.domain.materials.reference import Reference
-from omphys.domain.shared import Identifier, InvariantViolationError, UnknownEntityError
+from omphys.domain.shared import (
+    Identifier,
+    InvariantViolationError,
+    UnknownEntityError,
+    did_you_mean,
+)
 
 
 def _repeated(items: Iterable[object]) -> list[str]:
@@ -121,6 +125,8 @@ class Material:
                 return prop
         available = ", ".join(str(n) for n in self.property_names) or "(none)"
         msg = f"material {self.id} has no property {str(wanted)!r}; it has: {available}"
+        if hint := did_you_mean(wanted, self.property_names):
+            msg += f"; {hint}"
         raise UnknownEntityError(msg)
 
     def get_reference(self, key: Identifier | str) -> Reference:
@@ -218,7 +224,6 @@ class MaterialLibrary:
         for material in self.materials:
             if str(material.id) == wanted:
                 return material
-        close = difflib.get_close_matches(wanted, [str(i) for i in self.ids], n=3)
-        hint = f"; did you mean {', '.join(close)}?" if close else ""
+        hint = f"; {found}" if (found := did_you_mean(wanted, self.ids)) else ""
         msg = f"unknown material {wanted!r}{hint}"
         raise UnknownEntityError(msg)
