@@ -881,6 +881,46 @@ class SolidFenicsxFormulation:
         rho = context.material_field("density")
         return rho * ufl.inner(u, v) * context.dx()
 
+    def geometric_stiffness(
+        self, context: FenicsxContext, setup: PhysicsSetup, space: Any, state: Any
+    ) -> Any:
+        r"""Build the initial-stress stiffness of a buckling step (ADR 0051, section 2).
+
+        :math:`k_\sigma(u, v) = \int \sigma_0 : (\nabla u^T \nabla v) \, dx`, the
+        second variation of the Green-Lagrange strain under the linear-elastic
+        stress :math:`\sigma_0` of ``state`` (the previous step's displacement),
+        in N/m (N/m^2 per metre of depth in plane 2D): the 3x3 stress (with
+        :math:`\sigma_{zz}` of plane strain, which meets no out-of-plane gradient)
+        and the 3x3 gradients of :meth:`gradient_3d` (the hoop term
+        :math:`\sigma_{\theta\theta} u_r v_r / r^2` and the ``2 pi r`` measure on
+        axisymmetric models).
+
+        Raises
+        ------
+        SimulationError
+            For formulation mixed (ADR 0051, PR 6) or a hyperelastic setup (its
+            tangent already holds it; ADR 0051, PR 4).
+        """
+        import ufl
+
+        if self.mixed(setup):
+            msg = (
+                f"physics {setup.label}: formulation mixed is not solved in a buckling step "
+                "yet (ADR 0051, PR 6)"
+            )
+            raise SimulationError(msg)
+        if self.hyperelastic(setup):
+            msg = (
+                f"physics {setup.label}: material_model {self.material_model(setup)} gets its "
+                "geometric stiffness from its tangent (ADR 0051, PR 4)"
+            )
+            raise SimulationError(msg)
+        lam, mu = self.lame(context)
+        sigma = self.stress_3d(context, state, lam, mu)
+        u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        gu, gv = self.gradient_3d(context, u), self.gradient_3d(context, v)
+        return ufl.inner(sigma, gu.T * gv) * context.dx()
+
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:

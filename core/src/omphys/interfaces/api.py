@@ -262,6 +262,7 @@ def run(
             couplings=EntryPointCouplingCatalog(),
             overrides=parameter_overrides(parameters),
             progress=progress,
+            table_writer=CsvTableWriter(),
         )
 
 
@@ -427,6 +428,7 @@ def sweep(
                 couplings=couplings,
                 overrides=task.point.overrides,
                 progress=scoped,
+                table_writer=CsvTableWriter(),
             )
             if report.ok:
                 return PointOutcome(task, report.manifest)

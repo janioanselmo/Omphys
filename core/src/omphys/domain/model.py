@@ -40,15 +40,19 @@ from omphys.domain.materials import (
     TensorModel,
 )
 from omphys.domain.physics import (
+    BoundaryConditionKind,
     Event,
+    FieldRank,
     FieldVariable,
     Finding,
     GlobalVariable,
     ParameterSpec,
+    PeriodicConstraint,
     PhysicsInterface,
     PhysicsSetup,
     PlacedSpecification,
     Placement,
+    Rotation,
     Severity,
     StateVariableSpec,
     ValuedSpecification,
@@ -70,13 +74,16 @@ from omphys.domain.shared import (
     si_symbol,
 )
 from omphys.domain.study import (
+    Buckling,
     CouplingSettings,
     CouplingStrategy,
     Eigenfrequency,
     EigenStep,
+    Eigenvalue,
     FieldSplitSettings,
     FieldSplitType,
     LinearSolver,
+    Stationary,
     Step,
     Study,
     TimeScheme,
@@ -313,6 +320,9 @@ class SimulationModel:
     events : tuple of Event, optional
         Actions at given instants of a physics' transient steps (ADR 0043): set a
         global variable to a value read at a probe or over a region.
+    constraints : tuple of PeriodicConstraint, optional
+        Periodic and antiperiodic conditions between outer boundaries
+        (ADR 0052); unique names.
 
     Raises
     ------
@@ -342,7 +352,8 @@ class SimulationModel:
         same physics; a field read by a coupling, a material table or an
         expression that no other physics solves, or that two solve; a study
         step whose physics read a field that neither the step nor an earlier
-        step of the study solves.
+        step of the study solves. For constraints (ADR 0052): see
+        :meth:`_check_constraints`.
     """
 
     name: Identifier
@@ -358,6 +369,7 @@ class SimulationModel:
     state_variables: tuple[StateVariableSpec, ...] = ()
     global_variables: tuple[GlobalVariable, ...] = ()
     events: tuple[Event, ...] = ()
+    constraints: tuple[PeriodicConstraint, ...] = ()
 
     def __post_init__(self) -> None:
         """Check that the parts fit together."""
@@ -370,6 +382,7 @@ class SimulationModel:
             "state_variables",
             "global_variables",
             "events",
+            "constraints",
         ):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         problems = [
@@ -387,6 +400,7 @@ class SimulationModel:
             *self._check_region_integrals(),
             *self._check_placements(),
             *self._check_reads(),
+            *self._check_constraints(),
             *(
                 (finding.message, finding.path)
                 for finding in self.findings()
@@ -438,6 +452,10 @@ class SimulationModel:
             )
             for setup, finding in found
         )
+
+    def constraints_of(self, label: Identifier | str) -> tuple[PeriodicConstraint, ...]:
+        """Return the constraints that apply to a physics (ADR 0052), in model order."""
+        return tuple(c for c in self.constraints if c.applies_to(label))
 
     def material_of(self, region: Identifier | str) -> Material | None:
         """Return the material of a region, or ``None`` if it has none."""
@@ -945,7 +963,11 @@ class SimulationModel:
                     )
                     problems.extend(self._check_transient_properties(where, in_step, reported))
                     problems.extend(_check_absolute_tolerance(where, step, in_step, path))
-                if isinstance(step, EigenStep):
+                if isinstance(step, Buckling):
+                    problems.extend(
+                        (message, path) for message in _buckling_physics(where, in_step, solved)
+                    )
+                elif isinstance(step, EigenStep):
                     problems.extend(
                         (message, path) for message in _eigen_physics(where, step, in_step)
                     )
@@ -1504,6 +1526,132 @@ class SimulationModel:
                     problems.extend(self._field_dependent(setup, index, where, path))
         return problems
 
+    def _check_constraints(self) -> list[Located]:
+        """Check the periodic constraints against the geometry and the physics (ADR 0052).
+
+        Each constraint names outer boundaries of the geometry; a boundary is
+        the target of at most one constraint; the map has the dimension of the
+        space (no constraint in ``1d`` other than a translation, only a
+        translation along ``z`` in ``2d_axisymmetric``); each listed physics
+        exists. For every physics the constraint applies to: no boundary
+        condition on a source or target boundary, no rotation of a vector
+        field (not yet supported), and, if a stationary step solves it, at least
+        one Dirichlet or Robin condition elsewhere (a field with only natural
+        conditions and periodic sides is known up to a constant).
+        """
+        problems: list[Located] = []
+        space = self.geometry.space
+        labels = {setup.label for setup in self.physics}
+        targets: dict[Identifier, Identifier] = {}
+        for twice in _repeated(c.name for c in self.constraints):
+            problems.append((f"constraint {twice} is declared more than once", ("constraints",)))
+        for constraint in self.constraints:
+            where = f"constraint {constraint.name}"
+            path: ProblemPath = ("constraints", str(constraint.name))
+            for side in ("source", "target"):
+                for name in getattr(constraint, side):
+                    if not self.geometry.has_boundary(name):
+                        problems.append(
+                            (
+                                f"{where}: unknown boundary {name}; boundaries: "
+                                f"{_listing(self.geometry.boundary_names)}",
+                                (*path, side),
+                            )
+                        )
+                    elif self.geometry.boundary(name).is_interface:
+                        problems.append(
+                            (
+                                f"{where}: {name} is an interface; a periodic side must be an "
+                                "outer boundary",
+                                (*path, side),
+                            )
+                        )
+            for name in constraint.target:
+                if name in targets:
+                    problems.append(
+                        (
+                            f"{where}: boundary {name} is already the target of constraint "
+                            f"{targets[name]}; a boundary follows at most one source",
+                            (*path, "target"),
+                        )
+                    )
+                targets.setdefault(name, constraint.name)
+            problems.extend((m, path) for m in _transform_problems(where, constraint, space))
+            for label in constraint.physics:
+                if label not in labels:
+                    problems.append(
+                        (
+                            f"{where}: unknown physics {label}; physics: {_listing(labels)}",
+                            (*path, "physics"),
+                        )
+                    )
+            for setup in self.physics:
+                if constraint.applies_to(setup.label):
+                    problems.extend(self._constrained_setup(constraint, setup, path))
+        problems.extend(self._check_constrained_definiteness())
+        return problems
+
+    def _constrained_setup(
+        self, constraint: PeriodicConstraint, setup: PhysicsSetup, path: ProblemPath
+    ) -> list[Located]:
+        """Check one physics a constraint applies to: free sides, no rotated vector field."""
+        problems: list[Located] = []
+        where = f"constraint {constraint.name}"
+        sides = set(constraint.boundaries)
+        for index, condition in enumerate(setup.boundary_conditions):
+            for name in condition.boundaries:
+                if name in sides:
+                    problems.append(
+                        (
+                            f"physics {setup.label}, boundary condition {condition.type}: "
+                            f"boundary {name} is periodic in {where}; remove the condition "
+                            "there (the constraint already sets the field on it)",
+                            ("physics", str(setup.label), "boundary_conditions", index),
+                        )
+                    )
+        vector = any(v.rank is FieldRank.VECTOR for v in setup.interface.variables)
+        if vector and isinstance(constraint.transform, Rotation):
+            problems.append(
+                (
+                    f"{where}: a rotational periodic condition on a vector field (physics "
+                    f"{setup.label}) needs rotated components; not yet supported (ADR 0052)",
+                    path,
+                )
+            )
+        return problems
+
+    def _check_constrained_definiteness(self) -> list[Located]:
+        """Refuse a constrained physics solved stationary with only natural conditions."""
+        problems: list[Located] = []
+        stationary = [
+            step for study in self.studies for step in study.steps if isinstance(step, Stationary)
+        ]
+        for setup in self.physics:
+            constrained = self.constraints_of(setup.label)
+            if not constrained:
+                continue
+            if not any(not step.physics or setup.label in step.physics for step in stationary):
+                continue
+            kinds = set()
+            for condition in setup.boundary_conditions:
+                try:
+                    kinds.add(setup.interface.boundary_condition_type(condition.type).kind)
+                except DomainError:
+                    continue  # reported by the setup itself
+            if kinds & {BoundaryConditionKind.DIRICHLET, BoundaryConditionKind.ROBIN}:
+                continue
+            names = _listing(c.name for c in constrained)
+            problems.append(
+                (
+                    f"physics {setup.label}: with the periodic constraint(s) {names} and no "
+                    "Dirichlet or Robin condition, a stationary solve fixes the field only up "
+                    "to a constant; prescribe the field on a boundary (or at a point) outside "
+                    "the periodic sides",
+                    ("physics", str(setup.label), "boundary_conditions"),
+                )
+            )
+        return problems
+
     def _check_reads(self) -> list[Located]:
         """Check that a field is read only where it is solved (ADR 0025, rule 3, X1).
 
@@ -1789,6 +1937,33 @@ def _property_path(label: Identifier | None, name: Identifier | str) -> ProblemP
     property); the line then falls back to the assignment.
     """
     return ("materials", str(label), "properties", str(name)) if label else ()
+
+
+def _transform_problems(where: str, constraint: PeriodicConstraint, space: Space) -> list[str]:
+    """Check that the map of a constraint fits the space (ADR 0052, decision 2)."""
+    transform = constraint.transform
+    if isinstance(transform, Rotation):
+        if space in (Space.LINE, Space.AXISYMMETRIC):
+            return [
+                f"{where}: a rotation does not apply to a {space.value} model; use a translation"
+            ]
+        if transform.dimension != space.dimension:
+            return [
+                f"{where}: the rotation center has {transform.dimension} coordinates; a "
+                f"{space.value} model needs {space.dimension}"
+            ]
+        return []
+    if transform.dimension != space.dimension:
+        return [
+            f"{where}: the translation has {transform.dimension} components; a {space.value} "
+            f"model needs {space.dimension}"
+        ]
+    if space is Space.AXISYMMETRIC and transform.si_vector[0] != 0.0:
+        return [
+            f"{where}: on a 2d_axisymmetric model a translation must be along the axis "
+            "(its r component zero)"
+        ]
+    return []
 
 
 def _misplaced(where: str, boundary: Identifier, placement: Placement) -> str:
@@ -2106,7 +2281,25 @@ def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> l
     return problems
 
 
-def _eigen_physics(where: str, step: EigenStep, in_step: list[PhysicsSetup]) -> list[str]:
+def _buckling_physics(
+    where: str, in_step: list[PhysicsSetup], solved: set[Identifier]
+) -> list[str]:
+    """Physics of a buckling step that no earlier step solves (ADR 0051, section 3).
+
+    The geometric stiffness is that of the stress of the previous solution of
+    the physics (the reference load), so an earlier step must solve it.
+    """
+    return [
+        f"{where}: buckling needs the reference load: physics {setup.label} must be solved "
+        "by an earlier step of the study (a stationary step with the loads)"
+        for setup in in_step
+        if setup.label not in solved
+    ]
+
+
+def _eigen_physics(
+    where: str, step: Eigenfrequency | Eigenvalue, in_step: list[PhysicsSetup]
+) -> list[str]:
     """Physics an eigenvalue step cannot solve: no time derivative, or the other time order.
 
     ``eigenfrequency`` is for second-order fields (natural frequencies),

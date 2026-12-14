@@ -375,3 +375,69 @@ class SolverSettings:
                 f"not {self.linear_solver.value}"
             )
             raise InvariantViolationError(msg)
+
+
+DEFAULT_EIGEN_TOLERANCE = 1e-10
+"""Relative tolerance of each eigenpair by default (SLEPc's ``eps_tol``, ADR 0051 §5)."""
+
+DEFAULT_EIGEN_ITERATIONS = 1000
+"""Iteration limit of the eigensolver by default (ADR 0051 §5)."""
+
+
+@dataclass(frozen=True, slots=True)
+class EigenSolverSettings:
+    """Settings of the eigensolver of an eigenvalue step (ADR 0051, section 5).
+
+    Parameters
+    ----------
+    tolerance : float, optional
+        Relative tolerance of each eigenpair, in (0, 1); 1e-10 by default.
+    max_iterations : int, optional
+        Iteration limit of the eigensolver (restarts of Krylov-Schur); at
+        least 1, 1000 by default.
+    options : tuple of (str, str), optional
+        Raw engine options (SLEPc/PETSc), name without the leading dash and
+        value as text, set under the step's own prefix before the solve: an
+        escape hatch (e.g. ``("eps_ncv", "40")``). Each name at most once.
+
+    Raises
+    ------
+    InvariantViolationError
+        If the tolerance or the iteration limit is out of range, or an option
+        name is empty, starts with a dash, holds a space or repeats.
+    """
+
+    tolerance: float = DEFAULT_EIGEN_TOLERANCE
+    max_iterations: int = DEFAULT_EIGEN_ITERATIONS
+    options: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        object.__setattr__(self, "options", tuple((str(k), str(v)) for k, v in self.options))
+        tolerance = self.tolerance
+        if type(tolerance) not in (int, float) or not 0 < tolerance < 1:
+            msg = f"eigensolver tolerance must be in (0, 1), got {tolerance!r}"
+            raise InvariantViolationError(msg)
+        if type(self.max_iterations) is not int or self.max_iterations < 1:
+            msg = (
+                f"eigensolver max_iterations must be a positive integer, got "
+                f"{self.max_iterations!r}"
+            )
+            raise InvariantViolationError(msg)
+        names = [name for name, _ in self.options]
+        for name in names:
+            if not name or name.startswith("-") or any(c.isspace() for c in name):
+                msg = (
+                    f"eigensolver option {name!r}: give the name without the leading dash "
+                    "and without spaces (e.g. eps_ncv)"
+                )
+                raise InvariantViolationError(msg)
+        twice = sorted({name for name in names if names.count(name) > 1})
+        if twice:
+            msg = f"eigensolver options give {', '.join(twice)} more than once"
+            raise InvariantViolationError(msg)
+
+    @property
+    def option_map(self) -> dict[str, str]:
+        """The options as a mapping, name to value."""
+        return dict(self.options)

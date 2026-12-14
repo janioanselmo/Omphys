@@ -4,12 +4,15 @@ import pytest
 
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
 from omphys.domain.study import (
+    Buckling,
     CouplingStrategy,
     Eigenfrequency,
+    EigenSolverSettings,
     EigenStep,
     Eigenvalue,
     LinearSolver,
     Normalization,
+    Prestress,
     SolverSettings,
     Stationary,
     Study,
@@ -172,3 +175,53 @@ def test_eigen_steps_invariants() -> None:
     iterative = SolverSettings(linear_solver=LinearSolver.ITERATIVE)
     with pytest.raises(InvariantViolationError, match="direct solver"):
         Eigenfrequency(solver=iterative)
+
+
+def test_eigensolver_settings_defaults_and_options() -> None:
+    settings = Eigenfrequency().eigensolver
+    assert settings == EigenSolverSettings()
+    assert (settings.tolerance, settings.max_iterations, settings.options) == (1e-10, 1000, ())
+    given = EigenSolverSettings(1e-8, 50, (("eps_ncv", "40"), ("st_type", "sinvert")))
+    assert given.option_map == {"eps_ncv": "40", "st_type": "sinvert"}
+    assert Eigenvalue(eigensolver=given).eigensolver is given
+
+
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ({"tolerance": 0}, "tolerance must be in"),
+        ({"tolerance": 1.0}, "tolerance must be in"),
+        ({"tolerance": "1e-8"}, "tolerance must be in"),
+        ({"max_iterations": 0}, "max_iterations must be a positive integer"),
+        ({"max_iterations": 2.0}, "max_iterations must be a positive integer"),
+        ({"options": (("-eps_ncv", "40"),)}, "without the leading dash"),
+        ({"options": (("", "40"),)}, "without the leading dash"),
+        ({"options": (("eps ncv", "40"),)}, "without spaces"),
+        ({"options": (("eps_ncv", "40"), ("eps_ncv", "20"))}, "eps_ncv more than once"),
+    ],
+)
+def test_eigensolver_settings_invariants(given: dict[str, object], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        EigenSolverSettings(**given)  # type: ignore[arg-type]
+
+
+def test_buckling_step() -> None:
+    step = Buckling()
+    assert (step.modes, step.normalization, step.physics) == (4, Normalization.MAX, ())
+    assert isinstance(step, EigenStep)
+    assert Buckling(normalization=Normalization.STIFFNESS).normalization is Normalization.STIFFNESS
+    with pytest.raises(InvariantViolationError, match="buckling normalization must be max"):
+        Buckling(normalization=Normalization.MASS)
+    with pytest.raises(InvariantViolationError, match="buckling modes must be a positive"):
+        Buckling(modes=0)
+    with pytest.raises(InvariantViolationError, match="direct solver"):
+        Buckling(solver=SolverSettings(linear_solver=LinearSolver.ITERATIVE))
+
+
+def test_stiffness_normalisation_and_prestress_of_the_other_eigen_steps() -> None:
+    for kind in (Eigenfrequency, Eigenvalue):
+        with pytest.raises(InvariantViolationError, match="stiffness is for buckling steps"):
+            kind(normalization=Normalization.STIFFNESS)
+    assert Eigenfrequency().prestress is Prestress.NONE
+    with pytest.raises(InvariantViolationError, match="prestress: previous"):
+        Eigenfrequency(prestress=Prestress.PREVIOUS)

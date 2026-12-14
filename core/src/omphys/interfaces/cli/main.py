@@ -639,7 +639,7 @@ def _check_line(check: CheckOutcome) -> str:
 
 
 def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
-    """One line per eigenvalue step and physics, with its frequencies or decay rates (ADR 0028)."""
+    """One line per eigenvalue step and physics: frequencies, decay rates or load factors."""
     groups: dict[tuple[str, int, str, str], list[ModeSummary]] = {}
     for mode in modes:
         groups.setdefault((mode.study, mode.step, mode.physics, mode.kind), []).append(mode)
@@ -649,6 +649,13 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
             values = ", ".join("0 (rigid)" if m.zero else f"{m.frequency:.6g}" for m in found)
             lines.append(
                 f"{physics}: natural frequencies (study {study}, step {step}): {values} Hz"
+            )
+        elif kind == "buckling":
+            values = ", ".join(
+                f"{m.eigenvalue:.6g}" + (" (reversed)" if m.flag else "") for m in found
+            )
+            lines.append(
+                f"{physics}: buckling load factors (study {study}, step {step}): {values}"
             )
         else:
             values = ", ".join("0" if m.zero else f"{m.eigenvalue:.6g}" for m in found)

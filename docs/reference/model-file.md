@@ -41,6 +41,8 @@ mesh:                             # optional
   geometric_order: 1              # 1 | 2
   cell_shape: simplex             # simplex | hypercube
 
+constraints: {}                   # optional; periodic sides, see "Periodic conditions"
+
 materials:
   copper:                         # assignment label
     library: metals/copper        # from the material library, or omit and give properties
@@ -540,6 +542,56 @@ Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
 - A ready-made mesh file (`geometry.source.mesh`) is used as it is: both
   settings are ignored, and `omphys run` and `manifest.json` (`geometry.note`) say so.
 
+## Periodic conditions
+
+A periodic condition ties the field on some outer boundaries (the *target*) to
+the field on others (the *source*): a representative cell of a periodic
+medium, a strip of a long device, one sector of a part with rotational
+symmetry (ADR 0052). It is declared once for the model, next to the geometry,
+and applies to every physics on both sides:
+
+```yaml
+constraints:
+  cell_x:
+    type: periodic
+    source: [left]                # independent side
+    target: [right]               # follows the source
+    translation: [1 cm, 0 cm]     # x_target = x_source + translation
+    # physics: [heat]             # optional; default: every physics
+    # antiperiodic: false         # true: u(target) = -u(source)
+  sector:
+    type: periodic
+    source: [cut_a]
+    target: [cut_b]
+    rotation: {angle: 30 deg, center: [0 m, 0 m, 0 m], axis: [0, 0, 1]}
+```
+
+- Give exactly one of `translation` (lengths, one per coordinate) or `rotation`
+  (`angle`, with a unit, counter-clockwise about the axis; `center`, lengths;
+  `axis`, three numbers, only in 3D, where it is required; a 2D rotation is about
+  the out-of-plane axis). A 1D model takes only a translation; a
+  `2d_axisymmetric` model only a translation along the axis (`[0 m, h]`).
+- `source` and `target` are outer boundaries, not interfaces; a boundary is in
+  at most one side of a constraint and the target of at most one constraint. A
+  cell periodic in x and y has two constraints.
+- A physics the constraint applies to takes no boundary condition on a source or
+  target boundary: the constraint already sets the field there. Fixed values on
+  other boundaries that touch the periodic sides (the corners of a strip) win
+  over the constraint.
+- A physics solved by a stationary step needs at least one `dirichlet`-type or
+  `robin`-type condition (a fixed value, convection) outside the periodic sides:
+  with only natural conditions its field would be known up to a constant.
+- A rotation does not apply to a vector field (displacement) yet: it needs
+  rotated components.
+- When Omphys meshes a `rectangle` or a `box` primitive, the target sides get a
+  copy of the source mesh, so their nodes pair one to one; a side that the map
+  does not send onto the other stops the meshing with the largest gap found.
+
+`omphys validate` checks the block without the solver package. Solving needs
+`dolfinx_mpc` (in the conda environment and the Docker image: `conda install -c
+conda-forge dolfinx_mpc`); in this release `omphys run` stops at the start of the
+solve with a message that the constrained solve is not available yet.
+
 ## Time stepping
 
 A transient step marches from `span.start` (0 s by default) to `span.end`
@@ -738,7 +790,7 @@ and the formulation's mass (ADR 0028), instead of marching:
 
 A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
-shift-and-invert, MUMPS LU; only the direct solver). The problem is homogeneous:
+Krylov–Schur, shift-and-invert, MUMPS LU; only the direct solver). The problem is homogeneous:
 loads, sources and the values of fixed conditions are ignored; Robin terms
 (convection) stay. A zero eigenvalue (a rigid-body motion of an unsupported
 body, the uniform temperature of an insulated one) is reported as 0 and
@@ -751,6 +803,73 @@ relative residual). `normalization: mass` (the default) scales each mode so that
 `φᵀ M φ = 1` (a displacement mode is then in 1/√kg); `max` makes its largest
 nodal value 1. The sign makes the largest value positive. Modes of repeated
 eigenvalues (symmetric parts) are any basis of their eigenspace.
+
+### Buckling steps
+
+A `buckling` step (ADR 0051) gives the linear buckling load factors of a
+physics that offers a geometric stiffness (`solid_mechanics`,
+`solid_mechanics_plane_stress`, linear elastic): `K φ = −λ K_σ φ`, where `K`
+is the stiffness of the stationary problem and `K_σ` the geometric
+(initial-stress) stiffness of the stress of the physics' solution in an
+earlier step of the study, the *reference load*:
+
+```yaml
+studies:
+  column:
+    steps:
+      - type: stationary                 # the reference load
+      - type: buckling
+        modes: 4                         # default 4
+        normalization: max               # max (default) or stiffness (φᵀKφ = 1)
+```
+
+The reference loads times `λ` buckle the body; the manifest and the table give
+`λ` (`load_factor`, dimensionless), never a load. The `modes` smallest positive
+factors are reported in ascending order, then the negative ones found whose
+magnitude does not exceed the largest of them, flagged `reversed` (buckling
+under the reversed loads; a body in tension has only those). The step needs an
+earlier step that solves the physics (`omphys validate` says so otherwise) and
+a body supported against rigid motion. SLEPc solves `K_σ φ = μ K φ`,
+`μ = −1/λ` (`K` positive definite, factorised once by MUMPS; the largest `|μ|`).
+Refused for now, with a message: physics without a geometric stiffness,
+hyperelastic material models and `formulation: mixed` (ADR 0051, PRs 4 and 6).
+`eigenfrequency` steps take `prestress: none` (the default); `previous`
+(prestressed modes) is refused until ADR 0051 PR 4.
+
+### Eigensolver settings and the eigenvalue table
+
+The eigensolver is set under the step's `solver` (ADR 0051, section 5):
+
+```yaml
+      - type: eigenfrequency
+        modes: 8
+        solver:
+          tolerance: 1e-10          # relative tolerance of each pair (SLEPc eps_tol); default 1e-10
+          max_iterations: 1000      # iteration limit of the eigensolver; default 1000
+          options: {eps_ncv: 40}    # raw SLEPc/PETSc options, without the leading dash
+```
+
+`options` is an escape hatch: each name is set under the step's own prefix
+(`omphys_<study>[_step<n>]_<physics>_`) before the solve, so it reaches the
+eigensolver, its spectral transformation and their linear solver
+(`st_pc_factor_mat_solver_type: mumps`, `eps_ncv: 40`); the values may be
+words, numbers or `true`/`false`. The settings used (problem, tolerance,
+iteration limit, options, converged pairs) are copied to `manifest.json` under
+`engine.eigensolver`, one entry per physics and step, so the run can be
+repeated. In an eigenvalue step `max_iterations` is the eigensolver's, not
+Newton's.
+
+Every run with eigenvalue steps also writes **`<name>_eigenvalues.csv`** (the
+model's `name`), one row per mode of every eigenvalue step, with the columns
+`study, step, physics, field, kind, mode, eigenvalue, eigenvalue_unit,
+frequency_Hz, decay_rate_1_s, time_constant_s, load_factor, residual, flag`
+(values in SI; empty cells where a column does not apply; `flag` is `rigid`
+for a zero natural frequency, `reversed` for a negative load factor). Each mode
+in the manifest also has `flag`, and a buckling mode `load_factor`.
+
+The pure eigenproblem of an operator, `−∇·(c∇u) = λu`, is an `eigenvalue`
+step of a [`pde`](pde.md) with `damping: 1 s/m^2` (and the source unit
+`1/m^2` of a dimensionless field): its decay rate in 1/s is numerically `λ`.
 
 Rules for now: each physics of the step is solved on its own (no coupled groups
 and no physics reading the field of another physics of the same step; fields of
@@ -1979,6 +2098,7 @@ solved for the same model and values are skipped (`--restart` solves them again)
   which ignores them.
 - Couplings and fields read from other physics: see
   [Couplings between physics](#couplings-between-physics).
+- Periodic constraints: see [Periodic conditions](#periodic-conditions).
 - Probes: either `point` or `line`; coordinates are lengths, as many as the
   space has, `r >= 0` on axisymmetric models; a line has at least 2 points and
   distinct ends. Whether a point is inside the mesh is checked by `omphys run`.

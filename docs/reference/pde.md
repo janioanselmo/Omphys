@@ -245,6 +245,9 @@ metre of depth on plane 2D models, [f]·m in 1D).
   in space only. Without `mass` and `damping` the physics is quasi-static: a
   transient step solves the stationary equation at each instant, and no
   initial value is needed.
+- An `eigenvalue` step uses `damping` as the mass of `K φ = λ M φ`: with
+  `damping: 1 s/m^2` and `diffusion: 1` its decay rates are the eigenvalues of
+  `−∇²` (ADR 0051; see "Eigenvalue steps" in the model file reference).
 - `mass` (second-order time) is refused by transient steps until Omphys has a
   second-order scheme (ADR 0026): `omphys validate` reports it at the `mass`
   key, naming the study and step; stationary steps get a note that it is

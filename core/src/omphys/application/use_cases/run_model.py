@@ -33,6 +33,7 @@ from omphys.application.ports.simulation import (
     SolverBackend,
     SolveResult,
 )
+from omphys.application.ports.sweep import TableWriter
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.domain.materials import PrincipalModel, TensorModel
 from omphys.domain.model import SimulationModel
@@ -207,7 +208,9 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     ``eigenvalue`` in SI with its ``eigenvalue_unit``; an eigenfrequency mode adds
     ``frequency`` (Hz) and ``rigid`` (a zero eigenvalue, a rigid-body motion); a
     decay mode adds ``decay_rate`` (1/s) and ``time_constant`` (s; ``None`` when the
-    rate is zero); ``residual`` is the relative residual of the pair.
+    rate is zero); a buckling mode adds ``load_factor`` (ADR 0051, the factor on the
+    previous step's loads, never a load); ``residual`` is the relative residual of
+    the pair and ``flag`` is ``rigid``, ``reversed`` or empty.
     """
     entry: dict[str, Any] = {
         "study": mode.study,
@@ -223,15 +226,74 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
         entry["frequency"] = mode.frequency
         entry["frequency_unit"] = "Hz"
         entry["rigid"] = mode.zero
+    elif mode.kind == "buckling":
+        entry["eigenvalue_unit"] = "1"
+        entry["load_factor"] = mode.load_factor
     else:
         entry["eigenvalue_unit"] = "1/s"
         entry["decay_rate"] = entry["eigenvalue"]
         entry["time_constant"] = mode.time_constant
         entry["time_constant_unit"] = "s"
     entry["residual"] = mode.residual
+    entry["flag"] = mode.flag
     if mode.file is not None:
         entry["file"] = str(mode.file)
     return entry
+
+
+EIGENVALUE_TABLE = "{name}_eigenvalues.csv"
+"""File of the eigenvalue table of a run, by model name (ADR 0051, section 6)."""
+
+EIGENVALUE_COLUMNS = (
+    "study",
+    "step",
+    "physics",
+    "field",
+    "kind",
+    "mode",
+    "eigenvalue",
+    "eigenvalue_unit",
+    "frequency_Hz",
+    "decay_rate_1_s",
+    "time_constant_s",
+    "load_factor",
+    "residual",
+    "flag",
+)
+"""Columns of the eigenvalue table, one row per mode of every eigenvalue step."""
+
+
+def eigenvalue_rows(modes: tuple[ModeSummary, ...]) -> list[list[Any]]:
+    """Rows of ``<name>_eigenvalues.csv`` (:data:`EIGENVALUE_COLUMNS`); empty cells as ``""``.
+
+    The values are those of the manifest's ``modes`` list, in SI.
+    """
+    rows: list[list[Any]] = []
+    for mode in modes:
+        entry = _mode_entry(mode)
+        rows.append(
+            [
+                mode.study,
+                mode.step,
+                mode.physics,
+                mode.field,
+                mode.kind,
+                mode.number,
+                entry["eigenvalue"],
+                entry["eigenvalue_unit"],
+                _cell(entry.get("frequency")),
+                _cell(entry.get("decay_rate")),
+                _cell(entry.get("time_constant")),
+                _cell(entry.get("load_factor")),
+                mode.residual,
+                mode.flag,
+            ]
+        )
+    return rows
+
+
+def _cell(value: Any) -> Any:
+    return "" if value is None else value
 
 
 def range_warning_text(warning: RangeWarning) -> str:
@@ -291,6 +353,7 @@ def run_model(
     couplings: CouplingCatalog | None = None,
     overrides: Mapping[str, Quantity] | None = None,
     progress: ProgressReporter | None = None,
+    table_writer: TableWriter | None = None,
 ) -> RunReport:
     """Validate, mesh and solve a model, then write a manifest of the run (RNF-02).
 
@@ -324,6 +387,9 @@ def run_model(
         ``done`` last, also when an unexpected exception ends the run. The steps,
         time steps and iterations come from the solver backend, which the
         composition root gives the same reporter.
+    table_writer : TableWriter, optional
+        Writes ``<model name>_eigenvalues.csv`` when the run has eigenvalue
+        steps (ADR 0051, section 6); no table without it.
 
     Returns
     -------
@@ -347,6 +413,7 @@ def run_model(
             couplings=couplings,
             overrides=overrides,
             events=events,
+            table_writer=table_writer,
         )
     except Exception as error:
         events.emit("error", {"message": f"{type(error).__name__}: {error}"})
@@ -395,6 +462,7 @@ def _run_model(
     couplings: CouplingCatalog | None,
     overrides: Mapping[str, Quantity] | None,
     events: ProgressReporter,
+    table_writer: TableWriter | None = None,
 ) -> RunReport:
     """Body of :func:`run_model`; problems go to ``events`` from there."""
     validation = validate_model(path, reader, catalog, materials, couplings, overrides)
@@ -432,6 +500,11 @@ def _run_model(
     for warning in result.warnings:
         events.emit("warning", {"message": range_warning_text(warning)})
     probes = {str(p.name): p for p in model.probes}
+    files = [str(p) for p in result.files]
+    if result.modes and table_writer is not None:
+        table = output_dir / EIGENVALUE_TABLE.format(name=model.name)
+        table_writer.write(table, EIGENVALUE_COLUMNS, eigenvalue_rows(result.modes))
+        files.append(str(table))
     manifest: dict[str, Any] = {
         "omphys_version": core_version,
         "model": {
@@ -473,7 +546,7 @@ def _run_model(
         **({"probes": [_probe_entry(s, probes) for s in result.probes]} if result.probes else {}),
         **({"warnings": [_warning_entry(w) for w in result.warnings]} if result.warnings else {}),
         **({"modes": [_mode_entry(m) for m in result.modes]} if result.modes else {}),
-        "files": [str(p) for p in result.files],
+        "files": files,
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
     return RunReport(validation, output_dir, mesh, result, (), manifest)

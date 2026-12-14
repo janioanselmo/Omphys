@@ -117,7 +117,13 @@ def test_model_geometry_mesh_and_study_forms(index: SchemaIndex, examples: Path)
     step = {
         spec.key: spec for spec in form_at(index, data, ("studies", "steady", "steps", 0)).fields
     }
-    assert step["type"].choices == ("stationary", "transient", "eigenfrequency", "eigenvalue")
+    assert step["type"].choices == (
+        "stationary",
+        "transient",
+        "eigenfrequency",
+        "eigenvalue",
+        "buckling",
+    )
     assert step["physics"].picks == "physics"
 
 

@@ -20,8 +20,15 @@ on MUMPS' handling of null pivots; the modes found are the same.
 
 For a second-order field (``eigenfrequency``) ``lambda = omega^2`` and the natural
 frequency is ``omega / (2 pi)``; for a first-order field (``eigenvalue``) ``lambda``
-is a decay rate in 1/s. ``slepc4py``, ``petsc4py`` and dolfinx are imported inside
-the functions.
+is a decay rate in 1/s.
+
+A ``buckling`` step (ADR 0051, section 3) solves ``K phi = -lambda K_sigma phi``,
+with ``K_sigma`` the formulation's geometric stiffness of the previous step's
+solution, written ``K_sigma phi = mu K phi`` with ``mu = -1/lambda``: ``B = K`` is
+positive definite once the body is supported, ``A = K_sigma`` indefinite with 0 on
+the Dirichlet rows (``mu = 0``, never found). ``GHEP``, Krylov-Schur, spectral
+transformation ``shift`` at 0 (one MUMPS factorisation of ``K``), largest ``|mu|``.
+``slepc4py``, ``petsc4py`` and dolfinx are imported inside the functions.
 """
 
 from __future__ import annotations
@@ -31,17 +38,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from omphys.application.ports.eigen import EigenPairs, EigenRequest
+from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenRequest
 from omphys.application.ports.simulation import MeshedGeometry, ModeSummary, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldRank, PhysicsSetup
-from omphys.domain.study import Eigenfrequency, EigenStep, Normalization
+from omphys.domain.study import Buckling, Eigenfrequency, EigenStep, Normalization
+from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
 
-TOLERANCE = 1e-10
-"""Relative tolerance of each eigenpair (SLEPc's ``eps_tol``)."""
+TOLERANCE = DEFAULT_EIGEN_TOLERANCE
+"""Relative tolerance of each eigenpair by default (SLEPc's ``eps_tol``); ``solver.tolerance``."""
 
 SHIFT_FRACTION = 1e-6
 """The default shift is ``-SHIFT_FRACTION`` times the largest diagonal ratio of K to M."""
@@ -57,17 +65,24 @@ precision times it (measured 2.5e-17 on the free-free bar of ADR 0028).
 RELATIVE_ZERO = 1e-8
 """An eigenvalue below ``RELATIVE_ZERO`` times the largest one returned is also zero."""
 
+BUCKLING_SEARCH = 2
+"""A buckling step asks SLEPc for this many times its ``modes`` (both signs of ``mu``)."""
+
 
 class SlepcEigenSolver:
-    """SLEPc adapter of the ``EigenSolver`` port: shift-and-invert Krylov-Schur, MUMPS LU.
+    """SLEPc adapter of the ``EigenSolver`` port: Krylov-Schur, MUMPS LU.
 
-    The problem is ``GHEP`` (``K`` symmetric, ``M`` symmetric positive
-    semi-definite). The options can be overridden from the command line with
-    the request's prefix (``-<prefix>eps_...``).
+    The problem is ``GHEP`` (``A`` symmetric, ``B`` symmetric positive
+    semi-definite). :attr:`EigenProblem.SYMMETRIC_DEFINITE`: shift-and-invert
+    at the target, the eigenvalues closest to it. :attr:`EigenProblem.BUCKLING`:
+    the transformation ``shift`` at 0 (``B^-1 A``, ``B`` factorised), the
+    eigenvalues of largest magnitude. The request's options are set under its
+    prefix before ``setFromOptions`` and removed after the solve; the command
+    line can still override any of them (``-<prefix>eps_...``).
     """
 
-    def solve(self, stiffness: Any, mass: Any, request: EigenRequest) -> EigenPairs:
-        """Find the ``request.count`` eigenpairs closest to ``request.target``.
+    def solve(self, a: Any, b: Any, request: EigenRequest) -> EigenPairs:
+        """Find the ``request.count`` eigenpairs the request's problem asks for.
 
         Raises
         ------
@@ -81,40 +96,52 @@ class SlepcEigenSolver:
             msg = f"eigenvalue steps need slepc4py ({error}); see environment.yml"
             raise SimulationError(msg) from error
 
-        eps = SLEPc.EPS().create(stiffness.getComm())
+        eps = SLEPc.EPS().create(a.getComm())
+        database = PETSc.Options()
+        given = [f"{request.prefix}{name}" for name in request.options]
         try:
+            for name, value in request.options.items():
+                database.setValue(f"{request.prefix}{name}", value)
             eps.setOptionsPrefix(request.prefix)
-            eps.setOperators(stiffness, mass)
+            eps.setOperators(a, b)
             eps.setProblemType(SLEPc.EPS.ProblemType.GHEP)
             eps.setType(SLEPc.EPS.Type.KRYLOVSCHUR)
             eps.setDimensions(request.count, PETSc.DECIDE, PETSc.DECIDE)
-            eps.setTolerances(request.tolerance, 1000)
-            eps.setTarget(request.target)
-            eps.setWhichEigenpairs(SLEPc.EPS.Which.TARGET_REAL)
+            eps.setTolerances(request.tolerance, request.max_iterations)
             transform = eps.getST()
-            transform.setType(SLEPc.ST.Type.SINVERT)
-            transform.setShift(request.target)
+            if request.problem is EigenProblem.BUCKLING:
+                eps.setWhichEigenpairs(SLEPc.EPS.Which.LARGEST_MAGNITUDE)
+                transform.setType(SLEPc.ST.Type.SHIFT)
+                transform.setShift(0.0)
+            else:
+                eps.setTarget(request.target)
+                eps.setWhichEigenpairs(SLEPc.EPS.Which.TARGET_REAL)
+                transform.setType(SLEPc.ST.Type.SINVERT)
+                transform.setShift(request.target)
             ksp = transform.getKSP()
             ksp.setType(PETSc.KSP.Type.PREONLY)
             pc = ksp.getPC()
             pc.setType(PETSc.PC.Type.LU)
             pc.setFactorSolverType("mumps")
-            eps.setFromOptions()
             try:
+                eps.setFromOptions()
                 eps.solve()
-            except PETSc.Error as error:
-                msg = f"the eigensolver failed (PETSc error {error.ierr})"
+            except (PETSc.Error, SystemError) as error:  # SystemError: raised in a callback
+                cause = getattr(error, "ierr", None) or getattr(error.__cause__, "ierr", None)
+                msg = f"the eigensolver failed (PETSc error {cause})"
                 raise SimulationError(msg) from error
             converged = int(eps.getConverged())
             pairs: list[tuple[float, Any]] = []
             for index in range(min(converged, request.count)):
-                vector = stiffness.createVecRight()
+                vector = a.createVecRight()
                 value = eps.getEigenpair(index, vector)
                 pairs.append((float(complex(value).real), vector))
         finally:
             eps.destroy()
+            for name in given:
+                database.delValue(name)
         pairs.sort(key=lambda pair: pair[0])
-        residuals = tuple(_residual(stiffness, mass, value, x) for value, x in pairs)
+        residuals = tuple(_residual(a, b, value, x) for value, x in pairs)
         return EigenPairs(
             tuple(value for value, _ in pairs),
             tuple(x for _, x in pairs),
@@ -123,16 +150,19 @@ class SlepcEigenSolver:
         )
 
 
-def _residual(stiffness: Any, mass: Any, value: float, x: Any) -> float:
-    """``||K x - lambda M x|| / ||lambda M x||`` (``||K x||`` when ``lambda M x`` is zero)."""
-    kx = stiffness.createVecLeft()
-    mx = mass.createVecLeft()
-    stiffness.mult(x, kx)
-    mass.mult(x, mx)
-    mx.scale(value)
-    scale = float(mx.norm())
-    kx.axpy(-1.0, mx)
-    return float(kx.norm()) / scale if scale > 0 else float(kx.norm())
+def _residual(a: Any, b: Any, value: float, x: Any) -> float:
+    """Return ``||A x - lambda B x|| / ||lambda B x||`` (``||A x||`` if ``lambda B x`` is 0)."""
+    ax = a.createVecLeft()
+    bx = b.createVecLeft()
+    a.mult(x, ax)
+    b.mult(x, bx)
+    bx.scale(value)
+    scale = float(bx.norm())
+    ax.axpy(-1.0, bx)
+    residual = float(ax.norm()) / scale if scale > 0 else float(ax.norm())
+    ax.destroy()
+    bx.destroy()
+    return residual
 
 
 def diagonal_ratio(stiffness: Any, mass: Any) -> float:
@@ -166,12 +196,17 @@ class ModeResult:
     notes : list of str
         Lines for the run summary (fewer modes than requested, axisymmetric or
         in-plane modes only, a note of the output).
+    settings : dict
+        The eigensolver settings used, for the manifest's ``engine.eigensolver``
+        list (ADR 0051, section 5): problem, tolerance, iteration limit,
+        options and the number of converged pairs.
     """
 
     files: list[Path] = field(default_factory=list)
     modes: list[ModeSummary] = field(default_factory=list)
     dofs: int = 0
     notes: list[str] = field(default_factory=list)
+    settings: dict[str, Any] = field(default_factory=dict)
 
 
 def solve_modes(
@@ -186,6 +221,7 @@ def solve_modes(
     now: float = 0.0,
     fields: dict[str, Any] | None = None,
     solver: Any = None,
+    state: Any = None,
 ) -> ModeResult:
     """Solve one physics in an eigenvalue step and write its modes.
 
@@ -199,7 +235,8 @@ def solve_modes(
     Parameters
     ----------
     formulation : FenicsxFormulation
-        The physics' formulation; ``stationary`` and ``mass`` are used.
+        The physics' formulation; ``stationary`` and ``mass`` are used, and
+        ``geometric_stiffness`` in a buckling step.
     model, mesh, setup, step
         The model, the mesh the physics is formulated on, the physics and the step.
     output_dir : Path
@@ -215,12 +252,17 @@ def solve_modes(
         Fields of physics solved before, by name (held fixed).
     solver : EigenSolver, optional
         The eigensolver; :class:`SlepcEigenSolver` by default.
+    state : Any, optional
+        The physics' own solution of the previous step (dolfinx function): the
+        reference load of a buckling step.
 
     Raises
     ------
     SimulationError
         For a physics with nonlinear or non-local terms or a nonlinear stored
-        quantity (their linearisation is not offered yet), or if the solver fails.
+        quantity (their linearisation is not offered yet), a buckling step of a
+        physics without a geometric stiffness, without a previous solution or
+        of an unsupported body, or if the solver fails.
     """
     from dolfinx import fem
     from dolfinx.fem.petsc import assemble_matrix
@@ -232,12 +274,22 @@ def solve_modes(
     context.time.value = now
     forms = formulation.stationary(context, setup)
     probe = fem.Function(forms.space, name=forms.field_name)
-    kind = "eigenfrequency" if isinstance(step, Eigenfrequency) else "eigenvalue"
-    if formulation.nonlinear(context, setup, probe) is not None:
+    kind = _kind(step)
+    buckling = isinstance(step, Buckling)
+    if buckling and getattr(formulation, "geometric_stiffness", None) is None:
         msg = (
-            f"physics {label}: it has nonlinear terms; {kind} steps linearised around the "
-            "previous step's solution come later (ADR 0028, section 5)"
+            f"physics {label}: {kind} needs a geometric stiffness, which its formulation does "
+            "not offer"
         )
+        raise SimulationError(msg)
+    if formulation.nonlinear(context, setup, probe) is not None:
+        later = (
+            "buckling of a nonlinear physics (about its tangent) comes with ADR 0051, PR 4"
+            if buckling
+            else f"{kind} steps linearised around the previous step's solution come later "
+            "(ADR 0028, section 5)"
+        )
+        msg = f"physics {label}: it has nonlinear terms; {later}"
         raise SimulationError(msg)
     terms_of = getattr(formulation, "nonlocal_terms", None)
     if terms_of is not None and terms_of(context, setup, probe):
@@ -250,30 +302,76 @@ def solve_modes(
             f"property); {kind} steps need it constant (ADR 0028, section 5)"
         )
         raise SimulationError(msg)
-    m = formulation.mass(context, setup, forms.space)
-    stiffness = assemble_matrix(context.form(forms.a), bcs=forms.bcs, diag=1.0)
-    stiffness.assemble()
-    mass = assemble_matrix(context.form(m), bcs=forms.bcs, diag=0.0)
-    mass.assemble()
+    if buckling:
+        b_form = _geometric_stiffness(formulation, context, setup, forms.space, state, kind)
+        a = assemble_matrix(context.form(b_form), bcs=forms.bcs, diag=0.0)  # K_sigma
+        a.assemble()
+        b = assemble_matrix(context.form(forms.a), bcs=forms.bcs, diag=1.0)  # K
+        b.assemble()
+    else:
+        a = assemble_matrix(context.form(forms.a), bcs=forms.bcs, diag=1.0)  # K
+        a.assemble()
+        m = formulation.mass(context, setup, forms.space)
+        b = assemble_matrix(context.form(m), bcs=forms.bcs, diag=0.0)  # M
+        b.assemble()
     result = ModeResult()
     try:
-        ratio = diagonal_ratio(stiffness, mass)
-        target = step.target
-        if target == 0:
-            target = -SHIFT_FRACTION * ratio
-        request = EigenRequest(step.modes, target, TOLERANCE, f"omphys_{stem}_")
-        pairs = (solver or SlepcEigenSolver()).solve(stiffness, mass, request)
-        largest = max((abs(v) for v in pairs.values), default=0.0)
-        threshold = max(RELATIVE_ZERO * largest, ZERO_FRACTION * ratio)
+        settings = step.eigensolver
+        if buckling:
+            ratio, target, problem = 0.0, 0.0, EigenProblem.BUCKLING
+            count = BUCKLING_SEARCH * step.modes
+        else:
+            assert not isinstance(step, Buckling)
+            ratio = diagonal_ratio(a, b)
+            target = step.target
+            if target == 0:
+                target = -SHIFT_FRACTION * ratio
+            problem, count = EigenProblem.SYMMETRIC_DEFINITE, step.modes
+        request = EigenRequest(
+            count,
+            target,
+            settings.tolerance,
+            f"omphys_{stem}_",
+            settings.max_iterations,
+            problem,
+            settings.option_map,
+        )
+        try:
+            pairs = (solver or SlepcEigenSolver()).solve(a, b, request)
+        except SimulationError as error:
+            if not buckling:
+                raise
+            msg = (
+                f"physics {label}: buckling needs a body supported against rigid motion "
+                f"(the factorisation of its stiffness failed: {error})"
+            )
+            raise SimulationError(msg) from error
+        result.settings = {
+            "study": where[0],
+            "step": where[1],
+            "physics": label,
+            "problem": request.problem.value,
+            "target": target,
+            "tolerance": request.tolerance,
+            "max_iterations": request.max_iterations,
+            "options": dict(request.options),
+            "prefix": request.prefix,
+            "converged": pairs.converged,
+        }
+        if buckling:
+            found = _load_factors(pairs, step.modes)
+            threshold = 0.0
+        else:
+            found = list(zip(pairs.values, pairs.vectors, pairs.residuals, strict=True))
+            largest = max((abs(v) for v in pairs.values), default=0.0)
+            threshold = max(RELATIVE_ZERO * largest, ZERO_FRACTION * ratio)
         variable = setup.interface.variable(forms.field_name)
         mode = fem.Function(forms.space, name=forms.field_name)
         with FieldOutput(
             output_dir, stem, forms.space, forms.field_name, model.output.formats
         ) as output:
-            for number, (value, vector, residual) in enumerate(
-                zip(pairs.values, pairs.vectors, pairs.residuals, strict=True), start=1
-            ):
-                normalise_mode(vector, mass, step.normalization)
+            for number, (value, vector, residual) in enumerate(found, start=1):
+                normalise_mode(vector, b, step.normalization)
                 vector.copy(mode.x.petsc_vec)
                 mode.x.scatter_forward()
                 output.write(mode, float(number))
@@ -291,17 +389,20 @@ def solve_modes(
                         mode_file(output_dir, stem, model.output.formats),
                     )
                 )
-                vector.destroy()
+        for vector in pairs.vectors:
+            vector.destroy()
         result.files.extend(output.files)
         if output.note is not None:
             result.notes.append(output.note)
     finally:
-        stiffness.destroy()
-        mass.destroy()
-    if pairs.converged < step.modes:
+        a.destroy()
+        b.destroy()
+    wanted = step.modes
+    got = sum(1 for m in result.modes if m.eigenvalue > 0) if buckling else pairs.converged
+    if got < wanted:
+        what = "positive load factors found" if buckling else "modes converged"
         result.notes.append(
-            f"study {where[0]}, step {where[1]}, physics {label}: {pairs.converged} of "
-            f"{step.modes} modes converged"
+            f"study {where[0]}, step {where[1]}, physics {label}: {got} of {wanted} {what}"
         )
     space = model.geometry.space
     if space is Space.AXISYMMETRIC:
@@ -316,14 +417,88 @@ def solve_modes(
     return result
 
 
-def normalise_mode(vector: Any, mass: Any, normalization: Normalization) -> None:
-    """Scale a mode: ``phi^T M phi = 1`` or largest value 1; largest value positive."""
+def _kind(step: EigenStep) -> str:
+    """Name of an eigenvalue step's type, as in the model file."""
+    if isinstance(step, Buckling):
+        return "buckling"
+    return "eigenfrequency" if isinstance(step, Eigenfrequency) else "eigenvalue"
+
+
+def _geometric_stiffness(
+    formulation: FenicsxFormulation,
+    context: FenicsxContext,
+    setup: PhysicsSetup,
+    space: Any,
+    state: Any,
+    kind: str,
+) -> Any:
+    """Return the formulation's geometric stiffness about ``state`` (ADR 0051, section 2).
+
+    Raises
+    ------
+    SimulationError
+        If the formulation has none or there is no previous solution.
+    """
+    from dolfinx import fem
+
+    label = setup.label
+    hook = getattr(formulation, "geometric_stiffness", None)
+    missing = (
+        f"physics {label}: {kind} needs a geometric stiffness, which its formulation does "
+        "not offer"
+    )
+    if hook is None:
+        raise SimulationError(missing)
+    if state is None:  # the model refuses it too
+        msg = (
+            f"physics {label}: {kind} needs the reference load, the solution of an earlier "
+            "step of the study"
+        )
+        raise SimulationError(msg)
+    reference = fem.Function(space, name="reference")
+    reference.interpolate(state)
+    form = hook(context, setup, space, reference)
+    if form is None:
+        raise SimulationError(missing)
+    return form
+
+
+def _load_factors(pairs: EigenPairs, modes: int) -> list[tuple[float, Any, float]]:
+    """Load factors ``lambda = -1/mu`` of a buckling solve, as ADR 0051 section 3 orders them.
+
+    The ``modes`` smallest positive factors, ascending, then the negative ones
+    (buckling under the reversed load) whose magnitude does not exceed the
+    largest positive one reported, by magnitude (all of them, up to ``modes``,
+    when there is no positive factor). ``mu = 0`` (constrained rows, a stress-free
+    direction) is skipped. The residual of ``K_sigma x = mu K x`` relative to
+    ``||mu K x||`` equals that of ``K x = -lambda K_sigma x`` relative to ``||K x||``.
+    """
+    largest = max((abs(mu) for mu in pairs.values), default=0.0)
+    factors = [
+        (-1.0 / mu, x, residual)
+        for mu, x, residual in zip(pairs.values, pairs.vectors, pairs.residuals, strict=True)
+        if abs(mu) > RELATIVE_ZERO * largest
+    ]
+    positive = sorted((f for f in factors if f[0] > 0), key=lambda f: f[0])[:modes]
+    reversed_ = sorted((f for f in factors if f[0] < 0), key=lambda f: -f[0])
+    if positive:
+        bound = positive[-1][0]
+        reversed_ = [f for f in reversed_ if -f[0] <= bound]
+    return positive + reversed_[:modes]
+
+
+def normalise_mode(vector: Any, matrix: Any, normalization: Normalization) -> None:
+    """Scale a mode: ``phi^T B phi = 1`` or largest value 1; largest value positive.
+
+    ``matrix`` is ``B`` of the problem: the mass ``M`` (``normalization`` mass)
+    or the stiffness ``K`` of a buckling step (``normalization`` stiffness).
+    """
     from mpi4py import MPI
 
     comm = vector.getComm().tompi4py()
-    if normalization is Normalization.MASS:
-        product = mass.createVecLeft()
-        mass.mult(vector, product)
+    if normalization in (Normalization.MASS, Normalization.STIFFNESS):
+        product = matrix.createVecLeft()
+        matrix.mult(vector, product)
         size = math.sqrt(max(float(vector.dot(product)), 0.0))
         product.destroy()
     else:

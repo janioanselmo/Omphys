@@ -39,6 +39,7 @@ class _Model:
     name: Identifier
     geometry: Geometry
     mesh: MeshSpec
+    constraints: tuple[object, ...] = ()  # periodic constraints (ADR 0052): none
 
 
 def _model(max_size: float | None, min_size: float | None = None) -> SimulationModel:

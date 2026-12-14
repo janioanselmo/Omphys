@@ -375,6 +375,7 @@ def test_manifest_entries_of_modes() -> None:
     rigid = ModeSummary(*where, 1, -3e-9, 1e-12, zero=True)
     bending = ModeSummary(*where, 2, omega**2, 1e-11, file=Path("modes_solid.xdmf"))
     assert _mode_entry(rigid)["eigenvalue"] == 0.0 and _mode_entry(rigid)["rigid"] is True
+    assert _mode_entry(rigid)["flag"] == "rigid" and _mode_entry(bending)["flag"] == ""
     entry = _mode_entry(bending)
     assert entry["frequency"] == pytest.approx(40.0)
     assert (entry["mode"], entry["frequency_unit"], entry["eigenvalue_unit"]) == (2, "Hz", "1/s^2")
@@ -387,10 +388,66 @@ def test_manifest_entries_of_modes() -> None:
         2.0,
         "1/s",
     )
-    assert _mode_lines([rigid, bending, decay]) == [
+    buckled = ("column", 2, "solid", "displacement", "buckling")
+    first, pulled = ModeSummary(*buckled, 1, 16.4, 1e-9), ModeSummary(*buckled, 2, -20.0, 1e-9)
+    assert (first.load_factor, first.flag, pulled.flag) == (16.4, "", "reversed")
+    assert decay.load_factor is None and first.frequency is None and first.time_constant is None
+    entry = _mode_entry(pulled)
+    assert (entry["eigenvalue_unit"], entry["load_factor"], entry["flag"]) == (
+        "1",
+        -20.0,
+        "reversed",
+    )
+    assert "frequency" not in entry and "decay_rate" not in entry
+    assert _mode_lines([rigid, bending, decay, first, pulled]) == [
         "solid: natural frequencies (study modes, step 1): 0 (rigid), 40 Hz",
         "heat: decay rates (study decay, step 2): 0.5 1/s",
+        "solid: buckling load factors (study column, step 2): 16.4, -20 (reversed)",
     ]
+
+
+class Table:
+    def __init__(self) -> None:
+        self.written: list[tuple[Path, list[str], list[list[Any]]]] = []
+
+    def write(self, path: Path, header: Any, rows: Any) -> None:
+        self.written.append((path, list(header), [list(r) for r in rows]))
+
+
+class ModeSolver(Solver):
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        where = ("main", 1, "heat", "temperature", "eigenvalue")
+        modes = (ModeSummary(*where, 1, 0.0, 1e-13, zero=True), ModeSummary(*where, 2, 4.0, 1e-12))
+        return SolveResult((output_dir / "main_heat.xdmf",), (), {"processes": 1}, modes=modes)
+
+
+def test_eigenvalue_table_is_written_with_the_modes(model_file: Path, tmp_path: Path) -> None:
+    from omphys.application.use_cases.run_model import EIGENVALUE_COLUMNS
+
+    table, out = Table(), tmp_path / "out"
+    report = run_model(
+        model_file,
+        out,
+        reader=YamlDocumentReader(),
+        catalog=EntryPointPhysicsCatalog(),
+        materials=YamlMaterialLibrary(()),
+        mesher=Mesher(),
+        solver=ModeSolver(),
+        manifest_writer=Writer(),
+        core_version="9.9.9",
+        clock=Clock(),
+        table_writer=table,
+    )
+    assert report.ok
+    [(path, header, rows)] = table.written
+    assert path == out / "bar_eigenvalues.csv" and header == list(EIGENVALUE_COLUMNS)
+    assert str(path) in report.manifest["files"]
+    assert rows[1] == [
+        "main", 1, "heat", "temperature", "eigenvalue", 2, 4.0, "1/s", "", 4.0, 0.25, "", 1e-12, ""
+    ]  # fmt: skip
+    assert rows[0][9:11] == [0.0, ""]  # a zero rate: no time constant
+    assert [m["flag"] for m in report.manifest["modes"]] == ["", ""]
+    _run(model_file, tmp_path / "plain")  # no modes, no table writer: nothing written
 
 
 def test_manifest_without_probes_has_no_probe_section(model_file: Path, tmp_path: Path) -> None:

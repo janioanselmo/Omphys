@@ -73,7 +73,11 @@ def _engine() -> RunnerConfig | None:
     distribution = os.environ.get("OMPHYS_TEST_WSL", "").strip()
     if distribution:
         return RunnerConfig(mode="wsl", wsl_distribution=distribution)
-    if shutil.which("omphys") and shutil.which("gmsh"):
+    gmsh = shutil.which("gmsh")
+    # The runner starts "gmsh" without a shell, so a batch wrapper (the pip package's
+    # gmsh.bat on Windows) is not an engine it can run.
+    runnable = gmsh is not None and not gmsh.lower().endswith((".bat", ".cmd"))
+    if shutil.which("omphys") and runnable:
         return RunnerConfig(mode="native")
     return None
 

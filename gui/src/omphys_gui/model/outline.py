@@ -75,6 +75,7 @@ _SECTIONS = (
     _Section("parameters", "Parameters", always=False, named=False),
     _Section("geometry", "Geometry", always=True, named=False),
     _Section("mesh", "Mesh", always=True, named=False),
+    _Section("constraints", "Constraints", always=False, named=True),
     _Section("materials", "Materials", always=True, named=True),
     _Section(
         "physics",
