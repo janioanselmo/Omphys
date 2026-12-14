@@ -588,9 +588,11 @@ constraints:
   does not send onto the other stops the meshing with the largest gap found.
 
 `omphys validate` checks the block without the solver package. Solving needs
-`dolfinx_mpc` (in the conda environment and the Docker image: `conda install -c
-conda-forge dolfinx_mpc`); without it `omphys run` stops at the start of the
-solve with that install hint.
+`dolfinx_mpc` (in the conda environment, the Docker image and the conda-forge
+package on Linux and macOS: `conda install -c conda-forge dolfinx_mpc`); without it
+`omphys run` stops at the start of the solve with that install hint. conda-forge
+has no Windows (`win-64`) build of `dolfinx_mpc`: on Windows, run Omphys inside WSL
+or the Docker image.
 
 How the solve imposes it: the degrees of freedom of the target are eliminated
 in favour of those of the source, `u(x_t) = u(g⁻¹(x_t))`, by a multipoint
