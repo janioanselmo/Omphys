@@ -15,7 +15,11 @@ species-transport
 pde
 multiphysics
 bioheat
+anisotropy
 ```
 
 [Heat transfer](heat-transfer.md) (module `omphys-heat`) is the reference page:
 the level of detail expected from every module.
+
+[Anisotropic material properties](anisotropy.md) is shared by the modules whose
+conductivity, permittivity or diffusivity may be a tensor (ADR 0048).

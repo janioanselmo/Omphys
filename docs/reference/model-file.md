@@ -1253,7 +1253,8 @@ materials:
   orientation) and, for constant principal values, the global matrix in SI
   (`matrix_si`).
 
-A worked example: [Model an anisotropic material](../how-to/model-an-anisotropic-material.md).
+A worked example: [Model an anisotropic material](../how-to/model-an-anisotropic-material.md);
+theory: [Anisotropic material properties](../theory/anisotropy.md).
 
 ## Global variables and events
 
