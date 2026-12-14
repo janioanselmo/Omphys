@@ -5,7 +5,7 @@ PyPI (`PACKAGES` in `scripts/release.py`), one folder per package:
 
 | Folder | conda-forge package | Runs on top of |
 | --- | --- | --- |
-| `omphys/` | `omphys` | the FEM stack: `fenics-dolfinx` 0.11, `petsc4py`, `slepc4py`, `mpi4py`, `python-gmsh`, `numpy`, `threadpoolctl` (as in `environment.yml`) |
+| `omphys/` | `omphys` | the FEM stack: `fenics-dolfinx` 0.11, `petsc4py`, `slepc4py`, `mpi4py`, `python-gmsh`, `numpy`, `threadpoolctl`, and `dolfinx_mpc` 0.11 on Linux and macOS (as in `environment.yml`) |
 | `omphys-heat/` | `omphys-heat` | `omphys`, `numpy` |
 | `omphys-electric/` | `omphys-electric` | `omphys` |
 | `omphys-solid/` | `omphys-solid` | `omphys` |
@@ -40,9 +40,24 @@ core, the module and dolfinx from one channel, and the Linux and macOS installer
   pinned; `fenics-dolfinx` is built by conda-forge in MPICH and Open MPI variants and brings
   one. Choose it by naming it, as `environment.yml` does:
   `conda install -c conda-forge omphys-heat mpich`.
+- **`dolfinx_mpc` (periodic constraints, ADR 0052), Linux and macOS only.** The core needs
+  `dolfinx_mpc >=0.11,<0.12` (the dolfinx minor release) to solve a model with
+  `constraints:`, but conda-forge has no `win-64` build of it (checked on 2026-12-13; there
+  are `linux-64`, `linux-aarch64`, `osx-64` and `osx-arm64`). The `omphys` recipe follows
+  conda-forge's
+  [noarch packages with OS-specific dependencies](https://conda-forge.org/docs/how-to/advanced/noarch/#noarch-packages-with-os-specific-dependencies):
+  the run requirements say `if: unix` → `__unix` and `dolfinx_mpc`, else `__win`, and
+  `omphys/conda-forge.yml` sets
+  [`noarch_platforms`](https://conda-forge.org/docs/maintainer/conda_forge_yml/#noarch-platforms)
+  to `linux_64` and `win_64`, so the feedstock builds two noarch variants and the solver picks
+  the one matching the machine's virtual package. On Windows `omphys` installs without
+  `dolfinx_mpc` and `omphys run` stops at a model with `constraints:`, saying that there is
+  no `win-64` build and to use WSL or the Docker image. When conda-forge adds `win-64`,
+  drop the `if:` block for a plain `dolfinx_mpc >=0.11,<0.12` and remove `conda-forge.yml`.
 - Tests: imports (with `pip check`), `omphys --help`, `omphys --version` and `omphys modules`
   for the core,
-  plus `import dolfinx, gmsh, petsc4py, slepc4py, ufl`; for a module, that
+  plus `import dolfinx, gmsh, petsc4py, slepc4py, ufl` (and `import dolfinx_mpc` on
+  Linux and macOS); for a module, that
   `omphys modules` lists it as `ok`.
 - Maintainer: `janioanselmo`.
 - Windows: no `win-64` build of PETSc on conda-forge yet (ADR 0030, answer 8), so on Windows
@@ -68,8 +83,8 @@ uv run --no-project python packaging/conda-forge/update_sha.py
 1. On `main`, fill the checksums and open a PR with them:
    `uv run --no-project python packaging/conda-forge/update_sha.py`.
 2. Fork <https://github.com/conda-forge/staged-recipes>, create a branch, and copy each
-   folder here to `recipes/<name>/` (only `recipe.yaml`; leave `recipes/example-v1`
-   alone). Submit **all the 1.0.0 packages in one pull request** (every
+   folder here to `recipes/<name>/` (`recipe.yaml`, and `conda-forge.yml` where there is
+   one, which goes to the feedstock; leave `recipes/example-v1` alone). Submit **all the 1.0.0 packages in one pull request** (every
    recipe): staged-recipes builds them in
    dependency order, so `omphys-heat` finds `omphys`.
 3. Optionally, before pushing, build locally on Linux or WSL:

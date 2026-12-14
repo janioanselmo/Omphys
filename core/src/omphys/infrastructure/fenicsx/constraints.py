@@ -36,7 +36,9 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PeriodicConstraint, Rotation, Translation
 
 MISSING = (
-    "periodic constraints need the package dolfinx_mpc (conda install -c conda-forge dolfinx_mpc)"
+    "periodic constraints need the package dolfinx_mpc (conda install -c conda-forge dolfinx_mpc,"
+    " on Linux or macOS); conda-forge has no build of it for Windows (win-64), so on Windows run"
+    " Omphys inside WSL or the Docker image"
 )
 """Message when a model has constraints and ``dolfinx_mpc`` is not installed."""
 
