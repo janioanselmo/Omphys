@@ -46,6 +46,10 @@ class MeshedGeometry:
     base_dir : Path or None, optional
         Folder of the model file, for relative paths in physics settings (a
         shared cache directory, ADR 0022), as the mesher got it; ``None`` if unknown.
+    quality : Mapping of str to Any, optional
+        Quality of the cells (RF-04): SICN and gamma, overall, per region and
+        the worst cells; see :data:`MESH_QUALITY_WARNING`. Empty when not
+        measured (1D meshes).
     """
 
     handle: Any
@@ -56,6 +60,33 @@ class MeshedGeometry:
     report: Mapping[str, Any] = field(default_factory=dict)
     interface_tags: Mapping[str, int] = field(default_factory=dict)
     base_dir: Path | None = None
+    quality: Mapping[str, Any] = field(default_factory=dict)
+
+
+MESH_QUALITY_WARNING = 0.1
+"""SICN under which a cell is poor and the run warns (RF-04).
+
+The signed inverse condition number of a simplex is 1 when it is equilateral,
+tends to 0 as it flattens and is negative when it is inverted. Below 0.1 a
+cell is close to degenerate: its gradients are badly conditioned and the
+stiffness matrix with it, which costs accuracy and solver iterations.
+"""
+
+
+class MeshQualityInspector(Protocol):
+    """Meshes a model's geometry as a run does and measures its cells (RF-04)."""
+
+    def quality(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> Mapping[str, Any]:
+        """Return the quality report (as :attr:`MeshedGeometry.quality`).
+
+        Raises
+        ------
+        SimulationError
+            If the geometry cannot be built or meshed, or the mesher is missing.
+        """
+        ...
 
 
 class GeometryMesher(Protocol):

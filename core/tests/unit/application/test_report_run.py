@@ -35,7 +35,18 @@ MANIFEST: dict[str, Any] = {
     "elapsed_s": 5.0,
     "python": "3.12.1",
     "platform": "Linux",
-    "mesh": {"cells": 120, "vertices": 60},
+    "mesh": {
+        "cells": 120,
+        "vertices": 60,
+        "quality": {
+            "threshold": 0.1,
+            "elements": 120,
+            "sicn": {"min": 0.42, "mean": 0.8, "p1": 0.45, "p5": 0.5, "p50": 0.82},
+            "gamma": {"min": 0.4, "mean": 0.78, "p1": 0.43, "p5": 0.5, "p50": 0.8},
+            "below_threshold": 0,
+            "inverted": 0,
+        },
+    },
     "geometry": {
         "source": "cad",
         "regions": {"wall": {"solids": 1, "cad_names": ["Wall"]}},
@@ -240,6 +251,7 @@ def test_report_has_every_part_of_the_run() -> None:
 def test_mesh_physics_and_solver_sections() -> None:
     document = build_report(MANIFEST, FOLDER, _tables())
     mesh = _text(_section(document, "Mesh and geometry"))
+    assert "mesh quality: SICN min 0.42, mean 0.8" in mesh
     assert "120 cells, 60 vertices." in mesh
     assert "source: cad" in mesh and "note: a note on the mapping" in mesh
     assert "Wall" in mesh and "0.04" in mesh and "boundary" in mesh

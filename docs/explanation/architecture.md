@@ -79,7 +79,7 @@ medido", no fim dos requisitos não funcionais.
 | RF-01 | Geometria | Gerar geometrias primitivas (caixa, cilindro, esfera, união e subtração) via Gmsh, em 1D, 2D, 2D axissimétrico e 3D | M | 1 | Done | PRs #12, #56, #244 (ADR 0046); `core/tests/unit/infrastructure/test_gmsh_primitives.py`, `core/tests/integration/test_gmsh_csg.py`, `modules/heat/tests/integration/test_heat_axisymmetric.py`; `docs/how-to/build-a-geometry-from-shapes.md` |
 | RF-02 | Geometria | Importar malhas (.msh, .xdmf) e geometrias CAD em STEP, IGES, BREP e STL (OpenCASCADE, pelo Gmsh) | M | 1 | Partial | .msh (#14), STEP/IGES/BREP (#11, #43), STL (#45): `core/tests/unit/infrastructure/test_gmsh_meshfile.py`, `test_gmsh_cad.py`, `test_gmsh_stl.py`; `docs/reference/model-file.md` (Geometry source). **Falta:** ler malha `.xdmf` (`meshfile.py` aceita só `.msh`) |
 | RF-03 | Geometria | Nomear regiões e contornos por tags físicas, usados em todo o modelo | M | 1 | Done | PR #14, ADR 0014; `core/tests/unit/domain/test_geometry.py`, `core/tests/unit/domain/test_model.py`; `docs/reference/model-file.md` |
-| RF-04 | Geometria | Relatório de qualidade de malha | S | 2 | Missing | Nenhum código mede a qualidade das células (só `cells` e `vertices` no manifesto) |
+| RF-04 | Geometria | Relatório de qualidade de malha | S | 2 | Done | `infrastructure/gmsh/quality.py` (SICN e gamma, por região, piores células, limiar 0,1 em `MESH_QUALITY_WARNING`) no manifesto (`mesh.quality`), no aviso do `omphys run` e no `omphys mesh --quality`, PR #332; `core/tests/integration/test_gmsh_mesh_quality.py`, `core/tests/unit/application/test_mesh_quality.py`, `test_heat_end_to_end.py::test_manifest_records_the_mesh_quality` |
 | RF-05 | Geometria | Refinamento local por região ou distância a uma entidade | S | 2 | Missing | Só `mesh.max_size`/`min_size` globais (#39; `core/tests/integration/test_gmsh_mesh_size.py`); `MeshSpec` diz "comes in phase 2" |
 | RF-06 | Geometria | Importar malhas geradas a partir de imagens (tomografia, ressonância, micro-CT) por ferramenta externa | C | 4 | Missing | Sem leitor além do `.msh` e sem guia; uma malha de imagem só entra se a ferramenta externa gravar `.msh` com grupos físicos |
 | RF-07 | Materiais | Biblioteca de materiais versionada e organizada por área, cada propriedade com unidade e referência | M | 1 | Done | PR #152; 16 materiais em `data/materials/` (5 áreas); `core/tests/unit/infrastructure/test_material_data.py`, `test_material_library.py`; `docs/reference/materials.md` |
@@ -116,7 +116,7 @@ medido", no fim dos requisitos não funcionais.
 | ID | Atributo | Requisito verificável | Estado | Prova (conferida no código em 13/12/2026) |
 | --- | --- | --- | --- | --- |
 | RNF-01 | Correção | Toda física tem teste MMS com taxa de convergência verificada no CI | Done | MMS de cada física no job de integração: `modules/heat/tests/integration/test_heat_mms.py`, `modules/electric/tests/integration/test_electric_mms.py`, `test_electric_eqs_mms.py`, `test_electrostatics_mms.py`, `modules/solid/tests/integration/test_solid_mms.py`, `modules/species/tests/integration/test_species_mms.py`, `modules/pde/tests/integration/test_pde_mms.py`, `modules/bio/tests/integration/test_bioheat_mms.py`, `modules/multiphysics/tests/integration/test_joule_mms.py`, `test_thermal_expansion.py` (MMS acoplado) |
-| RNF-02 | Reprodutibilidade | Cada execução grava um manifesto: hash do modelo, versões, commit, malha, data, nº de processos MPI | Partial | `run_model.py` grava `model.sha256`, `omphys_version`, Python, plataforma, dolfinx, PETSc, `mesh` (células e vértices), `started`/`finished` e `engine.processes`; `core/tests/unit/application/test_run_model.py`. **Falta:** o commit (ou a origem do pacote) e as versões dos módulos usados |
+| RNF-02 | Reprodutibilidade | Cada execução grava um manifesto: hash do modelo, versões, commit, malha, data, nº de processos MPI | Done | `run_model.py` grava `model.sha256`, `omphys_version`, Python, plataforma, dolfinx, PETSc, `mesh`, `started`/`finished`, `engine.processes` e `provenance` (versão do núcleo e dos módulos usados, commit e `dirty` quando vem de checkout ou de git), PR #327; `core/tests/unit/infrastructure/test_provenance.py`, `core/tests/unit/application/test_run_model.py`, `modules/heat/tests/integration/test_heat_end_to_end.py::test_manifest_records_the_versions_and_commits_used`; `docs/how-to/run-a-model.md` |
 | RNF-03 | Unidades | Toda grandeza entra com unidade explícita (pint); conversão para SI na fronteira do domínio | Done | ADR 0005 e 0010; `core/tests/unit/domain/test_quantity.py`, `test_units.py`; contrato do import-linter "Only the shared kernel imports pint" |
 | RNF-04 | Rastreabilidade | Toda propriedade de material tem fonte e faixa de validade | Done | `convert.py` recusa propriedade da biblioteca sem `reference` ou sem `valid_for`; `core/tests/unit/infrastructure/test_material_library.py` (`test_rnf04_is_enforced`), `test_material_data.py`; `docs/reference/materials.md` |
 | RNF-05 | Extensibilidade | Novo módulo entra como plugin em pacote próprio; o núcleo não importa nenhum módulo | Done | Contrato "Core never imports modules" (`pyproject.toml`, `lint-imports` no CI); sete módulos em pacotes próprios (`modules/*`) |
@@ -128,7 +128,7 @@ medido", no fim dos requisitos não funcionais.
 | RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Done | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais); chave mal escrita em qualquer nível e nomes de parâmetros, opções, campos e seções com "did you mean" via difflib, lista das chaves válidas em bloco pequeno (#328; `core/tests/unit/interfaces/test_unknown_key_suggestion.py`, `core/tests/unit/domain/test_suggest.py`) |
 | RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release | Done | BSD-3-Clause (ADR 0007, `LICENSE`), `CITATION.cff`, DOIs do Zenodo por release (#190, #297) |
 
-### Estado medido (13/12/2026; RNF-11 em 14/12/2026)
+### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026)
 
 Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
 e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
@@ -136,11 +136,11 @@ e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 | Grupo | Itens | Done | Partial | Missing | Atendido, só Done | Atendido, Partial = ½ |
 | --- | --- | --- | --- | --- | --- | --- |
 | RF, prioridade M | 24 | 21 | 3 | 0 | 87,5 % | 93,8 % |
-| RF, prioridade S | 7 | 4 | 1 | 2 | 57,1 % | 64,3 % |
+| RF, prioridade S | 7 | 5 | 1 | 1 | 71,4 % | 78,6 % |
 | RF, prioridade C | 3 | 0 | 1 | 2 | 0,0 % | 16,7 % |
-| RF, total | 34 | 25 | 5 | 4 | 73,5 % | 80,9 % |
-| RNF | 12 | 8 | 3 | 1 | 66,7 % | 79,2 % |
-| Todos | 46 | 33 | 8 | 5 | 71,7 % | 80,4 % |
+| RF, total | 34 | 26 | 5 | 3 | 76,5 % | 83,8 % |
+| RNF | 12 | 9 | 2 | 1 | 75,0 % | 83,3 % |
+| Todos | 46 | 35 | 7 | 4 | 76,1 % | 83,7 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,
@@ -397,7 +397,7 @@ Detalhes no [CHANGELOG](https://github.com/janioanselmo/Omphys/blob/main/CHANGEL
 | --- | --- | --- | --- |
 | 0 | Concluída | Monorepo, CI, Ruff, mypy estrito, import-linter, pre-commit, docs Sphinx, sistema de módulos e `omphys modules` | — |
 | 1 | Concluída (08/12/2026) | Domínio, YAML (`schema_version: 1`), primitivas do Gmsh e importação CAD, `omphys-heat` (estacionário, transiente, radiação) com MMS e soluções analíticas, `omphys run`, XDMF e manifesto da execução; comparação com uma solução de referência independente em `benchmarks/validation/heat_plate_reference` | — |
-| 2 | Em andamento | `omphys-electric` (`electric_currents`), `omphys-solid` (elástica linear, estado plano de tensão), `omphys-multiphysics` (`joule_heating`, `thermal_expansion`; segregado e monolítico, ADR 0018), MPI (testes em série e com `mpirun -n 2`), sondas (ADR 0019), mapeamento de nomes do CAD (RF-31), propriedades tabeladas em temperatura, física em parte das regiões (ADR 0025) | Hiperelasticidade (RF-15), eletrostática (RF-14), relatório de qualidade de malha (RF-04), refinamento local (RF-05), leitura de `.FCStd` (RF-32; baixa prioridade desde a ADR 0021) |
+| 2 | Em andamento | `omphys-electric` (`electric_currents`), `omphys-solid` (elástica linear, estado plano de tensão), `omphys-multiphysics` (`joule_heating`, `thermal_expansion`; segregado e monolítico, ADR 0018), MPI (testes em série e com `mpirun -n 2`), sondas (ADR 0019), mapeamento de nomes do CAD (RF-31), propriedades tabeladas em temperatura, física em parte das regiões (ADR 0025) | Hiperelasticidade (RF-15), eletrostática (RF-14), ~~relatório de qualidade de malha (RF-04)~~ (feito, #332), refinamento local (RF-05), leitura de `.FCStd` (RF-32; baixa prioridade desde a ADR 0021) |
 | 3 | Em andamento | `omphys-species` (RF-16), `omphys-pde` em forma de coeficientes e geral (RF-17, ADR 0026) com `omphys verify`, varreduras paramétricas (RF-22, ADR 0031), passos de autovalores e de segunda ordem no tempo (ADR 0028) | Módulo biomédico `omphys-bio` (RF-20, ADR 0032 aceita: Pennes `bioheat` e tecidos feitos; dano, ω_b(T) e SAR a seguir), gráficos e relatórios (RF-27), parâmetros da planilha do FreeCAD (RF-33) |
 | 4 | Em andamento | 0.1.0 publicada (10/12/2026, DOI conceito 10.5281/zenodo.25076339); 1.0.0, primeira versão estável, em 13/12/2026 (conda-forge e preprint depois, ADR 0030 resposta 4 emendada); workflow de release, metadados do Zenodo, receitas conda-forge, solver do Omphys na bancada FEM do FreeCAD em desenvolvimento (ADR 0021, `integrations/freecad_workbench`), instalador em um passo (ADR 0030; script do Windows), rascunho do artigo em `paper/` | Release publicada com DOI, artigo submetido |
 | 5 | Não iniciada | — | Interface gráfica |

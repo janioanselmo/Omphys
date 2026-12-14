@@ -6,12 +6,15 @@ does can be done from a list). Selecting a name in the list highlights its cells
 (double-click or Enter) picks it. Both emit :attr:`GeometryView.picked` with a
 :class:`~omphys_gui.model.geometry.Pick`.
 
-The VTK window (``pyvistaqt.QtInteractor``) is made when the first preview is shown; if PyVista
-is missing or OpenGL fails, the view says so and the list still works.
+The VTK window (``pyvistaqt.QtInteractor``) is made when the first preview is shown, and only
+after a separate process found OpenGL 3.2 or later (:mod:`omphys_gui.model.graphics`; an older
+OpenGL may end the process that tries it). If PyVista is missing or OpenGL is not enough, the
+view says why and the list still works.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import Future
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
@@ -28,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.geometry import Pick, Preview
+from omphys_gui.model.graphics import PROBE_TIMEOUT_S, GraphicsCheck, start_graphics_check
 
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 """Item data role of the names list: ``(kind, name)``, or ``("entity", tag)``."""
@@ -52,6 +56,10 @@ class GeometryView(QWidget):
     render : bool, optional
         Whether to draw in a VTK window; without it only the list of names is shown (tests,
         machines without OpenGL).
+    graphics : GraphicsCheck, optional
+        The answer of the OpenGL check; by default it runs (once per process) in a separate
+        process from :meth:`prepare_graphics` or the first preview, and is read before the
+        first drawing.
 
     Signals
     -------
@@ -64,10 +72,22 @@ class GeometryView(QWidget):
     picked = Signal(object)
     preview_requested = Signal()
 
-    def __init__(self, parent: QWidget | None = None, *, render: bool = True) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        render: bool = True,
+        graphics: GraphicsCheck | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setAccessibleName(self.tr("3D view"))
         self._render = render
+        self.graphics: GraphicsCheck | None = None
+        """The OpenGL check's answer, once read (``None`` before the first drawing)."""
+        self._graphics: Future[GraphicsCheck] | None = None
+        if render and graphics is not None:
+            self._graphics = Future()
+            self._graphics.set_result(graphics)
         self.preview: Preview | None = None
         self.scene: Any = None
         self.plotter: Any = None
@@ -135,6 +155,11 @@ class GeometryView(QWidget):
     def color_by(self) -> str:
         """What the cells are coloured by: ``regions``, ``boundaries`` or ``interfaces``."""
         return str(self.color_box.currentData())
+
+    def prepare_graphics(self) -> None:
+        """Start the OpenGL check in the background (the main window does it with a preview)."""
+        if self._render and self._graphics is None:
+            self._graphics = start_graphics_check()
 
     def show_message(self, text: str) -> None:
         """Say something under the view (busy, failed, what was picked)."""
@@ -211,6 +236,8 @@ class GeometryView(QWidget):
 
     # ------------------------------------------------------------------ internals
     def _make_scene(self) -> None:
+        if not self._graphics_ok():
+            return
         try:
             from pyvistaqt import QtInteractor
 
@@ -228,6 +255,23 @@ class GeometryView(QWidget):
         plotter.iren.add_observer("LeftButtonReleaseEvent", self._released)
         self.plotter = plotter
         self.scene = Scene(plotter)
+
+    def _graphics_ok(self) -> bool:
+        """Read the OpenGL check (waiting for it if needed); off with the reason if not ok."""
+        self.prepare_graphics()
+        if self._graphics is None:
+            return True
+        try:
+            check = self._graphics.result(timeout=PROBE_TIMEOUT_S)
+        except TimeoutError:
+            check = GraphicsCheck(ok=False, reason="the OpenGL test did not answer")
+        self.graphics = check
+        if check.ok:
+            return True
+        self._render = False
+        self.placeholder.setText(check.message())
+        self.show_message(self.tr("3D view off: {0}").format(check.reason))
+        return False
 
     def _pressed(self, *_args: Any) -> None:
         x, y = self.plotter.iren.get_event_position()

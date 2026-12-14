@@ -159,3 +159,28 @@ def test_manifest_records_the_versions_and_commits_used(
         if "commit" in entry:  # from a checkout or a git install; never required
             assert len(entry["commit"]) == 40
             assert int(entry["commit"], 16) >= 0
+
+
+@pytest.mark.parametrize("space", ["1d", "2d", "3d"])
+def test_manifest_records_the_mesh_quality(
+    space: str, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    model = _wall(
+        space,
+        [
+            "{type: temperature, boundaries: hot_face, temperature: 100 degC}",
+            "{type: temperature, boundaries: cooled_face, temperature: 0 degC}",
+        ],
+    )
+    out = shared_dir / f"quality_{space}"
+    report = run(write_model(f"quality_{space}", model), out)
+    assert report.ok, [str(p) for p in report.problems]
+    mesh = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["mesh"]
+    if space == "1d":  # segments are always ideal: no report
+        assert "quality" not in mesh
+        return
+    quality = mesh["quality"]
+    assert quality["elements"] == mesh["cells"]  # measured before distribution
+    assert quality["below_threshold"] == 0 and quality["inverted"] == 0
+    assert 0.1 < quality["sicn"]["min"] <= quality["sicn"]["mean"] <= 1.0
+    assert list(quality["regions"]) == ["wall"]

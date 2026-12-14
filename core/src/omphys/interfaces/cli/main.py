@@ -29,6 +29,11 @@ from omphys.application.use_cases.bench_modules import (
     Verdict,
 )
 from omphys.application.use_cases.list_modules import InterfaceReport, ModuleStatus
+from omphys.application.use_cases.mesh_quality import (
+    quality_lines,
+    quality_summary,
+    quality_warning,
+)
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.physics import (
     ConfigurablePhysics,
@@ -46,6 +51,7 @@ from omphys.interfaces.api import (
     installed_interfaces,
     installed_modules,
     mesh_groups,
+    mesh_quality,
     model_schema,
     preview,
     progress_json_schema,
@@ -302,6 +308,10 @@ def run_command(
     mesh = report.mesh
     typer.echo(f"ok  {origin}: {mesh.cells} cells, {mesh.vertices} vertices")
     _echo_warnings(report.validation.warnings)
+    if summary := quality_summary(mesh.quality):
+        typer.echo(f"    {summary}")
+    if poor := quality_warning(mesh.quality):
+        typer.echo(f"    warning: {poor}")
     for line in _mapping_lines(mesh.report):
         typer.echo(f"    {line}")
     solved = report.validation.model
@@ -911,11 +921,24 @@ def mesh_command(
             "studies may be missing or wrong (a model being written).",
         ),
     ] = False,
+    quality: Annotated[
+        bool,
+        typer.Option(
+            "--quality",
+            "-q",
+            help="Mesh the geometry fully, as omphys run does, and print the quality of the "
+            "cells: SICN and gamma, per region, and the worst cells (RF-04; needs Gmsh only).",
+        ),
+    ] = False,
 ) -> None:
     """Build a model's geometry with the names the solver uses, without solving (ADR 0036)."""
-    if preview_file is None:
-        typer.echo("ERR give --preview out.vtu (the preview is the only output for now)", err=True)
+    if preview_file is None and not quality:
+        typer.echo("ERR give --preview out.vtu, --quality or both", err=True)
         raise typer.Exit(code=1)
+    if quality:
+        _echo_quality(model, materials, settings)
+    if preview_file is None:
+        return
     report = _guarded(
         lambda: preview(
             model,
@@ -947,6 +970,22 @@ def mesh_command(
         typer.echo(f"{title}:")
         for name, count in counts.items():
             typer.echo(f"  {kind} {tags[name]:<4} {name:<20} {count} cell(s)")
+
+
+def _echo_quality(model: Path, materials: list[Path] | None, settings: list[str] | None) -> None:
+    """Print the quality report of ``omphys mesh --quality``; exit 1 if it cannot be built."""
+    measured = _guarded(
+        lambda: mesh_quality(model, materials or (), parameters=_settings(settings))
+    )
+    if not measured.ok:
+        typer.echo(f"ERR {model}: {len(measured.problems)} problem(s)", err=True)
+        for problem in measured.problems:
+            typer.echo(_indented(problem), err=True)
+        raise typer.Exit(code=1)
+    lines = quality_lines(measured.quality)
+    typer.echo(f"ok  {model}: " + ("mesh quality" if lines else "1D mesh: no quality measure"))
+    for line in lines:
+        typer.echo(f"    {line}")
 
 
 def _mpi_rank() -> int:

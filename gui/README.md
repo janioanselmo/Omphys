@@ -1,25 +1,65 @@
-# omphys-gui
+# omphys-gui (preview)
 
-The desktop interface of Omphys (ADR 0036): build, validate and run a model. PySide6 (Qt)
-for the windows, PyVista for the 3D view, Gmsh for the geometry preview. Omphys is used
-only through `omphys.interfaces.api`; runs go to the engine as a separate process through
-`omphys-runner`.
+The desktop interface of [Omphys](https://github.com/janioanselmo/Omphys), an open source
+multiphysics simulator: build, validate and run a model. PySide6 (Qt) for the windows,
+PyVista for the 3D view, Gmsh for the geometry preview.
 
-A **preview** being built in the milestones of ADR 0036 (M1: build, validate, run). Not on
-PyPI yet (marked `Private :: Do Not Upload`); from the repository:
+**This is a preview** (ADR 0036, milestone M1: build, validate, run). It is meant to be
+tried and to collect problems before the first full release of the GUI (after milestone M2).
+What it does and what it does not do yet:
+
+| Works now | Not yet (milestone M2 and later) |
+| --- | --- |
+| open and save `model.yaml`, keeping its comments and order | results in the GUI: open them in [ParaView](https://www.paraview.org) |
+| forms generated from the installed modules, with units | parametric sweeps set up from the GUI (a `sweep:` block runs) |
+| live validation, problems on the tree, the form and a panel | selecting faces with a rectangle; proposing interfaces |
+| geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, 3D view, picking by click or by name | a signed Windows installer (`.exe`) |
+| runs in the engine (native, WSL or Docker), progress, abort | |
+
+## Install
+
+The GUI needs Python 3.12 or later. It does not contain the FEM engine (FEniCSx): runs go to
+an engine installed apart, natively on Linux, in WSL on Windows, or in Docker
+([Use Omphys on Windows](https://janioanselmo.github.io/Omphys/how-to/use-on-windows.html)).
 
 ```console
-$ uv sync
-$ uv run omphys-gui examples/bio/muscle_slab/model.yaml
+$ pip install omphys-gui omphys-heat omphys-bio   # the GUI and the modules whose forms you want
+$ omphys-gui model.yaml
 ```
 
+or with [uv](https://docs.astral.sh/uv/), without touching another environment:
+
+```console
+$ uv tool install omphys-gui --with omphys-heat --with omphys-bio
+$ omphys-gui
+```
+
+Then *Run → Engine settings...* says where the engine is (the file the installer wrote,
+`%APPDATA%\Omphys\engine.json` on Windows, or by hand) and *Check engine* tests it.
+
+`python -m omphys_gui --check-graphics` says whether this machine's OpenGL can draw the 3D
+view (it needs OpenGL 3.2); without it the view stays off and the list of names still picks.
+
+## Report a problem
+
+Open a bug report at <https://github.com/janioanselmo/Omphys/issues/new/choose> with a title
+starting `[GUI]`: the GUI's version (`python -m omphys_gui --version`), the system, the
+first lines of the *Log* panel (they name the OpenGL found) and, if you can, the model file.
+
+## For developers
+
+From the repository: `uv sync`, then `uv run omphys-gui examples/bio/muscle_slab/model.yaml`.
+
 - `omphys_gui.model`: the document (round-trip YAML with `ruamel.yaml`), the model tree,
-  the forms, validation, runs, and the geometry (preview data, picks, selector proposals). No Qt, PyVista or VTK (an
-  import-linter contract), so it is tested in the normal unit job.
+  the forms, validation, runs, the geometry (preview data, picks, selector proposals) and
+  the OpenGL check. No Qt, PyVista or VTK (an import-linter contract), so it is tested in
+  the normal unit job.
 - `omphys_gui.qt`: the main window and its panels (PySide6). Tested with pytest-qt under
   `QT_QPA_PLATFORM=offscreen` (marker `qt`, CI job *GUI*).
 - `omphys_gui.view3d`: the 3D view (PyVista, pyvistaqt): the geometry preview, picking by
   click and from the list of names. The preview itself runs `api.preview` in a separate
-  process (`omphys_gui.model.preview_job`): Gmsh starts only in a main thread.
+  process (`omphys_gui.model.preview_job`): Gmsh starts only in a main thread; the OpenGL
+  check runs `omphys_gui.view3d.glprobe` in another, since a too old OpenGL may end the
+  process that tries it.
 
 Guide: <https://janioanselmo.github.io/Omphys/how-to/use-the-gui.html>.

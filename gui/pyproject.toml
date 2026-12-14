@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-gui"
-version = "1.0.0"
-description = "Desktop interface of Omphys: build, validate and run a model (preview, ADR 0036)."
+version = "1.0.1"
+description = "Desktop interface of Omphys (preview): build, validate and run a model."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
@@ -19,7 +19,9 @@ authors = [
 ]
 keywords = ["multiphysics", "simulation", "gui", "qt", "finite-elements"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    # A preview (ADR 0036, answer 8): released after M1 (build, validate, run), in lockstep
+    # with the engine's version (scripts/release.py); Beta or later once M2 (results) is in.
+    "Development Status :: 3 - Alpha",
     "Environment :: X11 Applications :: Qt",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
@@ -28,9 +30,6 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    # Not published yet: a preview after M1 (ADR 0036, answer 8). Remove this line when the
-    # package joins scripts/release.py PACKAGES (after its PyPI trusted publisher is set up).
-    "Private :: Do Not Upload",
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
@@ -39,8 +38,8 @@ classifiers = [
 # the 3D view; Gmsh builds the geometry preview in the GUI's environment (ADR 0036, answer 4).
 dependencies = [
     "gmsh>=4.13",
-    "omphys",
-    "omphys-runner",
+    "omphys>=1.0,<2",
+    "omphys-runner>=1.0,<2",
     "pint>=0.24",
     "PySide6-Essentials>=6.8",
     "pyvista>=0.44",

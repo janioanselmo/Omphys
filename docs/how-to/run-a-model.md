@@ -130,6 +130,44 @@ A wheel or conda package has no commit: its version names it. Without git, or
 outside a work tree, the entry carries the version only and the run goes on.
 `omphys report` prints the same as a `Packages:` line.
 
+### Check the quality of the mesh
+
+Every run measures the cells of the mesh with Gmsh, before it is split among
+the MPI processes, and records the result in `manifest.json` under
+`mesh.quality` (RF-04). Two measures, per cell:
+
+- **SICN**, the signed inverse condition number of the cell's Jacobian: 1 for
+  an equilateral triangle or tetrahedron, near 0 for a flat one, negative for
+  an inverted one;
+- **gamma**, the ratio of the inscribed to the circumscribed radius, scaled to
+  1 for the equilateral cell; near 0 for flat and needle-like cells.
+
+For each, `min`, `mean` and the percentiles `p1`, `p5` and `p50` (the median),
+over the whole mesh and per region (`regions`); `below_threshold` counts the
+cells with SICN below `threshold`, `inverted` those with SICN <= 0, and
+`worst` lists the five cells of lowest SICN with their Gmsh tag, region and
+centroid (m). A 1D mesh gets no entry: segments are always ideal.
+
+**Warning threshold: SICN 0.1.** Below it a cell is close to degenerate: its
+gradients and the stiffness matrix are badly conditioned, which costs accuracy
+and solver iterations. `omphys run` then prints (and sends as a `warning`
+progress event) `poor mesh: n of N cell(s) with SICN below 0.1`, with the worst
+cell's region and position. It is a warning, not an error: the run goes on.
+Refine there (`mesh.max_size`), or repair the geometry (sliver faces and very
+short edges of a CAD file are the usual cause). For comparison, Gmsh meshes of clean
+geometries give a minimum SICN of about 0.3 in 3D (`examples/thermal/steel_wall`:
+0.30, median 0.84) and above 0.5 in 2D.
+
+To see the quality without solving (Gmsh only, no FEM engine):
+
+```bash
+omphys mesh examples/thermal/steel_wall/model.yaml --quality
+```
+
+prints the summary, the statistics per region and the worst cells; with
+`--preview out.vtu` it also writes the preview. `omphys report` shows the same
+lines in its mesh section. From Python: `omphys.interfaces.api.mesh_quality(path)`.
+
 ### Choose the element degree
 
 A physics is solved with linear (P1) elements unless its model asks for more.

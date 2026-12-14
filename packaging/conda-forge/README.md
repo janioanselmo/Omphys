@@ -14,6 +14,7 @@ PyPI (`PACKAGES` in `scripts/release.py`), one folder per package:
 | `omphys-multiphysics/` | `omphys-multiphysics` | `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid` |
 | `omphys-bio/` | `omphys-bio` | `omphys`, `omphys-heat` (on PyPI from 1.0.0) |
 | `omphys-runner/` | `omphys-runner` | none (standard library only; on PyPI from 1.0.0) |
+| `omphys-gui/` | `omphys-gui` | `omphys`, `omphys-runner`, `pyside6`, `pyvista`, `pyvistaqt`, `python-gmsh`, `ruamel.yaml`, `pint` (a preview, ADR 0036; submit after its first PyPI release) |
 
 After 1.0.0 (ADR 0030, Decision 4 and answer 4 as amended on 2026-12-12): with them,
 `conda install -c conda-forge omphys-heat` (or `pixi global install omphys-heat`) brings the

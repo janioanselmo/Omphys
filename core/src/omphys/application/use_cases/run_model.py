@@ -35,6 +35,7 @@ from omphys.application.ports.simulation import (
     SolveResult,
 )
 from omphys.application.ports.sweep import TableWriter
+from omphys.application.use_cases.mesh_quality import quality_warning
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.domain.materials import PrincipalModel, TensorModel
 from omphys.domain.model import SimulationModel
@@ -386,7 +387,8 @@ def run_model(
         manifest records the values used under ``parameters``.
     progress : ProgressReporter, optional
         Receives the events of the run (ADR 0036 §5): ``start``, ``validated``,
-        ``mesh_start``, ``mesh_end``, the warnings, the problems as ``error``, and
+        ``mesh_start``, ``mesh_end``, the warnings (a poor mesh among them, RF-04),
+        the problems as ``error``, and
         ``done`` last, also when an unexpected exception ends the run. The steps,
         time steps and iterations come from the solver backend, which the
         composition root gives the same reporter.
@@ -500,6 +502,8 @@ def _run_model(
     except SimulationError as error:
         return RunReport(validation, output_dir, problems=(Problem(f"meshing: {error}"),))
     events.emit("mesh_end", {"cells": mesh.cells, "vertices": mesh.vertices})
+    if poor := quality_warning(mesh.quality):
+        events.emit("warning", {"message": poor})
     try:
         result = solver.solve(model, mesh, output_dir)
     except SimulationError as error:
@@ -537,7 +541,11 @@ def _run_model(
         "elapsed_s": round((finished - started).total_seconds(), 3),
         "python": platform.python_version(),
         "platform": platform.platform(),
-        "mesh": {"cells": mesh.cells, "vertices": mesh.vertices},
+        "mesh": {
+            "cells": mesh.cells,
+            "vertices": mesh.vertices,
+            **({"quality": dict(mesh.quality)} if mesh.quality else {}),
+        },
         "physics": {str(setup.label): _physics_entry(setup) for setup in model.physics},
         **({"anisotropic_materials": aniso} if (aniso := anisotropic_entry(model)) else {}),
         **({"geometry": dict(mesh.report)} if mesh.report else {}),

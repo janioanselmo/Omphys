@@ -53,6 +53,7 @@ from omphys_gui.model.geometry import (
     set_source,
     unused_name,
 )
+from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.outline import OutlineNode, find, outline
 from omphys_gui.model.run import EngineSettings, RunProgress, runner_config
 from omphys_gui.model.schema import SchemaIndex
@@ -112,6 +113,8 @@ class MainWindow(QMainWindow):
         How to reach the engine; read from the saved settings when omitted.
     render_3d : bool, optional
         Whether the 3D view draws in a VTK window (off: only its list of names).
+    graphics : GraphicsCheck, optional
+        The answer of the OpenGL check, given instead of running it (tests).
     """
 
     auto_preview = True
@@ -126,6 +129,7 @@ class MainWindow(QMainWindow):
         live_validation: bool = True,
         engine_settings: EngineSettings | None = None,
         render_3d: bool = True,
+        graphics: GraphicsCheck | None = None,
     ) -> None:
         super().__init__()
         self._document = document or ModelDocument()
@@ -159,6 +163,7 @@ class MainWindow(QMainWindow):
         self._preview_generation = 0
         self._preview_key: str | None = None
         self._last_preview: PreviewOutcome | None = None
+        self._graphics_logged = False
 
         self.tree_model = QStandardItemModel(self)
         self.tree = QTreeView(self)
@@ -176,7 +181,7 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget(self)
         self.tabs.addTab(self.settings, self.tr("&Settings"))
         self.tabs.addTab(self.yaml_editor, self.tr("&YAML"))
-        self.view = GeometryView(self, render=render_3d)
+        self.view = GeometryView(self, render=render_3d, graphics=graphics)
         self.view.picked.connect(self._picked)
         self.view.preview_requested.connect(self.update_preview)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -706,6 +711,7 @@ class MainWindow(QMainWindow):
             return
         self._preview_generation += 1
         saved = self._document.path is not None and not self._document.modified
+        self.view.prepare_graphics()  # the OpenGL check runs beside the preview
         self._previewer.request(
             self._preview_generation,
             self._document.text,
@@ -822,6 +828,9 @@ class MainWindow(QMainWindow):
                 self.log.write(self.tr("Preview: {0}").format(text))
             return
         self.view.show_preview(preview)
+        if self.view.graphics is not None and not self._graphics_logged:
+            self._graphics_logged = True  # the OpenGL found, once (for problem reports)
+            self.log.write(self.view.graphics.message())
         self.view.show_message(
             self.tr("{0} regions, {1} boundaries, {2} interfaces; {3} cells ({4:.1f} s)").format(
                 len(preview.region_tags),
