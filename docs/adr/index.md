@@ -61,5 +61,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0052-periodic-and-multipoint-constraints
 0053-co-simulation-with-precice
 0054-open-reference-solvers
+0056-model-schema-versions-and-migration
 template
 ```
