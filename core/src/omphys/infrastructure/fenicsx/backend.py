@@ -818,7 +818,7 @@ class FenicsxSolverBackend:
         global variables, which events of the physics set (ADR 0043). ``matrices``
         receives the matrices the formulation leaves in :attr:`FenicsxContext.matrices`.
         ``constrained`` receives the record of the physics' periodic constraints
-        (ADR 0052; stationary steps only).
+        (ADR 0052).
         """
         import ufl
         from dolfinx import fem
@@ -876,9 +876,8 @@ class FenicsxSolverBackend:
             notes.extend(note for note in context.notes if note not in notes)
         if matrices is not None:
             matrices.extend(context.matrices)
-        if isinstance(step, Transient):
-            refuse_constraints(model, [label], "a transient step")
         periodic = periodic_space(model, context, setup, forms)  # None without constraints
+        constraint = None if periodic is None else periodic.mpc
         unknown = fem.Function(
             forms.space if periodic is None else periodic.space, name=forms.field_name
         )
@@ -953,7 +952,7 @@ class FenicsxSolverBackend:
                         update=update if extra and not lagged else None,
                         jacobians=jacobians if exact else (),
                         entity_maps=context.entity_maps,
-                        constraint=None if periodic is None else periodic.mpc,
+                        constraint=constraint,
                     )
                     outer = None
                     try:
@@ -989,8 +988,10 @@ class FenicsxSolverBackend:
                         )
                         raise SimulationError(msg)
                     # Newton's method on the generalized-alpha step needs the function the
-                    # nonlinear terms are built on (ADR 0028, note of 2026-12-11)
-                    if terms is None:
+                    # nonlinear terms are built on (ADR 0028, note of 2026-12-11); with a
+                    # periodic constraint that function is on the constrained space and the
+                    # state on the formulation's (ADR 0052)
+                    if terms is None or periodic is not None:
                         uh = fem.Function(forms.space, name=forms.field_name)
                     else:
                         uh = unknown
@@ -1000,9 +1001,11 @@ class FenicsxSolverBackend:
                     energy = None
                     conserving: Callable[[Any], Any] | None = None
                     if terms is not None and energy_of is not None:
-                        energy = energy_of(context, setup, uh)
+                        energy = energy_of(context, setup, unknown)
                     if terms is not None and gradient_of is not None:
-                        conserving = partial(gradient_of, context, setup, uh)
+                        conserving = partial(gradient_of, context, setup, unknown)
+                        if periodic is not None:
+                            conserving = partial(_tested_gradient, conserving, forms.space)
                     velocity = fem.Function(forms.space, name="velocity")
                     previous_velocity = states.get(label + VELOCITY_KEY)
                     if previous is not None and previous_velocity is not None:
@@ -1058,6 +1061,10 @@ class FenicsxSolverBackend:
                             nonlinear=terms,
                             energy=energy,
                             conserving=conserving,
+                            unknown=unknown
+                            if terms is not None and periodic is not None
+                            else None,
+                            constraint=constraint,
                         )
                     conserved = step.spectral_radius == 1  # linear: exact with rho_inf = 1
                     if isinstance(stepper, NewtonAlphaStepper):
@@ -1093,6 +1100,8 @@ class FenicsxSolverBackend:
                     storage = None
                     if storage_of is not None and not quasi_static:
                         storage = storage_of(context, setup, unknown)
+                    if storage is not None and periodic is not None:  # ADR 0052
+                        storage = tested_on(storage, forms.space)
                     mass = None
                     if quasi_static:
                         pass  # integrate solves it at each instant of the span
@@ -1166,6 +1175,7 @@ class FenicsxSolverBackend:
                             rate,
                             instants,
                             coupled_states,
+                            constraint,
                         )
                         instant = step.span.end.si_value
                         if coupled_states and notes is not None:
@@ -2074,6 +2084,17 @@ def _solve_linear(
         uh = periodic.restore(uh)
     uh.name = forms.field_name
     return uh
+
+
+def _tested_gradient(gradient: Callable[[Any], Any], space: Any, previous: Any) -> Any:
+    """Return the discrete gradient ``gradient(previous)`` with its test function on ``space``.
+
+    With a periodic constraint (ADR 0052) the formulation builds it on the
+    unknown of the constrained space; the residual's test function is the
+    formulation's.
+    """
+    form = gradient(previous)
+    return None if form is None else tested_on(form, space)
 
 
 def _refuse_mixed(model: SimulationModel, labels: list[str], where: str) -> None:

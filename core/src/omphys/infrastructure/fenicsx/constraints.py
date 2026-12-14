@@ -20,8 +20,16 @@ How a constrained solve goes (ADR 0052, decision 3):
 4. :meth:`PeriodicSpace.restore` copies the solution into a function on the
    formulation's own space, which outputs, probes and other physics read.
 
+Transient steps (ADR 0052, PR 3) keep the field on the formulation's space and
+solve each step on the constrained one: :class:`ConstrainedAssembly` assembles
+the θ and generalized-alpha systems with the constraint and copies each
+solution, slaves set from their masters, back into the field; Newton steps
+solve for an unknown on the constrained space (:class:`NewtonSolver` with the
+constraint), copied into the field after each step.
+
 Dirichlet conditions win: their degrees of freedom are not made slaves.
-Steady single-physics solves only, for now; the other solve paths refuse a
+Scalar fields and vector fields (all components, translations only) of a
+single physics, stationary and transient; the other solve paths refuse a
 constrained physics with :func:`refuse_constraints`.
 """
 
@@ -121,10 +129,7 @@ class PeriodicSpace:
         from dolfinx import fem
 
         out = fem.Function(self.original, name=u.name)
-        index_map = self.original.dofmap.index_map
-        owned = index_map.size_local * self.original.dofmap.index_map_bs
-        out.x.array[:owned] = u.x.array[:owned]
-        out.x.scatter_forward()
+        copy_owned(out, u)
         return out
 
 
@@ -147,7 +152,7 @@ def periodic_space(
     Raises
     ------
     SimulationError
-        For what is not supported yet (mixed or vector fields, rotations,
+        For what is not supported yet (mixed or tensor fields, rotations,
         antiperiodic constraints), a map that does not send the target onto
         the source, several constraints on non-planar targets, or a missing
         ``dolfinx_mpc``.
@@ -164,8 +169,8 @@ def periodic_space(
     if forms.primary is not None:
         msg = f"{where}: a mixed formulation is not supported yet (ADR 0052, decision 5)"
         raise SimulationError(msg)
-    if space.dofmap.index_map_bs != 1 or space.value_shape != ():
-        msg = f"{where}: vector fields are not supported yet (ADR 0052, decision 5)"
+    if len(space.value_shape) > 1:
+        msg = f"{where}: tensor fields are not supported yet (ADR 0052, decision 5)"
         raise SimulationError(msg)
     for constraint in constrained:
         if isinstance(constraint.transform, Rotation):
@@ -214,13 +219,20 @@ def periodic_space(
         domain, fdim, targets.astype(np.int32), np.ones(len(targets), dtype=np.int32)
     )
     mpc = dolfinx_mpc.MultiPointConstraint(space)
-    mpc.create_periodic_constraint_topological(
-        space, tags, 1, _relation(sides, gdim), list(forms.bcs), 1.0, _tolerance(diameter)
+    # A vector field is tied component by component: on the whole blocked space
+    # dolfinx_mpc 0.11 does not skip the degrees of freedom of Dirichlet conditions
+    # given on one component (a roller, a prescribed displacement_x), which would
+    # make them slaves too; on each component it skips those and the whole-field ones.
+    components = (
+        [space] if not space.value_shape else [space.sub(i) for i in range(space.value_shape[0])]
     )
+    relation = _relation(sides, gdim)
+    for component in components:
+        mpc.create_periodic_constraint_topological(
+            component, tags, 1, relation, list(forms.bcs), 1.0, _tolerance(diameter)
+        )
     mpc.finalize()
-    slaves = np.asarray(mpc.slaves)
-    owned = space.dofmap.index_map.size_local
-    count = int(comm.allreduce(int(np.count_nonzero(slaves < owned)), op=_sum_op()))
+    count = int(comm.allreduce(int(mpc.num_local_slaves), op=_sum_op()))
     offsets = np.asarray(mpc.masters.offsets)
     most = int(np.diff(offsets).max(initial=0))
     most = int(comm.allreduce(most, op=_max_op()))
@@ -279,6 +291,74 @@ def tested_on(form: Any, space: Any) -> Any:
     if test.ufl_function_space() == space:
         return form
     return ufl.replace(form, {test: ufl.TestFunction(space)})
+
+
+class ConstrainedAssembly:
+    """Assemble and solve a stepper's linear systems on the constrained space (ADR 0052).
+
+    The θ and generalized-alpha steppers keep their state (and velocity,
+    acceleration, old levels) on the formulation's space; only the PETSc
+    vectors and matrices of a step live on the constrained space. The forms
+    are those of the formulation's space (their coefficients may be functions
+    of either space). After each solve :meth:`assign` sets the slaves from
+    their masters and copies the owned values into the state.
+
+    Parameters
+    ----------
+    mpc : Any
+        A finalised ``dolfinx_mpc.MultiPointConstraint``.
+    """
+
+    def __init__(self, mpc: Any) -> None:
+        """Keep the constraint and a work function on its space."""
+        from dolfinx import fem
+
+        self.mpc = mpc
+        self.work = fem.Function(mpc.function_space)
+
+    def create_vector(self) -> Any:
+        """Create a PETSc vector of the constrained space (masters owned elsewhere as ghosts)."""
+        from dolfinx.fem.petsc import create_vector
+
+        return create_vector(self.mpc.function_space)
+
+    def assemble_matrix(self, form: Any, bcs: list[Any]) -> Any:
+        """Assemble the compiled bilinear ``form`` with the constraint and Dirichlet rows."""
+        dolfinx_mpc = importlib.import_module("dolfinx_mpc")
+        return dolfinx_mpc.assemble_matrix(form, self.mpc, bcs=bcs, diagval=1.0)
+
+    def assemble_vector(self, vector: Any, form: Any) -> None:
+        """Assemble the compiled linear ``form`` into ``vector`` (zeroed; ghosts not summed)."""
+        dolfinx_mpc = importlib.import_module("dolfinx_mpc")
+        dolfinx_mpc.assemble_vector(form, self.mpc, vector)
+
+    def apply_lifting(self, vector: Any, lhs: Any, bcs: list[Any]) -> None:
+        """Lift ``vector`` by the Dirichlet values through the constrained ``lhs``."""
+        dolfinx_mpc = importlib.import_module("dolfinx_mpc")
+        dolfinx_mpc.apply_lifting(vector, [lhs], [bcs], self.mpc)
+
+    def assign(self, vector: Any, state: Any) -> None:
+        """Set the slaves of a solved ``vector`` from its masters; copy it into ``state``."""
+        from petsc4py import PETSc
+
+        vector.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
+        with vector.localForm() as local:
+            self.work.x.array[:] = local.array_r
+        back_substitute(self.mpc, self.work)
+        copy_owned(state, self.work)
+
+
+def copy_owned(target: Any, source: Any) -> None:
+    """Copy the owned values of ``source`` into ``target`` and update the ghosts of ``target``.
+
+    For two functions that number the owned degrees of freedom alike but not
+    the ghosts: a field of the formulation's space and one of the constrained
+    space.
+    """
+    space = target.function_space
+    owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+    target.x.array[:owned] = source.x.array[:owned]
+    target.x.scatter_forward()
 
 
 def back_substitute(mpc: Any, u: Any) -> None:
