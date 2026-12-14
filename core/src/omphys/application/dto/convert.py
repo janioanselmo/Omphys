@@ -13,6 +13,7 @@ from typing import Any, TypeVar
 
 from pydantic import ValidationError
 
+from omphys.application.dto.keys import error_message
 from omphys.application.dto.schema import (
     AdaptiveDoc,
     BoundaryConditionDoc,
@@ -323,6 +324,7 @@ def parameter_value(name: str, value: Any) -> ParameterValue:
         If the value has another shape, or a table is malformed.
     """
     if isinstance(value, dict):
+        root: type[ExpressionDoc | TableDoc] = ExpressionDoc if "expression" in value else TableDoc
         try:
             if "expression" in value:
                 return Expression.parse(ExpressionDoc.model_validate(value).expression)
@@ -330,7 +332,7 @@ def parameter_value(name: str, value: Any) -> ParameterValue:
                 return Expression.tabulated(to_table(TableDoc.model_validate(value)))
         except ValidationError as error:
             details = "; ".join(
-                f"{'.'.join(str(p) for p in e['loc']) or 'value'}: {e['msg']}"
+                f"{'.'.join(str(p) for p in e['loc']) or 'value'}: {error_message(e, root)}"
                 for e in error.errors()
             )
             msg = f"parameter {name}: {details}"

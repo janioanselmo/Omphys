@@ -12,6 +12,7 @@ from omphys.domain.shared import (
     InvariantViolationError,
     Quantity,
     UnknownEntityError,
+    did_you_mean,
     si_symbol,
 )
 
@@ -196,6 +197,8 @@ def initial_target(variables: tuple[FieldVariable, ...], name: Identifier | str)
             if variable.rank is FieldRank.VECTOR:
                 accepted.append(f"{named}_<{'|'.join(COMPONENTS)}>")
     msg = f"no field {wanted!r}: initial values are given for " + ", ".join(accepted)
+    if hint := did_you_mean(wanted, accepted):
+        msg += f"; {hint}"
     raise UnknownEntityError(msg)
 
 

@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from omphys.domain.physics import FieldVariable, Parameters, ParameterSpec, check_parameters
-from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
+from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, did_you_mean
 
 
 def _repeated(items: Iterable[object]) -> list[str]:
@@ -97,6 +97,7 @@ class CouplingRole:
             f"coupling role {self.name} has no field {str(name)!r}; "
             f"fields: {_listing(f.name for f in self.fields)}"
         )
+        msg += _hint(name, (f.name for f in self.fields))
         raise InvariantViolationError(msg)
 
 
@@ -198,6 +199,7 @@ class CouplingInterface:
             f"coupling {self.name} has no role {str(name)!r}; "
             f"roles: {_listing(r.name for r in self.roles)}"
         )
+        msg += _hint(name, (r.name for r in self.roles))
         raise InvariantViolationError(msg)
 
 
@@ -251,6 +253,8 @@ class CouplingSetup:
                 f"{where}: {self.interface.name} has no role {_listing(unknown)}; "
                 f"roles: {_listing(r.name for r in self.interface.roles)}"
             )
+            if len(unknown) == 1:
+                msg += _hint(unknown[0], (r.name for r in self.interface.roles))
             raise InvariantViolationError(msg)
         if repeated := _repeated(roles):
             msg = f"{where} binds roles more than once: {', '.join(repeated)}"
@@ -290,3 +294,9 @@ class CouplingSetup:
     def targets(self) -> tuple[Identifier, ...]:
         """Labels of the physics whose equations the coupling writes into."""
         return tuple(self.physics_of(role) for role in self.interface.writes)
+
+
+def _hint(wanted: object, valid: Iterable[object]) -> str:
+    """``; did you mean ...?`` when a valid name is close to the one written (RNF-11)."""
+    hint = did_you_mean(wanted, valid)
+    return f"; {hint}" if hint else ""
