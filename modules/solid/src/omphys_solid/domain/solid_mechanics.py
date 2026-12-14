@@ -112,6 +112,7 @@ from omphys.domain.physics import (
     PhysicsOption,
     PhysicsSetup,
     Placement,
+    Severity,
     Source,
     SourceType,
 )
@@ -299,6 +300,44 @@ def solid_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
                     + ", ".join(f"{prefix}_{a}" for a in axes),
                     (where, index),
                 )
+    yield from _absorbed_loads(setup.boundary_conditions, axes)
+
+
+LOADS = frozenset({"traction", "pressure"})
+"""Boundary loads that act only on the free components of their boundary."""
+
+
+def _absorbed_loads(
+    conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]
+) -> Iterator[Finding]:
+    """Warn of a load on a boundary whose every component is prescribed.
+
+    A ``traction`` or ``pressure`` next to ``fixed`` (or a
+    ``prescribed_displacement`` giving every component) on the same boundary
+    is accepted, but the whole load goes into the reaction and moves nothing:
+    most likely a mistake in the model (author's decision of 2026-12-13).
+    """
+    clamped: set[Identifier] = set()
+    for condition in conditions:
+        kind = str(condition.type)
+        given = {
+            str(n).removeprefix("displacement_")
+            for n in condition.parameters.names
+            if str(n).startswith("displacement_")
+        }
+        if kind == "fixed" or (kind == "prescribed_displacement" and set(axes) <= given):
+            clamped.update(condition.boundaries)
+    for index, condition in enumerate(conditions):
+        if str(condition.type) not in LOADS:
+            continue
+        held = [str(b) for b in condition.boundaries if b in clamped]
+        if held:
+            yield Finding(
+                f"{condition.type} on {', '.join(held)}, where every displacement component "
+                "is prescribed: the whole load goes into the reaction and deforms nothing",
+                ("boundary_conditions", index),
+                severity=Severity.WARNING,
+            )
 
 
 DISPLACEMENT = FieldVariable(
