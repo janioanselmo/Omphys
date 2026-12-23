@@ -1299,8 +1299,10 @@ values in SI, `from` and `to` only on an interface.
   quasi-static physics, solved at that instant too, has one.
 - An event at the instant changes the flow only from the next step on, and so does
   a state variable with staggered coupling. The value at the end of the step in
-  `boundary_quantities` is evaluated after both, so there it may differ from the
-  last row; otherwise the two are identical.
+  `boundary_quantities` is evaluated after both. With an event at the end of the
+  step, or a staggered state variable the coefficients read, it therefore differs
+  from the last row, and **the row is the flow that balances the step**; otherwise
+  the two are identical.
 - It costs one evaluation per output instant: measured on a 3D heat model with 747
   to 72 000 cells, about 0.7 of a linear time step and 2 % to 6 % of a nonlinear
   one. Hence off by default; `output_every` spaces the instants out.
