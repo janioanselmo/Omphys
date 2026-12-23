@@ -165,7 +165,8 @@ def test_double_eigenvalue_as_an_eigenspace(write_model: Callable[[str, str], Pa
         """M-norm of what is left of an exact mode after projecting it on the basis."""
         exact = fem.Function(forms.space)
         exact.interpolate(lambda x: expression(x))
-        e = exact.x.petsc_vec
+        e = m.createVecRight()  # not exact.x.petsc_vec, which waits for the cyclic collector
+        e.array[:] = exact.x.array[: e.getLocalSize()]
         me = m.createVecLeft()
         m.mult(e, me)
         size = math.sqrt(e.dot(me))

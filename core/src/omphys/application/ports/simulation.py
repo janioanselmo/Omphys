@@ -384,6 +384,9 @@ class ModeSummary:
     modal_mass : ModalMass or None, optional
         Participation factors and effective masses of a natural mode of a
         displacement field (ADR 0051, section 6); ``None`` for other modes.
+    modal_mass_note : str, optional
+        Why a natural mode of a displacement field has no ``modal_mass``: they are
+        then not available, which is not the same as zero. Empty otherwise.
     """
 
     study: str
@@ -397,6 +400,7 @@ class ModeSummary:
     zero: bool = False
     file: Path | None = None
     modal_mass: ModalMass | None = None
+    modal_mass_note: str = ""
 
     @property
     def frequency(self) -> float | None:

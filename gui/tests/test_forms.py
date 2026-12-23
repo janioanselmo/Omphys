@@ -87,6 +87,15 @@ def test_bio_example_form_shows_its_differentials(index: SchemaIndex, examples: 
     assert "youngs_modulus" not in properties  # read by no physics of this model
 
 
+def test_flow_form_shows_its_flag_once_and_its_default_degree(index: SchemaIndex) -> None:
+    form = form_at(index, model_with("laminar_flow"), ("physics", "p"))
+    fields = {spec.path[-1]: spec for spec in form.walk()}
+    assert fields["inertia"].kind is FieldKind.CHOICE
+    assert fields["inertia"].choices == (True, False)
+    assert fields["inertia"].default == "true"
+    assert (fields["degree"].choices, fields["degree"].default) == ((2, 3), 2)
+
+
 def test_pde_example_equation_is_a_yaml_block(index: SchemaIndex, examples: Path) -> None:
     """Acceptance: the equation written in the model is edited as YAML (ADR 0036 §3)."""
     data = ModelDocument.open(examples / "pde" / "manufactured" / "model.yaml").data
@@ -129,6 +138,40 @@ def test_model_geometry_mesh_and_study_forms(index: SchemaIndex, examples: Path)
         "buckling",
     )
     assert step["physics"].picks == "physics"
+
+
+CO_SIMULATION = """\
+co_simulation:
+  type: precice                 # the coupling library
+  study: steady
+  participant: Solid            # a key of the type: no form field
+  configuration: precice-config.xml
+  interfaces:
+    skin:
+      mesh: Solid-Mesh
+      physics: tissue
+      read: {Heat-Flux: {name: q_in, unit: W/m^2}}
+"""
+
+
+def test_the_co_simulation_block_has_a_node_and_survives_an_edit(
+    index: SchemaIndex, examples: Path, tmp_path: Path
+) -> None:
+    text = (examples / "bio" / "muscle_slab" / "model.yaml").read_text(encoding="utf-8")
+    path = tmp_path / "model.yaml"
+    path.write_text(text + CO_SIMULATION, encoding="utf-8")
+    document = ModelDocument.open(path)
+    fields = {spec.key for spec in form_at(index, document.data, ("co_simulation",)).fields}
+    assert {"type", "study", "step"} <= fields
+    before = document.data["co_simulation"]
+    apply_edit(document, index, ("name",), "renamed")
+    apply_edit(document, index, ("co_simulation", "step"), 2)
+    document.save()
+    saved = ModelDocument.open(path)
+    assert saved.data["name"] == "renamed"
+    assert dict(saved.data["co_simulation"]) == {**before, "step": 2}
+    assert "# the coupling library" in saved.text
+    assert "# a key of the type: no form field" in saved.text
 
 
 def test_every_example_node_has_a_form(index: SchemaIndex, examples: Path) -> None:

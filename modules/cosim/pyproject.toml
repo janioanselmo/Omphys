@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-cosim"
+version = "1.0.1"
+description = "Omphys coupling module: co-simulation with other programs through a coupling library."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Jânio Anselmo" },
+  { name = "Afrânio de Castro Antônio Júnior" },
+  { name = "Thiago Anselmo" },
+  { name = "Guilherme Brasil Pintarelli" },
+  { name = "Daniela Ota Hisayasu Suzuki" },
+]
+keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "co-simulation", "conjugate heat transfer"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    # Not on PyPI yet: the author registers the name first (docs/how-to/make-a-release.md).
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+# The coupling library (preCICE, LGPL-3.0-or-later) and its Python bindings are installed by
+# the user, from conda-forge: see the README and ADR 0053.
+dependencies = ["omphys>=1.0,<2"]
+
+# This line is what makes the module visible to the core (ADR 0008).
+[project.entry-points."omphys.modules"]
+cosim = "omphys_cosim.manifest:MANIFEST"
+
+# The kinds of co-simulation, by the name of `co_simulation.type` (ADR 0053).
+[project.entry-points."omphys.cosimulation"]
+precice = "omphys_cosim.domain:PRECICE"
+
+# What talks to the other program during a run, by the same name.
+[project.entry-points."omphys.fenicsx.cosimulation"]
+precice = "omphys_cosim.infrastructure.fenicsx:PreciceParticipant"
+
+[project.urls]
+Homepage = "https://github.com/janioanselmo/Omphys"
+Documentation = "https://janioanselmo.github.io/Omphys/"
+Source = "https://github.com/janioanselmo/Omphys"
+Issues = "https://github.com/janioanselmo/Omphys/issues"
+Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_cosim"]

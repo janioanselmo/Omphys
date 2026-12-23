@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from omphys.domain.cosimulation import CoSimulationType
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.materials import Material, MaterialId
 from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface
@@ -41,6 +42,24 @@ class CouplingCatalog(Protocol):
 
     def get(self, name: str) -> CouplingInterface:
         """Return a coupling interface by name.
+
+        Raises
+        ------
+        UnknownEntityError
+            If no installed module provides it; the message lists the available ones.
+        """
+        ...
+
+
+class CoSimulationCatalog(Protocol):
+    """The kinds of co-simulation available to this installation (ADR 0053).
+
+    Coupling modules publish them, so the catalog of the couplings is usually this one too
+    (the conversion of a model asks it when the model has a ``co_simulation`` block).
+    """
+
+    def cosimulation(self, name: str) -> CoSimulationType:
+        """Return a kind of co-simulation by name.
 
         Raises
         ------

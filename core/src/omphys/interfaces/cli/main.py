@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
@@ -428,6 +429,8 @@ def sweep_command(
     )
     for pattern in report.unmatched:
         typer.echo(f"    warning: results pattern {pattern!r} matched no result")
+    for note in report.summary.get("notes", ()):
+        typer.echo(f"    note: {note}")
     typer.echo(f"    summary in {report.output_dir}: sweep.csv, sweep.json")
     if not report.ok:
         raise typer.Exit(code=1)
@@ -681,6 +684,7 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
             lines.append(
                 f"{physics}: natural frequencies (study {study}, step {step}): {values} Hz"
             )
+            lines.extend(_modal_mass_lines(f"{physics}: effective mass", study, step, found))
         elif kind == "buckling":
             values = ", ".join(
                 f"{m.eigenvalue:.6g}" + (" (reversed)" if m.flag else "") for m in found
@@ -691,6 +695,27 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
         else:
             values = ", ".join("0" if m.zero else f"{m.eigenvalue:.6g}" for m in found)
             lines.append(f"{physics}: decay rates (study {study}, step {step}): {values} 1/s")
+    return lines
+
+
+def _modal_mass_lines(
+    title: str, study: str, step: int, modes: Sequence[ModeSummary]
+) -> list[str]:
+    """One line per direction: each mode's effective mass, as a share of the total mass."""
+    if any(m.modal_mass_note for m in modes):
+        return [f"{title} (study {study}, step {step}): not available (see the note)"]
+    masses = [m.modal_mass for m in modes if m.modal_mass is not None]
+    if not masses or not masses[0].total:
+        return []
+    total, unit = masses[0].total, masses[0].unit
+    lines = []
+    for index, direction in enumerate(masses[0].directions):
+        shares = [100 * m.effective[index] / total for m in masses]
+        lines.append(
+            f"{title} along {direction} (study {study}, step {step}): "
+            f"{', '.join(f'{s:.2f}' for s in shares)} % of {total:.6g} {unit}; "
+            f"together {math.fsum(shares):.2f} %"
+        )
     return lines
 
 

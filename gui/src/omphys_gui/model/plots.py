@@ -391,7 +391,15 @@ def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
             (*place, ("name", "quantity"), ("region", "region")),
             value,
         ),
-        _table("Modes", _entries(manifest, "modes"), (*place, ("mode", "mode")), _MODE_COLUMNS),
+        _table(
+            MODES_TITLE, _entries(manifest, "modes"), (*place, ("mode", "mode")), _MODE_COLUMNS
+        ),
+        _table(
+            MASSES_TITLE,
+            _mass_rows(_entries(manifest, "modes")),
+            (*place, ("mode", "mode")),
+            _MASS_COLUMNS,
+        ),
         _table(
             "Probes, last instant",
             [row for e in _entries(manifest, "probes") for row in _probe_rows(e)],
@@ -403,6 +411,26 @@ def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
 
 
 MODES_TITLE = "Modes"
+MASSES_TITLE = "Effective modal mass"
+NOT_AVAILABLE = "not available"
+"""Cell of a mass the run could not give: never empty nor zero, as it is neither."""
+
+_DIRECTIONS = ("x", "y", "z")
+_MASS_COLUMNS = (
+    ("frequency", "frequency [Hz]"),
+    *(
+        column
+        for d in _DIRECTIONS
+        for column in (
+            (f"effective_mass_{d}", f"effective mass {d}"),
+            (f"cumulative_{d}", f"cumulative {d} [%]"),
+        )
+    ),
+    ("effective_mass", "effective mass"),
+    ("total_mass", "total mass"),
+    ("mass_unit", "mass unit"),
+    ("modal_mass_note", "note"),
+)
 
 _MODE_COLUMNS = (
     ("frequency", "frequency [Hz]"),
@@ -418,6 +446,30 @@ _MODE_COLUMNS = (
 
 def _entries(manifest: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
     return [e for e in manifest.get(key) or () if isinstance(e, Mapping)]
+
+
+def _mass_rows(modes: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Return the modes with effective masses, or with the reason why they have none.
+
+    ``cumulative_<d>`` is the share of the total mass of the step's modes up to this one.
+    """
+    found = [m for m in modes if "total_mass" in m or m.get("modal_mass_note")]
+    known = [d for d in _DIRECTIONS if any(f"effective_mass_{d}" in m for m in found)]
+    sums: dict[tuple[Any, ...], float] = {}
+    rows = []
+    for mode in found:
+        row = dict(mode)
+        if mode.get("modal_mass_note"):
+            names = [f"effective_mass_{d}" for d in known] or ["effective_mass"]
+            row.update(dict.fromkeys(names, NOT_AVAILABLE))
+        for d in known:
+            mass, total = mode.get(f"effective_mass_{d}"), mode.get("total_mass")
+            if isinstance(mass, int | float) and isinstance(total, int | float) and total:
+                key = (mode.get("study"), mode.get("step"), mode.get("physics"), d)
+                sums[key] = sums.get(key, 0.0) + mass
+                row[f"cumulative_{d}"] = 100 * sums[key] / total
+        rows.append(row)
+    return rows
 
 
 def _probe_rows(entry: Mapping[str, Any]) -> list[dict[str, Any]]:

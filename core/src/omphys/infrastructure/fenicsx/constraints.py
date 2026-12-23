@@ -48,7 +48,8 @@ care there:
   prescribed on a target that contradict the constraint are reported in
   :attr:`PeriodicSpace.notes`.
 
-Scalar and vector fields of a single physics, stationary and transient; the
+Scalar and vector fields of a single physics, stationary, transient and in
+eigenvalue steps (:mod:`.eigen` assembles its two matrices with the constraint); the
 other solve paths refuse a constrained physics with :func:`refuse_constraints`.
 """
 
@@ -184,7 +185,7 @@ class PeriodicSpace:
 
 
 def periodic_space(
-    model: SimulationModel, context: Any, setup: Any, forms: Any
+    model: SimulationModel, context: Any, setup: Any, forms: Any, *, homogeneous: bool = False
 ) -> PeriodicSpace | None:
     """Build the multipoint constraint of a physics' periodic conditions; ``None`` without any.
 
@@ -198,6 +199,8 @@ def periodic_space(
         The physics.
     forms : LinearForms
         The formulation's space and Dirichlet conditions.
+    homogeneous : bool, optional
+        Take every prescribed value as zero (the modes of an eigenvalue step).
 
     Raises
     ------
@@ -272,6 +275,8 @@ def periodic_space(
     )
     pairs = _pairs(dolfinx_mpc, where, space, tags, sides, diameter)
     prescribed = _Prescribed.of(space, forms.bcs)
+    if homogeneous:
+        prescribed.value[:] = 0.0
     rows = _resolved(where, space, _rows(where, space, pairs, prescribed), len(sides))
     rows, known = _split(space, rows, prescribed)
     mpc = dolfinx_mpc.MultiPointConstraint(space)
@@ -286,7 +291,9 @@ def periodic_space(
         "masters": "matching" if most <= 1 else "interpolated",
     }
     notes = _incoherent(where, space, pairs, prescribed)
-    offset = None if known is None else _Offset.of(mpc.function_space, space, known, forms.bcs)
+    offset = None
+    if known is not None and not homogeneous:
+        offset = _Offset.of(mpc.function_space, space, known, forms.bcs)
     return PeriodicSpace(mpc, space, entry, notes, offset)
 
 
@@ -409,10 +416,13 @@ class ConstrainedAssembly:
 
         return create_vector(self.mpc.function_space)
 
-    def assemble_matrix(self, form: Any, bcs: list[Any]) -> Any:
-        """Assemble the compiled bilinear ``form`` with the constraint and Dirichlet rows."""
+    def assemble_matrix(self, form: Any, bcs: list[Any], diagonal: float = 1.0) -> Any:
+        """Assemble the compiled bilinear ``form`` with the constraint and Dirichlet rows.
+
+        ``diagonal`` is the value left on the rows of both, slaves and prescribed.
+        """
         dolfinx_mpc = importlib.import_module("dolfinx_mpc")
-        return dolfinx_mpc.assemble_matrix(form, self.mpc, bcs=bcs, diagval=1.0)
+        return dolfinx_mpc.assemble_matrix(form, self.mpc, bcs=bcs, diagval=diagonal)
 
     def assemble_vector(self, vector: Any, form: Any) -> None:
         """Assemble the compiled linear ``form`` into ``vector`` (zeroed; ghosts not summed)."""

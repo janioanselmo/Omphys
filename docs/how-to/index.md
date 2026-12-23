@@ -19,6 +19,7 @@ write-your-own-equation
 verify-your-own-equation
 choose-a-coupling-strategy
 compute-thermal-stress
+co-simulate-with-precice
 mesh-an-stl-file
 create-a-module
 install-on-linux
