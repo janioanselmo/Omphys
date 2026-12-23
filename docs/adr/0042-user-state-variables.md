@@ -230,3 +230,45 @@ stiffest case), and one more integration of the ODE per solve. It pays where the
 predictor would need a step several times smaller (the relaxation, the stage 3 rise);
 where the state varies little over a step the explicit predictor is as accurate and
 cheaper, and stays the default.
+
+## Note (23/12/2026): an exchange with a storing field is not conserved
+
+Ticket `STATE_IMPLICIT_STIFF`. Decision 3 above claims "the fully implicit step of the
+coupled system ... with no stability limit from the coupling". **That claim is wrong** for
+an exchange, that is, when the carrier has a time derivative and its equation balances the
+variable's rate `f = a(u) − b y` (source `−f`).
+
+**Cause.** The field takes `Δt[(1−θ) fⁿ + θ f(uⁿ⁺¹, y*)]` out, by its own θ scheme; the
+variable gains `yⁿ⁺¹ − yⁿ` by the scheme of decision 1, which uses the *mean* of the
+coefficients at both ends (`exponential`) or the trapezoidal rule (`implicit`). The fixed
+point converges, but to a step in which the two amounts differ. With backward Euler,
+`a = k_f u` and `z = bΔt ≫ 1`, the exponential scheme gives `yⁿ⁺¹ → (k_f/b)(uⁿ + uⁿ⁺¹)/2`,
+so the field reads the rate `k_f (uⁿ⁺¹ − uⁿ)/2`: a false inertia `k_f Δt/2` that locks the
+field. The explicit predictor does the same.
+
+**What the run does now.** For a variable that may exchange with a storing field, it adds up
+at each point what the variable gained minus what the field read; in a true exchange that is
+the matter created or lost. Above 5 % of the variable's largest value the run's
+notes carry a `WARNING` with the size. It is not an error, because a field may read a state
+without any exchange (a conductivity), where the difference means nothing. In a step taken
+as two backward Euler halves (Crank-Nicolson's start-up, adaptive steps) the rate at the
+middle is taken as the mean of the ends, so the size is an estimate there. No number of any run changes.
+
+**What a fix needs (proposed, not decided).** Two decisions have to change.
+
+1. With `coupling: implicit` on a storing carrier, the variable is integrated by the
+   *carrier's* rule, `yⁿ⁺¹ = yⁿ + Δt[(1−θ) fⁿ + θ f(uⁿ⁺¹, yⁿ⁺¹)]`, start-up halves included.
+2. The variable is eliminated at each point inside the carrier's Newton (the monolithic
+   alternative put off above), because the fixed point does not converge in the stiff case.
+
+Both were measured with a prototype of item 1 alone (backward Euler, affine rate; not in the
+code). It conserves a closed box to 3e-9 at `kΔt` 0.1 and 1, and in the hydrogen permeation
+case (`benchmarks/validation/hydrogen_permeation_reference`) gives the two-species flow to all
+five printed digits at `pΔt` 0.046 and 0.46 (today 0.4 to 1 % and 1.7 to 7 % off). At `pΔt = 46` and
+in the box at 46 and 1000 the fixed point does not settle in 50 solves and the run stops.
+
+The price: the variable's `scheme` is ignored there; with backward Euler a variable that is
+order 2 today, where nothing is exchanged, falls to order 1; Crank-Nicolson conserves but
+oscillates for `z ≫ 1`. Alternative: keep the variable's scheme and give the field the
+increment `(yⁿ⁺¹ − yⁿ)/Δt` as its source, which needs the model to declare the exchange
+instead of writing the rate twice.

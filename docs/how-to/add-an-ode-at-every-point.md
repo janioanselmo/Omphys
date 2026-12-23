@@ -125,9 +125,13 @@ state_variables:
 
 Each step is then solved again, with the state the field's own solution gives (relaxed by
 Aitken's factor), until the state at the end of the step changes by less than
-`coupling_tolerance` times its size. The result is the fully implicit step of the coupled
-system: backward Euler order 1, Crank-Nicolson and quasi-static carriers order 2, with no
-stability limit from the coupling. It costs 2 to 8 solves of the field per step instead of
+`coupling_tolerance` times its size. The field and the state are then solved together at the
+end of the step, each by its own scheme: backward Euler order 1, Crank-Nicolson and
+quasi-static carriers order 2, with no lag. This does not make a fast *exchange* safe: when
+the field's equation gives what the state takes (binding, trapping), the two amounts differ
+and with backward Euler and a rate constant times step above about 1 the field stops
+changing. The run warns when the difference passes 5 % (see the
+warning in the [model file reference](../reference/model-file.md)). It costs 2 to 8 solves of the field per step instead of
 one (measured: 3 to 4 per step in the tests, up to 8 with a strong coupling at a large
 step); the run's `manifest.json` reports the count under `engine.notes`. Keep the default
 (`explicit`) when the state varies little over a step: there it is as accurate and
