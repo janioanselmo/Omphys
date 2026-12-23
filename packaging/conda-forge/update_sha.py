@@ -5,7 +5,7 @@ One recipe per published package (``PACKAGES`` in ``scripts/release.py``), in
 script
 
 1. writes the package's version (from its ``pyproject.toml``) into ``context.version`` and the
-   release-series pins of the internal dependencies (``omphys >=1.0,<2``), as
+   packages' ranges of the internal dependencies (``omphys >=1.0,<2``), as
    ``scripts/release.py bump`` does for the packages;
 2. unless ``--no-fetch``, reads the sha256 of that version's sdist from PyPI
    (``https://pypi.org/pypi/<name>/<version>/json``) and writes it into ``source.sha256``.
@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{package.name}: no recipe at {path.relative_to(ROOT)}", file=sys.stderr)
             return 1
         text = path.read_text(encoding="utf-8")
-        new = sync(text, package.version, internal, release.compatible_range(package.version))
+        new = sync(text, package.version, internal, release.current_range())
         if not args.no_fetch:
             try:
                 new = set_sha256(new, sdist_sha256(package.name, package.version))

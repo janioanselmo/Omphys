@@ -21,6 +21,7 @@ and a short README explaining what it shows.
 | [`electric/capacitor_fringing`](electric/capacitor_fringing/README.md) | Electrostatics of two metal discs in air (axisymmetric): the fringing field adds 41 % to the parallel-plate capacitance; capacitance matrix and the force between the discs. |
 | [`solid/cantilever`](solid/cantilever/README.md) | Linear elastic steel cantilever in plane stress (P2): tip deflection against Euler-Bernoulli, reaction force at the clamp, von Mises stress. |
 | [`solid/cantilever_modes`](solid/cantilever_modes/README.md) | Natural frequencies of a 3D steel cantilever (P2, `eigenfrequency` step): the first bending pairs against Euler-Bernoulli, mode shapes as an XDMF series indexed by mode number. |
+| [`flow/lid_driven_cavity`](flow/lid_driven_cavity/README.md) | Laminar flow in a square cavity whose lid slides (Navier-Stokes, Re = 100, and 400 with a parameter): the velocity on the centre lines against Ghia, Ghia and Shin (1982). |
 | [`species/reactive_channel`](species/reactive_channel/README.md) | Steady transport along a channel with plug flow, dispersion and first-order decay, SUPG on (the default): outlet concentration and molar flows against the closed form. |
 | [`species/consecutive_reactions`](species/consecutive_reactions/README.md) | Two species in a catalyst slab, A → B → products, each a `species_transport` with its own `field` name; both profiles and the molar flows against the closed form. |
 | [`pde/boundary_layer`](pde/boundary_layer/README.md) | A convection-diffusion-reaction equation written in coefficient form (`pde` physics): the outlet boundary layer and the boundary flows against the closed form. |
@@ -30,6 +31,8 @@ and a short README explaining what it shows.
 | [`multiphysics/thermal_stress_pipe`](multiphysics/thermal_stress_pipe/README.md) | A thick steel pipe, hot inside: axisymmetric thermal stress against Timoshenko and Goodier's closed form. |
 | [`bio/muscle_slab`](bio/muscle_slab/README.md) | Pennes bioheat (`bioheat`, module `omphys-bio`): a muscle layer from the tissue library, perfused by blood at 37 °C and cooled by air; temperatures and surface heat flow against the closed form. |
 | [`bio/rf_ablation`](bio/rf_ablation/README.md) | Radiofrequency ablation of liver around a needle electrode (axisymmetric, from a STEP file): Joule heating with σ(T), Pennes bioheat, Arrhenius damage and perfusion that dies with it; current and Joule power against U I, lesion volume. |
+| [`cosim/two_slabs`](cosim/two_slabs/README.md) | Two `omphys run` coupled by preCICE (`co_simulation`, module `omphys-cosim`): the steel and the aluminium halves of a wall, against thermal resistances in series. |
+| [`cosim/stirred_tank`](cosim/stirred_tank/README.md) | A steel plate quenched in a tank of water that another program computes (`tank.py`, about 70 lines of Python with preCICE), against the exact series. |
 
 ```bash
 uv run omphys validate examples/thermal/copper_slab/model.yaml

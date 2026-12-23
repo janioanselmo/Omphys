@@ -23,7 +23,7 @@ of first or second order (curved), all of one order. ``mesh.max_size`` and
 reported in the run manifest. Gmsh, dolfinx and mpi4py are imported inside the
 functions.
 
-Meshes of other programs (``.inp``, ``.vtk``, ``.vtu``) are read by
+Meshes of other programs (``.inp``, ``.bdf``, ``.nas``, ``.vtk``, ``.vtu``) are read by
 ``infrastructure/io/meshes`` and put into Gmsh with their groups; all the above then
 holds for them, except that ``unit`` is required.
 """

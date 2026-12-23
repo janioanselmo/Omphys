@@ -426,3 +426,27 @@ antiperiodic pie with 8 and 11 facets on its cuts, up to the prescribed corner, 
 above in stationary, backward Euler, Crank-Nicolson and Newton solves, and P1 elasticity on it
 its own, static and with inertia. The periodic strip with 8 and 11 facets of PR 2 goes from
 2.4e-2 K and 4.1e-3 K (halved) to 2.5e-3 K and 5.4e-4 K.
+
+### Note (2026-12-23): eigenvalue steps
+
+`eigenvalue`, `eigenfrequency` (with `prestress: previous` too) and `buckling` steps take
+the constraints. Both matrices are assembled on the constrained space with
+`dolfinx_mpc.assemble_matrix`; the rows of the target degrees of freedom get the diagonals of the
+Dirichlet rows (ADR 0028, option D1: 1 and 0), so they give eigenvalues at infinity and no
+spurious one near the spectrum. Prescribed values count as zero. The target values of each
+mode are set from the source before it is scaled and written.
+
+- **Which modes.** Only those that satisfy the constraint. The others of a cyclic or periodic body
+  (other circumferential orders or wave numbers) need a complex phase between the sides
+  (Bloch-Floquet), which is not in the model file.
+- **Modal masses** (ADR 0051) are given with plain translations, for the cell modelled, and
+  not with a rotation or an antiperiodic constraint: a rigid translation does not satisfy those.
+- **Refused:** an antiperiodic constraint with a prestress or buckling. The reference stress is
+  odd in the displacement, so the geometric stiffness changes sign from cell to cell and the
+  modes of the body do not follow the constraint.
+
+Verification (serial and `mpirun -n 2`): every eigenvalue in order, pairs included, of a periodic
+and an antiperiodic strip, for conduction (fixed and insulated walls) and plane-strain waves
+(rollers), with order 4 in h for P2; a strip whose sides do not match; the modes of a sector
+among those of the full circle meshed with its turned copies, for conduction and for elasticity,
+without and with prestress, and its load factors; `phi^T M phi = 1` on the whole field.

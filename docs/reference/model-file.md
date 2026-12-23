@@ -66,7 +66,7 @@ physics:
   heat:                           # setup label
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
-    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default), 2, 3
+    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow), 2, 3
     # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0034); see below
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}
@@ -728,7 +728,13 @@ ordinary field of the physics' space. The formulations do not change.
   translations and rotations, periodic and antiperiodic; several constraints on
   one physics (a cell periodic in x and y, a sector periodic along its axis: a
   target edge or corner follows the one source edge or corner; their targets
-  must be planar); serial and MPI.
+  must be planar); eigenvalue steps (`eigenfrequency`, with `prestress: previous` too,
+  `eigenvalue` and `buckling`), whose modes are those that satisfy the constraint: a
+  cell or a sector does not give the modes of the whole body that vary from one
+  cell to the next in another way; serial and MPI.
+- **`antiperiodic: true` with `prestress: previous` or `buckling`** is refused: the
+  stress of the previous step changes sign from one side to the other, so the
+  prestressed body does not repeat itself; model the whole period.
 - **On the rotation axis** a node is its own image: a scalar is free there
   (zero when antiperiodic), and a displacement can only be along the axis (zero in
   2D).
@@ -747,7 +753,7 @@ ordinary field of the physics' space. The formulations do not change.
   them this adds an error of a lower order than quadratic elements have (measured
   on a sector: L² rate about 1.5 instead of 3, H¹ about 0.9 instead of 2; linear
   elements keep theirs). Mesh the two sides alike when that matters.
-- **Refused with a message, for now:** eigenvalue steps, coupled physics,
+- **Refused with a message, for now:** coupled physics,
   mixed formulations, physics with non-local terms, fields broken on contact
   interfaces.
 - Meshes read from a file are used as given: when the two sides do not match,
@@ -1000,7 +1006,8 @@ in `manifest.json` under `modes` (eigenvalue in SI, frequency or decay rate,
 relative residual). `normalization: mass` (the default) scales each mode so that
 `φᵀ M φ = 1` (a displacement mode is then in 1/√kg); `max` makes its largest
 nodal value 1. The sign makes the largest value positive. Modes of repeated
-eigenvalues (symmetric parts) are any basis of their eigenspace.
+eigenvalues (symmetric parts) are any basis of their eigenspace; every copy counts as one
+of the `modes` asked for.
 
 ### Buckling steps
 
@@ -1121,6 +1128,10 @@ the full revolution. The columns are empty for `eigenvalue` and `buckling` steps
   follows the sign of the mode as written, which is arbitrary.
 - Modes of **repeated** (or nearly equal) frequencies are any basis of their
   eigenspace, so only the *sum* of their effective masses has a meaning.
+- With a periodic constraint that is a plain translation the masses are those of the
+  cell modelled. With a rotation or `antiperiodic: true` the columns are empty, and a note says
+  so: a rigid translation does not satisfy such a constraint, and what the whole body
+  answers to it does not follow from its sector.
 - An unsupported body has all its mass in the rigid modes (add them up) and none
   in the elastic ones.
 
@@ -1538,7 +1549,8 @@ physics:
 
 - The elements are continuous Lagrange elements; `degree: 1` is P1 (linear in
   each cell), `2` is P2 (quadratic), `3` is P3 (cubic). Without
-  `discretization` a physics uses P1, as before.
+  `discretization` a physics uses P1, or the lowest degree it offers where it
+  does not offer 1: `laminar_flow` uses degree 2 for the velocity.
 - Each physics lists the degrees it offers; `omphys validate` reports any other
   at `physics.<label>.discretization.degree`, with the degrees available.
   Heat transfer offers 1, 2 and 3.
@@ -1576,6 +1588,7 @@ A physics may offer choices among named alternatives, made once per setup under
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
 | `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
+| `laminar_flow` | `inertia` | `true` (Navier-Stokes), `false` (Stokes flow), with or without quotes; see the [theory page](../theory/laminar-flow.md) |
 | `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
@@ -1899,8 +1912,8 @@ geometry:
 
 ### Mesh file of another program
 
-`mesh` also takes an Abaqus input file (`.inp`) and a VTK unstructured grid (`.vtk`, `.vtu`).
-All of the section above holds for them, with these differences:
+`mesh` also takes an Abaqus input file (`.inp`), Nastran bulk data (`.bdf`, `.nas`) and a VTK
+unstructured grid (`.vtk`, `.vtu`). All of the section above holds for them, with these differences:
 
 ```yaml
 geometry:
@@ -1917,6 +1930,7 @@ geometry:
 | Format | Regions | Boundaries |
 | --- | --- | --- |
 | `.inp` | element sets (`ELSET`) | surfaces of element faces (`*SURFACE` with `S1` to `S4`, `SPOS`, `SNEG`), or element sets of facets |
+| `.bdf`, `.nas` | property numbers (PID), as `"3"` | property numbers of elements one dimension lower (bars in 2D, shells in 3D) |
 | `.vtk`, `.vtu` | values of an integer cell array, as `"3"` | values of the same array on cells one dimension lower |
 
 - `cell_data: material` names the array of a VTK file; it is required when the file has more
@@ -1928,6 +1942,10 @@ geometry:
   Materials, sections, loads and steps are skipped, and the run lists them. A
   keyword that could change the mesh or its sets, such as `*TIE` or `*INCLUDE`, is an error
   with its line.
+- Of a Nastran file, the names that some programs write in comments are not read. Grid points
+  must be in the basic coordinate system. Loads, materials and properties are skipped, and the
+  run lists them; any other card that is not read, such as `CHEXA`, `RBE2` or `INCLUDE`, is an
+  error with its line.
 - Nodes at the same place are not merged: the cells there are not connected. The run says
   how many there are.
 - Other formats are refused; save the mesh in one of these from the program that made it.
@@ -2231,6 +2249,11 @@ model's coordinates (`traction_x`, `displacement_r`, ...); see the
 share a boundary with a `prescribed_displacement` (a loaded roller): the load acts
 on the free components, and its part along the fixed ones goes to the reaction.
 
+For laminar flow (`laminar_flow`), the velocities, the pressures and the sources may
+vary in space; the coordinates of `pressure_point` are constants. The time is accepted by
+the format but only stationary steps are solved yet. See the
+[theory page](../theory/laminar-flow.md).
+
 For species transport (`species_transport`), the boundary values, the velocity, the
 rate constants and the production may vary in space and time; the diffusivity of the
 `diffusion` source may vary in space and in solved fields (the `concentration`, which
@@ -2355,6 +2378,82 @@ earlier one (then held at that result); an adaptive `absolute_tolerance` must
 have the unit of at least one field of the step (it bounds the fields of its
 unit, the others are measured relative to their size). A warning, not an error: `coupling:` settings in a step solved
 by `monolithic`, which ignores them.
+
+## Co-simulation with another program
+
+`co_simulation` solves one transient step together with another program, which exchanges
+data with this one at the end of each time window (ADR 0053); see
+[how to do it](../how-to/co-simulate-with-precice.md). The type `precice` comes
+from the package `omphys-cosim` and uses the [preCICE](https://precice.org) library, which
+is not installed with Omphys:
+
+```bash
+micromamba install -n omphys -c conda-forge "precice=3.4" "pyprecice=3.4"
+```
+
+`omphys validate` reads the block without it.
+
+```yaml
+co_simulation:
+  type: precice
+  study: cooling
+  step: 1                         # optional; which step of the study, from 1
+  participant: Solid              # this model's name in the preCICE configuration
+  configuration: precice-config.xml   # relative to this file
+  interfaces:
+    wall:                         # any name; without `boundaries`, that of a boundary
+      physics: heat
+      boundaries: [wall]          # optional; one or more outer boundaries
+      mesh: Solid-Mesh            # name of the mesh in the preCICE configuration
+      read:                       # by the name of the data in the preCICE configuration
+        Fluid-Temperature: {name: T_fluid, unit: K}
+      write:
+        Heat-Flux: {flux: heat_flow, density: true}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: wall, temperature: {expression: T_fluid}}
+```
+
+- **Read.** Each entry declares an *external field*: a name and a unit. An expression of a
+  boundary condition on the interface reads it like any other field, and the units are
+  checked. For a Robin exchange, with the other side's temperature and flux:
+  `external_temperature: {expression: "T_fluid + q_fluid/(500[W/(m^2*K)])"}` in a
+  `convection` whose coefficient is 500 W/(m²·K).
+- **Write.** `field: <name>` gives the values of the solved field at its nodes;
+  `flux: <boundary quantity>` gives a flow the physics reports for its boundaries
+  (`heat_flow`), positive outwards, with either `density: true` (per unit of area, for a
+  *consistent* mapping) or `nodal: true` (what leaves through each node, for a
+  *conservative* one). The flow is the one that closes the balance of the discrete
+  equations. With `scheme: crank_nicolson` it is that of the middle of the step.
+- **Vectors.** `vector: true` in an entry of `read` declares one field per coordinate:
+  `{name: t, unit: Pa, vector: true}` gives `t_x`, `t_y` (and `t_z`), for the components of
+  a `traction` or a `prescribed_displacement`. Writing `field: displacement` gives the whole
+  vector, and `flux: reaction_force` the force of a solid's `reaction_force_x`,
+  `reaction_force_y`...: what the surroundings do to this body. The force on the other side
+  is the opposite, `traction_x: {expression: "-t_x"}`.
+- **Data per node.** `nodal: true` in an entry of `read` takes a force in N (or a flow in W)
+  per node, from a *conservative* mapping, and gives it to the condition as a density;
+  `unit` is that of the density.
+- **SI only.** preCICE has no units: values are exchanged in SI.
+- **Same time.** `max-time` of the preCICE configuration is the length of the step. The
+  steps end at the ends of the windows; shorter steps are allowed. An implicit coupling
+  scheme solves each window until the exchanged data converge, and only the accepted
+  solution is written to the results. preCICE accepts a window after `max-iterations` even
+  if it did not converge: the run then ends with a warning that counts those windows. With
+  several steps per window the quasi-Newton acceleration may diverge; a constant or Aitken
+  relaxation is safer there.
+- **Meshes.** A 2D or 3D model uses a preCICE mesh of its own dimension, a 1D model one of
+  dimension 2 (`y = 0`). The nodes are those of the field, so elements of degree 2 also
+  give the middle of the edges. Edges and faces are not given to preCICE yet: a
+  `nearest-projection` mapping works as `nearest-neighbor`.
+  With several processes, preCICE takes only *read-consistent* and *write-conservative*
+  mappings.
+- **Limits.** One physics solved on its own in that step and without inertia (a solid needs
+  `dynamics: quasi_static`), no mixed displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no sweep.
+- The manifest records the version of preCICE, the SHA-256 of its configuration, the
+  meshes, the data and the number of windows and iterations.
 
 ## Parameters and sweeps
 

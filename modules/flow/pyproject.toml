@@ -1,0 +1,57 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-flow"
+version = "1.0.1"
+description = "Omphys physics module: laminar incompressible flow (Stokes and Navier-Stokes)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Jânio Anselmo" },
+  { name = "Afrânio de Castro Antônio Júnior" },
+  { name = "Thiago Anselmo" },
+  { name = "Guilherme Brasil Pintarelli" },
+  { name = "Daniela Ota Hisayasu Suzuki" },
+]
+keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "fluid dynamics", "laminar flow", "navier-stokes", "stokes"]
+classifiers = [
+    "Private :: Do Not Upload",  # not in the release yet (scripts/release.py)
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+dependencies = ["omphys>=1.0,<2"]
+
+# This line is what makes the module visible to the core (ADR 0008).
+[project.entry-points."omphys.modules"]
+flow = "omphys_flow.manifest:MANIFEST"
+
+# One entry per physics interface (ADR 0012); the name must match the interface name.
+[project.entry-points."omphys.physics"]
+laminar_flow = "omphys_flow.domain.laminar_flow:LAMINAR_FLOW"
+
+# FEniCSx weak form of each physics, by physics name (ADR 0013).
+[project.entry-points."omphys.fenicsx"]
+laminar_flow = "omphys_flow.infrastructure.fenicsx:FLOW_FENICSX"
+
+[project.urls]
+Homepage = "https://github.com/janioanselmo/Omphys"
+Documentation = "https://janioanselmo.github.io/Omphys/"
+Source = "https://github.com/janioanselmo/Omphys"
+Issues = "https://github.com/janioanselmo/Omphys/issues"
+Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_flow"]

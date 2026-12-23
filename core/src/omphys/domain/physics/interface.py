@@ -27,6 +27,7 @@ from omphys.domain.physics.conditions import (
 )
 from omphys.domain.physics.damping import RayleighDamping
 from omphys.domain.physics.discretization import (
+    DEFAULT_DEGREE,
     Discretization,
     DiscretizationSection,
     check_degree,
@@ -451,6 +452,11 @@ class PhysicsInterface:
             If no field, component or rate of the physics has that name.
         """
         return initial_target(self.variables, name)
+
+    @property
+    def default_degree(self) -> int:
+        """Element degree of a model that gives none: 1, or the lowest offered without it."""
+        return DEFAULT_DEGREE if DEFAULT_DEGREE in self.degrees else min(self.degrees)
 
     def check_discretization(self, discretization: Discretization, *, context: str = "") -> None:
         """Check that the physics offers the element degree and the sections a model chose.

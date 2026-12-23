@@ -183,6 +183,17 @@ EASY_STEP = 4
 MAX_PSEUDO_STEPS = 100
 """Most pseudo-time steps (converged or not) in one solve."""
 
+ADVICE = (
+    "a closer initial value, more iterations (solver.max_iterations) or, in a transient step, "
+    "a smaller time step"
+)
+"""What to try when neither Newton's method nor its continuation converges."""
+
+STATIONARY_ADVICE = (
+    "a closer initial value, a finer mesh or more iterations (solver.max_iterations)"
+)
+"""The same where the solve is known to be stationary: there is no time step."""
+
 
 NO_ABSOLUTE_TOLERANCE = 1.0e-300
 """SNES absolute tolerance when the study gives none: only an exactly zero residual passes it."""
@@ -470,6 +481,10 @@ class NewtonSolver:
         self.statistics = NewtonStatistics()
         """Counts over every call of :meth:`solve`."""
         self._pseudo: _PseudoTransient | None = None
+        self.advice = ADVICE
+        """What to try if the continuation fails too; a stationary solve sets its own."""
+        self.pseudo_steps = MAX_PSEUDO_STEPS
+        """Most pseudo-time steps of the continuation."""
         self.continuation = True
         """Whether a failed solve falls back to the continuation; an adaptive time
         step turns it off and shrinks the step instead (ADR 0023, answer 3)."""
@@ -520,8 +535,7 @@ class NewtonSolver:
             msg = (
                 f"Newton's method did not converge (PETSc reason {first}), nor its "
                 f"pseudo-transient continuation ({done.pseudo_steps} steps, "
-                f"{done.iterations} iterations in all); try a smaller time step, a closer "
-                f"initial value or more iterations (solver.max_iterations){self._advice(first)}"
+                f"{done.iterations} iterations in all); try {self.advice}{self._advice(first)}"
             )
             raise SimulationError(msg)
         finally:
@@ -748,7 +762,7 @@ class _PseudoTransient:
         norm = residual.norm()
         tau = PSEUDO_START
         try:
-            while done.pseudo_steps < MAX_PSEUDO_STEPS and tau >= PSEUDO_MIN:
+            while done.pseudo_steps < newton.pseudo_steps and tau >= PSEUDO_MIN:
                 if tau >= PSEUDO_END:
                     reached = snapshot(newton.u)
                     constrained = _constrained(newton.constraint)

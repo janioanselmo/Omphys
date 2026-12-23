@@ -64,7 +64,10 @@ GLOW = PhysicsInterface(
         _spec("density", "kg/m^3", required=False, needed_by_transient=True),
     ),
     degrees=(1, 2),
-    options=(PhysicsOption(Identifier("model"), ("linear", "saturating"), "linear"),),
+    options=(
+        PhysicsOption(Identifier("model"), ("linear", "saturating"), "linear"),
+        PhysicsOption(Identifier("inertia"), ("true", "false"), "true"),
+    ),
     parameters=(_spec("ambient", "cd/m^2", required=False, default=Quantity.of(1, "cd/m^2")),),
 )
 
@@ -165,6 +168,9 @@ def test_a_good_model_passes(schema: dict[str, Any]) -> None:
         {"boundary_conditions": [{"type": "lamp", "boundaries": [], "power": "1 W/m^2"}]},
         {"sources": [{"type": "glowing", "rate": "1 cd/(m^2*s)", "extra": "2"}]},
         {"options": {"model": "quadratic"}},
+        {"options": {"model": True}},
+        {"options": {"inertia": "yes"}},
+        {"options": {"inertia": 1.5}},
         {"options": {"other": "linear"}},
         {"discretization": {"degree": 3}},
         {"discretization": {"degree": 1, "unknown_section": {}}},
@@ -176,6 +182,13 @@ def test_a_bad_physics_setup_fails(schema: dict[str, Any], physics: dict[str, An
     assert _errors(schema, _model(**physics))
 
 
+@pytest.mark.parametrize("value", [True, False, "true", "false"])
+def test_a_flag_option_is_taken_with_and_without_quotes(
+    schema: dict[str, Any], value: object
+) -> None:
+    assert not _errors(schema, _model(options={"inertia": value}))
+
+
 def test_physics_types_and_details(schema: dict[str, Any]) -> None:
     doc = schema["$defs"]["PhysicsDoc"]
     assert doc["properties"]["type"]["enum"] == ["glow"]
@@ -184,6 +197,7 @@ def test_physics_types_and_details(schema: dict[str, Any]) -> None:
         "enum": ["linear", "saturating"],
         "default": "linear",
     }
+    assert then["discretization"]["properties"]["degree"] == {"enum": [1, 2], "default": 1}
     assert then["parameters"]["properties"]["ambient"]["default"] == "1 cd/m^2"
     assert then["initial"]["properties"]["brightness"]["x-omphys-unit"] == "cd/m^2"
     assert _errors(schema, {**_model(), "physics": {"g": {"type": "dark"}}})

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from importlib.metadata import entry_points
-
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from omphys.application.ports.module_source import DiscoveredModule
 from omphys.domain.modules.manifest import ModuleManifest
+from omphys.infrastructure.plugins.installed import entry_points
 
 ENTRY_POINT_GROUP = "omphys.modules"
 """Entry-point group where modules publish their :class:`ModuleManifest`."""

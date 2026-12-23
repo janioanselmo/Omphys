@@ -30,7 +30,9 @@ read them as differences to a mean.
    facet. Also the first field times ``1 + t/1 s``, which backward Euler
    (at the new time) and Crank-Nicolson step exactly, so that the errors are
    those of the mesh while the prescribed values change at every step.
-6. Values prescribed at a corner against the constraint: a note in the report.
+6. Decay rates of a sector: each is one of the full circle's, to round-off, and the
+   circle has others.
+7. Values prescribed at a corner against the constraint: a note in the report.
 
 Serial and ``mpirun -n 2``.
 """
@@ -680,7 +682,46 @@ def test_non_matching_cuts_crossed_by_a_flux(
     assert h1 > 0.75, errors
 
 
-# -- 6: values against the constraint ---------------------------------------------------------
+# -- 6: decay rates of a sector ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("antiperiodic", [False, True], ids=["periodic", "antiperiodic"])
+def test_the_rates_of_a_sector_are_among_those_of_the_full_circle(
+    antiperiodic: bool, write_model: Write, shared_dir: Path
+) -> None:
+    angle = 60 if antiperiodic else 120
+    sector = math.radians(angle)
+
+    def rates(name: str, copies: int, modes: int, **changes: Any) -> list[float]:
+        mesh = _pie(shared_dir, name, sector, copies, 6, angle // 12, 0)
+        step = f"{{type: eigenvalue, modes: {modes}}}"
+        text = _model(mesh=mesh, step=step, outer="300[K]", source="0[W/m^3]", **changes)
+        report = run(write_model(name, text), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        assert report.result is not None
+        return [m.eigenvalue for m in report.result.modes]
+
+    part = rates("part", 1, 5, constraints=_turn(angle, antiperiodic))
+    full = rates("full", 360 // angle, 40, boundaries="outer")
+    gaps = [min(abs(a / b - 1) for b in full) for a in part]
+    print(f"sector {angle} deg: rates {part}, largest gap to the circle's {max(gaps):.1e}")
+    assert part[-1] < full[-1]
+    assert max(gaps) < 1e-9
+    # every copy of a repeated value too, except beyond the last one asked for
+    for value in part:
+        if value < part[-1] * (1 - 1e-6):
+            copies = [sum(abs(v / value - 1) < 1e-7 for v in found) for found in (part, full)]
+            assert copies[0] == copies[1], (value, copies)
+    # Bessel zeros: the first rate of the circle has angular order 0, the next two order 1.
+    # The mesh is a polygon with a side every 12 degrees: rates go as one over its area.
+    side = math.radians(12)
+    area = math.sin(side) / side  # over the circle's
+    assert full[0] == pytest.approx(2.4048**2 / area, rel=2e-3)
+    assert part[0] == pytest.approx((6.3802 if antiperiodic else 2.4048) ** 2 / area, rel=5e-3)
+    assert min(abs(full[1] / a - 1) for a in part) > 0.1
+
+
+# -- 7: values against the constraint ---------------------------------------------------------
 
 
 def test_incoherent_corner_values_are_reported(write_model: Write, shared_dir: Path) -> None:

@@ -83,7 +83,8 @@ ELECTRIC_CURRENTS = PhysicsInterface(
 )
 ```
 
-A model chooses the degree with `discretization: {degree: 2}`. The FEniCSx
+A model chooses the degree with `discretization: {degree: 2}`; without it, 1, or the
+lowest degree listed if 1 is not. The FEniCSx
 formulation builds the spaces of its fields with `context.degree`, so list a
 degree in `degrees` only once the formulation does so and your MMS test checks
 that degree's convergence rate.
@@ -132,12 +133,17 @@ joule_heating = "omphys_multiphysics.domain.joule_heating:JOULE_HEATING"
 joule_heating = "omphys_multiphysics.infrastructure.fenicsx:JOULE_HEATING_FENICSX"
 ```
 
-A module that couples Omphys to another program publishes, by co-simulation type, a
-callable that takes the model and returns a `TimeWindowParticipant` (ADR 0053): the time
-march asks it for the length of each window, for the external fields before every solve
-and, after each step, whether to go on or to solve the window again.
+A module that couples Omphys to another program publishes, by co-simulation type
+(ADR 0053; `modules/cosim` is the example), a `CoSimulationType`, which reads the settings
+of the `co_simulation` block and may check the model, and a callable that takes the model
+and returns a `TimeWindowParticipant`: the time march asks it for the length of each
+window, for the external fields before every solve and, after each step, whether to go on
+or to solve the window again.
 
 ```toml
+[project.entry-points."omphys.cosimulation"]
+my_type = "omphys_mine.domain:MY_TYPE"
+
 [project.entry-points."omphys.fenicsx.cosimulation"]
 my_type = "omphys_mine.infrastructure.fenicsx:create_participant"
 ```

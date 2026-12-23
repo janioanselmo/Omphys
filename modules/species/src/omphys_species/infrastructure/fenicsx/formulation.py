@@ -232,15 +232,17 @@ class SpeciesFenicsxFormulation:
                 )
                 raise SimulationError(msg)
         advection = self._advection(context, setup)
+        test = self._streamline_test(context, setup, advection, v)
         for source in setup.sources:
             if str(source.type) != "species_source" or _self_produced(setup, source):
                 continue  # a production R(c) of the species' own concentration: nonlinear
             production = context.value(source.parameters.value("production_rate"))
             rhs += production * v * context.dx(source.regions)
-            test = self._streamline_test(context, setup, advection, v)
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
                 rhs += test.tested(context, production, shared)
+        if test is not None:
+            a, rhs = test.shared(context, a), test.shared(context, rhs)
         return LinearForms(field_name(setup), space, a, rhs, bcs)
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
@@ -265,6 +267,7 @@ class SpeciesFenicsxFormulation:
                 )
                 raise SimulationError(msg)
             form = form + test.tested(context, c, advection.regions)
+            form = test.shared(context, form)
         return form
 
     def nonlinear(
@@ -318,6 +321,8 @@ class SpeciesFenicsxFormulation:
         form = terms[0]
         for term in terms[1:]:
             form = form + term
+        if test is not None:
+            form = test.shared(context, form)
         return NonlinearTerms(form, _guess(setup))
 
     def boundary_quantities(

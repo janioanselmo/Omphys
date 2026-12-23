@@ -14,7 +14,7 @@
   velocity and the SUPG mass: the solution is linear in time, which both schemes
   integrate exactly, so the error is that of the space discretisation.
 - **Quadrature of the SUPG terms:** they share one degree, that of the documented
-  rule, the other terms keep UFL's, and the solution differs from the one with a
+  rule, with the other volume terms, and the solution differs from the one with a
   degree 30 rule by a small fraction of the discretisation error, also where the
   velocity goes through zero (rotation, Poiseuille) and at cell Péclet numbers in
   the hundreds.
@@ -430,9 +430,9 @@ def _degrees(form: Any) -> list[int | None]:
 
 @pytest.mark.parametrize(
     ("velocity", "degree", "shared"),
-    [  # the largest of transport and storage, plus deg(u . grad v) and deg(tau)
-        ("velocity_x: 1 m/s", 1, 1),
-        ("velocity_x: 1 m/s", 2, 3),
+    [  # the largest of transport and storage, times v or u . grad v, plus deg(tau)
+        ("velocity_x: 1 m/s", 1, 2),
+        ("velocity_x: 1 m/s", 2, 4),
         (POISEUILLE, 1, 8),
         (POISEUILLE, 2, 10),
         (ROTATION, 1, 5),
@@ -445,9 +445,9 @@ def test_the_supg_terms_share_one_quadrature_degree(
     context, setup, _ = _setup(write_model("quadrature", _with_velocity(2, velocity)))
     formulation = HeatFenicsxFormulation(degree)
     forms = formulation.stationary(context, setup)
-    # Conduction and advection as UFL estimates them, then the two SUPG terms.
-    assert _degrees(forms.a) == [None, None, shared, shared]
-    assert _degrees(formulation.mass(context, setup, forms.space)) == [None, shared]
+    # Conduction and advection, then the two SUPG terms.
+    assert _degrees(forms.a) == [shared] * 4
+    assert _degrees(formulation.mass(context, setup, forms.space)) == [shared] * 2
 
 
 def _with_source(text: str, power: str) -> str:
@@ -463,8 +463,7 @@ def test_a_source_counts_its_degree_and_a_fixed_degree_is_kept(
     context, setup, _ = _setup(write_model("high_source", text))
     forms = HeatFenicsxFormulation(1).stationary(context, setup)
     shared = 7 + 2 + 4  # the source, u . grad v and tau
-    assert _degrees(forms.a) == [None, None, shared, shared]
-    assert [d for d in _degrees(forms.L) if d is not None] == [shared]
+    assert set(_degrees(forms.a)) == set(_degrees(forms.L)) == {shared}
     given = text.replace(
         "    type: heat_transfer\n",
         "    type: heat_transfer\n    discretization: {quadrature_degree: 5}\n",
@@ -474,14 +473,16 @@ def test_a_source_counts_its_degree_and_a_fixed_degree_is_kept(
     assert set(_degrees(forms.a)) == set(_degrees(forms.L)) == {5}
 
 
-def test_a_residual_that_reads_another_physics_keeps_the_estimate_of_ufl(
-    write_model: Callable[[str, str], Path],
+@pytest.mark.parametrize("degree_of_the_function", [1, 3], ids=["placeholder", "solved"])
+def test_the_field_of_another_physics_counts_with_its_own_degree(
+    degree_of_the_function: int, write_model: Callable[[str, str], Path]
 ) -> None:
     """A coupled group replaces P1 placeholders by the fields after building the forms."""
     from dolfinx import fem
 
     other = (
-        "  electric:\n    type: electric_currents\n    boundary_conditions:\n"
+        "  electric:\n    type: electric_currents\n    discretization: {degree: 3}\n"
+        "    boundary_conditions:\n"
         "      - {type: ground, boundaries: fixed}\nstudies:\n"
     )
     text = _with_source(_with_velocity(2, POISEUILLE), "1[W/m^3/V]*electric_potential")
@@ -491,10 +492,14 @@ def test_a_residual_that_reads_another_physics_keeps_the_estimate_of_ufl(
         "heat_capacity: 3 J/(kg*K)\n      electrical_conductivity: 1 S/m",
     )
     context, setup, _ = _setup(write_model("other_field", text))
-    space = fem.functionspace(context.mesh, ("Lagrange", 1))
+    space = fem.functionspace(context.mesh, ("Lagrange", degree_of_the_function))
     context.fields = {"electric_potential": fem.Function(space)}
-    forms = HeatFenicsxFormulation(1).stationary(context, setup)
-    assert set(_degrees(forms.a)) == set(_degrees(forms.L)) == {None}
+    formulation = HeatFenicsxFormulation(1)
+    forms = formulation.stationary(context, setup)
+    terms = formulation.nonlinear(context, setup, fem.Function(forms.space))
+    assert terms is not None  # the source that reads the potential
+    shared = 3 + 2 + 4  # the potential, u . grad v and tau
+    assert set(_degrees(forms.a)) == set(_degrees(terms.form)) == {shared}
 
 
 def _fine(form: Any) -> Any:
