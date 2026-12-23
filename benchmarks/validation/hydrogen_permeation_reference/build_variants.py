@@ -5,7 +5,7 @@ without the trap, whose downstream flow has an exact series. ``full_rate`` and `
 differ only in the trapping rate, k c_m (n - c_t) or k c_m n: they measure what the
 simplification of ``model.yaml`` costs, up to 30 s, at a step short enough for the full rate to
 converge. ``state_variable`` holds the trapped hydrogen in a state variable (ADR 0042) with
-``coupling: implicit``; its flow is wrong (README.md, "What this case found").
+``coupling: implicit``, solved inside the species' equation.
 """
 
 from __future__ import annotations
