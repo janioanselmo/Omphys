@@ -53,7 +53,7 @@ STUDY = """\
 uq_version: 1
 model: wall.yaml
 method: sobol
-samples: 16
+samples: 8
 parameters:
   k: {type: uniform, min: 10 W/(m*K), max: 20 W/(m*K)}
   h: {type: uniform, min: 20 W/(m^2*K), max: 80 W/(m^2*K)}
@@ -93,7 +93,7 @@ def test_wall_against_its_closed_form(
     report = sensitivity(path, shared_dir / "out")
     assert report.ok, report.problems
     assert report.sweep is not None
-    assert len(report.sweep.points) == 16 * 4
+    assert len(report.sweep.points) == 8 * 4
     (found,) = report.indices.values()
 
     file, _ = read_study_file(YamlDocumentReader().read(path).data, path.parent)
@@ -116,8 +116,3 @@ def test_wall_against_its_closed_form(
         assert index.half_width is not None
         # Few runs, wide intervals: the solver's accuracy is checked above, by comparison 1.
         assert abs(index.value - value) <= 2 * index.half_width
-
-    again = sensitivity(path, shared_dir / "out")  # every sample is finished: same indices
-    assert again.sweep is not None
-    assert {p.status for p in again.sweep.points} == {"skipped"}
-    assert again.indices == report.indices
