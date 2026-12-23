@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
+    QScrollArea,
     QSplitter,
     QTabWidget,
     QTreeView,
@@ -104,6 +105,9 @@ PREVIEW_DEBOUNCE_MS = 800
 """Wait after the last change of the geometry, mesh or parameters before a new preview."""
 
 MODEL_FILTER = "Omphys model (*.yaml *.yml);;All files (*)"
+
+FORMS_WIDTH = 280
+"""Least width of the settings: the forms fit it, long names above their fields."""
 
 RESULTS_FILTER = "Run or sweep (manifest.json sweep.json);;All files (*)"
 
@@ -199,6 +203,7 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget(self)
         self.tabs.addTab(self.settings, self.tr("&Settings"))
         self.tabs.addTab(self.yaml_editor, self.tr("&YAML"))
+        self.tabs.setMinimumWidth(FORMS_WIDTH)
         self.view = GeometryView(self, render=render_3d, graphics=graphics)
         self.view.picked.connect(self._picked)
         self.view.preview_requested.connect(self.update_preview)
@@ -214,9 +219,13 @@ class MainWindow(QMainWindow):
         self.view_tabs.addTab(self.sweep_panel, self.tr("S&weep"))
         self._show_sweep_tab(on=False)
         splitter.addWidget(self.view_tabs)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 2)
-        self.setCentralWidget(splitter)
+        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(1, 3)
+        scroll = QScrollArea(self)  # only where the screen is too low for the controls
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(splitter)
+        self.setCentralWidget(scroll)
 
         self.problems = ProblemsPanel(self)
         self.problems.activated_problem.connect(self.go_to_problem)
@@ -257,7 +266,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.progress_bar)
 
         self._make_menus()
-        self.resize(1200, 800)
+        self._fit_to_screen(splitter)
         self._show_document()
         if self._index is None and load_schema:
             self._loader = SchemaLoader(self)
@@ -267,6 +276,18 @@ class MainWindow(QMainWindow):
             )
             self.log.write(self.tr("Reading the installed modules..."))
             self._loader.start()
+
+    def _fit_to_screen(self, splitter: QSplitter) -> None:
+        """Start as large as useful, inside the screen, with room for the forms."""
+        area = self.screen().availableGeometry()
+        frame = self.style().pixelMetric(self.style().PixelMetric.PM_TitleBarHeight)
+        width, height = min(1280, area.width()), min(800, area.height() - frame)
+        self.resize(width, height)
+        tree = width // 6
+        self.resizeDocks([self.tree_dock], [tree], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.problems_dock], [height // 5], Qt.Orientation.Vertical)
+        forms = (width - tree) * 2 // 5
+        splitter.setSizes([forms, width - tree - forms])
 
     # ------------------------------------------------------------------ state
     @property

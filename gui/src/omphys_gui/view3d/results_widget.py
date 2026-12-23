@@ -24,7 +24,6 @@ from typing import Any
 from PySide6.QtCore import QElapsedTimer, QObject, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
@@ -39,6 +38,7 @@ from PySide6.QtWidgets import (
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults, open_results
 from omphys_gui.model.units import display_unit
+from omphys_gui.qt.panels import CompactBox
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.results import (
@@ -203,20 +203,16 @@ class ResultsView(QWidget):
 
         self.open_button = QPushButton(self.tr("&Open results..."), self)
         self.open_button.clicked.connect(self.open_requested.emit)
-        self.field_box = QComboBox(self)
         # Names may be long: the panes beside this one must keep their width.
-        self.field_box.setMinimumContentsLength(16)
-        self.field_box.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
+        self.field_box = CompactBox(self, 12)
         self.field_box.currentIndexChanged.connect(self._field_chosen)
-        self.component_box = QComboBox(self)
+        self.component_box = CompactBox(self)
         self.component_box.currentIndexChanged.connect(self._redraw)
-        self.frame_box = QComboBox(self)
+        self.frame_box = CompactBox(self)
         self.frame_box.currentIndexChanged.connect(self._frame_chosen)
         self.arrows_box = QCheckBox(self.tr("&Arrows"), self)
         self.arrows_box.toggled.connect(self._redraw)
-        self.section_box = QComboBox(self)
+        self.section_box = CompactBox(self)
         for text, kind in (
             (self.tr("Whole"), "none"),
             (self.tr("Clip"), "clip"),
@@ -224,7 +220,7 @@ class ResultsView(QWidget):
         ):
             self.section_box.addItem(text, kind)
         self.section_box.currentIndexChanged.connect(self._section_changed)
-        self.axis_box = QComboBox(self)
+        self.axis_box = CompactBox(self)
         self.axis_box.currentIndexChanged.connect(self._section_changed)
         self.position_slider = QSlider(Qt.Orientation.Horizontal, self)
         self.position_slider.setRange(0, SLIDER_STEPS)

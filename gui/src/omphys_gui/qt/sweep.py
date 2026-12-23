@@ -26,10 +26,11 @@ from omphys_gui.model.sweep import (
     open_sweep,
     sweep_plot,
 )
+from omphys_gui.qt.panels import CompactBox
 from omphys_gui.qt.plot import PlotPanel, TablePanel
 from omphys_runner.progress import ProgressEvent
 
-ROWS_SHOWN = 5
+ROWS_SHOWN = 3
 """Rows of the table that stay visible in a small window."""
 
 REFRESH_MS = 200
@@ -79,7 +80,7 @@ class SweepPanel(QWidget):
         self.plot = PlotPanel(self, self.tr("A result of the sweep against a parameter"))
         self.plot.file_name = "sweep_plot.csv"
         self.plot.point_chosen.connect(self._plot_point)
-        self.result_box = _combo(self, self.tr("Result plotted"), wide=True)
+        self.result_box = _combo(self, self.tr("Result plotted"), 8)
         self.against_box = _combo(self, self.tr("Parameter of the horizontal axis"))
         self.curves_box = _combo(self, self.tr("Parameter with a curve for each value"))
         self.fixed_boxes: dict[str, QComboBox] = {}
@@ -265,10 +266,7 @@ class SweepPanel(QWidget):
         self.point_requested.emit(folder)
 
 
-def _combo(parent: QWidget, name: str, *, wide: bool = False) -> QComboBox:
-    box = QComboBox(parent)
+def _combo(parent: QWidget, name: str, letters: int = 3) -> CompactBox:
+    box = CompactBox(parent, letters)
     box.setAccessibleName(name)
-    if wide:  # names may be long: the panes beside must keep their width
-        box.setMinimumContentsLength(16)
-        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
     return box

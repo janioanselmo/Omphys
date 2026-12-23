@@ -18,7 +18,7 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QPalette, QShowEvent
+from PySide6.QtGui import QPalette, QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
@@ -105,6 +105,34 @@ class TableModel(QAbstractTableModel):
         return section + 1
 
 
+class Note(QLabel):
+    """A text of several lines that keeps the height they need, also in a splitter."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWordWrap(True)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+
+    def setText(self, text: str) -> None:  # noqa: N802 (Qt's name)
+        """Show a text."""
+        super().setText(text)
+        self._fit()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt's name)
+        """Ask for the height the text has at the new width."""
+        super().resizeEvent(event)
+        self._fit()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (Qt's name)
+        """Ask for the height, now that the width is known."""
+        super().showEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        if self.isVisible():  # before that the width says nothing
+            self.setMinimumHeight(self.heightForWidth(self.width()))
+
+
 class TablePanel(QWidget):
     """A table with a button that exports it as CSV.
 
@@ -129,9 +157,7 @@ class TablePanel(QWidget):
         self.table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         header = self.table_view.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        self.note = QLabel(self)
-        self.note.setWordWrap(True)
-        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        self.note = Note(self)
         self.export_button = QPushButton(self.tr("Export CSV..."), self)
         self.export_button.setToolTip(self.tr("Write the values shown, with every digit"))
         self.export_button.clicked.connect(lambda _checked=False: self.export())
@@ -303,7 +329,7 @@ class PlotPanel(TablePanel):
             canvas: Any = FigureCanvasQTAgg  # matplotlib does not type it
             self._canvas = canvas(Figure(layout="constrained"))
             self._canvas.setAccessibleName(self._name)
-            self._canvas.setMinimumSize(200, 150)
+            self._canvas.setMinimumSize(200, 110)
             self._canvas.mpl_connect("motion_notify_event", self._hover)
             self._canvas.mpl_connect("axes_leave_event", self._leave)
             self._canvas.mpl_connect("button_press_event", self._pressed)
