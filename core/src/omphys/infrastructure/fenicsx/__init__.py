@@ -33,6 +33,12 @@ from omphys.infrastructure.fenicsx.context import (
     Storage,
     StoredEnergy,
 )
+from omphys.infrastructure.fenicsx.cosimulation import (
+    COSIMULATION_ENTRY_POINT_GROUP,
+    ExternalFunction,
+    TimeWindowParticipant,
+    WindowOutcome,
+)
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.transient import (
     THETA,
@@ -43,6 +49,7 @@ from omphys.infrastructure.fenicsx.transient import (
 )
 
 __all__ = [
+    "COSIMULATION_ENTRY_POINT_GROUP",
     "FORMULATION_ENTRY_POINT_GROUP",
     "THETA",
     "BoundaryIntegrand",
@@ -52,6 +59,7 @@ __all__ = [
     "DerivedField",
     "DerivedFields",
     "DiscreteGradient",
+    "ExternalFunction",
     "FactoredJacobian",
     "FenicsxContext",
     "FenicsxFormulation",
@@ -71,6 +79,8 @@ __all__ = [
     "Storage",
     "StoredEnergy",
     "ThetaStepper",
+    "TimeWindowParticipant",
+    "WindowOutcome",
     "integrate",
     "load_formulation",
 ]
