@@ -8,6 +8,9 @@
 - ``gamma``: the ratio of the inscribed to the circumscribed radius, scaled
   to 1 for the equilateral simplex; near 0 for a flat or needle-like one.
 
+On second-order cells Gmsh takes the minimum of SICN over the curved cell, and
+gamma of the straight cell with the same vertices.
+
 Cells of dimension 1 (segments) are always ideal: an interval mesh gets no
 report. Gmsh and numpy are imported by the caller or inside the functions
 (infrastructure rule).
@@ -19,6 +22,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from omphys.application.ports.simulation import MESH_QUALITY_WARNING
+from omphys.infrastructure.gmsh.curved import cell_centroid
 
 MEASURES = {"sicn": "minSICN", "gamma": "gamma"}
 """Name in the report and Gmsh's name of each quality measure."""
@@ -48,14 +52,6 @@ def _summary(sicn: Any, gamma: Any, threshold: float) -> dict[str, Any]:
         "below_threshold": int(np.count_nonzero(sicn < threshold)),
         "inverted": int(np.count_nonzero(sicn <= 0.0)),
     }
-
-
-def _centroid(gmsh: Any, element: int, scale: float) -> list[float]:
-    """Mean of the vertices of an element, in m."""
-    _, nodes, _, _ = gmsh.model.mesh.getElement(element)
-    points = [gmsh.model.mesh.getNode(int(n))[0] for n in nodes]
-    count = len(points)
-    return [scale * sum(float(p[i]) for p in points) / count for i in range(3)]
 
 
 def mesh_quality(
@@ -131,7 +127,7 @@ def mesh_quality(
             "region": region_names[int(owner[i])],
             "sicn": float(sicn[i]),
             "gamma": float(gamma[i]),
-            "centroid": _centroid(gmsh, int(every[i]), scale),
+            "centroid": cell_centroid(gmsh, int(every[i]), scale),
         }
         for i in worst
     ]

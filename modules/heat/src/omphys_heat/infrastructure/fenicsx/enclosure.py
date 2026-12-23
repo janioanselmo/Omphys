@@ -159,6 +159,12 @@ class RadiationEnclosure:
         )
         self.closed = np.array([not s.is_open for s in enclosure.surfaces])
         mesh = context.mesh
+        if mesh.geometry.cmaps[0].degree > 1:
+            msg = (
+                f"{self.name}: the view factors are those of flat facets, so it needs straight "
+                "cells (mesh.geometric_order: 1)"
+            )
+            raise SimulationError(msg)
         fdim = mesh.topology.dim - 1
         tags = [context.boundary_tag(s.boundary) for s in enclosure.surfaces]
         local = np.unique(

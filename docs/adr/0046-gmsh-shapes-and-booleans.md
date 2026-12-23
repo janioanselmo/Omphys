@@ -118,7 +118,8 @@ able to say "this boundary is the inside of the hole", and to know what each nam
 ## Open questions
 
 1. Curved (order 2) geometry, which would make the mesh volumes exact to O(h³)?
-   (`geometric_order: 2` is still refused for every Gmsh source.)
+   Answered: `mesh.geometric_order: 2` makes them exact to O(h⁴) on circles and spheres
+   (see "Curved cells" in the model file reference); the default stays 1.
 2. More shapes (cone, torus in 3D, ellipse, polygon, extrusion and revolution of a 2D
    section) and transformations (translate, rotate, copy arrays)?
 3. Should a mesh size per shape or per boundary (`mesh.local_size`) come with it?

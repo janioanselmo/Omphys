@@ -257,11 +257,11 @@ def test_the_key_at_fault_is_located(
         (BOX, {"regions": "a, b"}, "geometry.regions", 5, "a primitive is a single region"),
         ("colour: red", {}, "geometry.source", 7, "is required to build the geometry"),
         (
-            BOX + "sides: {hot: xmin}",
-            {"mesh": "mesh:\n  geometric_order: 2"},
+            "cad: part.stl\nunit: mm",
+            {"space": "3d", "mesh": "mesh:\n  geometric_order: 2"},
             "mesh.geometric_order",
-            12,
-            "only geometric_order 1",
+            11,
+            "an STL surface is made of flat triangles",
         ),
     ],
 )

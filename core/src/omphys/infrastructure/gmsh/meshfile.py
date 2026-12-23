@@ -17,7 +17,8 @@ and the boundaries (one dimension lower)::
           hot_face: Inner               # physical group "Inner"
 
 Every cell must belong to a region, and boundary groups must lie on the outer
-surface (conditions on faces between cells come later). ``mesh.max_size`` and
+surface (conditions on faces between cells come later). The cells are simplices
+of first or second order (curved), all of one order. ``mesh.max_size`` and
 ``mesh.min_size`` do not apply: the file's mesh is used as it is. The mapping is
 reported in the run manifest. Gmsh, dolfinx and mpi4py are imported inside the
 functions.
@@ -37,17 +38,21 @@ from omphys.application.dto.convert import quantity
 from omphys.application.dto.schema import OneOrList
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
+from omphys.domain.geometry.mesh_spec import SUPPORTED_GEOMETRIC_ORDERS
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.common import (
+    GEOMETRIC_ORDER,
     GmshPlan,
     check_mesh_settings,
     mesh_plan,
     model_tags,
     outer_boundary_names,
+    refuse_periodic,
     tag_interfaces,
 )
+from omphys.infrastructure.gmsh.curved import refuse_folded, region_cells
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, malformed
 
 _SIMPLICES = {1: "Line", 2: "Triangle", 3: "Tetrahedron"}
@@ -139,7 +144,7 @@ class GmshMeshFileReader:
         ------
         SimulationError
             If the source is invalid, a group is missing, a cell has no region,
-            the elements are not first-order simplices, a boundary group is not
+            the elements are not simplices of one order (first or second), a boundary group is not
             on the outer surface, or (2d_axisymmetric) the mesh reaches r < 0.
         """
         plan = self.plan(model, source, base_dir)
@@ -184,27 +189,58 @@ class GmshMeshFileReader:
             except Exception as error:  # Gmsh raises a bare Exception
                 msg = f"cannot read {spec.path.name}: {error}"
                 raise SimulationError(msg, (*SOURCE, "mesh")) from error
-            _check_elements(gmsh, dimension, spec)
-            return _map(gmsh, spec, dimension, region_tags, boundary_tags, restricted, model)
+            order = _check_elements(gmsh, dimension, spec, model)
+            report = _map(gmsh, spec, dimension, region_tags, boundary_tags, restricted, model)
+            if order == 1:
+                return report
+            cells = region_cells(gmsh, dimension, region_tags.values())
+            refuse_folded(gmsh, dimension, cells, (*SOURCE, "mesh"), scale=spec.scale)
+            return {**report, "geometric_order": order}
 
         selectors = {name: groups for name, groups in spec.spec.interfaces.items()}
-        return GmshPlan(dimension, build, selectors, spec.scale)
+        return GmshPlan(dimension, build, selectors, spec.scale, ready_made=True)
 
 
-def _check_elements(gmsh: Any, dimension: int, spec: MeshFile) -> None:
-    """Raise unless the cells are first-order simplices of the model's dimension."""
+def _check_elements(gmsh: Any, dimension: int, spec: MeshFile, model: SimulationModel) -> int:
+    """Return the order of the cells, which must be simplices of the model's dimension.
+
+    The file decides the order: second-order cells are read as they are, also
+    without ``mesh.geometric_order: 2``, which no file of first-order cells meets.
+
+    Raises
+    ------
+    SimulationError
+        For other elements, orders above 2 or mixed, or second-order cells
+        with periodic constraints.
+    """
     types = gmsh.model.mesh.getElementTypes(dimension)
     if not len(types):
         msg = f"{spec.path.name} has no elements of dimension {dimension}"
         raise SimulationError(msg, (*SOURCE, "mesh"))
+    simplex = _SIMPLICES[dimension]
+    orders: set[int] = set()
     for kind in types:
         name, _, order, *_ = gmsh.model.mesh.getElementProperties(kind)
-        if order != 1 or not str(name).startswith(_SIMPLICES[dimension]):
+        if order not in SUPPORTED_GEOMETRIC_ORDERS or not str(name).startswith(simplex):
             msg = (
-                f"{spec.path.name} has {name} elements; only first-order "
-                f"{_SIMPLICES[dimension].lower()}s are supported for now"
+                f"{spec.path.name} has {name} elements; only first- and second-order "
+                f"{simplex.lower()}s are supported for now"
             )
             raise SimulationError(msg, (*SOURCE, "mesh"))
+        orders.add(int(order))
+    if len(orders) > 1:
+        msg = f"{spec.path.name} mixes first- and second-order {simplex.lower()}s; use one order"
+        raise SimulationError(msg, (*SOURCE, "mesh"))
+    found = orders.pop()
+    if found < model.mesh.geometric_order:
+        msg = (
+            f"{spec.path.name} has first-order (straight) cells, and a ready-made mesh is used "
+            "as it is: write it with second-order cells or leave geometric_order out"
+        )
+        raise SimulationError(msg, GEOMETRIC_ORDER)
+    if found > 1:
+        refuse_periodic(model, (*SOURCE, "mesh"))
+    return found
 
 
 def _elements(gmsh: Any, dim: int, tag: int) -> int:
