@@ -62,6 +62,7 @@ from omphys.interfaces.api import (
     validate,
     verify,
 )
+from omphys.interfaces.cli.fluid import fluid_command
 from omphys.interfaces.cli.uq import uq_command
 
 app = typer.Typer(
@@ -849,6 +850,9 @@ def _mapping_lines_of_source(report: Mapping[str, Any]) -> list[str]:
     if "note" in report:
         lines.append(str(report["note"]))
     return lines
+
+
+app.command(name="fluid")(fluid_command)
 
 
 @app.command()

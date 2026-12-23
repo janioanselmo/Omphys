@@ -2358,6 +2358,7 @@ varies only in space. `mesh.max_size` is required. See
 
 One file per material, at `<library folder>/<id>.yaml` (e.g.
 `data/materials/metals/copper.yaml`). Every property must cite a reference and
-give `valid_for` (RNF-04). See `data/materials/_template.yaml`. Folders searched:
+give `valid_for` (RNF-04). See `data/materials/_template.yaml`; `omphys fluid` writes the
+file of a real fluid ([how-to](../how-to/use-real-fluid-properties.md)). Folders searched:
 those given with `--materials`, then `materials/` and `data/materials/` next to
 the model file and in the current folder.
