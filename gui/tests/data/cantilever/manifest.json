@@ -17,12 +17,12 @@
   },
   "model": {
     "name": "cantilever",
-    "file": "/tmp/tmp_9mbj9qg/model.yaml",
+    "file": "/tmp/tmpbir175xx/model.yaml",
     "sha256": "c5b4026dde281b2a9ac0b214bf402bef3be2f94939e1d6b1ae1771272b90ca80"
   },
-  "started": "2026-12-23T14:51:13.485029+00:00",
-  "finished": "2026-12-23T14:51:15.873033+00:00",
-  "elapsed_s": 2.388,
+  "started": "2026-12-23T15:50:48.940119+00:00",
+  "finished": "2026-12-23T15:50:52.438380+00:00",
+  "elapsed_s": 3.498,
   "python": "3.12.16",
   "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
   "mesh": {
@@ -145,7 +145,7 @@
     "petsc": "3.25.6",
     "processes": 1,
     "unknowns": 834,
-    "solve_s": 2.061
+    "solve_s": 3.372
   },
   "fields": [
     {
@@ -231,7 +231,7 @@
         6.547744734560562e-12,
         -1.0767162207249695e-24
       ],
-      "file": "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_probes.csv"
+      "file": "/tmp/tmpbir175xx/results/cantilever/steady_solid_probes.csv"
     },
     {
       "study": "steady",
@@ -252,17 +252,17 @@
       "points": 11,
       "min": 7314.693593618327,
       "max": 80272.38354772078,
-      "file": "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress_probes.csv"
+      "file": "/tmp/tmpbir175xx/results/cantilever/steady_solid_von_mises_stress_probes.csv"
     }
   ],
   "files": [
-    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_probes.csv",
-    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid.pvd",
-    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid000000.pvtu",
-    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_p0_000000.vtu",
-    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress.pvd",
-    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress000000.pvtu",
-    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress_p0_000000.vtu",
-    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress_probes.csv"
+    "/tmp/tmpbir175xx/results/cantilever/steady_solid_probes.csv",
+    "/tmp/tmpbir175xx/results/cantilever/steady_solid.pvd",
+    "/tmp/tmpbir175xx/results/cantilever/steady_solid000000.pvtu",
+    "/tmp/tmpbir175xx/results/cantilever/steady_solid_p0_000000.vtu",
+    "/tmp/tmpbir175xx/results/cantilever/steady_solid_von_mises_stress.pvd",
+    "/tmp/tmpbir175xx/results/cantilever/steady_solid_von_mises_stress000000.pvtu",
+    "/tmp/tmpbir175xx/results/cantilever/steady_solid_von_mises_stress_p0_000000.vtu",
+    "/tmp/tmpbir175xx/results/cantilever/steady_solid_von_mises_stress_probes.csv"
   ]
 }

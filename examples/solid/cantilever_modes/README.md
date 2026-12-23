@@ -32,6 +32,9 @@ At L/h = 20, shear and rotary inertia (Timoshenko) lower the second pair by abou
 
 - The run summary and `manifest.json`, `modes`: the frequencies in Hz, with the
   eigenvalue `ω²` (1/s²) and the relative residual of each mode.
+- `effective_mass_y` and `effective_mass_z` in the same entries (and in
+  `cantilever_modes_eigenvalues.csv`): the first pair of modes, added up, moves about
+  61 % of the beam's mass (`total_mass`) in each direction, the second pair about 19 %.
 - `modes_solid.xdmf` in ParaView (`Xdmf3` reader): one "time step" per mode, the
   time value being the mode number (1 to 6), not the frequency. *Warp By Vector*
   shows each shape; with `normalization: max` the largest displacement of each

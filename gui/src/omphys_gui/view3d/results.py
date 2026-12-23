@@ -3,16 +3,20 @@
 :func:`load_frame` reads one instant of a :class:`~omphys_gui.model.results.ResultField`;
 :func:`section` clips or slices it and :func:`warp` deforms it; :class:`ResultsScene` puts
 the outcome in a plotter (an off-screen ``pyvista.Plotter`` or the GUI's ``QtInteractor``).
-Later views (a plot over a line, probes, an animation, a sweep's table) can start from
-:func:`load_frame` without a plotter.
+:func:`sample_line` gives the values along a segment and :func:`scan_range` the range over all
+the instants, which an animation keeps for its colours. Everything but the scene works
+without a plotter.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
+from omphys_gui.model.plots import Curve, Plot
 from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_files
 
 COLOUR_MAP = "viridis"
@@ -110,6 +114,147 @@ def values(mesh: Any, field: ResultField, component: int | None = None) -> Any:
     if array.ndim == 1:
         return array
     return np.linalg.norm(array, axis=1) if component is None else array[:, component]
+
+
+def sample_line(
+    mesh: Any,
+    field: ResultField,
+    component: int | None,
+    start: tuple[float, float, float],
+    end: tuple[float, float, float],
+    points: int,
+    label: str = "",
+) -> Plot:
+    """Return a field along a segment, interpolated between the values at the mesh vertices.
+
+    Parameters
+    ----------
+    mesh : pyvista.UnstructuredGrid
+        The frame, from :func:`load_frame`.
+    field : ResultField
+        The field it holds.
+    component : int or None
+        A vector's component; ``None`` for the magnitude (or a scalar).
+    start, end : tuple of float
+        The segment's ends, in m.
+    points : int
+        Points along it, both ends included.
+    label : str, optional
+        The instant or mode, for the title.
+
+    Returns
+    -------
+    Plot
+        With NaN at the points outside the geometry.
+
+    Raises
+    ------
+    ResultsError
+        If the ends are the same point or the segment misses the geometry.
+    """
+    import numpy as np
+    import pyvista as pv
+
+    length = math.dist(start, end)
+    if length == 0.0 or points < 2:
+        raise ResultsError("a line needs two different ends")
+    places = np.linspace(start, end, points)
+    sampled = pv.PolyData(places).sample(mesh)
+    inside = np.asarray(sampled["vtkValidPointMask"]).astype(bool)
+    if not inside.any():
+        raise ResultsError("the line does not meet the geometry")
+    found = np.where(inside, values(sampled, field, component), math.nan)
+    notes = ["Interpolated between the values at the mesh vertices."]
+    if not inside.all():
+        notes.append(f"{int((~inside).sum())} of {points} points lie outside the geometry.")
+    if field.modes:
+        notes.append("A mode shape has any scale.")
+    quantity = field.quantity(component)
+    return Plot(
+        title=f"{quantity}, {label}" if label else quantity,
+        x_name="distance along the line",
+        x_unit="m",
+        y_name=quantity,
+        y_unit=field.unit,
+        x=tuple((length * np.linspace(0.0, 1.0, points)).tolist()),
+        curves=(Curve(quantity, tuple(found.tolist())),),
+        places=tuple((f"{c} [m]", tuple(places[:, i].tolist())) for i, c in enumerate("xyz")),
+        note=" ".join(notes),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FieldRange:
+    """The range of a field over all its instants.
+
+    Parameters
+    ----------
+    limits : dict
+        Smallest and largest vertex value of each component; ``None`` is the magnitude (or the
+        scalar).
+    largest : float
+        The largest magnitude, the size the arrows are drawn against.
+    problems : tuple of str
+        The instants that could not be read, left out.
+    """
+
+    limits: Mapping[int | None, tuple[float, float]]
+    largest: float
+    problems: tuple[str, ...] = ()
+
+
+def scan_range(
+    field: ResultField,
+    known: Mapping[Path, Any],
+    seen: Callable[[int, Frame, Any], bool],
+) -> FieldRange | None:
+    """Read every instant of a field and return its range over them.
+
+    The manifest gives the range of the last instant only.
+
+    Parameters
+    ----------
+    field : ResultField
+        The field.
+    known : mapping
+        Frames already in memory, by file: not read again.
+    seen : callable
+        Called after each frame with how many were read, the frame and its mesh (``None`` if it
+        cannot be read); ``False`` stops the scan.
+
+    Returns
+    -------
+    FieldRange or None
+        ``None`` when it was stopped.
+
+    Raises
+    ------
+    ResultsError
+        If no instant can be read.
+    """
+    import numpy as np
+
+    components = [None, *range(min(field.components, 3))] if field.vector else [None]
+    low = dict.fromkeys(components, math.inf)
+    high = dict.fromkeys(components, -math.inf)
+    problems = []
+    for count, frame in enumerate(field.frames, start=1):
+        mesh = known.get(frame.file)
+        try:
+            mesh = load_frame(field, frame) if mesh is None else mesh
+        except ResultsError as error:
+            problems.append(str(error))
+        else:
+            for component in components:
+                own = values(mesh, field, component)
+                low[component] = min(low[component], float(np.nanmin(own)))
+                high[component] = max(high[component], float(np.nanmax(own)))
+        if not seen(count, frame, mesh):
+            return None
+    if len(problems) == len(field.frames):
+        raise ResultsError(problems[0])
+    limits = {c: (low[c], high[c]) for c in components}
+    return FieldRange(limits, max(abs(v) for v in limits[None]), tuple(problems))
 
 
 def attach_displacement(mesh: Any, field: ResultField, other: Any | None = None) -> None:
@@ -216,12 +361,16 @@ class Display:
         Factor on the displacement; ``None`` for the geometry as built.
     arrows : bool
         Whether to draw a vector field's arrows.
+    span : FieldRange or None
+        The range over all the instants, for colours and arrows that mean the same at each of
+        them; ``None`` for the range of the frame shown.
     """
 
     component: int | None = None
     section: Section = Section()
     warp: float | None = None
     arrows: bool = False
+    span: FieldRange | None = None
 
 
 class ResultsScene:
@@ -241,6 +390,9 @@ class ResultsScene:
         """The title of the colour bar shown."""
         self.drawn: Any = None
         """The mesh drawn: cut, deformed, with its colours as ``omphys_colour``."""
+        self._still: Any = None
+        self._scale = 0.0
+        self._outlined: tuple[Any, Any] | None = None
 
     def show(
         self, mesh: Any, field: ResultField, display: Display, *, keep_camera: bool = False
@@ -254,18 +406,24 @@ class ResultsScene:
         field : ResultField
             The field it holds.
         display : Display
-            How to draw it. The colours always span the whole frame, cut or not.
+            How to draw it. The colours span the whole frame, cut or not, or all the instants
+            (``display.span``).
         keep_camera : bool, optional
             Whether to leave the point of view as it is.
         """
         colours = values(mesh, field, display.component)
-        self.limits = colour_limits(float(colours.min()), float(colours.max()))
+        ends = float(colours.min()), float(colours.max())
+        if display.span is not None:
+            ends = display.span.limits[display.component]
+        self.limits = colour_limits(*ends)
         self.title = field.title(display.component)
         whole = mesh.copy(deep=False)
         target = whole.point_data if field.name in mesh.point_data else whole.cell_data
         target["omphys_colour"] = colours
         shown = section(whole, display.section)
+        self._still, self._scale = None, 0.0
         if display.warp is not None and shown.n_points:
+            self._still, self._scale = shown, display.warp
             shown = warp(shown, display.warp)
         self.drawn = shown
 
@@ -273,7 +431,7 @@ class ResultsScene:
         flat = mesh.bounds[4] == mesh.bounds[5]
         if display.warp is not None or display.section.kind != "none":
             self.plotter.add_mesh(
-                _outline(mesh),
+                self._outline(mesh),
                 color="gray",
                 line_width=1,
                 name=OUTLINE_ACTOR,
@@ -309,7 +467,8 @@ class ResultsScene:
             )
             bar.SetVerticalTitleSeparation(10)  # the title's letters touch the numbers
             if display.arrows and field.vector:
-                self._draw_arrows(shown, field, mesh.length)
+                largest = display.span.largest if display.span is not None else None
+                self._draw_arrows(shown, field, mesh.length, largest)
         self.plotter.set_background("white")
         if not keep_camera:
             if flat:
@@ -329,7 +488,31 @@ class ResultsScene:
         if render:
             self.plotter.render()
 
-    def _draw_arrows(self, shown: Any, field: ResultField, length: float) -> None:
+    def swing(self, factor: float) -> None:
+        """Move what is drawn to ``factor`` times its displacement (a mode's oscillation).
+
+        Only the points move, so it is fast; the colours stay those of the whole shape. Nothing
+        happens if the geometry is not drawn deformed.
+        """
+        if self._still is None:
+            return
+        self.drawn.points = (
+            self._still.points + factor * self._scale * self._still.point_data[DISPLACEMENT]
+        )
+        self.plotter.render()
+
+    def _outline(self, mesh: Any) -> Any:
+        """Return the original geometry's edges, found once while the points stay the same."""
+        import numpy as np
+
+        points = np.asarray(mesh.points)
+        if self._outlined is None or not np.array_equal(self._outlined[0], points):
+            self._outlined = points, _outline(mesh)
+        return self._outlined[1]
+
+    def _draw_arrows(
+        self, shown: Any, field: ResultField, length: float, longest: float | None
+    ) -> None:
         import numpy as np
         import pyvista as pv
 
@@ -340,8 +523,8 @@ class ResultsScene:
         vectors[:, : array.shape[1]] = array
         vectors = vectors[::step]
         size = np.linalg.norm(vectors, axis=1)
-        largest = float(size.max(initial=0.0))
-        if largest <= 0.0:
+        largest = longest or float(size.max(initial=0.0))
+        if largest <= 0.0 or not size.any():
             return
         points = pv.PolyData(np.asarray(source.points)[::step])
         points["direction"] = vectors
