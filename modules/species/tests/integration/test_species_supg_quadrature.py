@@ -1,13 +1,16 @@
 """Quadrature degree of the SUPG terms of species transport (CLAUDE.md, rule 6).
 
-- **Degrees:** the SUPG terms share one, the largest UFL estimates for the parts of
-  the strong residual without tau, plus the degree of the data of tau + 2 (0 if
-  they are constant on each cell); the other terms, a degree fixed by the model
-  and a residual that reads the field of another physics keep UFL's estimate.
+- **Degrees:** all the volume terms share one, the largest UFL estimates for the parts
+  of the strong residual times v or u . grad v, plus the degree of the data of tau + 2 (0 if
+  they are constant on each cell) and the Jacobian's on curved cells; the field of
+  another physics counts with its own degree, though a coupled group builds the
+  forms on P1 placeholders.
 - **Against a degree 30 rule**, the solution changes by a small part of its
   discretisation error, for a Poiseuille profile and a rotation with the
   production of the exact solution in the model file, at cell Péclet numbers up to
-  the hundreds, with a first-order reaction, a stiff one included.
+  the hundreds, with a first-order reaction, a stiff one included; for a rotation in
+  a ring of curved cells; and for a stiff reaction whose rate reads a P2 temperature
+  in a monolithic group.
 - **MMS in space of a transient step** with the SUPG mass: the solution is linear
   in time, which Crank-Nicolson integrates exactly. L2 rates p + 1.
 - **Mass balance** of a channel and of a pipe with a Poiseuille profile and a
@@ -156,9 +159,9 @@ def _degrees(form: Any) -> list[int | None]:
 
 @pytest.mark.parametrize(
     ("velocity", "degree", "shared"),
-    [  # the largest of transport and storage, plus deg(u . grad v) and deg(tau)
-        (CONSTANT, 1, 1),
-        (CONSTANT, 2, 3),
+    [  # the largest of transport and storage, times v or u . grad v, plus deg(tau)
+        (CONSTANT, 1, 2),
+        (CONSTANT, 2, 4),
         (POISEUILLE, 1, 8),
         (POISEUILLE, 2, 10),
         (ROTATION, 1, 5),
@@ -171,9 +174,9 @@ def test_the_supg_terms_share_one_quadrature_degree(
     context, setup, _ = _setup(write_model("degrees", _model(velocity, 2)))
     formulation = SpeciesFenicsxFormulation(degree)
     forms = formulation.stationary(context, setup)
-    # Diffusion, advection and reaction as UFL estimates them, then their SUPG terms.
-    assert _degrees(forms.a) == [None, None, None, shared, shared]
-    assert _degrees(formulation.mass(context, setup, forms.space)) == [None, shared]
+    # Diffusion, advection and reaction, then their SUPG terms.
+    assert _degrees(forms.a) == [shared] * 5
+    assert _degrees(formulation.mass(context, setup, forms.space)) == [shared] * 2
 
 
 def test_sources_and_reactions_count_their_degree(write_model: WriteModel) -> None:
@@ -189,38 +192,71 @@ def test_sources_and_reactions_count_their_degree(write_model: WriteModel) -> No
     formulation = SpeciesFenicsxFormulation(1)
     forms = formulation.stationary(context, setup)
     shared = 5 + 2 + 4  # the source, u . grad v and tau
-    assert [d for d in _degrees(forms.L) if d is not None] == [shared]
+    assert set(_degrees(forms.a)) == set(_degrees(forms.L)) == {shared}
     terms = formulation.nonlinear(context, setup, fem.Function(forms.space))
     assert terms is not None
-    assert _degrees(terms.form) == [None, shared]
+    assert _degrees(terms.form) == [shared] * 2
 
 
-def test_a_fixed_degree_and_the_fields_of_other_physics_keep_the_estimate_of_ufl(
-    write_model: WriteModel,
-) -> None:
-    from dolfinx import fem
-
+def test_a_fixed_degree_is_kept(write_model: WriteModel) -> None:
     fixed = _model(POISEUILLE, 2).replace("{degree: 1}", "{degree: 1, quadrature_degree: 5}")
     context, setup, _ = _setup(write_model("fixed", fixed))
     assert set(_degrees(SpeciesFenicsxFormulation().stationary(context, setup).a)) == {5}
 
-    # A production that reads another species: a coupled group builds the forms on
-    # P1 placeholders and replaces them by fields of any degree afterwards.
+
+@pytest.mark.parametrize("degree_of_the_function", [1, 2], ids=["placeholder", "solved"])
+@pytest.mark.parametrize("in_tau", [False, True])
+def test_the_field_of_another_physics_counts_with_its_own_degree(
+    in_tau: bool, degree_of_the_function: int, write_model: WriteModel
+) -> None:
+    """A coupled group replaces P1 placeholders by the fields after building the forms."""
+    from dolfinx import fem
+
     text = _model(POISEUILLE, 2).replace(
         "    initial:",
-        '      - {type: species_source, production_rate: {expression: "2[1/s]*c_b"}}\n'
+        '      - {type: species_source, production_rate: {expression: "2[m^3/mol/s]*c_b*c_b"}}\n'
         "    initial:",
     )
+    if in_tau:
+        text = text.replace(
+            "diffusivity: 0.01 m^2/s",
+            'diffusivity: {expression: "0.01[m^8/mol^2/s]*c_b*c_b"}',
+        )
     other = (
         "  other:\n    type: species_transport\n    field: c_b\n"
-        "    boundary_conditions:\n"
+        "    discretization: {degree: 2}\n    boundary_conditions:\n"
         "      - {type: concentration, boundaries: fixed, concentration: 1 mol/m^3}\nstudies:"
     )
     context, setup, _ = _setup(write_model("coupled", text.replace("studies:", other)))
-    placeholder = fem.Function(fem.functionspace(context.mesh, ("Lagrange", 1)))
-    context.fields = {"c_b": placeholder}
+    space = fem.functionspace(context.mesh, ("Lagrange", degree_of_the_function))
+    context.fields = {"c_b": fem.Function(space)}
     forms = SpeciesFenicsxFormulation().stationary(context, setup)
-    assert set(_degrees(forms.a)) == set(_degrees(forms.L)) == {None}
+    shared = 4 + 2 + (6 if in_tau else 4)  # c_b^2, u . grad v and tau
+    assert set(_degrees(forms.a)) == set(_degrees(forms.L)) == {shared}
+
+
+def _ring(text: str) -> str:
+    """The model on a ring of curved cells (radii 0.5 m and 1 m), turning at 2 rad/s."""
+    for old, new in (
+        ("rectangle", "annulus"),
+        ("size: [1 m, 1 m]", "inner_radius: 0.5 m\n    outer_radius: 1 m"),
+        ("[xmin, xmax, ymin, ymax]", "[inner, outer]"),
+        (" m}\nmaterials", " m, geometric_order: 2}\nmaterials"),
+        (
+            CONSTANT,
+            'velocity_x: {expression: "-2[1/s]*y"}, velocity_y: {expression: "2[1/s]*x"}',
+        ),
+    ):
+        assert old in text
+        text = text.replace(old, new)
+    return text
+
+
+def test_curved_cells_add_the_degree_of_the_jacobian(write_model: WriteModel) -> None:
+    context, setup, _ = _setup(write_model("ring", _ring(_model(CONSTANT, 4))))
+    forms = SpeciesFenicsxFormulation(1).stationary(context, setup)
+    shared = 2 + 2 + 4 + 2  # u . grad c, u . grad v, tau and the determinant (x is quadratic)
+    assert _degrees(forms.a) == [shared] * 5
 
 
 # ---------------------------------------------------------------- accuracy
@@ -286,6 +322,100 @@ def test_the_supg_quadrature_error_is_a_small_part_of_the_discretisation_error(
     print(f"SUPG quadrature {velocity} k={rate} P{degree}: {change:.2e} of {error:.2e}")
     assert error < 1.0  # mol/m^3: the model's production is that of the exact solution
     assert change < 1e-3 * error
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_the_supg_quadrature_error_is_small_on_curved_cells(
+    degree: int, write_model: WriteModel
+) -> None:
+    """c = 5 sin(2 pi (r - 0.5)) (1 + x / 2r), zero on both circles."""
+    import ufl
+    from dolfinx.fem.petsc import LinearProblem
+
+    text = _ring(_model(CONSTANT, 12)).replace("0.01 m^2/s", "0.0001 m^2/s")
+    context, setup, _ = _setup(write_model("ring_accuracy", text))
+    formulation = SpeciesFenicsxFormulation(degree)
+    forms = formulation.stationary(context, setup)
+    x = ufl.SpatialCoordinate(context.mesh)
+    r = ufl.sqrt(x[0] ** 2 + x[1] ** 2)
+    exact = 5 * ufl.sin(2 * ufl.pi * (r - 0.5)) * (1 + x[0] / (2 * r))
+    velocity = ufl.as_vector([-2 * x[1], 2 * x[0]])
+    gradient = ufl.grad(exact)
+    production = ufl.dot(velocity, gradient) - ufl.div(1e-4 * gradient) + 2 * exact
+    v = ufl.TestFunction(forms.space)
+    advection = formulation._advection(context, setup)
+    test = formulation._streamline_test(context, setup, advection, v)
+    assert test is not None
+    galerkin = production * v * ufl.dx(domain=context.mesh, metadata={"quadrature_degree": 20})
+    load = galerkin + test.tested(context, production, context.regions())
+    solutions = []
+    for which, a, rhs in (("rule", forms.a, load), ("fine", _fine(forms.a), _fine(load))):
+        solution = LinearProblem(
+            a,
+            rhs,
+            bcs=forms.bcs,
+            petsc_options={"ksp_type": "preonly", "pc_type": "lu"},
+            petsc_options_prefix=f"species_ring_{which}_",
+        ).solve()
+        solutions.append(solution[0] if isinstance(solution, tuple) else solution)
+    error = _l2(context, solutions[1] - exact, degree)
+    change = _l2(context, solutions[0] - solutions[1], degree)
+    print(f"SUPG quadrature on a ring P{degree}: {change:.2e} of {error:.2e}")
+    assert error < 0.5  # mol/m^3
+    assert change < 1e-2 * error
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_a_stiff_rate_that_reads_the_temperature_in_a_coupled_group(
+    degree: int,
+    write_model: WriteModel,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """Michaelis-Menten with Arrhenius' law in a P2 temperature, against a degree 20 rule.
+
+    The temperature is 300 K + 30 K x^2; the heat source names the concentration,
+    times zero, so the two physics form a monolithic group. The boundary value is
+    the equilibrium at 300 K.
+    """
+    grid = [((i + 0.5) / 8, (j + 0.5) / 8) for i in range(8) for j in range(8)]
+    probes = ", ".join(f"p{n}: {{point: [{x} m, {y} m]}}" for n, (x, y) in enumerate(grid))
+    text = _model(POISEUILLE, 12, step="{type: stationary, coupling_strategy: monolithic}")
+    for old, new in (
+        ("0.01 m^2/s", "0.0001 m^2/s, thermal_conductivity: 1 W/(m*K)"),
+        ("{degree: 1}", f"{{degree: {degree}, quadrature_degree: 20}}"),
+        (
+            "{type: reaction, rate_constant: 2.0 1/s}",
+            "{type: michaelis_menten, maximum_rate: 1e3 mol/(m^3*s), "
+            "michaelis_constant: 1 mol/m^3, activation_energy: 25 kJ/mol, "
+            "reference_temperature: 300 K, temperature: {expression: temperature}}\n"
+            "      - {type: species_source, production_rate: 500 mol/(m^3*s)}",
+        ),
+        ("concentration: 0 mol/m^3}\n    sources", "concentration: 1 mol/m^3}\n    sources"),
+        ("    initial: {concentration: 0 mol/m^3}\n", ""),
+        (
+            "studies:\n",
+            "  heat:\n    type: heat_transfer\n    discretization: {degree: 2}\n"
+            "    boundary_conditions:\n      - type: temperature\n        boundaries: fixed\n"
+            '        temperature: {expression: "300[K] + 30[K/m^2]*x^2"}\n    sources:\n'
+            "      - type: heat_source\n        power_density:\n"
+            '          expression: "-60[W/m^3] + 0[W/mol]*concentration"\n'
+            f"probes: {{{probes}}}\nstudies:\n",
+        ),
+    ):
+        assert old in text
+        text = text.replace(old, new)
+    found = []
+    for name, model in (("fine", text), ("rule", text.replace(", quadrature_degree: 20", ""))):
+        path = write_model(f"group_{degree}_{name}", model)
+        report = run(path, path.parent / path.stem)
+        assert report.ok and report.result is not None, [str(p) for p in report.problems]
+        rows = probe_rows(path.parent / path.stem / "main_species_probes.csv")
+        found.append([float(row["concentration [mol/m**3]"]) for row in rows])
+    fine, rule = found
+    change = max(abs(a - b) for a, b in zip(rule, fine, strict=True)) / max(fine)
+    print(f"SUPG quadrature in a group P{degree}: {change:.2e} of the largest, {max(fine):.3g}")
+    assert len(fine) == len(grid)
+    assert change < 1e-3
 
 
 @pytest.mark.parametrize("degree", [1, 2])

@@ -110,6 +110,15 @@ def test_what_is_not_a_sweep_says_so(tmp_path: Path) -> None:
         open_sweep(tmp_path)
 
 
+def test_the_engines_notes_are_shown(tmp_path: Path) -> None:
+    data = json.loads((DATA / "wall_sweep" / "sweep.json").read_text(encoding="utf-8"))
+    data["notes"] = ["effective masses of solid not available at point(s) 1: turned"]
+    (tmp_path / "sweep.json").write_text(json.dumps(data), encoding="utf-8")
+    assert open_sweep(tmp_path).notes[-1] == (
+        "Effective masses of solid not available at point(s) 1: turned."
+    )
+
+
 def test_a_point_without_fields_says_how_to_get_them(tmp_path: Path) -> None:
     folder = tmp_path / "point_003"
     shutil.copytree(DATA / "wall_sweep" / "point_003", folder)

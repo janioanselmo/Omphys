@@ -260,16 +260,18 @@ needs a velocity constant in time. Hence the rule in a transient step whose
 velocity depends on time: SUPG is off by default there ($s = 0$), and an
 explicit $s > 0$ is refused with an error.
 
-*Quadrature.* The stabilisation terms share one quadrature degree, so that the
-parts of $r(c)$ cancel at the same points: the largest degree UFL estimates for
-them without $\tau$, plus the largest degree of $\mathbf{u}$ and $D$ plus 2 (plus 0 where
-both are constant on each cell). Productions, reactions, tables and expressions
+*Quadrature.* With the stabilisation all the volume terms, those tested with $v$
+included, share one quadrature degree, so that the parts of $r(c)$ cancel at the
+same points and a stiff reaction is sampled as finely in both: the largest degree
+UFL estimates for them without $\tau$, plus the largest degree of $\mathbf{u}$ and $D$
+plus 2 (plus 0 where both are constant on each cell). Productions, reactions, tables and expressions
 count their full degree. For a Poiseuille profile it is 8 with P1 and 10 with P2,
 where UFL's own estimate, which adds up every square root, quotient and hyperbolic
-tangent of $\tau$, gives 18 and 20. That estimate still stands when the model gives
-`discretization.quadrature_degree` and when the residual reads the field of another
-physics (a species of a coupled group, for instance). Heat transfer uses the same
-rule ([Heat transfer](heat-transfer.md) explains it).
+tangent of $\tau$, gives 18 and 20. Curved cells add the degree of their Jacobian
+determinant, and the field of another physics (the temperature in a rate, another
+species) counts with the degree of its own `discretization`. A
+`discretization.quadrature_degree` in the model sets the degree of every term. Heat
+transfer uses the same rule ([Heat transfer](heat-transfer.md) explains it).
 
 ### Boundary molar flow
 

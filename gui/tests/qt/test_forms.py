@@ -90,6 +90,22 @@ def test_changing_the_type_rebuilds_the_form(window: MainWindow, qtbot: QtBot) -
     assert labels == ["1. heat_flux"]
 
 
+def test_a_flag_choice_reads_quoted_and_plain_values(qtbot: QtBot) -> None:
+    spec = FieldSpec("f", ("f",), FieldKind.CHOICE, "F", default="true", choices=(True, False))
+    editor = ChoiceEditor(spec)
+    qtbot.addWidget(editor)
+    shown = [editor.combo.itemText(k) for k in range(editor.combo.count())]
+    assert shown[0].endswith("(true)")
+    assert shown[1:] == ["true", "false"]
+    for value in ("false", False):
+        editor.set_value(value)
+        assert editor.combo.currentText() == "false"
+    assert editor.combo.count() == 3
+    with qtbot.waitSignal(editor.committed) as signal:
+        editor.choose(True)
+    assert signal.args == [True]
+
+
 def test_unit_box_converts_the_number(qtbot: QtBot) -> None:
     spec = FieldSpec("t", ("t",), FieldKind.QUANTITY, "T", unit="K", varies_in=("time",))
     editor = QuantityEditor(spec)
