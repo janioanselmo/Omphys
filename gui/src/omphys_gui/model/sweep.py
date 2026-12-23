@@ -73,7 +73,8 @@ class SweepResults:
     points : tuple of SweepPoint
         The points, in order.
     notes : tuple of str
-        What the reader should know: failed points, results that matched nothing.
+        What the reader should know: failed points, results that matched nothing
+        or that the runs could not give.
     """
 
     folder: Path
@@ -154,6 +155,7 @@ def _notes(data: Mapping[str, Any], points: Sequence[SweepPoint]) -> tuple[str, 
     if unmatched:
         names = ", ".join(map(str, unmatched))
         notes.append(f"No result matches {names} (sweep.results).")
+    notes.extend(f"{str(note)[:1].upper()}{str(note)[1:]}." for note in data.get("notes") or ())
     return tuple(notes)
 
 

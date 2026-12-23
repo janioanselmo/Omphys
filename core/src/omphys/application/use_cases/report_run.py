@@ -323,13 +323,14 @@ def _solver_section(engine: Mapping[str, Any]) -> Section:
 
 _SKIPPED = {
     "fields": ("study", "step", "files"),
-    "modes": ("file", *MODAL_MASS_COLUMNS),
+    "modes": ("file", "modal_mass_note", *MODAL_MASS_COLUMNS),
 }
 """Keys of the manifest's lists that the report's tables leave out (``file`` by default)."""
 
 
 def _results_section(manifest: Mapping[str, Any]) -> Section:
     tables: list[Table] = []
+    lines: list[str] = []
     for key, title in (
         ("fields", "Field ranges"),
         ("modes", "Modes (ADR 0028)"),
@@ -342,8 +343,20 @@ def _results_section(manifest: Mapping[str, Any]) -> Section:
             tables.append(records_table(records, skip=_SKIPPED.get(key, ("file",)), title=title))
         if key == "modes":
             tables.extend(_modal_mass_tables(records))
+            lines.extend(_modal_mass_missing(records))
     tables.extend(_matrix_table(m) for m in manifest.get("engine", {}).get("matrices", ()))
-    return Section("Results", (), tuple(tables))
+    return Section("Results", tuple(lines), tuple(tables))
+
+
+def _modal_mass_missing(modes: Iterable[Mapping[str, Any]]) -> list[str]:
+    """One line per eigenfrequency step and physics whose modal mass is not available."""
+    lines = [
+        f"{m.get('physics', '?')}: modal mass (study {m.get('study')}, step {m.get('step')}) "
+        f"not available: {m['modal_mass_note']}"
+        for m in modes
+        if m.get("modal_mass_note")
+    ]
+    return list(dict.fromkeys(lines))
 
 
 def _modal_mass_tables(modes: Iterable[Mapping[str, Any]]) -> list[Table]:
