@@ -335,9 +335,9 @@ class GmshPrimitiveMesher:
             size = [sum(thickness for _, thickness in layers)]
 
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
-            _build(gmsh, spec, size, origin, layers, model)
+            report = _build(gmsh, spec, size, origin, layers, model)
             gmsh.model.mesh.generate(generate)
-            return {}
+            return report
 
         return GmshPlan(dimension, build)
 
@@ -349,11 +349,12 @@ def _build(
     origin: list[float],
     layers: list[tuple[str, float]],
     model: SimulationModel,
-) -> None:
-    """Build the primitive in Gmsh and tag its regions and named sides.
+) -> dict[str, Any]:
+    """Build the primitive in Gmsh, tag its regions and named sides and set the mesh sizes.
 
     ``layers`` (region and thickness in m, along x) describes an interval; it
     is empty for a rectangle or a box, which are the model's single region.
+    Returns the report of the mesh refinements (empty without them).
     """
     dimension = len(size)
     region_tags, boundary_tags, _ = model_tags(model)
@@ -375,7 +376,7 @@ def _build(
             name: [sides[side] for side in side_list] for name, side_list in spec.sides.items()
         }
         set_periodic(gmsh, model, dimension, named, 1e-6 * max(size))
-    apply_mesh_settings(gmsh, model)
+    return apply_mesh_settings(gmsh, model)
 
 
 def _add_layers(

@@ -319,7 +319,7 @@ class GmshCadMesher:
             _check_fits_space(gmsh, cad, dim)
             report = _map(gmsh, cad, entities, region_tags, boundary_tags)
             _map_interfaces(gmsh, cad, model, region_tags, interface_tags)
-            apply_mesh_settings(gmsh, model)
+            report.update(apply_mesh_settings(gmsh, model))
             gmsh.model.mesh.generate(generate)
             return report
 
