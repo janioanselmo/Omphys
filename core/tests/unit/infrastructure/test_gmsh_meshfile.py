@@ -57,7 +57,10 @@ def test_valid_source_is_parsed(tmp_path: Path, msh: Path) -> None:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"mesh": "wall.cdb"}, "expected a mesh file .msh, .inp, .vtk, .vtu, got '.cdb'"),
+        (
+            {"mesh": "wall.cdb"},
+            "expected a mesh file .msh, .inp, .bdf, .nas, .vtk, .vtu, got '.cdb'",
+        ),
         ({"cell_data": "material"}, "geometry.source.cell_data"),
         ({"mesh": "missing.msh"}, "file not found"),
         ({"unit": "s"}, "geometry.source.unit"),

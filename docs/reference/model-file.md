@@ -728,7 +728,13 @@ ordinary field of the physics' space. The formulations do not change.
   translations and rotations, periodic and antiperiodic; several constraints on
   one physics (a cell periodic in x and y, a sector periodic along its axis: a
   target edge or corner follows the one source edge or corner; their targets
-  must be planar); serial and MPI.
+  must be planar); eigenvalue steps (`eigenfrequency`, with `prestress: previous` too,
+  `eigenvalue` and `buckling`), whose modes are those that satisfy the constraint: a
+  cell or a sector does not give the modes of the whole body that vary from one
+  cell to the next in another way; serial and MPI.
+- **`antiperiodic: true` with `prestress: previous` or `buckling`** is refused: the
+  stress of the previous step changes sign from one side to the other, so the
+  prestressed body does not repeat itself; model the whole period.
 - **On the rotation axis** a node is its own image: a scalar is free there
   (zero when antiperiodic), and a displacement can only be along the axis (zero in
   2D).
@@ -747,7 +753,7 @@ ordinary field of the physics' space. The formulations do not change.
   them this adds an error of a lower order than quadratic elements have (measured
   on a sector: L² rate about 1.5 instead of 3, H¹ about 0.9 instead of 2; linear
   elements keep theirs). Mesh the two sides alike when that matters.
-- **Refused with a message, for now:** eigenvalue steps, coupled physics,
+- **Refused with a message, for now:** coupled physics,
   mixed formulations, physics with non-local terms, fields broken on contact
   interfaces.
 - Meshes read from a file are used as given: when the two sides do not match,
@@ -918,6 +924,15 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
+| `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
+
+`line_search: basic` is for a run that stops with "the backtracking line search
+found no step that lowers the residual", or that runs out of iterations with
+the residual hardly falling, as with fast reactions close to equilibrium. It has no protection against a step that makes things worse, so
+some problems that converge by default fail with it (surface radiation from a
+bad start). It applies to every Newton solve of the step: one physics, coupled
+groups (`segregated` and `monolithic`) and the continuation. The manifest
+records it in `engine.newton_line_search`.
 
 Without `absolute_tolerance`, Newton's method has no absolute test (ADR 0029):
 it stops when the residual has fallen by `relative_tolerance` or when its step
@@ -991,7 +1006,8 @@ in `manifest.json` under `modes` (eigenvalue in SI, frequency or decay rate,
 relative residual). `normalization: mass` (the default) scales each mode so that
 `φᵀ M φ = 1` (a displacement mode is then in 1/√kg); `max` makes its largest
 nodal value 1. The sign makes the largest value positive. Modes of repeated
-eigenvalues (symmetric parts) are any basis of their eigenspace.
+eigenvalues (symmetric parts) are any basis of their eigenspace; every copy counts as one
+of the `modes` asked for.
 
 ### Buckling steps
 
@@ -1112,6 +1128,10 @@ the full revolution. The columns are empty for `eigenvalue` and `buckling` steps
   follows the sign of the mode as written, which is arbitrary.
 - Modes of **repeated** (or nearly equal) frequencies are any basis of their
   eigenspace, so only the *sum* of their effective masses has a meaning.
+- With a periodic constraint that is a plain translation the masses are those of the
+  cell modelled. With a rotation or `antiperiodic: true` the columns are empty, and a note says
+  so: a rigid translation does not satisfy such a constraint, and what the whole body
+  answers to it does not follow from its sector.
 - An unsupported body has all its mass in the rigid modes (add them up) and none
   in the elastic ones.
 
@@ -1559,6 +1579,7 @@ A physics may offer choices among named alternatives, made once per setup under
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
 | `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
+| `laminar_flow` | `inertia` | `"true"` (Navier-Stokes), `"false"` (Stokes flow); write the quotes, or YAML reads a boolean; see the [theory page](../theory/laminar-flow.md) |
 | `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
@@ -1882,8 +1903,8 @@ geometry:
 
 ### Mesh file of another program
 
-`mesh` also takes an Abaqus input file (`.inp`) and a VTK unstructured grid (`.vtk`, `.vtu`).
-All of the section above holds for them, with these differences:
+`mesh` also takes an Abaqus input file (`.inp`), Nastran bulk data (`.bdf`, `.nas`) and a VTK
+unstructured grid (`.vtk`, `.vtu`). All of the section above holds for them, with these differences:
 
 ```yaml
 geometry:
@@ -1900,6 +1921,7 @@ geometry:
 | Format | Regions | Boundaries |
 | --- | --- | --- |
 | `.inp` | element sets (`ELSET`) | surfaces of element faces (`*SURFACE` with `S1` to `S4`, `SPOS`, `SNEG`), or element sets of facets |
+| `.bdf`, `.nas` | property numbers (PID), as `"3"` | property numbers of elements one dimension lower (bars in 2D, shells in 3D) |
 | `.vtk`, `.vtu` | values of an integer cell array, as `"3"` | values of the same array on cells one dimension lower |
 
 - `cell_data: material` names the array of a VTK file; it is required when the file has more
@@ -1911,6 +1933,10 @@ geometry:
   Materials, sections, loads and steps are skipped, and the run lists them. A
   keyword that could change the mesh or its sets, such as `*TIE` or `*INCLUDE`, is an error
   with its line.
+- Of a Nastran file, the names that some programs write in comments are not read. Grid points
+  must be in the basic coordinate system. Loads, materials and properties are skipped, and the
+  run lists them; any other card that is not read, such as `CHEXA`, `RBE2` or `INCLUDE`, is an
+  error with its line.
 - Nodes at the same place are not merged: the cells there are not connected. The run says
   how many there are.
 - Other formats are refused; save the mesh in one of these from the program that made it.
@@ -2213,6 +2239,11 @@ model's coordinates (`traction_x`, `displacement_r`, ...); see the
 [theory page](../theory/solid-mechanics.md). A `traction` or a `pressure` may
 share a boundary with a `prescribed_displacement` (a loaded roller): the load acts
 on the free components, and its part along the fixed ones goes to the reaction.
+
+For laminar flow (`laminar_flow`), the velocities, the pressures and the sources may
+vary in space; the coordinates of `pressure_point` are constants. The time is accepted by
+the format but only stationary steps are solved yet. See the
+[theory page](../theory/laminar-flow.md).
 
 For species transport (`species_transport`), the boundary values, the velocity, the
 rate constants and the production may vary in space and time; the diffusivity of the

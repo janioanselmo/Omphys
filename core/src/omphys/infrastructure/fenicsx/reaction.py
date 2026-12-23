@@ -48,6 +48,14 @@ flow :math:`K_{yx} \partial_x u`, so this shows on a rotated slab held on every
 face (``test_clamped_rotated_slab_shares_corner_reactions_by_convention``):
 each face 6 % to 12 % off on 0.25 m cells, the total zero to round-off.
 
+With the flow density ``density`` (:math:`f(u_h)`, from the solution) the shared nodes
+are attributed by what each boundary contributes: boundary :math:`b` gets
+:math:`t_b = \int_{\Gamma_b} f(u_h) \varphi_i \, ds`, and only what is left,
+:math:`-R(u_h; \varphi_i) - \sum_b t_b`, is split equally. The total is the same, the
+other nodes keep their reaction, and the value is exact where the discrete density is
+(Poiseuille flow). It matters where the density has a large part of one boundary only,
+such as the pressure on an inlet next to a wall (ADR 0033).
+
 In a transient step the residual is that of the last step of the θ scheme,
 :math:`m(u^{n+1} - u^n, v)/\Delta t + \theta R(u^{n+1}; v) + (1 - \theta)
 R(u^n; v)`: backward Euler gives the flow at the final instant with the
@@ -90,7 +98,11 @@ from omphys.infrastructure.fenicsx.context import FenicsxContext
 
 
 def boundary_reactions(
-    context: FenicsxContext, residual: Any, bcs: Sequence[Any], component: int | None = None
+    context: FenicsxContext,
+    residual: Any,
+    bcs: Sequence[Any],
+    component: int | None = None,
+    density: Any = None,
 ) -> list[tuple[str, float]]:
     """Consistent outward flow through each named boundary, summed over the MPI processes.
 
@@ -107,6 +119,10 @@ def boundary_reactions(
     component : int or None, optional
         For a vector field, the component whose flow is wanted; ``None`` for a
         scalar field.
+    density : Any, optional
+        UFL outward flow density at the solution (with every component), to share
+        out the reaction of a node on several fixed boundaries; equal parts
+        without it.
 
     Returns
     -------
@@ -161,7 +177,18 @@ def boundary_reactions(
     takers[lone] = on[lone]  # fixed off every essential boundary: its named boundaries
     takers &= fixed[:, None]
     counts = np.maximum(takers.sum(axis=1), 1)
-    shares = np.where(takers, (reaction / counts)[:, None], 0.0).sum(axis=0)
+    direct = np.zeros((owned, len(names)))
+    if density is not None:
+        shared = takers & (counts > 1)[:, None]
+        on_shared = comm.allreduce(np.count_nonzero(shared, axis=0), op=MPI.SUM)
+        for index in map(int, np.flatnonzero(on_shared)):
+            form = _weighted(context, ufl.inner(density, test), names[index])
+            vector = fem.assemble_vector(context.form(form))
+            vector.scatter_reverse(la.InsertMode.add)
+            flows = vector.array[: owned * size].reshape(owned, size)[:, c]
+            direct[:, index] = np.where(shared[:, index], flows, 0.0)
+    left = (reaction - direct.sum(axis=1)) / counts
+    shares = np.where(takers, left[:, None] + direct, 0.0).sum(axis=0)
     shares = comm.allreduce(shares, op=MPI.SUM)
 
     one = fem.Function(space)
@@ -175,6 +202,25 @@ def boundary_reactions(
             flow += float(comm.allreduce(float(local), op=MPI.SUM))
         values.append((str(name), flow))
     return values
+
+
+def _weighted(context: FenicsxContext, integrand: Any, name: Identifier) -> Any:
+    """Integral over a boundary, whose facets are tagged 1 so that every boundary has one kernel.
+
+    The tag is part of the signature FFCx compiles by: with the model's own tags the same
+    form would be compiled once per boundary.
+    """
+    import math
+
+    import numpy as np
+    import ufl
+    from dolfinx import mesh as dmesh
+
+    tag, data = context.exterior_subdomain(name)
+    facets = data.find(tag)
+    own = dmesh.meshtags(context.mesh, data.dim, facets, np.ones(len(facets), dtype=np.int32))
+    ds = ufl.Measure("ds", domain=context.mesh, subdomain_data=own, metadata=context.quadrature)(1)
+    return (2 * math.pi * context.radius if context.axisymmetric else 1) * integrand * ds
 
 
 def _component(space: Any, component: int | None) -> tuple[int, int]:

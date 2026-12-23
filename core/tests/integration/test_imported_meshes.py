@@ -1,4 +1,4 @@
-"""Meshes of other programs (``.inp``, ``.vtk``, ``.vtu``) put into Gmsh (ADR 0060).
+"""Meshes of other programs (``.inp``, ``.bdf``, ``.vtk``, ``.vtu``) put into Gmsh (ADR 0060).
 
 - A mesh written by Gmsh to each format has, once read, the same cells, regions and
   boundaries as the ``.msh`` of the same mesh, node by node, for orders 1 and 2.
@@ -17,6 +17,7 @@ import pytest
 from omphys.application.ports.simulation import SimulationError
 from omphys.infrastructure.gmsh.imported import load_imported
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader, mesh_groups
+from omphys.infrastructure.io.meshes import read_mesh
 from omphys.interfaces.api import validate
 
 pytestmark = pytest.mark.integration
@@ -39,12 +40,19 @@ def session() -> Any:
     gmsh.finalize()
 
 
-def _content() -> Content:
-    """Elements of each physical group of the current model, each as the places of its nodes."""
+def _content(near: Any = None) -> Content:
+    """Elements of each physical group of the current model, each as the places of its nodes.
+
+    With ``near``, an array of points, the places are those of the nearest of them, which must
+    be within 1e-8: a file with few digits then compares with the mesh it was written from.
+    """
     tags, x, _ = gmsh.model.mesh.getNodes()
-    places = {
-        int(t): tuple(round(float(c), 9) for c in x[3 * i : 3 * i + 3]) for i, t in enumerate(tags)
-    }
+    x = x.reshape(-1, 3)
+    if near is not None:
+        distance = ((x[:, None, :] - near[None, :, :]) ** 2).sum(axis=2) ** 0.5
+        assert distance.min(axis=1).max() < 1e-8
+        x = near[distance.argmin(axis=1)]
+    places = {int(t): tuple(round(float(c), 9) for c in x[i]) for i, t in enumerate(tags)}
     content: Content = {}
     for dim, tag in gmsh.model.getPhysicalGroups():
         name = gmsh.model.getPhysicalName(dim, tag)
@@ -95,9 +103,13 @@ def test_the_same_mesh_from_every_format(session: Any, tmp_path: Path, order: in
 
     numbers = _two_solids(order)
     expected = _content()
+    points = gmsh.model.mesh.getNodes()[1].reshape(-1, 3)
     cells = {key: len(found) for key, found in expected.items()}
     assert set(cells) == {(3, "base"), (3, "top"), (2, "hot"), (2, "cold")}
     gmsh.write(str(tmp_path / "m.inp"))
+    gmsh.option.setNumber("Mesh.SaveElementTagType", 2)  # the number of the physical group
+    gmsh.option.setNumber("Mesh.BdfFieldFormat", 2)  # large fields; the others have fewer digits
+    gmsh.write(str(tmp_path / "m.bdf"))
     gmsh.option.setNumber("Mesh.SaveAll", 1)
     gmsh.write(str(tmp_path / "m.vtk"))
     reader, writer = vtkUnstructuredGridReader(), vtkXMLUnstructuredGridWriter()
@@ -107,26 +119,59 @@ def test_the_same_mesh_from_every_format(session: Any, tmp_path: Path, order: in
     writer.SetFileName(str(tmp_path / "m.vtu"))
     assert writer.Write() == 1
 
-    for suffix in (".inp", ".vtk", ".vtu"):
+    for file in ("m.inp", "m.bdf", "m.vtk", "m.vtu"):
         gmsh.clear()
-        load_imported(gmsh, tmp_path / f"m{suffix}", 3)
-        found = _content()
+        load_imported(gmsh, tmp_path / file, 3)
+        found = _content(points)
         for (dim, name), elements in expected.items():
-            group = name if suffix == ".inp" else str(numbers[name])
-            assert found[dim, group] == elements, (suffix, name)
-        assert _positive(), suffix
+            group = name if file == "m.inp" else str(numbers[name])
+            assert found[dim, group] == elements, (file, name)
+        assert _positive(), file
+
+
+@pytest.mark.parametrize(
+    ("order", "fields"), [(1, 0), (1, 1), (1, 2), (2, 0), (2, 1)], ids=lambda v: str(v)
+)
+def test_nastran_as_gmsh_reads_it(session: Any, tmp_path: Path, order: int, fields: int) -> None:
+    """Free, small and large fields: the same labels, places, nodes and properties.
+
+    Gmsh's own reader is right for these files (not for order 2 in large fields).
+    """
+    _two_solids(order)
+    gmsh.option.setNumber("Mesh.BdfFieldFormat", fields)
+    gmsh.write(str(tmp_path / "m.bdf"))
+    ours = read_mesh(tmp_path / "m.bdf")
+    gmsh.clear()
+    gmsh.open(str(tmp_path / "m.bdf"))
+    tags, x, _ = gmsh.model.mesh.getNodes()
+    assert {int(t) for t in tags} == set(ours.points)
+    for i, tag in enumerate(tags):
+        assert ours.points[int(tag)] == pytest.approx(tuple(x[3 * i : 3 * i + 3]), abs=1e-12)
+    seen = 0
+    for dim, entity in gmsh.model.getEntities():
+        for kind, labels, nodes in zip(*gmsh.model.mesh.getElements(dim, entity), strict=True):
+            n = gmsh.model.mesh.getElementProperties(kind)[3]
+            for i, label in enumerate(labels):
+                there = [int(k) for k in nodes[n * i : n * (i + 1)]]
+                if n == 10:  # Gmsh has the last two middle nodes the other way round
+                    there[8:] = there[:7:-1]
+                assert ours.elements[int(label)].nodes == tuple(there)
+                assert int(label) in ours.groups[str(entity)]
+                seen += 1
+    assert seen == len(ours.elements)
 
 
 @pytest.mark.parametrize(
     ("file", "names"),
     [
         ("plate.inp", ("Steel", "Copper", "Hot", "Cold")),
+        ("plate.bdf", ("1", "2", "11", "12")),
         ("plate.vtk", ("1", "2", "11", "12")),
         ("plate.vtu", ("1", "2", "11", "12")),
     ],
 )
 def test_files_written_by_hand(session: Any, file: str, names: tuple[str, ...]) -> None:
-    load_imported(gmsh, DATA / file, 2, "material" if file != "plate.inp" else None)
+    load_imported(gmsh, DATA / file, 2, "material" if "vt" in file else None)
     found = _content()
     o, a, b, c, d, e = [
         (float(x), float(y), 0.0) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1), (2, 0), (2, 1))

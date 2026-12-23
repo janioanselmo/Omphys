@@ -40,8 +40,21 @@ studies:
 """
 
 
+def _to_vtu(folder: Path) -> None:
+    """Write ``m.vtk`` as ``m.vtu`` with VTK; Gmsh does not write it."""
+    from vtkmodules.vtkIOLegacy import vtkUnstructuredGridReader
+    from vtkmodules.vtkIOXML import vtkXMLUnstructuredGridWriter
+
+    reader, writer = vtkUnstructuredGridReader(), vtkXMLUnstructuredGridWriter()
+    reader.ReadAllScalarsOn()
+    reader.SetFileName(str(folder / "m.vtk"))
+    writer.SetInputConnection(reader.GetOutputPort())
+    writer.SetFileName(str(folder / "m.vtu"))
+    assert writer.Write() == 1
+
+
 def _write_meshes(folder: Path, order: int) -> dict[str, int]:
-    """Write the mesh to ``.msh``, ``.inp`` and ``.vtk``; return the number of each group."""
+    """Write the mesh to every format; return the number of each group."""
     import gmsh
 
     gmsh.initialize()
@@ -64,8 +77,12 @@ def _write_meshes(folder: Path, order: int) -> dict[str, int]:
         gmsh.model.mesh.setOrder(order)
         gmsh.write(str(folder / "m.msh"))
         gmsh.write(str(folder / "m.inp"))
+        gmsh.option.setNumber("Mesh.SaveElementTagType", 2)  # the number of the group
+        gmsh.option.setNumber("Mesh.BdfFieldFormat", 2)  # large fields
+        gmsh.write(str(folder / "m.bdf"))
         gmsh.option.setNumber("Mesh.SaveAll", 1)
         gmsh.write(str(folder / "m.vtk"))
+        _to_vtu(folder)
         return groups
     finally:
         gmsh.finalize()
@@ -80,9 +97,9 @@ def test_the_solution_does_not_depend_on_the_format(
     comm = MPI.COMM_WORLD
     groups = comm.bcast(_write_meshes(shared_dir, order) if comm.rank == 0 else None, root=0)
     values: dict[str, list[float]] = {}
-    for suffix in ("msh", "inp", "vtk"):
+    for suffix in ("msh", "inp", "bdf", "vtk", "vtu"):
         source: dict[str, Any] = {"mesh": f"m.{suffix}", "unit": "mm"}
-        if suffix == "vtk":
+        if suffix in ("bdf", "vtk", "vtu"):
             source["regions"] = {n: str(groups[n]) for n in ("root", "tip")}
             source["boundaries"] = {n: str(groups[n]) for n in ("wall", "end")}
         text = MODEL.format(source=str(source).replace("'", '"'))
@@ -91,5 +108,6 @@ def test_the_solution_does_not_depend_on_the_format(
         assert report.result is not None
         values[suffix] = [f.maximum for f in report.result.fields]
     assert values["msh"][0] > 1e-7  # it bends
-    assert values["inp"] == pytest.approx(values["msh"], rel=1e-8)
-    assert values["vtk"] == pytest.approx(values["msh"], rel=1e-8)
+    for suffix, found in values.items():
+        tolerance = 1e-7 if suffix == "bdf" else 1e-8  # Gmsh writes it with 10 digits
+        assert found == pytest.approx(values["msh"], rel=tolerance), suffix

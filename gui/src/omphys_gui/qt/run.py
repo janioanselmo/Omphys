@@ -266,12 +266,3 @@ def model_arguments(model_file: Path, sweep: bool, jobs: int = 1) -> list[str]:
 
     arguments = progress_arguments("sweep" if sweep else "run", model_file.name)
     return [*arguments, "--jobs", str(jobs)] if sweep and jobs > 1 else arguments
-
-
-def study_arguments(study_file: Path, jobs: int = 1) -> list[str]:
-    """Return the ``omphys`` arguments of a sensitivity study, from its folder.
-
-    Written here because ``omphys_runner.progress_arguments`` knows only ``run`` and ``sweep``.
-    """
-    many = ["--jobs", str(jobs)] if jobs > 1 else []
-    return ["uq", study_file.name, *many, "--progress", "jsonl"]

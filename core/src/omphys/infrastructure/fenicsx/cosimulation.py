@@ -32,7 +32,6 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
-from importlib.metadata import entry_points
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
@@ -42,6 +41,7 @@ from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.events import SAME_INSTANT, merge_instants
 from omphys.infrastructure.fenicsx.nonlinear import restore, snapshot
+from omphys.infrastructure.plugins.installed import entry_points
 
 COSIMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx.cosimulation"
 """Entry-point group of the participant factories, by co-simulation type."""

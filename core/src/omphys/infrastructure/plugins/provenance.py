@@ -19,7 +19,7 @@ import importlib.util
 import json
 import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from importlib.metadata import Distribution, EntryPoint, PackageNotFoundError, entry_points
+from importlib.metadata import Distribution, EntryPoint, PackageNotFoundError
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,7 @@ from omphys.infrastructure.plugins.coupling_catalog import (
     COSIMULATION_TYPE_ENTRY_POINT_GROUP,
     COUPLING_ENTRY_POINT_GROUP,
 )
+from omphys.infrastructure.plugins.installed import entry_points
 from omphys.infrastructure.plugins.physics_catalog import PHYSICS_ENTRY_POINT_GROUP
 
 CORE_DISTRIBUTION = "omphys"

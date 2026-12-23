@@ -37,24 +37,24 @@ from .engine import (
 from .process import Cancellation, ProcessResult, run_process
 from .progress import Done, InvalidEvent, ProgressEvent, RunError, RunWarning, parse_line
 
-COMMANDS = ("run", "sweep")
+COMMANDS = ("run", "sweep", "uq")
 """The ``omphys`` commands that write progress events."""
 
 
 def progress_arguments(
-    command: Literal["run", "sweep"],
+    command: Literal["run", "sweep", "uq"],
     model_file: str,
     output: str | None = None,
     extra: Sequence[str] = (),
 ) -> list[str]:
-    """Arguments of ``omphys`` that solve a model (or sweep it) with progress events.
+    """Arguments of ``omphys`` that solve a model, a sweep or a study, with progress events.
 
     Parameters
     ----------
-    command : {"run", "sweep"}
-        The ``omphys`` command.
+    command : {"run", "sweep", "uq"}
+        The ``omphys`` command. An engine older than ``uq`` ends with an error and no events.
     model_file : str
-        The model, relative to the working folder.
+        The model (for ``uq``, the study file), relative to the working folder.
     output : str, optional
         The results folder (``-o``); the engine's default when ``None``.
     extra : sequence of str, optional

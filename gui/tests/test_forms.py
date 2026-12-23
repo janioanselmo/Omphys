@@ -112,6 +112,10 @@ def test_model_geometry_mesh_and_study_forms(index: SchemaIndex, examples: Path)
         "cylinder",
         "sphere",
     )
+    data["geometry"]["source"] = {"mesh": "part.vtk", "unit": "mm"}
+    geometry = {spec.path[1:]: spec for spec in form_at(index, data, ("geometry",)).walk()}
+    assert geometry[("source", "unit")].kind is FieldKind.TEXT
+    assert geometry[("source", "cell_data")].kind is FieldKind.TEXT
     mesh = {spec.key: spec for spec in form_at(index, data, ("mesh",)).fields}
     assert mesh["max_size"].kind is FieldKind.TEXT and mesh["max_size"].allows_number
     step = {

@@ -176,6 +176,7 @@ from omphys.domain.study import (
     FieldSplitSettings,
     FieldSplitType,
     LinearSolver,
+    LineSearch,
     Normalization,
     Prestress,
     SolverSettings,
@@ -1668,6 +1669,8 @@ def _solver(doc: SolverDoc | None) -> SolverSettings:
     given = doc.model_dump(exclude_none=True)
     if "linear_solver" in given:
         given["linear_solver"] = LinearSolver(given["linear_solver"])
+    if "line_search" in given:
+        given["line_search"] = LineSearch(given["line_search"])
     if doc.fieldsplit is not None:
         split = doc.fieldsplit
         given["fieldsplit"] = FieldSplitSettings(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -31,16 +32,19 @@ from PySide6.QtWidgets import (
 from omphys_gui.model import uq
 from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.results import SWEEP_FILE, ResultsError
-from omphys_gui.model.uq import MORRIS, SOBOL, Bars, StudyResults, Uncertain
-from omphys_gui.model.validation import Finding, ValidationResult, validate
+from omphys_gui.model.uq import MORRIS, SOBOL, Bars, StudyResults, StudyState, Uncertain
+from omphys_gui.model.validation import Finding
 from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox
 from omphys_gui.qt.plot import Note, PlotPanel
 from omphys_gui.qt.sweep import SweepPanel
-from omphys_gui.qt.workers import ValidationWorker
+from omphys_gui.qt.workers import LatestTask
 from omphys_runner.progress import ProgressEvent
 
 CHECK_MS = 300
-"""Wait after the last edit before the values are checked against the model."""
+"""Wait after the last edit before the study is checked."""
+
+MOST_SAMPLES = 10_000
+"""The end of the samples' box; how many runs are too many is for the check to say."""
 
 MOST_GROUPS = 15
 """Parameters drawn at most, the most important ones; the table has them all."""
@@ -57,7 +61,7 @@ class SamplesBox(QSpinBox):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.powers = False
-        self.setRange(2, uq.MOST_RUNS)
+        self.setRange(2, MOST_SAMPLES)
 
     def stepBy(self, steps: int) -> None:  # noqa: N802 (Qt's name)
         """Go up or down."""
@@ -537,16 +541,15 @@ class StudyPanel(QWidget):
         self._model = model
         self.study: ModelDocument | None = None
         """The study being edited."""
-        self.findings: tuple[Finding, ...] = ()
-        """What the latest check found."""
-        self._generation = 0
+        self.state: StudyState | None = None
+        """What the latest check said; ``None`` before the first one of a study."""
         self._busy = False
-        self._checker = ValidationWorker(self)
+        self._checker = LatestTask("omphys-study", self)
         self._checker.finished.connect(self._checked)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(CHECK_MS)
-        self._timer.timeout.connect(self._check_values)
+        self._timer.timeout.connect(self._request_check)
 
         self.title = QLabel(self)
         self.title.setTextFormat(Qt.TextFormat.PlainText)
@@ -584,6 +587,16 @@ class StudyPanel(QWidget):
 
     # ------------------------------------------------------------------ the study
     @property
+    def findings(self) -> tuple[Finding, ...]:
+        """What the latest check found."""
+        return () if self.state is None else self.state.findings
+
+    @property
+    def runs(self) -> int:
+        """How many times the study solves the model, by the latest check."""
+        return 0 if self.state is None else self.state.runs
+
+    @property
     def modified(self) -> bool:
         """Whether the study has changes not saved."""
         return self.study is not None and self.study.modified
@@ -597,6 +610,7 @@ class StudyPanel(QWidget):
     def show_study(self, study: ModelDocument | None) -> None:
         """Edit a study."""
         self.study = study
+        self.state = None
         self.editor.show_study(study)
         self.pages.setCurrentIndex(0)
         self.check()
@@ -607,43 +621,43 @@ class StudyPanel(QWidget):
         self._show_state()
 
     def check(self) -> None:
-        """Check the study: its shape now, its values against the model in the worker."""
-        self._generation += 1
-        self.findings = () if self.study is None else uq.check_study(self.study, self._model())
+        """Check the study soon, in the worker; until then the latest check stays shown."""
+        self._checker.drop()
+        self._timer.stop()
         self.editor.mark(self.findings)
         self._show_state()
         if self.study is not None:
             self._timer.start()
 
     def check_now(self) -> bool:
-        """Check everything before a run, waiting for it; return whether the study can run."""
-        study, model = self.study, self._model()
-        if study is None:
+        """Check the study before a run, waiting for it; return whether it can run."""
+        call = self._check()
+        if call is None:
             return False
         self._timer.stop()
-        self._generation += 1
-        found = uq.check_study(study, model)
-        if not found:
-            result = validate(uq.probe_text(study, model), model.base_folder)
-            found = uq.probe_findings(study, result)
-        self.findings = found
-        self.editor.mark(found)
-        self._show_state()
-        return not found
+        self._checker.drop()
+        self._take(call())
+        return not self.findings
 
-    def _check_values(self) -> None:
-        study, model = self.study, self._model()
-        if study is None or self.findings:
-            return
-        self._checker.request(
-            self._generation, uq.probe_text(study, model), model.base_folder, model.title
-        )
+    def _check(self) -> Callable[[], StudyState] | None:
+        """Return the check of the study and the model as they are now."""
+        if self.study is None:
+            return None
+        model = self._model()
+        return partial(uq.check_study, self.study.text, model.text, self.study.base_folder)
 
-    def _checked(self, generation: int, result: ValidationResult) -> None:
-        if generation != self._generation or self.study is None:
-            return
-        self.findings = uq.probe_findings(self.study, result)
-        self.editor.mark(self.findings)
+    def _request_check(self) -> None:
+        call = self._check()
+        if call is not None:
+            self._checker.request(call)
+
+    def _checked(self, number: int, state: object) -> None:
+        if number == self._checker.number and isinstance(state, StudyState):
+            self._take(state)
+
+    def _take(self, state: StudyState) -> None:
+        self.state = state
+        self.editor.mark(state.findings)
         self._show_state()
 
     def _edited(self) -> None:
@@ -665,11 +679,14 @@ class StudyPanel(QWidget):
             return
         name = study.path.name if study.path is not None else ""
         self.title.setText(f"{name}*" if study.modified else name)
-        runs, block = uq.runs_of(study), uq.block_of(study)
+        state, runs = self.state, self.runs
         self.run_button.setText(
             self.tr("R&un study ({0} runs)").format(runs) if runs else self.tr("R&un study")
         )
-        self.run_button.setEnabled(not self._busy and not self.findings)
+        self.run_button.setEnabled(not self._busy and runs > 0)
+        if state is None:
+            self.size_label.setText(self.tr("Checking the study..."))
+            return
         if self.findings:
             mark = SEVERITY_MARKS["error"]
             lines = [
@@ -680,7 +697,7 @@ class StudyPanel(QWidget):
             return
         self.size_label.setText(
             self.tr("{0} runs of the model: {1} samples of {2} runs each.").format(
-                runs, study.value(("samples",)), block
+                runs, state.samples, runs // state.samples
             )
         )
 
