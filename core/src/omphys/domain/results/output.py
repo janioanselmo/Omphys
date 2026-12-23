@@ -153,6 +153,10 @@ class OutputSettings:
     region_integrals : tuple of RegionIntegral, optional
         Expressions integrated over regions at every output instant (ADR 0041);
         unique names. None by default.
+    boundary_series : bool, optional
+        Also give the boundary quantities (flows, reactions, forces) of transient steps
+        at every output instant, not only at the end of the step; off by default (each
+        instant costs an assembly per boundary).
 
     Raises
     ------
@@ -165,6 +169,7 @@ class OutputSettings:
     acceleration: bool = False
     region_aggregates: tuple[str, ...] = ()
     region_integrals: tuple[RegionIntegral, ...] = ()
+    boundary_series: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

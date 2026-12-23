@@ -9,7 +9,7 @@ thrown away. It is published through a temporary distribution, as a module would
   adaptive steps, and a quasi-static physics (a stationary problem at each instant).
 - Repeated windows change nothing, bit for bit on one process: the checkpoint is
   complete, for a linear and a nonlinear physics, adaptive steps and state variables; the
-  outputs see only the accepted iterations.
+  outputs, the boundary series included, see only the accepted iterations.
 
 Also run under ``mpirun -n 2``.
 """
@@ -406,6 +406,7 @@ def test_repeated_windows_change_nothing(
         adaptive=", adaptive: {tolerance: 1e-4}" if adaptive else "",
     )
     model, mesh = _model(shared_dir, text)
+    model = replace(model, output=replace(model.output, boundary_series=True))
     shared = _co_simulated(model, reads)
     once = Loopback(_named(reads), window=0.5, end=2.0)
     publish(once)
@@ -420,11 +421,19 @@ def test_repeated_windows_change_nothing(
     entry = repeated.info["co_simulation"]
     assert (entry["windows"], entry["iterations"], entry["iterations_max"]) == (4, 12, 3)
     assert ("newton_iterations_repeated" in entry) == ("newton_iterations" in straight.info)
+    ours, theirs = repeated.result.boundary_series, straight.result.boundary_series
+    assert [(s.name, s.boundary) for s in ours] == [(s.name, s.boundary) for s in theirs]
+    assert len(ours) == 4
+    for one, other in zip(ours, theirs, strict=True):  # evaluated before the window is accepted
+        assert one.outputs == other.outputs == tuple(0.25 * k for k in range(1, 9))
+        assert (one.times, one.intervals) == (other.times, other.intervals)
+        size = max(map(abs, other.values))
+        assert one.values == pytest.approx(other.values, rel=0, abs=1e3 * allowed * (1 + size))
     if extra:
-        [ours] = [f for f in repeated.result.fields if f.name == "cure"]
-        [theirs] = [f for f in straight.result.fields if f.name == "cure"]
-        assert ours.minimum == pytest.approx(theirs.minimum, rel=allowed, abs=allowed)
-        assert ours.maximum == pytest.approx(theirs.maximum, rel=allowed, abs=allowed)
+        [cured] = [f for f in repeated.result.fields if f.name == "cure"]
+        [expected] = [f for f in straight.result.fields if f.name == "cure"]
+        assert cured.minimum == pytest.approx(expected.minimum, rel=allowed, abs=allowed)
+        assert cured.maximum == pytest.approx(expected.maximum, rel=allowed, abs=allowed)
 
 
 def test_steps_land_on_windows_that_do_not_divide_the_span_step(

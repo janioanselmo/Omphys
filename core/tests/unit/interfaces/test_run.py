@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
+    BoundarySeries,
     FieldSummary,
     MeshedGeometry,
     ProbeSummary,
@@ -243,6 +244,57 @@ def test_boundary_lines_name_the_step_only_when_there_are_several() -> None:
     flow = BoundaryQuantity("main", 1, "heat", "heat_flow", "hot", "W", -2.5)
     assert _boundary_lines([flow]) == ["heat.heat_flow through hot: -2.5 W"]
     assert _boundary_lines([]) == []
+
+
+class SeriesSolver(FakeSolver):
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        result = super().solve(model, mesh, output_dir)
+        file = output_dir / "main_heat_boundaries.csv"
+        place = ("main", 1, "heat")
+        series = (
+            BoundarySeries(*place, "heat_flow", "joint", "W", ("a", "b"), file, (0.5,), (1.0,),
+                           (1.0,), (3.0,)),
+            BoundarySeries(*place, "net_radiation", "left", "W", None, file, (1.0,), (1.0,),
+                           (None,), (4.0,)),
+        )  # fmt: skip
+        return replace(result, boundary_series=series)
+
+
+def test_boundary_series_go_to_the_manifest(
+    model_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api, "GmshMesher", FakeMesher)
+    monkeypatch.setattr(api, "FenicsxSolverBackend", SeriesSolver)
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["run", str(model_file), "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    common = {
+        "study": "main",
+        "step": 1,
+        "physics": "heat",
+        "unit": "W",
+        "file": "main_heat_boundaries.csv",
+        "outputs_s": [1.0],
+    }
+    flow, radiation = manifest["boundary_series"]
+    assert flow == {
+        **common,
+        "name": "heat_flow",
+        "boundary": "joint",
+        "from": "a",
+        "to": "b",
+        "times_s": [0.5],
+        "intervals_s": [1.0],
+        "values": [3.0],
+    }
+    assert radiation == {
+        **common,
+        "name": "net_radiation",
+        "boundary": "left",
+        "times_s": [1.0],
+        "values": [4.0],
+    }
 
 
 class LesionSolver(FakeSolver):

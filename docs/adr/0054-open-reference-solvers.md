@@ -197,4 +197,5 @@ Capabilities the FESTIM cases use and Omphys lacks, found on the way:
    that depends on `temperature` (Sieverts' law under a computed temperature) and a `molar_flux`
    that depends on `concentration` (recombination): "it may vary in: space, time".
 5. The flow through a boundary at every output instant (`boundary_quantities` holds the end of each
-   step of the study only; the case uses one step per instant).
+   step of the study only; the case used one step per instant). Done on 2026-12-23 with
+   `output.boundary_series`, which the case now uses.
