@@ -1,0 +1,342 @@
+r"""Declarative description of laminar incompressible flow (ADR 0033).
+
+Strong form, for the velocity :math:`\mathbf{u}` (m/s) and the pressure :math:`p`
+(Pa) of a Newtonian fluid of density :math:`\rho` (kg/m³) and dynamic viscosity
+:math:`\mu` (Pa·s), with a body force :math:`\mathbf{f}` (N/m³):
+
+.. math::
+
+    \rho (\mathbf{u} \cdot \nabla) \mathbf{u} - \nabla \cdot \boldsymbol{\sigma}
+    = \mathbf{f}, \qquad \nabla \cdot \mathbf{u} = 0, \qquad
+    \boldsymbol{\sigma} = -p \mathbf{I} + \mu (\nabla \mathbf{u} + \nabla \mathbf{u}^T).
+
+The option ``inertia: "false"`` drops the convective term (Stokes flow). Spaces:
+plane 2D, 3D and 2D axisymmetric without swirl. Taylor-Hood elements: ``degree``
+is that of the velocity (2 or 3), the pressure has one less. Stationary studies.
+
+Conditions: ``wall`` (no slip, or a moving wall), ``inlet_velocity`` (by component,
+or ``normal_velocity`` into the domain), ``outlet`` (undisturbed outflow at a given
+pressure), ``pressure`` (normal stress :math:`-p_0 \mathbf{n}`), ``symmetry`` and
+``slip`` (:math:`\mathbf{u} \cdot \mathbf{n} = 0`, no tangential traction) and
+``pressure_point`` (the pressure at one point, when every boundary prescribes the
+velocity and the pressure is otherwise fixed only up to a constant). A boundary
+without a condition is free of stress. Vector data are given by component with the
+coordinate names of the model's space (``velocity_x``, ``force_density_z``). The
+weak form lives in ``omphys_flow.infrastructure.fenicsx``; this module is pure Python.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+from omphys.domain.expressions import Dependence
+from omphys.domain.geometry import Space
+from omphys.domain.physics import (
+    BoundaryCondition,
+    BoundaryConditionKind,
+    BoundaryConditionType,
+    FieldRank,
+    FieldVariable,
+    Finding,
+    ParameterSpec,
+    PhysicsInterface,
+    PhysicsOption,
+    PhysicsSetup,
+    Source,
+    SourceType,
+)
+from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
+
+AXES = ("x", "y", "z", "r")
+"""Every component name a vector parameter may carry; :func:`components` says which apply."""
+
+SPACE = frozenset({Dependence.SPACE})
+SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
+
+
+def components(space: Space) -> tuple[str, ...]:
+    """Names of the velocity components in a model's space: its coordinate names.
+
+    Raises
+    ------
+    InvariantViolationError
+        For a 1D model: a flow needs at least two dimensions.
+    """
+    if space is Space.LINE:
+        msg = "laminar flow needs a 2d, 2d_axisymmetric or 3d model, not 1d"
+        raise InvariantViolationError(msg)
+    return space.coordinates
+
+
+def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec:
+    return ParameterSpec(Identifier(name), unit, description=description, **kw)  # type: ignore[arg-type]
+
+
+def _vector(
+    prefix: str, unit: str, what: str, varies_in: frozenset[Dependence] = SPACE_TIME
+) -> tuple[ParameterSpec, ...]:
+    """Return the optional components ``<prefix>_x``, ``_y``, ``_z`` and ``_r`` of a vector."""
+    return tuple(
+        _spec(
+            f"{prefix}_{axis}",
+            unit,
+            f"{what}, {axis} component.",
+            required=False,
+            varies_in=varies_in,
+        )
+        for axis in AXES
+    )
+
+
+BOUNDARY_CONDITIONS = (
+    BoundaryConditionType(
+        Identifier("wall"),
+        BoundaryConditionKind.DIRICHLET,
+        _vector("wall_velocity", "m/s", "Velocity of a moving wall"),
+        description=(
+            "No slip: the fluid has the velocity of the wall, zero unless given; "
+            "components left out are zero."
+        ),
+    ),
+    BoundaryConditionType(
+        Identifier("inlet_velocity"),
+        BoundaryConditionKind.DIRICHLET,
+        (
+            *_vector("velocity", "m/s", "Prescribed velocity"),
+            _spec(
+                "normal_velocity",
+                "m/s",
+                "Speed into the domain, normal to a flat boundary (negative leaves).",
+                required=False,
+                varies_in=SPACE_TIME,
+            ),
+        ),
+        description=(
+            "Prescribed velocity: by component (those left out are zero) or as "
+            "normal_velocity; a profile is an expression in the coordinates."
+        ),
+    ),
+    BoundaryConditionType(
+        Identifier("outlet"),
+        BoundaryConditionKind.NEUMANN,
+        (
+            _spec(
+                "pressure",
+                "Pa",
+                "Pressure p0 at the outlet; 0 Pa when left out.",
+                required=False,
+                varies_in=SPACE_TIME,
+            ),
+        ),
+        description=(
+            "Undisturbed outflow (do-nothing): (-p I + mu grad u) n = -p0 n, which a "
+            "fully developed flow satisfies."
+        ),
+    ),
+    BoundaryConditionType(
+        Identifier("pressure"),
+        BoundaryConditionKind.NEUMANN,
+        (_spec("pressure", "Pa", "Pressure p0 on the boundary.", varies_in=SPACE_TIME),),
+        description="Normal stress: (-p I + mu (grad u + grad u^T)) n = -p0 n.",
+    ),
+    BoundaryConditionType(
+        Identifier("symmetry"),
+        BoundaryConditionKind.DIRICHLET,
+        (),
+        description="Symmetry plane: no normal velocity, no tangential traction.",
+    ),
+    BoundaryConditionType(
+        Identifier("slip"),
+        BoundaryConditionKind.DIRICHLET,
+        (),
+        description="Frictionless wall: no normal velocity, no tangential traction.",
+    ),
+    BoundaryConditionType(
+        Identifier("pressure_point"),
+        BoundaryConditionKind.NEUMANN,
+        (
+            *_vector("point", "m", "Position of the point", frozenset()),
+            _spec("pressure", "Pa", "Pressure at the point; 0 Pa when left out.", required=False),
+        ),
+        description=(
+            "Pressure at one point of the fluid (point_x, point_y, ...), for a flow whose "
+            "velocity is prescribed on every boundary; give it on any one of them."
+        ),
+        with_essential=True,
+    ),
+)
+
+SOURCES = (
+    SourceType(
+        Identifier("body_force"),
+        _vector("force_density", "N/m**3", "Body force per unit volume"),
+        description="Body force per unit volume f; components left out are zero.",
+    ),
+    SourceType(
+        Identifier("gravity"),
+        _vector("acceleration", "m/s**2", "Gravitational acceleration"),
+        description="Weight rho g, with the material's density; components left out are zero.",
+    ),
+)
+
+MATERIAL_PROPERTIES = (
+    _spec(
+        "dynamic_viscosity",
+        "Pa*s",
+        "Dynamic viscosity mu.",
+        minimum=Quantity.of(0, "Pa*s"),
+        exclusive_minimum=True,
+        varies_in=SPACE,
+    ),
+    _spec(
+        "density",
+        "kg/m**3",
+        "Density rho, for the inertia and gravity; not needed by Stokes flow without gravity.",
+        required=False,
+        minimum=Quantity.of(0, "kg/m**3"),
+        exclusive_minimum=True,
+        needed_by_transient=True,
+        varies_in=SPACE,
+    ),
+)
+
+VECTOR_PREFIXES = {
+    "wall": "wall_velocity",
+    "inlet_velocity": "velocity",
+    "pressure_point": "point",
+    "body_force": "force_density",
+    "gravity": "acceleration",
+}
+"""Prefix of the vector components of each condition and source."""
+
+STRESSES = frozenset({"outlet", "pressure"})
+"""Conditions that set the normal stress of a boundary: one per boundary."""
+
+
+def flow_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Check a setup against the model's space (``PhysicsInterface.rules``).
+
+    Refuses a 1D model, a component the space does not have, an
+    ``inlet_velocity`` without any velocity or with both forms, a boundary with
+    both ``outlet`` and ``pressure``, more than one ``pressure_point`` and one
+    without all of its coordinates.
+    """
+    if space is Space.LINE:
+        yield Finding("laminar flow needs a 2d, 2d_axisymmetric or 3d model, not 1d")
+        return
+    axes = components(space)
+    groups: tuple[tuple[str, tuple[BoundaryCondition | Source, ...]], ...] = (
+        ("boundary_conditions", setup.boundary_conditions),
+        ("sources", setup.sources),
+    )
+    for where, items in groups:
+        for index, item in enumerate(items):
+            prefix = VECTOR_PREFIXES.get(str(item.type))
+            if prefix is None:
+                continue
+            for name in map(str, item.parameters.names):
+                axis = name.removeprefix(f"{prefix}_")
+                if axis != name and axis not in axes:
+                    yield Finding(
+                        f"{item.type} gives {name}, but the components of a {space.value} "
+                        f"model are {', '.join(axes)}",
+                        (where, index, name),
+                    )
+    yield from _inlets(setup.boundary_conditions, axes)
+    yield from _stresses(setup.boundary_conditions)
+    yield from _points(setup.boundary_conditions, axes)
+
+
+def _inlets(
+    conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]
+) -> Iterator[Finding]:
+    """Check that each ``inlet_velocity`` gives components or a normal velocity, not both."""
+    for index, condition in enumerate(conditions):
+        if str(condition.type) != "inlet_velocity":
+            continue
+        by_component = [a for a in axes if f"velocity_{a}" in condition.parameters]
+        normal = "normal_velocity" in condition.parameters
+        if by_component and normal:
+            yield Finding(
+                "inlet_velocity gives normal_velocity and components; give one or the other",
+                ("boundary_conditions", index),
+            )
+        elif not by_component and not normal:
+            yield Finding(
+                "inlet_velocity gives no velocity; give normal_velocity or some of "
+                + ", ".join(f"velocity_{a}" for a in axes),
+                ("boundary_conditions", index),
+            )
+
+
+def _stresses(conditions: tuple[BoundaryCondition, ...]) -> Iterator[Finding]:
+    """Refuse two conditions on the normal stress of one boundary."""
+    taken: dict[Identifier, Identifier] = {}
+    for index, condition in enumerate(conditions):
+        if str(condition.type) not in STRESSES:
+            continue
+        for boundary in condition.boundaries:
+            if boundary in taken:
+                yield Finding(
+                    f"boundary {boundary} has {taken[boundary]} and {condition.type}; both "
+                    "set its normal stress: keep one",
+                    ("boundary_conditions", index),
+                )
+            taken[boundary] = condition.type
+
+
+def _points(
+    conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]
+) -> Iterator[Finding]:
+    """Check that there is at most one ``pressure_point``, with every coordinate."""
+    found = [(i, c) for i, c in enumerate(conditions) if str(c.type) == "pressure_point"]
+    for index, condition in found:
+        missing = [f"point_{a}" for a in axes if f"point_{a}" not in condition.parameters]
+        if missing:
+            yield Finding(
+                f"pressure_point needs {', '.join(missing)}", ("boundary_conditions", index)
+            )
+    if len(found) > 1:
+        yield Finding(
+            "more than one pressure_point: the velocity leaves the pressure free by one "
+            "constant, which one point fixes",
+            ("boundary_conditions", found[1][0]),
+        )
+
+
+VELOCITY = FieldVariable(
+    Identifier("velocity"),
+    "m/s",
+    rank=FieldRank.VECTOR,
+    description="Velocity.",
+    initial_varies_in=SPACE,
+)
+PRESSURE = FieldVariable(
+    Identifier("pressure"), "Pa", description="Pressure.", initial_varies_in=SPACE
+)
+
+INERTIA = PhysicsOption(
+    Identifier("inertia"),
+    ("true", "false"),
+    "true",
+    description=(
+        "Whether the convective term rho (u . grad) u is kept (Navier-Stokes) or neglected "
+        "(Stokes flow, for a Reynolds number well below 1)."
+    ),
+)
+
+LAMINAR_FLOW = PhysicsInterface(
+    name=Identifier("laminar_flow"),
+    description=(
+        "Laminar incompressible flow of a Newtonian fluid, stationary: Navier-Stokes, or "
+        "Stokes with inertia false; plane 2D, 3D and 2D axisymmetric without swirl."
+    ),
+    variables=(VELOCITY, PRESSURE),
+    boundary_condition_types=BOUNDARY_CONDITIONS,
+    source_types=SOURCES,
+    material_properties=MATERIAL_PROPERTIES,
+    degrees=(2, 3),
+    rules=(flow_rules,),
+    options=(INERTIA,),
+)
+"""The physics ``laminar_flow``; ``degree`` is that of the velocity (Taylor-Hood)."""
