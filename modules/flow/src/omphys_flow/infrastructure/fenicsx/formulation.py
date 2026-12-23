@@ -59,8 +59,10 @@ system has a solution; a larger one is an error.
 **Boundary quantities.** ``volumetric_flow``, :math:`\int \mathbf{u} \cdot \mathbf{n} \,
 ds` (positive leaving), and ``force_<axis>``, the force the fluid exerts on the
 boundary, :math:`-\int \boldsymbol{\sigma} \mathbf{n} \, ds`, from the residual of the
-momentum equations (drag and lift on a body). dolfinx and ufl are imported inside the
-methods.
+momentum equations (drag and lift on a body). At an edge or corner shared by two
+boundaries with a given velocity the residual gathers the force on both: it is shared out
+by the stress :math:`\boldsymbol{\sigma}(\mathbf{u}_h, p_h) \mathbf{n}` on each.
+dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
@@ -223,12 +225,16 @@ class FlowFenicsxFormulation:
         import ufl
 
         measure = context.boundary_measure_unit
-        flow = ufl.dot(u[0], ufl.FacetNormal(context.mesh))
+        velocity, pressure = u
+        n = ufl.FacetNormal(context.mesh)
+        flow = ufl.dot(velocity, n)
+        mu = context.material_field("dynamic_viscosity")
+        push = pressure * n - 2 * mu * ufl.dot(ufl.sym(ufl.grad(velocity)), n)  # -sigma n
         items: list[BoundaryIntegrand | BoundaryReaction] = [
             BoundaryIntegrand("volumetric_flow", FLOW_UNITS[measure], flow)
         ]
         items.extend(
-            BoundaryReaction(f"force_{axis}", FORCE_UNITS[measure], component=i)
+            BoundaryReaction(f"force_{axis}", FORCE_UNITS[measure], component=i, density=push)
             for i, axis in enumerate(self.axes(context))
         )
         return items

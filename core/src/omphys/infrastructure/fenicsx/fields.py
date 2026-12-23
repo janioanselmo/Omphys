@@ -686,7 +686,7 @@ def _boundary_quantities(
         sign = -1.0 if item.inward else 1.0
         found.extend(
             (item.name, b, item.unit, sign * v + 0.0, None, None)
-            for b, v in boundary_reactions(context, residual, fixed, item.component)
+            for b, v in boundary_reactions(context, residual, fixed, item.component, item.density)
         )
         found.extend(
             (item.name, b, item.unit, sign * v + 0.0, None, (leaves, enters))

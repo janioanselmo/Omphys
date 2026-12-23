@@ -110,15 +110,14 @@ with `_pressure`), probes and summaries. On each boundary the manifest gives
   $-\int \boldsymbol{\sigma} \mathbf{n} \, ds$ (N; N/m in `2d`), from the residual of the
   discrete equations: drag and lift.
 
-```{admonition} Force on a wall that touches an inlet
-:class: warning
-
-The equations at a corner belong to both boundaries, and the residual there is split
-equally between them. The force of a wall next to an `inlet_velocity` is therefore off by
-about $h \, p / 4$ per shared corner, with $h$ the facet size, and that includes the
-*level* of the pressure. The sum over the boundaries is exact. A body surrounded by fluid
-shares nothing, and neither does a wall between two `outlet` boundaries.
-```
+At an edge or corner shared by two boundaries with a given velocity (a wall next to an
+`inlet_velocity`) the residual gathers the force on both. It is shared out by the stress
+of the solution, $\boldsymbol{\sigma}(\mathbf{u}_h, p_h) \mathbf{n}$, integrated over
+the facets of each, and what is left is split equally. The sum over the boundaries is
+exact in any case. The force on one of them is exact for Poiseuille flow, and otherwise as
+good as the stress at the corner: where that is singular (a moving wall against a fixed
+one, a uniform inlet against a wall) compare two meshes. A body surrounded by fluid shares
+nothing.
 
 ## Verification
 
@@ -143,7 +142,7 @@ and $k$ (pressure, $L^2$).
 
 - Poiseuille flow in a channel, driven by its profile or by the pressure at two outlets,
   with and without inertia: maximum velocity, pressure drop $12 \mu U L / H^2$, flow
-  rate, and the force on the walls in the pressure-driven case;
+  rate and force on the walls;
 - the same flow in 3D between slip planes, and in half a channel inclined by 30°, whose
   symmetry plane uses Nitsche's method;
 - Poiseuille flow in a pipe (axisymmetric): $8 \mu U L / R^2$, flow rate and wall force;
