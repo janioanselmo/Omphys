@@ -41,6 +41,13 @@ dependencies = [
     "typer>=0.15",
 ]
 
+# uq: sensitivity studies, omphys uq (ADR 0058): SALib (MIT), imported late in infrastructure/uq.
+# fluids: real-fluid properties, omphys fluid (ADR 0059): CoolProp (MIT), imported late in
+# infrastructure/fluids.
+[project.optional-dependencies]
+fluids = ["coolprop>=8.0"]
+uq = ["salib>=1.6"]
+
 [project.scripts]
 omphys = "omphys.interfaces.cli.main:app"
 

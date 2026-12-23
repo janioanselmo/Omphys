@@ -108,10 +108,29 @@ jobs:
       # The runner's unit tests on Windows too: stopping a run's process tree differs there.
       - run: uv run pytest runner/tests -p no:pytest-qt -m "not integration"
 
+  # The same tests as in one job, in parts that run at the same time (one job took 37 min). A part
+  # runs its folders in series and with MPI; the part `rest` runs every folder no other part names,
+  # so a new module is tested without a change here. The check that protects main is
+  # `integration-result`, below.
   integration:
-    name: Integration tests (FEniCSx)
+    name: Integration, ${{ matrix.part }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: heat
+            folders: modules/heat/tests
+          - part: solid, bio
+            folders: modules/solid/tests modules/bio/tests
+          - part: multiphysics, electric
+            folders: modules/multiphysics/tests modules/electric/tests
+          - part: rest
+            folders: ""
     env:
+      FOLDERS: ${{ matrix.folders }}
+      # The folders of the parts above: what `rest` leaves out.
+      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests
       # MPICH (conda-forge) talks through UCX, which tried the RDMA card (Azure MANA) some
       # runners have and failed with "Address not valid" in MPI_Init: the job died now and then
       # with code 143 within a second (08/12/2026). Shared memory and TCP only.
@@ -129,8 +148,19 @@ jobs:
           environment-file: conda-lock.yml
           environment-name: omphys
           cache-environment: true
-      - run: pip install -e ./core -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio
-      - run: python -m pytest -m integration -q
+      - run: pip install -e "./core[uq]" -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio
+      - name: Integration tests
+        run: |
+          if [ -n "$FOLDERS" ]; then
+            python -m pytest -m integration -q $FOLDERS
+          else
+            ignored=()
+            for dir in $ELSEWHERE; do
+              test -d "$dir" || { echo "::error::$dir does not exist"; exit 1; }
+              ignored+=("--ignore=$dir")
+            done
+            python -m pytest -m integration -q "${ignored[@]}"
+          fi
       - name: Integration tests with MPI (2 processes)
         # One mpirun per test folder: in a single run of ~880 tests both processes aborted inside
         # dolfinx (create_mesh, locate_dofs) at ~75-85 % of the run, at different tests, on PRs
@@ -141,7 +171,15 @@ jobs:
         run: |
           set +e
           status=0
-          for dir in core/tests modules/*/tests integrations/freecad_workbench/tests; do
+          if [ -n "$FOLDERS" ]; then
+            chosen=$FOLDERS
+          else
+            chosen=""
+            for dir in core/tests modules/*/tests integrations/freecad_workbench/tests; do
+              [[ " $ELSEWHERE " == *" $dir "* ]] || chosen="$chosen $dir"
+            done
+          fi
+          for dir in $chosen; do
             echo "::group::mpirun -n 2 pytest $dir"
             mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider "$dir"
             rc=$?
@@ -152,3 +190,30 @@ jobs:
             fi
           done
           exit "$status"
+      - name: The GUI against the engine (Qt offscreen)
+        if: matrix.part == 'rest'
+        # Versions of uv.lock, so a new release of Qt does not break the job. --no-deps: what they
+        # need is listed here or comes from conda (Gmsh, VTK, PyVista, matplotlib), which pip must
+        # not replace. Last, so that the other steps run without Qt and pytest-qt.
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+          pip install --no-deps PySide6-Essentials==6.12.1 shiboken6==6.12.1 pyvistaqt==0.14.1 QtPy==2.4.3 \
+            ruamel.yaml==0.19.1 pytest-qt==4.5.0 -e ./runner -e ./gui
+          timeout 600 python -m pytest gui/tests -m integration -q
+
+  integration-result:
+    # The name is the check the branch protection of main requires.
+    name: Integration tests (FEniCSx)
+    needs: integration
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.integration.result }}
+        run: |
+          echo "integration parts: $RESULT"
+          test "$RESULT" = success

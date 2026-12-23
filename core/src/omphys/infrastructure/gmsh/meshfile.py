@@ -17,7 +17,8 @@ and the boundaries (one dimension lower)::
           hot_face: Inner               # physical group "Inner"
 
 Every cell must belong to a region, and boundary groups must lie on the outer
-surface (conditions on faces between cells come later). ``mesh.max_size`` and
+surface (conditions on faces between cells come later). The cells are simplices
+of first or second order (curved), all of one order. ``mesh.max_size`` and
 ``mesh.min_size`` do not apply: the file's mesh is used as it is. The mapping is
 reported in the run manifest. Gmsh, dolfinx and mpi4py are imported inside the
 functions.
@@ -37,17 +38,22 @@ from omphys.application.dto.convert import quantity
 from omphys.application.dto.schema import OneOrList
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
+from omphys.domain.geometry.mesh_spec import SUPPORTED_GEOMETRIC_ORDERS
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.common import (
+    GEOMETRIC_ORDER,
     GmshPlan,
     check_mesh_settings,
     mesh_plan,
     model_tags,
     outer_boundary_names,
+    refuse_periodic,
     tag_interfaces,
 )
+from omphys.infrastructure.gmsh.curved import refuse_folded, region_cells
+from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, malformed
 
 _SIMPLICES = {1: "Line", 2: "Triangle", 3: "Tetrahedron"}
 """Gmsh element family of the simplex of each dimension."""
@@ -100,35 +106,29 @@ def parse_mesh_source(
     try:
         spec = MeshFileSource.model_validate(source)
     except ValidationError as error:
-        first = error.errors()[0]
-        where = ".".join(str(p) for p in first["loc"])
-        msg = f"geometry.source.{where}: {first['msg']}"
-        raise SimulationError(msg) from error
+        raise malformed(error, source) from error
     path = Path(spec.mesh)
     if not path.is_absolute():
         path = base_dir / path
     if path.suffix.lower() != ".msh":
         msg = f"geometry.source.mesh: expected a Gmsh .msh file, got {path.suffix!r}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "mesh"))
     if not path.is_file():
         msg = f"geometry.source.mesh: file not found: {path}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "mesh"))
     scale = 1.0
     if spec.unit is not None:
         try:
             scale = quantity(f"1 {spec.unit}").require_dimension("m", name="unit").si_value
         except DomainError as error:
             msg = f"geometry.source.unit: {error}"
-            raise SimulationError(msg) from error
+            raise SimulationError(msg, (*SOURCE, "unit")) from error
     for what, declared, given in (
         ("regions", model.geometry.region_names, spec.regions),
         ("boundaries", outer_boundary_names(model), spec.boundaries),
         ("interfaces", model.geometry.interface_names, spec.interfaces),
     ):
-        unknown = sorted(set(given) - {str(name) for name in declared})
-        if unknown:
-            msg = f"geometry.source.{what} names undeclared {what}: {', '.join(unknown)}"
-            raise SimulationError(msg)
+        check_declared(what, declared, given)
     return MeshFile(spec, path, scale)
 
 
@@ -144,7 +144,7 @@ class GmshMeshFileReader:
         ------
         SimulationError
             If the source is invalid, a group is missing, a cell has no region,
-            the elements are not first-order simplices, a boundary group is not
+            the elements are not simplices of one order (first or second), a boundary group is not
             on the outer surface, or (2d_axisymmetric) the mesh reaches r < 0.
         """
         plan = self.plan(model, source, base_dir)
@@ -176,33 +176,71 @@ class GmshMeshFileReader:
             raise SimulationError(msg)
         spec = parse_mesh_source(model, source, base_dir)
         check_mesh_settings(model)
+        if model.mesh.refinements:
+            msg = "mesh.refinements do not apply to a ready-made mesh, which is used as it is"
+            raise SimulationError(msg, ("mesh", "refinements"))
         dimension = model.geometry.space.dimension
         region_tags, boundary_tags, interface_tags = model_tags(model)
         restricted = {name: interface_tags[name] for name in spec.spec.interfaces}
 
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
-            gmsh.open(str(spec.path))
-            _check_elements(gmsh, dimension, spec)
-            return _map(gmsh, spec, dimension, region_tags, boundary_tags, restricted, model)
+            try:
+                gmsh.open(str(spec.path))
+            except Exception as error:  # Gmsh raises a bare Exception
+                msg = f"cannot read {spec.path.name}: {error}"
+                raise SimulationError(msg, (*SOURCE, "mesh")) from error
+            order = _check_elements(gmsh, dimension, spec, model)
+            report = _map(gmsh, spec, dimension, region_tags, boundary_tags, restricted, model)
+            if order == 1:
+                return report
+            cells = region_cells(gmsh, dimension, region_tags.values())
+            refuse_folded(gmsh, dimension, cells, (*SOURCE, "mesh"), scale=spec.scale)
+            return {**report, "geometric_order": order}
 
         selectors = {name: groups for name, groups in spec.spec.interfaces.items()}
-        return GmshPlan(dimension, build, selectors, spec.scale)
+        return GmshPlan(dimension, build, selectors, spec.scale, ready_made=True)
 
 
-def _check_elements(gmsh: Any, dimension: int, spec: MeshFile) -> None:
-    """Raise unless the cells are first-order simplices of the model's dimension."""
+def _check_elements(gmsh: Any, dimension: int, spec: MeshFile, model: SimulationModel) -> int:
+    """Return the order of the cells, which must be simplices of the model's dimension.
+
+    The file decides the order: second-order cells are read as they are, also
+    without ``mesh.geometric_order: 2``, which no file of first-order cells meets.
+
+    Raises
+    ------
+    SimulationError
+        For other elements, orders above 2 or mixed, or second-order cells
+        with periodic constraints.
+    """
     types = gmsh.model.mesh.getElementTypes(dimension)
     if not len(types):
         msg = f"{spec.path.name} has no elements of dimension {dimension}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "mesh"))
+    simplex = _SIMPLICES[dimension]
+    orders: set[int] = set()
     for kind in types:
         name, _, order, *_ = gmsh.model.mesh.getElementProperties(kind)
-        if order != 1 or not str(name).startswith(_SIMPLICES[dimension]):
+        if order not in SUPPORTED_GEOMETRIC_ORDERS or not str(name).startswith(simplex):
             msg = (
-                f"{spec.path.name} has {name} elements; only first-order "
-                f"{_SIMPLICES[dimension].lower()}s are supported for now"
+                f"{spec.path.name} has {name} elements; only first- and second-order "
+                f"{simplex.lower()}s are supported for now"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "mesh"))
+        orders.add(int(order))
+    if len(orders) > 1:
+        msg = f"{spec.path.name} mixes first- and second-order {simplex.lower()}s; use one order"
+        raise SimulationError(msg, (*SOURCE, "mesh"))
+    found = orders.pop()
+    if found < model.mesh.geometric_order:
+        msg = (
+            f"{spec.path.name} has first-order (straight) cells, and a ready-made mesh is used "
+            "as it is: write it with second-order cells or leave geometric_order out"
+        )
+        raise SimulationError(msg, GEOMETRIC_ORDER)
+    if found > 1:
+        refuse_periodic(model, (*SOURCE, "mesh"))
+    return found
 
 
 def _elements(gmsh: Any, dim: int, tag: int) -> int:
@@ -271,7 +309,7 @@ def _map(
                     f"{', '.join(missing)} of dimension {dim} in {spec.path.name}; "
                     f"groups: {available}"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, (*SOURCE, kind, name))
             entities = sorted({e for g in wanted for e in groups[g]})
             for entity in entities:
                 if entity in owner and owner[entity] != name:
@@ -279,7 +317,7 @@ def _map(
                         f"mesh entity ({dim}, {entity}) is in both {kind} "
                         f"{owner[entity]} and {name}"
                     )
-                    raise SimulationError(msg)
+                    raise SimulationError(msg, (*SOURCE, kind, name))
                 owner[entity] = name
             chosen[kind][name] = entities
             entries[name] = {
@@ -296,7 +334,7 @@ def _map(
                     f"{cells} cell(s) of {spec.path.name} belong to no region; "
                     "put them in a physical group of a region"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, (*SOURCE, "regions"))
     boundary_of = {e: n for n, entities in chosen["boundaries"].items() for e in entities}
     for name, entities in chosen["interfaces"].items():
         shared = sorted(set(entities) & set(boundary_of))
@@ -305,7 +343,7 @@ def _map(
                 f"mesh entity ({dimension - 1}, {shared[0]}) is in both boundary "
                 f"{boundary_of[shared[0]]} and interface {name}"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "interfaces", name))
     gmsh.model.removePhysicalGroups()
     for name, tag in region_tags.items():
         gmsh.model.addPhysicalGroup(dimension, chosen["regions"][name], tag, name=name)
@@ -338,7 +376,7 @@ def _check_outer(meshed: MeshedGeometry, boundary_tags: Mapping[str, int]) -> No
                 "on the outer surface: declare facets between two regions under "
                 "geometry.interfaces"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "boundaries", name))
 
 
 def _check_radius(meshed: MeshedGeometry) -> None:
@@ -356,7 +394,7 @@ def _check_radius(meshed: MeshedGeometry) -> None:
             "a 2d_axisymmetric mesh must lie at r >= 0 (x is the radius); "
             f"it reaches r = {low:g} m"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "mesh"))
 
 
 @dataclass(frozen=True, slots=True)

@@ -17,6 +17,7 @@ from omphys_gui.model.geometry import (
     Preview,
     Proposal,
     add_boundary,
+    add_interfaces,
     declared,
     import_source,
     outcome_from_json,
@@ -395,3 +396,32 @@ def test_a_model_that_does_not_validate_is_previewed_from_its_geometry(tmp_path:
     assert not failed.ok and failed.geometry_only
     assert failed.problems[0].location == ("geometry", "regions")
     assert failed.problems[0].line == 5
+
+
+@needs_gmsh
+def test_regions_that_touch_without_an_interface_are_found(examples: Path) -> None:
+    model = examples / "thermal" / "layered_plate" / "model.yaml"
+    document = ModelDocument.open(model)
+    before = set(model.parent.iterdir())
+    outcome = run_preview(document.text, model, model.parent, saved=True)
+    assert outcome.preview is not None, outcome.problems
+    assert set(model.parent.iterdir()) == before  # the probe model is gone
+    (pair,) = outcome.preview.touching
+    assert pair.between == ("plate", "insulation")
+    assert {outcome.preview.entity[c] for c in pair.cells} == {6}  # the face they share
+    add_interfaces(document, [("joint", pair.between)])
+    assert "joint: {between: [plate, insulation]}" in document.text
+    assert "# STEP faces have no names" in document.text
+    again = run_preview(document.text, None, model.parent, saved=False)
+    assert again.preview is not None, again.problems
+    assert again.preview.touching == ()
+    assert again.preview.cells_named("interfaces", "joint") == pair.cells
+
+
+def test_interfaces_with_a_bad_name_write_nothing() -> None:
+    document = ModelDocument("geometry:\n  regions: [a, b, c]\n  boundaries: [left]\n")
+    text = document.text
+    for names in (("ab", "left"), ("ab", "ab"), ("ab", "")):
+        with pytest.raises(DocumentError):
+            add_interfaces(document, [(names[0], ("a", "b")), (names[1], ("b", "c"))])
+        assert document.text == text

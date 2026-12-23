@@ -111,6 +111,34 @@ def convert(number: str, source: str, target: str) -> str | None:
     return f"{float(converted):.12g}"
 
 
+def spacing(start: str, stop: str, parts: int) -> str | None:
+    """Return the step that goes from ``start`` to ``stop`` in ``parts`` equal parts.
+
+    In the unit of ``start``; between two temperatures in degC it is a difference, in K.
+    ``None`` when one is not a value with a unit, or they do not fit.
+
+    Examples
+    --------
+    >>> spacing("5 cm", "20 cm", 3)
+    '5 cm'
+    >>> spacing("20 degC", "30 degC", 2)
+    '5 K'
+    """
+    first, last = split_quantity(start), split_quantity(stop)
+    if first is None or last is None or parts < 1:
+        return None
+    registry = _registry()
+    try:
+        unit = first.unit or "dimensionless"
+        shifted = registry.Quantity(0.0, unit).to_base_units().magnitude != 0.0
+        unit = "K" if shifted else unit
+        ends = [registry.Quantity(float(e.number), e.unit or unit).to(unit) for e in (first, last)]
+        step = (ends[1].magnitude - ends[0].magnitude) / parts
+    except Exception:  # noqa: BLE001 (pint raises many kinds for an unknown or unfit unit)
+        return None
+    return f"{step:.12g} {'K' if shifted else first.unit}".strip()
+
+
 def unit_choices(unit: str) -> tuple[str, ...]:
     """Return the units offered for a field whose SI unit is ``unit``, that one first."""
     first = display_unit(unit)

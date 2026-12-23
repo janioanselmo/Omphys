@@ -20,6 +20,8 @@ check are skipped without them.
 | [`radiant_oven_reference`](radiant_oven_reference/README.md) | Independent reference solution (private tables) | Temperatures and heat flows of a closed radiant cavity (surface-to-surface radiation, ADR 0022 test 13), stationary and transient |
 | [`capacitor_fringing_reference`](capacitor_fringing_reference/README.md) | NGSolve (open, below) | Capacitance matrix, charges, energies, potential and field of a disc capacitor with fringing field and two dielectrics (`electrostatics`, axisymmetric) |
 | [`plate_hole_reference`](plate_hole_reference/README.md) | NGSolve (open, below) | Reaction, displacements and stresses of a finite plate with a hole, plane stress and plane strain |
+| [`hydrogen_permeation_reference`](hydrogen_permeation_reference/README.md) | Series and FESTIM (open, below) | Downstream flow of hydrogen through a slab, with and without a trap (`species_transport`, trapped hydrogen as a second species) |
+| [`hydrogen_thermal_diffusivity_reference`](hydrogen_thermal_diffusivity_reference/README.md) | Manufactured solution and FESTIM's published error (open, below) | Hydrogen diffusion with an Arrhenius diffusivity in a temperature gradient solved by `heat_transfer` |
 
 ## Open references (ADR 0054)
 
@@ -37,6 +39,8 @@ comparisons never read the private tables of the internal reference.
 | [`petri_electrodes_reference`](petri_electrodes_reference/README.md#open-reference-scikit-fem-adr-0054) | scikit-fem 12.0.2 | current, potential and temperature rise at the probes, on the same meshes; example (fictitious) parameters |
 | [`capacitor_fringing_reference`](capacitor_fringing_reference/README.md#open-reference-ngsolve-adr-0054) | NGSolve 6.2.2608 (ASC Report 30/2014; Netgen: [DOI 10.1007/s007910050004](https://doi.org/10.1007/s007910050004)) | capacitance matrix, charges, energies, potential and field at points; each code on its own meshes |
 | [`plate_hole_reference`](plate_hole_reference/README.md#open-reference-ngsolve-adr-0054) | NGSolve 6.2.2608 | reaction, displacements, von Mises stress; circular hole and the polygon of the Omphys mesh |
+| [`hydrogen_permeation_reference`](hydrogen_permeation_reference/README.md#open-reference-festim-adr-0054) | FESTIM 1.4.2 ([DOI 10.1016/j.ijhydene.2024.03.184](https://doi.org/10.1016/j.ijhydene.2024.03.184)), run by hand in an environment of its own | downstream flow at seven instants, same meshes and steps |
+| [`hydrogen_thermal_diffusivity_reference`](hydrogen_thermal_diffusivity_reference/README.md#open-reference-festim-adr-0054) | FESTIM 1.4.2, and the value printed in its V&V book ([hdl 1721.1/156690.3](https://hdl.handle.net/1721.1/156690.3)) | L2 error against the manufactured solution, same meshes |
 
 Each case is a folder `<name>/` with `model.yaml` (or a model template), a comparison
 script, a `README.md` that follows this template and, kept out of git, the reference's

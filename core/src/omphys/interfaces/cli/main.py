@@ -62,6 +62,8 @@ from omphys.interfaces.api import (
     validate,
     verify,
 )
+from omphys.interfaces.cli.fluid import fluid_command
+from omphys.interfaces.cli.uq import uq_command
 
 app = typer.Typer(
     name="omphys",
@@ -420,6 +422,9 @@ def sweep_command(
     typer.echo(f"    summary in {report.output_dir}: sweep.csv, sweep.json")
     if not report.ok:
         raise typer.Exit(code=1)
+
+
+app.command(name="uq")(uq_command)
 
 
 @app.command(name="verify")
@@ -845,6 +850,9 @@ def _mapping_lines_of_source(report: Mapping[str, Any]) -> list[str]:
     if "note" in report:
         lines.append(str(report["note"]))
     return lines
+
+
+app.command(name="fluid")(fluid_command)
 
 
 @app.command()

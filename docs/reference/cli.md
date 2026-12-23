@@ -22,9 +22,11 @@ Open, modular multiphysics simulation for STEM.
 | `validate` | command | | Check a model file completely (shape, units, names, materials) without solving it. |
 | `run` | command | | Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json. |
 | `sweep` | command | | Solve a model at every point of its sweep block (ADR 0031). |
+| `uq` | command | | Rank uncertain parameters by their effect on the results: Sobol or Morris (ADR 0058). |
 | `verify` | command | | Check the convergence rates of a physics with a manufactured solution (ADR 0026). |
 | `report` | command | | Write a report of a run from its manifest, without solving again (ADR 0047). |
 | `bench` | command | | Run the benchmarks the modules declare and check them (ADR 0047, RF-11). |
+| `fluid` | command | | Write a material file with a real fluid's properties, tabulated in temperature (ADR 0059). |
 | `cad` | command | | List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's groups. |
 | `mesh` | command | | Build a model's geometry with the names the solver uses, without solving (ADR 0036). |
 | `schema` | command | | Print the JSON Schema of model files, for editor autocompletion. |
@@ -98,6 +100,26 @@ Every point is validated first, then solved as omphys run with the point's param
 | `--progress` | `<jsonl>` | none | Also write progress events to standard error, one JSON object per line (jsonl), for a GUI or script; see the progress events reference. |
 | `--help` | | | Show the help of this command and exit. |
 
+### `omphys uq`
+
+```text
+omphys uq [OPTIONS] {study}
+```
+
+Rank uncertain parameters by their effect on the results: Sobol or Morris (ADR 0058).
+
+The study file gives distributions to parameters of a model; every sample is solved as a point of omphys sweep (sweep.csv, sweep.json, one folder per point) and the sensitivity indices, with confidence intervals, go to uq.csv and uq.json. Finished samples are not solved again. Needs SALib: pip install "omphys\[uq\]".
+
+| Parameter | Type | Default | Help |
+| --- | --- | --- | --- |
+| `study` | `<path>` | required | Study file (YAML); it names the model file. \[required\] |
+| `-o, --output` | `<path>` | none | Study folder (default: results/\<study file name\> by the file). |
+| `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
+| `-j, --jobs` | `<int range>` | `1` | Samples solved at once, each a serial process with one core: keep it below the free cores (default 1: one after another). \[default: 1; x\>=1\] |
+| `--restart` | `<bool>` | off | Solve every sample again, even finished ones. |
+| `--progress` | `<jsonl>` | none | Also write progress events to standard error, one JSON object per line (jsonl), for a GUI or script; see the progress events reference. |
+| `--help` | | | Show the help of this command and exit. |
+
 ### `omphys verify`
 
 ```text
@@ -150,6 +172,28 @@ A run case is solved as omphys run and each check compares a manifest value (pro
 | `--list` | `<bool>` | off | List the cases without running them. |
 | `--quick` | `<bool>` | off | Only the cases marked quick (seconds each). |
 | `-o, --output` | `<path>` | `omphys-bench` | Folder for the runs, \<output\>/\<module\>/\<case\>. \[default: omphys-bench\] |
+| `--help` | | | Show the help of this command and exit. |
+
+### `omphys fluid`
+
+```text
+omphys fluid [OPTIONS] {fluid}
+```
+
+Write a material file with a real fluid's properties, tabulated in temperature (ADR 0059).
+
+Density, heat capacity, thermal conductivity and viscosity at one pressure come from CoolProp; the table points follow from the tolerance, and the file records the source, the equations' references and the error measured. A range that boils or crosses the critical region is refused. Needs CoolProp: pip install "omphys\[fluids\]"; running a model does not.
+
+| Parameter | Type | Default | Help |
+| --- | --- | --- | --- |
+| `fluid` | `<str>` | required | Pure or pseudo-pure fluid of CoolProp, e.g. Water, Air, R744. \[required\] |
+| `-p, --pressure` | `<str>` | required | Absolute pressure, e.g. '1 atm'. \[required\] |
+| `-t, --temperature <str,str>...` | `<str,str>` | required | Lowest and highest temperature, e.g. '280 K' '370 K'. \[required\] |
+| `--tolerance` | `<float>` | `0.001` | Largest relative error of the interpolation between table points. \[default: 0.001\] |
+| `--property` | `<list[str]>` | none | Property to write: thermal\_conductivity, density, heat\_capacity or dynamic\_viscosity; repeat for more (default: all that CoolProp has). |
+| `--id` | `<str>` | none | Library id (default: fluids/\<fluid\>). |
+| `-l, --library` | `<path>` | `materials` | Library folder; the file is \<id\>.yaml in it. \[default: materials\] |
+| `--force` | `<bool>` | off | Replace a file that has other content. |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys cad`

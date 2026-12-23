@@ -12,9 +12,10 @@ import pytest
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
-from omphys_gui.model.geometry import Pick, Preview, PreviewOutcome, Proposal
+from omphys_gui.model.geometry import Pick, Preview, PreviewOutcome, Proposal, declared
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.qt.forms import NamesEditor
+from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
 
@@ -178,7 +179,7 @@ def test_a_pick_fills_the_condition_and_an_unnamed_face_gets_a_boundary(
         (tmp_path / name).write_bytes((source / name).read_bytes())
     assert window.open_file(tmp_path / "model.yaml")
     preview = _wait_preview(window, qtbot)
-    assert window.view.names.topLevelItemCount() == 4  # regions, boundaries, interfaces, unnamed
+    assert window.view.names.topLevelItemCount() == 5  # and unnamed faces, regions that touch
 
     window.select_path(("physics", "heat", "boundary_conditions", 0))
     condition = ("physics", "heat", "boundary_conditions", 0, "boundaries")
@@ -288,6 +289,75 @@ def test_a_model_that_does_not_validate_shows_its_geometry(
 
 
 @needs_gmsh
+def test_a_problem_of_the_geometry_shows_among_the_problems(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    text = (
+        "schema_version: 1\nname: plate\ngeometry:\n  space: 2d\n  regions: [plate]\n"
+        "  boundaries: [hot]\n  source:\n    primitive: rectangle\n    size: [1 m, 1 m]\n"
+        "    sides:\n      hot: top\n"
+    )
+    window.set_document(ModelDocument(text))
+    window.update_preview()
+    qtbot.waitUntil(lambda: bool(window.problems.rows), timeout=PREVIEW_TIMEOUT_MS)
+    row = next(r for r in window.problems.rows if "side top" in r.message)
+    assert (row.severity, row.path, row.line) == (
+        "error",
+        ("geometry", "source", "sides", "hot"),
+        11,
+    )
+    window.yaml_editor.setPlainText("# a comment\n" + text)  # the line moves with the text
+    window.refresh()
+    window._show_findings(())
+    moved = next(r for r in window.problems.rows if "side top" in r.message)
+    assert moved.line == 12
+    window.go_to_problem(moved)
+    assert window.selected_path == ("geometry",)
+    assert window.yaml_editor.textCursor().blockNumber() == 11
+    window.yaml_editor.setPlainText(text.replace("hot: top", "hot: ymax"))
+    window.refresh()  # another geometry: what was wrong with the one before is gone
+    window._show_findings(())
+    assert not window.problems.rows
+
+
+@needs_gmsh
+def test_the_regions_that_touch_get_an_interface(
+    window: MainWindow, qtbot: QtBot, examples: Path, tmp_path: Path
+) -> None:
+    window.name_interfaces()
+    assert "F6" in window.errors[-1]  # type: ignore[attr-defined]
+    source = examples / "thermal" / "layered_plate"
+    for name in ("model.yaml", "layers.step"):
+        (tmp_path / name).write_bytes((source / name).read_bytes())
+    assert window.open_file(tmp_path / "model.yaml")
+    preview = _wait_preview(window, qtbot)
+    group = window.view.names.topLevelItem(4)
+    assert group is not None
+    item = group.child(0)
+    assert item.text(0) == "plate | insulation"
+    window.view.names.setCurrentItem(item)
+    assert window.view.highlighted == preview.cells_of_entity(6, 2)
+
+    def answer(
+        pairs: list[tuple[str, str]], taken: list[str], marked: list[tuple[str, str]]
+    ) -> list[tuple[str, tuple[str, str]]]:
+        dialog = InterfacesDialog(pairs, taken, marked)
+        qtbot.addWidget(dialog)
+        name = dialog.table.item(0, 0)
+        assert name is not None
+        assert dialog.interfaces() == [("plate_insulation", ("plate", "insulation"))]
+        name.setText("joint")
+        return dialog.interfaces()
+
+    window.ask_interfaces = answer  # type: ignore[method-assign, assignment]
+    window.view.names.itemActivated.emit(item, 0)
+    assert declared(window.document, "interfaces") == ("joint",)
+    assert "joint: {between: [plate, insulation]}" in window.yaml_editor.toPlainText()
+    assert not window.name_interfaces()  # named since, also before the next preview
+    assert "No regions" in window.errors[-1]  # type: ignore[attr-defined]
+
+
+@needs_gmsh
 @pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
 def test_a_click_on_the_view_picks_the_face_under_the_mouse(
     qtbot: QtBot, complete_schema: dict[str, Any], examples: Path
@@ -315,4 +385,54 @@ def test_a_click_on_the_view_picks_the_face_under_the_mouse(
     assert main.view.highlighted == preview.cells_of_entity(pick.entity, 2)
     main.view.color_box.setCurrentIndex(1)  # colour by boundary
     assert scene.color_by == "boundaries"
+    main.close()
+
+
+@needs_gmsh
+@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
+def test_a_rectangle_adds_the_faces_seen_inside(
+    qtbot: QtBot, complete_schema: dict[str, Any], examples: Path
+) -> None:
+    ok = GraphicsCheck(ok=True, reason="vtk_renders() drew in Qt")
+    main = MainWindow(schema=complete_schema, live_validation=False, graphics=ok)
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    main.show()
+    assert main.open_file(examples / "thermal" / "layered_plate" / "model.yaml")
+    _wait_preview(main, qtbot)
+    if min(main.view.plotter.render_window.GetSize()) < 50:
+        main.close()
+        pytest.skip("the VTK window has no pixels on this Qt platform")
+    # The button makes a drag draw one instead of turning the view.
+    main.select_path(("physics", "heat", "boundary_conditions", 0))
+    condition = ("physics", "heat", "boundary_conditions", 0, "boundaries")
+    assert main.document.value(condition) == "heated"
+    areas: list[tuple[Pick, ...]] = []
+    main.view.area_picked.connect(areas.append)
+    interactor = main.view.plotter.iren.interactor
+    turning = interactor.GetInteractorStyle()
+    camera = main.view.plotter.camera_position
+    width, height = main.view.plotter.render_window.GetSize()
+
+    def drag(start: tuple[int, int], end: tuple[int, int]) -> None:
+        interactor.SetEventInformation(*start, 0, 0, chr(0), 0, None)
+        interactor.InvokeEvent("LeftButtonPressEvent")
+        interactor.SetEventInformation(*end, 0, 0, chr(0), 0, None)
+        interactor.InvokeEvent("MouseMoveEvent")
+        interactor.InvokeEvent("LeftButtonReleaseEvent")
+
+    main.view.rectangle_button.setChecked(True)
+    drag((2, 2), (width - 3, height - 3))
+    assert main.view.plotter.camera_position == camera
+    (area,) = areas
+    names = {p.boundary for p in area}
+    assert "cooled" in names  # seen from above
+    assert "heated" not in names  # underneath: hidden
+    assert 6 not in {p.entity for p in area}  # the face between the plates
+    assert len(area) == 5  # the top and two sides of each plate
+    assert list(main.document.value(condition)) == ["heated", "cooled"]
+    drag((2, 2), (2 + width // 10, 2 + height // 10))  # nothing wholly inside
+    assert len(areas) == 1
+    main.view.rectangle_button.setChecked(False)
+    assert interactor.GetInteractorStyle() is turning
     main.close()

@@ -1,0 +1,119 @@
+{
+  "omphys_version": "1.0.0",
+  "provenance": {
+    "core": {
+      "distribution": "omphys",
+      "version": "1.0.0"
+    },
+    "modules": [
+      {
+        "distribution": "omphys-heat",
+        "version": "1.0.0",
+        "provides": [
+          "heat_transfer"
+        ]
+      }
+    ]
+  },
+  "model": {
+    "name": "wall_sweep",
+    "file": "/tmp/tmp4autjp9q/model.yaml",
+    "sha256": "dded38a2ce289e65cbc3edee609353edec0913ae43dbbf4c062b0979e1586cd5",
+    "source_sha256": "ed9fb5947835a52ccb1f3ac31301c42373e33e798175898df4239fe5184ecc56"
+  },
+  "parameters": {
+    "k": {
+      "value": 237.0,
+      "unit": "W/(m*K)"
+    },
+    "L": {
+      "value": 0.1,
+      "unit": "m"
+    },
+    "h": {
+      "value": 50.0,
+      "unit": "W/(m^2*K)"
+    },
+    "T_hot": {
+      "value": 473.15,
+      "unit": "K"
+    },
+    "T_air": {
+      "value": 293.15,
+      "unit": "K"
+    }
+  },
+  "started": "2026-12-23T16:23:06.596416+00:00",
+  "finished": "2026-12-23T16:23:07.310302+00:00",
+  "elapsed_s": 0.714,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 10,
+    "vertices": 11
+  },
+  "physics": {
+    "heat": {
+      "type": "heat_transfer",
+      "discretization": {
+        "degree": 1
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 11,
+    "solve_s": 0.684
+  },
+  "fields": [
+    {
+      "physics": "heat",
+      "name": "temperature",
+      "unit": "K",
+      "min": 469.4309917355343,
+      "max": 473.15
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "hot_face",
+      "unit": "W/m^2",
+      "value": -8814.049586786852
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "cooled_face",
+      "unit": "W/m^2",
+      "value": 8814.049586776715
+    }
+  ],
+  "probes": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "cooled",
+      "kind": "point",
+      "unit": "K",
+      "point": [
+        0.1
+      ],
+      "value": 469.4309917355343,
+      "file": "/tmp/tmp4autjp9q/results/wall_sweep/point_009/steady_heat_probes.csv"
+    }
+  ],
+  "files": [
+    "/tmp/tmp4autjp9q/results/wall_sweep/point_009/steady_heat_probes.csv"
+  ]
+}

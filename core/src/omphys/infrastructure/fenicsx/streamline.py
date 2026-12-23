@@ -126,7 +126,7 @@ def streamline_test(
     """
     import ufl
 
-    h = ufl.CellDiameter(context.mesh) / _degree_of(v)
+    h = context.cell_diameter / _degree_of(v)
     speed = ufl.sqrt(ufl.dot(velocity, velocity))
     peclet = speed * h / (2 * diffusivity)
     small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)

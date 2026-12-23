@@ -4,7 +4,8 @@
 file refer to it as ``$name`` or ``$(expression)``, and expressions by its bare
 name (:func:`substitute`, :func:`evaluate`). A :class:`Sweep` lists the values
 of some parameters (:class:`SweepAxis`), combines them (:class:`Combination`)
-into :class:`SweepPoint` objects, each solved as one run.
+into :class:`SweepPoint` objects, each solved as one run. A
+:class:`SensitivityStudy` samples uncertain parameters as such a sweep (ADR 0058).
 """
 
 from omphys.domain.sweep.parameters import (
@@ -17,6 +18,15 @@ from omphys.domain.sweep.parameters import (
     literal,
     quantity_text,
     substitute,
+)
+from omphys.domain.sweep.sampling import (
+    Distribution,
+    FailedSamples,
+    Method,
+    Normal,
+    SensitivityStudy,
+    UncertainParameter,
+    Uniform,
 )
 from omphys.domain.sweep.sweep import (
     MAX_POINTS,
@@ -33,10 +43,17 @@ __all__ = [
     "REFERENCE",
     "RESERVED_NAMES",
     "Combination",
+    "Distribution",
+    "FailedSamples",
+    "Method",
     "ModelParameter",
+    "Normal",
+    "SensitivityStudy",
     "Sweep",
     "SweepAxis",
     "SweepPoint",
+    "UncertainParameter",
+    "Uniform",
     "check_against",
     "check_parameter_name",
     "evaluate",

@@ -39,6 +39,7 @@ from omphys.application.ports.report import (
     WrittenReport,
 )
 from omphys.application.use_cases.mesh_quality import quality_lines
+from omphys.application.use_cases.run_model import MODAL_MASS_COLUMNS
 
 MANIFEST_FILE = "manifest.json"
 LINE_INSTANTS = 5
@@ -298,7 +299,7 @@ def _solver_section(engine: Mapping[str, Any]) -> Section:
     lines: list[str] = []
     couplings = [e for e in engine.get("coupling", ()) if isinstance(e, Mapping)]
     if couplings:
-        skip = ("quantities", "quantity_series", "linear_solver", "residuals")
+        skip = ("quantities", "quantity_series", "affine", "linear_solver", "residuals")
         title = "Coupled solves (ADR 0018), one row per study step"
         tables.append(records_table(couplings, skip=skip, title=title))
         quantities = [q for e in couplings for q in e.get("quantities", ())]
@@ -330,9 +331,54 @@ def _results_section(manifest: Mapping[str, Any]) -> Section:
     ):
         records = [r for r in manifest.get(key, ()) if isinstance(r, Mapping)]
         if records:
-            tables.append(records_table(records, skip=("file",), title=title))
+            skip = ("file", *MODAL_MASS_COLUMNS) if key == "modes" else ("file",)
+            tables.append(records_table(records, skip=skip, title=title))
+        if key == "modes":
+            tables.extend(_modal_mass_tables(records))
     tables.extend(_matrix_table(m) for m in manifest.get("engine", {}).get("matrices", ()))
     return Section("Results", (), tuple(tables))
+
+
+def _modal_mass_tables(modes: Iterable[Mapping[str, Any]]) -> list[Table]:
+    """One table of effective masses per eigenfrequency step and physics (ADR 0051, section 6).
+
+    Per direction: the participation factor, the effective mass and the share of
+    the total mass of the modes up to this one.
+    """
+    groups: dict[tuple[Any, ...], list[Mapping[str, Any]]] = {}
+    for mode in modes:
+        if "total_mass" in mode:
+            key = (mode.get("study"), mode.get("step"), mode.get("physics"))
+            groups.setdefault(key, []).append(mode)
+    tables = []
+    for (study, step, physics), found in groups.items():
+        first = found[0]
+        total, unit = first["total_mass"], first.get("mass_unit", "")
+        directions = [d for d in ("x", "y", "z") if f"effective_mass_{d}" in first]
+        header = ["mode"]
+        for d in directions:
+            header += [
+                f"participation {d} [{first.get('participation_unit', '')}]",
+                f"effective mass {d} [{unit}]",
+                f"cumulative {d} [%]",
+            ]
+        sums = dict.fromkeys(directions, 0.0)
+        rows = []
+        for mode in found:
+            row = [cell(mode.get("mode"))]
+            for d in directions:
+                effective = mode[f"effective_mass_{d}"]
+                sums[d] += effective
+                share = f"{100 * sums[d] / total:.2f}" if total else "-"
+                row += [cell(mode[f"participation_factor_{d}"]), cell(effective), share]
+            rows.append(tuple(row))
+        free = ", ".join(f"{d} {cell(first[f'free_mass_{d}'])}" for d in directions)
+        title = (
+            f"{physics}: modal mass (study {study}, step {step}); total mass {cell(total)} "
+            f"{unit}, free to move: {free} {unit}"
+        )
+        tables.append(Table(tuple(header), tuple(rows), title))
+    return tables
 
 
 def _matrix_table(entry: Mapping[str, Any]) -> Table:

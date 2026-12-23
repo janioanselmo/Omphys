@@ -153,6 +153,71 @@ class Scene:
         cell = int(picker.GetCellId())
         return cell if cell >= 0 else None
 
+    def facets_in(self, x0: float, y0: float, x1: float, y1: float) -> tuple[int, ...]:
+        """Return the faces (2D: edges) seen wholly inside a rectangle of the window.
+
+        A face counts when all its points are in the rectangle and some of it is not hidden
+        behind another, as a click picks only what is seen. The corners are display
+        coordinates; the answer is the entities, sorted.
+        """
+        import numpy as np
+
+        preview = self.preview
+        if preview is None or self._actor is None:
+            return ()
+        renderer = self.plotter.renderer
+        width, height = renderer.GetSize()
+        if width < 1 or height < 1:  # nothing on the screen, and VTK cannot select there
+            return ()
+        camera = renderer.GetActiveCamera()
+        matrix = camera.GetCompositeProjectionTransformMatrix(
+            renderer.GetTiledAspectRatio(), -1, 1
+        )
+        projection = np.array([[matrix.GetElement(i, j) for j in range(4)] for i in range(4)])
+        points = np.column_stack([np.array(preview.points, float), np.ones(len(preview.points))])
+        clip = points @ projection.T
+        left, bottom = renderer.GetOrigin()
+        x = left + (clip[:, 0] / clip[:, 3] + 1) / 2 * width
+        y = bottom + (clip[:, 1] / clip[:, 3] + 1) / 2 * height
+        inside = (x >= min(x0, x1)) & (x <= max(x0, x1)) & (y >= min(y0, y1)) & (y <= max(y0, y1))
+        facets: dict[int, list[int]] = {}
+        for i, dimension in enumerate(preview.cell_dimension):
+            if dimension == preview.dimension - 1:
+                facets.setdefault(preview.entity[i], []).append(i)
+        whole = {
+            entity: cells
+            for entity, cells in facets.items()
+            if all(inside[p] for i in cells for p in preview.cells[i])
+        }
+        if preview.dimension == 3 and whole:
+            seen = self._cells_seen(x0, y0, x1, y1)
+            whole = {entity: cells for entity, cells in whole.items() if seen & set(cells)}
+        return tuple(sorted(whole))
+
+    def _cells_seen(self, x0: float, y0: float, x1: float, y1: float) -> set[int]:
+        """Return the cells with a pixel in a rectangle of the window."""
+        import vtk
+
+        renderer = self.plotter.renderer
+        width, height = self.plotter.render_window.GetSize()
+        selector = vtk.vtkHardwareSelector()
+        selector.SetRenderer(renderer)
+        selector.SetFieldAssociation(vtk.vtkDataObject.FIELD_ASSOCIATION_CELLS)
+        selector.SetArea(
+            max(int(min(x0, x1)), 0),
+            max(int(min(y0, y1)), 0),
+            min(int(max(x0, x1)), width - 1),
+            min(int(max(y0, y1)), height - 1),
+        )
+        selection = selector.Select()
+        cells: set[int] = set()
+        for i in range(selection.GetNumberOfNodes()):
+            node = selection.GetNode(i)
+            if node.GetProperties().Get(vtk.vtkSelectionNode.PROP()) is self._actor:
+                ids = node.GetSelectionList()
+                cells.update(int(ids.GetValue(j)) for j in range(ids.GetNumberOfTuples()))
+        return cells
+
     def display_point(self, point: Sequence[float]) -> tuple[float, float]:
         """Return where a point of the model shows in the window (display coordinates)."""
         renderer = self.plotter.renderer

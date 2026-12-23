@@ -18,11 +18,21 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
+from omphys.infrastructure.gmsh.curved import raise_order
+from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.quality import safe_mesh_quality
+from omphys.infrastructure.gmsh.refinement import apply_refinements
+
+CURVED_FACET_QUADRATURE = 6
+"""Degree of the quadrature that measures curved facets (their area element is a root)."""
+
+GEOMETRIC_ORDER: Location = ("mesh", "geometric_order")
+"""Key path of the order of the cells' geometry."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,12 +56,41 @@ class GmshPlan:
     scale : float, optional
         Factor that takes the coordinates of the built mesh to metres (a mesh
         file in millimetres); 1 for sources built in metres.
+    ready_made : bool, optional
+        Whether ``build`` reads a mesh instead of generating one; its cells keep
+        the order they have in the file.
     """
 
     dimension: int
     build: Callable[[Any, int], dict[str, Any]]
     selectors: Mapping[str, Any] = field(default_factory=dict)
     scale: float = 1.0
+    ready_made: bool = False
+
+
+def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, Any]:
+    """Build the plan and mesh it fully, with curved cells for ``mesh.geometric_order: 2``.
+
+    The preview does not come here: it tessellates the geometry with straight
+    cells whatever the order.
+
+    Returns
+    -------
+    dict
+        The report of the plan; on second-order meshes with ``geometric_order``
+        and ``repaired_cells`` (:mod:`~omphys.infrastructure.gmsh.curved`).
+
+    Raises
+    ------
+    SimulationError
+        If the plan cannot be built or the curved cells are folded over.
+    """
+    report = plan.build(gmsh, plan.dimension)
+    if plan.ready_made or model.mesh.geometric_order == 1:
+        return report
+    region_tags, _, _ = model_tags(model)
+    repaired = raise_order(gmsh, plan.dimension, region_tags.values(), GEOMETRIC_ORDER)
+    return {**report, "geometric_order": 2, "repaired_cells": repaired}
 
 
 def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
@@ -77,7 +116,7 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
     gmsh.initialize()
     try:
         gmsh.option.setNumber("General.Terminal", 0)
-        report = on_root(comm, lambda: plan.build(gmsh, plan.dimension))
+        report = on_root(comm, lambda: build_mesh(gmsh, plan, model))
         quality = on_root(
             comm,
             lambda: safe_mesh_quality(gmsh, plan.dimension, region_tags, scale=plan.scale),
@@ -89,23 +128,33 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
 
 
 def check_mesh_settings(model: SimulationModel) -> None:
-    """Raise unless the mesh settings are supported (simplex cells, geometric order 1).
+    """Raise unless the mesh settings are supported.
 
     Raises
     ------
     SimulationError
-        For hypercube cells or curved (order 2) geometry.
+        For hypercube cells, or second-order cells with periodic constraints.
     """
     if model.mesh.cell_shape is not CellShape.SIMPLEX:
         msg = "only simplex cells are supported for now"
-        raise SimulationError(msg)
+        raise SimulationError(msg, ("mesh", "cell_shape"))
     if model.mesh.geometric_order != 1:
-        msg = "only geometric_order 1 is supported for now"
-        raise SimulationError(msg)
+        refuse_periodic(model, GEOMETRIC_ORDER)
 
 
-def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> None:
-    """Pass ``mesh.max_size`` and ``mesh.min_size`` (in m) to Gmsh.
+def refuse_periodic(model: SimulationModel, location: Location) -> None:
+    """Raise if a model with second-order cells has constraints.
+
+    The checks and the search that match the two sides of a constraint take
+    the facets as flat.
+    """
+    if model.constraints:
+        msg = "constraints need straight cells (geometric_order: 1) for now"
+        raise SimulationError(msg, location)
+
+
+def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> dict[str, Any]:
+    """Pass ``mesh.max_size``, ``mesh.min_size`` (in m) and ``mesh.refinements`` to Gmsh.
 
     OpenCASCADE points (primitives and imported CAD files) carry no mesh size,
     so Gmsh gives each one a default of a tenth of the model's bounding-box
@@ -115,12 +164,27 @@ def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> None:
     ``max_size`` everywhere. Without it Gmsh's default (a tenth of the
     diagonal) stays, and ``min_size`` raises any size below it. Meshes finer
     than the default are unchanged by this.
+
+    The refinements (:mod:`~omphys.infrastructure.gmsh.refinement`) need the
+    physical groups of the regions and boundaries.
+
+    Returns
+    -------
+    dict
+        What to add to the source's report: ``refinements``, or nothing.
+
+    Raises
+    ------
+    SimulationError
+        If a refinement does not fit the geometry.
     """
     if model.mesh.max_size is not None:
         gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 0)
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", model.mesh.max_size.meters)
     if model.mesh.min_size is not None:
         gmsh.option.setNumber("Mesh.CharacteristicLengthMin", model.mesh.min_size.meters)
+    refined = apply_refinements(gmsh, model)
+    return {"refinements": refined} if refined else {}
 
 
 def on_root[T](comm: Any, build: Callable[[], T]) -> T | None:
@@ -137,19 +201,19 @@ def on_root[T](comm: Any, build: Callable[[], T]) -> T | None:
         On every rank, if ``build`` raised it on rank 0.
     """
     result: T | None = None
-    message: str | None = None
+    failure: tuple[str, Location] | None = None
     if comm.rank == 0:
         try:
             result = build()
         except SimulationError as error:
-            message = str(error)
+            failure = (str(error), error.location)
         except Exception as error:  # noqa: BLE001 - Gmsh raises plain Exception
             # Shared too: raised on rank 0 alone, it left the other ranks waiting
             # in the broadcast below for ever.
-            message = f"Gmsh failed: {error}"
-    message = comm.bcast(message, root=0)
-    if message is not None:
-        raise SimulationError(message)
+            failure = (f"Gmsh failed: {error}", ())
+    failure = comm.bcast(failure, root=0)
+    if failure is not None:
+        raise SimulationError(*failure)
     shared: T | None = comm.bcast(result, root=0)
     return shared
 
@@ -270,14 +334,15 @@ def tag_interfaces(
     inner = np.flatnonzero(counts == 2).astype(np.int32)
     first_cell = region[links[offsets[inner]]]
     second_cell = region[links[offsets[inner] + 1]]
-    problems: list[str] = []
+    problems: list[tuple[str, Location]] = []
 
     lonely = np.setdiff1d(np.flatnonzero(counts[:owned] == 1), exterior_facet_indices(topology))
     if lonely.size:
-        problems.append(
+        msg = (
             f"{lonely.size} facet(s) between two cells have only one of them on process "
             f"{comm.rank}; the mesh must be ghosted across shared facets"
         )
+        problems.append((msg, ()))
     if data.facet_tags is None:
         empty = np.zeros(0, dtype=np.int32)
         data = data._replace(facet_tags=meshtags(mesh, tdim - 1, empty, empty))
@@ -287,6 +352,11 @@ def tag_interfaces(
     report: dict[str, Any] = {}
     for name, tag in interface_tags.items():
         first, second = model.geometry.boundary(name).sides or ("", "")
+        where: Location = (
+            (*SOURCE, "interfaces", name)
+            if name in selectors
+            else ("geometry", "interfaces", name)
+        )
         a, b = region_tags[str(first)], region_tags[str(second)]
         between = inner[
             ((first_cell == a) & (second_cell == b)) | ((first_cell == b) & (second_cell == a))
@@ -296,10 +366,11 @@ def tag_interfaces(
             stray = np.setdiff1d(marked[marked < owned], between)
             stray_count = comm.allreduce(int(stray.size), op=MPI.SUM)
             if stray_count:
-                problems.append(
+                msg = (
                     f"interface {name}: {stray_count} facet(s) selected by "
                     f"geometry.source.interfaces.{name} are not between {first} and {second}"
                 )
+                problems.append((msg, where))
             facets = np.intersect1d(between, marked)
         else:
             facets = between
@@ -311,15 +382,17 @@ def tag_interfaces(
                 if name in selectors
                 else "they share no facet"
             )
-            problems.append(f"interface {name}: no facet between {first} and {second}; {why}")
+            msg = f"interface {name}: no facet between {first} and {second}; {why}"
+            problems.append((msg, where))
         both = np.flatnonzero(taken[facets])
         clash = comm.allreduce(int(np.count_nonzero(facets[both] < owned)), op=MPI.SUM)
         if clash:
             others = sorted({_name_of(interface_tags, int(t)) for t in taken[facets[both]]})
-            problems.append(
+            msg = (
                 f"interface {name} shares {clash} facet(s) with interface(s) "
                 f"{', '.join(others) or 'on another process'}; their selections must not overlap"
             )
+            problems.append((msg, where))
         taken[facets] = tag
         chosen[name] = facets
         entry: dict[str, Any] = {"between": [str(first), str(second)]}
@@ -333,7 +406,11 @@ def tag_interfaces(
 
     everyone = [p for local in comm.allgather(problems) for p in local]
     if everyone:
-        raise SimulationError("; ".join(dict.fromkeys(everyone)))
+        places = {place for _, place in everyone}
+        raise SimulationError(
+            "; ".join(dict.fromkeys(message for message, _ in everyone)),
+            places.pop() if len(places) == 1 else (),
+        )
 
     outer_values = np.array(list(meshed.boundary_tags.values()), dtype=np.int32)
     keep = np.isin(data.facet_tags.values, outer_values)
@@ -359,9 +436,14 @@ def _name_of(tags: Mapping[str, int], tag: int) -> str:
 
 
 def _measure(mesh: Any, dim: int, facets: Any, entities_to_geometry: Any) -> float:
-    """Total length (``dim`` 1) or area (``dim`` 2) of straight facets, in m or m²."""
+    """Total length (``dim`` 1) or area (``dim`` 2) of interior facets, in m or m².
+
+    Of this process' ``facets``; every process must call it.
+    """
     import numpy as np
 
+    if mesh.geometry.cmaps[0].degree > 1:
+        return _curved_measure(mesh, facets)
     if not len(facets):
         return 0.0
     nodes = entities_to_geometry(mesh, dim, facets)
@@ -370,3 +452,21 @@ def _measure(mesh: Any, dim: int, facets: Any, entities_to_geometry: Any) -> flo
         return float(np.linalg.norm(points[:, 1] - points[:, 0], axis=1).sum())
     cross = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
     return float(0.5 * np.linalg.norm(cross, axis=1).sum())
+
+
+def _curved_measure(mesh: Any, facets: Any) -> float:
+    """Return this process' part of the area (length in 2D) of curved interior facets.
+
+    Collective: the form is compiled on every process.
+    """
+    import numpy as np
+    import ufl
+    from dolfinx import default_scalar_type, fem
+
+    entities = fem.compute_integration_domains(
+        fem.IntegralType.interior_facet, mesh.topology, np.asarray(facets, dtype=np.int32)
+    )
+    metadata = {"quadrature_degree": CURVED_FACET_QUADRATURE}
+    measure = ufl.Measure("dS", domain=mesh, subdomain_data=[(1, entities)], metadata=metadata)
+    one = fem.Constant(mesh, default_scalar_type(1.0))
+    return float(np.real(fem.assemble_scalar(fem.form(one("+") * measure(1)))))

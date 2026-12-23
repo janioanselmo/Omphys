@@ -10,8 +10,11 @@ import pytest
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
+from omphys.domain.physics import Rotation
+from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx.constraints import (
     MISSING,
+    _own_relation,
     refuse_constraints,
     require_constraints_support,
 )
@@ -98,3 +101,29 @@ def test_set_periodic_leaves_1d_alone() -> None:
     gmsh = _FakeGmsh({})
     set_periodic(gmsh, _model(periodic()), 1, {}, 1e-9)
     assert gmsh.calls == []
+
+
+def _turn(degrees: float, axis: tuple[float, float, float]) -> Any:
+    np = pytest.importorskip("numpy")
+    zero = Quantity.parse("0 m")
+    affine = Rotation(Quantity.parse(f"{degrees} deg"), (zero, zero, zero), axis).affine()
+    return np.array(affine).reshape(4, 4)[:3, :3]
+
+
+def test_a_scalar_on_the_axis_is_free_or_zero() -> None:
+    np = pytest.importorskip("numpy")
+    assert _own_relation(np.eye(1)) == [{0: 1.0}]
+    assert _own_relation(-np.eye(1)) == [{}]
+
+
+def test_a_vector_on_the_axis_keeps_its_axial_part() -> None:
+    assert _own_relation(_turn(120, (0, 0, 1))) == [{}, {}, {2: pytest.approx(1.0)}]
+    x, y, z = _own_relation(_turn(90, (1, 2, 0)))  # u = (n . u) n: x follows y, z is zero
+    assert (x, y, z) == ({1: pytest.approx(0.5)}, {1: 1.0}, {})
+    assert _own_relation(_turn(90, (1, 2, 0))[:2, :2] * 0) == [{}, {}]
+
+
+def test_an_antiperiodic_vector_on_the_axis() -> None:
+    assert _own_relation(-_turn(60, (0, 0, 1))) == [{}, {}, {}]
+    # a half-turn already reverses the vectors across the axis: they stay free
+    assert _own_relation(-_turn(180, (0, 0, 1))) == [{0: 1.0}, {1: 1.0}, {}]

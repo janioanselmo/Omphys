@@ -200,6 +200,21 @@ class ModelDocument:
                 return default
         return node
 
+    def line_of(self, path: KeyPath) -> int | None:
+        """Return the line (from 1) of the text where ``path`` is, or its deepest part there."""
+        if not path or self._data is None:
+            return None
+        node = _load(self._text)[0]  # an edit leaves the lines of the data out of date
+        line = None
+        for key in path:
+            inside = _child(node, key)
+            if inside is _MISSING:
+                break
+            where = node.lc.item(key) if isinstance(key, int) else node.lc.key(key)
+            line = where[0] + 1
+            node = inside
+        return line
+
     def set_value(self, path: KeyPath, value: Any) -> None:
         """Set the value at ``path``, creating the maps on the way, and write the text again.
 
@@ -240,6 +255,116 @@ class ModelDocument:
         parent, key = self._parent(path, create=False)
         del parent[key]
         self._write()
+
+    def move(self, path: KeyPath, offset: int) -> bool:
+        """Move a map's key or a list's item among its siblings, with its comments.
+
+        In a block, whole lines of the text move: the entry's own and the comment lines right
+        above it (those above the first entry stay, they speak of the block).
+
+        Parameters
+        ----------
+        path : KeyPath
+            The entry.
+        offset : int
+            How many places down (negative: up).
+
+        Returns
+        -------
+        bool
+            Whether it moved (not past an end).
+
+        Raises
+        ------
+        DocumentError
+            If there is nothing at ``path``.
+        """
+        parent, place = self._entry(path)
+        keys = list(parent) if isinstance(parent, Mapping) else list(range(len(parent)))
+        target = place + offset
+        if offset == 0 or not 0 <= target < len(keys):
+            return False
+        order = list(range(len(keys)))
+        order.insert(target, order.pop(place))
+        spans = self._spans(parent)
+        if spans:
+            lines = self._text.splitlines(keepends=True)
+            if not lines[-1].endswith("\n"):
+                lines[-1] += "\n"
+            blocks = [lines[start:end] for start, end in spans]
+            begin, stop = spans[0][0], spans[-1][1]
+            moved = [line for i in order for line in blocks[i]]
+            self.set_text("".join((*lines[:begin], *moved, *lines[stop:])))
+        elif isinstance(parent, CommentedMap):
+            for i in order:
+                parent.move_to_end(keys[i])
+            self._write()
+        else:
+            parent.insert(target, parent.pop(place))
+            self._write()
+        return True
+
+    def cut(self, path: KeyPath) -> None:
+        """Remove a map's key or a list's item and leave every other line as it is.
+
+        The comment at the end of its line goes with it; those above it stay.
+
+        Raises
+        ------
+        DocumentError
+            If there is nothing at ``path``.
+        """
+        parent, place = self._entry(path)
+        spans = self._spans(parent)
+        if len(spans) < 2:  # in flow style, or the only one: a block cannot be empty
+            del parent[path[-1]]
+            self._write()
+            return
+        lines = self._text.splitlines(keepends=True)
+        start, end = spans[place]
+        while lines[start].lstrip().startswith("#") or not lines[start].strip():
+            start += 1
+        self.set_text("".join((*lines[:start], *lines[end:])))
+
+    def _entry(self, path: KeyPath) -> tuple[Any, int]:
+        """Return the map or list that holds ``path``, read afresh, and the entry's place."""
+        if self.value(path, _MISSING) is _MISSING:
+            raise DocumentError(f"nothing at {_dotted(path)}")
+        self.set_text(self._text)  # an edit leaves the lines the reader noted out of date
+        parent, key = self._parent(path, create=False)
+        if isinstance(key, int):
+            return parent, key % len(parent)
+        return parent, list(parent).index(key)
+
+    def _spans(self, node: Any) -> list[tuple[int, int]]:
+        """Return the lines of each entry of a block, comments above included; else nothing."""
+        if not _block(node):
+            return []
+        mapping = isinstance(node, CommentedMap)
+        keys = list(node) if mapping else range(len(node))
+        heads = [node.lc.key(k)[0] if mapping else node.lc.item(k)[0] for k in keys]
+        if len(set(heads)) != len(heads):
+            return []
+        lines = self._text.splitlines()
+        indent = len(lines[heads[0]]) - len(lines[heads[0]].lstrip(" "))
+        spans = []
+        start = heads[0]
+        for place, head in enumerate(heads):
+            stop = heads[place + 1] if place + 1 < len(heads) else len(lines)
+            end = head + 1
+            for number in range(head + 1, stop):
+                content = lines[number].lstrip(" ")
+                if not content or content.startswith("#"):
+                    continue
+                depth = len(lines[number]) - len(content)
+                if depth < indent or (
+                    depth == indent and not (mapping and content.startswith("-"))
+                ):
+                    break
+                end = number + 1
+            spans.append((start, end))
+            start = end
+        return spans
 
     def _parent(self, path: KeyPath, *, create: bool) -> tuple[Any, str | int]:
         if self._data is None:

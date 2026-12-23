@@ -1,27 +1,36 @@
-"""The results view of the main window: a run's fields, with their steps, sections and warp.
+"""The results view of the main window: a run's fields, their picture, plots and animation.
 
-The controls and the values shown under the view work without OpenGL: only the picture needs
-it (:mod:`omphys_gui.view3d.canvas`). One frame is read at a time, in a worker thread (the
-engine's VTK files are text: a large one takes seconds), and the last few stay in memory.
+The controls, the plots, the tables and the values shown under the view work without OpenGL:
+only the picture needs it (:mod:`omphys_gui.view3d.canvas`). One frame is read at a time, in a
+worker thread (the engine's VTK files are text: a large one takes seconds), and those used last
+stay in memory.
+
+An animation shows one frame after another, each only when the one before is on the screen, so a
+large model plays slowly but the window keeps answering. Its colours keep one range, over all
+the instants, found first by reading them (the manifest has the last one's only). A mode shape
+swings instead: its displacement times a cosine.
 """
 
 from __future__ import annotations
 
+import math
+import threading
 from collections import OrderedDict
-from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QElapsedTimer, QObject, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QSlider,
+    QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -29,10 +38,13 @@ from PySide6.QtWidgets import (
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults, open_results
 from omphys_gui.model.units import display_unit
+from omphys_gui.qt.panels import CompactBox
+from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.results import (
     DISPLACEMENT,
     Display,
+    FieldRange,
     ResultsScene,
     Section,
     SectionKind,
@@ -40,11 +52,19 @@ from omphys_gui.view3d.results import (
     load_deformable,
     load_frame,
     plane_position,
+    scan_range,
     values,
 )
+from omphys_gui.view3d.results_pages import LinePage, LineRequest, ProbePage, QuantityPage
 
-FRAMES_KEPT = 8
-"""Frames kept in memory, so going back and forth between a few does not read them again."""
+MEMORY_KEPT_KIB = 512 * 1024
+"""Frames kept in memory, so an animation and going back and forth do not read them again."""
+
+SWING_STEPS = 24
+"""Pictures in one oscillation of a mode shape."""
+
+LEAST_PAUSE_MS = 10
+"""Pause after each picture of an animation, for the window to answer."""
 
 LIVE_CELLS = 200_000
 """Above this many cells the view follows the plane's slider only when it is released."""
@@ -54,7 +74,7 @@ SLIDER_STEPS = 100
 
 @dataclass(frozen=True, slots=True)
 class Loaded:
-    """A frame read by :class:`FrameLoader`: its mesh, and what went wrong.
+    """A frame read by :func:`read_frame`: its mesh, and what went wrong.
 
     With a mesh and a problem, the frame can be shown but not deformed.
     """
@@ -75,44 +95,58 @@ def read_frame(field: ResultField, frame: Frame, moved: ResultField | None, mesh
     return Loaded(mesh)
 
 
-class FrameLoader(QObject):
-    """Read frames one at a time in a worker thread.
+class RangeScan(QObject):
+    """Find a field's range over all its instants, in a worker thread.
 
     Signals
     -------
+    progress(int, int, object, object)
+        The request's number, how many frames were read, the last one and its mesh.
     finished(int, object)
-        The request's number and a :class:`Loaded`, in the GUI thread.
+        The request's number and a :class:`~omphys_gui.view3d.results.FieldRange`, ``None`` when
+        stopped, or the exception.
     """
 
+    progress = Signal(int, int, object, object)
     finished = Signal(int, object)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="omphys-results")
-        self._waiting: Future[Loaded] | None = None
+        self._task = LatestTask("omphys-range", self)
+        self._task.finished.connect(self.finished)
+        self._stop = threading.Event()
 
-    def request(
-        self, number: int, field: ResultField, frame: Frame, moved: ResultField | None, mesh: Any
-    ) -> None:
-        """Read a frame; one asked for before and not started yet is given up."""
-        if self._waiting is not None:
-            self._waiting.cancel()
-        self._waiting = self._executor.submit(read_frame, field, frame, moved, mesh)
-        self._waiting.add_done_callback(lambda done: self._done(number, done))
+    @property
+    def number(self) -> int:
+        """The number of the latest request."""
+        return self._task.number
+
+    def start(self, field: ResultField, known: Mapping[Path, Any]) -> None:
+        """Read a field's frames, except those in ``known``."""
+        self.stop()
+        stop = self._stop = threading.Event()
+        number = self._task.number + 1  # the one request() gives
+
+        def seen(count: int, frame: Frame, mesh: Any) -> bool:
+            if stop.is_set():
+                return False
+            try:
+                self.progress.emit(number, count, frame, mesh)
+            except RuntimeError:  # the window went away
+                return False
+            return True
+
+        self._task.request(lambda: scan_range(field, known, seen))
+
+    def stop(self) -> None:
+        """Give the reading up, after the frame it is at."""
+        self._stop.set()
+        self._task.drop()
 
     def shutdown(self) -> None:
-        """Stop taking requests (a read going on ends on its own)."""
-        self._executor.shutdown(wait=False, cancel_futures=True)
-
-    def _done(self, number: int, future: Future[Loaded]) -> None:
-        if future.cancelled():
-            return
-        error = future.exception()
-        loaded = Loaded(None, f"{type(error).__name__}: {error}") if error else future.result()
-        try:
-            self.finished.emit(number, loaded)
-        except RuntimeError:  # the window went away while the frame was read
-            return
+        """Stop for good (when the window closes)."""
+        self.stop()
+        self._task.shutdown()
 
 
 class ResultsView(QWidget):
@@ -150,29 +184,35 @@ class ResultsView(QWidget):
         """The frame shown (``pyvista.UnstructuredGrid``); ``None`` while one is read."""
         self.busy = False
         """Whether a frame is being read."""
-        self._request = 0
+        self.ranges: dict[str, FieldRange] = {}
+        """The range over all the instants of the fields it was found for, by their files."""
         self._scale_wanted = False
-        self._loader = FrameLoader(self)
-        self._loader.finished.connect(self._loaded)
+        self._loader = LatestTask("omphys-results", self)
+        self._loader.finished.connect(self._read)
+        self._scan = RangeScan(self)
+        self._scan.progress.connect(self._scanned)
+        self._scan.finished.connect(self._range_found)
+        self._scanning = ""
         self._cache: OrderedDict[Path, Any] = OrderedDict()
+        self._phase = 0
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._advance)
+        self._clock = QElapsedTimer()
         self._camera_set = False
 
         self.open_button = QPushButton(self.tr("&Open results..."), self)
         self.open_button.clicked.connect(self.open_requested.emit)
-        self.field_box = QComboBox(self)
         # Names may be long: the panes beside this one must keep their width.
-        self.field_box.setMinimumContentsLength(16)
-        self.field_box.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
+        self.field_box = CompactBox(self, 12)
         self.field_box.currentIndexChanged.connect(self._field_chosen)
-        self.component_box = QComboBox(self)
+        self.component_box = CompactBox(self)
         self.component_box.currentIndexChanged.connect(self._redraw)
-        self.frame_box = QComboBox(self)
+        self.frame_box = CompactBox(self)
         self.frame_box.currentIndexChanged.connect(self._frame_chosen)
         self.arrows_box = QCheckBox(self.tr("&Arrows"), self)
         self.arrows_box.toggled.connect(self._redraw)
-        self.section_box = QComboBox(self)
+        self.section_box = CompactBox(self)
         for text, kind in (
             (self.tr("Whole"), "none"),
             (self.tr("Clip"), "clip"),
@@ -180,7 +220,7 @@ class ResultsView(QWidget):
         ):
             self.section_box.addItem(text, kind)
         self.section_box.currentIndexChanged.connect(self._section_changed)
-        self.axis_box = QComboBox(self)
+        self.axis_box = CompactBox(self)
         self.axis_box.currentIndexChanged.connect(self._section_changed)
         self.position_slider = QSlider(Qt.Orientation.Horizontal, self)
         self.position_slider.setRange(0, SLIDER_STEPS)
@@ -201,7 +241,30 @@ class ResultsView(QWidget):
         self.auto_button.setToolTip(self.tr("Choose a scale that makes the displacement visible"))
         self.auto_button.clicked.connect(self._auto_scale)
 
+        self.play_button = QPushButton(self.tr("Play"), self)
+        self.play_button.setCheckable(True)
+        self.play_button.toggled.connect(self._play_toggled)
+        self.time_slider = QSlider(Qt.Orientation.Horizontal, self)
+        self.time_slider.setPageStep(1)
+        self.time_slider.valueChanged.connect(self.frame_box.setCurrentIndex)
+        self.speed_box = QSpinBox(self)
+        self.speed_box.setRange(1, 30)
+        self.speed_box.setValue(10)
+        self.speed_box.setSuffix(self.tr(" per second"))
+        self.speed_box.setToolTip(
+            self.tr("Pictures per second, at most: a large model plays slower")
+        )
+        self.fixed_box = QCheckBox(self.tr("Same colours at all steps"), self)
+        self.fixed_box.setToolTip(
+            self.tr("Colour by the range over all the steps, found by reading them once")
+        )
+        self.fixed_box.toggled.connect(self._fixed_toggled)
+
         for widget, name in (
+            (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
+            (self.time_slider, self.tr("Step shown, as a slider")),
+            (self.speed_box, self.tr("Speed of the animation")),
+            (self.fixed_box, self.tr("Same colours at all steps")),
             (self.open_button, self.tr("Open the results of a run")),
             (self.field_box, self.tr("Field shown")),
             (self.component_box, self.tr("Component shown")),
@@ -220,10 +283,24 @@ class ResultsView(QWidget):
             self,
             name=self.tr("3D view of the results"),
             hint=self.tr("The results show here after a run, or open those of an earlier one."),
-            without=self.tr("The values below still follow the field and the step chosen."),
+            without=self.tr(
+                "The plots, the tables and the values below still follow the field and the step."
+            ),
             render=render,
             graphics=graphics,
         )
+        self.line_page = LinePage(self)
+        self.line_page.done.connect(self._shown)
+        self.probe_page = ProbePage(self)
+        self.quantity_page = QuantityPage(self)
+        self.quantity_page.mode_chosen.connect(self._show_mode)
+        self.pages = QTabWidget(self)
+        self.pages.setAccessibleName(self.tr("Picture, plots and tables"))
+        self.pages.addTab(self.canvas, self.tr("Pictu&re"))
+        self.pages.addTab(self.line_page, self.tr("Li&ne plot"))
+        self.pages.addTab(self.probe_page, self.tr("Pro&bes"))
+        self.pages.addTab(self.quantity_page, self.tr("&Quantities"))
+        self.pages.currentChanged.connect(self._page_chosen)
         self.status = QLabel(self.tr("No results yet."), self)
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -245,13 +322,21 @@ class ResultsView(QWidget):
         third.addWidget(self.auto_button)
         third.addWidget(self.arrows_box)
         third.addStretch(1)
+        fourth = QHBoxLayout()
+        fourth.addWidget(self.play_button)
+        fourth.addWidget(self.time_slider, 1)
+        fourth.addWidget(self.speed_box)
+        fourth.addWidget(self.fixed_box)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(first)
         layout.addLayout(second)
         layout.addLayout(third)
-        layout.addWidget(self.canvas, 1)
+        layout.addLayout(fourth)
+        layout.addWidget(self.pages, 1)
         layout.addWidget(self.status)
+        for page in (self.line_page, self.probe_page, self.quantity_page):
+            page.open(None)
         self._enable()
 
     def _labelled(self, row: QHBoxLayout, text: str, widget: QWidget, *, stretch: int = 0) -> None:
@@ -286,7 +371,21 @@ class ResultsView(QWidget):
             section=cut,
             warp=self.scale_box.value() if warped else None,
             arrows=self.arrows_box.isChecked() and self.arrows_box.isEnabled(),
+            span=self.span,
         )
+
+    @property
+    def span(self) -> FieldRange | None:
+        """The range over all the instants, if it is asked for and known."""
+        field = self.field
+        if field is None or not self.fixed_box.isChecked() or not _has_instants(field):
+            return None
+        return self.ranges.get(field.stem)
+
+    @property
+    def playing(self) -> bool:
+        """Whether an animation is going on."""
+        return self.play_button.isChecked()
 
     # ------------------------------------------------------------------ results
     def open(self, path: str | Path) -> RunResults:
@@ -306,6 +405,8 @@ class ResultsView(QWidget):
         previous = self.field.stem if self.field is not None else ""
         self.clear()
         self.results = results
+        for page in (self.line_page, self.probe_page, self.quantity_page):
+            page.open(results)
         with QSignalBlocker(self.field_box):
             for item in results.fields:
                 self.field_box.addItem(results.label(item))
@@ -320,11 +421,18 @@ class ResultsView(QWidget):
 
     def clear(self) -> None:
         """Show no results."""
+        self.play_button.setChecked(False)
         self.results = None
         self.mesh = None
         self.busy = False
-        self._request += 1  # a frame still being read is no longer wanted
+        self._loader.drop()  # a frame still being read is no longer wanted
+        self._stop_scan()
+        with QSignalBlocker(self.fixed_box):
+            self.fixed_box.setChecked(False)
+        self.ranges.clear()
         self._cache.clear()
+        for page in (self.line_page, self.probe_page, self.quantity_page):
+            page.open(None)
         self._camera_set = False
         for box in (self.field_box, self.frame_box, self.component_box):
             with QSignalBlocker(box):
@@ -340,7 +448,12 @@ class ResultsView(QWidget):
 
     def close_view(self) -> None:
         """Free the VTK window and stop reading (when the main window closes)."""
+        self.play_button.setChecked(False)
+        self._timer.stop()
         self._loader.shutdown()
+        self._scan.shutdown()
+        self.line_page.shutdown()
+        self.probe_page.shutdown()
         self.canvas.shut()
         self.scene = None
 
@@ -349,6 +462,8 @@ class ResultsView(QWidget):
         field = self.field
         if field is None:
             return
+        self.play_button.setChecked(False)
+        self._stop_scan()
         frame = self.frame_box.currentIndex()
         same = self.frame_box.count() == len(field.frames) and [
             self.frame_box.itemText(i) for i in range(self.frame_box.count())
@@ -364,34 +479,46 @@ class ResultsView(QWidget):
                 self.component_box.addItem(self.tr("magnitude"), None)
                 for index in range(min(field.components, 3)):
                     self.component_box.addItem("xyz"[index], index)
+        with QSignalBlocker(self.time_slider):
+            self.time_slider.setRange(0, len(field.frames) - 1)
         self._frame_chosen()
+        self._want_range()
 
     def _frame_chosen(self, _index: int = 0) -> None:
         """Show the frame chosen, reading what is not in memory yet."""
         field, frame = self.field, self.frame
         if field is None or frame is None or self.results is None:
             return
+        with QSignalBlocker(self.time_slider):
+            self.time_slider.setValue(self.frame_box.currentIndex())
         moved = self.results.displacement_for(field) if self.warp_box.isChecked() else None
         mesh = self._cache.get(frame.file)
-        self._request += 1
+        self._loader.drop()
         if mesh is not None and (moved is None or DISPLACEMENT in mesh.point_data):
-            self._loaded(self._request, Loaded(mesh))
+            self._loaded(Loaded(mesh))
             return
         self.mesh = None
         self.busy = True
         self.status.setText(self.tr("Reading {0}...").format(frame.file.name))
-        self._loader.request(self._request, field, frame, moved, mesh)
+        self._loader.request(lambda: read_frame(field, frame, moved, mesh))
 
-    def _loaded(self, number: int, loaded: Loaded) -> None:
-        field, frame = self.field, self.frame
-        if number != self._request or field is None or frame is None:
+    def _read(self, number: int, answer: object) -> None:
+        if number != self._loader.number:
             return  # another frame was chosen meanwhile
+        if not isinstance(answer, Loaded):
+            answer = Loaded(None, f"{type(answer).__name__}: {answer}")
+        self._loaded(answer)
+
+    def _loaded(self, loaded: Loaded) -> None:
+        field, frame = self.field, self.frame
+        if field is None or frame is None:
+            return
         self.busy = False
         self.mesh = loaded.mesh
         if self.mesh is not None:
             self._cache[frame.file] = self.mesh
             self._cache.move_to_end(frame.file)
-            while len(self._cache) > FRAMES_KEPT:
+            while len(self._cache) > 1 and self._memory() > MEMORY_KEPT_KIB:
                 self._cache.popitem(last=False)
             if loaded.problem:  # it can be shown, not deformed
                 with QSignalBlocker(self.warp_box):
@@ -400,12 +527,20 @@ class ResultsView(QWidget):
                 self._scale_wanted = False
                 with QSignalBlocker(self.scale_box):
                     self.scale_box.setValue(automatic_scale(self.mesh, field))
-        elif self.scene is not None:
-            self.scene.clear()
+        else:
+            if self.scene is not None:
+                self.scene.clear()
+            self.line_page.panel.show_message(loaded.problem)
         self._enable()
         self._redraw()
         if loaded.problem:
             self.status.setText(loaded.problem)
+        if self.mesh is None:
+            self._shown()  # an animation goes on to the next one
+
+    def _memory(self) -> int:
+        """Return the memory of the frames kept, in KiB."""
+        return sum(mesh.actual_memory_size for mesh in self._cache.values())
 
     def _enable(self) -> None:
         """Offer only what the field shown can do."""
@@ -427,6 +562,17 @@ class ResultsView(QWidget):
         self.axis_box.setEnabled(cut)
         self.position_slider.setEnabled(cut)
         self.position_slider.setTracking(not shown or self.mesh.n_cells <= LIVE_CELLS)
+        several = field is not None and _has_instants(field)
+        self.time_slider.setEnabled(field is not None and len(field.frames) > 1)
+        self.fixed_box.setEnabled(several and not self.playing)
+        swings = (
+            field is not None
+            and field.modes
+            and self.results is not None
+            and self.results.displacement_for(field) is not None
+        )
+        self.play_button.setEnabled(several or swings)
+        self.speed_box.setEnabled(several or swings)
         self.arrows_box.setEnabled(shown and field is not None and field.vector)
         movable = (
             shown
@@ -452,18 +598,166 @@ class ResultsView(QWidget):
         self._scale_wanted = True
         self._frame_chosen()
 
+    # ------------------------------------------------------------------ animation
+    def _play_toggled(self, on: bool) -> None:
+        self.play_button.setText(self.tr("Pause") if on else self.tr("Play"))
+        field = self.field
+        if field is None:
+            return
+        if not on:
+            self._timer.stop()
+            self._enable()
+            if field.modes:
+                self._redraw()  # the shape itself again, with its arrows
+            return
+        self._phase = 0
+        self._clock.start()
+        if field.modes:
+            self.pages.setCurrentWidget(self.canvas)
+            if self.warp_box.isChecked():
+                self._redraw()
+            else:
+                self.warp_box.setChecked(True)  # reads the displacement and draws
+        else:
+            self.fixed_box.setChecked(True)
+            self._want_range()
+            self._shown()
+        self._enable()
+
+    def _shown(self) -> None:
+        """Plan the animation's next picture, now that one is on the screen."""
+        if not self.playing or self.busy:
+            return
+        left = 1000 // self.speed_box.value() - self._clock.elapsed()
+        self._timer.start(max(LEAST_PAUSE_MS, left))
+
+    def _advance(self) -> None:
+        """Show the animation's next picture."""
+        field = self.field
+        if not self.playing or self.busy or field is None:
+            return  # a frame being read plans the next one itself
+        if not field.modes:
+            if field.stem not in self.ranges:
+                return  # the range found plans it
+            self._clock.start()
+            self.frame_box.setCurrentIndex(
+                (self.frame_box.currentIndex() + 1) % self.frame_box.count()
+            )
+            return
+        if self.scene is None or self.display.warp is None:
+            self.play_button.setChecked(False)  # nothing to swing
+            return
+        self._clock.start()
+        self._phase = (self._phase + 1) % SWING_STEPS
+        self.scene.swing(math.cos(2.0 * math.pi * self._phase / SWING_STEPS))
+        self._shown()
+
+    def _fixed_toggled(self, on: bool) -> None:
+        if on:
+            self._want_range()
+        else:
+            self._stop_scan()
+        self._redraw()
+
+    def _want_range(self) -> None:
+        """Start finding the range over all the instants, if it is asked for and not known."""
+        field = self.field
+        if (
+            field is None
+            or not self.fixed_box.isChecked()
+            or not _has_instants(field)
+            or field.stem in self.ranges
+            or self._scanning == field.stem
+        ):
+            return
+        self._scanning = field.stem
+        self._scan.start(field, dict(self._cache))
+
+    def _stop_scan(self) -> None:
+        self._scanning = ""
+        self._scan.stop()
+
+    def _scanned(self, number: int, count: int, frame: Frame, mesh: Any) -> None:
+        field = self.field
+        if number != self._scan.number or field is None:
+            return
+        self.status.setText(
+            self.tr("Reading all the steps for their range: {0} of {1}...").format(
+                count, len(field.frames)
+            )
+        )
+        if (
+            mesh is not None
+            and frame.file not in self._cache
+            and self._memory() + mesh.actual_memory_size <= MEMORY_KEPT_KIB
+        ):
+            self._cache[frame.file] = mesh
+
+    def _range_found(self, number: int, answer: object) -> None:
+        field = self.field
+        if number != self._scan.number or field is None:
+            return
+        self._scanning = ""
+        if isinstance(answer, FieldRange):
+            self.ranges[field.stem] = answer
+            self._redraw()
+            if answer.problems:
+                self.status.setText(self.tr("Left out: {0}").format("; ".join(answer.problems)))
+            return
+        self.play_button.setChecked(False)
+        with QSignalBlocker(self.fixed_box):
+            self.fixed_box.setChecked(False)
+        self.status.setText(str(answer))
+
+    # ------------------------------------------------------------------ pages
+    def _page_chosen(self, _index: int = 0) -> None:
+        if self.pages.currentWidget() is self.probe_page:
+            self.probe_page.refresh()
+        if not self.busy:
+            self._redraw()
+
+    def _show_mode(self, row: Mapping[str, Any]) -> None:
+        """Show the shape of the mode chosen in the table of the modes."""
+        assert self.results is not None
+        for index, field in enumerate(self.results.fields):
+            same = (field.study, field.step, field.physics)
+            if not field.modes or same != (row["study"], row["step"], row["physics"]):
+                continue
+            for place, frame in enumerate(field.frames):
+                if frame.value == row["mode"]:
+                    self.field_box.setCurrentIndex(index)
+                    self.pages.setCurrentWidget(self.canvas)
+                    self.frame_box.setCurrentIndex(place)
+                    return
+
     # ------------------------------------------------------------------ drawing
     def _redraw(self, _value: object = None) -> None:
         field, frame = self.field, self.frame
         if field is None or frame is None or self.mesh is None:
             return
+        self._timer.stop()  # what is drawn now plans the animation's next picture
         display = self.display
         self._say_values(field, frame, display)
+        page = self.pages.currentWidget()
+        if page is self.line_page:
+            span = display.span
+            limits = span.limits[display.component] if span is not None else None
+            self.line_page.show_field(
+                LineRequest(self.mesh, field, frame, display.component, limits)
+            )
+            return  # it says when it is done
+        if page is self.canvas:
+            self._draw(field, display)
+        self._shown()
+
+    def _draw(self, field: ResultField, display: Display) -> None:
         if self.scene is None:
             plotter = self.canvas.open()
             if plotter is None:
                 return
             self.scene = ResultsScene(plotter)
+        if self.playing and field.modes:
+            display = replace(display, arrows=False)  # they do not move with the shape
         self.scene.show(self.mesh, field, display, keep_camera=self._camera_set)
         self._camera_set = True
 
@@ -480,6 +774,9 @@ class ResultsView(QWidget):
             float(shown.max()),
             unit,
         )
+        if display.span is not None:
+            low, high = display.span.limits[display.component]
+            text += self.tr(". Over all steps: {0:.6g} to {1:.6g}{2}").format(low, high, unit)
         if field.minimum is not None and field.maximum is not None:
             which = self.tr("all components") if field.vector else self.tr("the field")
             text += self.tr(". Run manifest, last instant, {0}: {1:.6g} to {2:.6g}{3}").format(
@@ -491,3 +788,8 @@ class ResultsView(QWidget):
             where = plane_position(self.mesh, display.section)
             self.position_label.setText(f"{'xyz'[display.section.axis]} = {where:.4g} m")
         self.status.setText(text)
+
+
+def _has_instants(field: ResultField) -> bool:
+    """Whether the field changes over several instants (modes are not instants)."""
+    return not field.modes and len(field.frames) > 1

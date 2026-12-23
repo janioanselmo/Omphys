@@ -232,6 +232,7 @@ pressure (the P1 unknown) stays continuous.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -247,6 +248,7 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
 )
 from omphys.infrastructure.fenicsx.context import WeightedMeasure
+from omphys.infrastructure.fenicsx.near_nullspace import Mode
 from omphys_solid.domain import components
 
 FIELD = "displacement"
@@ -898,8 +900,9 @@ class SolidFenicsxFormulation:
         Raises
         ------
         SimulationError
-            For formulation mixed (ADR 0051, PR 6) or a hyperelastic setup (its
-            tangent already holds it; ADR 0051, PR 4).
+            For formulation mixed (ADR 0051, PR 6) or a hyperelastic setup: its
+            tangent already holds this term, and the core's eigenvalue steps take
+            the tangent of :meth:`nonlinear` instead of calling this method.
         """
         import ufl
 
@@ -911,8 +914,9 @@ class SolidFenicsxFormulation:
             raise SimulationError(msg)
         if self.hyperelastic(setup):
             msg = (
-                f"physics {setup.label}: material_model {self.material_model(setup)} gets its "
-                "geometric stiffness from its tangent (ADR 0051, PR 4)"
+                f"physics {setup.label}: material_model {self.material_model(setup)} has no "
+                "separate geometric stiffness: the tangent of its nonlinear terms holds it, "
+                "and buckling and prestressed steps use that tangent (ADR 0051)"
             )
             raise SimulationError(msg)
         lam, mu = self.lame(context)
@@ -920,6 +924,26 @@ class SolidFenicsxFormulation:
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         gu, gv = self.gradient_3d(context, u), self.gradient_3d(context, v)
         return ufl.inner(sigma, gu.T * gv) * context.dx()
+
+    def near_nullspace(
+        self, context: FenicsxContext, setup: PhysicsSetup, space: Any
+    ) -> list[Mode] | None:
+        """Return the rigid-body motions, the near-null space of elasticity (for multigrid).
+
+        The translations along the axes and the infinitesimal rotations: three
+        modes in a 2D model, six in 3D. ``None`` for formulation mixed, whose space
+        also holds the pressure.
+
+        On an axisymmetric model only the axial translation is stress-free, but
+        all three plane motions are given: away from the axis the others cost
+        little energy over an aggregate of a few cells, which is what multigrid
+        needs, and with the axial translation alone the coarse spaces hold no
+        radial displacement (the iterations then grow with refinement, beyond
+        those without any mode).
+        """
+        if self.mixed(setup):
+            return None
+        return rigid_body_motions(len(self.axes(context)))
 
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -1214,6 +1238,31 @@ def _neo_hookean_stretch(log_area: Any, lam: Any, mu: Any) -> Any:
         value = mu * (ufl.exp(y) - 1) + lam * y / 2 + lam * log_area
         y = y - value / (mu * ufl.exp(y) + lam / 2)
     return ufl.exp(y)
+
+
+def rigid_body_motions(dimension: int) -> list[Mode]:
+    """Return the translations and infinitesimal rotations in ``dimension`` (2 or 3) axes.
+
+    Functions of the coordinates ``(3, n)``, giving ``(dimension, n)`` values:
+    unit translations, and the rotation ``(-x_j, x_i)`` in each plane ``(i, j)``.
+    """
+    import numpy as np
+
+    def translation(axis: int, x: Any) -> Any:
+        values = np.zeros((dimension, x.shape[1]))
+        values[axis] = 1.0
+        return values
+
+    def rotation(i: int, j: int, x: Any) -> Any:
+        values = np.zeros((dimension, x.shape[1]))
+        values[i], values[j] = -x[j], x[i]
+        return values
+
+    planes = [(i, j) for i in range(dimension) for j in range(i + 1, dimension)]
+    return [
+        *(partial(translation, axis) for axis in range(dimension)),
+        *(partial(rotation, i, j) for i, j in planes),
+    ]
 
 
 def with_degree(measure: Any, degree: int) -> Any:

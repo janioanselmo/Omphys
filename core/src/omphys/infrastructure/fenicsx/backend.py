@@ -72,6 +72,7 @@ from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
 from omphys.infrastructure.fenicsx.events import EventRunner, GlobalValues, event_rows
 from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, write_matrix
 from omphys.infrastructure.fenicsx.mixed import FieldView
+from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
     NewtonStatistics,
@@ -869,7 +870,7 @@ class FenicsxSolverBackend:
         if global_values is not None:
             context.global_fields = global_values.fields_for(context.mesh)
         prepare_user_states(
-            model, context, setup, states, transient=isinstance(step, Transient)
+            model, context, setup, states, step if isinstance(step, Transient) else None
         )  # ADR 0042: before the forms, which may read them
         forms = formulation.stationary(context, setup)
         if notes is not None:
@@ -877,7 +878,7 @@ class FenicsxSolverBackend:
         if matrices is not None:
             matrices.extend(context.matrices)
         periodic = periodic_space(model, context, setup, forms)  # None without constraints
-        constraint = None if periodic is None else periodic.mpc
+        constraint = periodic
         unknown = fem.Function(
             forms.space if periodic is None else periodic.space, name=forms.field_name
         )
@@ -892,9 +893,14 @@ class FenicsxSolverBackend:
             refuse_constraints(model, [label], "a physics with non-local terms")
         if periodic is not None and constrained is not None:
             constrained.append(periodic.entry)
+        if periodic is not None and notes is not None:  # incoherent corner values (ADR 0052)
+            notes.extend(note for note in periodic.notes if note not in notes)
         _refuse_time_in_bilinear_form(context, forms)
         options = petsc_options(step.solver)
         prefix = f"omphys_{stem}_"
+        nearly_null = near_nullspace(
+            formulation, context, setup, unknown.function_space, options
+        )  # for multigrid only
         previous = states.get(label)
         comm = context.mesh.comm
         instant: float | None = None
@@ -927,7 +933,7 @@ class FenicsxSolverBackend:
         ):
             try:
                 if isinstance(step, Stationary) and terms is None:
-                    uh = _solve_linear(forms, options, prefix, periodic)
+                    uh = _solve_linear(forms, options, prefix, periodic, nearly_null)
                     residual = ufl.action(forms.a, uh) - forms.L
                 elif isinstance(step, Stationary) and terms is not None:
                     uh = unknown
@@ -952,6 +958,7 @@ class FenicsxSolverBackend:
                         update=update if extra and not lagged else None,
                         jacobians=jacobians if exact else (),
                         entity_maps=context.entity_maps,
+                        preconditioner=nearly_null,
                         constraint=constraint,
                     )
                     outer = None
@@ -1183,6 +1190,8 @@ class FenicsxSolverBackend:
                         if rate is not None:
                             states[label + RATE_KEY] = rate
                         kept = tracked.keep(instant)
+                        if notes is not None:  # an exchange not conserved (ADR 0042)
+                            notes.extend(note for note in context.notes if note not in notes)
                     if accumulated is not None:
                         accumulated.extend(kept)
                     if extra and nonlocal_reports is not None:
@@ -2059,12 +2068,13 @@ def _solve_linear(
     options: dict[str, Any],
     prefix: str,
     periodic: PeriodicSpace | None = None,
+    nearly_null: NearNullspace | None = None,
 ) -> Any:
     """Solve ``a(u, v) = L(v)``; return the solution, named after the field.
 
     With ``periodic`` (ADR 0052) the constrained system is solved and the
     solution, slaves set from their masters, is returned on the formulation's
-    own space.
+    own space. ``nearly_null`` is attached to the matrix, for multigrid.
     """
     if periodic is None:
         from dolfinx.fem.petsc import LinearProblem
@@ -2074,6 +2084,8 @@ def _solve_linear(
         )
     else:
         problem = constrained_linear_problem(forms, periodic, options, prefix)
+    if nearly_null is not None:
+        nearly_null.configure(problem)
     solution = problem.solve()
     uh = solution[0] if isinstance(solution, tuple) else solution
     reason = problem.solver.getConvergedReason()
@@ -2081,6 +2093,7 @@ def _solve_linear(
         msg = f"linear solver did not converge (PETSc reason {reason})"
         raise SimulationError(msg)
     if periodic is not None:
+        periodic.complete(uh)
         uh = periodic.restore(uh)
     uh.name = forms.field_name
     return uh

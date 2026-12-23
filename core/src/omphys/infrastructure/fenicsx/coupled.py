@@ -19,9 +19,10 @@ the functions themselves, for the coupling terms, the boundary quantities and
 the derived fields. All members share one time constant. A coupling term
 (:class:`~omphys.infrastructure.fenicsx.coupling.CouplingTerm`) is added to the
 residual of the physics it belongs to. Every member is solved with Newton's
-method (one iteration when its residual is affine in its field): the matrix of
-a physics whose coefficients depend on another field changes in every
-iteration anyway.
+method, in one iteration when its residual is affine in its field; such a member
+keeps its matrix, with its factorisation, and its load while nothing in them
+changes (:mod:`~omphys.infrastructure.fenicsx.affine`). In a monolithic block
+system every Jacobian is assembled.
 
 Residuals
 ---------
@@ -139,6 +140,7 @@ from omphys.domain.study import (
     Transient,
 )
 from omphys.infrastructure.fenicsx import progress
+from omphys.infrastructure.fenicsx.affine import AffineResidual, keep_affine
 from omphys.infrastructure.fenicsx.blocks import block_norms, contact_interfaces
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
@@ -175,6 +177,11 @@ ROW_RETRIES = 3
 AITKEN_LIMIT = 2.0
 """Bound on the magnitude of Aitken's relaxation factor: a near-zero denominator (two
 sweeps with almost equal changes) would otherwise throw the fields far away."""
+
+SAME_STEP = 1e-12
+"""Relative difference below which two consecutive time steps are the same but for the
+rounding of their instants: the second is then given the first's value, so an affine
+member's matrix is unchanged (as :class:`~.transient.ThetaStepper` does)."""
 
 ANDERSON_RCOND = 1e-10
 """Relative cut-off of the singular values in Anderson's least-squares problem (on its
@@ -313,6 +320,8 @@ class _Member:
         self.zero_energies: list[Any] = []  # and those energies (CouplingEnergy.form)
         self.residual: Any = None
         self.newton: NewtonSolver | None = None
+        self.affine: AffineResidual | None = None
+        """The matrix and load kept by a residual affine in the field, else ``None``."""
         self.previous: Any = None  # u^n, the old time level
         self.iterate: Any = None  # u before the last solve, for relaxation and change
 
@@ -428,6 +437,7 @@ class _Member:
             f"omphys_{self.stem}_",
             self.context.entity_maps,
         )
+        self.affine = keep_affine(self.newton)
         self._diff = None
         self._size = None
 
@@ -1061,7 +1071,8 @@ def solve_cluster(
         member.context.entity_maps = list(entity_maps)
         if global_values is not None:
             member.context.global_fields = global_values.fields_for(member.context.mesh)
-        prepare_user_states(model, member.context, member.setup, states, transient=transient)
+        marched = step if isinstance(step, Transient) else None
+        prepare_user_states(model, member.context, member.setup, states, marched)
     for member in members.values():  # members on the same mesh read each other's (ADR 0042)
         for other in members.values():
             if other is not member and other.context.mesh is member.context.mesh:
@@ -1293,7 +1304,12 @@ def solve_cluster(
                 write(times[0])
                 startup = STARTUP_STEPS if theta is not None else 0
 
+                last_step = [0.0]  # in s
+
                 def advance(new: float, dt: float, weight: float) -> None:
+                    if abs(dt - last_step[0]) <= SAME_STEP * dt:
+                        dt = last_step[0]
+                    last_step[0] = dt
                     for member in members.values():
                         member.previous.x.array[:] = member.u.x.array
                     rate.value = 1.0 / dt
@@ -1484,6 +1500,9 @@ def solve_cluster(
             "step_max_s": stepping.largest,
             "steps_s": list(history),
         }
+    affine = {m.label: m.affine.report() for m in members.values() if m.affine is not None}
+    if any(counts["jacobian_evaluations"] for counts in affine.values()):
+        report_entry["affine"] = affine
     if couplings:
         report_entry["couplings"] = [str(c.label) for c, _ in couplings]
         if powers:

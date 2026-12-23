@@ -340,3 +340,89 @@ part of the decision.
    gradient), after v1? Recommendation: yes, after v1, when a homogenisation case exists.
 6. **Monolithic coupled groups with periodic conditions:** needed for v1.0.x, or wait for a
    case? Recommendation: wait for a case; segregated groups cover the first uses.
+
+### Note (2026-12-23): PR 4, rotation and antiperiodic (stationary and transient)
+
+Rotations, on scalar and vector Lagrange fields, and `antiperiodic: true` are solved in
+stationary and transient steps. Eigenvalue steps still refuse a constrained physics; they
+follow in their own PR.
+
+- **Vector fields under a rotation (decision 5) are not refused any more.** The relation
+  is `u_t = s R u_s`. `create_periodic_constraint_topological` ties one component to the
+  same component only, so the backend uses it for the parallel search of the source
+  nodes and weights alone, on one component and without Dirichlet conditions, and writes
+  the relations itself through the library's public `add_constraint`: component `i` of a
+  target node follows every component `j` of the source with `s R_ij` times the weight.
+  Translations take the same path (`R` the identity). Dirichlet degrees of freedom are
+  left out component by component, as before.
+- **Nodes on the rotation axis** are their own image, and a slave cannot be its own master.
+  `u = s R u` is solved there: a periodic scalar is free, an antiperiodic one is zero (a slave
+  without masters), a vector keeps only its component along the axis (for an
+  antiperiodic half-turn, only the components across it).
+- **Chains.** `dolfinx_mpc` does not follow a master that is itself a slave. It happens on
+  the axis and, with several constraints or meshes that do not match, next to a corner; such
+  masters are replaced by their own masters before the constraint is built.
+- **Shared edges** (decision 3) are found on the facets of each target, no longer on its
+  plane: after a half-turn the source lies on the plane of the target. Targets must still
+  be planar when several constraints apply.
+- **A target node without a source point** at its image is an error. Nothing checked it before.
+- **A condition on only some of the components a rotation mixes**, where its boundary meets a
+  target, is refused.
+- **Definiteness** (open question 4): an antiperiodic constraint excludes a constant, so a
+  stationary step needs no Dirichlet or Robin condition with it, except for a vector field under
+  a half-turn, which leaves two translations free.
+- **Incoherent Dirichlet values** (decision 4) are reported in the run's notes, for nodes
+  with one source node and with the values at the start of the step. The tolerance is 1e-6 of
+  the largest prescribed magnitude, not the solver's, which bounds a residual and
+  not a value.
+- **Two limits of `dolfinx_mpc` 0.11** met on the way. (a) `assemble_vector` clears the
+  entry of a slave while it goes through its masters, so a slave without any keeps its
+  reaction in the residual and Newton's method stalls; such a slave gets itself as
+  master with a zero coefficient. (b) Lifting considers only the Dirichlet nodes of a
+  cell, not those its slaves follow, and the row of such a master is not kept clean. A target
+  node next to a corner with a prescribed value, on meshes that do not match, is
+  therefore solved only approximately: 0.6 K at a corner prescribed at 13.6 K, not improving
+  with the mesh. This was so since PR 2; corrected afterwards (next note).
+- **MPI** (decision 7): a test distributes the mesh by hand, so that source and target are on
+  different processes.
+
+Verification (serial and `mpirun -n 2`): scalar MMS on a pie with
+a node on the axis, periodic (120 degrees) and antiperiodic (60 degrees), L² rates 1.99 (P1)
+and 2.99 (P2), H¹ 1.00 and 1.98, also with `k(T)`; elasticity on the same sectors 1.98 and
+3.01, H¹ 1.00 and 2.00; half a cylinder, antiperiodic about its axis and periodic along it,
+P2 2.76 and 1.78 on two coarse meshes. A sector gives the solution of a full circle meshed with
+its turned copies: heat to 1.4e-11 K (stationary and transient), linear elasticity and a
+neo-Hookean solid (static and generalized-alpha) and a 3D sector to 2e-16 m. Antiperiodic strip:
+1.8e-3 K from the closed form (amplitude 12.4 K), its decaying mode 1.5e-3 K.
+
+### Note (2026-12-23): masters with prescribed values
+
+Limit (b) above is removed for every path that takes constraints: stationary, θ and
+generalized-alpha steps, linear and with Newton's method, scalar and vector, with
+prescribed values that may change with time.
+
+- **How.** The masters with a prescribed value are taken out of the constraint when it is
+  built. Their share of each slave is a known field `g`, zero elsewhere, and the
+  solution is `u = w + g`, with `w` tied to the free masters only. Linear problems solve
+  `a(w, v) = L(v) − a(g, v)`; Newton's method solves `F(w + g; v) = 0`. `g` is read again from the
+  Dirichlet conditions before each solve. The initial acceleration of a second-order step
+  leaves it out, since it is zero where the displacement is prescribed.
+- **Why not eliminate the rows and columns after the assembly.** The steppers reuse one
+  factorised matrix over many steps, so the removed columns would have to be kept and applied at each
+  one, and Newton's method, which assembles inside the library, would need a hook in every
+  residual and Jacobian. With `g` the matrix is right as assembled, and a model without
+  such masters compiles the same forms as before.
+- **What was wrong.** The linear solves only. Newton's method lifts increments that are zero at
+  convergence, and gave the right values already.
+- **What remains.** On sides that do not match, interpolated masters do not balance the flux facet
+  by facet. That consistency error of point-by-point ties is there without any prescribed value and
+  does not come from the lifting: with a flux through the cuts P2 gives L² 1.5 and H¹ 0.87 (P1: 1.85
+  and 0.93), and without one 2.88 and 1.91. A mortar constraint would remove it; not planned here.
+
+Verification (serial and `mpirun -n 2`): the solution on sides that do not match equals, to
+1e-10, the one of the system reduced by hand with dense matrices (scalar and vector, translation
+and rotation, periodic and antiperiodic); the corner prescribed at 13.6 K has that value; the
+antiperiodic pie with 8 and 11 facets on its cuts, up to the prescribed corner, has the rates
+above in stationary, backward Euler, Crank-Nicolson and Newton solves, and P1 elasticity on it
+its own, static and with inertia. The periodic strip with 8 and 11 facets of PR 2 goes from
+2.4e-2 K and 4.1e-3 K (halved) to 2.5e-3 K and 5.4e-4 K.

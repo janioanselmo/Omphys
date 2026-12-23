@@ -10,6 +10,7 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QLabel,
     QPlainTextEdit,
@@ -31,6 +32,29 @@ SEVERITY_MARKS: Mapping[str, str] = {"error": "✖", "warning": "⚠", "note": "
 def monospace() -> QFont:
     """Return the system's fixed-width font, at the system's size (ADR 0036 §8)."""
     return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+
+
+class CompactBox(QComboBox):
+    """A list that does not ask for the width of its longest entry; opened, it shows them whole.
+
+    Parameters
+    ----------
+    parent : QWidget
+        The owner.
+    letters : int, optional
+        The width it asks for, in characters.
+    """
+
+    def __init__(self, parent: QWidget | None = None, letters: int = 6) -> None:
+        super().__init__(parent)
+        self.setMinimumContentsLength(letters)
+        self.setSizeAdjustPolicy(self.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+
+    def showPopup(self) -> None:  # noqa: N802 (Qt's name)
+        """Open the list, as wide as its longest entry."""
+        bar = self.view().verticalScrollBar().sizeHint().width()
+        self.view().setMinimumWidth(self.view().sizeHintForColumn(0) + bar)
+        super().showPopup()
 
 
 class SettingsPanel(QWidget):

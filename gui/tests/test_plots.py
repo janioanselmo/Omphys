@@ -1,0 +1,205 @@
+"""The numbers behind the plots and tables, against the runs' manifests (no Qt, no VTK)."""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+from omphys_gui.model.plots import (
+    Curve,
+    Plot,
+    parse_point,
+    probe_plot,
+    probe_series,
+    quantity_tables,
+    read_probes,
+    write_table,
+)
+from omphys_gui.model.results import ResultsError, RunResults, open_results
+
+DATA = Path(__file__).parent / "data"
+
+
+def test_point_probes_over_time_end_at_the_manifests_values() -> None:
+    results = open_results(DATA / "ramped_wall")
+    points, line = probe_series(results)
+    assert points.label == "heat: temperature at the point probes"
+    plot = probe_plot(points, read_probes(points))
+    assert (plot.x_label, plot.y_label) == ("time (s)", "temperature (K)")
+    assert plot.x == pytest.approx([60.0 * k for k in range(11)])
+    assert [c.label for c in plot.curves] == ["front", "middle"]
+    entries = {e["probe"]: e for e in results.manifest["probes"]}
+    for curve in plot.curves:
+        assert curve.y[-1] == entries[curve.label]["value"]
+    # The front face follows its ramp, 20 degC + 5 K/min.
+    assert plot.curves[0].y == pytest.approx([293.15 + 5.0 * t / 60.0 for t in plot.x])
+    assert plot.table().header == (
+        "time [s]",
+        "temperature, front [K]",
+        "temperature, middle [K]",
+    )
+    assert line.line
+
+
+def test_a_line_probe_at_each_instant() -> None:
+    results = open_results(DATA / "ramped_wall")
+    line = probe_series(results)[1]
+    data = read_probes(line)
+    entry = next(e for e in results.manifest["probes"] if e["probe"] == "through")
+    last = probe_plot(line, data)
+    assert last.title.endswith("along through, t = 600 s")
+    assert last.x == pytest.approx([0.0025 * k for k in range(9)])
+    (curve,) = last.curves
+    assert (min(curve.y), max(curve.y)) == (entry["min"], entry["max"])
+    first = probe_plot(line, data, 0)
+    assert first.curves[0].y == pytest.approx([293.15] * 9)
+    assert first.title.endswith("t = 0 s")
+
+
+def test_each_component_of_a_vector_probe() -> None:
+    results = open_results(DATA / "cantilever")
+    series = probe_series(results)
+    assert [s.label for s in series] == [
+        "solid: displacement x along axis",
+        "solid: displacement y along axis",
+        "solid: von mises stress along axis",
+    ]
+    entry = results.manifest["probes"][0]
+    for one in series[:2]:
+        plot = probe_plot(one, read_probes(one))
+        (curve,) = plot.curves
+        assert min(curve.y) == entry["min"][one.component]
+        assert max(curve.y) == entry["max"][one.component]
+        assert plot.table().header[:3] == ("distance along the line [m]", "x [m]", "y [m]")
+        assert "t =" not in plot.title
+
+
+def test_the_tables_hold_the_manifests_values() -> None:
+    results = open_results(DATA / "cantilever")
+    boundary, probes = quantity_tables(results.manifest)
+    assert boundary.title == "Boundary quantities"
+    assert boundary.header == (
+        "study",
+        "step",
+        "physics",
+        "quantity",
+        "boundary",
+        "value",
+        "unit",
+    )
+    assert [row[5] for row in boundary.rows] == [
+        e["value"] for e in results.manifest["boundary_quantities"]
+    ]
+    assert probes.title == "Probes, last instant"
+    assert [row[3] for row in probes.rows] == [
+        "displacement x",
+        "displacement y",
+        "von_mises_stress",
+    ]
+    (transient, _) = quantity_tables(open_results(DATA / "ramped_wall").manifest)
+    assert transient.header[-1] == "time [s]"
+    modes = open_results(DATA / "cantilever_modes").manifest
+    (table,) = quantity_tables(modes)
+    frequency = table.header.index("frequency [Hz]")
+    assert [row[frequency] for row in table.rows] == [m["frequency"] for m in modes["modes"]]
+    assert "flag" not in table.header  # no mode has one
+
+
+def test_interfaces_regions_and_nothing() -> None:
+    place = {"study": "s", "step": 1, "physics": "heat"}
+    tables = quantity_tables(
+        {
+            "boundary_quantities": [
+                {**place, "name": "heat_flow", "boundary": "a", "unit": "W/m**2", "value": 1.0},
+                {
+                    **place,
+                    "name": "heat_flow",
+                    "boundary": "b",
+                    "unit": "W/m**2",
+                    "value": 2.0,
+                    "from": "left",
+                    "to": "right",
+                },
+            ],
+            "region_quantities": [
+                {**place, "name": "volume", "region": None, "unit": "m**3", "value": 3.0}
+            ],
+        }
+    )
+    assert tables[0].rows[0][5:] == (None, None, 1.0, "W/m^2")
+    assert tables[0].rows[1][5:] == ("left", "right", 2.0, "W/m^2")
+    assert tables[1].rows[0][4:] == ("(all)", 3.0, "m^3")
+    assert quantity_tables({}) == ()
+
+
+def test_the_export_has_every_digit_and_empty_cells_for_no_value(tmp_path: Path) -> None:
+    curves = (Curve("a", (0.1 + 0.2, math.nan)),)
+    plot = Plot("t", "time", "s", "heat", "W/m**2", (0.0, 1.0), curves)
+    path = tmp_path / "plot.csv"
+    write_table(plot.table(), path)
+    with path.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.reader(stream))
+    assert rows == [["time [s]", "heat [W/m^2]"], ["0.0", "0.30000000000000004"], ["1.0", ""]]
+
+
+def _results(folder: Path, text: str) -> RunResults:
+    (folder / "s_heat_probes.csv").write_text(text, encoding="utf-8")
+    entry = {
+        "study": "s",
+        "step": 1,
+        "physics": "heat",
+        "field": "temperature",
+        "probe": "p",
+        "kind": "point",
+        "unit": "K",
+        "file": "C:\\elsewhere\\s_heat_probes.csv",
+    }
+    (folder / "manifest.json").write_text(json.dumps({"files": [], "probes": [entry]}))
+    return open_results(folder)
+
+
+HEADER = "time [s],probe,index,x [m],temperature [K]\n"
+
+
+def test_a_probe_outside_a_physics_has_no_value(tmp_path: Path) -> None:
+    (series,) = probe_series(_results(tmp_path, HEADER + "0.0,p,0,0.5,\n1.0,p,0,0.5,3.0\n"))
+    first, second = probe_plot(series, read_probes(series)).curves[0].y
+    assert math.isnan(first) and second == 3.0
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("", "not a table of probe values"),
+        ("a,b\n1,2\n", "not a table of probe values"),
+        (HEADER, "not a table of probe values"),
+        (HEADER + "0.0,p,0,0.5,x\n", "not a table of probe values"),
+        (HEADER + "0.0,p,0,0.5,1\n0.0,q,0,0.5,1\n1.0,p,0,0.5,1\n", "not complete"),
+    ],
+)
+def test_a_probe_file_that_cannot_be_read(tmp_path: Path, text: str, message: str) -> None:
+    (series,) = probe_series(_results(tmp_path, text))
+    with pytest.raises(ResultsError, match=message):
+        read_probes(series)
+
+
+def test_probe_problems_say_why(tmp_path: Path) -> None:
+    (series,) = probe_series(_results(tmp_path, HEADER + "0.0,q,0,0.5,1.0\n"))
+    with pytest.raises(ResultsError, match="no probe p"):
+        probe_plot(series, read_probes(series))
+    assert series.file is not None
+    series.file.unlink()
+    with pytest.raises(ResultsError, match="is missing"):
+        read_probes(series)
+
+
+def test_points_typed_with_units() -> None:
+    assert parse_point("0, 50 mm, 1e-3") == pytest.approx((0.0, 0.05, 0.001))
+    assert parse_point("[2 cm]") == pytest.approx((0.02, 0.0, 0.0))
+    for text in ("", "0, a", "1 s", "1, 2, 3, 4"):
+        with pytest.raises(ResultsError):
+            parse_point(text)

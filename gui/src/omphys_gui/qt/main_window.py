@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
+    QScrollArea,
     QSplitter,
     QTabWidget,
     QTreeView,
@@ -35,15 +36,17 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
-from omphys_gui.model.forms import apply_edit, form_at, known_names, names_of
+from omphys_gui.model.forms import SWEEP_PATH, apply_edit, form_at, known_names, names_of
 from omphys_gui.model.geometry import (
     IMPORT_FILTER,
     PICK_KINDS,
     PRIMITIVES,
     Pick,
+    Preview,
     PreviewOutcome,
     Proposal,
     add_boundary,
+    add_interfaces,
     declared,
     import_source,
     primitive_source,
@@ -55,11 +58,19 @@ from omphys_gui.model.geometry import (
 )
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.outline import OutlineNode, find, outline
-from omphys_gui.model.results import ResultsError, request_vtk
-from omphys_gui.model.run import EngineSettings, RunProgress, runner_config
+from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
+from omphys_gui.model.run import EngineSettings, RunProgress, runner_config, sweep_plan
 from omphys_gui.model.schema import SchemaIndex
-from omphys_gui.model.validation import Finding, Severity, ValidationResult, node_marks
+from omphys_gui.model.sweep import FAILED
+from omphys_gui.model.validation import (
+    Finding,
+    Severity,
+    ValidationResult,
+    node_marks,
+    with_preview,
+)
 from omphys_gui.qt.forms import FormWidget, NamesEditor
+from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
     LogPanel,
@@ -69,10 +80,13 @@ from omphys_gui.qt.panels import (
     monospace,
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
+from omphys_gui.qt.sweep import SweepPanel
+from omphys_gui.qt.sweep_form import SweepEditor
 from omphys_gui.qt.workers import PreviewWorker, SchemaLoader, ValidationWorker
 from omphys_gui.view3d.results_widget import ResultsView
 from omphys_gui.view3d.widget import GeometryView
 from omphys_runner import OutputLine, RunOutcome, engine_file
+from omphys_runner.engine import host_path
 from omphys_runner.progress import ProgressEvent, RunError, RunWarning
 
 PATH_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -95,7 +109,10 @@ PREVIEW_DEBOUNCE_MS = 800
 
 MODEL_FILTER = "Omphys model (*.yaml *.yml);;All files (*)"
 
-RESULTS_FILTER = "Run manifest (manifest.json);;All files (*)"
+FORMS_WIDTH = 280
+"""Least width of the settings: the forms fit it, long names above their fields."""
+
+RESULTS_FILTER = "Run or sweep (manifest.json sweep.json);;All files (*)"
 
 
 class MainWindow(QMainWindow):
@@ -168,6 +185,9 @@ class MainWindow(QMainWindow):
         self._preview_generation = 0
         self._preview_key: str | None = None
         self._last_preview: PreviewOutcome | None = None
+        self._requested_key: str | None = None
+        self._preview_problems: PreviewOutcome | None = None
+        self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
 
         self.tree_model = QStandardItemModel(self)
@@ -186,9 +206,12 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget(self)
         self.tabs.addTab(self.settings, self.tr("&Settings"))
         self.tabs.addTab(self.yaml_editor, self.tr("&YAML"))
+        self.tabs.setMinimumWidth(FORMS_WIDTH)
         self.view = GeometryView(self, render=render_3d, graphics=graphics)
         self.view.picked.connect(self._picked)
+        self.view.area_picked.connect(self._area_picked)
         self.view.preview_requested.connect(self.update_preview)
+        self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.addWidget(self.tabs)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
@@ -196,10 +219,18 @@ class MainWindow(QMainWindow):
         self.view_tabs = QTabWidget(self)
         self.view_tabs.addTab(self.view, self.tr("Geometry vie&w"))
         self.view_tabs.addTab(self.results_view, self.tr("Resu&lts"))
+        self.sweep_panel = SweepPanel(self)
+        self.sweep_panel.point_requested.connect(self.open_results)
+        self.view_tabs.addTab(self.sweep_panel, self.tr("S&weep"))
+        self._show_sweep_tab(on=False)
         splitter.addWidget(self.view_tabs)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 2)
-        self.setCentralWidget(splitter)
+        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(1, 3)
+        scroll = QScrollArea(self)  # only where the screen is too low for the controls
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(splitter)
+        self.setCentralWidget(scroll)
 
         self.problems = ProblemsPanel(self)
         self.problems.activated_problem.connect(self.go_to_problem)
@@ -240,7 +271,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.progress_bar)
 
         self._make_menus()
-        self.resize(1200, 800)
+        self._fit_to_screen(splitter)
         self._show_document()
         if self._index is None and load_schema:
             self._loader = SchemaLoader(self)
@@ -250,6 +281,18 @@ class MainWindow(QMainWindow):
             )
             self.log.write(self.tr("Reading the installed modules..."))
             self._loader.start()
+
+    def _fit_to_screen(self, splitter: QSplitter) -> None:
+        """Start as large as useful, inside the screen, with room for the forms."""
+        area = self.screen().availableGeometry()
+        frame = self.style().pixelMetric(self.style().PixelMetric.PM_TitleBarHeight)
+        width, height = min(1280, area.width()), min(800, area.height() - frame)
+        self.resize(width, height)
+        tree = width // 6
+        self.resizeDocks([self.tree_dock], [tree], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.problems_dock], [height // 5], Qt.Orientation.Vertical)
+        forms = (width - tree) * 2 // 5
+        splitter.setSizes([forms, width - tree - forms])
 
     # ------------------------------------------------------------------ state
     @property
@@ -317,9 +360,14 @@ class MainWindow(QMainWindow):
         if result.failure:
             self.log.write(self.tr("Validation failed: {0}").format(result.failure))
         self._show_findings(result.findings)
+        self._show_sweep_size()
         self.statusBar().showMessage(result.summary())
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
+        """Show the check's findings, with what the geometry preview found besides."""
+        self._checked = findings
+        if self._document.data is not None:
+            findings = with_preview(findings, self._preview_problems, self._document.line_of)
         self._findings = findings
         self.problems.show_problems(
             [ProblemRow(i.severity.value, i.message, i.path, i.line, i.column) for i in findings]
@@ -328,6 +376,14 @@ class MainWindow(QMainWindow):
         self._apply_marks()
         if self.form is not None:
             self.form.mark(findings)
+
+    def _show_sweep_size(self) -> None:
+        """Tell the sweep's editor what the latest check found: its size and values."""
+        editor = self.form.editor(SWEEP_PATH) if self.form is not None else None
+        result = self._result
+        current = result is not None and self._result_generation == self._generation
+        if isinstance(editor, SweepEditor) and result is not None and current:
+            editor.show_size(result.sweep, result.axes)
 
     def _apply_marks(self) -> None:
         pending = [self.tree_model.item(row) for row in range(self.tree_model.rowCount())]
@@ -410,7 +466,9 @@ class MainWindow(QMainWindow):
         """Show another model (and no longer the results of the one before)."""
         self._document = document
         self.results_view.clear()
+        self.sweep_panel.clear()
         self.view_tabs.setCurrentWidget(self.view)
+        self._show_sweep_tab(on=False)
         self._selected = ()
         self._preview_key = None
         self._show_document()
@@ -487,17 +545,21 @@ class MainWindow(QMainWindow):
             self.tree.scrollTo(index)
 
     def go_to_problem(self, row: ProblemRow) -> None:
-        """Show where a problem is: its node in the tree, else its line in the YAML tab."""
+        """Show where a problem is: its node in the tree, else its line in the YAML tab.
+
+        The YAML tab goes to the line in both cases.
+        """
         if row.path:
             self.select_path(row.path)
             self.tabs.setCurrentWidget(self.settings)
-        elif row.line is not None:
-            self.tabs.setCurrentWidget(self.yaml_editor)
+        if row.line is not None:
             block = self.yaml_editor.document().findBlockByLineNumber(row.line - 1)
             cursor = self.yaml_editor.textCursor()
             cursor.setPosition(block.position() + max((row.column or 1) - 1, 0))
             self.yaml_editor.setTextCursor(cursor)
-            self.yaml_editor.setFocus()
+            if not row.path:
+                self.tabs.setCurrentWidget(self.yaml_editor)
+                self.yaml_editor.setFocus()
 
     def _fill_tree(self) -> None:
         selected = self._selected
@@ -566,6 +628,7 @@ class MainWindow(QMainWindow):
             form.edited.connect(self._form_edited)
             form.mark(self._findings)
         self.settings.show_node(node, value, form, help_text)
+        self._show_sweep_size()
         self._highlight_form_names()
 
     def _form_edited(self, path: KeyPath, value: Any) -> None:
@@ -648,6 +711,9 @@ class MainWindow(QMainWindow):
             action = QAction(f"{name} ({', '.join(spaces)})", self)
             action.triggered.connect(lambda _checked=False, name=name: self.set_primitive(name))
             primitive_menu.addAction(action)
+        self.interfaces_action = QAction(self.tr("&Name interfaces..."), self)
+        self.interfaces_action.triggered.connect(lambda _checked=False: self.name_interfaces())
+        geometry_menu.addAction(self.interfaces_action)
         geometry_menu.addSeparator()
         self.preview_action = QAction(self.tr("&Update preview"), self)
         self.preview_action.setShortcut(QKeySequence(Qt.Key.Key_F6))
@@ -735,6 +801,7 @@ class MainWindow(QMainWindow):
             )
             return
         self._preview_generation += 1
+        self._requested_key = self._preview_key
         saved = self._document.path is not None and not self._document.modified
         self.view.prepare_graphics()  # the OpenGL check runs beside the preview
         self._previewer.request(
@@ -805,6 +872,64 @@ class MainWindow(QMainWindow):
         )
         return name.strip() or None if ok else None
 
+    def name_interfaces(self, chosen: Sequence[int] | None = None) -> bool:
+        """Offer an interface for each pair of regions that touch and has none.
+
+        Parameters
+        ----------
+        chosen : sequence of int, optional
+            The pairs marked at first (places in ``last_preview.preview.touching``); all when
+            omitted.
+
+        Returns
+        -------
+        bool
+            Whether any was added.
+        """
+        outcome = self._last_preview
+        preview = outcome.preview if outcome is not None else None
+        if preview is None:
+            self.report_error(self.tr("The interfaces are found in the geometry preview (F6)."))
+            return False
+        pairs = self._without_interface(preview)
+        if not pairs:
+            self.report_error(self.tr("No regions touch without an interface between them."))
+            return False
+        marked = range(len(preview.touching)) if chosen is None else chosen
+        taken = (*declared(self._document, "boundaries"), *declared(self._document, "interfaces"))
+        wanted = self.ask_interfaces(pairs, taken, [preview.touching[i].between for i in marked])
+        if not wanted:
+            return False
+        try:
+            add_interfaces(self._document, wanted)
+        except DocumentError as error:
+            self.report_error(str(error))
+            return False
+        for name, (first, second) in wanted:
+            self.log.write(
+                self.tr("New interface {0}: from {1} to {2}").format(name, first, second)
+            )
+        self._document_changed()
+        return True
+
+    def _without_interface(self, preview: Preview) -> list[tuple[str, str]]:
+        """Return the pairs of the preview the model has not named since."""
+        named = []
+        for name in declared(self._document, "interfaces"):
+            between = self._document.value(("geometry", "interfaces", name, "between"))
+            named.append(frozenset(names_of(between)))
+        return [t.between for t in preview.touching if frozenset(t.between) not in named]
+
+    def ask_interfaces(
+        self,
+        pairs: Sequence[tuple[str, str]],
+        taken: Sequence[str],
+        marked: Sequence[tuple[str, str]],
+    ) -> list[tuple[str, tuple[str, str]]]:
+        """Ask which interfaces to add and their names (a dialog; tests replace it)."""
+        dialog = InterfacesDialog(pairs, taken, marked, self)
+        return dialog.interfaces() if dialog.exec() == QDialog.DialogCode.Accepted else []
+
     def _document_changed(self) -> None:
         """Show an edit made to the document outside the forms and the YAML tab."""
         self._sync_text()
@@ -827,6 +952,7 @@ class MainWindow(QMainWindow):
         if key == self._preview_key:
             return
         self._preview_key = key
+        self._preview_problems = None  # of the geometry before; the next preview tells anew
         if self.auto_preview:
             self._preview_timer.start()
 
@@ -834,6 +960,9 @@ class MainWindow(QMainWindow):
         if generation != self._preview_generation:
             return
         self._last_preview = outcome
+        if self._requested_key == self._preview_key:  # else the geometry changed meanwhile
+            self._preview_problems = outcome
+            self._show_findings(self._checked)
         preview = outcome.preview
         if preview is None:
             texts = [
@@ -917,6 +1046,24 @@ class MainWindow(QMainWindow):
             )
             return
         editor.toggle(name, name not in names_of(editor.value))
+
+    def _area_picked(self, picks: tuple[Pick, ...]) -> None:
+        """Add the names of the faces in a rectangle to the form's field."""
+        editor = self._pick_target(picks[0])
+        if editor is None:
+            self.log.write(self.tr("Picked {0}").format("; ".join(pick.text for pick in picks)))
+            return
+        kind = editor.spec.picks
+        editor.add([name for pick in picks if (name := pick.name_for(kind))])
+        without = [f"#{pick.entity}" for pick in picks if not pick.name_for(kind)]
+        if without:
+            text = self.tr("{0} of {1} faces have no name among the {2}: {3}").format(
+                len(without), len(picks), kind, ", ".join(without)
+            )
+            if kind == "boundaries":
+                text += self.tr(". Click one to name it.")
+            self.log.write(text)
+            self.statusBar().showMessage(text)
 
     def _name_new_boundary(self, pick: Pick) -> str | None:
         outcome = self._last_preview
@@ -1007,13 +1154,16 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Engine file ignored: {0}").format(error))
             engine = None
         config = runner_config(self.engine_settings, engine)
-        arguments = model_arguments(path, sweep=sweep)
+        jobs, processes = 1, self.engine_settings.processes
+        if sweep:
+            jobs, processes = sweep_plan(self.engine_settings, result.points)
+        arguments = model_arguments(path, sweep=sweep, jobs=jobs)
         try:
             command = self._runner.start(
                 config,
                 arguments,
                 str(path.parent),
-                processes=self.engine_settings.processes,
+                processes=processes,
                 popen=self.run_popen,
             )
         except (OSError, ValueError) as error:
@@ -1022,6 +1172,11 @@ class MainWindow(QMainWindow):
         self._run_active = True
         self._run_document = self._document
         self.results_view.prepare_graphics()  # the OpenGL check runs beside the engine
+        if sweep:
+            folder = str(path.parent)
+            self.sweep_panel.begin(lambda name: Path(host_path(config, name, folder)), jobs)
+            self._show_sweep_tab(on=True)
+            self.view_tabs.setCurrentWidget(self.sweep_panel)
         self.log.write("$ " + " ".join(command))
         self.log_dock.raise_()
         self.run_action.setEnabled(False)
@@ -1069,6 +1224,8 @@ class MainWindow(QMainWindow):
         if not isinstance(item, ProgressEvent):
             return
         self.run_progress.update(item)
+        if self._run_document is self._document:
+            self.sweep_panel.update_run(item)
         if isinstance(item, RunWarning | RunError):
             self.log.write(f"{item.name}: {item.message}")
         self.progress_bar.setValue(round(self.run_progress.fraction * 1000))
@@ -1077,12 +1234,19 @@ class MainWindow(QMainWindow):
     def _run_finished(self, outcome: RunOutcome) -> None:
         self.last_outcome = outcome
         self._run_ended()
+        ours = self._run_document is self._document
+        failed_points = 0
+        if ours:
+            self.sweep_panel.end()
+            if outcome.manifest and Path(outcome.manifest).name == SWEEP_FILE:
+                self._show_results(Path(outcome.manifest))  # also when some points failed
+                failed_points = sum(p.status == FAILED for p in self.sweep_panel.points)
         if outcome.ok:
             self.progress_bar.setValue(1000)
             where = outcome.manifest or outcome.output_dir or ""
             self.log.write(self.tr("Finished: {0}").format(where))
             self.run_label.setText(self.tr("finished"))
-            if outcome.manifest and self._run_document is self._document:
+            if outcome.manifest and ours and Path(outcome.manifest).name != SWEEP_FILE:
                 self._show_results(Path(outcome.manifest))
         elif self._runner.cancelled or outcome.process.cancelled:
             self.log.write(self.tr("Run aborted."))
@@ -1090,6 +1254,12 @@ class MainWindow(QMainWindow):
         else:
             for error in outcome.errors:
                 self.log.write(f"error: {error.message}")
+            if failed_points:
+                self.log.write(
+                    self.tr("Sweep finished with {0} failed points.").format(failed_points)
+                )
+                self.run_label.setText(self.tr("finished, with failed points"))
+                return
             code = outcome.process.code
             self.log.write(self.tr("Run failed (exit code {0}).").format(code))
             self.run_label.setText(self.tr("failed"))
@@ -1118,6 +1288,9 @@ class MainWindow(QMainWindow):
 
     def _show_results(self, path: Path) -> str:
         """Show the results in ``path``; return why they cannot be shown, or ``""``."""
+        sweep = path.is_dir() and not (path / MANIFEST_FILE).is_file()
+        if path.name == SWEEP_FILE or (sweep and (path / SWEEP_FILE).is_file()):
+            return self._show_sweep(path)
         try:
             self.view_tabs.setCurrentWidget(self.results_view)
             results = self.results_view.open(path)
@@ -1128,6 +1301,23 @@ class MainWindow(QMainWindow):
         for note in results.notes:
             self.log.write(self.tr("Results: {0}").format(note))
         return ""
+
+    def _show_sweep(self, path: Path) -> str:
+        """Show a sweep's table and plot; return why they cannot be shown, or ``""``."""
+        try:
+            sweep = self.sweep_panel.open(path)
+        except ResultsError as error:
+            self.log.write(self.tr("Results: {0}").format(error))
+            return str(error)
+        self._show_sweep_tab(on=True)
+        self.view_tabs.setCurrentWidget(self.sweep_panel)
+        self.log.write(self.tr("Sweep of {0}: {1}").format(sweep.model, sweep.folder))
+        for note in sweep.notes:
+            self.log.write(self.tr("Sweep: {0}").format(note))
+        return ""
+
+    def _show_sweep_tab(self, *, on: bool) -> None:
+        self.view_tabs.setTabVisible(self.view_tabs.indexOf(self.sweep_panel), on)
 
     def _run_failed(self, message: str) -> None:
         self._run_ended()

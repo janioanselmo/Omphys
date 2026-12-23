@@ -1,7 +1,19 @@
+from typing import Any
+
 import pytest
 
-from omphys.domain.geometry import CellShape, MeshSize, MeshSpec
-from omphys.domain.shared import InvariantViolationError, Quantity, UnitError
+from omphys.domain.geometry import (
+    Boundary,
+    CellShape,
+    Geometry,
+    MeshBox,
+    MeshRefinement,
+    MeshSize,
+    MeshSpec,
+    Region,
+    Space,
+)
+from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
 
 
 def test_mesh_size_in_meters() -> None:
@@ -56,3 +68,115 @@ def test_rejects_unsupported_geometric_order(order: object) -> None:
 
 def test_cell_shape_from_model_file_value() -> None:
     assert CellShape("hypercube") is CellShape.HYPERCUBE
+
+
+def _length(value: float) -> Quantity:
+    return Quantity.of(value, "m")
+
+
+def _zone(**options: Any) -> MeshRefinement:
+    return MeshRefinement(Identifier("zone"), MeshSize.parse("1 mm"), **options)
+
+
+def test_mesh_box_orders_its_corners() -> None:
+    box = MeshBox((_length(1), _length(-2)), (_length(0), _length(3)))
+    assert box.low == (0, -2)
+    assert box.high == (1, 3)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "message"),
+    [
+        ((1, 2), (3,), "same number of coordinates"),
+        ((), (), "same number of coordinates"),
+        ((1, 2), (3, 2), "differ in every coordinate"),
+    ],
+)
+def test_mesh_box_invariants(
+    first: tuple[float, ...], second: tuple[float, ...], message: str
+) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        MeshBox(tuple(map(_length, first)), tuple(map(_length, second)))
+
+
+def test_mesh_box_takes_lengths() -> None:
+    with pytest.raises(UnitError, match="box coordinate"):
+        MeshBox((Quantity.of(1, "s"),), (_length(2),))
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({}, "exactly one of"),
+        (
+            {"regions": (Identifier("a"),), "boundaries": (Identifier("b"),)},
+            "exactly one of",
+        ),
+        ({"regions": (Identifier("a"),), "distance": _length(1)}, "only with boundaries"),
+        ({"boundaries": (Identifier("b"),), "distance": _length(-1)}, "not be negative"),
+        ({"boundaries": (Identifier("b"),), "transition": _length(0)}, "must be positive"),
+    ],
+)
+def test_mesh_refinement_invariants(options: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        _zone(**options)
+
+
+def test_refinement_names_are_unique() -> None:
+    zone = _zone(regions=(Identifier("a"),))
+    with pytest.raises(InvariantViolationError, match="repeated mesh refinement names"):
+        MeshSpec(refinements=(zone, zone))
+
+
+def test_reference_problems_name_the_key() -> None:
+    geometry = Geometry(Space.PLANE, (Region(Identifier("body")),), (Boundary(Identifier("hot")),))
+    box = MeshBox((_length(0),), (_length(1),))
+    spec = MeshSpec(
+        refinements=(
+            MeshRefinement(Identifier("r"), MeshSize.parse("1 mm"), regions=(Identifier("bodi"),)),
+            MeshRefinement(
+                Identifier("b"),
+                MeshSize.parse("1 mm"),
+                boundaries=(Identifier("hot"), Identifier("cold")),
+            ),
+            MeshRefinement(Identifier("x"), MeshSize.parse("1 mm"), box=box),
+        )
+    )
+    problems = spec.reference_problems(geometry)
+    assert [path for _, path in problems] == [
+        ("refinements", "r", "regions"),
+        ("refinements", "b", "boundaries"),
+        ("refinements", "x", "box"),
+    ]
+    assert "unknown region 'bodi'; regions: body" in problems[0][0]
+    assert "unknown boundary 'cold'; boundaries: hot" in problems[1][0]
+    assert "2 coordinate(s) (x, y), got 1" in problems[2][0]
+
+
+def test_scaling_halves_the_sizes_and_keeps_the_zones() -> None:
+    zone = _zone(boundaries=(Identifier("hot"),), distance=_length(0.01), transition=_length(0.05))
+    spec = MeshSpec(MeshSize.parse("1 cm"), MeshSize.parse("0.1 mm"), refinements=(zone,))
+    half = spec.scaled(0.5)
+    assert half.max_size is not None and half.min_size is not None
+    assert (half.max_size.meters, half.min_size.meters) == pytest.approx((5e-3, 5e-5))
+    [scaled] = half.refinements
+    assert scaled.size.meters == pytest.approx(zone.size.meters / 2)
+    assert (scaled.distance, scaled.transition) == (zone.distance, zone.transition)
+    assert scaled.boundaries == zone.boundaries
+
+
+def test_scaling_keeps_the_default_transition_of_the_first_mesh() -> None:
+    zone = _zone(regions=(Identifier("plate"),))
+    spec = MeshSpec(MeshSize.parse("1 cm"), refinements=(zone,))
+    first = zone.transition_to(0.01)
+    assert first == pytest.approx(2 * (0.01 - zone.size.meters))
+    for factor in (1.0, 0.5, 0.25):
+        [scaled] = spec.scaled(factor).refinements
+        assert scaled.transition is not None
+        assert scaled.transition.si_value == pytest.approx(first)
+    with pytest.raises(InvariantViolationError, match="scaling it needs"):
+        MeshSpec(refinements=(zone,)).scaled(0.5)
+
+
+def test_scaling_without_sizes_changes_nothing() -> None:
+    assert MeshSpec().scaled(0.5) == MeshSpec()

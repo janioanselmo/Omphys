@@ -27,10 +27,29 @@ solution, slaves set from their masters, back into the field; Newton steps
 solve for an unknown on the constrained space (:class:`NewtonSolver` with the
 constraint), copied into the field after each step.
 
-Dirichlet conditions win: their degrees of freedom are not made slaves.
-Scalar fields and vector fields (all components, translations only) of a
-single physics, stationary and transient; the other solve paths refuse a
-constrained physics with :func:`refuse_constraints`.
+The constraint itself: ``dolfinx_mpc`` finds, for every node of the targets, the
+source nodes (and interpolation weights) at its mapped point; :func:`_rows` turns
+them into one linear relation per component, ``u_t = s R u_s`` (``s = -1`` when
+antiperiodic; ``R`` the rotation for a vector field, the identity otherwise),
+and passes them to the library's general ``add_constraint``. Three cases need
+care there:
+
+- a node on the rotation axis is its own image, so ``u = s R u`` restricts
+  its own values: nothing for a periodic scalar, zero for an antiperiodic one,
+  only the axial component free for a rotated vector (:func:`_own_relation`);
+- a source node may itself follow others (a node of the axis, or a corner next
+  to an interpolated point): it is replaced by what it follows (:func:`_resolved`);
+- a source node may have a prescribed value (meshes that do not match, or a
+  condition that touches only the source). ``dolfinx_mpc`` lifts the Dirichlet
+  values of the nodes of a cell, not those its slaves follow, so such a master
+  is left out of the constraint and its share, a known value, is carried by
+  :class:`_Offset`: ``u = w + g`` with ``w`` tied to the free masters only;
+- Dirichlet conditions win: their degrees of freedom are not made slaves; values
+  prescribed on a target that contradict the constraint are reported in
+  :attr:`PeriodicSpace.notes`.
+
+Scalar and vector fields of a single physics, stationary and transient; the
+other solve paths refuse a constrained physics with :func:`refuse_constraints`.
 """
 
 from __future__ import annotations
@@ -54,8 +73,16 @@ GAP_FRACTION = 0.05
 """Largest accepted distance from a mapped target facet midpoint to the source, as a
 fraction of the largest target facet size (ADR 0052, decision 7)."""
 
-_PLANE_TOLERANCE = 1e-8
-"""Distance (relative to the mesh's bounding box) under which a point lies on a plane."""
+_POINT_TOLERANCE = 1e-8
+"""Distance (relative to the mesh's bounding box) under which a point lies on a plane or
+a facet, or two points coincide."""
+
+_COEFFICIENT_TOLERANCE = 1e-12
+"""Magnitude under which an entry of a rotation, or a constraint coefficient, is zero."""
+
+_VALUE_TOLERANCE = 1e-6
+"""Largest accepted difference between values prescribed at paired nodes, relative to the
+largest prescribed magnitude (ADR 0052, decision 4)."""
 
 
 def require_constraints_support(model: SimulationModel) -> None:
@@ -115,6 +142,11 @@ class PeriodicSpace:
     """The formulation's own function space."""
     entry: dict[str, Any] = field(default_factory=dict)
     """Manifest entry: constraints, slave degrees of freedom, masters, largest gap."""
+    notes: list[str] = field(default_factory=list)
+    """Warnings for the run report: Dirichlet values that contradict a constraint."""
+    offset: _Offset | None = None
+    """What the slaves receive from masters with prescribed values; ``None`` if no slave of
+    any process has one."""
 
     @property
     def space(self) -> Any:
@@ -133,6 +165,22 @@ class PeriodicSpace:
         out = fem.Function(self.original, name=u.name)
         copy_owned(out, u)
         return out
+
+    def refresh(self) -> None:
+        """Read the present Dirichlet values into :attr:`offset` (collective; before a solve)."""
+        if self.offset is not None:
+            self.offset.refresh()
+
+    def complete(self, u: Any, *, offset: bool = True) -> None:
+        """Set the slave values of ``u`` (on :attr:`space`) from its masters, after a solve.
+
+        ``offset=False`` leaves out the share of the prescribed masters, for a
+        field that is zero where the solution is prescribed.
+        """
+        self.mpc.homogenize(u)
+        self.mpc.backsubstitution(u)
+        if offset and self.offset is not None:
+            u.x.array[:] += self.offset.function.x.array
 
 
 def periodic_space(
@@ -154,10 +202,11 @@ def periodic_space(
     Raises
     ------
     SimulationError
-        For what is not supported yet (mixed or tensor fields, rotations,
-        antiperiodic constraints), a map that does not send the target onto
-        the source, several constraints on non-planar targets, or a missing
-        ``dolfinx_mpc``.
+        For what is not supported yet (mixed, tensor or non-Lagrange vector
+        fields), a map that does not send the target onto the source, several
+        constraints on non-planar targets or that close on themselves, a
+        Dirichlet condition on only some of the components a rotation mixes,
+        or a missing ``dolfinx_mpc``.
     """
     constrained = model.constraints_of(setup.label)
     if not constrained:
@@ -174,16 +223,17 @@ def periodic_space(
     if len(space.value_shape) > 1:
         msg = f"{where}: tensor fields are not supported yet (ADR 0052, decision 5)"
         raise SimulationError(msg)
-    for constraint in constrained:
-        if isinstance(constraint.transform, Rotation):
-            msg = (
-                f"periodic constraint {constraint.name}: rotations are not supported yet "
-                "(ADR 0052); use a translation"
-            )
-            raise SimulationError(msg)
-        if constraint.antiperiodic:
-            msg = f"periodic constraint {constraint.name}: antiperiodic is not supported yet"
-            raise SimulationError(msg + " (ADR 0052)")
+    size = space.value_shape[0] if space.value_shape else 1
+    if space.dofmap.index_map_bs != size:
+        msg = f"{where}: only Lagrange vector fields are supported (ADR 0052, decision 5)"
+        raise SimulationError(msg)
+    rotated = any(isinstance(c.transform, Rotation) for c in constrained)
+    if size > 1 and rotated and size != context.mesh.geometry.dim:
+        msg = (
+            f"{where}: a rotation needs a vector with one component per coordinate, "
+            f"not {size} (ADR 0052, decision 5)"
+        )
+        raise SimulationError(msg)
     try:
         dolfinx_mpc = importlib.import_module("dolfinx_mpc")
     except ImportError as error:
@@ -203,58 +253,62 @@ def periodic_space(
     for constraint in constrained:
         side = _Side.of(context, constraint)
         gap = _largest_gap(domain, side)
-        size = _largest_facet(domain, side.targets)
-        if gap > GAP_FRACTION * size:
+        facet = _largest_facet(domain, side.targets)
+        if gap > GAP_FRACTION * facet:
             msg = (
                 f"constraint {constraint.name}: the {_kind(constraint)} does not map "
                 f"{_listing(constraint.target)} onto {_listing(constraint.source)}; largest "
-                f"gap {gap:.3g} m (facets up to {size:.3g} m)"
+                f"gap {gap:.3g} m (facets up to {facet:.3g} m)"
             )
             raise SimulationError(msg)
         sides.append(side)
         reports.append({**_map_entry(constraint), "largest_gap_m": gap})
     if len(sides) > 1:
         for side in sides:
-            side.plane = _plane(domain, side, _PLANE_TOLERANCE * diameter)
+            _require_plane(domain, side, _POINT_TOLERANCE * diameter)
     targets = np.unique(np.concatenate([side.targets for side in sides]))
     tags = dmesh.meshtags(
         domain, fdim, targets.astype(np.int32), np.ones(len(targets), dtype=np.int32)
     )
+    pairs = _pairs(dolfinx_mpc, where, space, tags, sides, diameter)
+    prescribed = _Prescribed.of(space, forms.bcs)
+    rows = _resolved(where, space, _rows(where, space, pairs, prescribed), len(sides))
+    rows, known = _split(space, rows, prescribed)
     mpc = dolfinx_mpc.MultiPointConstraint(space)
-    # A vector field is tied component by component: on the whole blocked space
-    # dolfinx_mpc 0.11 does not skip the degrees of freedom of Dirichlet conditions
-    # given on one component (a roller, a prescribed displacement_x), which would
-    # make them slaves too; on each component it skips those and the whole-field ones.
-    components = (
-        [space] if not space.value_shape else [space.sub(i) for i in range(space.value_shape[0])]
-    )
-    relation = _relation(sides, gdim)
-    for component in components:
-        mpc.create_periodic_constraint_topological(
-            component, tags, 1, relation, list(forms.bcs), 1.0, _tolerance(diameter)
-        )
+    mpc.add_constraint(space, *rows.arrays(space))
     mpc.finalize()
     count = int(comm.allreduce(int(mpc.num_local_slaves), op=_sum_op()))
-    offsets = np.asarray(mpc.masters.offsets)
-    most = int(np.diff(offsets).max(initial=0))
-    most = int(comm.allreduce(most, op=_max_op()))
+    most = int(comm.allreduce(int(pairs.count.max(initial=0)), op=_max_op()))
     entry = {
         "physics": label,
         "constraints": reports,
         "slave_dofs": count,
         "masters": "matching" if most <= 1 else "interpolated",
     }
-    return PeriodicSpace(mpc, space, entry)
+    notes = _incoherent(where, space, pairs, prescribed)
+    offset = None if known is None else _Offset.of(mpc.function_space, space, known, forms.bcs)
+    return PeriodicSpace(mpc, space, entry, notes, offset)
 
 
 def constrained_linear_problem(
     forms: Any, periodic: PeriodicSpace, options: dict[str, Any], prefix: str
 ) -> Any:
-    """Return a ``dolfinx_mpc.LinearProblem`` for ``a(u, v) = L(v)`` on the constrained space."""
+    """Return a ``dolfinx_mpc.LinearProblem`` for ``a(u, v) = L(v)`` on the constrained space.
+
+    With an offset ``g`` (masters with prescribed values) it solves
+    ``a(w, v) = L(v) - a(g, v)``; :meth:`PeriodicSpace.complete` turns ``w``
+    into ``u = w + g``.
+    """
+    import ufl
+
     dolfinx_mpc = importlib.import_module("dolfinx_mpc")
+    load = forms.L
+    if periodic.offset is not None:
+        periodic.refresh()
+        load = load - ufl.action(forms.a, periodic.offset.function)
     return dolfinx_mpc.LinearProblem(
         forms.a,
-        forms.L,
+        load,
         periodic.mpc,
         bcs=list(forms.bcs),
         petsc_options=options,
@@ -263,20 +317,39 @@ def constrained_linear_problem(
 
 
 def constrained_nonlinear_problem(
-    residual: Any, u: Any, mpc: Any, bcs: list[Any], options: dict[str, Any], prefix: str
+    residual: Any,
+    u: Any,
+    periodic: PeriodicSpace,
+    bcs: list[Any],
+    options: dict[str, Any],
+    prefix: str,
 ) -> Any:
     """Return a ``dolfinx_mpc.NonlinearProblem`` (SNES) for ``F(u; v) = 0``.
 
-    ``u`` lives on ``mpc.function_space``; the residual's test function, and
+    ``u`` lives on ``periodic.space``; the residual's test function, and
     the Jacobian's trial function, on the formulation's space.
+
+    The library sets the slaves of ``u`` from their masters before every
+    evaluation, which would erase an offset ``g`` (masters with prescribed
+    values) stored in ``u``. The problem is therefore written for ``w``, with
+    ``F(w + g; v)``: while it is being solved ``u`` holds ``w``, and
+    :meth:`PeriodicSpace.complete` sets ``u = w + g`` afterwards.
     """
     import ufl
 
     dolfinx_mpc = importlib.import_module("dolfinx_mpc")
     [test] = residual.arguments()
+    if periodic.offset is not None:
+        residual = ufl.replace(residual, {u: u + periodic.offset.function})
     jacobian = ufl.derivative(residual, u, ufl.TrialFunction(test.ufl_function_space()))
     return dolfinx_mpc.NonlinearProblem(
-        residual, u, mpc, bcs=bcs, J=jacobian, petsc_options=options, petsc_options_prefix=prefix
+        residual,
+        u,
+        periodic.mpc,
+        bcs=bcs,
+        J=jacobian,
+        petsc_options=options,
+        petsc_options_prefix=prefix,
     )
 
 
@@ -307,16 +380,28 @@ class ConstrainedAssembly:
 
     Parameters
     ----------
-    mpc : Any
-        A finalised ``dolfinx_mpc.MultiPointConstraint``.
+    periodic : PeriodicSpace
+        The constraint and its space.
     """
 
-    def __init__(self, mpc: Any) -> None:
+    def __init__(self, periodic: PeriodicSpace) -> None:
         """Keep the constraint and a work function on its space."""
         from dolfinx import fem
 
-        self.mpc = mpc
-        self.work = fem.Function(mpc.function_space)
+        self.periodic = periodic
+        self.mpc = periodic.mpc
+        self.work = fem.Function(periodic.space)
+        self._action: Any = None  # a(g, v), compiled, and its vector
+        self._lift: Any = None
+
+    def lift_through(self, lhs: Any) -> None:
+        """Compile what :meth:`apply_lifting` needs of the UFL ``lhs`` of the steps."""
+        import ufl
+        from dolfinx import fem
+
+        if self.periodic.offset is not None:
+            self._action = fem.form(ufl.action(lhs, self.periodic.offset.function))
+            self._lift = self.create_vector()
 
     def create_vector(self) -> Any:
         """Create a PETSc vector of the constrained space (masters owned elsewhere as ghosts)."""
@@ -335,18 +420,31 @@ class ConstrainedAssembly:
         dolfinx_mpc.assemble_vector(form, self.mpc, vector)
 
     def apply_lifting(self, vector: Any, lhs: Any, bcs: list[Any]) -> None:
-        """Lift ``vector`` by the Dirichlet values through the constrained ``lhs``."""
+        """Lift ``vector`` by the present Dirichlet values through the constrained ``lhs``.
+
+        ``lhs`` is the compiled form given to :meth:`lift_through`, which
+        serves the part of the slaves that follow prescribed values.
+        """
         dolfinx_mpc = importlib.import_module("dolfinx_mpc")
         dolfinx_mpc.apply_lifting(vector, [lhs], [bcs], self.mpc)
+        if self.periodic.offset is None:
+            return
+        self.periodic.refresh()
+        self.assemble_vector(self._lift, self._action)
+        with vector.localForm() as local, self._lift.localForm() as lift:
+            local.axpy(-1.0, lift)
 
-    def assign(self, vector: Any, state: Any) -> None:
-        """Set the slaves of a solved ``vector`` from its masters; copy it into ``state``."""
+    def assign(self, vector: Any, state: Any, *, offset: bool = True) -> None:
+        """Set the slaves of a solved ``vector`` from its masters; copy it into ``state``.
+
+        ``offset`` as in :meth:`PeriodicSpace.complete`.
+        """
         from petsc4py import PETSc
 
         vector.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
         with vector.localForm() as local:
             self.work.x.array[:] = local.array_r
-        back_substitute(self.mpc, self.work)
+        self.periodic.complete(self.work, offset=offset)
         copy_owned(state, self.work)
 
 
@@ -363,12 +461,6 @@ def copy_owned(target: Any, source: Any) -> None:
     target.x.scatter_forward()
 
 
-def back_substitute(mpc: Any, u: Any) -> None:
-    """Set the slave values of ``u`` from its masters (after a solve or an accepted iterate)."""
-    mpc.homogenize(u)
-    mpc.backsubstitution(u)
-
-
 @dataclass(slots=True)
 class _Side:
     """The facets of one constraint and the map from target points to source points."""
@@ -378,8 +470,6 @@ class _Side:
     sources: Any
     inverse: Any
     """4x4 affine matrix from the target to the source."""
-    plane: tuple[Any, Any, float] | None = None
-    """``(point, normal, tolerance)`` of a planar target, when several constraints compose."""
 
     @classmethod
     def of(cls, context: Any, constraint: PeriodicConstraint) -> _Side:
@@ -401,44 +491,467 @@ class _Side:
         """Map points ``x`` (3 x n) of the target to the source."""
         return self.inverse[:3, :3] @ x + self.inverse[:3, 3:4]
 
-    def on_target(self, x: Any, gdim: int) -> Any:
-        """Which points ``x`` (3 x n) lie on the target (all, if it has no plane)."""
+    def on_target(self, domain: Any, x: Any, tolerance: float) -> Any:
+        """Which points ``x`` (3 x n) lie on a target facet of any process (collective)."""
         import numpy as np
 
-        if self.plane is None:
-            return np.ones(x.shape[1], dtype=bool)
-        point, normal, tolerance = self.plane
-        distance = normal @ (x[:gdim] - point[:, None])
-        return np.asarray(np.abs(distance) <= tolerance)
+        return np.asarray(_distance(domain, self.targets, x.T) <= tolerance)
 
 
-def _relation(sides: list[_Side], gdim: int) -> Any:
-    """Return the map from slave to master coordinates, composed on shared edges.
+def _compose(domain: Any, sides: list[_Side], x: Any, tolerance: float) -> tuple[Any, Any]:
+    """Map target points to the source, composed on shared edges (collective).
 
     A point on the targets of several constraints (a corner of a cell periodic
     in x and y) is mapped by each of them in turn, so that it ends on the one
-    source corner, which is not a target.
+    source corner, which is not a target. Whether a mapped point is on another
+    target is decided on its facets, not on their plane: the plane of the
+    target of a half-turn also holds its source.
+
+    Returns
+    -------
+    tuple
+        The mapped points (3 x n) and, for each point, the 3x3 matrix ``s R``
+        with ``u(x) = s R u(mapped)``: the rotations and signs along the way.
     """
     import numpy as np
 
-    def relation(x: Any) -> Any:
-        out = np.array(x, dtype=float, copy=True)
-        if len(sides) == 1:
-            return sides[0].to_source(out)
-        done = np.zeros((len(sides), out.shape[1]), dtype=bool)
-        for _ in sides:
-            moved = False
-            for index, side in enumerate(sides):
-                hit = side.on_target(out, gdim) & ~done[index]
-                if hit.any():
-                    out[:, hit] = side.to_source(out[:, hit])
-                    done[index] |= hit
-                    moved = True
-            if not moved:
-                break
-        return out
+    out = np.array(x, dtype=float, copy=True)
+    factor = np.tile(np.eye(3), (out.shape[1], 1, 1))
+    forward = [side.constraint.scale * np.linalg.inv(side.inverse[:3, :3]) for side in sides]
+    if len(sides) == 1:
+        return sides[0].to_source(out), factor @ forward[0]
+    done = np.zeros((len(sides), out.shape[1]), dtype=bool)
+    for _ in sides:
+        for index, side in enumerate(sides):
+            hit = side.on_target(domain, out, tolerance) & ~done[index]
+            out[:, hit] = side.to_source(out[:, hit])
+            factor[hit] = factor[hit] @ forward[index]
+            done[index] |= hit
+    return out, factor
 
-    return relation
+
+@dataclass(slots=True)
+class _Pairs:
+    """The target nodes of this process (ghosts too) and the source nodes at their images."""
+
+    node: Any
+    """Local index of each target node (a block of the space)."""
+    factor: Any
+    """``u(node) = factor @ u(image)``, one ``size x size`` matrix per node."""
+    itself: Any
+    """Whether a node is its own image (on the rotation axis)."""
+    count: Any
+    """Number of source nodes of each target node."""
+    source: Any
+    """Global index of the source nodes, target node after target node."""
+    weight: Any
+    """Interpolation weight of each source node."""
+
+    @property
+    def of(self) -> Any:
+        """Position in :attr:`node` of the target node of each source node."""
+        import numpy as np
+
+        return np.repeat(np.arange(len(self.node)), self.count)
+
+
+def _pairs(
+    dolfinx_mpc: Any, where: str, space: Any, tags: Any, sides: list[_Side], diameter: float
+) -> _Pairs:
+    """Find the source nodes and weights of every target node (collective).
+
+    The parallel search is ``dolfinx_mpc``'s, on one component and without
+    Dirichlet conditions or scale; :func:`_rows` adds those.
+    """
+    import numpy as np
+
+    domain = space.mesh
+    size = space.dofmap.index_map_bs
+    tolerance = _POINT_TOLERANCE * diameter
+
+    def relation(x: Any) -> Any:
+        return _compose(domain, sides, x, tolerance)[0]
+
+    component = space.sub(0) if size > 1 else space
+    data = dolfinx_mpc.cpp.mpc.create_periodic_constraint_topological(
+        component._cpp_object,
+        tags._cpp_object,
+        1,
+        relation,
+        [],
+        1.0,
+        size > 1,
+        _tolerance(diameter),
+    )
+    node = np.asarray(data.slaves, dtype=np.int64) // size
+    count = np.diff(np.asarray(data.offsets, dtype=np.int64))
+    x = space.tabulate_dof_coordinates()[node].T.reshape(3, -1)
+    mapped, factor = _compose(domain, sides, x, tolerance)
+    if size > 1:
+        factor = factor[:, :size, :size]
+    else:  # a scalar takes the sign alone: the determinant of s R is s^3 = s
+        factor = np.sign(np.linalg.det(factor)).reshape(-1, 1, 1)
+    pairs = _Pairs(
+        node,
+        factor,
+        np.linalg.norm(mapped - x, axis=0) <= tolerance,
+        count,
+        np.asarray(data.masters, dtype=np.int64) // size,
+        np.asarray(data.coeffs, dtype=float),
+    )
+    total = np.bincount(pairs.of, weights=pairs.weight, minlength=len(node))
+    owned = space.dofmap.index_map.size_local
+    lost = _targets_without(space, tags, node[(np.abs(total - 1.0) < 1e-6) & (node < owned)])
+    if lost:
+        msg = (
+            f"{where}: {lost} target nodes have no source point at their image; the mesh of the "
+            "source must cover the image of the target"
+        )
+        raise SimulationError(msg)
+    return pairs
+
+
+def _targets_without(space: Any, tags: Any, found: Any) -> int:
+    """Count, over every process, the owned target nodes that are not in ``found``."""
+    import numpy as np
+    from dolfinx import fem
+
+    component = space.sub(0) if space.dofmap.index_map_bs > 1 else space
+    nodes = np.asarray(fem.locate_dofs_topological(component, tags.dim, tags.find(1)))
+    nodes = np.unique(nodes // space.dofmap.index_map_bs)
+    nodes = nodes[nodes < space.dofmap.index_map.size_local]
+    lost = np.count_nonzero(~np.isin(nodes, found))
+    return int(space.mesh.comm.allreduce(int(lost), op=_sum_op()))
+
+
+@dataclass(slots=True)
+class _Prescribed:
+    """Degrees of freedom (local, ghosts too) fixed by Dirichlet conditions, and their values."""
+
+    fixed: Any
+    value: Any
+
+    @classmethod
+    def of(cls, space: Any, bcs: list[Any]) -> _Prescribed:
+        import numpy as np
+        from dolfinx import fem
+
+        fixed, value = fem.Function(space), fem.Function(space)
+        for bc in bcs:
+            fixed.x.array[bc.dof_indices()[0]] = 1.0
+            bc.set(value.x.array)
+        fixed.x.scatter_forward()
+        value.x.scatter_forward()
+        return cls(np.asarray(fixed.x.array > 0.5), np.array(value.x.array))
+
+
+@dataclass(slots=True)
+class _Rows:
+    """Linear relations ``u[slave] = sum(coefficient * u[master])``, as flat arrays."""
+
+    slave: Any
+    """Local slave degrees of freedom; one may have no master (its value is zero)."""
+    row: Any
+    """Position in :attr:`slave` of each entry."""
+    master: Any
+    """Global master degree of freedom of each entry."""
+    coefficient: Any
+
+    def merged(self) -> _Rows:
+        """Sort the entries by row and add up those with the same master; drop zeros."""
+        import numpy as np
+
+        keys, inverse = np.unique(
+            np.stack([self.row, self.master], axis=1), axis=0, return_inverse=True
+        )
+        total = np.bincount(inverse.reshape(-1), weights=self.coefficient, minlength=len(keys))
+        keep = np.abs(total) > _COEFFICIENT_TOLERANCE
+        return _Rows(self.slave, keys[keep, 0], keys[keep, 1], total[keep])
+
+    def arrays(self, space: Any) -> tuple[Any, Any, Any, Any, Any]:
+        """Slaves, masters, coefficients, owners and offsets, as ``add_constraint`` takes them.
+
+        A slave without masters gets itself with a zero coefficient: the
+        library's ``assemble_vector`` clears the entry of a slave while it
+        goes through its masters, so with none the reaction would stay in the
+        residual and Newton's method would stall on it.
+        """
+        import numpy as np
+
+        size = space.dofmap.index_map_bs
+        alone = np.setdiff1d(np.arange(len(self.slave)), self.row)
+        node = space.dofmap.index_map.local_to_global((self.slave[alone] // size).astype(np.int32))
+        row = np.concatenate([self.row, alone])
+        order = np.argsort(row, kind="stable")
+        row = row[order]
+        master = np.concatenate([self.master, node * size + self.slave[alone] % size])[order]
+        coefficient = np.concatenate([self.coefficient, np.zeros(len(alone))])[order]
+        starts = np.array(space.mesh.comm.allgather(space.dofmap.index_map.local_range[0]))
+        # a process without nodes starts where the next one does: "right" picks the latter
+        owners = np.searchsorted(starts, master // size, side="right") - 1
+        number = np.bincount(row, minlength=len(self.slave))
+        offsets = np.concatenate([[0], np.cumsum(number)])
+        return (
+            self.slave.astype(np.int32),
+            master.astype(np.int64),
+            coefficient.astype(float),
+            owners.astype(np.int32),
+            offsets.astype(np.int32),
+        )
+
+
+@dataclass(slots=True)
+class _Offset:
+    """The known part ``g`` of the slaves: what they receive from masters with prescribed values.
+
+    ``g[slave] = sum(coefficient * value[master])`` over the prescribed masters,
+    zero at every other degree of freedom. The values are read again at each
+    :meth:`refresh`, since they may depend on time.
+    """
+
+    function: Any
+    """``g``, on the constrained space."""
+    space: Any
+    """The formulation's space, which numbers the masters."""
+    rows: _Rows
+    """The relation to the prescribed masters."""
+    bcs: list[Any]
+
+    @classmethod
+    def of(cls, constrained: Any, space: Any, rows: _Rows, bcs: list[Any]) -> _Offset:
+        from dolfinx import fem
+
+        offset = cls(fem.Function(constrained), space, rows, list(bcs))
+        offset.refresh()
+        return offset
+
+    def refresh(self) -> None:
+        """Update :attr:`function` from the present values of the conditions (collective)."""
+        import numpy as np
+
+        rows, size = self.rows, self.space.dofmap.index_map_bs
+        _, value = _fetch(self.space, rows.master // size, _Prescribed.of(self.space, self.bcs))
+        share = rows.coefficient * value[np.arange(len(rows.master)), rows.master % size]
+        total = np.bincount(rows.row, weights=share, minlength=len(rows.slave))
+        # owned degrees of freedom have one number in both spaces; the ghosts follow
+        owned = rows.slave < self.space.dofmap.index_map.size_local * size
+        self.function.x.array[rows.slave[owned]] = total[owned]
+        self.function.x.scatter_forward()
+
+
+def _split(space: Any, rows: _Rows, prescribed: _Prescribed) -> tuple[_Rows, _Rows | None]:
+    """Separate the masters with prescribed values (collective).
+
+    Returns
+    -------
+    tuple
+        The relation to the free masters, of every slave, and the one to the
+        prescribed masters, ``None`` when no process has any.
+    """
+    import numpy as np
+
+    size = space.dofmap.index_map_bs
+    fixed, _ = _fetch(space, rows.master // size, prescribed)
+    known = fixed[np.arange(len(rows.master)), rows.master % size]
+    if not space.mesh.comm.allreduce(bool(known.any()), op=_or_op()):
+        return rows, None
+
+    def part(keep: Any) -> _Rows:
+        return _Rows(rows.slave, rows.row[keep], rows.master[keep], rows.coefficient[keep])
+
+    return part(~known), part(known)
+
+
+def _own_relation(factor: Any) -> list[dict[int, float]]:
+    """Solve ``u = factor @ u`` at a node that is its own image, component by component.
+
+    Returns
+    -------
+    list of dict
+        For each component, the free components it follows with their
+        coefficients: ``{itself: 1}`` when it is free, ``{}`` when it is zero.
+        For a rotation about ``n`` only ``n . u`` is free, so the components
+        follow the one where ``n`` is largest.
+    """
+    import numpy as np
+
+    size = len(factor)
+    _, singular, rows = np.linalg.svd(np.eye(size) - factor)
+    basis = rows[singular <= 1e-9].T  # u = basis @ (free amplitudes)
+    free: list[int] = []
+    reduced = basis.copy()
+    for _ in range(basis.shape[1]):  # independent rows, the largest first
+        norms = np.linalg.norm(reduced, axis=1)
+        pick = int(np.argmax(norms))
+        free.append(pick)
+        direction = reduced[pick] / norms[pick]
+        reduced = reduced - np.outer(reduced @ direction, direction)
+    follow = basis @ np.linalg.inv(basis[free]) if free else np.zeros((size, 0))
+    out: list[dict[int, float]] = []
+    for component in range(size):
+        if component in free:
+            out.append({component: 1.0})
+            continue
+        out.append(
+            {
+                master: float(value)
+                for master, value in zip(free, follow[component], strict=True)
+                if abs(value) > _COEFFICIENT_TOLERANCE
+            }
+        )
+    return out
+
+
+def _rows(where: str, space: Any, pairs: _Pairs, prescribed: _Prescribed) -> _Rows:
+    """Turn the node pairs into one relation per free component of each target node.
+
+    Raises
+    ------
+    SimulationError
+        If a Dirichlet condition fixes one component of a target node and not
+        another that a rotation mixes with it: the relation would then hold
+        for neither.
+    """
+    import numpy as np
+
+    size = space.dofmap.index_map_bs
+    fixed = prescribed.fixed.reshape(-1, size)[pairs.node]
+    mixes = np.abs(pairs.factor) > _COEFFICIENT_TOLERANCE
+    clash = mixes & (fixed[:, :, None] != fixed[:, None, :])
+    if space.mesh.comm.allreduce(bool(clash.any()), op=_or_op()):
+        msg = (
+            f"{where}: a condition prescribes only some components of the field where its "
+            "boundary meets a target, and the rotation mixes them with the others; prescribe "
+            "every component there"
+        )
+        raise SimulationError(msg)
+    tie = ~fixed & ~pairs.itself[:, None]
+    of = pairs.of
+    global_node = space.dofmap.index_map.local_to_global(pairs.node.astype(np.int32))
+    keys, masters, coefficients = [], [], []
+    for component in range(size):
+        for other in range(size):
+            keep = tie[of, component] & mixes[of, component, other]
+            keys.append(of[keep] * size + component)
+            masters.append(pairs.source[keep] * size + other)
+            coefficients.append(pairs.factor[of[keep], component, other] * pairs.weight[keep])
+    for index in np.flatnonzero(pairs.itself):
+        for component, follows in enumerate(_own_relation(pairs.factor[index])):
+            if fixed[index, component] or component in follows:
+                continue
+            tie[index, component] = True
+            keys.append(np.full(len(follows), index * size + component))
+            masters.append(global_node[index] * size + np.array(list(follows), dtype=np.int64))
+            coefficients.append(np.array(list(follows.values()), dtype=float))
+    slots = np.flatnonzero(tie.reshape(-1))  # node after node, component after component
+    slave = pairs.node[slots // size] * size + slots % size
+    row = np.searchsorted(slots, np.concatenate(keys))
+    return _Rows(slave, row, np.concatenate(masters), np.concatenate(coefficients)).merged()
+
+
+def _resolved(where: str, space: Any, rows: _Rows, constraints: int) -> _Rows:
+    """Replace every master that is itself a slave by its own masters (collective).
+
+    ``dolfinx_mpc`` does not follow chains. They appear when an image falls on
+    the axis of an antiperiodic or vector rotation, or next to a corner on
+    meshes that do not match.
+    """
+    import numpy as np
+
+    comm = space.mesh.comm
+    size = space.dofmap.index_map_bs
+    index_map = space.dofmap.index_map
+    owned = rows.slave < index_map.size_local * size
+    names = rows.slave + index_map.local_range[0] * size  # global, right for owned slaves
+    every = np.unique(np.concatenate(comm.allgather(names[owned])))
+    for _ in range(2 * constraints + 2):
+        chained = np.isin(rows.master, every)
+        wanted = np.unique(np.concatenate(comm.allgather(rows.master[chained])))
+        if not len(wanted):
+            return rows
+        mine = owned[rows.row] & np.isin(names[rows.row], wanted)
+        parts = comm.allgather((names[rows.row[mine]], rows.master[mine], rows.coefficient[mine]))
+        name, master, coefficient = (np.concatenate(part) for part in zip(*parts, strict=True))
+        order = np.argsort(name, kind="stable")
+        name, master, coefficient = name[order], master[order], coefficient[order]
+        first = np.searchsorted(name, rows.master[chained], side="left")
+        number = np.searchsorted(name, rows.master[chained], side="right") - first
+        entry = np.repeat(np.arange(len(first)), number)
+        pick = first[entry] + np.arange(len(entry)) - np.repeat(np.cumsum(number) - number, number)
+        rows = _Rows(
+            rows.slave,
+            np.concatenate([rows.row[~chained], rows.row[chained][entry]]),
+            np.concatenate([rows.master[~chained], master[pick]]),
+            np.concatenate(
+                [
+                    rows.coefficient[~chained],
+                    rows.coefficient[chained][entry] * coefficient[pick],
+                ]
+            ),
+        ).merged()
+    msg = f"{where}: the constraints close on themselves; no source node is left independent"
+    raise SimulationError(msg)
+
+
+def _incoherent(where: str, space: Any, pairs: _Pairs, prescribed: _Prescribed) -> list[str]:
+    """Report values prescribed on a target that contradict the constraint (collective).
+
+    A Dirichlet condition wins over the constraint, so at a corner where it
+    fixes the target node the source node must have the matching value
+    (ADR 0052, decision 4). Only nodes with one source node are compared (an
+    interpolated source value has its own error), with the values the
+    conditions have before the solve.
+    """
+    import numpy as np
+
+    comm = space.mesh.comm
+    size = space.dofmap.index_map_bs
+    owned = space.dofmap.index_map.size_local
+    single = (pairs.count == 1) & (pairs.node < owned)
+    fixed = prescribed.fixed.reshape(-1, size)[pairs.node] & single[:, None]
+    target = prescribed.value.reshape(-1, size)[pairs.node]
+    first = np.cumsum(pairs.count) - pairs.count
+    source = np.zeros(len(pairs.node), dtype=np.int64)
+    source[single] = pairs.source[first[single]]
+    asked = fixed.any(axis=1)
+    known, value = _fetch(space, source[asked], prescribed)
+    mixes = np.abs(pairs.factor[asked]) > _COEFFICIENT_TOLERANCE
+    free = (mixes & ~known[:, None, :]).any(axis=2) & fixed[asked]
+    expected = np.einsum("nij,nj->ni", pairs.factor[asked], value)
+    differs = np.where(fixed[asked] & ~free, np.abs(target[asked] - expected), 0.0)
+    largest = float(comm.allreduce(float(differs.max(initial=0.0)), op=_max_op()))
+    scale = float(comm.allreduce(float(np.abs(prescribed.value).max(initial=0.0)), op=_max_op()))
+    alone = int(comm.allreduce(int(free.any(axis=1).sum()), op=_sum_op()))
+    notes = []
+    if largest > _VALUE_TOLERANCE * scale:
+        notes.append(
+            f"{where}: values prescribed where a condition meets a target differ from those "
+            f"the constraint gives by up to {largest:.3g} (SI units); the prescribed values are "
+            "kept, and the field is not periodic there"
+        )
+    if alone:
+        notes.append(
+            f"{where}: a condition prescribes the field at {alone} target nodes whose source "
+            "nodes are free; the prescribed values are kept, and the field is not periodic there"
+        )
+    return notes
+
+
+def _fetch(space: Any, nodes: Any, prescribed: _Prescribed) -> tuple[Any, Any]:
+    """Whether the given global nodes are prescribed, and their values (collective)."""
+    import numpy as np
+
+    comm = space.mesh.comm
+    size = space.dofmap.index_map_bs
+    low, high = space.dofmap.index_map.local_range
+    wanted = np.unique(np.concatenate(comm.allgather(nodes)))
+    table = np.zeros((2, len(wanted), size))
+    mine = (wanted >= low) & (wanted < high)
+    table[0, mine] = prescribed.fixed.reshape(-1, size)[wanted[mine] - low]
+    table[1, mine] = prescribed.value.reshape(-1, size)[wanted[mine] - low]
+    table = _reduced(comm, table, _sum_op())
+    at = np.searchsorted(wanted, nodes)
+    return table[0, at] > 0.5, table[1, at]
 
 
 def _largest_gap(domain: Any, side: _Side) -> float:
@@ -448,23 +961,33 @@ def _largest_gap(domain: Any, side: _Side) -> float:
     every process (a source facet may be on another process).
     """
     import numpy as np
-    from dolfinx import geometry
     from dolfinx import mesh as dmesh
+
+    fdim = domain.topology.dim - 1
+    mids = np.asarray(dmesh.compute_midpoints(domain, fdim, side.targets), dtype=float)
+    distance = _distance(domain, side.sources, side.to_source(mids.reshape(-1, 3).T).T)
+    return float(domain.comm.allreduce(float(distance.max(initial=0.0)), op=_max_op()))
+
+
+def _distance(domain: Any, facets: Any, points: Any) -> Any:
+    """Distance from each point (n x 3) of this process to the facets of all (collective)."""
+    import numpy as np
+    from dolfinx import geometry
 
     comm = domain.comm
     fdim = domain.topology.dim - 1
-    mids = dmesh.compute_midpoints(domain, fdim, side.targets)
-    mapped = side.to_source(np.asarray(mids, dtype=float).T).T if len(side.targets) else mids
-    points = np.ascontiguousarray(np.concatenate(comm.allgather(np.asarray(mapped))))
-    if not len(points):
-        return 0.0
-    distance = np.full(len(points), np.inf)
-    if len(side.sources):
-        tree = geometry.bb_tree(domain, fdim, entities=side.sources)
-        midpoints = geometry.create_midpoint_tree(domain, fdim, side.sources)
-        closest = geometry.compute_closest_entity(tree, midpoints, domain, points)
-        distance = np.sqrt(geometry.squared_distance(domain, fdim, closest, points))
-    return float(np.max(_reduced(comm, distance, _min_op())))
+    parts = comm.allgather(np.asarray(points, dtype=float).reshape(-1, 3))
+    everyone = np.ascontiguousarray(np.concatenate(parts))
+    if not len(everyone):
+        return np.zeros(0)
+    distance = np.full(len(everyone), np.inf)
+    if len(facets):
+        tree = geometry.bb_tree(domain, fdim, entities=facets)
+        midpoints = geometry.create_midpoint_tree(domain, fdim, facets)
+        closest = geometry.compute_closest_entity(tree, midpoints, domain, everyone)
+        distance = np.sqrt(geometry.squared_distance(domain, fdim, closest, everyone))
+    start = sum(len(part) for part in parts[: comm.rank])
+    return _reduced(comm, distance, _min_op())[start : start + len(parts[comm.rank])]
 
 
 def _largest_facet(domain: Any, facets: Any) -> float:
@@ -476,14 +999,15 @@ def _largest_facet(domain: Any, facets: Any) -> float:
     return float(domain.comm.allreduce(local, op=_max_op()))
 
 
-def _plane(domain: Any, side: _Side, tolerance: float) -> tuple[Any, Any, float]:
-    """Fit a plane (a line in 2d, a point in 1d) through the target's nodes.
+def _require_plane(domain: Any, side: _Side, tolerance: float) -> None:
+    """Refuse a target whose nodes are not on a plane (a line in 2d, a point in 1d).
 
     Raises
     ------
     SimulationError
         If the target is not planar: several constraints on one physics are
-        composed by locating points on each target, which needs planes.
+        composed by locating points on the facets of each target, which a
+        curved side only approximates.
     """
     import numpy as np
     from dolfinx import mesh as dmesh
@@ -501,7 +1025,6 @@ def _plane(domain: Any, side: _Side, tolerance: float) -> tuple[Any, Any, float]
             f"need planar targets, and {_listing(side.constraint.target)} is not planar"
         )
         raise SimulationError(msg)
-    return centre, normal, tolerance
 
 
 def _tolerance(diameter: float) -> float:
@@ -559,6 +1082,12 @@ def _max_op() -> Any:
     from mpi4py import MPI
 
     return MPI.MAX
+
+
+def _or_op() -> Any:
+    from mpi4py import MPI
+
+    return MPI.LOR
 
 
 def _sum_op() -> Any:
