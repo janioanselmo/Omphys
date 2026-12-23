@@ -433,8 +433,10 @@ class FlowFenicsxFormulation:
         one.x.array[:] = 1.0
         net = _integral(context, ufl.action(ufl.action(forms.a[1][0], lift), one))
         n = ufl.FacetNormal(context.mesh)
-        through = _integral(context, abs(ufl.dot(lift, n)) * context.ds(context.outer_faces()))
-        if abs(net) > NET_FLOW_TOLERANCE * through:
+        ds = context.ds(context.outer_faces())
+        through = _integral(context, abs(ufl.dot(lift, n)) * ds)
+        along = _integral(context, ufl.sqrt(ufl.dot(lift, lift)) * ds)  # tangential walls
+        if abs(net) > NET_FLOW_TOLERANCE * through + KERNEL * along:
             unit = FLOW_UNITS[context.boundary_measure_unit]
             msg = (
                 f"physics {setup.label}: every boundary prescribes the velocity, and together "

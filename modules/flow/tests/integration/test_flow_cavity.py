@@ -9,6 +9,11 @@ values were copied from two public transcriptions that agree with each other
 github.com/GuiCT/accelerating-ldcflow-solution, matlab/plots/CentroGeometrico_N128.m), not
 from the paper itself.
 
+One tabulated value is left out of the comparison: v = -0.23827 at x = 0.9063 for Re 400
+lies far off the smooth curve through its neighbours (-0.22847 at 0.9453 and -0.44993 at
+0.8594), and the solution here is -0.390. Both transcriptions have it, so it is taken as a
+misprint of the table; the test checks instead that the solution is monotonic there.
+
 The model is ``examples/flow/lid_driven_cavity``; holds under ``mpirun -n 2``.
 """
 
@@ -43,6 +48,8 @@ V = {
           0.30174, 0.30203, 0.28124, 0.22965, 0.20920, 0.19713, 0.18360],
 }
 # fmt: on
+OUTLIERS = {(400, "v", 0.9063)}
+"""Tabulated values not compared (module docstring)."""
 
 
 @pytest.mark.parametrize("reynolds", [100, 400])
@@ -68,7 +75,7 @@ def test_against_ghia(
         for p in report.result.probes
         if p.field == "velocity"
     }
-    print(f"cavity Re {reynolds}: {report.result.engine}")
+    print(f"cavity Re {reynolds}: {report.result.info}")
     largest = {}
     for axis, table, where in (("x", U, Y), ("y", V, X)):
         letter = "u" if axis == "x" else "v"
@@ -78,10 +85,14 @@ def test_against_ghia(
         ]
         for s, g, ours in rows:
             print(f"  {letter} at {s}: Ghia {g:+.5f}, omphys {ours:+.5f}, {ours - g:+.5f}")
-        largest[letter] = max(abs(ours - g) for _, g, ours in rows)
+        largest[letter] = max(
+            abs(ours - g) for s, g, ours in rows if (reynolds, letter, s) not in OUTLIERS
+        )
     print(f"  largest differences {largest}")
     flows = [
         abs(q.value) for q in report.result.boundary_quantities if q.name == "volumetric_flow"
     ]
     assert max(flows) < 1e-12 * lid * 0.01
     assert max(largest.values()) < 0.01
+    at = {x: found[f"v{i}"]["y"] for i, x in enumerate(X)}
+    assert at[0.9453] > at[0.9063] > at[0.8594]

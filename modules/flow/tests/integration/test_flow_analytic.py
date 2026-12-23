@@ -234,7 +234,7 @@ def test_inclined_symmetry_plane(
         WALLS,
         "{type: symmetry, boundaries: middle}",
     ]
-    text = _model("half", conditions, "inlet, outlet, walls, middle", "{file: half.msh}")
+    text = _model("half", conditions, "inlet, outlet, walls, middle", "{mesh: half.msh}")
     q, fields = _run(write_model("half", text), shared_dir / "half")
     assert fields["pressure"][1] == pytest.approx(DROP, rel=1e-7)
     assert q[("volumetric_flow", "outlet")] == pytest.approx(MEAN * HEIGHT / 2, rel=1e-8)
@@ -267,7 +267,7 @@ def test_fluid_at_rest(
     expected = (7, 7 + head) if point else (-head / 2, head / 2)
     assert fields["pressure"] == pytest.approx(expected, rel=1e-9)
     assert max(map(abs, fields["velocity"])) < 1e-12
-    assert any("zero mean" in note for note in report.result.notes) is not point
+    assert any("zero mean" in note for note in report.result.info.get("notes", [])) is not point
 
 
 def _kovasznay(path: Path) -> tuple[float, float]:
