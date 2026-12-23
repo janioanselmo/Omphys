@@ -88,7 +88,9 @@ __all__ = [
     "SeveralFields",
     "field_key",
     "has_several_fields",
+    "refuse_several_fields",
     "solve_fields",
+    "solve_forms",
 ]
 
 FIELD_KEY = ".field."
@@ -432,6 +434,58 @@ def _solve_newton(
     return newton.statistics
 
 
+def solve_forms(
+    context: FenicsxContext,
+    forms: FieldForms,
+    solver: SolverSettings,
+    options: Mapping[str, Any],
+    prefix: str,
+) -> tuple[list[Any], list[Any], NewtonStatistics]:
+    """Solve a block system: its linear part, then Newton's method if it is nonlinear.
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        The context the forms were built with.
+    forms : FieldForms
+        The block system.
+    solver : SolverSettings
+        Tolerances of Newton's method.
+    options : mapping
+        PETSc options of the linear solver.
+    prefix : str
+        PETSc options prefix, unique per solve.
+
+    Returns
+    -------
+    tuple
+        The solution of each field, the residual of each row at it (UFL) and Newton's
+        counts.
+
+    Raises
+    ------
+    SimulationError
+        If a solve fails.
+    """
+    from dolfinx import fem
+
+    u = [fem.Function(V, name=n) for V, n in zip(forms.spaces, forms.names, strict=True)]
+    statistics = NewtonStatistics()
+    _solve_linear_part(context, forms, u, options, f"{prefix}linear_")
+    residuals = [
+        acted - load for acted, load in zip(block_action(forms.a, u), forms.L, strict=True)
+    ]
+    if forms.nonlinear is not None:
+        residuals = [
+            row if extra is None else row + extra
+            for row, extra in zip(residuals, forms.nonlinear(u), strict=True)
+        ]
+        statistics = _solve_newton(context, forms, residuals, u, solver, options, prefix)
+    if forms.settle is not None:
+        forms.settle(u)
+    return u, residuals, statistics
+
+
 def refuse_several_fields(setup: PhysicsSetup, where: str) -> None:
     """Refuse a physics with several fields in a solve path that handles one (ADR 0033).
 
@@ -522,8 +576,6 @@ def solve_fields(
     SimulationError
         For a step or a setting not supported yet, or a failed solve.
     """
-    from dolfinx import fem
-
     label = str(setup.label)
     solver = _check(model, setup, step)
     context = FenicsxContext(model, mesh, setup, step)
@@ -536,25 +588,10 @@ def solve_fields(
     forms: FieldForms = formulation.fields(context, setup)
     if notes is not None:
         notes.extend(note for note in context.notes if note not in notes)
-    u = [fem.Function(V, name=n) for V, n in zip(forms.spaces, forms.names, strict=True)]
-    statistics = NewtonStatistics()
     try:
-        _solve_linear_part(context, forms, u, options, f"omphys_{stem}_linear_")
-        residuals = [
-            acted - load for acted, load in zip(block_action(forms.a, u), forms.L, strict=True)
-        ]
-        if forms.nonlinear is not None:
-            residuals = [
-                row if extra is None else row + extra
-                for row, extra in zip(residuals, forms.nonlinear(u), strict=True)
-            ]
-            statistics = _solve_newton(
-                context, forms, residuals, u, solver, options, f"omphys_{stem}_"
-            )
+        u, residuals, statistics = solve_forms(context, forms, solver, options, f"omphys_{stem}_")
     except SimulationError as error:
         raise SimulationError(f"physics {label}: {error}") from error
-    if forms.settle is not None:
-        forms.settle(u)
     context.fields.update(zip(forms.names, u, strict=True))  # for the region integrals
     results = [
         _write(model, context, setup, name, function, output_dir, own_stem, now, points)
