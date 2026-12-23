@@ -96,3 +96,23 @@ def test_against_ghia(
     assert max(largest.values()) < 0.01
     at = {x: found[f"v{i}"]["y"] for i, x in enumerate(X)}
     assert at[0.9453] > at[0.9063] > at[0.8594]
+
+
+def test_continuation_in_a_closed_cavity(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """At Re 2000 Newton fails from the Stokes flow, and the pseudo-transient continuation solves.
+
+    Its pressure has a mass, so it is not known up to a constant, unlike that of the flow.
+    """
+    text = EXAMPLE.read_text(encoding="utf-8").split("probes:")[0]
+    text = text.replace("max_size: 0.25 mm", "max_size: 0.5 mm")
+    report = run(
+        write_model("continued", text),
+        shared_dir / "continued",
+        parameters={"viscosity": "0.05 mPa*s"},
+    )
+    assert report.ok and report.result is not None, report.problems
+    info = report.result.info
+    print({k: v for k, v in info.items() if k.startswith("newton")})
+    assert info["newton_continued"] == 1

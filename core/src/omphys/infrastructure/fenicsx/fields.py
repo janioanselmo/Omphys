@@ -214,10 +214,15 @@ class FieldControl:
         self._kept: list[Any] = []
 
     def configure(self, problem: Any) -> None:
-        """Set the convergence test of a ``NonlinearProblem`` and its matrix's null space."""
+        """Set the convergence test of a ``NonlinearProblem`` and its matrix's null space.
+
+        Only the first problem, the solver's own, has the kernel: in the
+        pseudo-transient one the mass of the field ``constant`` fixes its level, and
+        a solver that projects the constants out would never meet that row.
+        """
         snes = problem.solver
         snes.setConvergenceTest(_Test(self.spaces, self.evolving, self.floors))
-        if self.constant is not None:
+        if self.constant is not None and not self._kept:
             self._kept.append(attach_constant(problem.A, self.spaces, self.constant))
             self._prefixes.append(snes.getOptionsPrefix() or "")
 

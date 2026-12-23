@@ -99,6 +99,13 @@ with a line search starts from the Stokes flow of the same model, and stops on t
 residual of the momentum equations or on the relative change of the velocity, never on
 that of the pressure, whose level may hide the velocity.
 
+When Newton's method fails from the Stokes flow, the solver marches in pseudo-time
+towards the steady state and then tries it again; the manifest says so
+(`newton_continued`, `newton_pseudo_steps`). In the lid-driven cavity with 40 cells per side
+Newton's method alone converged up to Re 1250 (15 iterations), and the continuation solved
+Re 1500, 2000 and 3200, with 117 to 135 iterations. Those runs show that a solution is
+found, not that the mesh resolves it.
+
 ## Outputs
 
 Velocity and pressure have separate files (`<study>_step<n>_<label>` and the same name
