@@ -108,8 +108,9 @@ Huerta 2003, §2.3 and §5.4) tests the strong residual
     r(T) = \rho c_p (\partial_t T + \mathbf{u} \cdot \nabla T) - \nabla \cdot (k \nabla T) - Q
 
 with :math:`\tau \, \mathbf{u} \cdot \nabla v` on every cell, which keeps the method
-consistent. These terms have their own quadrature degree, that of the rest of the
-integrand plus what :math:`\tau` counts for (:func:`_tau_degree`), so that an
+consistent. These terms share one quadrature degree, that of the rest of their
+integrands plus what :math:`\tau` counts for
+(:mod:`omphys.infrastructure.fenicsx.streamline`), so that an
 elaborate :math:`\tau` does not raise the degree of every cell term.
 :math:`\tau` is that of the 1D optimal scheme (exact at the nodes for P1 in 1D at
 any Péclet number), on the element size :math:`h_e = h / p` (cell diameter over the
@@ -163,6 +164,8 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
     NonlocalTerm,
+    StreamlineTest,
+    streamline_test,
 )
 from omphys_heat.domain.heat_transfer import DEFAULT_STREAMLINE_STABILIZATION
 from omphys_heat.infrastructure.fenicsx.enclosure import STEFAN_BOLTZMANN, radiation_enclosures
@@ -177,8 +180,6 @@ REFERENCE_TEMPERATURE = 298.15
 """Temperature where the enthalpy H(T) of a tabulated heat capacity is zero, in K (ADR 0024)."""
 CAPACITY = ("density", "heat_capacity")
 """Material properties whose product is the heat capacity per unit volume, in J/(m^3*K)."""
-SMALL_PECLET = 1e-2
-"""Cell Péclet number below which tau takes its series expansion (avoids 1/Pe - coth Pe)."""
 
 
 def _own(tables: Iterable[TabulatedModel]) -> tuple[TabulatedModel, ...]:
@@ -219,38 +220,6 @@ class _Advection:
     regions: tuple[Identifier, ...]
     factor: float
     timed: bool
-
-
-@dataclass(slots=True)
-class _Streamline:
-    """The SUPG perturbation ``tau u . grad v`` of the test function ``v``.
-
-    ``tau`` in s, ``along`` is ``u . grad v`` and ``degree`` the quadrature degree
-    ``tau`` counts for (:func:`_tau_degree`).
-    """
-
-    tau: Any
-    along: Any
-    degree: int
-
-    def tested(self, context: FenicsxContext, residual: Any, regions: Iterable[Identifier]) -> Any:
-        """Return ``residual tau u . grad v dx``, with the quadrature of :func:`_tau_degree`.
-
-        The form is left as it is, with UFL's own estimate, when the model fixes the
-        degree (``discretization.quadrature_degree``), when the cells are curved, and
-        when the term reads the field of another physics: a coupled group builds the
-        forms on P1 placeholders and then puts the fields, of any degree, in their
-        place, so a degree fixed here could be too low.
-        """
-        dx = context.dx(regions)
-        form = residual * self.tau * self.along * dx
-        if (
-            context.quadrature
-            or _geometric_degree(context) != 1
-            or _reads_other_physics(context, form)
-        ):
-            return form
-        return _with_quadrature(form, _estimated_degree(residual * self.along * dx) + self.degree)
 
 
 class HeatFenicsxFormulation:
@@ -549,7 +518,7 @@ class HeatFenicsxFormulation:
         tested with ``v`` plus this perturbation to keep the method consistent).
         """
         test = self._streamline_test(context, setup, self._advection(context, setup), v)
-        return None if test is None else test.tau * test.along
+        return None if test is None else test.expression
 
     def _streamline_test(
         self,
@@ -557,31 +526,54 @@ class HeatFenicsxFormulation:
         setup: PhysicsSetup,
         advection: _Advection | None,
         v: Any,
-    ) -> _Streamline | None:
-        import ufl
-
+    ) -> StreamlineTest | None:
         if advection is None or advection.factor == 0:
             return None
         u = advection.velocity
-        h = context.cell_diameter / _degree_of(v)
-        reference = self._reference_conductivity(context)
-        conductivity = context.along(reference, u)  # ADR 0048
-        diffusivity = conductivity / advection.capacity
-        speed = ufl.sqrt(ufl.dot(u, u))
-        peclet = speed * h / (2 * diffusivity)
-        small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
-        large = h / (2 * speed) * (1 / ufl.tanh(peclet) - 1 / peclet)
-        tau = advection.factor * ufl.conditional(ufl.lt(peclet, SMALL_PECLET), small, large)
-        return _Streamline(
-            tau, ufl.dot(u, ufl.grad(v)), _tau_degree(u, reference, advection.capacity)
+        k = self._reference_conductivity(context)
+        diffusivity = context.along(k, u) / advection.capacity  # ADR 0048
+        return streamline_test(
+            context,
+            u,
+            diffusivity,
+            v,
+            factor=advection.factor,
+            data=(u, k, advection.capacity),
+            residual=self._residual_parts(context, setup, advection, v),
         )
+
+    def _residual_parts(
+        self, context: FenicsxContext, setup: PhysicsSetup, advection: _Advection, v: Any
+    ) -> list[Any]:
+        """Parts of the strong residual, in W/m^3 (per unit of time, the storage).
+
+        They only set the quadrature degree the SUPG terms share, so the unknown is
+        a stand-in of the space of ``v``.
+        """
+        import ufl
+
+        t = ufl.Coefficient(v.ufl_function_space())
+        fields = {FIELD: t}
+        if context.material_nonlinear(CONDUCTIVITY, FIELD):
+            k = context.material_tensor_expression(CONDUCTIVITY, fields)
+        else:
+            k = self._reference_conductivity(context)
+        parts = [
+            advection.capacity * t,
+            advection.capacity * ufl.dot(advection.velocity, ufl.grad(t)),
+            _diffusive_residual(context, k, t),
+        ]
+        for source in setup.sources:
+            if str(source.type) == "heat_source" and _shared(context, advection, source.regions):
+                parts.append(context.value(source.parameters.value("power_density"), fields))
+        return parts
 
     def _advection_terms(
         self,
         context: FenicsxContext,
         setup: PhysicsSetup,
         advection: _Advection,
-        test: _Streamline | None,
+        test: StreamlineTest | None,
         t: Any,
         v: Any,
         *,
@@ -821,66 +813,6 @@ def _diffusive_residual(context: FenicsxContext, k: Any, t: Any) -> Any:
     if context.axisymmetric:
         residual = residual - flux[0] / context.radius
     return residual
-
-
-def _degree_of(v: Any) -> int:
-    """Polynomial degree of the space of the test function ``v``."""
-    return int(v.ufl_function_space().ufl_element().embedded_superdegree)
-
-
-def _tau_degree(*data: Any) -> int:
-    """Quadrature degree the SUPG parameter ``tau`` counts for in a term.
-
-    ``tau`` is one smooth function of its data (velocity, conductivity, heat
-    capacity): it counts as UFL counts such a function of an argument of degree
-    ``d``, ``d + 2``, or 0 where the data are constant on each cell. UFL's own
-    estimate applies that rule to every square root, quotient and hyperbolic
-    tangent nested in ``tau`` and adds up the results: 14 for a quadratic
-    velocity instead of 4.
-    """
-    degree = max(_estimated_degree(value) for value in data)
-    return degree + 2 if degree else 0
-
-
-def _reads_other_physics(context: FenicsxContext, form: Any) -> bool:
-    """Whether a form contains the field of another physics (``context.fields``)."""
-    from ufl.algorithms import extract_coefficients
-
-    others = {
-        coefficient
-        for field in context.fields.values()
-        for coefficient in extract_coefficients(field)
-    }
-    return not others.isdisjoint(extract_coefficients(form))
-
-
-def _estimated_degree(expression: Any) -> int:
-    """UFL's estimate of the polynomial degree of an expression, or of a form's integrands."""
-    from ufl.algorithms import expand_derivatives
-    from ufl.algorithms.estimate_degrees import estimate_total_polynomial_degree
-    from ufl.form import Form
-
-    expanded = expand_derivatives(expression)
-    if isinstance(expanded, Form) and not expanded.integrals():
-        return 0  # a term that vanishes, e.g. a source of zero
-    return int(estimate_total_polynomial_degree(expanded))
-
-
-def _geometric_degree(context: FenicsxContext) -> int:
-    """Polynomial degree of the cells' geometry (1: straight)."""
-    return int(context.mesh.ufl_domain().ufl_coordinate_element().embedded_superdegree)
-
-
-def _with_quadrature(form: Any, degree: int) -> Any:
-    """Return the form with a fixed quadrature degree on each of its integrals."""
-    from ufl.form import Form
-
-    return Form(
-        [
-            integral.reconstruct(metadata={**integral.metadata(), "quadrature_degree": degree})
-            for integral in form.integrals()
-        ]
-    )
 
 
 def _indicator(context: FenicsxContext, regions: Iterable[Identifier]) -> Any:
