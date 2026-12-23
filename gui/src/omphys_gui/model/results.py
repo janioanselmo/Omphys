@@ -302,6 +302,7 @@ def _fields(folder: Path, manifest: Mapping[str, Any]) -> tuple[list[ResultField
     modes: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for mode in manifest.get("modes") or ():
         modes[_stem(_mapping(mode).get("file", "")).stem].append(_mapping(mode))
+    places = _places(entries, modes)
     known = {(str(e.get("physics")), str(e.get("name"))) for e in entries}
     known |= {(str(m.get("physics")), str(m.get("field"))) for ms in modes.values() for m in ms}
     labels = [str(label) for label in _mapping(manifest.get("physics"))]
@@ -318,13 +319,19 @@ def _fields(folder: Path, manifest: Mapping[str, Any]) -> tuple[list[ResultField
         except ResultsError as error:
             notes.append(str(error))
             continue
-        where, physics = _place(pvd.stem, array, labels, known)
-        match = _STEP.match(where)
+        solved = pvd.stem.removesuffix(f"_{array}") if array in _RATES else pvd.stem
+        if solved in places:
+            study, step, physics = places[solved]
+        else:  # an older manifest: the file's name says it
+            where, physics = _place(pvd.stem, array, labels, known)
+            match = _STEP.match(where)
+            study = match["study"] if match else where
+            step = int(match["step"]) if match else 1
         found.append(
             ResultField(
                 stem=pvd.stem,
-                study=match["study"] if match else where,
-                step=int(match["step"]) if match else 1,
+                study=study,
+                step=step,
                 physics=physics,
                 name=array,
                 unit="",
@@ -336,14 +343,49 @@ def _fields(folder: Path, manifest: Mapping[str, Any]) -> tuple[list[ResultField
     return _with_manifest(found, entries), notes
 
 
+def _places(
+    entries: Sequence[Mapping[str, Any]], modes: Mapping[str, Sequence[Mapping[str, Any]]]
+) -> dict[str, tuple[str, int, str]]:
+    """Return the study, the step and the physics of each collection the manifest places."""
+    places = {
+        _stem(name).stem: (str(entry["study"]), int(entry["step"]), str(entry.get("physics")))
+        for entry in entries
+        if _says_its_place(entry)
+        for name in entry["files"]
+        if _stem(name).suffix == ".pvd"
+    }
+    for stem, found in modes.items():
+        if stem and "study" in found[0] and "step" in found[0]:
+            first = found[0]
+            places[stem] = str(first["study"]), int(first["step"]), str(first.get("physics"))
+    return places
+
+
+def _says_its_place(entry: Mapping[str, Any]) -> bool:
+    """Whether an entry of ``fields`` has its study, step and files (added after 1.0.1)."""
+    return (
+        "study" in entry
+        and isinstance(entry.get("step"), int)
+        and isinstance(entry.get("files"), list)
+    )
+
+
 def _with_manifest(
     fields: list[ResultField], entries: Sequence[Mapping[str, Any]]
 ) -> list[ResultField]:
     """Give the fields their units and ranges.
 
-    The manifest's entries name the physics and the field but not the step; both lists follow
-    the order of the steps, so the n-th entry of a field is its n-th collection.
+    Each entry names its files. In a manifest written before they did (Omphys 1.0.1), it names
+    the physics and the field but not the step; both lists follow the order of the steps, so the
+    n-th entry of a field is its n-th collection.
     """
+    if entries and all(map(_says_its_place, entries)):
+        of_file = {_stem(name).name: entry for entry in entries for name in entry["files"]}
+        placed = [
+            _ranged(field, of_file[name]) if (name := f"{field.stem}.pvd") in of_file else field
+            for field in fields
+        ]
+        return [_rate_unit(field, placed) for field in placed]
     by_field: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
     for entry in entries:
         by_field[str(entry.get("physics")), str(entry.get("name"))].append(entry)
@@ -365,15 +407,17 @@ def _with_manifest(
             continue
         entry = own[seen[key]]
         seen[key] += 1
-        done.append(
-            replace(
-                field,
-                unit=unit,
-                minimum=_float(entry.get("min")),
-                maximum=_float(entry.get("max")),
-            )
-        )
+        done.append(_ranged(field, entry))
     return [_rate_unit(field, done) for field in done]
+
+
+def _ranged(field: ResultField, entry: Mapping[str, Any]) -> ResultField:
+    return replace(
+        field,
+        unit=str(entry.get("unit") or ""),
+        minimum=_float(entry.get("min")),
+        maximum=_float(entry.get("max")),
+    )
 
 
 def _rate_unit(field: ResultField, fields: Sequence[ResultField]) -> ResultField:

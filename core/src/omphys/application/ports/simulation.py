@@ -145,6 +145,15 @@ class FieldSummary:
     time : float or None, optional
         Instant of the range, in s, for a transient step (its final time);
         ``None`` for a stationary step.
+    study : str, optional
+        Name of the study; empty while the step that made the field has not
+        said it (the backend does, when it collects the results of the step).
+    step : int, optional
+        Number of the step in the study, from 1.
+    files : tuple of Path, optional
+        The files to open to see the field (``.xdmf``, ``.bp``, ``.pvd``),
+        without the data files they refer to. Several with several formats, and
+        for a field written in one file per side of a contact interface.
     """
 
     physics: str
@@ -153,6 +162,9 @@ class FieldSummary:
     minimum: float
     maximum: float
     time: float | None = None
+    study: str = ""
+    step: int = 0
+    files: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

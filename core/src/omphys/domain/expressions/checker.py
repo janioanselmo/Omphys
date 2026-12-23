@@ -67,6 +67,7 @@ from omphys.domain.expressions.nodes import (
     Dependence,
     Derivative,
     Expression,
+    ExternalDatum,
     Literal,
     Node,
     Table,
@@ -268,6 +269,8 @@ class _Checker:
             return _Info(False, node.dimension, node.value, node.absolute)
         if isinstance(node, Variable):
             return self.variable(node)
+        if isinstance(node, ExternalDatum):  # ADR 0053
+            return _Info(False, node.dimension, None, node.dimension == TEMPERATURE)
         if isinstance(node, Unary):
             if node.operator == "not":
                 self.condition(node.operand)
