@@ -160,6 +160,7 @@ bundled in the first version.**
    | `start(contexts, states, t0)` | before the first step | build the coupling meshes, the external-field functions (put into `context.fields`), initialise; return the first window length |
    | `max_step(now)` | before each step | upper bound of the next step (the remaining window) |
    | `before_step(now, dt)` | before each `advance` | fill the external fields for the step's new level |
+   | `after_solve(now, dt)` | after each `advance` | look at the solve: a step may take two (note of PR 4) |
    | `after_step(now, dt)` | after each solved step | write data, advance; return `ACCEPT`, `REPEAT_WINDOW` or `FINISHED` |
    | `report()` | at the end | manifest entries |
 
@@ -469,6 +470,22 @@ The package `modules/cosim` gives the type `precice`, and the model file the blo
   interface, so a `traction` applies exactly that force.
 - **Not done:** inertia. `WindowMarch` refuses the generalized-alpha marches, so a fluid and
   a solid with its dynamics cannot be coupled yet: only quasi-static solids. Follow-up.
+
+### PR 4, 2026-12-23: how-to, examples and a partner that is not Omphys
+
+- **Examples:** `examples/cosim/two_slabs` (two Omphys models on meshes that do not match) and
+  `examples/cosim/stirred_tank` (a plate and a Python program of one unknown, the water around
+  it). The co-simulation job runs both; the second is checked against the exact series of a
+  plate in a stirred fluid of finite volume, with one and two processes.
+- **Fluid solver:** not run. OpenFOAM and SU2 are on conda-forge, their preCICE adapters are
+  not (looked up on 2026-12-23), and neither solver installs next to the locked packages
+  (OpenFOAM asks for another hypre, SU2 for Python 3.11 or older). The how-to describes the
+  heated-plate tutorial; it stays as a check by hand (validation, item 4).
+- **Crank-Nicolson:** the flow written is the mean of the step. A step solved in two halves
+  (the first two, and every adaptive one) has a flow for each, and what is written is the
+  mean of both: `after_solve` lets the participant see each solve. Writing that of the
+  second half alone, as at first, left the water of `stirred_tank` 0.056 K from the exact
+  solution instead of 0.019 K.
 
 ## Open questions (for the author)
 
