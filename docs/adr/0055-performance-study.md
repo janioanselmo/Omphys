@@ -147,5 +147,11 @@ processes; the report says so rather than hiding it.
    leave it for a cluster run?
 3. Should the elasticity iterative solver get the rigid-body near-null space for GAMG
    (the plain script uses the same options as Omphys, so both miss it today)?
+   **Answered (2026-12-23): yes.** A formulation may give its near-null space, and solid mechanics
+   gives the translations and rotations; it is attached in stationary and transient steps, linear and
+   with Newton's method, and to the members of a coupled group (ticket
+   `GAMG_NEAR_NULLSPACE`). Only runs with `linear_solver: iterative` change, in iterations and
+   not in results. The plain script must attach it too before the final series, or that
+   comparison is no longer like for like.
 4. Should the results of the final series live in git (a few hundred kB) or only in the
    Zenodo record of the paper, with the documentation page linking there?
