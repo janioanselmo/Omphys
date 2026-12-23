@@ -396,7 +396,7 @@ class NewtonSolver:
         Set up on the problem (and on the continuation's) after it is built,
         and entered around every solve (block residuals: the field split).
     constraint : Any, optional
-        A finalised ``dolfinx_mpc.MultiPointConstraint`` of periodic
+        The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of periodic
         conditions (ADR 0052; single-field residuals without non-local terms):
         ``u`` lives on its constrained space, the problems assemble the
         constrained system, and the slave values are set back after every
@@ -478,6 +478,8 @@ class NewtonSolver:
         """
         from dolfinx.fem.petsc import assign
 
+        if self.constraint is not None:  # the Dirichlet values of this solve
+            self.constraint.refresh()
         start = self.problem.x.duplicate()
         assign(self.u, start)
         used = str(self.options.get("snes_linesearch_type", "bt"))
@@ -609,9 +611,7 @@ def _run(
     x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
     assign(x, u)
     if constraint is not None:
-        from omphys.infrastructure.fenicsx.constraints import back_substitute
-
-        back_substitute(constraint, u)
+        constraint.complete(u)
     iterations = int(snes.getIterationNumber())
     done.iterations += iterations
     done.linear_iterations += int(snes.getLinearSolveIterations())
@@ -727,6 +727,8 @@ class _PseudoTransient:
         jacobian = newton.problem.A
         snes.computeFunction(x, residual)
         snes.computeJacobian(x, jacobian, newton.problem.P_mat or jacobian)
+        if newton.constraint is not None:  # an evaluation leaves out the offset of the slaves
+            newton.constraint.complete(newton.u)
         diagonal = jacobian.getDiagonal()
         scale = diagonal.norm(1) / max(self.mass_norm, 1e-300)
         diagonal.destroy()
@@ -752,6 +754,8 @@ class _PseudoTransient:
                     continue
                 assign(newton.u, x)
                 snes.computeFunction(x, residual)
+                if newton.constraint is not None:
+                    newton.constraint.complete(newton.u)
                 new = residual.norm()
                 ratio = norm / new if new > 0 else PSEUDO_GROWTH
                 if done.iterations - before <= EASY_STEP:

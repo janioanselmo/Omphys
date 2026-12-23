@@ -28,6 +28,15 @@ studies:
 """
 
 
+def test_the_line_of_a_key_follows_the_edits() -> None:
+    document = ModelDocument("a: 1\nb:\n  c: [1, 2]\n  d:\n    - 3\n    - 4\n")
+    assert document.line_of(("b", "d", 1)) == 6
+    assert document.line_of(("b", "d", 7)) == 4  # the deepest part there
+    assert document.line_of(("nowhere",)) is None and document.line_of(()) is None
+    document.set_text("# one more line\n" + document.text)
+    assert document.line_of(("b", "c")) == 4
+
+
 def test_unchanged_text_is_saved_byte_for_byte(tmp_path: Path) -> None:
     source = tmp_path / "model.yaml"
     source.write_bytes(COMMENTED.encode("utf-8"))

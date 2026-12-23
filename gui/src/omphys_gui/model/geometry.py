@@ -157,6 +157,22 @@ class Pick:
 
 
 @dataclass(frozen=True, slots=True)
+class Touching:
+    """Two regions with faces (2D: edges) in common and no interface declared between them.
+
+    Parameters
+    ----------
+    between : tuple of str
+        The regions, in the order the model declares them.
+    cells : tuple of int
+        The preview's cells on those faces.
+    """
+
+    between: tuple[str, str]
+    cells: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Preview:
     """A coarse tessellation of the model's geometry with the solver's names.
 
@@ -179,6 +195,7 @@ class Preview:
     space: str = ""
     source_kind: str = ""
     primitive: str = ""
+    touching: tuple[Touching, ...] = ()
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Preview:
@@ -209,6 +226,10 @@ class Preview:
             space=str(data.get("space", "")),
             source_kind=str(data.get("source_kind", "")),
             primitive=str(data.get("primitive", "")),
+            touching=tuple(
+                Touching((str(a), str(b)), tuple(int(c) for c in cells))
+                for (a, b), cells in data.get("touching", ())
+            ),
         )
 
     def tags(self, kind: str) -> Mapping[str, int]:
@@ -380,7 +401,7 @@ def run_preview(
     if saved and path is not None:
         model = path.resolve()
     else:
-        written = _write_beside(text, base_folder.resolve())
+        written = write_beside(text, base_folder.resolve())
         model = written
     folder = Path(tempfile.mkdtemp(prefix="omphys-preview-"))
     output = folder / "preview.json"
@@ -433,7 +454,9 @@ def outcome_from_json(data: Mapping[str, Any], start: float | None = None) -> Pr
 
 def _extras(data: Mapping[str, Any]) -> dict[str, Any]:
     return {
-        key: data[key] for key in ("inventory", "space", "source_kind", "primitive") if key in data
+        key: data[key]
+        for key in ("inventory", "space", "source_kind", "primitive", "touching")
+        if key in data
     }
 
 
@@ -441,7 +464,8 @@ def _failed(message: str, start: float) -> PreviewOutcome:
     return PreviewOutcome(None, (PreviewProblem(message),), time.monotonic() - start)
 
 
-def _write_beside(text: str, folder: Path) -> Path:
+def write_beside(text: str, folder: Path) -> Path:
+    """Write a model to a hidden file in ``folder``, or in the temporary folder if it cannot be."""
     for where in (folder, Path(tempfile.gettempdir())):
         try:
             handle, name = tempfile.mkstemp(prefix=".omphys-preview-", suffix=".yaml", dir=where)
@@ -809,3 +833,26 @@ def add_boundary(document: ModelDocument, name: str, proposal: Proposal) -> None
     if not isinstance(document.value(where), Mapping):
         document.set_value(where, CommentedMap())
     document.set_value((*where, name), _flow(proposal.selector))
+
+
+def add_interfaces(
+    document: ModelDocument, interfaces: Sequence[tuple[str, tuple[str, str]]]
+) -> None:
+    """Declare interfaces, each a name and the two regions it separates.
+
+    Raises
+    ------
+    DocumentError
+        If a name is empty or taken (by a boundary too), before anything is written.
+    """
+    taken = {*declared(document, "boundaries"), *declared(document, "interfaces")}
+    for name, _ in interfaces:
+        if not name:
+            raise DocumentError("an interface needs a name")
+        if name in taken:
+            raise DocumentError(f"there is a boundary or an interface {name!r} already")
+        taken.add(name)
+    if not isinstance(document.value(("geometry", "interfaces")), Mapping):
+        document.set_value(("geometry", "interfaces"), CommentedMap())
+    for name, between in interfaces:
+        document.set_value(("geometry", "interfaces", name), _flow({"between": list(between)}))

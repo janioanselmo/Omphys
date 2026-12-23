@@ -134,8 +134,8 @@ class ThetaStepper:
         its half and keeps two, so neither is factorised again while the step
         does not change.
     constraint : Any, optional
-        A finalised ``dolfinx_mpc.MultiPointConstraint`` of the physics' periodic
-        conditions (ADR 0052): each step is solved on the constrained space and
+        The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of the
+        physics' periodic conditions (ADR 0052): each step is solved on the constrained space and
         the state, on the formulation's space, receives the solution with the
         target values set from the source.
     """
@@ -218,7 +218,7 @@ class ThetaStepper:
                 + (1 - weight) * (acted_old[i] - old_load[i])
                 for i in range(size)
             ]
-        self.lhs = system.compile(lhs)
+        self.lhs = system.compile_lhs(lhs)
         self.rhs = system.compile(rhs)
         self.residual = system.unwrap(residual)
         """UFL residual of the last step at its solution, for the consistent boundary flows.
@@ -379,9 +379,9 @@ class NewtonThetaStepper:
     entity_maps : sequence, optional
         Entity maps the forms need (e.g. the sub-mesh of the radiating facets).
     constraint : Any, optional
-        A finalised ``dolfinx_mpc.MultiPointConstraint`` (ADR 0052): ``unknown``
-        then lives on its space, the forms' test functions on the formulation's,
-        and Newton's method solves the constrained system.
+        The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace`
+        (ADR 0052): ``unknown`` then lives on its space, the forms' test functions
+        on the formulation's, and Newton's method solves the constrained system.
     """
 
     def __init__(
@@ -671,8 +671,8 @@ def integrate(
         (and half-step, and adaptive attempt) is solved again until they agree
         with the field (:class:`_CoupledSteps`).
     constraint : Any, optional
-        A finalised ``dolfinx_mpc.MultiPointConstraint`` of the physics' periodic
-        conditions (ADR 0052). ``state`` stays on the formulation's space;
+        The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of the
+        physics' periodic conditions (ADR 0052). ``state`` stays on the formulation's space;
         ``unknown``, when given, lives on the constrained space.
 
     Returns
@@ -1018,7 +1018,7 @@ class _System:
     """
 
     def __init__(self, forms: LinearForms | BlockForms, constraint: Any = None) -> None:
-        """Read the blocks of ``forms``; ``constraint`` is a finalised multipoint constraint."""
+        """Read the blocks of ``forms``; ``constraint`` is a ``PeriodicSpace``."""
         self.blocked = isinstance(forms, BlockForms)
         self.constrained: Any = None
         if constraint is not None:
@@ -1057,6 +1057,12 @@ class _System:
             return fem.form(rows, entity_maps=self.entity_maps or None)
         first = rows[0]
         return fem.form(first[0] if isinstance(first, list) else first)
+
+    def compile_lhs(self, rows: list[Any]) -> Any:
+        """Compile the matrix of the steps, through which their Dirichlet values are lifted."""
+        if self.constrained is not None:
+            self.constrained.lift_through(rows[0][0])
+        return self.compile(rows)
 
     def bcs_by_block(self) -> list[list[Any]]:
         """Return the Dirichlet conditions of each block."""
@@ -1122,16 +1128,17 @@ class _System:
             assemble_vector(vector, form)
         vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
 
-    def assign(self, vector: Any, state: Any) -> None:
+    def assign(self, vector: Any, state: Any, *, offset: bool = True) -> None:
         """Copy a solved PETSc vector into the state (ghosts updated).
 
-        With a constraint the slaves are set from their masters first.
+        With a constraint the slaves are set from their masters first;
+        ``offset=False`` for a field that is zero where the solution is prescribed.
         """
         from dolfinx.fem.petsc import assign
         from petsc4py import PETSc
 
         if self.constrained is not None:
-            self.constrained.assign(vector, state)
+            self.constrained.assign(vector, state, offset=offset)
             return
         vector.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
         assign(vector, list(parts(state)) if self.blocked else state)
@@ -1240,8 +1247,8 @@ class GeneralizedAlphaStepper:
     rayleigh : tuple of float, optional
         :math:`(a_M, b_K)`, in 1/s and s; no damping by default.
     constraint : Any, optional
-        A finalised ``dolfinx_mpc.MultiPointConstraint`` of the physics' periodic
-        conditions (ADR 0052): the initial acceleration and every step are solved
+        The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of the
+        physics' periodic conditions (ADR 0052): the initial acceleration and every step are solved
         on the constrained space; state, velocity and acceleration stay on the
         formulation's space, with the target values set from the source.
     """
@@ -1282,7 +1289,9 @@ class GeneralizedAlphaStepper:
         self.stiffness_weight = fem.Constant(mesh, default_scalar_type(1.0))
         self.on_mass = fem.Function(space)  # known part of the step that M acts on
         self.on_stiffness = fem.Function(space)  # and the part K acts on
-        self.lhs = fem.form(self.mass_weight * mass + self.stiffness_weight * forms.a)
+        self.lhs = self.system.compile_lhs(
+            [[self.mass_weight * mass + self.stiffness_weight * forms.a]]
+        )
         self.rhs = fem.form(
             forms.L + ufl.action(mass, self.on_mass) + ufl.action(forms.a, self.on_stiffness)
         )
@@ -1383,7 +1392,7 @@ class GeneralizedAlphaStepper:
         finally:
             solver.destroy()
             matrix.destroy()
-        self.system.assign(self.solution, self.acceleration)
+        self.system.assign(self.solution, self.acceleration, offset=False)
 
     def _solver_for(self, dt: float) -> tuple[Any, float]:
         """KSP of the effective matrix for step ``dt`` (s) and the step it was built for."""
@@ -1543,8 +1552,8 @@ class NewtonAlphaStepper:
         ``state``); it holds :math:`u^{n+1}` while Newton's method solves a step,
         and ``state`` (on the formulation's space) receives it.
     constraint : Any, optional
-        A finalised ``dolfinx_mpc.MultiPointConstraint`` of the physics' periodic
-        conditions (ADR 0052); needs ``unknown``.
+        The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of the
+        physics' periodic conditions (ADR 0052); needs ``unknown``.
     """
 
     def __init__(
@@ -1708,7 +1717,7 @@ class NewtonAlphaStepper:
             if reason < 0:
                 msg = f"linear solver did not converge at t = {at:g} s (PETSc reason {reason})"
                 raise SimulationError(msg)
-            self.system.assign(solution, self.acceleration)
+            self.system.assign(solution, self.acceleration, offset=False)
         finally:
             solver.destroy()
             matrix.destroy()

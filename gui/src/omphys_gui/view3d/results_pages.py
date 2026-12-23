@@ -34,6 +34,7 @@ from omphys_gui.model.plots import (
     read_probes,
 )
 from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults
+from omphys_gui.qt.panels import CompactBox
 from omphys_gui.qt.plot import PlotPanel, TablePanel, prepare_matplotlib
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.results import colour_limits, sample_line
@@ -53,10 +54,7 @@ def _labelled(row: QHBoxLayout, text: str, widget: QWidget, stretch: int = 0) ->
 
 def _wide_box(parent: QWidget) -> QComboBox:
     """Return a box that does not ask for the width of its longest name."""
-    box = QComboBox(parent)
-    box.setMinimumContentsLength(16)
-    box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-    return box
+    return CompactBox(parent, 12)
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,7 +251,7 @@ class ProbePage(QWidget):
         super().__init__(parent)
         self.series_box = _wide_box(self)
         self.series_box.setAccessibleName(self.tr("Probes plotted"))
-        self.time_box = QComboBox(self)
+        self.time_box = CompactBox(self)
         self.time_box.setAccessibleName(self.tr("Instant of the line plotted"))
         self.panel = PlotPanel(self, self.tr("Plot of the probes"))
         row = QHBoxLayout()

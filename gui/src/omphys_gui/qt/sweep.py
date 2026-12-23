@@ -26,10 +26,11 @@ from omphys_gui.model.sweep import (
     open_sweep,
     sweep_plot,
 )
+from omphys_gui.qt.panels import CompactBox
 from omphys_gui.qt.plot import PlotPanel, TablePanel
 from omphys_runner.progress import ProgressEvent
 
-ROWS_SHOWN = 5
+ROWS_SHOWN = 3
 """Rows of the table that stay visible in a small window."""
 
 REFRESH_MS = 200
@@ -56,6 +57,7 @@ class SweepPanel(QWidget):
         """The sweep going on (or that ended without a summary)."""
         self.plotted: SweepPlot | None = None
         self._place: Callable[[str], Path] = Path
+        self._jobs = 1
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(REFRESH_MS)
@@ -63,6 +65,7 @@ class SweepPanel(QWidget):
 
         self.table = TablePanel(self, self.tr("Points of the sweep"))
         self.table.file_name = "sweep.csv"
+        self.table.table_view.verticalHeader().hide()  # it counts from 1, the points from 0
         self.table.table_view.activated.connect(self._activated)
         self.table.table_view.clicked.connect(self._clicked)
         self.table.table_view.setMinimumHeight(ROWS_SHOWN * self.fontMetrics().height() * 2)
@@ -78,7 +81,7 @@ class SweepPanel(QWidget):
         self.plot = PlotPanel(self, self.tr("A result of the sweep against a parameter"))
         self.plot.file_name = "sweep_plot.csv"
         self.plot.point_chosen.connect(self._plot_point)
-        self.result_box = _combo(self, self.tr("Result plotted"), wide=True)
+        self.result_box = _combo(self, self.tr("Result plotted"), 8)
         self.against_box = _combo(self, self.tr("Parameter of the horizontal axis"))
         self.curves_box = _combo(self, self.tr("Parameter with a curve for each value"))
         self.fixed_boxes: dict[str, QComboBox] = {}
@@ -127,9 +130,13 @@ class SweepPanel(QWidget):
         self.open_button.setEnabled(False)
         self.table.show_message(self.tr("No sweep yet."))
 
-    def begin(self, place: Callable[[str], Path]) -> None:
-        """Follow a sweep that starts; ``place`` gives where a folder of its events is here."""
+    def begin(self, place: Callable[[str], Path], jobs: int = 1) -> None:
+        """Follow a sweep that starts.
+
+        ``place`` gives where a folder of its events is here; ``jobs`` points are solved at once.
+        """
         self.clear()
+        self._jobs = jobs
         self.run = SweepRun()
         self._place = place
         self.table.note.setText(self.tr("Starting the sweep..."))
@@ -180,6 +187,8 @@ class SweepPanel(QWidget):
         text = self.tr("{0} of {1} points solved").format(ended - failed, len(run.points))
         if failed:
             text += self.tr(", {0} failed").format(failed)
+        if self._jobs > 1 and ended < len(run.points):
+            text += self.tr("; {0} at a time, each shown when it ends").format(self._jobs)
         self.table.note.setText(text)
 
     # ------------------------------------------------------------------ plot
@@ -264,10 +273,7 @@ class SweepPanel(QWidget):
         self.point_requested.emit(folder)
 
 
-def _combo(parent: QWidget, name: str, *, wide: bool = False) -> QComboBox:
-    box = QComboBox(parent)
+def _combo(parent: QWidget, name: str, letters: int = 3) -> CompactBox:
+    box = CompactBox(parent, letters)
     box.setAccessibleName(name)
-    if wide:  # names may be long: the panes beside must keep their width
-        box.setMinimumContentsLength(16)
-        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
     return box

@@ -59,6 +59,8 @@ From the repository: `uv sync`, then `uv run omphys-gui examples/bio/muscle_slab
   the normal unit job.
 - `omphys_gui.qt`: the main window and its panels (PySide6). Tested with pytest-qt under
   `QT_QPA_PLATFORM=offscreen` (marker `qt`, CI job *GUI*).
+  `gui/tests/qt/test_engine.py` (marker `integration`) runs the real engine: it needs dolfinx
+  and `omphys` in the environment of the tests, and is skipped elsewhere.
 - `omphys_gui.view3d`: the 3D views (PyVista, pyvistaqt): the results (`results`, no Qt, and
   `results_widget`, with the plots and tables of `results_pages`), the geometry preview, picking by click and from the list of names. The preview itself runs `api.preview` in a separate
   process (`omphys_gui.model.preview_job`): Gmsh starts only in a main thread; the OpenGL
