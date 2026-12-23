@@ -1,0 +1,49 @@
+# Laminar flow past a cylinder at Re 100, the vortex street: case 2D-2 of the DFG benchmark
+# (Schaefer and Turek 1996; reference values of FeatFlow, see README.md). Lengths in m, the
+# density 1 kg/m^3 and the viscosity 1e-3 Pa s of the benchmark, mean velocity 1 m/s.
+schema_version: 1
+name: cylinder_vortex_shedding
+geometry:
+  space: 2d
+  regions: [fluid]
+  boundaries: [inlet, outlet, walls, cylinder]
+  source:
+    shapes:
+      channel: {primitive: rectangle, size: [2.2 m, 0.41 m]}
+      body: {primitive: disk, radius: 0.05 m, center: [0.2 m, 0.2 m]}
+    regions:
+      fluid: {difference: [channel, body]}
+    boundaries:
+      inlet: [channel.xmin]
+      outlet: [channel.xmax]
+      walls: [channel.ymin, channel.ymax]
+      cylinder: [body.outer]
+mesh:
+  max_size: 0.04 m
+  geometric_order: 2
+  refinements:
+    near: {boundaries: cylinder, size: 0.006 m, transition: 0.15 m}
+    wake: {box: [[0.2 m, 0.1 m], [0.8 m, 0.3 m]], size: 0.018 m, transition: 0.3 m}
+materials:
+  fluid:
+    regions: fluid
+    properties: {density: 1 kg/m^3, dynamic_viscosity: 1.0e-3 Pa*s}
+physics:
+  flow:
+    type: laminar_flow
+    boundary_conditions:
+      - type: inlet_velocity
+        boundaries: inlet
+        velocity_x: {expression: "4*1.5[m/s]*y*(0.41[m]-y)/0.41[m]^2"}
+      - {type: outlet, boundaries: outlet}
+      - {type: wall, boundaries: [walls, cylinder]}
+    initial: {velocity: 0 m/s}
+probes:
+  front: {point: [0.15 m, 0.2 m]}
+  back: {point: [0.25 m, 0.2 m]}
+studies:
+  shedding:
+    steps:
+      - {type: transient, scheme: bdf2, span: {end: 4 s, step: 0.01 s}}
+      - {type: transient, scheme: bdf2, span: {start: 4 s, end: 8 s, step: 0.005 s}}
+output: {formats: [], boundary_series: true}
