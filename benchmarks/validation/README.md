@@ -22,6 +22,7 @@ check are skipped without them.
 | [`plate_hole_reference`](plate_hole_reference/README.md) | NGSolve (open, below) | Reaction, displacements and stresses of a finite plate with a hole, plane stress and plane strain |
 | [`hydrogen_permeation_reference`](hydrogen_permeation_reference/README.md) | Series and FESTIM (open, below) | Downstream flow of hydrogen through a slab, with and without a trap (`species_transport`, trapped hydrogen as a second species) |
 | [`hydrogen_thermal_diffusivity_reference`](hydrogen_thermal_diffusivity_reference/README.md) | Manufactured solution and FESTIM's published error (open, below) | Hydrogen diffusion with an Arrhenius diffusivity in a temperature gradient solved by `heat_transfer` |
+| [`cylinder_vortex_shedding`](cylinder_vortex_shedding/README.md) | FeatFlow's published values and the DFG intervals (public) | Drag, lift, Strouhal number and pressure difference of a cylinder in a channel at Re 100 (DFG 2D-2, `laminar_flow`, BDF2) |
 
 ## Open references (ADR 0054)
 

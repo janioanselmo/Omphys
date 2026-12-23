@@ -251,7 +251,13 @@ the final one, the pressure by 0.04 % of its drop, the force on the walls at the
 schemes. **A lid moved suddenly** over a fluid at rest reaches the stationary solution, and
 that solution does not change when a transient step starts from it.
 
-CYLINDER
+**Vortex shedding behind a cylinder** at Re 100, DFG case 2D-2, `bdf2` with steps of 5 ms and
+3282 curved cells, against FeatFlow's finest level: largest drag coefficient 3.2196 (-0.01 %),
+largest lift coefficient 0.975 (-1.1 %), Strouhal number 0.3004 (-0.5 %). Of the intervals of
+the 1996 benchmark, the Strouhal number and the pressure difference are inside; the drag is
+0.0004 below its interval (3.22 to 3.24) and the lift 1.5 % below (0.99 to 1.01). The model, the sources and the
+comparison are in `benchmarks/validation/cylinder_vortex_shedding`; it takes 45 min and no
+test runs it.
 
 The net volume flow of the cavity's sides is zero to round-off, and the flow through the
 channels and the pipe is conserved to $10^{-8}$ or better.

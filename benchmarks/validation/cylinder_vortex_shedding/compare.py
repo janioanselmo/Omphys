@@ -22,6 +22,12 @@ REFERENCE = {  # FeatFlow, level 6, step 1/200 s (the page is linked in README.m
     "smallest lift": -1.0206,
     "Strouhal number": 0.30188,
 }
+INTERVAL = {  # of the 1996 paper, as quoted in README.md
+    "largest drag": (3.22, 3.24),
+    "largest lift": (0.99, 1.01),
+    "Strouhal number": (0.295, 0.305),
+    "pressure difference": (2.46, 2.50),
+}
 
 
 def read(file: Path, boundary: str = "cylinder") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -64,6 +70,19 @@ def measure(times: np.ndarray, drag: np.ndarray, lift: np.ndarray) -> dict[str, 
     }
 
 
+def pressure_difference(file: Path, times: np.ndarray, lift: np.ndarray) -> float:
+    """Mean pressure before the cylinder less that behind, in Pa, half-way between lift peaks."""
+    probes: dict[str, dict[float, float]] = {}
+    with file.open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            values = probes.setdefault(row["probe"], {})
+            values[float(row["time [s]"])] = float(row["pressure [Pa]"])
+    at = np.array(sorted(probes["front"]))
+    difference = np.array([probes["front"][t] - probes["back"][t] for t in at])
+    peaks = np.array([t for t, _ in extremes(times, lift, 1)])
+    return float(np.mean(np.interp((peaks[1:] + peaks[:-1]) / 2, at, difference)))
+
+
 def main() -> None:
     """Print the comparison."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -75,9 +94,19 @@ def main() -> None:
     lows = [(round(t, 3), round(v, 4)) for t, v in extremes(times, lift, -1)]
     print("minima of the lift:", lows)
     kept = times >= since
-    for name, value in measure(times[kept], drag[kept], lift[kept]).items():
-        reference = REFERENCE[name]
-        print(f"{name:16s} {value:9.5f}  reference {reference:9.5f}  {value / reference - 1:+.2%}")
+    found = measure(times[kept], drag[kept], lift[kept])
+    pressures = arguments.file.with_name(
+        arguments.file.name.replace("_boundaries.csv", "_pressure_probes.csv")
+    )
+    found["pressure difference"] = pressure_difference(pressures, times[kept], lift[kept])
+    for name, value in found.items():
+        line = f"{name:20s} {value:9.5f}"
+        if name in REFERENCE:
+            line += f"  FeatFlow {REFERENCE[name]:9.5f} ({value / REFERENCE[name] - 1:+.2%})"
+        if name in INTERVAL:
+            low, high = INTERVAL[name]
+            line += f"  interval {low} to {high}: {'in' if low <= value <= high else 'OUT'}"
+        print(line)
 
 
 if __name__ == "__main__":
