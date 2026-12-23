@@ -7,9 +7,9 @@ thrown away. It is published through a temporary distribution, as a module would
 - Fed the values of a built-in time-dependent condition, the run is the one with that
   condition to round-off: Neumann, Dirichlet and Robin data, both schemes, fixed and
   adaptive steps, and a quasi-static physics (a stationary problem at each instant).
-- Repeated windows change nothing, bit for bit on one process: the checkpoint is complete, for a linear
-  and a nonlinear physics, adaptive steps and state variables; the outputs see only the
-  accepted iterations.
+- Repeated windows change nothing, bit for bit on one process: the checkpoint is
+  complete, for a linear and a nonlinear physics, adaptive steps and state variables; the
+  outputs see only the accepted iterations.
 
 Also run under ``mpirun -n 2``.
 """
