@@ -1,0 +1,14 @@
+# FESTIM 1.4.2 (the FESTIM V&V book uses 1.4), for solve_festim.py of the two hydrogen cases.
+# Keep it apart from Omphys's FEM environment (legacy FEniCS 2019.1 and dolfinx cannot share one):
+#   micromamba create -f environment-festim.yml && micromamba run -n festim-reference python ...
+name: festim-reference
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - festim=1.4.2
+  - fenics=2019.1
+  - numpy=1.24
+  - mpi4py<4
+  - mpich
+  - scipy
+  - sympy

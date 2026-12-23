@@ -1,0 +1,3 @@
+time [s],probe,index,x [m],temperature [K]
+0.0,cooled,0,0.2,443.15000000000185
+0.0,deep,0,0.15,450.65000000000146

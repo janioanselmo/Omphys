@@ -234,9 +234,9 @@ def test_geometry_only_preview_is_the_full_preview(path: Path, tmp_path: Path) -
     shutil.copytree(path.parent, folder, ignore=shutil.ignore_patterns("results*", "*.vtu"))
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     draft = folder / "draft.yaml"
-    draft.write_text(
-        yaml.safe_dump({k: v for k, v in data.items() if k in GEOMETRY_KEYS}), encoding="utf-8"
-    )
+    kept = {k: v for k, v in data.items() if k in GEOMETRY_KEYS}
+    # Not sorted: a parameter may use only those declared before it.
+    draft.write_text(yaml.safe_dump(kept, sort_keys=False), encoding="utf-8")
     assert not validate(draft).ok
     shown = preview(draft, geometry_only=True)
     assert shown.ok and shown.preview is not None, [str(p) for p in shown.problems]

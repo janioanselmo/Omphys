@@ -1,0 +1,136 @@
+{
+  "omphys_version": "1.0.0",
+  "provenance": {
+    "core": {
+      "distribution": "omphys",
+      "version": "1.0.0"
+    },
+    "modules": [
+      {
+        "distribution": "omphys-heat",
+        "version": "1.0.0",
+        "provides": [
+          "heat_transfer"
+        ]
+      }
+    ]
+  },
+  "model": {
+    "name": "wall_sweep_failed",
+    "file": "/tmp/tmpdkcuynyu/model.yaml",
+    "sha256": "6c850c9f321c5eace889f5f41ca02d9829eeca3f31a02365086f7019b56ed866",
+    "source_sha256": "daaa2da1b59513881383d26e8ee9a234f48019f18e47a417cb7c8c29ecc1a1c6"
+  },
+  "parameters": {
+    "k": {
+      "value": 50.0,
+      "unit": "W/(m*K)"
+    },
+    "L": {
+      "value": 0.2,
+      "unit": "m"
+    },
+    "h": {
+      "value": 50.0,
+      "unit": "W/(m^2*K)"
+    },
+    "T_hot": {
+      "value": 473.15,
+      "unit": "K"
+    },
+    "T_air": {
+      "value": 293.15,
+      "unit": "K"
+    }
+  },
+  "started": "2026-12-23T16:23:15.821788+00:00",
+  "finished": "2026-12-23T16:23:16.795855+00:00",
+  "elapsed_s": 0.974,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 10,
+    "vertices": 11
+  },
+  "physics": {
+    "heat": {
+      "type": "heat_transfer",
+      "discretization": {
+        "degree": 1
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 11,
+    "solve_s": 0.956
+  },
+  "fields": [
+    {
+      "physics": "heat",
+      "name": "temperature",
+      "unit": "K",
+      "min": 443.15000000000185,
+      "max": 473.15
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "hot_face",
+      "unit": "W/m^2",
+      "value": -7499.99999999921
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "cooled_face",
+      "unit": "W/m^2",
+      "value": 7500.000000000093
+    }
+  ],
+  "probes": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "cooled",
+      "kind": "point",
+      "unit": "K",
+      "point": [
+        0.2
+      ],
+      "value": 443.15000000000185,
+      "file": "/tmp/tmpdkcuynyu/results/wall_sweep_failed/point_003/steady_heat_probes.csv"
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "deep",
+      "kind": "point",
+      "unit": "K",
+      "point": [
+        0.15
+      ],
+      "value": 450.65000000000146,
+      "file": "/tmp/tmpdkcuynyu/results/wall_sweep_failed/point_003/steady_heat_probes.csv"
+    }
+  ],
+  "files": [
+    "/tmp/tmpdkcuynyu/results/wall_sweep_failed/point_003/steady_heat_probes.csv",
+    "/tmp/tmpdkcuynyu/results/wall_sweep_failed/point_003/steady_heat.pvd",
+    "/tmp/tmpdkcuynyu/results/wall_sweep_failed/point_003/steady_heat000000.pvtu",
+    "/tmp/tmpdkcuynyu/results/wall_sweep_failed/point_003/steady_heat_p0_000000.vtu"
+  ]
+}

@@ -48,6 +48,7 @@ from omphys.infrastructure.gmsh.common import (
     outer_boundary_names,
     tag_interfaces,
 )
+from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, malformed
 
 _SIMPLICES = {1: "Line", 2: "Triangle", 3: "Tetrahedron"}
 """Gmsh element family of the simplex of each dimension."""
@@ -100,35 +101,29 @@ def parse_mesh_source(
     try:
         spec = MeshFileSource.model_validate(source)
     except ValidationError as error:
-        first = error.errors()[0]
-        where = ".".join(str(p) for p in first["loc"])
-        msg = f"geometry.source.{where}: {first['msg']}"
-        raise SimulationError(msg) from error
+        raise malformed(error, source) from error
     path = Path(spec.mesh)
     if not path.is_absolute():
         path = base_dir / path
     if path.suffix.lower() != ".msh":
         msg = f"geometry.source.mesh: expected a Gmsh .msh file, got {path.suffix!r}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "mesh"))
     if not path.is_file():
         msg = f"geometry.source.mesh: file not found: {path}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "mesh"))
     scale = 1.0
     if spec.unit is not None:
         try:
             scale = quantity(f"1 {spec.unit}").require_dimension("m", name="unit").si_value
         except DomainError as error:
             msg = f"geometry.source.unit: {error}"
-            raise SimulationError(msg) from error
+            raise SimulationError(msg, (*SOURCE, "unit")) from error
     for what, declared, given in (
         ("regions", model.geometry.region_names, spec.regions),
         ("boundaries", outer_boundary_names(model), spec.boundaries),
         ("interfaces", model.geometry.interface_names, spec.interfaces),
     ):
-        unknown = sorted(set(given) - {str(name) for name in declared})
-        if unknown:
-            msg = f"geometry.source.{what} names undeclared {what}: {', '.join(unknown)}"
-            raise SimulationError(msg)
+        check_declared(what, declared, given)
     return MeshFile(spec, path, scale)
 
 
@@ -178,13 +173,17 @@ class GmshMeshFileReader:
         check_mesh_settings(model)
         if model.mesh.refinements:
             msg = "mesh.refinements do not apply to a ready-made mesh, which is used as it is"
-            raise SimulationError(msg)
+            raise SimulationError(msg, ("mesh", "refinements"))
         dimension = model.geometry.space.dimension
         region_tags, boundary_tags, interface_tags = model_tags(model)
         restricted = {name: interface_tags[name] for name in spec.spec.interfaces}
 
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
-            gmsh.open(str(spec.path))
+            try:
+                gmsh.open(str(spec.path))
+            except Exception as error:  # Gmsh raises a bare Exception
+                msg = f"cannot read {spec.path.name}: {error}"
+                raise SimulationError(msg, (*SOURCE, "mesh")) from error
             _check_elements(gmsh, dimension, spec)
             return _map(gmsh, spec, dimension, region_tags, boundary_tags, restricted, model)
 
@@ -197,7 +196,7 @@ def _check_elements(gmsh: Any, dimension: int, spec: MeshFile) -> None:
     types = gmsh.model.mesh.getElementTypes(dimension)
     if not len(types):
         msg = f"{spec.path.name} has no elements of dimension {dimension}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "mesh"))
     for kind in types:
         name, _, order, *_ = gmsh.model.mesh.getElementProperties(kind)
         if order != 1 or not str(name).startswith(_SIMPLICES[dimension]):
@@ -205,7 +204,7 @@ def _check_elements(gmsh: Any, dimension: int, spec: MeshFile) -> None:
                 f"{spec.path.name} has {name} elements; only first-order "
                 f"{_SIMPLICES[dimension].lower()}s are supported for now"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "mesh"))
 
 
 def _elements(gmsh: Any, dim: int, tag: int) -> int:
@@ -274,7 +273,7 @@ def _map(
                     f"{', '.join(missing)} of dimension {dim} in {spec.path.name}; "
                     f"groups: {available}"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, (*SOURCE, kind, name))
             entities = sorted({e for g in wanted for e in groups[g]})
             for entity in entities:
                 if entity in owner and owner[entity] != name:
@@ -282,7 +281,7 @@ def _map(
                         f"mesh entity ({dim}, {entity}) is in both {kind} "
                         f"{owner[entity]} and {name}"
                     )
-                    raise SimulationError(msg)
+                    raise SimulationError(msg, (*SOURCE, kind, name))
                 owner[entity] = name
             chosen[kind][name] = entities
             entries[name] = {
@@ -299,7 +298,7 @@ def _map(
                     f"{cells} cell(s) of {spec.path.name} belong to no region; "
                     "put them in a physical group of a region"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, (*SOURCE, "regions"))
     boundary_of = {e: n for n, entities in chosen["boundaries"].items() for e in entities}
     for name, entities in chosen["interfaces"].items():
         shared = sorted(set(entities) & set(boundary_of))
@@ -308,7 +307,7 @@ def _map(
                 f"mesh entity ({dimension - 1}, {shared[0]}) is in both boundary "
                 f"{boundary_of[shared[0]]} and interface {name}"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "interfaces", name))
     gmsh.model.removePhysicalGroups()
     for name, tag in region_tags.items():
         gmsh.model.addPhysicalGroup(dimension, chosen["regions"][name], tag, name=name)
@@ -341,7 +340,7 @@ def _check_outer(meshed: MeshedGeometry, boundary_tags: Mapping[str, int]) -> No
                 "on the outer surface: declare facets between two regions under "
                 "geometry.interfaces"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "boundaries", name))
 
 
 def _check_radius(meshed: MeshedGeometry) -> None:
@@ -359,7 +358,7 @@ def _check_radius(meshed: MeshedGeometry) -> None:
             "a 2d_axisymmetric mesh must lie at r >= 0 (x is the radius); "
             f"it reaches r = {low:g} m"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "mesh"))
 
 
 @dataclass(frozen=True, slots=True)

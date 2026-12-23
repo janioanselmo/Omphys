@@ -12,6 +12,7 @@ from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import GmshCadMesher
 from omphys.infrastructure.gmsh.common import GmshPlan, model_tags
 from omphys.infrastructure.gmsh.csg import GmshCsgMesher
+from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
 from omphys.infrastructure.gmsh.quality import mesh_quality
@@ -84,7 +85,7 @@ def builder_for(source: Mapping[str, Any] | None) -> GmshBuilder:
         "a primitive (primitive: box), shapes combined by booleans (shapes: ...), "
         "a CAD file (cad: part.step or part.stl) or a Gmsh mesh (mesh: part.msh)"
     )
-    raise SimulationError(msg)
+    raise SimulationError(msg, SOURCE)
 
 
 class GmshQualityInspector:

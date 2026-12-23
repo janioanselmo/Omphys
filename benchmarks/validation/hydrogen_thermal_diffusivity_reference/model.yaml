@@ -1,0 +1,45 @@
+# Manufactured solution c = 1 + 2 x^2 + 3 y^2 with an Arrhenius diffusivity in a temperature
+# gradient: "Simple diffusion with varying temperature" of the FESTIM V&V book, whose page
+# prints FESTIM's L2 error (ADR 0054). The temperature is solved by the heat physics.
+# Mesh: python make_mesh.py square.msh (Gmsh; the 100 x 100 mesh of the book).
+schema_version: 1
+name: hydrogen_thermal_diffusivity_reference
+geometry:
+  space: 2d
+  regions: [square]
+  boundaries: [left, right, bottom, top]
+  source: {mesh: square.msh, unit: m}
+parameters: {D0: 2 m^2/s, E_kB: 23209.041384173054 K}     # E_D / k_B = 2 eV / 8.6173303e-5 eV/K
+materials:
+  m:
+    regions: square
+    properties:
+      thermal_conductivity: 1 W/(m*K)
+      diffusivity: 1 m^2/s                                # replaced by the source below
+physics:
+  heat:                                                   # T = 300 K + x K/m
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: left, temperature: 300 K}
+      - {type: temperature, boundaries: right, temperature: 301 K}
+  h:
+    type: species_transport
+    boundary_conditions:
+      - type: concentration
+        boundaries: [left, right, bottom, top]
+        concentration: {expression: "1[mol/m^3] + 2[mol/m^5]*x^2 + 3[mol/m^5]*y^2"}
+    sources:
+      - {type: diffusion, diffusivity: {expression: "D0*exp(-E_kB/temperature)"}}
+      - type: species_source                              # -div(D grad c), dT/dx = 1 K/m
+        production_rate:
+          expression: >-
+            -D0*exp(-E_kB/temperature)
+            *(10[mol/m^5] + 4[mol/m^5]*x*E_kB*1[K/m]/temperature^2)
+studies:
+  main: {steps: [{type: stationary}]}
+output:
+  formats: []
+  region_integrals:
+    squared_error:                                        # its root is ||c_h - c||
+      physics: h
+      expression: "(concentration - 1[mol/m^3] - 2[mol/m^5]*x^2 - 3[mol/m^5]*y^2)^2"

@@ -11,7 +11,7 @@ the ``vtk`` wheels of PyPI carry no Xdmf3 reader, and their Xdmf2 reader fails o
 dolfinx writes. :func:`request_vtk` adds ``vtk`` to a model's ``output.formats`` before a run.
 
 No toolkit and no VTK here. The manifest's other tables (probes, boundary quantities, modes)
-stay reachable through :attr:`RunResults.manifest`.
+are read by :mod:`omphys_gui.model.plots`.
 """
 
 from __future__ import annotations
@@ -111,11 +111,16 @@ class ResultField:
         """Whether the field can deform the geometry: a displacement in m, or its mode."""
         return self.vector and (self.unit == "m" or (self.modes and self.name == "displacement"))
 
-    def title(self, component: int | None = None) -> str:
-        """Return the title of the colour bar: the field, the component and the unit."""
+    def quantity(self, component: int | None = None) -> str:
+        """Return the field's name in words, with the component of a vector."""
         text = self.name.replace("_", " ")
         if self.vector:
             text = f"{text} magnitude" if component is None else f"{text} {'xyz'[component]}"
+        return text
+
+    def title(self, component: int | None = None) -> str:
+        """Return the title of the colour bar: the field, the component and the unit."""
+        text = self.quantity(component)
         if self.modes:
             return f"{text} (mode shape, any scale)"
         return f"{text} ({display_unit(self.unit)})" if self.unit else text
@@ -146,6 +151,10 @@ class RunResults:
     def model(self) -> str:
         """The model's name."""
         return str(_mapping(self.manifest.get("model")).get("name") or self.folder.name)
+
+    def file(self, name: object) -> Path:
+        """Return where a file the manifest names is now: in the results folder."""
+        return self.folder / _stem(name)
 
     def label(self, field: ResultField) -> str:
         """Return a field's name for a list, with only what tells it from the others."""
@@ -209,7 +218,8 @@ def open_results(path: str | Path) -> RunResults:
         raise ResultsError(f"{file} does not hold a run manifest")
     fields, notes = _fields(file.parent, manifest)
     if not fields and not notes:
-        notes.append(_nothing(manifest))
+        in_sweep = _POINT_FOLDER.fullmatch(file.parent.name) is not None
+        notes.append(_NOTHING_IN_POINT if in_sweep else _nothing(manifest))
     return RunResults(file.parent, manifest, tuple(fields), tuple(notes))
 
 
@@ -255,6 +265,16 @@ def _flow(items: list[str]) -> CommentedSeq:
     sequence = CommentedSeq(items)
     sequence.fa.set_flow_style()
     return sequence
+
+
+_POINT_FOLDER = re.compile(r"point_\d+")
+"""The folders the engine makes for the points of a sweep."""
+
+_NOTHING_IN_POINT = (
+    "This sweep point has no VTK field files; its tables and probe plots work. A sweep run here "
+    "does not add vtk by itself (every point would write its fields): to see them, write "
+    "formats: [xdmf, vtk] in the model's output section and run the sweep again."
+)
 
 
 def _nothing(manifest: Mapping[str, Any]) -> str:
