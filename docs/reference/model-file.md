@@ -2371,6 +2371,70 @@ have the unit of at least one field of the step (it bounds the fields of its
 unit, the others are measured relative to their size). A warning, not an error: `coupling:` settings in a step solved
 by `monolithic`, which ignores them.
 
+## Co-simulation with another program
+
+`co_simulation` solves one transient step together with another program, which exchanges
+data with this one at the end of each time window (ADR 0053). The type `precice` comes
+from the package `omphys-cosim` and uses the [preCICE](https://precice.org) library, which
+is not installed with Omphys:
+
+```bash
+micromamba install -n omphys -c conda-forge "precice=3.4" "pyprecice=3.4"
+```
+
+`omphys validate` reads the block without it.
+
+```yaml
+co_simulation:
+  type: precice
+  study: cooling
+  step: 1                         # optional; which step of the study, from 1
+  participant: Solid              # this model's name in the preCICE configuration
+  configuration: precice-config.xml   # relative to this file
+  interfaces:
+    wall:                         # any name; without `boundaries`, that of a boundary
+      physics: heat
+      boundaries: [wall]          # optional; one or more outer boundaries
+      mesh: Solid-Mesh            # name of the mesh in the preCICE configuration
+      read:                       # by the name of the data in the preCICE configuration
+        Fluid-Temperature: {name: T_fluid, unit: K}
+      write:
+        Heat-Flux: {flux: heat_flow, density: true}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: wall, temperature: {expression: T_fluid}}
+```
+
+- **Read.** Each entry declares an *external field*: a name and a unit. An expression of a
+  boundary condition on the interface reads it like any other field, and the units are
+  checked. For a Robin exchange, with the other side's temperature and flux:
+  `external_temperature: {expression: "T_fluid + q_fluid/(500[W/(m^2*K)])"}` in a
+  `convection` whose coefficient is 500 W/(m²·K).
+- **Write.** `field: <name>` gives the values of the solved field at its nodes;
+  `flux: <boundary quantity>` gives a flow the physics reports for its boundaries
+  (`heat_flow`), positive outwards, with either `density: true` (per unit of area, for a
+  *consistent* mapping) or `nodal: true` (what leaves through each node, for a
+  *conservative* one). The flow is the one that closes the balance of the discrete
+  equations. With `scheme: crank_nicolson` it is that of the middle of the step.
+- **SI only.** preCICE has no units: values are exchanged in SI.
+- **Same time.** `max-time` of the preCICE configuration is the length of the step. The
+  steps end at the ends of the windows; shorter steps are allowed. An implicit coupling
+  scheme solves each window until the exchanged data converge, and only the accepted
+  solution is written to the results. preCICE accepts a window after `max-iterations` even
+  if it did not converge: the run then ends with a warning that counts those windows. With
+  several steps per window the quasi-Newton acceleration may diverge; a constant or Aitken
+  relaxation is safer there.
+- **Meshes.** A 2D or 3D model uses a preCICE mesh of its own dimension, a 1D model one of
+  dimension 2 (`y = 0`). The nodes are those of the field, so elements of degree 2 also
+  give the middle of the edges. Edges and faces are not given to preCICE yet: a
+  `nearest-projection` mapping works as `nearest-neighbor`.
+- **Limits.** Scalar fields, one physics solved on its own in that step, no
+  axisymmetric model, no events with an implicit scheme, no sweep.
+- The manifest records the version of preCICE, the SHA-256 of its configuration, the
+  meshes, the data and the number of windows and iterations.
+
 ## Parameters and sweeps
 
 Named constants of the model and the values a sweep gives them (RF-22, ADR 0031);

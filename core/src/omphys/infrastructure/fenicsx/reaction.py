@@ -196,7 +196,7 @@ def boundary_reactions(
     values = []
     for index, name in enumerate(names):
         flow = float(shares[index])
-        part = _boundary_part(context, residual, name)
+        part = boundary_part(context, residual, name)
         if part is not None:
             local = fem.assemble_scalar(context.form(ufl.action(part, one)))
             flow += float(comm.allreduce(float(local), op=MPI.SUM))
@@ -251,7 +251,7 @@ def _component(space: Any, component: int | None) -> tuple[int, int]:
     return size, component
 
 
-def _boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> Any:
+def boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> Any:
     """Return the exterior-facet integrals of ``residual`` over the facets of a boundary.
 
     Integrals over the whole boundary (``ds`` without tags) are restricted to
