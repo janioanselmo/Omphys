@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -53,3 +54,12 @@ def test_missing_salib_says_what_to_install(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setitem(sys.modules, "SALib.util", None)
     with pytest.raises(SensitivityUnavailableError, match=r'pip install "omphys\[uq\]"'):
         SalibSensitivityEngine().version()
+
+
+def test_the_command_line_starts_without_salib() -> None:
+    code = (
+        "import sys, omphys.interfaces.cli.main, omphys.interfaces.api, omphys.interfaces.uq; "
+        "print({'SALib', 'scipy.stats', 'pandas'} & set(sys.modules))"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "set()"

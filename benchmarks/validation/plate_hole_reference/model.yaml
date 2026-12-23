@@ -1,0 +1,43 @@
+# Finite plate with a circular hole, stretched by a prescribed displacement (a quarter, by
+# symmetry). Reference: NGSolve, reference_open/ (ADR 0054). Plane strain: same file with
+# `type: solid_mechanics` (run_variants.sh).
+schema_version: 1
+name: plate_hole_reference
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [symmetry_x, symmetry_y, pulled, hole]
+  source:
+    shapes:
+      sheet: {primitive: rectangle, size: [50 mm, 30 mm]}
+      bore: {primitive: disk, radius: 10 mm, center: [0 mm, 0 mm]}
+    regions:
+      plate: {difference: [sheet, bore]}
+    boundaries:
+      symmetry_x: [sheet.xmin]
+      symmetry_y: [sheet.ymin]
+      pulled: [sheet.xmax]
+      hole: [bore.outer]         # free; the edge y = 30 mm is free and unnamed
+mesh: {max_size: 0.5 mm}
+materials:
+  aluminium:
+    regions: plate
+    properties: {youngs_modulus: 70 GPa, poissons_ratio: 0.33}
+physics:
+  solid:
+    type: solid_mechanics_plane_stress
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: symmetry_x, displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: symmetry_y, displacement_y: 0 m}
+      - {type: prescribed_displacement, boundaries: pulled, displacement_x: 0.02 mm}
+studies:
+  main: {steps: [{type: stationary}]}
+probes:
+  hole_top: {point: [0 mm, 10 mm]}       # largest stress
+  hole_side: {point: [10 mm, 0 mm]}
+  ligament: {point: [0 mm, 20 mm]}
+  near_hole: {point: [9 mm, 9 mm]}
+  middle: {point: [25 mm, 15 mm]}
+  free_corner: {point: [50 mm, 30 mm]}
+output: {formats: []}

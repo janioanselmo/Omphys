@@ -75,3 +75,23 @@ A finished case is a folder `benchmarks/validation/<case>/` with `model.yaml`,
 published), `README.md` (settings, tolerance, result as differences Omphys − reference
 and the reference's own mesh spread) and the comparison script, so that the comparison
 can be run again after each release.
+
+## 6. Use an open-source code as the reference
+
+An open code can be named and cited, and its values published (ADR 0054). Two are set up as
+test-only dependency groups; neither is ever installed with Omphys:
+
+| Code | Group | Good for |
+| --- | --- | --- |
+| scikit-fem | `uv run --group reference ...` | the same problem at the same order, in pure Python |
+| NGSolve | `uv run --only-group reference-ngsolve ...` | a reference far more accurate than the run it checks: high order, curved elements, geometric refinement at corners (wheels for x86-64 Linux and Windows, and macOS) |
+
+Copy the layout of a finished case: `solve_<tool>.py`, `compare.py`, the two result files and
+`comparison_open.md` in `benchmarks/validation/<case>/reference_open/`. Two habits from the
+NGSolve cases are worth keeping:
+
+- **Test the reference first.** Refine it (order, then mesh) before looking at the Omphys numbers,
+  and check it against something exact: a symmetry, a ratio, a balance.
+- **Take the geometry apart from the physics.** Omphys's cells are straight, so a circle is a
+  polygon. Solving the reference on that polygon too
+  (`benchmarks/validation/plate_hole_reference`) shows how much of a difference is geometry.

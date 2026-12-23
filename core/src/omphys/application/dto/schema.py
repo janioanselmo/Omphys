@@ -299,13 +299,43 @@ class GeometryDoc(_Strict):
     source: dict[str, Any] | None = None
 
 
+class MeshRefinementDoc(_Strict):
+    """Smaller cells in part of the geometry (RF-05).
+
+    The zone is exactly one of ``regions``, ``boundaries`` (outer ones or
+    interfaces, with the points up to ``distance`` from them) and ``box`` (two
+    opposite corners). Cells have ``size`` there and grow linearly to
+    ``mesh.max_size`` over ``transition``, by default twice the difference
+    between the two sizes. For example::
+
+        mesh:
+          max_size: 5 mm
+          refinements:
+            contact: {boundaries: electrode, distance: 1 mm, size: 0.2 mm}
+    """
+
+    size: QuantityText
+    regions: NameList | None = Field(
+        default=None, min_length=1, json_schema_extra=picks("regions")
+    )
+    boundaries: NameList | None = Field(
+        default=None, min_length=1, json_schema_extra=picks("boundaries", "interfaces")
+    )
+    box: list[Annotated[list[QuantityText], Field(min_length=1, max_length=3)]] | None = Field(
+        default=None, min_length=2, max_length=2
+    )
+    distance: QuantityText | None = None
+    transition: QuantityText | None = None
+
+
 class MeshDoc(_Strict):
-    """Meshing settings."""
+    """Meshing settings: the cell size, and smaller cells in some zones (``refinements``)."""
 
     max_size: QuantityText | None = None
     min_size: QuantityText | None = None
     geometric_order: int = 1
     cell_shape: Literal["simplex", "hypercube"] = "simplex"
+    refinements: dict[str, MeshRefinementDoc] = Field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- constraints

@@ -298,7 +298,7 @@ def _solver_section(engine: Mapping[str, Any]) -> Section:
     lines: list[str] = []
     couplings = [e for e in engine.get("coupling", ()) if isinstance(e, Mapping)]
     if couplings:
-        skip = ("quantities", "linear_solver", "residuals")
+        skip = ("quantities", "quantity_series", "linear_solver", "residuals")
         title = "Coupled solves (ADR 0018), one row per study step"
         tables.append(records_table(couplings, skip=skip, title=title))
         quantities = [q for e in couplings for q in e.get("quantities", ())]

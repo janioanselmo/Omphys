@@ -88,21 +88,6 @@ parameters:
 """
 
 
-class OneScanCatalog(EntryPointPhysicsCatalog):
-    """The real catalog, reading the installed entry points once and not at every sample."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._loaded: dict[str, Any] = {}
-
-    def get(self, name: str) -> Any:
-        if name not in self._loaded:
-            self._loaded[name] = super().get(name)
-        return self._loaded[name]
-
-
-CATALOG = OneScanCatalog()
-
 Function = Callable[[float, float, float], float | None]
 """The result at (a, b, c); ``None`` makes the run fail."""
 
@@ -151,6 +136,7 @@ class Bench:
     ) -> SensitivityReport:
         self.path.write_text(text, encoding="utf-8")
         reader = YamlDocumentReader()
+        catalog = EntryPointPhysicsCatalog()
 
         def solve(model: Path, folder: Path, design: Sweep, events: Any) -> SweepReport:
             def point(task: PointTask) -> PointOutcome:
@@ -179,7 +165,7 @@ class Bench:
                 model,
                 folder,
                 reader=reader,
-                catalog=CATALOG,
+                catalog=catalog,
                 materials=YamlMaterialLibrary({}),
                 runner=SerialPointRunner(point, events),
                 manifests=JsonManifestReader(),

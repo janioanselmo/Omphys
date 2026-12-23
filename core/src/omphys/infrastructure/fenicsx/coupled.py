@@ -150,7 +150,6 @@ from omphys.infrastructure.fenicsx.context import (
 )
 from omphys.infrastructure.fenicsx.coupling import (
     CoupledGroup,
-    RegionIntegrand,
     RolePart,
     load_coupling,
 )
@@ -162,7 +161,7 @@ from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatisti
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
-from omphys.infrastructure.fenicsx.region_series import RegionSeries
+from omphys.infrastructure.fenicsx.region_series import CouplingSeries, RegionSeries
 from omphys.infrastructure.fenicsx.state import StateVariableOutput, state_variables_of
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
@@ -1149,6 +1148,7 @@ def solve_cluster(
     tracked: dict[str, StateVariableOutput] = {}  # state variables (ADR 0038)
     accumulated: dict[str, DerivedOutput] = {}
     series: dict[str, RegionSeries] = {}  # region aggregates and integrals (ADR 0041)
+    powers = CouplingSeries(model, couplings)  # what the couplings report per region
     with ExitStack() as stack:
         for label, member in members.items():
             assert member.forms is not None
@@ -1227,6 +1227,7 @@ def solve_cluster(
                             "dissipated_J": member.inertia.dissipated,
                         }
                     )
+            powers.evaluate(at)
 
         def observe() -> None:
             for label, member in members.items():
@@ -1245,6 +1246,7 @@ def solve_cluster(
                     if label in samplers:
                         samplers[label].write(member.u, now)
                     series[label].write(now, member.u, together())
+                powers.evaluate(now)
             else:
                 times = step.span.times
                 last = len(times) - 1
@@ -1484,9 +1486,10 @@ def solve_cluster(
         }
     if couplings:
         report_entry["couplings"] = [str(c.label) for c, _ in couplings]
-        quantities_of = _region_quantities(model, couplings)
-        if quantities_of:
-            report_entry["quantities"] = quantities_of
+        if powers:
+            report_entry["quantities"] = powers.last()
+            if transient:
+                report_entry["quantity_series"] = powers.report()
     notes = [n for member in members.values() for n in member.context.notes]
     matrices = [(m.label, r) for m in members.values() for r in m.context.matrices]
     return ClusterResult(
@@ -2081,47 +2084,3 @@ def _state_series(
     return RegionSeries(
         model, context, setup, name, unit, output_dir, stem, regions=regions, integrals=False
     )
-
-
-def _region_quantities(
-    model: SimulationModel, couplings: list[tuple[Any, CoupledGroup]]
-) -> list[dict[str, Any]]:
-    """Evaluate the couplings' ``region_quantities`` over each of their regions, and the total."""
-    from dolfinx import fem
-    from mpi4py import MPI
-
-    entries: list[dict[str, Any]] = []
-    for coupling, group in couplings:
-        terms_of = load_coupling(str(coupling.interface.name))
-        report = getattr(terms_of, "region_quantities", None)
-        if report is None:
-            continue
-        target = group[str(coupling.interface.writes[0])]
-        context = target.context
-        comm = context.mesh.comm
-        items: list[RegionIntegrand] = report(group, coupling)
-        for item in items:
-            total = 0.0
-            for region in model.coupling_regions(coupling):
-                form = context.form(item.integrand * context.dx([region]))
-                value = comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM)
-                total += value
-                entries.append(
-                    {
-                        "coupling": str(coupling.label),
-                        "name": item.name,
-                        "region": str(region),
-                        "unit": item.unit,
-                        "value": value,
-                    }
-                )
-            entries.append(
-                {
-                    "coupling": str(coupling.label),
-                    "name": item.name,
-                    "region": None,
-                    "unit": item.unit,
-                    "value": total,
-                }
-            )
-    return entries

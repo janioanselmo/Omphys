@@ -1,0 +1,56 @@
+# Steady conduction around a re-entrant corner, with the mesh refined there (mesh.refinements).
+# Run it with:  omphys run examples/thermal/reentrant_corner/model.yaml
+# The exact temperature (README.md) has an unbounded gradient at the corner; it is given on the
+# outer sides, and the two faces of the notch are at 300 K.
+schema_version: 1
+name: reentrant_corner
+description: L-shaped plate, 100 K at 1 m from the notch, cells from 0.1 m down to 1 mm at the corner.
+
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [notch_faces, outer]
+  source:
+    shapes:
+      square: {primitive: rectangle, size: [2 m, 2 m], origin: [-1 m, -1 m]}
+      notch: {primitive: rectangle, size: [1 m, 1 m], origin: [-1 m, -1 m]}
+    regions:
+      plate: {difference: [square, notch]}
+    boundaries:
+      notch_faces: [notch.xmax, notch.ymax]
+      outer: [square.xmin, square.xmax, square.ymin, square.ymax]
+
+mesh:
+  max_size: 0.1 m
+  refinements:
+    corner:                         # any name
+      box: [[-1 mm, -1 mm], [1 mm, 1 mm]]
+      size: 1 mm
+      transition: 1 m               # the size grows linearly to max_size over this length
+
+materials:
+  steel:
+    regions: plate
+    properties:
+      thermal_conductivity: 16 W/(m*K)
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: notch_faces, temperature: 300 K}
+      - type: temperature
+        boundaries: outer
+        temperature: {expression: "300[K] + 100[K]*(sqrt(x^2 + y^2)/1[m])^(2/3)*cos(2/3*atan2(y - x, x + y))"}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  near_corner: {point: [1 cm, 1 cm]}
+
+output:
+  region_integrals:
+    dirichlet_energy: {expression: "dot(grad(temperature), grad(temperature))", regions: plate}

@@ -40,6 +40,7 @@ mesh:                             # optional
   min_size: 1 mm
   geometric_order: 1              # 1 | 2
   cell_shape: simplex             # simplex | hypercube
+  refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
 
 constraints: {}                   # optional; periodic sides, see "Periodic conditions"
 
@@ -536,11 +537,62 @@ Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
   longest edge of a tetrahedron may reach about twice it.
 - Without `max_size`, Gmsh's default applies: about a tenth of the diagonal of
   the geometry's bounding box.
-- `min_size` (not larger than `max_size`) raises any size below it; with
-  `max_size` set it has no effect yet (there are no local refinements), and
-  without it, it coarsens a mesh whose default size is smaller.
+- `min_size` (not larger than `max_size`) raises any size below it: without
+  `max_size`, it coarsens a mesh whose default size is smaller. With `max_size`
+  set it changes nothing, since a refinement (below) may not ask for less.
 - A ready-made mesh file (`geometry.source.mesh`) is used as it is: both
   settings are ignored, and `omphys run` and `manifest.json` (`geometry.note`) say so.
+
+### Local refinement
+
+`mesh.refinements` asks for smaller cells in part of the geometry, each zone
+under a name of your choice:
+
+```yaml
+mesh:
+  max_size: 5 mm
+  refinements:
+    in_the_coating:               # a region
+      regions: coating
+      size: 0.5 mm
+    at_the_electrode:             # a boundary: from it, the size grows into the domain
+      boundaries: electrode
+      size: 0.2 mm
+    near_the_joint:               # a distance to a boundary, here an interface
+      boundaries: joint
+      distance: 1 mm              # the size holds up to here
+      size: 0.2 mm
+      transition: 4 mm            # then grows to max_size over this length
+    hot_spot:                     # a box: two opposite corners
+      box: [[0 mm, 0 mm], [2 mm, 1 mm]]
+      size: 0.1 mm
+```
+
+| Key | Meaning |
+| --- | --- |
+| `size` | Cell size in the zone; required, from `min_size` to `max_size`. |
+| `regions`, `boundaries`, `box` | The zone: exactly one of them. `boundaries` takes outer boundaries and interfaces. A corner of the `box` has one length per coordinate (`r`, `z` in `2d_axisymmetric`). |
+| `distance` | Only with `boundaries`: the size holds up to this distance from them (default 0). |
+| `transition` | Length, outside the zone, over which the size grows linearly to `max_size`. By default twice the difference between the two sizes, so that the size grows by half the distance travelled. |
+
+- Where zones overlap or their transitions meet, the smallest size applies.
+- Sizes are targets, as `max_size` is. A zone much smaller than the cells
+  around it needs its transition for Gmsh to notice it: do not shorten it below
+  the size of those cells.
+- With refinements, sizes come only from these zones and `max_size` (without it,
+  a tenth of the diagonal). Without them the mesh is the same as before.
+- Primitives, shapes, CAD and STL files take refinements, and so do the
+  preview and the runs under `mpirun`. A mesh file (`source.mesh`) is refused:
+  refine it where it was made. `omphys verify` also refuses them, because it
+  halves only `max_size` at each level.
+- The two sides of a [periodic condition](#periodic-conditions) share one mesh:
+  zones must reach both alike (name both boundaries, or let a box span them),
+  otherwise the run stops with the two sizes found.
+- `manifest.json` records each zone under `geometry.refinements`: the sizes and
+  lengths in m, and the number of faces, edges or solids it took.
+
+`examples/thermal/reentrant_corner` refines the corner of an L-shaped plate,
+where the temperature gradient is unbounded.
 
 ## Periodic conditions
 
@@ -777,7 +829,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
+| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which in stationary steps gets the rigid-body motions of a solid's displacement as near-null space; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
@@ -1677,7 +1729,8 @@ geometry:
 - Every cell must be in a region; boundary groups must lie on the outer
   surface (conditions on faces between cells come later).
 - Only first-order simplices (lines, triangles, tetrahedra) for now.
-- The mesh is used as it is: `mesh.max_size` and `mesh.min_size` do not apply.
+- The mesh is used as it is: `mesh.max_size` and `mesh.min_size` do not apply,
+  and `mesh.refinements` are refused.
 - `omphys run` prints, and `manifest.json` records under `geometry`, the
   file's SHA-256, its unit and, for each region and boundary, its groups and
   number of cells or facets.
@@ -2026,7 +2079,7 @@ couplings:
 
 | Coupling | Roles (field) | Reads | Writes | Reports |
 | --- | --- | --- | --- | --- |
-| `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total |
+| `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total, at every output instant of a transient step |
 | `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
 
 `joule_heating` takes the optional `duty_factor` D (dimensionless, in [0, 1], 1 by

@@ -388,6 +388,7 @@ class SimulationModel:
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         problems = [
             *self._check_labels(),
+            *self._check_mesh(),
             *self._check_material_regions(),
             *self._check_physics_references(),
             *self._check_material_properties(),
@@ -1460,6 +1461,13 @@ class SimulationModel:
                         for message in self._uncovered_times(setup, table.points)
                     )
         return problems
+
+    def _check_mesh(self) -> list[Located]:
+        """Check that the mesh refinements name declared regions and boundaries (RF-05)."""
+        return [
+            (message, ("mesh", *path))
+            for message, path in self.mesh.reference_problems(self.geometry)
+        ]
 
     def _check_probes(self) -> list[Located]:
         """Check probe names and coordinates against the space (ADR 0019)."""

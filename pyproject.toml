@@ -39,6 +39,13 @@ reference = [
     "pyamg>=5.4.1",
     "scikit-fem>=12.0.2",
 ]
+# NGSolve apart (ADR 0054): binary wheels only (CPython 3.10 to 3.14; Linux x86-64, Windows
+# x86-64, macOS), so the markers leave it out elsewhere and `uv sync` works on any platform.
+reference-ngsolve = [
+    "netgen-mesher>=6.2.2608; sys_platform == 'darwin' or platform_machine == 'x86_64' or platform_machine == 'AMD64'",
+    "ngsolve>=6.2.2608; sys_platform == 'darwin' or platform_machine == 'x86_64' or platform_machine == 'AMD64'",
+    "numpy>=2.1",
+]
 
 [tool.uv]
 package = false

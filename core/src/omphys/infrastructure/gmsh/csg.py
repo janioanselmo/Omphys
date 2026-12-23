@@ -654,7 +654,7 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
     def build(gmsh: Any, generate: int) -> dict[str, Any]:
         gmsh.model.add(str(model.name))
         report = build_csg(gmsh, csg, region_tags, boundary_tags)
-        apply_mesh_settings(gmsh, model)
+        report.update(apply_mesh_settings(gmsh, model))
         gmsh.model.mesh.generate(generate)
         return report
 
