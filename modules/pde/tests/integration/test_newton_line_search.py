@@ -2,7 +2,7 @@
 
 A uniform field with the source ``g(u) = u^3 - 3 u + 3`` and no flux: ``g(u) = 0``, whose
 only real root is ``-2.10380340273554``. ``|g|`` has a local minimum, ``g(1) = 1``, where
-Newton's method with backtracking stops from ``u = 1.05``. The run then either fails or is
+Newton's method with backtracking stops from ``u = 1.02``. The run then either fails or is
 rescued by the continuation, after many more iterations (``u' = g(u)`` runs away from the
 root, so a rescue is a lucky jump). The full steps reach the root in a few iterations. The
 failure itself is tested on the solver, in ``core/tests/integration/test_newton_solver.py``.
@@ -49,7 +49,7 @@ physics:
         damping: 1
         diffusion: 100 m^2/s
         source: {{expression: "(u^3 - 3*u + 3 {coupled})/1[s]"}}
-    initial: {{u: 1.05}}
+    initial: {{u: 1.02}}
 {second}
 studies:
   main:
@@ -144,7 +144,7 @@ def test_the_default_is_backtracking(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     """Near the root both converge; naming the default changes nothing."""
-    text = MODEL.replace("u: 1.05", "u: -2.5")
+    text = MODEL.replace("u: 1.02", "u: -2.5")
     reports = []
     for tag, solver in (("omitted", ""), ("named", "line_search: backtracking")):
         model = text.format(name=f"near_{tag}", constraints="", coupled="", second="",
