@@ -16,6 +16,7 @@ from omphys.application.ports.simulation import (
 )
 from omphys.application.use_cases.verify_model import VerificationReport, verify_model
 from omphys.domain.expressions import Expression
+from omphys.domain.geometry import MeshSpec
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Identifier, InvariantViolationError
 from omphys.domain.verification import (
@@ -114,6 +115,42 @@ def test_rates_reach_the_expected_ones(tmp_path: Path) -> None:
     assert verification is not None
     assert str(verification.physics) == "heat"
     assert verification.levels == 4
+
+
+def test_every_mesh_size_is_halved_and_the_refined_zones_stay(tmp_path: Path) -> None:
+    class Recording(Mesher):
+        def __init__(self) -> None:
+            super().__init__()
+            self.meshes: list[MeshSpec] = []
+
+        def mesh(
+            self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+        ) -> MeshedGeometry:
+            self.meshes.append(model.mesh)
+            return super().mesh(model, source, base_dir)
+
+    path = tmp_path / "bar.yaml"
+    zone = "{boundaries: left, size: 0.02 m, distance: 0.1 m}"
+    mesh = f"mesh: {{max_size: 0.1 m, min_size: 0.02 m, refinements: {{end: {zone}}}}}"
+    text = MODEL.format(verification=GOOD).replace("mesh: {max_size: 0.1 m}", mesh)
+    path.write_text(text, encoding="utf-8")
+    mesher = Recording()
+    report = verify_model(
+        path,
+        reader=YamlDocumentReader(),
+        catalog=EntryPointPhysicsCatalog(),
+        materials=YamlMaterialLibrary(()),
+        mesher=mesher,
+        solver=Solver(),
+    )
+    assert report.ok, report.problems
+    assert mesher.sizes == pytest.approx([0.1, 0.05, 0.025, 0.0125])
+    zones = [m.refinements[0] for m in mesher.meshes]
+    assert [z.size.meters for z in zones] == pytest.approx([0.02, 0.01, 0.005, 0.0025])
+    smallest = [m.min_size.meters for m in mesher.meshes if m.min_size is not None]
+    assert smallest == pytest.approx([0.02, 0.01, 0.005, 0.0025])
+    assert [z.distance.si_value for z in zones if z.distance] == pytest.approx([0.1] * 4)
+    assert [z.transition.si_value for z in zones if z.transition] == pytest.approx([0.16] * 4)
 
 
 def test_a_low_rate_fails(tmp_path: Path) -> None:

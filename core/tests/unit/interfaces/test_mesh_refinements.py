@@ -92,8 +92,8 @@ def test_a_mesh_file_refuses_refinements(tmp_path: Path) -> None:
         GmshMeshFileReader().plan(model, {"mesh": "plate.msh"}, tmp_path)
 
 
-def test_verify_refuses_refinements() -> None:
+def test_verify_accepts_refinements() -> None:
     block = 'verification: {solution: "300[K] + 1[K/m]*x"}\n'
-    [problem] = validate_text(_text("{regions: plate, size: 1 mm}") + block).problems
-    assert problem.field == "mesh.refinements"
-    assert "halves only mesh.max_size" in problem.message
+    report = validate_text(_text("{regions: plate, size: 1 mm}") + block)
+    assert report.ok, report.problems
+    assert report.verification is not None

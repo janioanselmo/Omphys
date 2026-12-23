@@ -1861,12 +1861,6 @@ def to_verification(
         problem found, located under ``verification``.
     """
     where: Location = ("verification",)
-    if model.mesh.refinements:
-        msg = (
-            "omphys verify halves only mesh.max_size at each level, so the zones of "
-            "mesh.refinements would keep their size and spoil the rates: remove them to verify"
-        )
-        return None, (Problem(msg, ("mesh", "refinements")),)
     if doc.physics is None:
         if len(model.physics) != 1:
             labels = ", ".join(str(p.label) for p in model.physics)

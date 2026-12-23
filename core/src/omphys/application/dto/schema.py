@@ -857,7 +857,7 @@ class VerificationDoc(_Strict):
     ``solution`` is an expression in space, in the unit of the field, e.g.
     ``"sin(pi*x/1[m]) * exp(y/1[m]) * 1[mol/m^3]"``; ``physics`` and ``field``
     may be left out when the model has one physics and it solves one field;
-    ``levels`` meshes are solved, ``mesh.max_size`` halved at each.
+    ``levels`` meshes are solved, the sizes of ``mesh`` halved at each.
     """
 
     solution: str | ExpressionDoc
