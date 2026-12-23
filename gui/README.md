@@ -2,7 +2,7 @@
 
 The desktop interface of [Omphys](https://github.com/janioanselmo/Omphys), an open source
 multiphysics simulator: build, validate and run a model, and look at its fields and plots. PySide6 (Qt) for the windows,
-PyVista for the 3D view, Gmsh for the geometry preview.
+PyVista for the 3D view, matplotlib for the plots, Gmsh for the geometry preview.
 
 **This is a preview** (ADR 0036, milestone M1 and most of M2). It is meant to be
 tried and to collect problems before the first full release of the GUI (after milestone M2).
@@ -10,13 +10,14 @@ What it does and what it does not do yet:
 
 | Works now | Not yet (milestone M2 and later) |
 | --- | --- |
-| open and save `model.yaml`, keeping its comments and order | a table and plots of a parametric sweep |
-| forms generated from the installed modules, with units | parametric sweeps set up from the GUI (a `sweep:` block runs) |
-| live validation, problems on the tree, the form and a panel | selecting faces with a rectangle; proposing interfaces |
-| geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, 3D view, picking by click or by name | a signed Windows installer (`.exe`) |
+| open and save `model.yaml`, keeping its comments and order | selecting faces with a rectangle; proposing interfaces |
+| forms generated from the installed modules, with units | a signed Windows installer (`.exe`) |
+| live validation, problems on the tree, the form and a panel | |
+| geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, 3D view, picking by click or by name | |
 | runs in the engine (native, WSL or Docker), progress, abort | |
 | results: fields by step or mode, clip, slice, deformed shape, arrows, colour bar with the unit | |
 | plots over a line and of the probes, tables of flows, reactions and modes, CSV export, animation of the steps and of the modes | |
+| parametric sweeps: a table editor, the state of each point, results table and plot, each point's own results | |
 
 ## Install
 

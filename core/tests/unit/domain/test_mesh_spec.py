@@ -151,3 +151,32 @@ def test_reference_problems_name_the_key() -> None:
     assert "unknown region 'bodi'; regions: body" in problems[0][0]
     assert "unknown boundary 'cold'; boundaries: hot" in problems[1][0]
     assert "2 coordinate(s) (x, y), got 1" in problems[2][0]
+
+
+def test_scaling_halves_the_sizes_and_keeps_the_zones() -> None:
+    zone = _zone(boundaries=(Identifier("hot"),), distance=_length(0.01), transition=_length(0.05))
+    spec = MeshSpec(MeshSize.parse("1 cm"), MeshSize.parse("0.1 mm"), refinements=(zone,))
+    half = spec.scaled(0.5)
+    assert half.max_size is not None and half.min_size is not None
+    assert (half.max_size.meters, half.min_size.meters) == pytest.approx((5e-3, 5e-5))
+    [scaled] = half.refinements
+    assert scaled.size.meters == pytest.approx(zone.size.meters / 2)
+    assert (scaled.distance, scaled.transition) == (zone.distance, zone.transition)
+    assert scaled.boundaries == zone.boundaries
+
+
+def test_scaling_keeps_the_default_transition_of_the_first_mesh() -> None:
+    zone = _zone(regions=(Identifier("plate"),))
+    spec = MeshSpec(MeshSize.parse("1 cm"), refinements=(zone,))
+    first = zone.transition_to(0.01)
+    assert first == pytest.approx(2 * (0.01 - zone.size.meters))
+    for factor in (1.0, 0.5, 0.25):
+        [scaled] = spec.scaled(factor).refinements
+        assert scaled.transition is not None
+        assert scaled.transition.si_value == pytest.approx(first)
+    with pytest.raises(InvariantViolationError, match="scaling it needs"):
+        MeshSpec(refinements=(zone,)).scaled(0.5)
+
+
+def test_scaling_without_sizes_changes_nothing() -> None:
+    assert MeshSpec().scaled(0.5) == MeshSpec()

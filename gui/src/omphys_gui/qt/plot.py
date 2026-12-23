@@ -1,6 +1,6 @@
 """Plots and tables: a panel that draws a :class:`~omphys_gui.model.plots.Plot`, or lists it.
 
-The curves are drawn with matplotlib, which PyVista installs; it needs no OpenGL. The table
+The curves are drawn with matplotlib, which needs no OpenGL. The table
 shows every value drawn, and the CSV export writes the same table with every digit.
 """
 
@@ -10,7 +10,14 @@ import math
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QPersistentModelIndex, Qt
+from PySide6.QtCore import (
+    QAbstractTableModel,
+    QEvent,
+    QModelIndex,
+    QPersistentModelIndex,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import QPalette, QShowEvent
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -25,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.plots import MAX_CURVES, Plot, Table, write_table
+from omphys_gui.model.units import display_unit
 
 LIGHT = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 DARK = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263")
@@ -32,6 +40,9 @@ DARK = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887
 
 MARKED = 30
 """Curves of at most this many points show each of them."""
+
+LONGEST_LABEL = 32
+"""A longer name of the vertical axis would be cut: its unit stays there, its name in the title."""
 
 _Index = QModelIndex | QPersistentModelIndex
 _TOP = QModelIndex()
@@ -144,6 +155,23 @@ class TablePanel(QWidget):
         self.note.setText(note)
         self.export_button.setEnabled(True)
 
+    def update_table(self, table: Table) -> None:
+        """Show new values; with the same shape as before, the scroll and the choice stay."""
+        model = self.table_view.model()
+        old = self.table
+        if (
+            old is None
+            or not isinstance(model, TableModel)
+            or old.header != table.header
+            or len(old.rows) != len(table.rows)
+        ):
+            self.show_table(table, self.note.text())
+            return
+        self.table = model.table = table
+        if table.rows:
+            last = model.index(len(table.rows) - 1, len(table.header) - 1)
+            model.dataChanged.emit(model.index(0, 0), last)
+
     def _fit_columns(self) -> None:
         """Give each column the width of its longest cell and some air."""
         self.table_view.resizeColumnsToContents()
@@ -199,7 +227,14 @@ class PlotPanel(TablePanel):
         The owner.
     name : str
         The accessible name of the plot and of its table.
+
+    Signals
+    -------
+    point_chosen(int, int)
+        A double click on the plot: the nearest point's curve and place along ``x``.
     """
+
+    point_chosen = Signal(int, int)
 
     def __init__(self, parent: QWidget, name: str) -> None:
         super().__init__(parent, name)
@@ -271,6 +306,7 @@ class PlotPanel(TablePanel):
             self._canvas.setMinimumSize(200, 150)
             self._canvas.mpl_connect("motion_notify_event", self._hover)
             self._canvas.mpl_connect("axes_leave_event", self._leave)
+            self._canvas.mpl_connect("button_press_event", self._pressed)
             self.stack.addWidget(self._canvas)
         return self._canvas is not None
 
@@ -300,7 +336,9 @@ class PlotPanel(TablePanel):
             )
         axes.set_title(plot.title, color=ink, fontsize=10)
         axes.set_xlabel(plot.x_label, color=soft)
-        axes.set_ylabel(plot.y_label, color=soft)
+        long = len(plot.y_label) > LONGEST_LABEL and plot.y_name in plot.title
+        unit = f"({display_unit(plot.y_unit)})" if plot.y_unit else ""
+        axes.set_ylabel(unit if long else plot.y_label, color=soft)
         axes.ticklabel_format(useOffset=False)
         axes.tick_params(colors=soft)
         axes.grid(visible=True, color="#303030" if dark else "#e7e7e7", linewidth=0.8)
@@ -328,6 +366,22 @@ class PlotPanel(TablePanel):
         if plot is None or event.inaxes is not self.axes or event.xdata is None:
             return
         self.point_at(min(range(len(plot.x)), key=lambda i: abs(plot.x[i] - event.xdata)))
+
+    def _pressed(self, event: Any) -> None:
+        plot = self.plot
+        if plot is None or not event.dblclick or event.inaxes is not self.axes:
+            return
+        places = [
+            (c, i) for c, curve in enumerate(plot.curves[:MAX_CURVES]) for i in range(len(curve.y))
+        ]
+        places = [(c, i) for c, i in places if math.isfinite(plot.curves[c].y[i])]
+        if not places:
+            return
+        on_screen = self.axes.transData.transform(
+            [(plot.x[i], plot.curves[c].y[i]) for c, i in places]
+        )
+        far = [math.hypot(x - event.x, y - event.y) for x, y in on_screen]
+        self.point_chosen.emit(*places[far.index(min(far))])
 
     def point_at(self, index: int) -> None:
         """Mark a place of the horizontal axis and write every curve's value there."""

@@ -62,6 +62,33 @@ def _square(comm: Any, on_target: Any) -> Any:
     )
 
 
+def _agreed(comm: Any, x: Any) -> Any:
+    """Coordinates on which every process takes the same decision.
+
+    Each process computes the coordinates of a shared node from its own cells, and a
+    node on the line between the two halves comes out on either side of it by the last
+    bit, depending on the machine. One process would then prescribe the node and the
+    other not, which is no longer one problem. The last bits are shaken here, one way on
+    each process, so that the rounding is needed on every machine.
+    """
+    import numpy as np
+
+    return np.round(x + (-1) ** comm.rank * np.array([1e-15, 0.0, 0.0]), 9)
+
+
+def _require_same_flags(space: Any, fixed: Any) -> None:
+    """Check that the processes that share a node agree on whether it is prescribed."""
+    import numpy as np
+    from dolfinx import fem
+
+    flag = fem.Function(space)
+    flag.x.array.reshape(-1, space.dofmap.index_map_bs)[fixed] = 1.0
+    mine = flag.x.array.copy()
+    flag.x.scatter_forward()
+    same = np.array_equal(flag.x.array, mine)
+    assert all(space.mesh.comm.allgather(same))  # together, or the others would wait
+
+
 def _solve(
     comm: Any,
     constraint: PeriodicConstraint,
@@ -111,7 +138,8 @@ def _solve(
     free = [TAGS[name] for name in TAGS if name not in sides]
     fixed = fem.locate_dofs_topological(space, 1, facets[np.isin(tags, free)])
     if one_sided:
-        fixed = fixed[~on_target(space.tabulate_dof_coordinates()[fixed])]
+        fixed = fixed[~on_target(_agreed(comm, space.tabulate_dof_coordinates()[fixed]))]
+        _require_same_flags(space, fixed)
     level = 2.0 if one_sided else 0.0
     value = np.full(size, level, dtype=default_scalar_type)
     forms = LinearForms(

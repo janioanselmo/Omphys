@@ -23,7 +23,7 @@ UI hints (ADR 0036 §3), optional: ``x-omphys-group`` (a heading) and ``x-omphys
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -60,6 +60,23 @@ REMOVE: Any = _Remove()
 """Edit value that removes the key (an optional field left empty)."""
 
 
+SWEEP_PATH: KeyPath = ("sweep", "parameters")
+"""The swept parameters: edited in a table of their own (:mod:`omphys_gui.model.sweep_edit`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentEdit:
+    """An edit an editor makes on the document itself, so the comments around it survive.
+
+    Parameters
+    ----------
+    run : callable
+        Makes the edit; the editor shows its outcome itself.
+    """
+
+    run: Callable[[ModelDocument], None]
+
+
 class FieldKind(StrEnum):
     """How a field is edited."""
 
@@ -71,6 +88,7 @@ class FieldKind(StrEnum):
     NAMES = "names"
     QUANTITY = "quantity"
     GROUP = "group"
+    SWEEP = "sweep"
     YAML = "yaml"
 
 
@@ -260,7 +278,7 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
     path : KeyPath
         The field's place.
     value : Any
-        The new value, or :data:`REMOVE`.
+        The new value, :data:`REMOVE` or a :class:`DocumentEdit`.
 
     Returns
     -------
@@ -272,6 +290,9 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
     DocumentError
         If the document cannot take the edit (a syntax error in the text).
     """
+    if isinstance(value, DocumentEdit):
+        value.run(document)
+        return False
     if value is REMOVE:
         document.remove(path)
         return False
@@ -360,6 +381,8 @@ def _field(
         "group": str(schema.get("x-omphys-group", "")),
         "advanced": bool(schema.get("x-omphys-advanced", False)),
     }
+    if path == SWEEP_PATH:
+        return FieldSpec(kind=FieldKind.SWEEP, **common)
     if schema.get("x-omphys-kind") == "quantity" or "x-omphys-unit" in schema:
         return FieldSpec(
             kind=FieldKind.QUANTITY,

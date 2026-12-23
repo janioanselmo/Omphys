@@ -98,7 +98,7 @@ class Plot:
         unit = f" [{display_unit(self.y_unit)}]" if self.y_unit else ""
         alone = len(self.curves) == 1
         header = (
-            f"{self.x_name} [{self.x_unit}]",
+            f"{self.x_name} [{self.x_unit}]" if self.x_unit else self.x_name,
             *(name for name, _ in self.places),
             *((self.y_name if alone else f"{self.y_name}, {c.label}") + unit for c in self.curves),
         )

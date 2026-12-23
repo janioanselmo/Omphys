@@ -41,6 +41,10 @@ dependencies = [
     "typer>=0.15",
 ]
 
+# Sensitivity studies, omphys uq (ADR 0058): SALib (MIT), imported late in infrastructure/uq.
+[project.optional-dependencies]
+uq = ["salib>=1.6"]
+
 [project.scripts]
 omphys = "omphys.interfaces.cli.main:app"
 

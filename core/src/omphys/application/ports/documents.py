@@ -11,6 +11,14 @@ Location = tuple[str | int, ...]
 """Path to a value inside a document, e.g. ``("physics", "heat", "boundary_conditions", 0)``."""
 
 
+def dotted(location: Location) -> str:
+    """Return a location as a dotted path, e.g. ``physics.heat.boundary_conditions[0]``."""
+    text = ""
+    for part in location:
+        text += f"[{part}]" if isinstance(part, int) else f".{part}"
+    return text.lstrip(".")
+
+
 class DocumentError(Exception):
     """Raised when a document cannot be read or parsed.
 

@@ -248,7 +248,9 @@ a face $y = 0$ it reads $K_{yx} \partial_x T + K_{yy} \partial_y T = 0$, so the
 isotherms meet an insulated face at an angle and heat runs along the fibres to it.
 A plane of symmetry of the geometry is a plane of symmetry of the solution only when
 it is also one of the material (a principal plane); otherwise cutting the model in
-half and insulating the cut gives a different problem.
+half and insulating the cut gives a different problem
+(`modules/heat/tests/integration/test_heat_anisotropic_symmetry.py` compares the full and
+the half model in both situations).
 
 Conversely, a fixed-value face along which the field varies carries a **cross
 flux**: on a face $y = 0$ held at $T = T_0 + G x$, $\partial_x T = G$ and the normal
@@ -412,6 +414,15 @@ P2 1.86–2.17).
 - *Corner reactions* (PR #269): the rotated slab held on all four faces, each face's
   flow 6 % to 12 % off on 0.25 m cells and half that on 0.125 m cells, the sum zero
   to $10^{-12}$ (the convention above).
+
+- *Circuit board* ([`examples/thermal/circuit_board`](https://github.com/janioanselmo/Omphys/tree/main/examples/thermal/circuit_board)): an
+  orthotropic board, 17.4 W/(m·K) in plane and 0.26 through, heated on a small footprint
+  and cooled on both faces, against a double cosine series.
+- *±45° laminate* ([`examples/thermal/angle_ply_laminate`](https://github.com/janioanselmo/Omphys/tree/main/examples/thermal/angle_ply_laminate)): one
+  material in two orientations; the effective conductivity and the temperature at the free
+  edges against the sine series of the edge effect.
+- *Cut by symmetry*: with principal axes at 0° or 90° the half model gives the full one and
+  the closed form; at 30° it does not.
 
 Unit tests cover the domain checks (symmetry, eigenvalues, bounds, shapes,
 orthogonality, rotations) and the validation of the model file forms.
