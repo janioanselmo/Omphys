@@ -38,6 +38,10 @@ unit of area (`density: true`, for a consistent mapping) or per node (`nodal: tr
 conservative one). Vectors (displacement, traction, force) are exchanged with `vector: true`.
 Only one physics is solved in the co-simulated step, without inertia.
 
+How to use it, step by step: `docs/how-to/co-simulate-with-precice.md`. Examples:
+`examples/cosim/two_slabs` and `examples/cosim/stirred_tank`, the latter with a small Python
+program on the other side.
+
 ## Layout (ADR 0008)
 
 | Item | Where |
@@ -46,5 +50,5 @@ Only one physics is solved in the co-simulated step, without inertia.
 | Settings and checks (domain) | `src/omphys_cosim/domain/` |
 | Reader of the preCICE configuration | `src/omphys_cosim/infrastructure/configuration.py` |
 | Participant and boundary flow (FEniCSx) | `src/omphys_cosim/infrastructure/fenicsx/` |
-| Tests | `tests/` (unit), `tests/integration/` (two Omphys processes through preCICE) |
+| Tests | `tests/` (unit), `tests/integration/` (two programs coupled through preCICE) |
 | Entry points | `pyproject.toml`: `omphys.modules`, `omphys.cosimulation`, `omphys.fenicsx.cosimulation` |

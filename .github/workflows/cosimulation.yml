@@ -1,4 +1,5 @@
-# Two Omphys processes coupled through preCICE, against one Omphys run of the whole (ADR 0053).
+# Two Omphys processes coupled through preCICE, against one Omphys run of the whole, and the
+# examples of examples/cosim, one of them with a partner that is not Omphys (ADR 0053).
 # preCICE is optional: it is not in conda-lock.yml, and the other integration jobs skip these
 # tests. Here it is added to the locked environment with --freeze-installed, and the job fails
 # if that moves a locked package. It runs on PRs that touch the co-simulation, weekly and by
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths:
       - "modules/cosim/**"
+      - "examples/cosim/**"
       - "core/src/omphys/domain/cosimulation/**"
       - "core/src/omphys/infrastructure/fenicsx/cosimulation.py"
       - "core/src/omphys/infrastructure/fenicsx/reaction.py"
@@ -32,7 +34,7 @@ env:
 
 jobs:
   precice:
-    name: Omphys to Omphys through preCICE
+    name: Omphys through preCICE
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:

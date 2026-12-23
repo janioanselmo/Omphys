@@ -31,6 +31,8 @@ and a short README explaining what it shows.
 | [`multiphysics/thermal_stress_pipe`](multiphysics/thermal_stress_pipe/README.md) | A thick steel pipe, hot inside: axisymmetric thermal stress against Timoshenko and Goodier's closed form. |
 | [`bio/muscle_slab`](bio/muscle_slab/README.md) | Pennes bioheat (`bioheat`, module `omphys-bio`): a muscle layer from the tissue library, perfused by blood at 37 °C and cooled by air; temperatures and surface heat flow against the closed form. |
 | [`bio/rf_ablation`](bio/rf_ablation/README.md) | Radiofrequency ablation of liver around a needle electrode (axisymmetric, from a STEP file): Joule heating with σ(T), Pennes bioheat, Arrhenius damage and perfusion that dies with it; current and Joule power against U I, lesion volume. |
+| [`cosim/two_slabs`](cosim/two_slabs/README.md) | Two `omphys run` coupled by preCICE (`co_simulation`, module `omphys-cosim`): the steel and the aluminium halves of a wall, against thermal resistances in series. |
+| [`cosim/stirred_tank`](cosim/stirred_tank/README.md) | A steel plate quenched in a tank of water that another program computes (`tank.py`, about 70 lines of Python with preCICE), against the exact series. |
 
 ```bash
 uv run omphys validate examples/thermal/copper_slab/model.yaml

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Two halves of a wall (see README.md). preCICE has no units: everything here is in SI. -->
+<precice-configuration>
+  <data:scalar name="Temperature" />
+  <data:scalar name="Heat-Flux" />
+
+  <mesh name="Steel-Mesh" dimensions="2">
+    <use-data name="Temperature" />
+    <use-data name="Heat-Flux" />
+  </mesh>
+  <mesh name="Aluminium-Mesh" dimensions="2">
+    <use-data name="Temperature" />
+    <use-data name="Heat-Flux" />
+  </mesh>
+
+  <!-- x-dead: the joint is the line x = 10 mm, so x tells the mapping nothing. -->
+  <participant name="Steel">
+    <provide-mesh name="Steel-Mesh" />
+    <receive-mesh name="Aluminium-Mesh" from="Aluminium" />
+    <write-data name="Heat-Flux" mesh="Steel-Mesh" />
+    <read-data name="Temperature" mesh="Steel-Mesh" />
+    <mapping:rbf-global-direct
+      direction="read"
+      constraint="consistent"
+      from="Aluminium-Mesh"
+      to="Steel-Mesh"
+      x-dead="true">
+      <basis-function:thin-plate-splines />
+    </mapping:rbf-global-direct>
+  </participant>
+
+  <participant name="Aluminium">
+    <provide-mesh name="Aluminium-Mesh" />
+    <receive-mesh name="Steel-Mesh" from="Steel" />
+    <write-data name="Temperature" mesh="Aluminium-Mesh" />
+    <read-data name="Heat-Flux" mesh="Aluminium-Mesh" />
+    <mapping:rbf-global-direct
+      direction="read"
+      constraint="consistent"
+      from="Steel-Mesh"
+      to="Aluminium-Mesh"
+      x-dead="true">
+      <basis-function:thin-plate-splines />
+    </mapping:rbf-global-direct>
+  </participant>
+
+  <!-- The folder where the two find each other: the same one for both. Each half runs in
+       its own folder, so ".." is this file's folder. -->
+  <m2n:sockets acceptor="Steel" connector="Aluminium" exchange-directory=".." />
+
+  <coupling-scheme:serial-implicit>
+    <participants first="Steel" second="Aluminium" />
+    <max-time value="300" />
+    <time-window-size value="5" />
+    <exchange data="Heat-Flux" mesh="Steel-Mesh" from="Steel" to="Aluminium" />
+    <!-- initialize: the first window starts from the initial temperature, not from zero. -->
+    <exchange
+      data="Temperature"
+      mesh="Aluminium-Mesh"
+      from="Aluminium"
+      to="Steel"
+      initialize="true" />
+    <max-iterations value="30" />
+    <relative-convergence-measure limit="1e-7" data="Temperature" mesh="Aluminium-Mesh" />
+    <relative-convergence-measure limit="1e-6" data="Heat-Flux" mesh="Steel-Mesh" />
+    <acceleration:aitken>
+      <data name="Temperature" mesh="Aluminium-Mesh" />
+      <initial-relaxation value="0.5" />
+    </acceleration:aitken>
+  </coupling-scheme:serial-implicit>
+</precice-configuration>
