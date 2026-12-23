@@ -20,13 +20,16 @@ in serial too.
 
 from __future__ import annotations
 
+import functools
 import gc
+import importlib
+import importlib.util
 import os
 import sys
 import tempfile
 import weakref
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -73,14 +76,34 @@ def collected_petsc_objects() -> dict[str, int]:
     return dict(Counter(name for name, ref in alive if (o := ref()) is None or not o.handle))
 
 
+def _leave_in_a_cycle(compile_objects: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap a compiler of FFCx so that it always leaves its UFL objects in a cycle.
+
+    A real compilation does, and with them every ``Function`` of the form; reading the
+    result from the cache does not. Without this the count would depend on the cache.
+    """
+
+    @functools.wraps(compile_objects)
+    def wrapper(ufl_objects: Any, *args: Any, **kwargs: Any) -> Any:
+        cycle: list[Any] = [list(ufl_objects)]
+        cycle.append(cycle)
+        return compile_objects(ufl_objects, *args, **kwargs)
+
+    return wrapper
+
+
 @pytest.fixture(autouse=True)
 def _no_petsc_object_left_to_the_cyclic_collector(
-    request: pytest.FixtureRequest,
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:
     """Fail an integration test that leaves a PETSc object in a reference cycle."""
     if request.node.get_closest_marker("integration") is None:
         yield
         return
+    if importlib.util.find_spec("ffcx") is not None:
+        jit = importlib.import_module("ffcx.codegeneration.jit")
+        for name in ("compile_forms", "compile_expressions"):
+            monkeypatch.setattr(jit, name, _leave_in_a_cycle(getattr(jit, name)))
     gc.collect()
     gc.disable()
     try:

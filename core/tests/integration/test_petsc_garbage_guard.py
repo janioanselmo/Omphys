@@ -49,3 +49,22 @@ def test_vectors_freed_by_reference_or_destroyed_are_not(
     cycle[0].destroy()
     del cycle
     assert collected() == {}
+
+
+def test_a_vector_of_a_function_in_a_compiled_form_is_counted(
+    collected: Callable[[], dict[str, int]],
+) -> None:
+    """Also when the form comes from the cache, where FFCx leaves no cycle behind."""
+    import ufl
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    def assemble() -> None:
+        square = mesh.create_unit_square(MPI.COMM_WORLD, 2, 2)
+        u = fem.Function(fem.functionspace(square, ("Lagrange", 1)))
+        assert u.x.petsc_vec.handle
+        fem.assemble_scalar(fem.form(u * ufl.dx))
+
+    for _ in range(2):  # the second time the form is in the cache
+        assemble()
+        assert collected() == {"Vec": 1}
