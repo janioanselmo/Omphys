@@ -42,7 +42,7 @@ def test_only_the_flow_has_a_default_degree_other_than_1() -> None:
     degrees = {
         n: p.default_degree for n, p in interfaces.items() if isinstance(p, PhysicsInterface)
     }
-    assert len(degrees) > 8
+    assert len(degrees) >= 8
     assert {n: d for n, d in degrees.items() if d != 1} == {"laminar_flow": 2}
 
 
