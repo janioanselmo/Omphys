@@ -374,7 +374,8 @@ def test_a_stiff_rate_that_reads_the_temperature_in_a_coupled_group(
     """Michaelis-Menten with Arrhenius' law in a P2 temperature, against a degree 20 rule.
 
     The temperature is 300 K + 30 K x^2; the heat source names the concentration,
-    times zero, so the two physics form a monolithic group.
+    times zero, so the two physics form a monolithic group. The boundary value is
+    the equilibrium at 300 K.
     """
     grid = [((i + 0.5) / 8, (j + 0.5) / 8) for i in range(8) for j in range(8)]
     probes = ", ".join(f"p{n}: {{point: [{x} m, {y} m]}}" for n, (x, y) in enumerate(grid))
@@ -384,11 +385,12 @@ def test_a_stiff_rate_that_reads_the_temperature_in_a_coupled_group(
         ("{degree: 1}", f"{{degree: {degree}, quadrature_degree: 20}}"),
         (
             "{type: reaction, rate_constant: 2.0 1/s}",
-            "{type: michaelis_menten, maximum_rate: 1e4 mol/(m^3*s), "
-            "michaelis_constant: 0.1 mol/m^3, activation_energy: 25 kJ/mol, "
+            "{type: michaelis_menten, maximum_rate: 1e3 mol/(m^3*s), "
+            "michaelis_constant: 1 mol/m^3, activation_energy: 25 kJ/mol, "
             "reference_temperature: 300 K, temperature: {expression: temperature}}\n"
-            "      - {type: species_source, production_rate: 9e3 mol/(m^3*s)}",
+            "      - {type: species_source, production_rate: 500 mol/(m^3*s)}",
         ),
+        ("concentration: 0 mol/m^3}\n    sources", "concentration: 1 mol/m^3}\n    sources"),
         ("    initial: {concentration: 0 mol/m^3}\n", ""),
         (
             "studies:\n",
