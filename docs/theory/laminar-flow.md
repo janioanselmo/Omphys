@@ -56,7 +56,11 @@ Reynolds number oscillates or does not converge.
   or pipe driven by a pressure difference use `outlet` at both ends.
 - **Symmetry and slip.** Where every facet is normal to a coordinate axis the component
   along it is fixed. On an inclined or curved boundary $\mathbf{u} \cdot \mathbf{n} = 0$
-  is imposed weakly by Nitsche's method, with the penalty $10 k^2 \mu / h$.
+  is imposed weakly by Nitsche's method, with the penalty $10 k^2 \mu / h$. **On a curved
+  boundary use `mesh.geometric_order: 2`:** the corners between straight facets hold the
+  fluid back. In a ring turning on a frictionless core the velocity next to the core was
+  12 %, 7 % and 4 % low with straight cells of 1/4, 1/8 and 1/16 of the inner radius, and
+  0.003 % off with second-order cells of 1/4. The run notes it.
 - **Shared corners.** Where two boundaries give different velocities the order is
   symmetry and slip, inlets, moving walls, walls at rest, and the last holds.
   A uniform inlet between walls therefore falls to zero over its last facets, and the flow

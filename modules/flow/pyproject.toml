@@ -19,6 +19,7 @@ authors = [
 ]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "fluid dynamics", "laminar flow", "navier-stokes", "stokes"]
 classifiers = [
+    "Private :: Do Not Upload",  # not in the release yet (scripts/release.py)
     "Development Status :: 4 - Beta",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",

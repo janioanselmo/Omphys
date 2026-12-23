@@ -425,11 +425,15 @@ def test_probes_and_region_integrals_read_both_fields(
     assert value == pytest.approx(DROP / 2, rel=1e-8)
 
 
-@pytest.mark.parametrize(("order", "tolerance"), [(1, 5e-2), (2, 1e-3)])
+@pytest.mark.parametrize(("order", "tolerance"), [(1, 0.15), (2, 1e-3)])
 def test_slip_on_a_curved_boundary(
     order: int, tolerance: float, write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
-    """A ring turned by its outer wall, on a frictionless core, turns as a rigid body."""
+    """A ring turned by its outer wall, on a frictionless core, turns as a rigid body.
+
+    With straight cells the corners of the core hold the fluid back: the error at the
+    inner probe is 12 % on this mesh and falls to 7 % and 4 % on halving it twice.
+    """
     source = (
         "{primitive: annulus, inner_radius: 1 cm, outer_radius: 2 cm, center: [0 m, 0 m], "
         "sides: {core: inner, rim: outer}}"
@@ -449,6 +453,8 @@ def test_slip_on_a_curved_boundary(
         extra="probes:\n  inside: {point: [1.2 cm, 0 cm]}\n  outside: {point: [1.8 cm, 0 cm]}",
     )
     text = text.replace("max_size: 0.0025 m", f"max_size: 0.0025 m, geometric_order: {order}")
+    # On curved cells the estimated degree is high, and the forms slow to compile.
+    text = text.replace("{degree: 2}", "{degree: 2, quadrature_degree: 8}")
     report = run(write_model(name, text), shared_dir / name)
     assert report.ok and report.result is not None, report.problems
     found = {(p.field, p.probe): p for p in report.result.probes}
@@ -458,4 +464,6 @@ def test_slip_on_a_curved_boundary(
     errors = (speed["inside"] / (spin * 0.012) - 1, speed["outside"] / (spin * 0.018) - 1)
     print(f"ring, cells of order {order}: speed {errors}, pressure {rise / exact - 1}")
     assert max(map(abs, errors)) < tolerance
+    notes = " ".join(report.result.info.get("notes", []))
+    assert ("geometric_order: 2" in notes) == (order == 1)
     assert rise == pytest.approx(exact, rel=2 * tolerance)

@@ -155,6 +155,7 @@ class FlowFenicsxFormulation:
 
         bcs, weak = self._essential(context, setup, V)
         if weak:
+            self._note_straight_cells(context, setup, weak)
             ds = context.ds(weak)
             h = context.cell_diameter
             normal_u, normal_v = ufl.dot(u, n), ufl.dot(v, n)
@@ -344,7 +345,7 @@ class FlowFenicsxFormulation:
         from dolfinx import fem
 
         normal, area = _mean_normal(context, name)
-        if abs(sum(c * c for c in normal) - 1) > FLAT or area == 0:
+        if not _is_flat(normal) or area == 0:
             msg = (
                 f"physics {setup.label}: normal_velocity needs a flat boundary, and {name} is "
                 "not; give the velocity by component (velocity_x, ...)"
@@ -451,6 +452,21 @@ class FlowFenicsxFormulation:
         forms.L[1] = source * ufl.TestFunction(Q) * context.dx()
 
     @staticmethod
+    def _note_straight_cells(
+        context: FenicsxContext, setup: PhysicsSetup, weak: list[Identifier]
+    ) -> None:
+        """Note the curved slip boundaries meshed with straight cells (first order only)."""
+        if context.mesh.geometry.cmaps[0].degree > 1:
+            return
+        bent = [str(b) for b in weak if not _is_flat(_mean_normal(context, b)[0])]
+        if bent:
+            context.notes.append(
+                f"physics {setup.label}: slip or symmetry on {', '.join(bent)}, which is not "
+                "flat: straight cells hold the fluid back at their corners; use "
+                "mesh.geometric_order: 2"
+            )
+
+    @staticmethod
     def _describe_free_boundaries(context: FenicsxContext, setup: PhysicsSetup) -> None:
         """Note the outer boundaries left without a condition, which are free of stress."""
         given = {
@@ -509,13 +525,30 @@ def _integral(context: FenicsxContext, form: Any) -> float:
     return float(context.mesh.comm.allreduce(local, op=MPI.SUM))
 
 
+def _plain_measure(context: FenicsxContext, name: Identifier) -> Any:
+    """Return the measure of a boundary for its shape: no ``2 pi r``, a few points per facet.
+
+    On curved cells the normal is not a polynomial, and the degree UFL estimates for it
+    takes minutes to compile.
+    """
+    import ufl
+
+    tag, data = context.exterior_subdomain(name)
+    metadata = {"quadrature_degree": 4}
+    return ufl.Measure("ds", domain=context.mesh, subdomain_data=data, metadata=metadata)(tag)
+
+
+def _is_flat(normal: list[float]) -> bool:
+    """Whether a mean normal has unit length, so the normal is the same everywhere."""
+    return abs(sum(c * c for c in normal) - 1) <= FLAT
+
+
 def _mean_normal(context: FenicsxContext, name: Identifier) -> tuple[list[float], float]:
     """Mean outward normal of a boundary (a unit vector only if it is flat) and its area."""
     import ufl
 
     n = ufl.FacetNormal(context.mesh)
-    tags = context.exterior_subdomain(name)
-    ds = ufl.Measure("ds", domain=context.mesh, subdomain_data=tags[1])(tags[0])  # no 2 pi r
+    ds = _plain_measure(context, name)
     one = ufl.dot(n, n)
     area = _integral(context, one * ds)
     if area == 0:
@@ -528,8 +561,7 @@ def _curved_off_axis(context: FenicsxContext, name: Identifier) -> bool:
     import ufl
 
     n = ufl.FacetNormal(context.mesh)
-    tags = context.exterior_subdomain(name)
-    ds = ufl.Measure("ds", domain=context.mesh, subdomain_data=tags[1])(tags[0])
+    ds = _plain_measure(context, name)
     off = _integral(context, (1 - sum(n[i] ** 4 for i in range(len(n)))) * ds)
     return abs(off) > FLAT * _integral(context, ufl.dot(n, n) * ds)
 
