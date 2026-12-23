@@ -186,7 +186,6 @@ MATERIAL_PROPERTIES = (
         "Dynamic viscosity mu.",
         minimum=Quantity.of(0, "Pa*s"),
         exclusive_minimum=True,
-        varies_in=SPACE,
     ),
     _spec(
         "density",
@@ -196,7 +195,6 @@ MATERIAL_PROPERTIES = (
         minimum=Quantity.of(0, "kg/m**3"),
         exclusive_minimum=True,
         needed_by_transient=True,
-        varies_in=SPACE,
     ),
 )
 
