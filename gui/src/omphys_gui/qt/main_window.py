@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -114,6 +115,9 @@ PREVIEW_DEBOUNCE_MS = 800
 
 MODEL_FILTER = "Omphys model (*.yaml *.yml);;All files (*)"
 
+LAST_LINES = 8
+"""Lines of the engine's output shown when it ends without saying why."""
+
 FORMS_WIDTH = 280
 """Least width of the settings: the forms fit it, long names above their fields."""
 
@@ -180,6 +184,7 @@ class MainWindow(QMainWindow):
         self._run_active = False
         self._run_document: ModelDocument | None = None
         self._run_panel: SweepPanel | StudyPanel | None = None
+        self._last_lines: deque[str] = deque(maxlen=LAST_LINES)
         self._runner = RunWorker(self)
         self._runner.item.connect(self._run_item)
         self._runner.finished.connect(self._run_finished)
@@ -1340,6 +1345,7 @@ class MainWindow(QMainWindow):
         self._run_document = self._document
         self.results_view.prepare_graphics()  # the OpenGL check runs beside the engine
         self._run_panel = panel
+        self._last_lines.clear()
         if panel is not None:
             panel.begin(lambda name: Path(host_path(config, name, str(folder))), jobs)
         self.study_panel.set_busy(True)
@@ -1475,6 +1481,8 @@ class MainWindow(QMainWindow):
 
     def _run_item(self, item: object) -> None:
         if isinstance(item, OutputLine):
+            if item.text.strip():
+                self._last_lines.append(item.text)
             self.log.write(item.text if item.stream == "stdout" else f"! {item.text}")
             return
         if not isinstance(item, ProgressEvent):
@@ -1532,6 +1540,12 @@ class MainWindow(QMainWindow):
                 self.study_panel.show_problem(problem)
         elif outcome.errors:
             self.study_panel.show_problem("\n".join(e.message for e in outcome.errors))
+        elif self._runner.cancelled or outcome.process.cancelled:
+            self.study_panel.show_problem(self.tr("Stopped. Run the study again to go on."))
+        else:  # it ended without its events: a crash, no engine, or one without this command
+            text = self.tr("The engine ended without a result (exit code {0}).")
+            lines = [text.format(outcome.process.code), *self._last_lines]
+            self.study_panel.show_problem("\n".join(lines))
 
     # ------------------------------------------------------------------ results
     def open_results(self, path: str | Path | None = None) -> bool:

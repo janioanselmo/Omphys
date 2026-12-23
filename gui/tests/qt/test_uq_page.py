@@ -27,14 +27,17 @@ if data.is_dir():
     shutil.copytree(data, "results/uq")
     text = (data / "progress.jsonl").read_text(encoding="utf-8")
 else:
-    text = sys.argv[1]
+    text = data.read_text(encoding="utf-8")
 print(re.sub(r"/tmp/\\w+/", "", text), file=sys.stderr, flush=True)
 sys.exit(int(sys.argv[2]))
 """
 
 
 def engine(tmp_path: Path, what: Path | str, code: int = 0) -> Any:
-    """A process factory: an engine that replays a recorded study, or sends the events given."""
+    """A process factory: an engine that replays a recorded study, or writes the text given."""
+    if isinstance(what, str):  # in a file: as an argument it would be too long for a path
+        said, what = what, tmp_path / "said.txt"
+        what.write_text(said, encoding="utf-8")
     script = tmp_path / "engine.py"
     script.write_text(ENGINE, encoding="utf-8")
     seen: list[list[str]] = []
@@ -213,6 +216,19 @@ def test_without_salib_the_engines_message_is_shown(
     text = window.study_panel.indices.message.text()
     assert 'pip install "omphys[uq]"' in text and "where the engine is" in text
     assert window.run_label.text() == "failed"
+    assert window.study_panel.pages.currentWidget() is window.study_panel.indices
+
+
+@pytest.mark.parametrize("said", ["Error: No such command 'uq'.", "Killed"])
+def test_an_engine_that_ends_without_events_is_not_silent(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path, said: str
+) -> None:
+    ready(window)
+    window.run_popen = engine(tmp_path, f"first line\n\n{said}", code=2)
+    assert window.run_study()
+    qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
+    text = window.study_panel.indices.message.text()
+    assert "exit code 2" in text and text.endswith(f"first line\n{said}")
     assert window.study_panel.pages.currentWidget() is window.study_panel.indices
 
 
