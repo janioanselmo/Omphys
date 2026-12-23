@@ -52,11 +52,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from omphys.application.dto.convert import quantity
+from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
-from omphys.domain.shared import DomainError, Quantity
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.common import (
     GmshPlan,
@@ -67,6 +66,7 @@ from omphys.infrastructure.gmsh.common import (
     outer_boundary_names,
     tag_interfaces,
 )
+from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, located, malformed, meters
 
 FORMATS = {".step": "step", ".stp": "step", ".iges": "iges", ".igs": "iges", ".brep": "brep"}
 """CAD file suffixes and their format."""
@@ -151,15 +151,7 @@ class CadFile:
         return self.space.dimension
 
 
-def _meters(value: Coordinate, where: str) -> float:
-    try:
-        q: Quantity = quantity(value).require_dimension("m", name=where)
-    except DomainError as error:
-        raise SimulationError(str(error)) from error
-    return q.si_value
-
-
-def _check_selector(selector: Selector, space: Space, where: str) -> None:
+def _check_selector(selector: Selector, space: Space, where: Location) -> None:
     """Raise unless a geometric selector fits the space (corners, plane or line, axes).
 
     Raises
@@ -169,31 +161,32 @@ def _check_selector(selector: Selector, space: Space, where: str) -> None:
         used in 2D or a ``line`` in 3D, or a line's axis is not a coordinate
         of the space.
     """
+    name = dotted(where)
     solid = space is Space.SOLID
     if isinstance(selector, BoxSelector) and len(selector.box[0]) != (3 if solid else 2):
         msg = (
-            f"{where}: each corner needs three coordinates in 3d, e.g. [0 m, 0 m, 0 m]"
+            f"{name}: each corner needs three coordinates in 3d, e.g. [0 m, 0 m, 0 m]"
             if solid
-            else f"{where}: each corner needs two coordinates in {space.value}, e.g. [0 m, 0 m]"
+            else f"{name}: each corner needs two coordinates in {space.value}, e.g. [0 m, 0 m]"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, where)
     if isinstance(selector, PlaneSelector) and not solid:
         msg = (
-            f"{where}: plane selects faces of 3d models; in {space.value} select edges "
+            f"{name}: plane selects faces of 3d models; in {space.value} select edges "
             f"with line, e.g. {{line: {{{space.coordinates[0]}: 0 m}}}}"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, where)
     if isinstance(selector, LineSelector):
         if solid:
-            msg = f"{where}: line selects edges of 2d models; in 3d select faces with plane"
-            raise SimulationError(msg)
+            msg = f"{name}: line selects edges of 2d models; in 3d select faces with plane"
+            raise SimulationError(msg, where)
         [axis] = selector.line
         if axis not in space.coordinates:
             msg = (
-                f"{where}: the axis of a line in {space.value} is "
+                f"{name}: the axis of a line in {space.value} is "
                 f"{' or '.join(space.coordinates)}, not {axis}"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
 
 
 def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir: Path) -> CadFile:
@@ -209,21 +202,18 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
     try:
         spec = CadSource.model_validate(source)
     except ValidationError as error:
-        first = error.errors()[0]
-        where = ".".join(str(p) for p in first["loc"])
-        msg = f"geometry.source.{where}: {first['msg']}"
-        raise SimulationError(msg) from error
+        raise malformed(error, source) from error
     space = model.geometry.space
     if space is Space.LINE:
         msg = f"CAD geometry needs space 3d, 2d or 2d_axisymmetric, not {space.value}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, ("geometry", "space"))
     for what, selectors in (
         ("regions", spec.regions),
         ("boundaries", spec.boundaries),
         ("interfaces", spec.interfaces),
     ):
         for name, selector in selectors.items():
-            _check_selector(selector, space, f"geometry.source.{what}.{name}")
+            _check_selector(selector, space, (*SOURCE, what, name))
     path = Path(spec.cad)
     if not path.is_absolute():
         path = base_dir / path
@@ -233,29 +223,26 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
             f"geometry.source.cad: unknown CAD format {path.suffix!r}; "
             f"use {', '.join(FORMATS)} or .stl"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "cad"))
     if not path.is_file():
         msg = f"geometry.source.cad: file not found: {path}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "cad"))
     scale = 1.0
     if kind == "brep":
         if spec.unit is None:
             msg = "geometry.source.unit is required for BREP files, which carry no unit (e.g. mm)"
-            raise SimulationError(msg)
-        scale = _meters(f"1 {spec.unit}", "geometry.source.unit")
+            raise SimulationError(msg, (*SOURCE, "unit"))
+        scale = meters(f"1 {spec.unit}", (*SOURCE, "unit"))
     elif spec.unit is not None:
         msg = f"geometry.source.unit is only for BREP files; a {kind.upper()} file has its own"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "unit"))
     geometry = model.geometry
     for what, declared, given in (
         ("regions", geometry.region_names, spec.regions),
         ("boundaries", outer_boundary_names(model), spec.boundaries),
         ("interfaces", geometry.interface_names, spec.interfaces),
     ):
-        unknown = sorted(set(given) - {str(name) for name in declared})
-        if unknown:
-            msg = f"geometry.source.{what} names undeclared {what}: {', '.join(unknown)}"
-            raise SimulationError(msg)
+        check_declared(what, declared, given)
     return CadFile(spec, path, kind, scale, space)
 
 
@@ -315,8 +302,9 @@ class GmshCadMesher:
 
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
             gmsh.model.add(str(model.name))
-            dim, entities = _import(gmsh, cad)
-            _check_fits_space(gmsh, cad, dim)
+            with located((*SOURCE, "cad")):  # what is wrong is in the file it names
+                dim, entities = _import(gmsh, cad)
+                _check_fits_space(gmsh, cad, dim)
             report = _map(gmsh, cad, entities, region_tags, boundary_tags)
             _map_interfaces(gmsh, cad, model, region_tags, interface_tags)
             report.update(apply_mesh_settings(gmsh, model))
@@ -442,26 +430,34 @@ def _in_box(gmsh: Any, dim: int, low: list[float], high: list[float]) -> set[int
 
 
 def _select(
-    gmsh: Any, dim: int, selector: Selector, candidates: Mapping[int, str], space: Space
+    gmsh: Any,
+    dim: int,
+    selector: Selector,
+    candidates: Mapping[int, str],
+    space: Space,
+    where: Location,
 ) -> set[int]:
+    """Entities of ``candidates`` that a selector takes; ``where`` locates it in the model file."""
     if isinstance(selector, BoxSelector):
         corners = [
-            [_meters(value, "geometry.source box") for value in corner] + [0.0] * (3 - len(corner))
-            for corner in selector.box
+            [meters(value, (*where, "box", c, i)) for i, value in enumerate(corner)]
+            + [0.0] * (3 - len(corner))
+            for c, corner in enumerate(selector.box)
         ]
         return _in_box(gmsh, dim, corners[0], corners[1]) & set(candidates)
     if isinstance(selector, PlaneSelector | LineSelector):
         axis: str
+        axes: tuple[str, ...]
         if isinstance(selector, PlaneSelector):
             [(axis, value)] = selector.plane.items()
-            axes: tuple[str, ...] = ("x", "y", "z")
+            kind, axes = "plane", ("x", "y", "z")
         else:
             [(axis, value)] = selector.line.items()
-            axes = space.coordinates
+            kind, axes = "line", space.coordinates
         index = axes.index(axis)
         box = gmsh.model.getBoundingBox(-1, -1)
         low, high = list(box[:3]), list(box[3:])
-        low[index] = high[index] = _meters(value, f"geometry.source {axis}")
+        low[index] = high[index] = meters(value, (*where, kind, axis))
         return _in_box(gmsh, dim, low, high) & set(candidates)
     names = [selector] if isinstance(selector, str) else selector
     return {tag for tag, label in candidates.items() if matches(label, names)}
@@ -497,7 +493,8 @@ def _map_interfaces(
         first, second = model.geometry.boundary(name).sides or ("", "")
         a, b = regions[str(first)], regions[str(second)]
         chosen = set()
-        for tag in _select(gmsh, dim - 1, selector, sides, cad.space):
+        where = (*SOURCE, "interfaces", name)
+        for tag in _select(gmsh, dim - 1, selector, sides, cad.space, where):
             up = set(gmsh.model.getAdjacencies(dim - 1, tag)[0])
             if len(up) == 2 and up & a and up & b:
                 chosen.add(tag)
@@ -506,7 +503,7 @@ def _map_interfaces(
                 f"interface {name}: no CAD {side} between {first} and {second} matches "
                 f"{describe(selector)!r}"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
         gmsh.model.addPhysicalGroup(dim - 1, sorted(chosen), interface_tags[name], name=name)
 
 
@@ -540,7 +537,8 @@ def _map(
     for name in region_names:
         explicit = name in spec.regions
         selector: Selector = spec.regions.get(name, name)
-        chosen = _select(gmsh, dim, selector, entities, cad.space)
+        where: Location = (*SOURCE, "regions", name)
+        chosen = _select(gmsh, dim, selector, entities, cad.space, where)
         if not chosen and not explicit and len(region_names) == 1:
             selector, chosen = f"(all {top}s)", set(entities)
         if not chosen:
@@ -548,13 +546,13 @@ def _map(
                 f"region {name}: no CAD {top} matches {describe(selector)!r}; "
                 f"{top}s in {cad.path.name}: {available or '(unnamed)'}"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
         for tag in sorted(chosen):
             if tag in owner:
                 msg = (
                     f"CAD {top} {entities[tag] or tag} is in both regions {owner[tag]} and {name}"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             owner[tag] = name
         gmsh.model.addPhysicalGroup(dim, sorted(chosen), region_tags[name], name=name)
         regions_report[name] = {
@@ -567,7 +565,7 @@ def _map(
     if unassigned:
         listed = ", ".join(cad_name(entities[t]) or f"#{t}" for t in unassigned)
         msg = f"CAD {top}s without a region: {listed}; add them to a region in geometry.source"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "regions"))
 
     sides = {
         tag: gmsh.model.getEntityName(dim - 1, tag) for _, tag in gmsh.model.getEntities(dim - 1)
@@ -576,17 +574,18 @@ def _map(
     boundaries_report: dict[str, Any] = {}
     for name in boundary_tags:
         selector = spec.boundaries.get(name, name)
-        chosen = _select(gmsh, dim - 1, selector, sides, cad.space)
+        where = (*SOURCE, "boundaries", name)
+        chosen = _select(gmsh, dim - 1, selector, sides, cad.space, where)
         if not chosen:
             msg = f"boundary {name}: no CAD {side} matches {describe(selector)!r}"
             if name not in spec.boundaries:
                 how = "plane or box" if dim == 3 else "line or box"
                 msg += f" ({side}s rarely have names in STEP files: select them with {how})"
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
         for tag in sorted(chosen):
             if tag in taken:
                 msg = f"CAD {side} #{tag} is in both boundaries {taken[tag]} and {name}"
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             up, _ = gmsh.model.getAdjacencies(dim - 1, tag)
             if len(up) > 1:
                 msg = (
@@ -594,7 +593,7 @@ def _map(
                     f"boundaries are outer {side}s: declare a {side} between two regions "
                     "under geometry.interfaces"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             taken[tag] = name
         gmsh.model.addPhysicalGroup(dim - 1, sorted(chosen), boundary_tags[name], name=name)
         boundaries_report[name] = {
@@ -666,7 +665,7 @@ def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
     if kind == "brep" and unit is None:
         msg = "a BREP file carries no unit; give one (e.g. --unit mm)"
         raise SimulationError(msg)
-    scale = _meters(f"1 {unit}", "unit") if kind == "brep" else 1.0
+    scale = meters(f"1 {unit}", "unit") if kind == "brep" else 1.0
     try:
         import gmsh
     except (ImportError, OSError) as error:  # OSError: the wheel misses a system library

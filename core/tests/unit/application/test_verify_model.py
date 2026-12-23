@@ -132,6 +132,16 @@ def test_a_failed_solve_is_reported_with_its_level(tmp_path: Path) -> None:
     assert math.isnan(report.l2_rate)
 
 
+def test_a_failed_mesh_is_located_and_keeps_its_level(tmp_path: Path) -> None:
+    class Failing(Mesher):
+        def mesh(self, *_: Any) -> MeshedGeometry:
+            raise SimulationError("bad side", ("geometry", "source", "sides", "left"))
+
+    [problem] = _verify(tmp_path, mesher=Failing()).problems
+    assert problem.message == "level 1 (max_size 0.1 m): bad side"
+    assert (problem.field, problem.line) == ("geometry.source.sides.left", 7)
+
+
 def test_a_model_without_the_block_is_refused(tmp_path: Path) -> None:
     report = _verify(tmp_path, "")
     [problem] = report.problems

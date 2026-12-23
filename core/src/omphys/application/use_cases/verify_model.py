@@ -250,7 +250,12 @@ def _study(
             mesh = mesher.mesh(refined, validation.document.geometry.source, path.parent)
             errors = solver.errors(refined, mesh, verification)
         except (SimulationError, DomainError) as error:
-            problem = Problem(f"level {level + 1} (max_size {h:g} m): {error}")
+            place = f"level {level + 1} (max_size {h:g} m)"
+            problem = (
+                validation.failure(error, place, always=True)
+                if isinstance(error, SimulationError)
+                else Problem(f"{place}: {error}")
+            )
             return VerificationReport(validation, tuple(levels), degree, dimension, (problem,))
         degree, dimension = errors.degree, errors.dimension
         levels.append(ConvergenceLevel(h, errors.unknowns, errors.l2, errors.h1))

@@ -28,6 +28,15 @@ A name far from every valid one gets no guess. A misspelt required key is one
 problem, at the key written, ending in `Required key missing: regions`; a key that
 is really absent is reported on its own as `Field required`.
 
+Problems found later, when the geometry is built and meshed (by `omphys run`,
+`omphys verify`, `omphys mesh` and the geometry preview), name the key and the line
+too. An error that no single key causes, such as a failure inside Gmsh, starts with the
+step it happened in (`meshing: ...`):
+
+```text
+model.yaml:14: geometry.source.sides.hot: side top does not exist on a rectangle; use xmin, xmax, ymin, ymax
+```
+
 ## 2. Run it
 
 ```bash
