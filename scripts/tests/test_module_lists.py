@@ -40,3 +40,15 @@ def test_image_leaves_out_exactly_the_unreleased_modules() -> None:
         f"modules/{name}" for name, p in MODULES.items() if PRIVATE in p.get("classifiers", [])
     }
     assert set(found.group(1).split()) == unreleased
+
+
+@pytest.mark.parametrize("file", ["ci.yml", "image.yml"])
+def test_no_integration_test_falls_between_the_parts(file: str) -> None:
+    """`rest` leaves out ELSEWHERE, so it must be exactly what the other parts run."""
+    text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
+    parts = [f for line in re.findall(r"^ +folders: (.*)$", text, re.MULTILINE)
+             for f in line.strip('"').split()]  # fmt: skip
+    (elsewhere,) = re.findall(r"^ +ELSEWHERE: (.*)$", text, re.MULTILINE)
+    assert parts
+    assert sorted(parts) == sorted(elsewhere.split())
+    assert all((ROOT / folder).is_dir() for folder in parts)
