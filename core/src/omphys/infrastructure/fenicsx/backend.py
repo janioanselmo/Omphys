@@ -88,6 +88,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
     refuse_nonlocal,
     solve_lagged,
 )
+from omphys.infrastructure.fenicsx.options import options_restored
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
@@ -319,7 +320,7 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
-        with events.reporting(self._progress):
+        with events.reporting(self._progress), options_restored():
             return self._solve_all(model, mesh, output_dir)
 
     def _solve_all(
