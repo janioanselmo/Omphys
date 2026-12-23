@@ -44,6 +44,11 @@ The modes of an ``eigenfrequency`` step of a displacement field (a vector of
 time order 2 in a unit of length) carry their participation factors and effective
 masses (:class:`ModalMasses`; ADR 0051, section 6), with the same ``M``.
 
+With periodic constraints (ADR 0052) both matrices are assembled on the constrained
+space, ``C^T K C`` and ``C^T M C`` for ``u = C w``. The target degrees of freedom
+are left with the diagonals of the Dirichlet rows, so they too give eigenvalues at
+infinity (``mu = 0`` when buckling); the modes written have them set from the source.
+
 ``slepc4py``, ``petsc4py`` and dolfinx are imported inside the functions.
 """
 
@@ -58,10 +63,11 @@ from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenReques
 from omphys.application.ports.simulation import MeshedGeometry, ModeSummary, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import FieldRank, FieldVariable, PhysicsSetup
+from omphys.domain.physics import FieldRank, FieldVariable, PhysicsSetup, Translation
 from omphys.domain.shared import Quantity
 from omphys.domain.study import Buckling, Eigenfrequency, EigenStep, Normalization, Prestress
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
+from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
 
@@ -220,6 +226,8 @@ class ModeResult:
         The eigensolver settings used, for the manifest's ``engine.eigensolver``
         list (ADR 0051, section 5): problem, tolerance, iteration limit,
         options and the number of converged pairs.
+    constraint : dict, optional
+        The physics' periodic constraints, for the manifest's ``engine.constraints``.
     """
 
     files: list[Path] = field(default_factory=list)
@@ -227,6 +235,7 @@ class ModeResult:
     dofs: int = 0
     notes: list[str] = field(default_factory=list)
     settings: dict[str, Any] = field(default_factory=dict)
+    constraint: dict[str, Any] | None = None
 
 
 def solve_modes(
@@ -284,8 +293,8 @@ def solve_modes(
         For a physics with non-local terms or a nonlinear stored quantity, with
         nonlinear terms outside a buckling or prestressed step, or whose tangent
         is not symmetric; a buckling or prestressed step of a linear physics
-        without a geometric stiffness, without a previous solution, or (buckling)
-        of an unsupported body; or if the solver fails.
+        without a geometric stiffness, without a previous solution, with an
+        antiperiodic constraint, or (buckling) of an unsupported body; or if the solver fails.
     """
     import ufl
     from dolfinx import fem
@@ -317,6 +326,15 @@ def solve_modes(
         msg = (
             f"physics {label}: {_with_prestress(kind, prestressed)} needs a geometric "
             "stiffness, which its formulation does not offer"
+        )
+        raise SimulationError(msg)
+    reversing = [str(c.name) for c in model.constraints_of(label) if c.antiperiodic]
+    if about_state and reversing:
+        msg = (
+            f"physics {label}: {_with_prestress(kind, prestressed)} is not possible with the "
+            f"antiperiodic constraint {', '.join(reversing)}: the stress of the previous step "
+            "changes sign from one side to the other, and with it the geometric stiffness, so "
+            "the modes of the body do not follow the constraint; model the whole period"
         )
         raise SimulationError(msg)
     terms_of = getattr(formulation, "nonlocal_terms", None)
@@ -355,21 +373,31 @@ def solve_modes(
                 raise SimulationError(msg)
             if prestressed:
                 stiffness = forms.a + geometric
+    periodic = periodic_space(model, context, setup, forms, homogeneous=True)  # ADR 0052
+
+    def assembled(form: Any, diagonal: float) -> Any:
+        """Assemble a form; ``diagonal`` on the prescribed rows and those of the targets."""
+        if periodic is not None:
+            assembly = ConstrainedAssembly(periodic)
+            return assembly.assemble_matrix(context.form(form), forms.bcs, diagonal)
+        matrix = assemble_matrix(context.form(form), bcs=forms.bcs, diag=diagonal)
+        matrix.assemble()
+        return matrix
+
     if buckling:
-        a = assemble_matrix(context.form(geometric), bcs=forms.bcs, diag=0.0)  # K_sigma
-        a.assemble()
-        b = assemble_matrix(context.form(stiffness), bcs=forms.bcs, diag=1.0)  # K
-        b.assemble()
+        a = assembled(geometric, 0.0)  # K_sigma
+        b = assembled(stiffness, 1.0)  # K
     else:
-        a = assemble_matrix(context.form(stiffness), bcs=forms.bcs, diag=1.0)  # K
-        a.assemble()
+        a = assembled(stiffness, 1.0)  # K
         m = formulation.mass(context, setup, forms.space)
-        b = assemble_matrix(context.form(m), bcs=forms.bcs, diag=0.0)  # M
-        b.assemble()
+        b = assembled(m, 0.0)  # M
     if nonlinear:  # the tangents: K_sigma and K of a buckling step, K otherwise
         for matrix in (a, b) if buckling else (a,):
             _require_symmetric(matrix, label, kind)
     result = ModeResult()
+    if periodic is not None:
+        result.constraint = periodic.entry
+        result.notes.extend(periodic.notes)
     try:
         settings = step.eigensolver
         if buckling:
@@ -424,13 +452,32 @@ def solve_modes(
         mode = fem.Function(forms.space, name=forms.field_name)
         modal = None
         if isinstance(step, Eigenfrequency) and has_modal_mass(variable):
-            modal = ModalMasses(context, forms.space, m, b)
+            if all(
+                isinstance(c.transform, Translation) and not c.antiperiodic
+                for c in model.constraints_of(label)
+            ):
+                modal = ModalMasses(context, forms.space, m, b)
+            else:
+                result.notes.append(
+                    f"physics {label}: no participation factors nor effective masses with a "
+                    "rotated or antiperiodic constraint (a rigid translation does not satisfy it, "
+                    "and the mass of the part modelled is not that of the whole body)"
+                )
         with FieldOutput(
             output_dir, stem, forms.space, forms.field_name, model.output.formats
         ) as output:
             for number, (value, vector, residual) in enumerate(found, start=1):
-                normalise_mode(vector, b, step.normalization)
-                vector.copy(mode.x.petsc_vec)
+                if periodic is None:
+                    normalise_mode(vector, b, step.normalization)
+                    vector.copy(mode.x.petsc_vec)
+                else:
+                    whole = fem.Function(periodic.space)
+                    owned = vector.getLocalSize()
+                    whole.x.array[:owned] = vector.array_r
+                    whole.x.scatter_forward()
+                    periodic.complete(whole, offset=False)  # the targets, from the source
+                    mode.x.array[:owned] = whole.x.array[:owned]
+                    normalise_mode(vector, b, step.normalization, mode.x.array[:owned])
                 mode.x.scatter_forward()
                 output.write(mode, float(number))
                 result.modes.append(
@@ -581,13 +628,22 @@ def _load_factors(pairs: EigenPairs, modes: int) -> list[tuple[float, Any, float
     return positive + reversed_[:modes]
 
 
-def normalise_mode(vector: Any, matrix: Any, normalization: Normalization) -> None:
+def normalise_mode(
+    vector: Any, matrix: Any, normalization: Normalization, whole: Any = None
+) -> None:
     """Scale a mode: ``phi^T B phi = 1`` or largest value 1; largest value positive.
 
     ``matrix`` is ``B`` of the problem: the mass ``M`` (``normalization`` mass)
     or the stiffness ``K`` of a buckling step (``normalization`` stiffness).
+    With periodic constraints ``whole`` is the array of the mode with its target values
+    (zero in ``vector``), whose largest value counts; it is scaled alike.
     """
     from mpi4py import MPI
+
+    def scale(factor: float) -> None:
+        vector.scale(factor)
+        if whole is not None:
+            whole[:] *= factor
 
     comm = vector.getComm().tompi4py()
     if normalization in (Normalization.MASS, Normalization.STIFFNESS):
@@ -596,14 +652,15 @@ def normalise_mode(vector: Any, matrix: Any, normalization: Normalization) -> No
         size = math.sqrt(max(float(vector.dot(product)), 0.0))
         product.destroy()
     else:
-        size = float(vector.norm(_infinity()))
+        values = vector.array_r if whole is None else whole
+        size = comm.allreduce(float(abs(values).max(initial=0.0)), op=MPI.MAX)
     if size > 0:
-        vector.scale(1 / size)
-    local = vector.array_r
+        scale(1 / size)
+    local = vector.array_r if whole is None else whole
     high = comm.allreduce(float(local.max(initial=-math.inf)), op=MPI.MAX)
     low = comm.allreduce(float(local.min(initial=math.inf)), op=MPI.MIN)
     if -low > high:
-        vector.scale(-1.0)
+        scale(-1.0)
 
 
 MASS_UNITS = {
@@ -713,10 +770,3 @@ class ModalMasses:
         for product in self.products:
             product.destroy()
         self.products.clear()
-
-
-def _infinity() -> Any:
-    """PETSc's maximum norm type."""
-    from petsc4py import PETSc
-
-    return PETSc.NormType.NORM_INFINITY

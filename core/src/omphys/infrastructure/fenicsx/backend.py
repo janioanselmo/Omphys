@@ -410,6 +410,10 @@ class FenicsxSolverBackend:
                         modes.extend(found.modes)
                         if found.settings:
                             eigensolver.append(found.settings)
+                        if found.constraint is not None:
+                            periodic.append(
+                                {"study": str(study.name), "step": number, **found.constraint}
+                            )
                         notes.extend(note for note in found.notes if note not in notes)
                         unknowns += found.dofs
                         continue
@@ -763,7 +767,6 @@ class FenicsxSolverBackend:
             raise SimulationError(msg)
         setup = model.physics_setup(labels[0])
         _refuse_mixed(model, labels, "in an eigenvalue step")
-        refuse_constraints(model, labels, "an eigenvalue step")
         if contact_interfaces(setup):
             msg = (
                 f"physics {setup.label}: a field broken on contact interfaces cannot be solved "

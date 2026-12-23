@@ -25,6 +25,9 @@ vector physics that exercises it. Plane strain, ``E = 10 Pa``, ``nu = 0.3``.
    with prescribed values that change at every step, by the linear stepper and by
    Newton's method (a neo-Hookean solid with displacements 1e-6 times smaller,
    where it is linear).
+5. Natural frequencies of a sector, also under a prestress, and its load factors: each is
+   one of the full circle's, to round-off. No modal masses with a rotation. An
+   antiperiodic prestress is refused: its stress changes sign from sector to sector.
 
 Serial and ``mpirun -n 2``.
 """
@@ -41,7 +44,7 @@ import pytest
 from omphys.application.ports.simulation import SimulationError
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.gmsh.mesher import GmshMesher
-from omphys.interfaces.api import validate
+from omphys.interfaces.api import run, validate
 
 pytestmark = pytest.mark.integration
 
@@ -515,3 +518,64 @@ def test_non_matching_cuts(degree: int, case: str, write_model: Write, shared_di
     print(f"elastic pie, non-matching cuts, {case}, P{degree}: {l2:.3f} {h1:.3f}, {errors}")
     assert l2 > degree + 1 - 0.25, errors
     assert h1 > degree - 0.25, errors
+
+
+# -- 5: modes of a sector ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("angle", "kind"), [(120, "free"), (60, "free"), (120, "prestressed"), (120, "buckling")]
+)
+def test_the_modes_of_a_sector_are_among_those_of_the_full_circle(
+    angle: int, kind: str, write_model: Write, shared_dir: Path
+) -> None:
+    sector, antiperiodic = math.radians(angle), angle == 60
+
+    def values(name: str, copies: int, modes: int, **changes: Any) -> tuple[list[float], Any]:
+        step = f"{{type: eigenfrequency, modes: {modes}}}"
+        if kind == "prestressed":
+            step = f"{STATIONARY}, {{type: eigenfrequency, modes: {modes}, prestress: previous}}"
+        elif kind == "buckling":
+            step = f"{STATIONARY}, {{type: buckling, modes: {modes}}}"
+        text = _model(
+            mesh=_pie(shared_dir, name, sector, copies, 5, angle // 15, 0),
+            step=step,
+            conditions="      - {type: fixed, boundaries: outer}",
+            force=_force(*_times(6 + 3j, SQUARE)),
+            **changes,
+        )
+        report = run(write_model(name, text), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        assert report.result is not None
+        return [m.eigenvalue for m in report.result.modes if m.eigenvalue > 0], report
+
+    part, report = values("part", 1, 4, constraints=_turn(angle, antiperiodic))
+    full, _ = values("full", 360 // angle, 40, boundaries="outer")
+    gaps = [min(abs(a / b - 1) for b in full) for a in part]
+    print(f"elastic sector {angle} deg, {kind}: {part}, largest gap {max(gaps):.1e}")
+    assert len(part) == 4
+    assert part[-1] < full[-1]
+    assert max(gaps) < 1e-7
+    constraints = report.manifest["engine"]["constraints"]
+    assert [c["step"] for c in constraints] == ([1] if kind == "free" else [1, 2])
+    assert all(m.modal_mass is None for m in report.result.modes)
+    if kind != "buckling":
+        assert "no participation factors" in " ".join(report.manifest["engine"]["notes"])
+
+
+@pytest.mark.parametrize(
+    "step", ["{type: buckling}", "{type: eigenfrequency, prestress: previous}"]
+)
+def test_an_antiperiodic_prestress_is_refused(
+    step: str, write_model: Write, shared_dir: Path
+) -> None:
+    text = _model(
+        mesh=_pie(shared_dir, "reversed", math.radians(60), 1, 4, 4, 0),
+        constraints=_turn(60, True),
+        step=f"{STATIONARY}, {step}",
+        conditions="      - {type: fixed, boundaries: outer}",
+        force=_force(*_times(6 + 3j, SQUARE)),
+    )
+    report = run(write_model("reversed", text), shared_dir / "reversed")
+    assert not report.ok
+    assert "antiperiodic constraint sector" in " ".join(str(p) for p in report.problems)
