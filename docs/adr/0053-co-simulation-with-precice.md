@@ -458,6 +458,18 @@ The package `modules/cosim` gives the type `precice`, and the model file the blo
 - **PyPI:** the package is marked `Private :: Do Not Upload` and is not in
   `scripts/release.py` until its name is registered.
 
+### PR 3, 2026-12-23: vector data
+
+- **The core's external fields stay scalar.** A vector read is one field per coordinate
+  (`t_x`, `t_y`), because the conditions of a solid take components; the adapter splits
+  the vectors of preCICE.
+- **Flow of a vector field:** `flux: reaction_force` stands for the components a solid
+  reports, with their sign (what the surroundings do to the body).
+- **Force per node:** read with `nodal: true`, it is divided by the mass matrix of the
+  interface, so a `traction` applies exactly that force.
+- **Not done:** inertia. `WindowMarch` refuses the generalized-alpha marches, so a fluid and
+  a solid with its dynamics cannot be coupled yet: only quasi-static solids. Follow-up.
+
 ## Open questions (for the author)
 
 Answered by the author on 2026-12-13: all seven recommendations accepted, and they are now
