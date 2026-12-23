@@ -52,8 +52,3 @@ so every point agrees with the closed form to round-off (largest relative differ
 4e-12, in the heat flow through the hot face of the aluminium wall);
 `modules/heat/tests/integration/test_heat_sweep.py` checks it at every point.
 Running `omphys sweep` again solves nothing: every point is already finished.
-
-`uq.yaml` asks which matters most when the conductivity and the film coefficient are uncertain
-(256 runs, Sobol indices; needs `pip install "omphys[uq]"`):
-`omphys uq examples/thermal/wall_sweep/uq.yaml`. See
-[Run a sensitivity study](../../../docs/how-to/run-a-sensitivity-study.md).

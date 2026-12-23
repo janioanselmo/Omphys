@@ -14,8 +14,8 @@ pip install "omphys[uq]"
 ## 1. Write the study file
 
 The model stays as it is. A second file names it and gives a distribution to each
-uncertain parameter (at least two, all declared under the model's `parameters`). The
-example `examples/thermal/wall_sweep/uq.yaml`:
+uncertain parameter (at least two, all declared under the model's `parameters`). For
+the wall of `examples/thermal/wall_sweep`, save this as `uq.yaml` next to its `model.yaml`:
 
 ```yaml
 uq_version: 1
@@ -56,8 +56,8 @@ With many parameters or slow runs, start with `morris`, fix those that do not ma
 ## 3. Run it
 
 ```bash
-omphys uq examples/thermal/wall_sweep/uq.yaml            # one sample after another
-omphys uq examples/thermal/wall_sweep/uq.yaml --jobs 4   # four at once
+omphys uq uq.yaml            # one sample after another
+omphys uq uq.yaml --jobs 4   # four at once
 ```
 
 The samples are the points of a sweep: `results/uq/` gets one folder per sample, `sweep.csv` and
