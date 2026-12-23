@@ -2026,7 +2026,7 @@ couplings:
 
 | Coupling | Roles (field) | Reads | Writes | Reports |
 | --- | --- | --- | --- | --- |
-| `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total |
+| `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total, at every output instant of a transient step |
 | `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
 
 `joule_heating` takes the optional `duty_factor` D (dimensionless, in [0, 1], 1 by

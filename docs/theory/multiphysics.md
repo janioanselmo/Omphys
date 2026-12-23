@@ -248,7 +248,10 @@ a power density in W/m³ over the coupling regions Ω_c (where both physics
 apply, by default); on `2d_axisymmetric` models the measure carries 2πr. It
 reports `joule_power`, ∫σ|∇V|² dx per region and in total (W, or W/m on plane
 2D models), which equals the electric power Σ V I of the terminals when the
-other sides are insulated.
+other sides are insulated. The manifest's `coupling` entry has the values at
+the end of the step (`quantities`) and, for a transient step, at every output
+instant (`quantity_series`: `times_s`, and the `values` of each region and of the
+total, `region: null`).
 
 **Duty factor** (ADR 0040). A pulsed field heats, over times much longer than its
 period, as its cycle mean: `duty_factor` $D \in [0, 1]$ (1 by default) multiplies
@@ -267,6 +270,7 @@ in `modules/multiphysics/tests/integration/`.
 
 | Case | Result |
 | --- | --- |
+| Insulated bar in two regions, σ(T) linear, constant voltage, transient: `quantity_series` | Joule power = U²σ(T(t))/L at every output instant to 1e-9, per region and total, both strategies |
 | Wire, 2D axisymmetric, P2: T(r) = T_s + σ(U/L)²(R² − r²)/(4k) | exact to 1e-9 K at r = 0 and R/2; Joule power = U I to 1e-9 |
 | Wire, 3D, P2, Gmsh mesh of a cylinder (first-order, 64 edges around) | T(0) and T(R/2) − T_s within 1.7e-3 relative (the meshed section is 0.12 % short of πR², as the current shows); Joule power = U I to 1e-8 |
 | Kohlrausch, σ(T) linear table, 1D bar and 3D block: ∫k/σ dT = (V − V₁)(V₂ − V)/2 | T − T₀ within 2e-10 (1D) and 1e-8 (3D) relative; 10 fixed-point iterations to 1e-10 |
