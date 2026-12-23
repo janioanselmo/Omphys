@@ -5,8 +5,8 @@ depends on no module. Decision: ADR 0033.
 
 Status: `laminar_flow`, fields `velocity` (m/s) and `pressure` (Pa), stationary, plane 2D,
 3D and `2d_axisymmetric` without swirl. Navier-Stokes by default; `options: {inertia:
-"false"}` for Stokes flow. Taylor-Hood elements: ask for `discretization: {degree: 2}`
-(velocity P2, pressure P1) or 3.
+false}` for Stokes flow. Taylor-Hood elements: `discretization: {degree: 2}` (velocity P2,
+pressure P1; the default) or 3.
 
 - Material: `dynamic_viscosity` (Pa·s), `density` (kg/m³).
 - Conditions: `wall`, `inlet_velocity`, `outlet`, `pressure`, `symmetry`, `slip`,

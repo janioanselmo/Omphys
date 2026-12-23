@@ -10,7 +10,7 @@ Strong form, for the velocity :math:`\mathbf{u}` (m/s) and the pressure :math:`p
     = \mathbf{f}, \qquad \nabla \cdot \mathbf{u} = 0, \qquad
     \boldsymbol{\sigma} = -p \mathbf{I} + \mu (\nabla \mathbf{u} + \nabla \mathbf{u}^T).
 
-The option ``inertia: "false"`` drops the convective term (Stokes flow). Spaces:
+The option ``inertia: false`` drops the convective term (Stokes flow). Spaces:
 plane 2D, 3D and 2D axisymmetric without swirl. Taylor-Hood elements: ``degree``
 is that of the velocity (2 or 3), the pressure has one less. Stationary studies.
 

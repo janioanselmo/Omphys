@@ -85,6 +85,7 @@ from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, w
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
+    STATIONARY_ADVICE,
     NewtonSolver,
     NewtonStatistics,
     newton_options,
@@ -94,6 +95,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
     refuse_nonlocal,
     solve_lagged,
 )
+from omphys.infrastructure.fenicsx.options import options_restored
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
@@ -330,7 +332,7 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
-        with events.reporting(self._progress):
+        with events.reporting(self._progress), options_restored():
             return self._solve_all(model, mesh, output_dir)
 
     def _solve_all(
@@ -1067,6 +1069,7 @@ class FenicsxSolverBackend:
                         preconditioner=nearly_null,
                         constraint=constraint,
                     )
+                    newton.advice = STATIONARY_ADVICE
                     outer = None
                     try:
                         if lagged:
@@ -1610,6 +1613,7 @@ class FenicsxSolverBackend:
                         system.measures,
                         context.mesh,
                     )
+                    newton.advice = STATIONARY_ADVICE
                     newton.solve()
                     statistics = newton.statistics
                 else:

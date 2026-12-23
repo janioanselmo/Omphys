@@ -50,6 +50,7 @@ from omphys.domain.physics import (
     ParameterKind,
     ParameterSpec,
     PhysicsInterface,
+    PhysicsOption,
     Placement,
     SourceType,
 )
@@ -225,6 +226,13 @@ def _variants(
     return {"items": {"oneOf": refs}}
 
 
+def _option_schema(option: PhysicsOption) -> JsonSchema:
+    """Return the choices of an option; ``true`` and ``false`` are taken without quotes too."""
+    flags = {"true": True, "false": False}
+    plain = [flags[c] for c in option.choices if c in flags]
+    return {"enum": [*plain, *option.choices], "default": option.default}
+
+
 def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> JsonSchema:
     """Return the ``then`` part of the rule for a setup of this physics' type."""
     name = str(interface.name)
@@ -239,8 +247,7 @@ def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> 
         ((str(s.name), _source_schema(s)) for s in interface.source_types),
     )
     options = {
-        str(o.name): _described({"enum": list(o.choices), "default": o.default}, o.description)
-        for o in interface.options
+        str(o.name): _described(_option_schema(o), o.description) for o in interface.options
     }
     sections = {
         str(s.name): _described({"type": "object"}, s.description)
@@ -270,7 +277,10 @@ def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> 
             "options": {"properties": options, "additionalProperties": False},
             "discretization": {
                 "properties": {
-                    "degree": {"enum": sorted(interface.degrees)},
+                    "degree": {
+                        "enum": sorted(interface.degrees),
+                        "default": interface.default_degree,
+                    },
                     "quadrature_degree": {"type": "integer", "minimum": 1},
                     **sections,
                 },

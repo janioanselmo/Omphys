@@ -188,7 +188,7 @@ jobs:
       # Modules of the repository that the image does not hold, because no release has them yet
       # (`Private :: Do Not Upload`, not in PACKAGES of scripts/release.py): their tests are left
       # out below. scripts/tests/test_module_lists.py keeps this list equal to those modules.
-      NOT_IN_IMAGE: modules/flow
+      NOT_IN_IMAGE: modules/flow modules/cosim
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -140,6 +140,7 @@ class Loopback:
     """Never say that the last window is over."""
     label: str = "heat"
     steps: list[tuple[float, float]] = field(default_factory=list)
+    closed: int = 0
 
     def start(self, contexts: Mapping[str, Any], states: Mapping[str, Any], t0: float) -> float:
         [context] = contexts.values()
@@ -152,6 +153,12 @@ class Loopback:
         self.begin, self.iteration = t0, 0
         self._fill(t0)
         return self.window
+
+    def bind(self, residuals: Mapping[str, Any], fixed: Mapping[str, Any]) -> None:
+        assert list(residuals) == list(fixed) == [self.label]
+
+    def close(self) -> None:
+        self.closed += 1
 
     def _fill(self, t: float) -> None:
         for name, external in self.external.items():
@@ -414,6 +421,7 @@ def test_repeated_windows_change_nothing(
     publish(again)
     repeated = _solve(shared, mesh, shared_dir / "b", monkeypatch)
     assert repeated.times == straight.times
+    assert (once.closed, again.closed) == (1, 1)
     assert _difference(repeated, straight) <= allowed
     for key in ("time_steps", "time_steps_rejected", "newton_iterations"):
         assert repeated.info.get(key) == straight.info.get(key), key
@@ -518,9 +526,11 @@ def test_refuses_a_participant_that_disagrees(
         adaptive="",
     )  # fmt: skip
     model, mesh = _model(shared_dir, text)
-    publish(Loopback(_named(reads), **{"end": 2.0, **participant}))
+    loopback = Loopback(_named(reads), **{"end": 2.0, **participant})
+    publish(loopback)
     with pytest.raises(SimulationError, match=message):
         _solve(_co_simulated(model, reads), mesh, shared_dir / "a", monkeypatch)
+    assert loopback.closed == 1  # the other program is not left waiting
 
 
 def test_refuses_events_with_an_implicit_coupling_and_an_unknown_type(

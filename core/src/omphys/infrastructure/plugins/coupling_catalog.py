@@ -1,15 +1,19 @@
-"""``CouplingCatalog`` adapter: coupling interfaces published as entry points (ADR 0018)."""
+"""``CouplingCatalog`` adapter: what coupling modules publish as entry points (ADR 0018, 0053)."""
 
 from __future__ import annotations
 
 from importlib.metadata import EntryPoints
 
+from omphys.domain.cosimulation import CoSimulationType
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.shared import UnknownEntityError
 from omphys.infrastructure.plugins.installed import entry_points
 
 COUPLING_ENTRY_POINT_GROUP = "omphys.couplings"
 """Entry-point group where coupling modules publish their :class:`CouplingInterface` objects."""
+
+COSIMULATION_TYPE_ENTRY_POINT_GROUP = "omphys.cosimulation"
+"""Entry-point group where modules publish their :class:`CoSimulationType` objects (ADR 0053)."""
 
 
 class EntryPointCouplingCatalog:
@@ -23,11 +27,18 @@ class EntryPointCouplingCatalog:
     ----------
     group : str, optional
         Entry-point group to read (tests use a different one).
+    cosimulation_group : str, optional
+        The same, for the kinds of co-simulation.
     """
 
-    def __init__(self, group: str = COUPLING_ENTRY_POINT_GROUP) -> None:
-        """Store the entry-point group."""
+    def __init__(
+        self,
+        group: str = COUPLING_ENTRY_POINT_GROUP,
+        cosimulation_group: str = COSIMULATION_TYPE_ENTRY_POINT_GROUP,
+    ) -> None:
+        """Store the entry-point groups."""
         self._group = group
+        self._cosimulation_group = cosimulation_group
         self._found: EntryPoints | None = None
 
     def _entry_points(self) -> EntryPoints:
@@ -64,5 +75,28 @@ class EntryPointCouplingCatalog:
             raise UnknownEntityError(msg)
         if str(loaded.name) != name:
             msg = f"entry point {name!r} points to coupling {loaded.name}; the names must match"
+            raise UnknownEntityError(msg)
+        return loaded
+
+    def cosimulation(self, name: str) -> CoSimulationType:
+        """Load a kind of co-simulation by name (ADR 0053).
+
+        Raises
+        ------
+        UnknownEntityError
+            If no entry point has this name, or it is broken.
+        """
+        found = {ep.name: ep for ep in entry_points(group=self._cosimulation_group)}
+        if name not in found:
+            available = ", ".join(sorted(found)) or "(none installed)"
+            msg = f"unknown co-simulation type {name!r}; installed: {available}"
+            raise UnknownEntityError(msg)
+        try:
+            loaded = found[name].load()
+        except Exception as error:
+            msg = f"co-simulation {name!r} failed to load from {found[name].value}: {error}"
+            raise UnknownEntityError(msg) from error
+        if not isinstance(loaded, CoSimulationType) or loaded.name != name:
+            msg = f"entry point {name!r} does not point to a CoSimulationType of that name"
             raise UnknownEntityError(msg)
         return loaded

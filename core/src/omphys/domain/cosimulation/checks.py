@@ -14,7 +14,6 @@ from omphys.domain.expressions import (
     Expression,
 )
 from omphys.domain.geometry import Space
-from omphys.domain.physics import FieldRank
 from omphys.domain.shared import Identifier
 from omphys.domain.study import Transient
 
@@ -101,13 +100,9 @@ def _interface_problems(model: SimulationModel, taken: set[str]) -> list[Located
     for interface in setup.interfaces:
         where = f"co-simulation interface {interface.name}"
         path = (BLOCK, "interfaces", str(interface.name))
-        physics = labels.get(interface.physics)
-        if physics is None:
+        if interface.physics not in labels:
             msg = f"{where}: unknown physics {interface.physics}; physics: {_listing(labels)}"
             problems.append((msg, (*path, "physics")))
-        elif interface.reads and physics.interface.variables[0].rank is not FieldRank.SCALAR:
-            msg = f"{where}: physics {interface.physics} is a vector; only scalars are read yet"
-            problems.append((msg, (*path, "read")))
         for boundary in interface.boundaries:
             if not model.geometry.has_boundary(boundary):
                 listed = _listing(model.geometry.boundary_names)

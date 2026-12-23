@@ -425,6 +425,51 @@ Checked again on 2026-12-23: conda-forge's `precice` 3.5.0 still needs PETSc 3.2
 nothing was installed or run); both are LGPL-3.0-or-later. Upstream has a 3.4.1 (2026-04-21) that conda-forge
 does not build.
 
+### PR 2, 2026-12-23: the module `omphys-cosim`, scalar data
+
+The package `modules/cosim` gives the type `precice`, and the model file the block
+`co_simulation`. What the code settled:
+
+- **Two entry points per type:** `omphys.cosimulation` (domain: reads the settings and
+  checks the model, needs no library) and `omphys.fenicsx.cosimulation` (the participant).
+- **External fields are read inside `{expression: ...}`**, like every other name; the short
+  form of decision 7's example (`heat_flux: "q_fluid"`) stays a quantity.
+- **The protocol** has two methods more: `bind(residuals, fixed)`, which gives the
+  participant the residual of a step, and `close()`, called once also after an error, so
+  the other program is not left waiting. `after_step` runs before the state variables
+  advance: the residual still is the one solved.
+- **Density of a flow.** The nodal flow `r` is the residual without its integrals over the
+  interface; the density solves `M q = r` with the mass matrix of the interface. On meshes
+  that match, with backward Euler and an implicit scheme, two halves then solve the
+  discrete problem of the whole. Where the interface meets a boundary with a fixed value,
+  the shared nodes also hold that boundary's reaction: a note in the run says so.
+- **The configuration is looked at first** (names, `max-time`, initial data), because
+  preCICE ends the process on a wrong name.
+- **A window that does not converge** is accepted by preCICE after `max-iterations`, and
+  its API does not say so. The run counts those windows, warns and records them. Found in
+  a test with four steps per window, where the quasi-Newton acceleration diverged while a
+  constant relaxation gave the solution of the whole to 1.5e-11.
+- **Not done:** vector data (PR 3); the how-to, the example and the comparison with a
+  fluid solver (PR 4); mesh connectivity for `nearest-projection`; the fields read are not
+  written to the results; coupled groups (`coupled.py`).
+- **CI:** `.github/workflows/cosimulation.yml` adds preCICE to the locked environment and
+  fails if a locked package moves (none did on 2026-12-23: 303 packages kept, `precice`,
+  `pyprecice` and `cython` added).
+- **PyPI:** the package is marked `Private :: Do Not Upload` and is not in
+  `scripts/release.py` until its name is registered.
+
+### PR 3, 2026-12-23: vector data
+
+- **The core's external fields stay scalar.** A vector read is one field per coordinate
+  (`t_x`, `t_y`), because the conditions of a solid take components; the adapter splits
+  the vectors of preCICE.
+- **Flow of a vector field:** `flux: reaction_force` stands for the components a solid
+  reports, with their sign (what the surroundings do to the body).
+- **Force per node:** read with `nodal: true`, it is divided by the mass matrix of the
+  interface, so a `traction` applies exactly that force.
+- **Not done:** inertia. `WindowMarch` refuses the generalized-alpha marches, so a fluid and
+  a solid with its dynamics cannot be coupled yet: only quasi-static solids. Follow-up.
+
 ## Open questions (for the author)
 
 Answered by the author on 2026-12-13: all seven recommendations accepted, and they are now
