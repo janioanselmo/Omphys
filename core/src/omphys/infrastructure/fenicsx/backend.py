@@ -94,6 +94,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
     refuse_nonlocal,
     solve_lagged,
 )
+from omphys.infrastructure.fenicsx.options import options_restored
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
@@ -330,7 +331,7 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
-        with events.reporting(self._progress):
+        with events.reporting(self._progress), options_restored():
             return self._solve_all(model, mesh, output_dir)
 
     def _solve_all(
@@ -421,6 +422,10 @@ class FenicsxSolverBackend:
                         modes.extend(found.modes)
                         if found.settings:
                             eigensolver.append(found.settings)
+                        if found.constraint is not None:
+                            periodic.append(
+                                {"study": str(study.name), "step": number, **found.constraint}
+                            )
                         notes.extend(note for note in found.notes if note not in notes)
                         unknowns += found.dofs
                         continue
@@ -827,7 +832,6 @@ class FenicsxSolverBackend:
             raise SimulationError(msg)
         setup = model.physics_setup(labels[0])
         _refuse_mixed(model, labels, "in an eigenvalue step")
-        refuse_constraints(model, labels, "an eigenvalue step")
         if contact_interfaces(setup):
             msg = (
                 f"physics {setup.label}: a field broken on contact interfaces cannot be solved "

@@ -728,7 +728,13 @@ ordinary field of the physics' space. The formulations do not change.
   translations and rotations, periodic and antiperiodic; several constraints on
   one physics (a cell periodic in x and y, a sector periodic along its axis: a
   target edge or corner follows the one source edge or corner; their targets
-  must be planar); serial and MPI.
+  must be planar); eigenvalue steps (`eigenfrequency`, with `prestress: previous` too,
+  `eigenvalue` and `buckling`), whose modes are those that satisfy the constraint: a
+  cell or a sector does not give the modes of the whole body that vary from one
+  cell to the next in another way; serial and MPI.
+- **`antiperiodic: true` with `prestress: previous` or `buckling`** is refused: the
+  stress of the previous step changes sign from one side to the other, so the
+  prestressed body does not repeat itself; model the whole period.
 - **On the rotation axis** a node is its own image: a scalar is free there
   (zero when antiperiodic), and a displacement can only be along the axis (zero in
   2D).
@@ -747,7 +753,7 @@ ordinary field of the physics' space. The formulations do not change.
   them this adds an error of a lower order than quadratic elements have (measured
   on a sector: L² rate about 1.5 instead of 3, H¹ about 0.9 instead of 2; linear
   elements keep theirs). Mesh the two sides alike when that matters.
-- **Refused with a message, for now:** eigenvalue steps, coupled physics,
+- **Refused with a message, for now:** coupled physics,
   mixed formulations, physics with non-local terms, fields broken on contact
   interfaces.
 - Meshes read from a file are used as given: when the two sides do not match,
@@ -1000,7 +1006,8 @@ in `manifest.json` under `modes` (eigenvalue in SI, frequency or decay rate,
 relative residual). `normalization: mass` (the default) scales each mode so that
 `φᵀ M φ = 1` (a displacement mode is then in 1/√kg); `max` makes its largest
 nodal value 1. The sign makes the largest value positive. Modes of repeated
-eigenvalues (symmetric parts) are any basis of their eigenspace.
+eigenvalues (symmetric parts) are any basis of their eigenspace; every copy counts as one
+of the `modes` asked for.
 
 ### Buckling steps
 
@@ -1121,6 +1128,10 @@ the full revolution. The columns are empty for `eigenvalue` and `buckling` steps
   follows the sign of the mode as written, which is arbitrary.
 - Modes of **repeated** (or nearly equal) frequencies are any basis of their
   eigenspace, so only the *sum* of their effective masses has a meaning.
+- With a periodic constraint that is a plain translation the masses are those of the
+  cell modelled. With a rotation or `antiperiodic: true` the columns are empty, and a note says
+  so: a rigid translation does not satisfy such a constraint, and what the whole body
+  answers to it does not follow from its sector.
 - An unsupported body has all its mass in the rigid modes (add them up) and none
   in the elastic ones.
 
