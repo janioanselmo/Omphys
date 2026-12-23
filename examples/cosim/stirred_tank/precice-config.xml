@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- A plate and the water around it (see README.md). preCICE has no units: SI everywhere. -->
+<precice-configuration>
+  <data:scalar name="Water-Temperature" />
+  <data:scalar name="Heat-Flow" />
+
+  <mesh name="Plate-Mesh" dimensions="2">
+    <use-data name="Water-Temperature" />
+    <use-data name="Heat-Flow" />
+  </mesh>
+  <!-- The water has one temperature: a mesh of one vertex. -->
+  <mesh name="Water-Mesh" dimensions="2">
+    <use-data name="Water-Temperature" />
+    <use-data name="Heat-Flow" />
+  </mesh>
+
+  <!-- Conservative: the vertex of the water receives the sum of the flows of the plate's
+       nodes. Consistent: every node of the plate receives the temperature of the water. -->
+  <participant name="Plate">
+    <provide-mesh name="Plate-Mesh" />
+    <receive-mesh name="Water-Mesh" from="Water" />
+    <write-data name="Heat-Flow" mesh="Plate-Mesh" />
+    <read-data name="Water-Temperature" mesh="Plate-Mesh" />
+    <mapping:nearest-neighbor
+      direction="write"
+      constraint="conservative"
+      from="Plate-Mesh"
+      to="Water-Mesh" />
+    <mapping:nearest-neighbor
+      direction="read"
+      constraint="consistent"
+      from="Water-Mesh"
+      to="Plate-Mesh" />
+  </participant>
+
+  <participant name="Water">
+    <provide-mesh name="Water-Mesh" />
+    <write-data name="Water-Temperature" mesh="Water-Mesh" />
+    <read-data name="Heat-Flow" mesh="Water-Mesh" />
+  </participant>
+
+  <!-- Both programs run in this folder. -->
+  <m2n:sockets acceptor="Plate" connector="Water" exchange-directory="." />
+
+  <coupling-scheme:serial-implicit>
+    <participants first="Plate" second="Water" />
+    <max-time value="60" />
+    <time-window-size value="0.5" />
+    <exchange data="Heat-Flow" mesh="Water-Mesh" from="Plate" to="Water" />
+    <exchange
+      data="Water-Temperature"
+      mesh="Water-Mesh"
+      from="Water"
+      to="Plate"
+      initialize="true" />
+    <max-iterations value="20" />
+    <!-- The water barely changes in a window, so the iterations need no acceleration. -->
+    <relative-convergence-measure limit="1e-10" data="Water-Temperature" mesh="Water-Mesh" />
+  </coupling-scheme:serial-implicit>
+</precice-configuration>
