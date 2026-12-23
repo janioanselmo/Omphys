@@ -116,3 +116,22 @@ def test_continuation_in_a_closed_cavity(
     info = report.result.info
     print({k: v for k, v in info.items() if k.startswith("newton")})
     assert info["newton_continued"] == 1
+
+
+def test_failure_says_what_helps_a_stationary_flow(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """Re 10000 on 10 cells per side: no solution is found, and there is no time step to cut."""
+    text = EXAMPLE.read_text(encoding="utf-8").split("probes:")[0]
+    text = text.replace("max_size: 0.25 mm", "max_size: 1 mm")
+    report = run(
+        write_model("unresolved", text),
+        shared_dir / "unresolved",
+        parameters={"viscosity": "0.01 mPa*s"},
+    )
+    message = " ".join(str(p) for p in report.problems)
+    print(message)
+    assert not report.ok
+    assert "a finer mesh, a lower Reynolds number" in message
+    assert "solver.max_iterations above 100" in message
+    assert "time step" not in message

@@ -85,6 +85,7 @@ from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, w
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
+    STATIONARY_ADVICE,
     NewtonSolver,
     NewtonStatistics,
     newton_options,
@@ -1068,6 +1069,7 @@ class FenicsxSolverBackend:
                         preconditioner=nearly_null,
                         constraint=constraint,
                     )
+                    newton.advice = STATIONARY_ADVICE
                     outer = None
                     try:
                         if lagged:
@@ -1611,6 +1613,7 @@ class FenicsxSolverBackend:
                         system.measures,
                         context.mesh,
                     )
+                    newton.advice = STATIONARY_ADVICE
                     newton.solve()
                     statistics = newton.statistics
                 else:

@@ -19,7 +19,7 @@ materials:
 physics:
   flow:
     type: laminar_flow
-    discretization: {degree: 2}   # velocity P2, pressure P1 (Taylor-Hood)
+    discretization: {degree: 2}   # velocity P2, pressure P1 (Taylor-Hood), the default
     boundary_conditions:
       - {type: wall, boundaries: walls}
       - {type: wall, boundaries: lid, wall_velocity_x: 1 cm/s}

@@ -70,6 +70,7 @@ from omphys.infrastructure.fenicsx.context import (
 )
 from omphys.infrastructure.fenicsx.derived import DerivedOutput
 from omphys.infrastructure.fenicsx.nonlinear import (
+    STATIONARY_ADVICE,
     STEP_TOLERANCE,
     NewtonSolver,
     NewtonStatistics,
@@ -143,6 +144,9 @@ class FieldForms:
     settle : callable, optional
         ``settle(u)``, called with the solution before anything reads it, e.g. to set
         the level of the field ``constant``.
+    advice : str, optional
+        What to try when a stationary solve does not converge, in the words of the
+        physics; it completes "try ...".
     """
 
     names: tuple[str, ...]
@@ -153,6 +157,7 @@ class FieldForms:
     nonlinear: Callable[[list[Any]], list[Any | None]] | None = None
     constant: int | None = None
     settle: Callable[[list[Any]], None] | None = None
+    advice: str = STATIONARY_ADVICE
 
 
 class SeveralFields(Protocol):
@@ -422,6 +427,8 @@ def _solve_newton(
         context.mesh,
         preconditioner=control,
     )
+    newton.advice = forms.advice
+    newton.pseudo_steps = max(newton.pseudo_steps, solver.max_iterations)
     newton.solve()
     snes = newton.problem.solver
     from petsc4py import PETSc
@@ -433,7 +440,7 @@ def _solve_newton(
         if step > LOOSE_STEP:
             msg = (
                 "Newton's method stagnated: the line search found no decrease with a relative "
-                f"step of {step:.2g} still to make"
+                f"step of {step:.2g} still to make; try {forms.advice}"
             )
             raise SimulationError(msg)
     return newton.statistics

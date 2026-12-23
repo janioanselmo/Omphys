@@ -66,7 +66,7 @@ physics:
   heat:                           # setup label
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
-    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default), 2, 3
+    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow), 2, 3
     # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0034); see below
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}
@@ -1541,7 +1541,8 @@ physics:
 
 - The elements are continuous Lagrange elements; `degree: 1` is P1 (linear in
   each cell), `2` is P2 (quadratic), `3` is P3 (cubic). Without
-  `discretization` a physics uses P1, as before.
+  `discretization` a physics uses P1, or the lowest degree it offers where it
+  does not offer 1: `laminar_flow` uses degree 2 for the velocity.
 - Each physics lists the degrees it offers; `omphys validate` reports any other
   at `physics.<label>.discretization.degree`, with the degrees available.
   Heat transfer offers 1, 2 and 3.
@@ -1579,7 +1580,7 @@ A physics may offer choices among named alternatives, made once per setup under
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
 | `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
-| `laminar_flow` | `inertia` | `"true"` (Navier-Stokes), `"false"` (Stokes flow); write the quotes, or YAML reads a boolean; see the [theory page](../theory/laminar-flow.md) |
+| `laminar_flow` | `inertia` | `true` (Navier-Stokes), `false` (Stokes flow), with or without quotes; see the [theory page](../theory/laminar-flow.md) |
 | `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |

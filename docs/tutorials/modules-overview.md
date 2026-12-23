@@ -25,7 +25,7 @@ Common to the physics modules:
 - Geometry in `1d`, `2d`, `3d` and `2d_axisymmetric` (solid mechanics: `2d`
   is plane strain or plane stress, `3d`, `2d_axisymmetric`; laminar flow: not `1d`).
 - Lagrange elements P1 by default, P2 (and P3 for heat and electric currents)
-  with `discretization: {degree: 2}`.
+  with `discretization: {degree: 2}`; laminar flow starts at P2.
 - Values of conditions and sources as constants with a unit, expressions or
   tables in space and time; see
   [Values that vary](../reference/model-file.md#values-that-vary-expressions-and-tables).
@@ -122,8 +122,8 @@ Theory: [Transport of a diluted species](../theory/species-transport.md).
 ## Laminar flow (`omphys-flow`)
 
 Stationary incompressible flow of a Newtonian fluid: Navier-Stokes, or Stokes with
-`options: {inertia: "false"}`; example `examples/flow/lid_driven_cavity`. The velocity
-needs `discretization: {degree: 2}` (the pressure takes one degree less). Not in 1D.
+`options: {inertia: false}`; example `examples/flow/lid_driven_cavity`. The velocity
+is of degree 2 by default, or 3 (the pressure takes one degree less). Not in 1D.
 
 | | |
 | --- | --- |

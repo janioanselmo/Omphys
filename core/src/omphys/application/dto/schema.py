@@ -442,6 +442,8 @@ class DiscretizationDoc(BaseModel):
     """Finite elements of a physics (ADR 0017): Lagrange elements of ``degree`` (1 is P1).
 
     Which degrees are allowed depends on the physics; the conversion checks it.
+    A model that gives no ``degree`` takes 1 where the physics offers it, otherwise
+    the lowest it offers (``PhysicsInterface.default_degree``).
     Every other key is a block of settings of one of the physics' methods (e.g.
     ``surface_to_surface: {patches: facets}`` in heat transfer, ADR 0022), read
     by the physics during the conversion.
@@ -497,7 +499,8 @@ class PhysicsDoc(_Strict):
     which reads and checks them; other physics take no ``equation``.
 
     ``options`` picks, by name, among the choices a physics offers (ADR 0034),
-    e.g. ``{material_model: neo_hookean}`` for a solid; options left out take
+    e.g. ``{material_model: neo_hookean}`` for a solid (a choice ``true`` or
+    ``false`` with or without quotes); options left out take
     the physics' default.
 
     ``parameters`` gives values that belong to the physics as a whole (ADR
@@ -516,7 +519,7 @@ class PhysicsDoc(_Strict):
     discretization: DiscretizationDoc | None = None
     dynamics: Literal["quasi_static", "dynamic"] | None = None
     damping: DampingDoc | None = None
-    options: dict[str, str] = Field(default_factory=dict)
+    options: dict[str, StrictBool | StrictStr] = Field(default_factory=dict)
     parameters: dict[str, ParameterValueDoc] = Field(default_factory=dict)
 
 
