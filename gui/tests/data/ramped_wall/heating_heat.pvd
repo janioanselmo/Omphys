@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<VTKFile type="Collection" version="1.0">
+  <Collection>
+    <DataSet timestep="0" part="0" file="heating_heat000000.pvtu" />
+    <DataSet timestep="60" part="0" file="heating_heat000001.pvtu" />
+    <DataSet timestep="120" part="0" file="heating_heat000002.pvtu" />
+    <DataSet timestep="180" part="0" file="heating_heat000003.pvtu" />
+    <DataSet timestep="240" part="0" file="heating_heat000004.pvtu" />
+    <DataSet timestep="300" part="0" file="heating_heat000005.pvtu" />
+    <DataSet timestep="360" part="0" file="heating_heat000006.pvtu" />
+    <DataSet timestep="420" part="0" file="heating_heat000007.pvtu" />
+    <DataSet timestep="480" part="0" file="heating_heat000008.pvtu" />
+    <DataSet timestep="540" part="0" file="heating_heat000009.pvtu" />
+    <DataSet timestep="600" part="0" file="heating_heat000010.pvtu" />
+  </Collection>
+</VTKFile>

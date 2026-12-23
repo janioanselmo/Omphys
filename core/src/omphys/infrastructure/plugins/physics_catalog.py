@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from importlib.metadata import entry_points
+from importlib.metadata import EntryPoints, entry_points
 
 from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface
 from omphys.domain.shared import UnknownEntityError
@@ -32,10 +32,17 @@ class EntryPointPhysicsCatalog:
     def __init__(self, group: str = PHYSICS_ENTRY_POINT_GROUP) -> None:
         """Store the entry-point group."""
         self._group = group
+        self._found: EntryPoints | None = None
+
+    def _entry_points(self) -> EntryPoints:
+        """Entry points of the group, read once: each search opens every installed package."""
+        if self._found is None:
+            self._found = entry_points(group=self._group)
+        return self._found
 
     def names(self) -> tuple[str, ...]:
         """Return the names of the published physics, sorted."""
-        return tuple(sorted({ep.name for ep in entry_points(group=self._group)}))
+        return tuple(sorted({ep.name for ep in self._entry_points()}))
 
     def get(self, name: str) -> PhysicsInterface | ConfigurablePhysics:
         """Load a physics interface, or a physics configured by the model, by name.
@@ -45,7 +52,7 @@ class EntryPointPhysicsCatalog:
         UnknownEntityError
             If no entry point has this name, or it is broken.
         """
-        matches = [ep for ep in entry_points(group=self._group) if ep.name == name]
+        matches = [ep for ep in self._entry_points() if ep.name == name]
         if not matches:
             available = ", ".join(self.names()) or "(none installed)"
             msg = f"unknown physics type {name!r}; installed: {available}"

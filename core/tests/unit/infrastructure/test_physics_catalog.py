@@ -54,3 +54,19 @@ def test_problems(catalog: EntryPointPhysicsCatalog, name: str, message: str) ->
 def test_real_catalog_has_heat_transfer() -> None:
     real: Any = EntryPointPhysicsCatalog()
     assert "heat_transfer" in real.names()
+
+
+def test_a_catalog_reads_the_entry_points_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    searches = []
+
+    def search(group: str) -> list[object]:
+        searches.append(group)
+        return []
+
+    monkeypatch.setattr(physics_catalog, "entry_points", search)
+    catalog = EntryPointPhysicsCatalog()
+    assert searches == []
+    for _ in range(2):
+        with pytest.raises(UnknownEntityError):
+            catalog.get("heat_transfer")
+    assert searches == [catalog._group]

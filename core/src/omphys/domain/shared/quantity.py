@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import re
 import tokenize
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Any
@@ -45,10 +46,29 @@ _NUMBER_AND_UNIT = re.compile(
 )
 
 
+_registry_source: Callable[[], Any] = pint.UnitRegistry
+
+
+def use_registry_source(source: Callable[[], Any]) -> None:
+    """Set how the domain's unit registry is made; no effect once it is in use.
+
+    The registry takes long to build, so the composition root gives a source
+    that reads it from a cache; the domain itself does no input or output.
+
+    Parameters
+    ----------
+    source : callable
+        Returns a :class:`pint.UnitRegistry` with pint's default definitions.
+    """
+    global _registry_source
+    _registry_source = source
+
+
 @cache
 def _registry() -> pint.UnitRegistry:  # type: ignore[type-arg,unused-ignore]  # generic in pint 0.25
     """Return the single unit registry used by the whole domain."""
-    return pint.UnitRegistry()
+    registry: pint.UnitRegistry = _registry_source()  # type: ignore[type-arg,unused-ignore]
+    return registry
 
 
 def _as_pint(value: float, unit: str, *, difference: bool) -> PlainQuantity[Any]:

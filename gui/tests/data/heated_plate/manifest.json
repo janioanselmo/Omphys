@@ -1,0 +1,180 @@
+{
+  "omphys_version": "1.0.0",
+  "provenance": {
+    "core": {
+      "distribution": "omphys",
+      "version": "1.0.0"
+    },
+    "modules": [
+      {
+        "distribution": "omphys-heat",
+        "version": "1.0.0",
+        "provides": [
+          "heat_transfer"
+        ]
+      }
+    ]
+  },
+  "model": {
+    "name": "heated_plate",
+    "file": "/tmp/tmp5vwn1ywl/model.yaml",
+    "sha256": "a765aa62d051af94cfc3c9e119583e7f49c70d9f4f866771fb0dbd8900d60206"
+  },
+  "started": "2026-12-23T14:50:35.142488+00:00",
+  "finished": "2026-12-23T14:50:51.283334+00:00",
+  "elapsed_s": 16.141,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 308,
+    "vertices": 185,
+    "quality": {
+      "threshold": 0.1,
+      "elements": 308,
+      "sicn": {
+        "min": 0.8960255787866578,
+        "mean": 0.9918615800061913,
+        "p1": 0.9072336859529034,
+        "p5": 0.9464101615137769,
+        "p50": 0.9991565260645485
+      },
+      "gamma": {
+        "min": 0.8712440591730786,
+        "mean": 0.990691793353678,
+        "p1": 0.8863254204919949,
+        "p5": 0.9436089483730101,
+        "p50": 0.9990534028311631
+      },
+      "below_threshold": 0,
+      "inverted": 0,
+      "regions": {
+        "plate": {
+          "elements": 308,
+          "sicn": {
+            "min": 0.8960255787866578,
+            "mean": 0.9918615800061913,
+            "p1": 0.9072336859529034,
+            "p5": 0.9464101615137769,
+            "p50": 0.9991565260645485
+          },
+          "gamma": {
+            "min": 0.8712440591730786,
+            "mean": 0.990691793353678,
+            "p1": 0.8863254204919949,
+            "p5": 0.9436089483730101,
+            "p50": 0.9990534028311631
+          },
+          "below_threshold": 0,
+          "inverted": 0
+        }
+      },
+      "worst": [
+        {
+          "element": 346,
+          "region": "plate",
+          "sicn": 0.8960255787866578,
+          "gamma": 0.8712440591730786,
+          "centroid": [
+            0.09559803164145762,
+            0.0022554147742471476,
+            0.0
+          ]
+        },
+        {
+          "element": 345,
+          "region": "plate",
+          "sicn": 0.8960255787866628,
+          "gamma": 0.8712440591730852,
+          "centroid": [
+            0.0044019683585423824,
+            0.017744585225752865,
+            0.0
+          ]
+        },
+        {
+          "element": 340,
+          "region": "plate",
+          "sicn": 0.9045410597294847,
+          "gamma": 0.8828344582637676,
+          "centroid": [
+            0.09776992982773251,
+            0.015583003688612916,
+            0.0
+          ]
+        },
+        {
+          "element": 342,
+          "region": "plate",
+          "sicn": 0.9046986714676716,
+          "gamma": 0.883077102695346,
+          "centroid": [
+            0.0022295521158820033,
+            0.004417979806700529,
+            0.0
+          ]
+        },
+        {
+          "element": 55,
+          "region": "plate",
+          "sicn": 0.9409131641138404,
+          "gamma": 0.933659230765691,
+          "centroid": [
+            0.005955526773775724,
+            0.007354972076113516,
+            0.0
+          ]
+        }
+      ]
+    }
+  },
+  "physics": {
+    "heat": {
+      "type": "heat_transfer",
+      "discretization": {
+        "degree": 1
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 185,
+    "solve_s": 6.065
+  },
+  "fields": [
+    {
+      "physics": "heat",
+      "name": "temperature",
+      "unit": "K",
+      "min": 293.15,
+      "max": 322.0029718112603
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "heated_face",
+      "unit": "W/m",
+      "value": -1999.9999999999993
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "cooled_face",
+      "unit": "W/m",
+      "value": 1999.9999999999945
+    }
+  ],
+  "files": [
+    "/tmp/tmp5vwn1ywl/results/heated_plate/steady_heat.pvd",
+    "/tmp/tmp5vwn1ywl/results/heated_plate/steady_heat000000.pvtu",
+    "/tmp/tmp5vwn1ywl/results/heated_plate/steady_heat_p0_000000.vtu"
+  ]
+}

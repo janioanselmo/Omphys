@@ -468,6 +468,10 @@ processes, and solver threads made each factorisation much slower. Set
 `OMP_NUM_THREADS` (or `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`) to choose
 otherwise.
 
+The first run on a machine writes the table of units, already parsed, to the user's
+cache folder (`~/.cache/omphys` on Linux), and the next ones start faster. The
+folder may be deleted at any time; `OMPHYS_UNIT_CACHE` sets another one, or `off`.
+
 Coupled physics are in [Choose a coupling strategy](choose-a-coupling-strategy.md)
 and the [Joule heating tutorial](../tutorials/joule-heating-wire.md); dynamic
 solids in [Vibrations of steel parts](../tutorials/solid-vibrations.md); running

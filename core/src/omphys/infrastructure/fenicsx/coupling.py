@@ -154,9 +154,9 @@ class FenicsxCoupling(Protocol):
     """FEniCSx terms of one coupling type, published by a coupling module.
 
     A coupling may also define ``region_quantities(group, setup)``, returning
-    a list of :class:`RegionIntegrand` evaluated after the solve (at the end of
-    a transient step), e.g. the Joule power, for the energy check ``P = V I``;
-    and ``zero_field_energy(group, setup)``, returning a list of
+    a list of :class:`RegionIntegrand` evaluated after the solve (at every
+    output instant of a transient step), e.g. the Joule power, for the energy
+    check ``P = V I``; and ``zero_field_energy(group, setup)``, returning a list of
     :class:`CouplingEnergy`, asked only when a physics it writes into is solved
     with inertia (the energy balance of ADR 0028).
     """
