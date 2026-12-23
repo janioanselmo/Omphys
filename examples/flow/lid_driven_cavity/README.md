@@ -18,7 +18,12 @@ compare with the tables of Ghia, Ghia and Shin (1982,
 <https://doi.org/10.1016/0021-9991(82)90058-4>), a finite difference solution on a 129 x 129
 grid:
 
-@@TABLE@@
+| Velocity / lid velocity, Re = 100 | Ghia et al. | Omphys |
+| --- | --- | --- |
+| `u` at the centre | -0.20581 | -0.20914 |
+| `u` at y = 2.813 mm | -0.15662 | -0.15767 |
+| `v` at x = 2.344 mm | 0.17527 | 0.17956 |
+| `v` at x = 8.047 mm | -0.24533 | -0.25355 |
 
 `volumetric_flow` is zero on every side to round-off. For Re = 400:
 

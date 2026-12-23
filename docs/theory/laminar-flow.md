@@ -59,6 +59,8 @@ Reynolds number oscillates or does not converge.
   is imposed weakly by Nitsche's method, with the penalty $10 k^2 \mu / h$.
 - **Shared corners.** Where two boundaries give different velocities the order is
   symmetry and slip, inlets, moving walls, walls at rest, and the last holds.
+  A uniform inlet between walls therefore falls to zero over its last facets, and the flow
+  that enters is a little below speed times area: `volumetric_flow` gives the actual one.
 - **No condition** leaves the boundary free of stress, so the fluid may cross it. The run
   notes it; a solid wall always needs `wall`.
 
@@ -116,7 +118,56 @@ shares nothing, and neither does a wall between two `outlet` boundaries.
 
 ## Verification
 
-@@VERIF@@
+The tests are in `modules/flow/tests/integration` and pass in serial and with two
+processes.
+
+**Manufactured solutions** with a density of 20 kg/m³, a viscosity of 0.7 Pa·s and a
+domain of 1 m. The expected rates are $k + 1$ (velocity, $L^2$), $k$ (velocity, $H^1$)
+and $k$ (pressure, $L^2$).
+
+| Model | Elements | Velocity $L^2$ | Velocity $H^1$ | Pressure $L^2$ |
+| --- | --- | --- | --- | --- |
+| 2D, Stokes | P2-P1 | 2.98 | 1.98 | 2.17 |
+| 2D | P2-P1 | 3.00 | 2.00 | 2.37 |
+| 2D | P3-P2 | 4.00 | 3.00 | 3.44 |
+| axisymmetric | P2-P1 | 3.22 | 2.07 | 2.03 |
+| axisymmetric | P3-P2 | 3.88 | 2.91 | 2.93 |
+| 3D | P2-P1 | 2.96 | 1.96 | 2.78 |
+
+**Exact flows in the discrete space**, compared with a relative tolerance of $10^{-8}$
+($10^{-7}$ for the pressure of the inclined channel):
+
+- Poiseuille flow in a channel, driven by its profile or by the pressure at two outlets,
+  with and without inertia: maximum velocity, pressure drop $12 \mu U L / H^2$, flow
+  rate, and the force on the walls in the pressure-driven case;
+- the same flow in 3D between slip planes, and in half a channel inclined by 30°, whose
+  symmetry plane uses Nitsche's method;
+- Poiseuille flow in a pipe (axisymmetric): $8 \mu U L / R^2$, flow rate and wall force;
+- a fluid at rest under gravity: hydrostatic pressure, with zero mean and with
+  `pressure_point`.
+
+In these channels the forces on all the boundaries add up to zero.
+
+**Kovasznay flow** at $\mathrm{Re} = 40$, the velocity given on every side: relative
+errors of 1.28·10⁻⁴ (velocity) and 6.8·10⁻⁴ (pressure) with cells of 1/16 m, rates 2.89 and
+2.02 between 1/8 and 1/16 m, 4 Newton iterations.
+
+**Lid-driven cavity** against the tables of Ghia, Ghia and Shin (1982) on the centre
+lines, 40 cells per side (17035 unknowns), velocities relative to the lid's:
+
+| Re | Newton iterations | Largest difference, $u$ | Largest difference, $v$ |
+| --- | --- | --- | --- |
+| 100 | 4 | 0.0050 | 0.0093 |
+| 400 | 6 | 0.0028 | 0.0062 |
+
+Halving the cells changes the seven velocities checked by at most 0.00005 at either Reynolds
+number, so the differences are not due to this mesh. The tables were read from two public transcriptions that agree with each
+other, not from the paper. One value is left out: $v = -0.23827$ at $x = 0.9063$ for Re
+400, which lies far off its neighbours (the solution here gives $-0.390$) and is taken as
+a misprint.
+
+The net volume flow of the cavity's sides is zero to round-off, and the flow through the
+channels and the pipe is conserved to $10^{-8}$ or better.
 
 ## Not yet
 

@@ -376,9 +376,10 @@ REFUSED = {
     "transient": (
         {
             "conditions": [INLET, WALLS, OUTLET],
+            "extra": "    initial: {velocity: 0 m/s, pressure: 0 Pa}",
             "step": "{type: transient, span: {end: 1 s, step: 0.5 s}}",
         },
-        "transient",
+        "in a transient step",
     ),
 }
 
@@ -393,7 +394,7 @@ def test_refused(case: str, write_model: Callable[[str, str], Path], shared_dir:
     assert message in text
 
 
-def test_probes_read_both_fields(
+def test_probes_and_region_integrals_read_both_fields(
     write_model: Callable[[str, str], Path],
     shared_dir: Path,
     probe_rows: Callable[[Path], list[dict[str, str]]],
@@ -405,7 +406,12 @@ def test_probes_read_both_fields(
             OUTLET,
             WALLS,
         ],
-        extra="probes:\n  middle: {point: [2 cm, 5 mm]}",
+        extra=(
+            "probes:\n  middle: {point: [2 cm, 5 mm]}\n"
+            "output:\n  region_integrals:\n"
+            "    mean_pressure: {expression: pressure, operation: mean, regions: fluid}"
+        ),
+        step="{type: stationary}, {type: stationary}",
     )
     report = run(write_model("probed", text), shared_dir / "probed")
     assert report.ok and report.result is not None, report.problems
@@ -413,5 +419,7 @@ def test_probes_read_both_fields(
     assert {"velocity", "pressure"} <= set(found)
     [row] = probe_rows(shared_dir / "probed" / Path(found["pressure"].file).name)
     print(row)
+    means = [r for r in report.result.region_quantities if r.region is None]
+    assert [m.value for m in means] == pytest.approx([DROP / 2] * 2, rel=1e-8)  # once per step
     value = next(float(v) for k, v in row.items() if k.startswith("pressure"))
     assert value == pytest.approx(DROP / 2, rel=1e-8)
