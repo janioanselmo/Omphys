@@ -5,7 +5,9 @@ Closed forms, through ``omphys run`` or the backend:
 - **Parallel plates** in 1D, 2D and 3D: ``eps A U^2 / (2 d^2)``, attractive, to round-off.
 - **Two dielectrics in series**, 1D: each plate feels ``D^2 / (2 eps)`` with the permittivity
   next to it, not the force on the interface between the dielectrics; **space charge**
-  between grounded plates: ``rho^2 d^2 / (8 eps)``, outwards.
+  between grounded plates: ``rho^2 d^2 / (8 eps)``, inwards.
+- **Floating plate** left out of the physics' regions, and plates with a **thin layer**
+  between them (1D): ``Q^2 / (2 eps)`` per unit area on each face.
 - **Eccentric cylinders** (plane 2D): ``(U^2 / 2) dC/de`` with
   ``C = 2 pi eps / arccosh((a^2 + b^2 - e^2) / (2 a b))``; error of order h^2 (the circles are
   polygons), equal and opposite forces on the two cylinders.
@@ -211,6 +213,77 @@ def test_the_force_on_the_interface_between_dielectrics_is_left_out(
     result = _run(write_model("force_layers", text), shared_dir / "force_layers")
     forces = _forces(result.boundary_quantities)
     d = EPS0 * U / (1e-3 / 2.0 + 3e-3 / 5.0)
+    assert forces["x", "left"] == pytest.approx(d**2 / (2 * EPS0 * 2.0), rel=1e-9)
+    assert forces["x", "right"] == pytest.approx(-(d**2) / (2 * EPS0 * 5.0), rel=1e-9)
+
+
+FLOATING = """\
+schema_version: 1
+name: force_floating
+geometry:
+  space: 1d
+  regions: [first, plate, second]
+  boundaries: [left, right]
+  interfaces:
+    face_1: {between: [first, plate]}
+    face_2: {between: [plate, second]}
+  source:
+    primitive: interval
+    layers: {first: 1 mm, plate: 0.5 mm, second: 3 mm}
+    sides: {left: xmin, right: xmax}
+mesh: {max_size: 0.25 mm}
+materials:
+  a: {regions: [first, plate, second], properties: {relative_permittivity: 2}}
+physics:
+  es:
+    type: electrostatics
+    regions: [first, second]
+    options: {maxwell_force: conductors}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: left, electric_potential: 100 V}
+      - {type: ground, boundaries: right}
+      - {type: floating_potential, boundaries: [face_1, face_2], charge: 1e-6 C}
+studies:
+  main: {steps: [{type: stationary}]}
+"""
+
+
+def test_floating_plate_left_out_of_the_physics(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    result = _run(write_model("force_floating", FLOATING), shared_dir / "force_floating")
+    forces = _forces(result.boundary_quantities)
+    charges = {q.boundary: q.value for q in result.boundary_quantities if q.name == "charge"}
+    eps = 2 * EPS0
+    c1, c2 = eps / 1e-3, eps / 3e-3
+    held = (1e-6 + c1 * U) / (c1 + c2)
+    q1, q2 = c1 * (held - U), c2 * held  # on each face; the field pulls each one outwards
+    assert charges["face_1"] == pytest.approx(q1, rel=1e-9)
+    assert forces["x", "face_1"] == pytest.approx(-(q1**2) / (2 * eps), rel=1e-9)
+    assert forces["x", "face_2"] == pytest.approx(q2**2 / (2 * eps), rel=1e-9)
+    assert forces["x", "left"] == pytest.approx(q1**2 / (2 * eps), rel=1e-9)
+
+
+def test_force_next_to_a_thin_layer(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    text = _model(
+        "force_film",
+        "1d",
+        TWO_LAYERS,
+        "left, right",
+        [
+            _held("left"),
+            "{type: ground, boundaries: right}",
+            "{type: thin_dielectric_layer, boundaries: film, thickness: 0.1 mm, "
+            "relative_permittivity: 1}",
+        ],
+        "0.25 mm",
+        regions={"first": 2.0, "second": 5.0},
+    ).replace("  source:\n", "  interfaces: {film: {between: [first, second]}}\n  source:\n")
+    result = _run(write_model("force_film", text), shared_dir / "force_film")
+    forces = _forces(result.boundary_quantities)
+    d = EPS0 * U / (1e-3 / 2.0 + 1e-4 + 3e-3 / 5.0)
     assert forces["x", "left"] == pytest.approx(d**2 / (2 * EPS0 * 2.0), rel=1e-9)
     assert forces["x", "right"] == pytest.approx(-(d**2) / (2 * EPS0 * 5.0), rel=1e-9)
 
