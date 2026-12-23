@@ -491,7 +491,7 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
     own = str(form.field)
     space = fem.functionspace(context.mesh, ("DG", 0))
     owned = context.mesh.topology.index_map(context.mesh.topology.dim).size_local
-    h = ufl.CellDiameter(context.mesh)
+    h = context.cell_diameter
     dim = context.mesh.geometry.dim
     largest = -1.0
     for regions, coefficients in _pieces(context, form):

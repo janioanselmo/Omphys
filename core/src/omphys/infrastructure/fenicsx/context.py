@@ -959,6 +959,29 @@ class FenicsxContext:
 
         return ufl.SpatialCoordinate(self.mesh)[0]
 
+    @cached_property
+    def cell_diameter(self) -> Any:
+        """Diameter of each cell, in m, as a UFL expression.
+
+        UFL's ``CellDiameter`` on straight cells. UFL does not have it on
+        second-order cells: there it is a piecewise constant function with the
+        largest distance between two nodes of the cell.
+        """
+        import numpy as np
+        import ufl
+        from dolfinx import fem
+
+        if self.mesh.geometry.cmaps[0].degree == 1:
+            return ufl.CellDiameter(self.mesh)
+        topology = self.mesh.topology
+        cell_map = topology.index_map(topology.dim)
+        cells = np.arange(cell_map.size_local + cell_map.num_ghosts, dtype=np.int32)
+        diameter = fem.Function(fem.functionspace(self.mesh, ("DG", 0)), name="cell_diameter")
+        diameter.x.array[diameter.function_space.dofmap.list[:, 0]] = self.mesh.h(
+            topology.dim, cells
+        )
+        return diameter
+
     @property
     def quadrature(self) -> dict[str, int]:
         """Metadata of the physics' measures: the quadrature degree, if the model fixes it.

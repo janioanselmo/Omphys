@@ -38,7 +38,7 @@ geometry:
 mesh:                             # optional
   max_size: 5 mm
   min_size: 1 mm
-  geometric_order: 1              # 1 | 2
+  geometric_order: 1              # 1 | 2; 2: curved cells, see "Curved cells"
   cell_shape: simplex             # simplex | hypercube
   refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
 
@@ -613,6 +613,40 @@ mesh:
 `examples/thermal/reentrant_corner` refines the corner of an L-shaped plate,
 where the temperature gradient is unbounded.
 
+### Curved cells
+
+`mesh.geometric_order: 2` gives the cells curved edges and faces that follow the
+geometry (each edge gets a node on the curve or surface it belongs to). With the
+default, 1, a circle is a polygon, and that error, proportional to the square of
+the cell size, limits every field on it, whatever its degree:
+
+| Disc and ball, P2 | order 1 | order 2 |
+| --- | --- | --- |
+| Area, volume, length of a circle | h² | h⁴ |
+| Field, L2 error | h² | h³ |
+| Gradient, H1 error | h^1.5 | h² |
+
+Use it with `discretization.degree: 2` or more: a field of degree 1 gains little,
+and on curved cells it no longer reproduces a linear field exactly. The number of
+cells and of unknowns is that of order 1; the integrals cost more, since the
+degree of their quadrature grows. A `quadrature_degree` you fix is used as
+given: allow about 2 more than on straight cells. A geometry without curves gains nothing.
+
+- Primitives, shapes and CAD files take it, with interfaces, refinements,
+  physics on part of the regions and `mpirun`. A mesh file brings the order of its
+  own cells (see [Gmsh mesh file](#gmsh-mesh-file)).
+- Between two curved sides close to each other (a coating thinner than the
+  cells), a curved cell may fold over itself. Omphys has Gmsh repair such cells
+  (`geometry.repaired_cells` in `manifest.json`) and, if some remain, stops with
+  their place: use smaller cells there.
+- Probes find the cell from its curved shape. A probe exactly on a curved
+  boundary may still fall just outside the mesh; put it slightly inside.
+- The files hold second-order cells (`Triangle_6`, `Tetrahedron_10`): XDMF and VTK
+  then keep a P2 field without loss, and only higher degrees need the `.bp` folder.
+- The preview is drawn with straight cells in both cases.
+- Refused, with a message: STL files (their surface is flat triangles),
+  `constraints` and `surface_to_surface` radiation.
+
 ## Periodic conditions
 
 A periodic condition ties the field on some outer boundaries (the *target*) to
@@ -704,12 +738,15 @@ ordinary field of the physics' space. The formulations do not change.
   value the source gives, or the number of target nodes whose source node is
   free. The values are those at the start of the step, compared where the meshes
   of the two sides match.
-- **Target nodes that follow a prescribed source node** are reported in a note
-  too. It happens next to a corner with a fixed value when the meshes of the two
-  sides do not match there: the solver package does not carry the fixed value
-  to those nodes, and the solution near the corner, the fixed value
-  included, is less accurate (4 % off at the corner in an antiperiodic test). Mesh
-  the two sides alike, at least in the facets that touch the fixed boundary.
+- **Target nodes that follow a source node with a prescribed value** receive its
+  share as a known value, also when it changes with time. It happens next to a
+  corner with a fixed value when the meshes of the two sides do not match there, or
+  when a condition touches only the source.
+- **Accuracy on sides that do not match:** interpolating the source's values does not
+  balance the flux through the two sides facet by facet. Where a flux crosses
+  them this adds an error of a lower order than quadratic elements have (measured
+  on a sector: L² rate about 1.5 instead of 3, H¹ about 0.9 instead of 2; linear
+  elements keep theirs). Mesh the two sides alike when that matters.
 - **Refused with a message, for now:** eigenvalue steps, coupled physics,
   mixed formulations, physics with non-local terms, fields broken on contact
   interfaces.
@@ -735,7 +772,7 @@ temperature-dependent conductivity; in 3D, periodic in x and y, P2 gives 3.12
 and 1.98; a periodic strip heated by `q₀ (1 + cos αx)` or `q₀ (1 + sin αx)`
 matches the closed-form solution to 4e-3 K on a P2 mesh of 6 cm cells (wave
 amplitude 12.7 K); on a mesh file with 8 and 11 facets on the two sides the
-error is 2.4e-2 K and falls to 4.1e-3 K when both are halved. Transient (heat): with a
+error is 2.5e-3 K and falls to 5.4e-4 K when both are halved. Transient (heat): with a
 solution periodic in x that P3 holds exactly, the time rates are 0.98 (backward
 Euler) and 2.07 (Crank-Nicolson), also with k(T); the L² space rates of a
 transient MMS are 2.18 (P1) and 3.13 (P2); a decaying mode of a periodic strip
@@ -1262,14 +1299,30 @@ state_variables:
     until the end value changes by less than `coupling_tolerance` (relative to the
     variable's largest value; default 1e-8). Converged, the step is the carrier's
     θ scheme and the variable's scheme solved together at `tₙ₊₁`: backward Euler
-    order 1, Crank-Nicolson and a quasi-static carrier order 2, with no lag and no
-    stability limit from the coupling. Costs 2 to 8 solves of the field per step
+    order 1, Crank-Nicolson and a quasi-static carrier order 2, with no lag. That does
+    **not** make a fast exchange safe: see the warning below. Costs 2 to 8 solves of
+    the field per step
     (Newton starts each one from the last), recorded in `manifest.json` under
     `engine.notes` (`implicit coupling of the state variables ...: N steps, M solves`).
     It applies in every transient step of the carrier, adaptive steps and
     coupled groups included (the group is solved again as a whole); if a step
     does not settle in 50 solves the run stops (an adaptive step is retried
     smaller).
+
+  :::{warning}
+  **An exchange between a field that stores and a variable is not conserved in general**,
+  with either `coupling` (note of 23/12/2026 in ADR 0042). When the field's equation
+  gives what the variable takes (`source: "kb*y - kf*u"`, `rate: "kf*u - kb*y"`), the
+  field counts the rate by the step's scheme and the variable by its own. With backward
+  Euler the difference grows with `kb·Δt`: small when it is well below 1, and above it the
+  field stops changing at all (a flow of zero where there is one). The run measures the
+  difference and notes `WARNING: state variable ... the exchange was not conserved` when
+  it passes 5 % of the variable's largest value. Take smaller steps, or the trapezoidal
+  rule on both sides (`scheme: crank_nicolson` in the step; `scheme: implicit` and
+  `coupling: implicit` in the variable), which conserves except in its two start-up steps
+  (12 % lost at `kb·Δt = 0.5`; the warning counts them) and oscillates when `kb·Δt` is much larger than 1. For a stiff exchange solve the
+  second quantity as a field of its own (two species in a `species` physics).
+  :::
 - `scheme`: `exponential` for a rate affine in the variable (`a - b*y`, with `a`
   and `b` free of it; checked on the expression): exact for constant
   coefficients, second order otherwise and stable however stiff; `explicit`
@@ -1478,9 +1531,9 @@ physics:
 - On the same mesh, a higher degree is more accurate for smooth solutions and
   costs more unknowns: about 4 times those of P1 for P2 and 9 times for P3 in
   2D (8 and 27 in 3D). A temperature that is a polynomial of the degree, or
-  lower, is reproduced exactly.
+  lower, is reproduced exactly on straight cells.
 - The degree is not the geometry order (`mesh.geometric_order`): the cells stay
-  straight.
+  straight unless you ask for [curved cells](#curved-cells).
 - Results: the XDMF file holds the field at the mesh nodes; a field of degree 2
   or more is also written without loss to a `.bp` folder (see
   [Run a model](../how-to/run-a-model.md)). `manifest.json` records the degree
@@ -1586,8 +1639,8 @@ geometry:
 Sides are `xmin`, `xmax`, `ymin`, `ymax`, `zmin` and `zmax` (those that exist
 on the primitive). A side belongs to at most one boundary; sides not named get
 the physics' natural condition (insulated, for heat). The element size comes
-from `mesh.max_size` (see [Mesh size](#mesh-size)). Only simplex cells and
-`geometric_order: 1` are supported for now.
+from `mesh.max_size` (see [Mesh size](#mesh-size)). Only simplex cells are
+supported for now.
 
 An `interval` may be a wall of several regions: `layers` replaces `size` and
 gives each declared region its thickness, every region once, in the order of
@@ -1807,7 +1860,10 @@ geometry:
   name, number of elements).
 - Every cell must be in a region; boundary groups must lie on the outer
   surface (conditions on faces between cells come later).
-- Only first-order simplices (lines, triangles, tetrahedra) for now.
+- Only simplices (lines, triangles, tetrahedra), all of first or all of second
+  order. Second-order cells are used as they are, whatever `mesh.geometric_order`
+  says (`geometry.geometric_order` in `manifest.json` records it); asking for
+  order 2 with a file of first-order cells is an error.
 - The mesh is used as it is: `mesh.max_size` and `mesh.min_size` do not apply,
   and `mesh.refinements` are refused.
 - `omphys run` prints, and `manifest.json` records under `geometry`, the
@@ -2355,6 +2411,7 @@ varies only in space. `mesh.max_size` is required. See
 
 One file per material, at `<library folder>/<id>.yaml` (e.g.
 `data/materials/metals/copper.yaml`). Every property must cite a reference and
-give `valid_for` (RNF-04). See `data/materials/_template.yaml`. Folders searched:
+give `valid_for` (RNF-04). See `data/materials/_template.yaml`; `omphys fluid` writes the
+file of a real fluid ([how-to](../how-to/use-real-fluid-properties.md)). Folders searched:
 those given with `--materials`, then `materials/` and `data/materials/` next to
 the model file and in the current folder.

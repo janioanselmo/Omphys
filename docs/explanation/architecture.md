@@ -80,7 +80,7 @@ medido", no fim dos requisitos não funcionais.
 | RF-02 | Geometria | Importar malhas (.msh, .xdmf) e geometrias CAD em STEP, IGES, BREP e STL (OpenCASCADE, pelo Gmsh) | M | 1 | Partial | .msh (#14), STEP/IGES/BREP (#11, #43), STL (#45): `core/tests/unit/infrastructure/test_gmsh_meshfile.py`, `test_gmsh_cad.py`, `test_gmsh_stl.py`; `docs/reference/model-file.md` (Geometry source). **Falta:** ler malha `.xdmf` (`meshfile.py` aceita só `.msh`) |
 | RF-03 | Geometria | Nomear regiões e contornos por tags físicas, usados em todo o modelo | M | 1 | Done | PR #14, ADR 0014; `core/tests/unit/domain/test_geometry.py`, `core/tests/unit/domain/test_model.py`; `docs/reference/model-file.md` |
 | RF-04 | Geometria | Relatório de qualidade de malha | S | 2 | Done | `infrastructure/gmsh/quality.py` (SICN e gamma, por região, piores células, limiar 0,1 em `MESH_QUALITY_WARNING`) no manifesto (`mesh.quality`), no aviso do `omphys run` e no `omphys mesh --quality`, PR #332; `core/tests/integration/test_gmsh_mesh_quality.py`, `core/tests/unit/application/test_mesh_quality.py`, `test_heat_end_to_end.py::test_manifest_records_the_mesh_quality` |
-| RF-05 | Geometria | Refinamento local por região ou distância a uma entidade | S | 2 | Missing | Só `mesh.max_size`/`min_size` globais (#39; `core/tests/integration/test_gmsh_mesh_size.py`); `MeshSpec` diz "comes in phase 2" |
+| RF-05 | Geometria | Refinamento local por região ou distância a uma entidade | S | 2 | Done | `mesh.refinements` por região, contorno, distância e caixa #346, #355 (`core/tests/integration/test_gmsh_refinement.py`, `modules/heat/tests/integration/test_heat_mesh_refinement.py`; `docs/reference/model-file.md`) |
 | RF-06 | Geometria | Importar malhas geradas a partir de imagens (tomografia, ressonância, micro-CT) por ferramenta externa | C | 4 | Missing | Sem leitor além do `.msh` e sem guia; uma malha de imagem só entra se a ferramenta externa gravar `.msh` com grupos físicos |
 | RF-07 | Materiais | Biblioteca de materiais versionada e organizada por área, cada propriedade com unidade e referência | M | 1 | Done | PR #152; 16 materiais em `data/materials/` (5 áreas); `core/tests/unit/infrastructure/test_material_data.py`, `test_material_library.py`; `docs/reference/materials.md` |
 | RF-08 | Materiais | Propriedades constantes, tabeladas, anisotrópicas ou dependentes de variáveis (T, \|E\|, deformação) | M | 2 | Done | Tabelas #15, #54; expressões em campos #243 (ADR 0045, \|E\| por `norm(grad(V))`); tensores #259 (ADR 0048); deformação pelas leis hiperelásticas #153; `core/tests/unit/domain/test_materials_tensor.py`, `modules/electric/tests/integration/test_electric_material_expressions.py`; `docs/how-to/model-an-anisotropic-material.md` |
@@ -93,7 +93,7 @@ medido", no fim dos requisitos não funcionais.
 | RF-15 | Física | Mecânica dos sólidos: elástica linear e hiperelástica | M | 2 | Done | PRs #82, #153, #176, #209; `modules/solid/tests/integration/test_solid_mms.py`, `test_solid_hyperelastic.py`; `docs/theory/solid-mechanics.md` |
 | RF-16 | Física | Transporte de espécies (difusão, convecção, reação) | M | 3 | Done | PRs #83, #115, #118, #162; `modules/species/tests/integration/test_species_mms.py`, `test_species_kinetics.py`; `docs/theory/species-transport.md` |
 | RF-17 | Física | PDE em forma de coeficientes definida no YAML | M | 3 | Done | PRs #113, #191, #203 (ADR 0026); `modules/pde/tests/integration/test_pde_mms.py`, `test_pde_general_form.py`; `docs/reference/pde.md`, `docs/theory/pde.md` |
-| RF-18 | Física | Condições de contorno: Dirichlet, Neumann, Robin, periódica, contato entre regiões | M | 1 | Partial | Dirichlet, Neumann, Robin em todas as físicas; contato #68, #81, #161 (ADR 0020, `modules/heat/tests/integration/test_heat_contact.py`); periódica estacionária #302, #307 (ADR 0052, `modules/heat/tests/integration/test_heat_periodic.py`, `core/tests/unit/infrastructure/test_periodic_constraints.py`; `docs/reference/model-file.md`, Periodic conditions). **Falta:** periódica em passos transientes, de autovalores e acoplados (`refuse_constraints` os recusa) |
+| RF-18 | Física | Condições de contorno: Dirichlet, Neumann, Robin, periódica, contato entre regiões | M | 1 | Partial | Dirichlet, Neumann, Robin em todas as físicas; contato #68, #81, #161 (ADR 0020, `modules/heat/tests/integration/test_heat_contact.py`); periódica estacionária #302, #307 (ADR 0052, `modules/heat/tests/integration/test_heat_periodic.py`, `core/tests/unit/infrastructure/test_periodic_constraints.py`; `docs/reference/model-file.md`, Periodic conditions). Periódica transiente e vetorial #323; rotação e antiperiódico #348 (`modules/heat/tests/integration/test_heat_rotation_antiperiodic.py`). **Falta:** periódica em autovalores e em acoplados segregados; valor prescrito que um nó periódico segue em malhas não coincidentes |
 | RF-19 | Acoplamento | Aquecimento Joule, expansão térmica, propriedades dependentes de outro campo | M | 2 | Done | PRs #89, #111, #115 (ADR 0018); `modules/multiphysics/tests/integration/test_joule_mms.py`, `test_thermal_expansion.py`, `test_field_of_another_physics.py`; `docs/theory/multiphysics.md` |
 | RF-20 | Aplicação | Módulo biomédico: biocalor de Pennes, dano de Arrhenius, eletroporação, tecidos | M | 3 | Partial | Pennes e tecidos #175, dano #180, SAR #181, estase #215 (ADR 0032); `modules/bio/tests/integration/test_bioheat_mms.py`, `test_bioheat_damage.py`; `docs/theory/bioheat.md`, `docs/tutorials/rf-ablation.md`. **Falta:** eletroporação no módulo (item 4 de `modules/bio/README.md`); hoje só genérica, por σ(\|E\|) em expressão (ADR 0045) e variável de estado (ADR 0042) |
 | RF-21 | Estudo | Estacionário, transiente (passo fixo e adaptativo) e autovalores | M | 1 | Done | PRs #10, #11, #51 (ADR 0023), #108, #114 (ADR 0028), #304 (ADR 0051); `modules/heat/tests/integration/test_heat_transient.py`, `test_heat_adaptive.py`, `test_heat_eigenvalue.py`, `modules/solid/tests/integration/test_solid_modes.py`; `docs/reference/model-file.md` (Time stepping, Eigenvalue steps) |
@@ -128,7 +128,7 @@ medido", no fim dos requisitos não funcionais.
 | RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Done | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais); chave mal escrita em qualquer nível e nomes de parâmetros, opções, campos e seções com "did you mean" via difflib, lista das chaves válidas em bloco pequeno (#328; `core/tests/unit/interfaces/test_unknown_key_suggestion.py`, `core/tests/unit/domain/test_suggest.py`) |
 | RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release | Done | BSD-3-Clause (ADR 0007, `LICENSE`), `CITATION.cff`, DOIs do Zenodo por release (#190, #297) |
 
-### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026)
+### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026)
 
 Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
 e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
@@ -136,11 +136,11 @@ e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 | Grupo | Itens | Done | Partial | Missing | Atendido, só Done | Atendido, Partial = ½ |
 | --- | --- | --- | --- | --- | --- | --- |
 | RF, prioridade M | 24 | 21 | 3 | 0 | 87,5 % | 93,8 % |
-| RF, prioridade S | 7 | 5 | 1 | 1 | 71,4 % | 78,6 % |
+| RF, prioridade S | 7 | 6 | 1 | 0 | 85,7 % | 92,9 % |
 | RF, prioridade C | 3 | 0 | 1 | 2 | 0,0 % | 16,7 % |
-| RF, total | 34 | 26 | 5 | 3 | 76,5 % | 83,8 % |
+| RF, total | 34 | 27 | 5 | 2 | 79,4 % | 86,8 % |
 | RNF | 12 | 9 | 2 | 1 | 75,0 % | 83,3 % |
-| Todos | 46 | 35 | 7 | 4 | 76,1 % | 83,7 % |
+| Todos | 46 | 36 | 7 | 3 | 78,3 % | 85,9 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,

@@ -215,6 +215,9 @@ class StateVariableOutput:
         for variable, output, sampler, series in zip(
             self._variables, self._outputs, self._samplers, self._series, strict=True
         ):
+            finish = getattr(variable, "finish", None)
+            if finish is not None:
+                finish()
             function = variable.function
             self._states[state_key(self._label, variable.name)] = function
             result.files.extend(output.files)

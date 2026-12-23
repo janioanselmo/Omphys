@@ -59,7 +59,7 @@ uv run pytest -q
 ```
 
 - Conventional Commits; cada commit termina com
-  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+  `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
 - PR com `gh pr create`; o corpo termina com
   `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. **Não fazer o merge.**
 - Conflito no `CHANGELOG.md`: manter as duas entradas.
