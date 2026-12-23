@@ -2407,6 +2407,8 @@ physics:
   dimension 2 (`y = 0`). The nodes are those of the field, so elements of degree 2 also
   give the middle of the edges. Edges and faces are not given to preCICE yet: a
   `nearest-projection` mapping works as `nearest-neighbor`.
+  With several processes, preCICE takes only *read-consistent* and *write-conservative*
+  mappings.
 - **Limits.** One physics solved on its own in that step and without inertia (a solid needs
   `dynamics: quasi_static`), no mixed displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no sweep.
 - The manifest records the version of preCICE, the SHA-256 of its configuration, the

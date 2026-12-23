@@ -568,6 +568,7 @@ def _bar_configuration(dimensions: int, nodal: bool) -> str:
 
     A force per node goes through a conservative mapping between equal meshes; a traction
     and the displacement through a radial basis one, exact for linear data on any meshes.
+    Only read-consistent and write-conservative mappings work with parallel participants.
     """
 
     def mapping(direction: str, source: str, target: str, constraint: str) -> str:
@@ -579,6 +580,13 @@ def _bar_configuration(dimensions: int, nodal: bool) -> str:
             "<basis-function:thin-plate-splines /></mapping:rbf-global-direct>"
         )
 
+    if nodal:
+        to_right = mapping("write", "Left-Mesh", "Right-Mesh", "conservative")
+        at_left, at_right, force_mesh = to_right, "", "Right-Mesh"
+    else:
+        to_right = mapping("read", "Left-Mesh", "Right-Mesh", "consistent")
+        receive = '<receive-mesh name="Left-Mesh" from="Left" />'
+        at_left, at_right, force_mesh = "", receive + to_right, "Left-Mesh"
     use = '<use-data name="Force" /><use-data name="Displacement" />'
     return f"""\
 <precice-configuration>
@@ -589,22 +597,23 @@ def _bar_configuration(dimensions: int, nodal: bool) -> str:
   <provide-mesh name="Left-Mesh" /><receive-mesh name="Right-Mesh" from="Right" />
   <write-data name="Force" mesh="Left-Mesh" />
   <read-data name="Displacement" mesh="Left-Mesh" />
-  {mapping("write", "Left-Mesh", "Right-Mesh", "conservative" if nodal else "consistent")}
+  {at_left}
   {mapping("read", "Right-Mesh", "Left-Mesh", "consistent")}
 </participant>
 <participant name="Right">
   <provide-mesh name="Right-Mesh" />
   <write-data name="Displacement" mesh="Right-Mesh" />
   <read-data name="Force" mesh="Right-Mesh" />
+  {at_right}
 </participant>
 <m2n:sockets acceptor="Left" connector="Right" exchange-directory=".." />
 <coupling-scheme:serial-implicit>
   <participants first="Left" second="Right" />
   <max-time value="1" /><time-window-size value="0.25" />
-  <exchange data="Force" mesh="Right-Mesh" from="Left" to="Right" />
+  <exchange data="Force" mesh="{force_mesh}" from="Left" to="Right" />
   <exchange data="Displacement" mesh="Right-Mesh" from="Right" to="Left" />
   <max-iterations value="60" />
-  <relative-convergence-measure limit="1e-9" data="Force" mesh="Right-Mesh" />
+  <relative-convergence-measure limit="1e-9" data="Force" mesh="{force_mesh}" />
   <relative-convergence-measure limit="1e-9" data="Displacement" mesh="Right-Mesh" />
   <acceleration:constant><relaxation value="0.7" /></acceleration:constant>
 </coupling-scheme:serial-implicit>
