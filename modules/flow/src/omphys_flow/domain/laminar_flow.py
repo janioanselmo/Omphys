@@ -245,9 +245,7 @@ def flow_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     yield from _points(setup.boundary_conditions, axes)
 
 
-def _inlets(
-    conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]
-) -> Iterator[Finding]:
+def _inlets(conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]) -> Iterator[Finding]:
     """Check that each ``inlet_velocity`` gives components or a normal velocity, not both."""
     for index, condition in enumerate(conditions):
         if str(condition.type) != "inlet_velocity":
@@ -283,9 +281,7 @@ def _stresses(conditions: tuple[BoundaryCondition, ...]) -> Iterator[Finding]:
             taken[boundary] = condition.type
 
 
-def _points(
-    conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]
-) -> Iterator[Finding]:
+def _points(conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]) -> Iterator[Finding]:
     """Check that there is at most one ``pressure_point``, with every coordinate."""
     found = [(i, c) for i, c in enumerate(conditions) if str(c.type) == "pressure_point"]
     for index, condition in found:

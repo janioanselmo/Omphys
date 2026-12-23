@@ -629,9 +629,7 @@ def _write(
     monitor.observe(function)
     sampler = None if points is None else ProbeOutput(output_dir, stem, points, name, unit)
     first = name == str(setup.interface.variables[0].name)
-    series = RegionSeries(
-        model, context, setup, name, unit, output_dir, stem, integrals=first
-    )
+    series = RegionSeries(model, context, setup, name, unit, output_dir, stem, integrals=first)
     with (
         FieldOutput(
             output_dir, stem, function.function_space, name, model.output.formats

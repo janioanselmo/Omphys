@@ -390,7 +390,9 @@ class FlowFenicsxFormulation:
             If the prescribed velocities have a net flow, or a ``pressure_point`` is
             given where a boundary already fixes the pressure.
         """
-        point = next((c for c in setup.boundary_conditions if str(c.type) == "pressure_point"), None)
+        point = next(
+            (c for c in setup.boundary_conditions if str(c.type) == "pressure_point"), None
+        )
         if not _constant_pressure_is_free(context, forms):
             if point is not None:
                 msg = (
@@ -462,7 +464,7 @@ class FlowFenicsxFormulation:
 
 
 def _component(space: Any, index: int) -> tuple[Any, Any]:
-    """Function on the collapsed space of one velocity component, and its map to ``space``."""
+    """Return a function on one velocity component's space, and its map to ``space``."""
     import numpy as np
     from dolfinx import fem
 
@@ -476,9 +478,7 @@ def _zero_component(context: FenicsxContext, space: Any, index: int, facets: Any
 
     sub = space.sub(index)
     zero, _ = _component(space, index)
-    dofs = fem.locate_dofs_topological(
-        (sub, zero.function_space), context.dimension - 1, facets
-    )
+    dofs = fem.locate_dofs_topological((sub, zero.function_space), context.dimension - 1, facets)
     return fem.dirichletbc(zero, dofs, sub)
 
 

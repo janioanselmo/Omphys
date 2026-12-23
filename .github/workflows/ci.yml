@@ -129,7 +129,7 @@ jobs:
           environment-file: conda-lock.yml
           environment-name: omphys
           cache-environment: true
-      - run: pip install -e "./core[uq]" -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio
+      - run: pip install -e "./core[uq]" -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/flow -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio
       - run: python -m pytest -m integration -q
       - name: Integration tests with MPI (2 processes)
         # One mpirun per test folder: in a single run of ~880 tests both processes aborted inside

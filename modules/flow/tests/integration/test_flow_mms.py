@@ -101,7 +101,7 @@ def _errors(path: Path, case: str) -> tuple[list[float], int]:
     assert isinstance(step, Stationary)
     context = FenicsxContext(model, mesh, setup, step)
     forms = FLOW_FENICSX.fields(context, setup)
-    V = forms.spaces[0]
+    V = forms.spaces[0]  # noqa: N806
     assert forms.constant is None  # the side "fed" is open
 
     x = ufl.SpatialCoordinate(context.mesh)
@@ -147,9 +147,7 @@ def _errors(path: Path, case: str) -> tuple[list[float], int]:
         float(np.sqrt(comm.allreduce(fem.assemble_scalar(fem.form(s * weight * dx)), op=MPI.SUM)))
         for s in squares
     ]
-    unknowns = sum(
-        W.dofmap.index_map.size_global * W.dofmap.index_map_bs for W in forms.spaces
-    )
+    unknowns = sum(W.dofmap.index_map.size_global * W.dofmap.index_map_bs for W in forms.spaces)
     return errors, unknowns
 
 
