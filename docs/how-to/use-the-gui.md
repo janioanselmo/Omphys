@@ -2,9 +2,9 @@
 
 `omphys-gui` (import `omphys_gui`) is the desktop interface of Omphys planned in
 [ADR 0036](../adr/0036-own-graphical-interface.md): PySide6 (Qt) and PyVista. It is a
-**preview**: milestone M1 of that ADR (build, validate and run a model) and the first part of
-M2 (the fields of a run) are in, and it is published to try it and to collect problems; plots,
-probes, animations and sweeps come with the rest of M2, the first full release of the GUI. See
+**preview**: milestone M1 of that ADR (build, validate and run a model) and most of M2 (the
+fields of a run, plots, probes and animations) are in, and it is published to try it and to
+collect problems; sweeps come with the rest of M2, the first full release of the GUI. See
 [Known limitations](#known-limitations) and [Report a problem](#report-a-problem).
 
 What it does now:
@@ -35,8 +35,9 @@ What it does now:
   edited; an unnamed CAD face gets a selector that takes exactly that face (see
   [The geometry and the 3D view](#the-geometry-and-the-3d-view));
 - **shows the results** when a run ends, or those of an earlier run: each field at each step,
-  clipped, sliced or deformed by the displacement, with its unit on the colour bar (see
-  [The results](#the-results));
+  clipped, sliced or deformed by the displacement, with its unit on the colour bar; plots
+  over a line and of the probes, tables of the flows, reactions and modes, all exported as
+  CSV; and animations of the steps and of the mode shapes (see [The results](#the-results));
 - keeps a **Log** of what it did.
 
 ## The geometry and the 3D view
@@ -113,6 +114,26 @@ for a vector, over all its components. The two are equal for elements of degree 
 hold the values at the mesh vertices, so a field of degree 2 may have a slightly larger range in
 the manifest, reached between them. A mode shape has no unit: only its shape means something.
 
+**Pages.** Beside the *Picture* there are three more pages, which need no OpenGL:
+
+| Page | What it shows |
+| --- | --- |
+| *Line plot* | the field, component and step chosen above, along a segment: an axis through the middle of the geometry, a line probe of the model, or any two points (`0, 50 mm, 0`; m when no unit is given). It is interpolated between the values at the mesh vertices, so it is not exact between them, least of all for a field of degree 2; points outside the geometry leave a gap |
+| *Probes* | the model's `probes`, from the CSV files the solver wrote: its own values, whatever the degree. Point probes are drawn over time, one curve each; a line probe along its length, at the instant chosen |
+| *Quantities* | the tables of the run's `manifest.json`: flows, reactions and other boundary quantities, region quantities, modes (double-click one to see its shape) and the range of each probe. A cell shows six digits, its tooltip all of them |
+
+The mouse over a plot reads its values; *Table* lists them instead; *Export CSV...* writes that
+table with every digit and the units in its header. A single instant is shown as a table.
+
+**Animation.** The slider goes through the steps, and *Play* shows them one after another and
+starts again at the end. First it reads every step once to find the range of the field over all
+of them, which the colours (and the vertical axis of a line plot) then keep, so a colour means
+the same at every step: *Same colours at all steps* does this without playing. The manifest
+cannot give that range, it has the last instant only. A large model plays slower than the speed
+asked for, since each step must be read and drawn; steps are kept in memory up to 512 MB. For a
+mode of vibration or buckling, *Play* swings the shape to both sides instead; its colours stay
+those of the largest displacement, and neither its size nor its speed is the real one.
+
 **The files it reads.** The view reads the VTK files (`.pvd`), not XDMF, the engine's default:
 the VTK library installed with the GUI has no reader for the XDMF files Omphys writes. So,
 before a run, the GUI adds `vtk` to the model's `output.formats`, keeps the formats already
@@ -121,8 +142,8 @@ turns this off; the model is then left as it is. An empty list (`formats: []`, n
 is always left alone, and so is a model with a `sweep:` block: write `output: {formats: [vtk]}`
 in it to look at its points.
 
-**Without OpenGL** the picture is missing, but the fields, the steps and the values under the
-view still work.
+**Without OpenGL** the picture is missing, but the plots, the tables, the steps and the values
+under the view still work.
 
 ## The engine
 
@@ -198,9 +219,9 @@ From the repository, with the development environment: `uv sync`, then
 
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
-- **Results:** the fields only. Plots over a line or in time, probes, boundary quantities and
-  animations are not there yet: their tables (`.csv`) and `manifest.json` are in the results
-  folder. XDMF files open in [ParaView](https://www.paraview.org) (reader *XDMF3*). Large
+- **Results:** no probe at a point typed or clicked after the run (put it in the model's
+  `probes`, or draw a line through it), no plot of a region quantity over time (its table,
+  `*_regions.csv`, is in the results folder) and no video export. XDMF files open in [ParaView](https://www.paraview.org) (reader *XDMF3*). Large
   results take a while to appear: the files are text (some 15 s for 400 000 cells).
 - **Sweeps:** a model with a `sweep:` block runs (`omphys sweep`), but the sweep is set up
   in the YAML, not in a form, and its table is not shown.
@@ -252,7 +273,12 @@ problem to report.
 9. **Results:** the *Results* tab opened by itself with the temperature and a colour bar in K.
    Choose another field and another step; *Section → Clip* and move the slider. Then open and run
    `examples/solid/cantilever/model.yaml` and tick *Deformed, scale*: the beam bends down. The
-   log says that `vtk` was added to the model's output formats.
+   log says that `vtk` was added to the model's output formats. In *Line plot* the
+   displacement grows along the beam; in *Probes*, *displacement y along axis* is the same
+   curve pointing down; in *Quantities* the `reaction_force_y` at `clamped` is 1000 N/m. *Export CSV...* opens in a spreadsheet. Run
+   `examples/thermal/ramped_wall/model.yaml` and press *Play*: the wall warms up and the colour
+   bar does not change. Run `examples/solid/cantilever_modes/model.yaml` and press *Play*: the
+   beam swings.
 10. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).

@@ -1,21 +1,22 @@
 # omphys-gui (preview)
 
 The desktop interface of [Omphys](https://github.com/janioanselmo/Omphys), an open source
-multiphysics simulator: build, validate and run a model, and look at its fields. PySide6 (Qt) for the windows,
+multiphysics simulator: build, validate and run a model, and look at its fields and plots. PySide6 (Qt) for the windows,
 PyVista for the 3D view, Gmsh for the geometry preview.
 
-**This is a preview** (ADR 0036, milestone M1 and the first part of M2). It is meant to be
+**This is a preview** (ADR 0036, milestone M1 and most of M2). It is meant to be
 tried and to collect problems before the first full release of the GUI (after milestone M2).
 What it does and what it does not do yet:
 
 | Works now | Not yet (milestone M2 and later) |
 | --- | --- |
-| open and save `model.yaml`, keeping its comments and order | plots, probes and animations of the results (the tables are in the results folder) |
+| open and save `model.yaml`, keeping its comments and order | a table and plots of a parametric sweep |
 | forms generated from the installed modules, with units | parametric sweeps set up from the GUI (a `sweep:` block runs) |
 | live validation, problems on the tree, the form and a panel | selecting faces with a rectangle; proposing interfaces |
 | geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, 3D view, picking by click or by name | a signed Windows installer (`.exe`) |
 | runs in the engine (native, WSL or Docker), progress, abort | |
 | results: fields by step or mode, clip, slice, deformed shape, arrows, colour bar with the unit | |
+| plots over a line and of the probes, tables of flows, reactions and modes, CSV export, animation of the steps and of the modes | |
 
 ## Install
 
@@ -53,12 +54,12 @@ From the repository: `uv sync`, then `uv run omphys-gui examples/bio/muscle_slab
 
 - `omphys_gui.model`: the document (round-trip YAML with `ruamel.yaml`), the model tree,
   the forms, validation, runs, the geometry (preview data, picks, selector proposals), the
-  index of a run's results and the OpenGL check. No Qt, PyVista or VTK (an import-linter contract), so it is tested in
+  index of a run's results, the numbers behind its plots and tables, and the OpenGL check. No Qt, PyVista or VTK (an import-linter contract), so it is tested in
   the normal unit job.
 - `omphys_gui.qt`: the main window and its panels (PySide6). Tested with pytest-qt under
   `QT_QPA_PLATFORM=offscreen` (marker `qt`, CI job *GUI*).
 - `omphys_gui.view3d`: the 3D views (PyVista, pyvistaqt): the results (`results`, no Qt, and
-  `results_widget`), the geometry preview, picking by click and from the list of names. The preview itself runs `api.preview` in a separate
+  `results_widget`, with the plots and tables of `results_pages`), the geometry preview, picking by click and from the list of names. The preview itself runs `api.preview` in a separate
   process (`omphys_gui.model.preview_job`): Gmsh starts only in a main thread; the OpenGL
   check runs `omphys_gui.view3d.glprobe` in another, since a too old OpenGL may end the
   process that tries it.
