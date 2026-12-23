@@ -144,6 +144,7 @@ def sweep_model(
     restart: bool = False,
     on_point: Callable[[PointOutcome], None] | None = None,
     progress: ProgressReporter | None = None,
+    design: Sweep | None = None,
 ) -> SweepReport:
     """Validate a model and every point of its sweep, solve the points, tabulate the results.
 
@@ -181,6 +182,9 @@ def sweep_model(
         Receives ``sweep_start``, a ``point_end`` per point (skipped ones
         included), the problems as ``error`` and ``done`` last (ADR 0036 §5).
         The runner sends ``point_start`` and the events of each point's run.
+    design : Sweep, optional
+        The points to solve instead of the model's ``sweep`` block (a
+        sensitivity study, ADR 0058).
 
     Returns
     -------
@@ -205,6 +209,7 @@ def sweep_model(
         restart=restart,
         on_point=on_point,
         events=events,
+        design=design,
     )
     for problem in report.problems:
         events.emit("error", problem_event(problem))
@@ -237,12 +242,13 @@ def _sweep_model(
     restart: bool,
     on_point: Callable[[PointOutcome], None] | None,
     events: ProgressReporter,
+    design: Sweep | None,
 ) -> SweepReport:
     """Body of :func:`sweep_model`; problems go to ``events`` from there."""
     validation = validate_model(path, reader, catalog, materials, couplings)
     if not validation.ok or validation.model is None:
         return SweepReport(validation, output_dir, problems=validation.problems)
-    sweep = validation.sweep
+    sweep = validation.sweep if design is None else design
     if sweep is None:
         problem = Problem(
             "the model has no sweep block; add one to sweep its parameters (ADR 0031), "
