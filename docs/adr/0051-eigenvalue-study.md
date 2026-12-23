@@ -320,6 +320,12 @@ solver does stop with an error), and that buckling step is refused with a messag
 and `K − sM` is singular for every `s`; MUMPS' factorisation still gives the right modes,
 with or without its null-pivot detection (compared on several meshes and units).
 
+**2026-12-23, PR 2 (second-order `pde`).** As decided in section 4, for `eigenfrequency`
+steps. The transient side (generalized-α, with `d_a` as its damping form) is left for a
+later PR and stays refused by `omphys validate`. Every eigenvalue step now checks the
+symmetry of its matrix, not only those that take a tangent: a linear operator with
+convection was given to the symmetric solver, which returned wrong rates without a warning.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):
