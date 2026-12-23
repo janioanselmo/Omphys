@@ -232,7 +232,8 @@ def test_first_mode_shape_and_mass_normalisation(
 
     normalise_mode(vector, m, Normalization.MAX)
     mode = fem.Function(forms.space)
-    vector.copy(mode.x.petsc_vec)
+    # not mode.x.petsc_vec, which waits for the cyclic collector: the form below holds mode
+    mode.x.array[: vector.getLocalSize()] = vector.array_r
     mode.x.scatter_forward()
     x = ufl.SpatialCoordinate(context.mesh)
     exact = ufl.as_vector([ufl.sin(ufl.pi * x[0] / (2 * L)), 0])
