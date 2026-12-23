@@ -45,13 +45,28 @@ Measured with 4.15.2, opening each file with `gmsh.open`:
 | `.inp` | written, not read: `syntax error` |
 | `.vtk` | nodes and cells of orders 1 and 2 are right, but the arrays of the cells are lost with no message: a file with materials 1 and 2 gives one entity |
 | `.vtu` | `syntax error` |
-| `.bdf` | free, small and large fields, orders 1 and 2 and exponents such as `1.5-1` are right, and each entity has the number of the property (PID). Lost with no message: `CTRIAR` and `CPLSTN3` elements, and `INCLUDE`. A grid point in another coordinate system (`CP`) is taken as if it were in the basic one |
+| `.bdf` | free, small and large fields are right in the common cases, and each entity has the number of the property (PID); wrong with no message in the cases below |
 | ANSYS Fluent `.msh` | `syntax error` |
+
+Nastran files that Gmsh 4.15.2 reads wrongly with no message (all measured):
+
+| In the file | What Gmsh gives |
+| --- | --- |
+| a second-order tetrahedron in large fields (`CTETRA*`) | a first-order one |
+| a second-order tetrahedron without some of its middle nodes | a first-order one |
+| a blank PID in small fields, in a `CTRIA3` that has the angle after its nodes | the PID is the first node, and the angle is the last node |
+| the real number `+1.5` | 0 |
+| a grid point in another coordinate system (`CP`, or `GRDSET`) | its coordinates as if they were in the basic one |
+| `CTRIAR`, `CPLSTN3`, `CTRAX3`, `CTRIAX6`, `CTUBE`, `CONROD` | nothing: the elements are lost |
+| `CBEAM3`, a line of three nodes | a line of two |
+| `INCLUDE`; cards in lower case; fields separated by tabs | nothing: the data is lost |
+| the same grid point twice | the last one |
+| cards after `ENDDATA` | they are read |
 
 ## Decision
 
 1. **meshio is not used.**
-2. **Our own small readers** for Abaqus and VTK, in `infrastructure/io/meshes/`. They return
+2. **Our own small readers** for Abaqus, Nastran and VTK, in `infrastructure/io/meshes/`. They return
    points, simplices and named groups. `infrastructure/gmsh/imported.py` puts them into a
    Gmsh model with physical groups, and everything after that is what a `.msh` file has:
    names, checks, quality, preview, orders 1 and 2, folded cells, MPI.
@@ -64,6 +79,7 @@ Measured with 4.15.2, opening each file with `gmsh.open`:
 | Format | Regions | Boundaries | Refused |
 | --- | --- | --- | --- |
 | Abaqus `.inp` | element sets (`ELSET`) | element sets of facets; `*SURFACE` with `S1` to `S4`, `SPOS` or `SNEG` | elements that are not simplices of order 1 or 2; several parts or instances, or one that is moved; data in other files; any keyword not in the list of the reader |
+| Nastran `.bdf`, `.nas` | property numbers (PID) of the cells | property numbers of elements one dimension lower | elements that are not simplices of order 1 or 2; grid points in a coordinate system other than the basic one; rigid elements; `INCLUDE`; replicated cards; any other card not in the list of the reader |
 | VTK `.vtk`, `.vtu` | values of an integer cell array | values of the same array on cells one dimension lower | other cells; grids that are not unstructured; files with several integer arrays, until `cell_data` names one |
 
 A node set does not say which facets it means (the facet across a corner may have all its
@@ -75,20 +91,32 @@ VTK reads its own files: it is BSD-3-Clause (class 1), is maintained, and is alr
 engine's environment with PyVista. Without it, a message says to install it. No dependency
 is added.
 
-**Nastran** comes next, through Gmsh's reader, which keeps the properties, with a check of ours
-that refuses the cards it loses and coordinate systems other than the basic one.
+**Nastran groups are numbers.** The format has no names for the properties. Some pre-processors
+write them in comments, each in its own way, and we have no published convention to follow, so
+the comments are not read and the group is the PID, as with VTK. A property of
+bars (2D) or of shell elements (3D) on the facets of the cells is the way to name a boundary. An element
+without a PID has its own number as PID, which is the default of the format.
+
+Gmsh's reader was the first plan for Nastran, with a check of ours for the cards it loses. The
+cases above change nodes, coordinates and properties, not only counts, so the check would have
+had to read every field: it would have been the reader. Gmsh is the independent comparison in the
+tests, on the files it reads right.
+
 **ANSYS** files are refused: we have no reader that we could check. The message says to save
 the mesh in one of the formats above.
 
 ## Verification
 
-- The same mesh of two solids written by Gmsh to `.msh`, `.inp`, `.vtk` and (through VTK)
-  `.vtu`: the same cells, regions and boundaries, node by node, for orders 1 and 2.
+- The same mesh of two solids written by Gmsh to `.msh`, `.inp`, `.bdf` (large fields),
+  `.vtk` and (through VTK) `.vtu`: the same cells, regions and boundaries, node by node, for
+  orders 1 and 2.
 - Heat conduction and elasticity on it, with two materials: the same solution as with the
-  `.msh` to 1e-10 and 1e-8, serial and in parallel.
+  `.msh` to 1e-10 and 1e-8 (Nastran, which Gmsh writes with 10 digits: 1e-8 and
+  1e-7), serial and in parallel.
+- Nastran files in free, small and large fields: the same nodes, elements and properties as Gmsh's
+  reader gives, label by label (not in large fields for order 2, which Gmsh misreads).
 - One file per format written by hand (`core/tests/data/meshes`), the `.inp` with a part, an
-  instance, internal sets, surfaces and a step; its sets go
-  over several blocks of elements, the case that meshio misreads.
+  instance, internal sets, surfaces and a step; its sets go over several blocks of elements, the case that meshio misreads.
 
 ## Alternatives considered
 
@@ -101,7 +129,8 @@ the mesh in one of the formats above.
 
 ## Consequences
 
-- The readers are ours to maintain: about 350 lines for Abaqus and 150 for VTK.
+- The readers are ours to maintain: about 350 lines for Abaqus, 190 for
+  Nastran and 150 for VTK.
 - Files with a keyword we did not foresee are refused until it is added to the list; the
   message says which keyword, and that it can be taken out if it does not change the mesh.
 - `IMAGE_BASED_MESHES` can use the same way in.
