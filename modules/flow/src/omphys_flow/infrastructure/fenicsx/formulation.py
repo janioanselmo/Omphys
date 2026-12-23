@@ -80,6 +80,7 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
 )
 from omphys.infrastructure.fenicsx.fields import FieldForms
+from omphys.infrastructure.fenicsx.nonlinear import MAX_PSEUDO_STEPS
 from omphys_flow.domain import components
 
 VELOCITY = "velocity"
@@ -96,6 +97,13 @@ KERNEL = 1.0e-10
 """Free rows of the gradient of a constant pressure, relative to all, taken as zero."""
 NET_FLOW_TOLERANCE = 1.0e-3
 """Largest net flow of the data of a closed domain, relative to the flow through its sides."""
+
+
+ADVICE = (
+    "a finer mesh, a lower Reynolds number (the flow may have no stable steady state at this "
+    f"one) or more continuation steps (solver.max_iterations above {MAX_PSEUDO_STEPS})"
+)
+"""What to try when a stationary Navier-Stokes solve does not converge."""
 
 
 class FlowFenicsxFormulation:
@@ -188,6 +196,7 @@ class FlowFenicsxFormulation:
                 return [rho * ufl.dot(ufl.dot(ufl.grad(w), w), v) * dx, None]
 
             forms.nonlinear = convection
+            forms.advice = ADVICE
         self._pressure_level(context, setup, forms)
         self._describe_free_boundaries(context, setup)
         if setup.initial_conditions:

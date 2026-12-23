@@ -27,8 +27,8 @@ $$
 | $\mu$ | dynamic viscosity | Pa·s | `dynamic_viscosity` (material, $> 0$) |
 | $\mathbf{f}$ | body force | N/m³ | source `body_force` (`force_density_x`, ...), or `gravity` (`acceleration_x`, ...), $\rho \mathbf{g}$ |
 
-The option `inertia: "false"` leaves out the left-hand side (Stokes flow), for a Reynolds
-number $\mathrm{Re} = \rho U L / \mu$ well below 1. Write the choice between quotes.
+The option `inertia: false` leaves out the left-hand side (Stokes flow), for a Reynolds
+number $\mathrm{Re} = \rho U L / \mu$ well below 1.
 
 The models are `2d` (plane; quantities per metre of depth), `3d` and `2d_axisymmetric`
 without swirl, whose components are $u_r$ and $u_z$. There, $u_r = 0$ is imposed on the
@@ -80,8 +80,8 @@ $Q / |\Omega|$ in the continuity equation.
 ## Weak form and solution
 
 The velocity is of degree $k = 2$ (or 3) and the pressure of degree $k - 1$, both
-continuous (Taylor-Hood, inf-sup stable). Ask for it: `discretization: {degree: 2}`. Find
-$(\mathbf{u}, p)$ such that, for every $(\mathbf{v}, q)$ with $\mathbf{v} = 0$ where the
+continuous (Taylor-Hood, inf-sup stable). $k = 2$ is the default; `discretization:
+{degree: 3}` asks for the other. Find $(\mathbf{u}, p)$ such that, for every $(\mathbf{v}, q)$ with $\mathbf{v} = 0$ where the
 velocity is given,
 
 $$
@@ -104,7 +104,9 @@ towards the steady state and then tries it again; the manifest says so
 (`newton_continued`, `newton_pseudo_steps`). In the lid-driven cavity with 40 cells per side
 Newton's method alone converged up to Re 1250 (15 iterations), and the continuation solved
 Re 1500, 2000 and 3200, with 117 to 135 iterations. Those runs show that a solution is
-found, not that the mesh resolves it.
+found, not that the mesh resolves it. If the continuation fails too, refine the mesh or
+lower the Reynolds number: above some value a flow has no stable steady state. The
+continuation takes at most 100 pseudo-time steps, or `solver.max_iterations` if that is more.
 
 ## Outputs
 
