@@ -1391,6 +1391,7 @@ def _output(doc: OutputDoc) -> OutputSettings:
         tuple(OutputFormat(name) for name in doc.formats),
         acceleration=doc.acceleration,
         region_aggregates=(aggregates,) if isinstance(aggregates, str) else tuple(aggregates),
+        boundary_series=doc.boundary_series,
     )
 
 

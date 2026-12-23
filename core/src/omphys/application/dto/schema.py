@@ -772,7 +772,9 @@ class OutputDoc(_Strict):
     each region go to the run manifest, or ``all`` for every one (ADR 0040);
     those of solved fields at every instant written, to ``<stem>_regions.csv``
     (ADR 0041). ``region_integrals`` maps names to expressions integrated over
-    regions at the same instants (ADR 0041).
+    regions at the same instants (ADR 0041). ``boundary_series: true`` also gives the
+    boundary quantities (flows, forces) of transient steps at every instant written, in
+    ``<stem>_boundaries.csv`` and the run manifest.
     """
 
     formats: Annotated[list[FormatName], BeforeValidator(_as_list), OneOrList] = Field(
@@ -781,6 +783,7 @@ class OutputDoc(_Strict):
     acceleration: bool = False
     region_aggregates: Literal["all"] | list[str] = Field(default_factory=list)
     region_integrals: dict[str, RegionIntegralDoc] = Field(default_factory=dict)
+    boundary_series: bool = False
 
 
 # --------------------------------------------------------------------------- state variables

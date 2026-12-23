@@ -81,7 +81,7 @@ axis. dolfinx is imported inside the functions.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -120,6 +120,17 @@ def boundary_reactions(
         If the field is a vector and no valid component is given, or a
         component is given for a scalar field.
     """
+    return prepare_boundary_reactions(context, residual, bcs, component)()
+
+
+def prepare_boundary_reactions(
+    context: FenicsxContext, residual: Any, bcs: Sequence[Any], component: int | None = None
+) -> Callable[[], list[tuple[str, float]]]:
+    """Return a function that evaluates :func:`boundary_reactions` (same parameters).
+
+    The forms are compiled and the degrees of freedom found once, here; each call uses the
+    current values of the functions and constants of ``residual`` (collective).
+    """
     import numpy as np
     import ufl
     from dolfinx import fem, la
@@ -142,9 +153,6 @@ def boundary_reactions(
         flags.x.scatter_reverse(la.InsertMode.add)
         return flags.x.array[: owned * size].reshape(owned, size)[:, c] > 0
 
-    assembled = fem.assemble_vector(context.form(residual))
-    assembled.scatter_reverse(la.InsertMode.add)
-    reaction = -assembled.array[: owned * size].reshape(owned, size)[:, c]
     fixed = owned_indicator(
         np.concatenate([bc.dof_indices()[0] for bc in bcs]) if bcs else np.array([], np.int32)
     )
@@ -161,20 +169,29 @@ def boundary_reactions(
     takers[lone] = on[lone]  # fixed off every essential boundary: its named boundaries
     takers &= fixed[:, None]
     counts = np.maximum(takers.sum(axis=1), 1)
-    shares = np.where(takers, (reaction / counts)[:, None], 0.0).sum(axis=0)
-    shares = comm.allreduce(shares, op=MPI.SUM)
 
     one = fem.Function(space)
     one.x.array[c::size] = 1.0  # 1, or the unit vector of the component
-    values = []
-    for index, name in enumerate(names):
-        flow = float(shares[index])
-        part = _boundary_part(context, residual, name)
-        if part is not None:
-            local = fem.assemble_scalar(context.form(ufl.action(part, one)))
-            flow += float(comm.allreduce(float(local), op=MPI.SUM))
-        values.append((str(name), flow))
-    return values
+    form = context.form(residual)
+    parts = [_boundary_part(context, residual, name) for name in names]
+    prescribed = [None if p is None else context.form(ufl.action(p, one)) for p in parts]
+
+    def evaluate() -> list[tuple[str, float]]:
+        assembled = fem.assemble_vector(form)
+        assembled.scatter_reverse(la.InsertMode.add)
+        reaction = -assembled.array[: owned * size].reshape(owned, size)[:, c]
+        shares = np.where(takers, (reaction / counts)[:, None], 0.0).sum(axis=0)
+        shares = comm.allreduce(shares, op=MPI.SUM)
+        values = []
+        for index, (name, part) in enumerate(zip(names, prescribed, strict=True)):
+            flow = float(shares[index])
+            if part is not None:
+                local = fem.assemble_scalar(part)
+                flow += float(comm.allreduce(float(local), op=MPI.SUM))
+            values.append((str(name), flow))
+        return values
+
+    return evaluate
 
 
 def _component(space: Any, component: int | None) -> tuple[int, int]:
@@ -261,6 +278,16 @@ def interface_reactions(
         the model's interfaces. Only interfaces with both regions among the
         context's (for a continuity group of a broken field, those inside it).
     """
+    return prepare_interface_reactions(context, residual, bcs, component)()
+
+
+def prepare_interface_reactions(
+    context: FenicsxContext, residual: Any, bcs: Sequence[Any], component: int | None = None
+) -> Callable[[], list[tuple[str, str, str, float]]]:
+    """Return a function that evaluates :func:`interface_reactions` (same parameters).
+
+    As :func:`prepare_boundary_reactions`: the forms are compiled once, here.
+    """
     import ufl
     from dolfinx import fem, la
     from mpi4py import MPI
@@ -282,7 +309,7 @@ def interface_reactions(
     fixed.x.scatter_forward()
     is_fixed = fixed.x.array > 0
     owned = space.dofmap.index_map.size_local * size  # unrolled
-    values = []
+    sides: list[tuple[str, str, str, Any]] = []
     inside = set(context.regions())
     for boundary in context.model.geometry.boundaries:
         if boundary.sides is None or str(boundary.name) not in context.meshed.interface_tags:
@@ -301,7 +328,42 @@ def interface_reactions(
             chi = fem.Function(regions)
             chi.x.array[context.cell_tags.find(context.region_tag(side))] = 1.0
             chi.x.scatter_forward()
-            local = fem.assemble_scalar(context.form(ufl.replace(cells, {test: chi * phi})))
-            flow = -float(comm.allreduce(float(local), op=MPI.SUM))
-            values.append((str(boundary.name), str(side), str(other), flow))
-    return values
+            form = context.form(ufl.replace(cells, {test: chi * phi}))
+            sides.append((str(boundary.name), str(side), str(other), form))
+
+    def evaluate() -> list[tuple[str, str, str, float]]:
+        return [
+            (name, leaves, enters, -float(comm.allreduce(float(fem.assemble_scalar(f)), MPI.SUM)))
+            for name, leaves, enters, f in sides
+        ]
+
+    return evaluate
+
+
+class Reactions:
+    """The consistent flows of one residual, prepared at the first use of each component.
+
+    For the evaluation at every output instant of a step, whose residual is one UFL form
+    with values that change.
+
+    Parameters
+    ----------
+    context, residual, bcs
+        As for :func:`boundary_reactions`.
+    """
+
+    def __init__(self, context: FenicsxContext, residual: Any, bcs: Sequence[Any]) -> None:
+        self._given = (context, residual, bcs)
+        self._prepared: dict[int | None, tuple[Any, Any]] = {}
+
+    def __call__(
+        self, component: int | None = None
+    ) -> tuple[list[tuple[str, float]], list[tuple[str, str, str, float]]]:
+        """Return the :func:`boundary_reactions` and :func:`interface_reactions` of now."""
+        if component not in self._prepared:
+            self._prepared[component] = (
+                prepare_boundary_reactions(*self._given, component),
+                prepare_interface_reactions(*self._given, component),
+            )
+        boundaries, interfaces = self._prepared[component]
+        return boundaries(), interfaces()
