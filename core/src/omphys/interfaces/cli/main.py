@@ -62,6 +62,7 @@ from omphys.interfaces.api import (
     validate,
     verify,
 )
+from omphys.interfaces.cli.uq import uq_command
 
 app = typer.Typer(
     name="omphys",
@@ -420,6 +421,9 @@ def sweep_command(
     typer.echo(f"    summary in {report.output_dir}: sweep.csv, sweep.json")
     if not report.ok:
         raise typer.Exit(code=1)
+
+
+app.command(name="uq")(uq_command)
 
 
 @app.command(name="verify")

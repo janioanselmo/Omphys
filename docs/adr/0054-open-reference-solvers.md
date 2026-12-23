@@ -137,3 +137,64 @@ high order, AMR) are the next candidates (ticket `OPEN_REFERENCE_SOLVERS`).
 - **Weekly check:** a second job of `open-reference.yml` (`open_reference_check.py --tool
   ngsolve`), three solves of order 8, about 15 s. The same version gave the same numbers on
   Windows and Linux to 2e-12, so the tool's own tolerance is scikit-fem's, 1e-7.
+
+## Note (2026-12-23): FESTIM, a reference for hydrogen transport (`HYDROGEN_REFERENCE_FESTIM`)
+
+- **Licence and version**, checked 2026-12-23 (ADR 0050, rule 10): FESTIM is Apache-2.0
+  ([repository](https://github.com/festim-dev/FESTIM)); the current release is 2.2 (2026-11-10,
+  on dolfinx). The comparison uses **1.4.2**, because the V&V book was made with 1.4, which runs on
+  the legacy FEniCS 2019.1 and therefore shares less code with Omphys than 2.2 would. Nothing of
+  FESTIM is copied or distributed, so no licence notice is due; copying code later would require one.
+- **Citation:** R. Delaporte-Mathurin et al., "FESTIM: An open-source code for hydrogen transport
+  simulations", *International Journal of Hydrogen Energy* 63, 786–802, 2024,
+  [DOI 10.1016/j.ijhydene.2024.03.184](https://doi.org/10.1016/j.ijhydene.2024.03.184). The cases:
+  R. Delaporte-Mathurin, J. Santana, V. Kulagin, *FESTIM V&V book*, MIT, 2024,
+  [hdl 1721.1/156690.3](https://hdl.handle.net/1721.1/156690.3) (text CC BY 3.0 US there; its
+  repository is MIT).
+- **It needs conda**, so it is not a `uv` group and not in the weekly workflow: its environment is
+  `hydrogen_permeation_reference/reference_open/environment-festim.yml`, separate from Omphys's.
+- **Weaker independence than scikit-fem or NGSolve:** it belongs to the FEniCS family. Both cases
+  therefore also have a closed form, which is the independent check of the equations.
+- **Published numbers are scarce:** most pages of the book show figures only. One page used here
+  prints a number (an L2 error of 8.33e-5); for the other case, FESTIM was run.
+- **Result:** no discrepancy. `hydrogen_thermal_diffusivity_reference`: Omphys gives the published
+  8.33e-5 (8.325806e-5, as does FESTIM run here). `hydrogen_permeation_reference`: the downstream
+  flows agree to 3.3e-6 of the steady flow without a trap and to 2.9e-5 with one (finest mesh), and
+  both codes approach the exact series at first order in the time step.
+
+### Should traps be part of `species`, or a module of their own?
+
+**Recommendation (a proposal, for the author to decide): part of `species`**, as a generic source in
+which a bound, immobile concentration exchanges with the mobile one,
+r = k c (n − c_t) − p c_t. The same equation describes sorption on a solid, binding sites in a
+tissue or a membrane, and Langmuir kinetics in chromatography; nothing in it belongs to hydrogen. A
+separate `PHYSICS` module could not depend on `species` (rule 3 of `CLAUDE.md`), so it would have to
+repeat its diffusion, boundary conditions and stabilisation. What does belong to hydrogen (Sieverts'
+and Henry's laws, recombination at surfaces, trap data in eV and atoms) could be an `APPLICATION`
+module later, on top of `species`.
+
+What the existing machinery covers, measured in `hydrogen_permeation_reference`:
+
+| Way to write a trap today | Outcome |
+| --- | --- |
+| A second species with a tiny diffusivity, solved together (`monolithic`) | Right with the linear rate k c n − p c_t (few traps filled). With the full rate, Newton's line search stalls at 0.5 s steps; it converges at 0.02 s. One more global unknown per trap, and a diffusivity that is not zero only because zero is refused |
+| A state variable (ADR 0042), `coupling: implicit` | The natural description (an ODE per point), but **the flow is wrong, without a warning, when p Δt ≫ 1**: 1.6e-16 instead of 7.7e-8 mol/(m²·s) at p Δt = 46. Within 2 % at 20 s for p Δt = 0.46. Real traps are far stiffer (4.6e7 here) |
+
+So a trap source needs its own time integration. A candidate, not tried: backward Euler solved at
+each point, c_t = (c_t,old + Δt k c n) / (1 + Δt (k c + p)), with (c_t − c_t,old) / Δt in the
+species' equation. The exchange then balances exactly, no global unknown is added, and very fast
+traps tend to local equilibrium.
+
+Capabilities the FESTIM cases use and Omphys lacks, found on the way:
+
+1. A choice of line search in `solver:` (or an automatic retry without it) for stiff products of
+   two unknowns.
+2. A warning, or a corrected scheme, for `coupling: implicit` with a stiff exchange.
+3. Species: a solubility jump at an interface between materials (Sieverts or Henry, continuous
+   chemical potential). `species_transport` has no interface condition with a jump, so the book's
+   multi-material case cannot be written.
+4. Species: boundary values that read a field. `omphys validate` refuses both a `concentration`
+   that depends on `temperature` (Sieverts' law under a computed temperature) and a `molar_flux`
+   that depends on `concentration` (recombination): "it may vary in: space, time".
+5. The flow through a boundary at every output instant (`boundary_quantities` holds the end of each
+   step of the study only; the case uses one step per instant).

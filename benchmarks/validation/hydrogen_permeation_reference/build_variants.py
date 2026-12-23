@@ -1,0 +1,77 @@
+"""Write the model variants of the permeation comparison to ``runs/`` (plain Python, PyYAML).
+
+``trap_*`` are ``model.yaml`` on finer meshes and shorter steps; ``free_*`` is the same slab
+without the trap, whose downstream flow has an exact series. ``full_rate`` and ``short_steps``
+differ only in the trapping rate, k c_m (n - c_t) or k c_m n: they measure what the
+simplification of ``model.yaml`` costs, up to 30 s, at a step short enough for the full rate to
+converge. ``state_variable`` holds the trapped hydrogen in a state variable (ADR 0042) with
+``coupling: implicit``; its flow is wrong (README.md, "What this case found").
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+LENGTH_MM = 1.0
+MESHES = {"coarse": (99, 0.5), "middle": (198, 0.25), "fine": (396, 0.125)}
+"""name -> (cells, time step in s); ``coarse`` is the mesh and step of the FESTIM V&V book."""
+
+
+def variant(base: dict[str, Any], name: str, cells: int, step: float) -> dict[str, Any]:
+    """Return ``base`` renamed, on ``cells`` cells, with every time step set to ``step``."""
+    model = copy.deepcopy(base)
+    model["name"] = name
+    model["mesh"]["max_size"] = f"{LENGTH_MM / cells * (1 + 1e-9):.12g} mm"
+    for entry in model["studies"]["main"]["steps"]:
+        entry["span"]["step"] = f"{step} s"
+    return model
+
+
+def main() -> None:
+    """Write every variant."""
+    base = yaml.safe_load((HERE / "model.yaml").read_text(encoding="utf-8"))
+    models = []
+    for mesh, (cells, step) in MESHES.items():
+        models.append(variant(base, f"trap_{mesh}", cells, step))
+        free = variant(base, f"free_{mesh}", cells, step)
+        del free["physics"]["tr"], free["physics"]["m"]["sources"]
+        del free["studies"]["main"]["coupling_strategy"]
+        free["parameters"] = {"c0": base["parameters"]["c0"]}
+        models.append(free)
+    for name in ("short_steps", "full_rate"):
+        model = variant(base, name, 99, 0.02)
+        del model["studies"]["main"]["steps"][4:]
+        if name == "full_rate":
+            for label, sign in (("m", "p*c_t - {}"), ("tr", "{} - p*c_t")):
+                rate = {"expression": sign.format("k*c_m*(n - c_t)")}
+                for source in model["physics"][label]["sources"]:
+                    if source["type"] == "species_source":
+                        source["production_rate"] = rate
+        models.append(model)
+    model = variant(base, "state_variable", 99, 0.5)
+    del model["physics"]["tr"], model["studies"]["main"]["coupling_strategy"]
+    model["state_variables"] = {
+        "c_t": {
+            "physics": "m",
+            "unit": "mol/m^3",
+            "initial": "0 mol/m^3",
+            "rate": "k*c_m*n - p*c_t",
+            "coupling": "implicit",
+        }
+    }
+    models.append(model)
+    runs = HERE / "runs"
+    runs.mkdir(exist_ok=True)
+    for model in models:
+        text = yaml.safe_dump(model, sort_keys=False)
+        (runs / f"{model['name']}.yaml").write_text(text, encoding="utf-8")
+        print(model["name"])
+
+
+if __name__ == "__main__":
+    main()

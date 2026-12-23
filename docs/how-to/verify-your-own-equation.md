@@ -33,7 +33,10 @@ equation in its strong form:
   `q u − g` where a `flux` condition is given;
 - Dirichlet boundaries take the solution itself.
 
-The mesh must have a `max_size`: it is halved at each level.
+The mesh must have a `max_size`: it is halved at each level, and so are `min_size` and
+the `size` of each [local refinement](../reference/model-file.md#local-refinement). The
+place and width of the refined zones (`box`, `distance`, `transition`) do not change, so
+the cells are halved everywhere and the rates are those of the element.
 
 ```yaml
 mesh: {max_size: 0.125 m}

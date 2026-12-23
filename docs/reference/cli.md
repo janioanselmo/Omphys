@@ -22,6 +22,7 @@ Open, modular multiphysics simulation for STEM.
 | `validate` | command | | Check a model file completely (shape, units, names, materials) without solving it. |
 | `run` | command | | Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json. |
 | `sweep` | command | | Solve a model at every point of its sweep block (ADR 0031). |
+| `uq` | command | | Rank uncertain parameters by their effect on the results: Sobol or Morris (ADR 0058). |
 | `verify` | command | | Check the convergence rates of a physics with a manufactured solution (ADR 0026). |
 | `report` | command | | Write a report of a run from its manifest, without solving again (ADR 0047). |
 | `bench` | command | | Run the benchmarks the modules declare and check them (ADR 0047, RF-11). |
@@ -95,6 +96,26 @@ Every point is validated first, then solved as omphys run with the point's param
 | `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
 | `-j, --jobs` | `<int range>` | `1` | Points solved at once, each a serial process with one core: keep it below the free cores (default 1: one after another). \[default: 1; x\>=1\] |
 | `--restart` | `<bool>` | off | Solve every point again, even finished ones. |
+| `--progress` | `<jsonl>` | none | Also write progress events to standard error, one JSON object per line (jsonl), for a GUI or script; see the progress events reference. |
+| `--help` | | | Show the help of this command and exit. |
+
+### `omphys uq`
+
+```text
+omphys uq [OPTIONS] {study}
+```
+
+Rank uncertain parameters by their effect on the results: Sobol or Morris (ADR 0058).
+
+The study file gives distributions to parameters of a model; every sample is solved as a point of omphys sweep (sweep.csv, sweep.json, one folder per point) and the sensitivity indices, with confidence intervals, go to uq.csv and uq.json. Finished samples are not solved again. Needs SALib: pip install "omphys\[uq\]".
+
+| Parameter | Type | Default | Help |
+| --- | --- | --- | --- |
+| `study` | `<path>` | required | Study file (YAML); it names the model file. \[required\] |
+| `-o, --output` | `<path>` | none | Study folder (default: results/\<study file name\> by the file). |
+| `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
+| `-j, --jobs` | `<int range>` | `1` | Samples solved at once, each a serial process with one core: keep it below the free cores (default 1: one after another). \[default: 1; x\>=1\] |
+| `--restart` | `<bool>` | off | Solve every sample again, even finished ones. |
 | `--progress` | `<jsonl>` | none | Also write progress events to standard error, one JSON object per line (jsonl), for a GUI or script; see the progress events reference. |
 | `--help` | | | Show the help of this command and exit. |
 

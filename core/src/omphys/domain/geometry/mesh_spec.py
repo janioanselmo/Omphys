@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from omphys.domain.geometry.geometry import Geometry
@@ -55,6 +55,10 @@ class MeshSize:
         """Length in m."""
         return self.length.si_value
 
+    def scaled(self, factor: float) -> MeshSize:
+        """Return this size times ``factor``."""
+        return MeshSize(Quantity.of(self.meters * factor, "m"))
+
 
 class CellShape(Enum):
     """Shape of the mesh cells.
@@ -73,6 +77,9 @@ class CellShape(Enum):
 
 
 SUPPORTED_GEOMETRIC_ORDERS = (1, 2)
+
+REFINEMENT_GROWTH = 0.5
+"""Growth of the cell size per unit of length in the default transition of a refinement."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +159,8 @@ class MeshRefinement:
     distance : Quantity or None, optional
         Only with ``boundaries``: a length, not negative; 0 when omitted.
     transition : Quantity or None, optional
-        A positive length; when omitted the mesher takes one from the sizes.
+        A positive length; when omitted it follows from the sizes
+        (:meth:`transition_to`).
 
     Raises
     ------
@@ -192,6 +200,17 @@ class MeshRefinement:
             if self.transition.si_value <= 0:
                 msg = f"transition must be positive, got {self.transition}"
                 raise InvariantViolationError(msg)
+
+    def transition_to(self, size: float) -> float:
+        """Length over which the cells grow from the zone's size to ``size``, both in m.
+
+        ``transition`` when given; else the one along which the size grows by
+        :data:`REFINEMENT_GROWTH` times the distance travelled.
+        """
+        if self.transition is not None:
+            return self.transition.si_value
+        # A size equal to ``size`` refines nothing, but the length must be positive.
+        return max((size - self.size.meters) / REFINEMENT_GROWTH, self.size.meters)
 
     def problems(self, geometry: Geometry) -> list[tuple[str, str]]:
         """Return what does not fit ``geometry``: each message and the key it is about."""
@@ -279,6 +298,44 @@ class MeshSpec:
                 f"got {self.geometric_order!r}"
             )
             raise InvariantViolationError(msg)
+
+    def scaled(self, factor: float) -> MeshSpec:
+        """Return settings whose cells are ``factor`` times as large everywhere.
+
+        For the meshes of a convergence study. Every *size* is scaled:
+        ``max_size``, ``min_size`` and the size of each refinement. The lengths
+        that say where the refinements are (box, ``distance``, ``transition``)
+        are parts of the geometry and stay, so the size wanted at each point
+        is scaled by the same factor and the meshes are one family. If they
+        shrank with the cells, a point near a zone would be in it on the first
+        mesh and out of it on the next. A default ``transition`` depends on
+        the sizes, so it is fixed at its length before scaling.
+
+        Raises
+        ------
+        InvariantViolationError
+            If ``factor`` is not positive, or a refinement has no
+            ``transition`` and there is no ``max_size`` to take one from.
+        """
+        refinements = []
+        for refinement in self.refinements:
+            if refinement.transition is None and self.max_size is None:
+                msg = f"mesh refinement {refinement.name}: scaling it needs mesh.max_size"
+                raise InvariantViolationError(msg)
+            far = 0.0 if self.max_size is None else self.max_size.meters
+            refinements.append(
+                replace(
+                    refinement,
+                    size=refinement.size.scaled(factor),
+                    transition=Quantity.of(refinement.transition_to(far), "m"),
+                )
+            )
+        return replace(
+            self,
+            max_size=None if self.max_size is None else self.max_size.scaled(factor),
+            min_size=None if self.min_size is None else self.min_size.scaled(factor),
+            refinements=tuple(refinements),
+        )
 
     def reference_problems(self, geometry: Geometry) -> list[tuple[str, tuple[str, str, str]]]:
         """Return the refinements' problems with ``geometry``: unknown names, box dimension.

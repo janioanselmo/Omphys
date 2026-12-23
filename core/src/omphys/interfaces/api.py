@@ -44,6 +44,7 @@ from omphys.application.use_cases.validate_model import validate_text as validat
 from omphys.application.use_cases.verify_model import VerificationReport, verify_model
 from omphys.domain.shared import Quantity
 from omphys.domain.shared.quantity import use_registry_source
+from omphys.domain.sweep import Sweep
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
@@ -412,6 +413,7 @@ def sweep(
     restart: bool = False,
     on_point: Callable[[PointOutcome], None] | None = None,
     progress: ProgressReporter | None = None,
+    design: Sweep | None = None,
 ) -> SweepReport:
     """Solve a model at every point of its ``sweep`` block and tabulate the results (ADR 0031).
 
@@ -442,6 +444,9 @@ def sweep(
         Receives the progress events of the sweep (ADR 0036 §5): ``sweep_start``,
         ``point_start`` and ``point_end`` per point, and, for points solved in
         this process (``jobs`` 1), the events of each run with its ``point``.
+    design : Sweep, optional
+        The points to solve instead of the file's ``sweep`` block; how
+        :func:`omphys.interfaces.uq.sensitivity` runs its samples (ADR 0058).
 
     Returns
     -------
@@ -508,6 +513,7 @@ def sweep(
             restart=restart,
             on_point=on_point,
             progress=progress,
+            design=design,
         )
 
 

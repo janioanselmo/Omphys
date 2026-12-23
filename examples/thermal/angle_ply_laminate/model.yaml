@@ -1,0 +1,75 @@
+# A +-45 degree carbon/epoxy laminate between a hot and a cold end: one material, two
+# orientations (ADR 0048).
+# Run it with:  omphys run examples/thermal/angle_ply_laminate/model.yaml
+# README.md gives the closed form of the effective conductivity and of the edge effect.
+schema_version: 1
+name: angle_ply_laminate
+description: Upper half of a [+45/-45]s carbon/epoxy strip, conduction along x.
+
+# Named constants; values below refer to them as $name or $(expression).
+parameters:
+  k_1: 3.50 W/(m*K)          # along the fibres
+  k_2: 0.79 W/(m*K)          # across the fibres
+  L: 20 mm                   # length between the hot and the cold end
+  w: 4 mm                    # width of the strip
+  t_ply: 0.5 mm              # thickness of each oriented layer (several prepreg plies)
+
+geometry:
+  space: 3d
+  regions: [inner, outer]
+  boundaries: [hot, cold]
+  source:
+    shapes:
+      lower: {primitive: box, size: [$L, $w, $t_ply], origin: [0 mm, $(-w/2), $(-t_ply)]}
+      upper: {primitive: box, size: [$L, $w, $t_ply], origin: [0 mm, $(-w/2), 0 mm]}
+    regions: {inner: lower, outer: upper}
+    boundaries:
+      hot: [lower.xmin, upper.xmin]
+      cold: [lower.xmax, upper.xmax]
+    # z = -t_ply is the mid-plane of the four-layer [+45/-45]s laminate, a principal plane of
+    # every layer, so it may be insulated. y = 0 is not a principal plane: the whole width
+    # must be modelled. The free faces and edges are insulated.
+
+mesh:
+  max_size: 0.25 mm
+
+materials:
+  ply_plus:
+    regions: outer
+    orientation: {axes: {e1: [1, 1, 0], e2: [-1, 1, 0]}}     # fibres at +45 degrees from x
+    properties: &ply
+      thermal_conductivity: {principal: [$k_1, $k_2, $k_2], reference: bard2019}
+    references: &sources
+      bard2019:
+        citation: >-
+          S. Bard, F. Schoenl, M. Demleitner, V. Altstaedt, "Influence of Fiber Volume Content on
+          Thermal Conductivity in Transverse and Fiber Direction of Carbon Fiber-Reinforced
+          Epoxy Laminates", Materials 12(7), 1084, 2019: density, heat capacity and
+          diffusivities of the laminate with 60.3 % of fibres (Table 1), k = rho c_p a.
+        doi: "10.3390/ma12071084"
+  ply_minus:
+    regions: inner
+    orientation: {axes: {e1: [1, -1, 0], e2: [1, 1, 0]}}     # fibres at -45 degrees from x
+    properties: *ply
+    references: *sources
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: temperature, boundaries: hot, temperature: 40 degC}
+      - {type: temperature, boundaries: cold, temperature: 20 degC}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  # On the interface, on the axis: the mean gradient, away from the two ends.
+  gauge_a: {point: [6 mm, 0 mm, 0 mm]}
+  gauge_b: {point: [14 mm, 0 mm, 0 mm]}
+  # Across the width half-way along, on the mid-plane and on the outer face.
+  inner_line: {line: {from: [$(L/2), $(-w/2), $(-t_ply)], to: [$(L/2), $(w/2), $(-t_ply)], points: 9}}
+  outer_line: {line: {from: [$(L/2), $(-w/2), $t_ply], to: [$(L/2), $(w/2), $t_ply], points: 9}}
