@@ -12,9 +12,10 @@ import pytest
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
-from omphys_gui.model.geometry import Pick, Preview, PreviewOutcome, Proposal
+from omphys_gui.model.geometry import Pick, Preview, PreviewOutcome, Proposal, declared
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.qt.forms import NamesEditor
+from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
 
@@ -178,7 +179,7 @@ def test_a_pick_fills_the_condition_and_an_unnamed_face_gets_a_boundary(
         (tmp_path / name).write_bytes((source / name).read_bytes())
     assert window.open_file(tmp_path / "model.yaml")
     preview = _wait_preview(window, qtbot)
-    assert window.view.names.topLevelItemCount() == 4  # regions, boundaries, interfaces, unnamed
+    assert window.view.names.topLevelItemCount() == 5  # and unnamed faces, regions that touch
 
     window.select_path(("physics", "heat", "boundary_conditions", 0))
     condition = ("physics", "heat", "boundary_conditions", 0, "boundaries")
@@ -317,6 +318,43 @@ def test_a_problem_of_the_geometry_shows_among_the_problems(
     window.refresh()  # another geometry: what was wrong with the one before is gone
     window._show_findings(())
     assert not window.problems.rows
+
+
+@needs_gmsh
+def test_the_regions_that_touch_get_an_interface(
+    window: MainWindow, qtbot: QtBot, examples: Path, tmp_path: Path
+) -> None:
+    window.name_interfaces()
+    assert "F6" in window.errors[-1]  # type: ignore[attr-defined]
+    source = examples / "thermal" / "layered_plate"
+    for name in ("model.yaml", "layers.step"):
+        (tmp_path / name).write_bytes((source / name).read_bytes())
+    assert window.open_file(tmp_path / "model.yaml")
+    preview = _wait_preview(window, qtbot)
+    group = window.view.names.topLevelItem(4)
+    assert group is not None
+    item = group.child(0)
+    assert item.text(0) == "plate | insulation"
+    window.view.names.setCurrentItem(item)
+    assert window.view.highlighted == preview.cells_of_entity(6, 2)
+
+    def answer(
+        pairs: list[tuple[str, str]], taken: list[str], marked: list[tuple[str, str]]
+    ) -> list[tuple[str, tuple[str, str]]]:
+        dialog = InterfacesDialog(pairs, taken, marked)
+        qtbot.addWidget(dialog)
+        name = dialog.table.item(0, 0)
+        assert name is not None
+        assert dialog.interfaces() == [("plate_insulation", ("plate", "insulation"))]
+        name.setText("joint")
+        return dialog.interfaces()
+
+    window.ask_interfaces = answer  # type: ignore[method-assign, assignment]
+    window.view.names.itemActivated.emit(item, 0)
+    assert declared(window.document, "interfaces") == ("joint",)
+    assert "joint: {between: [plate, insulation]}" in window.yaml_editor.toPlainText()
+    assert not window.name_interfaces()  # named since, also before the next preview
+    assert "No regions" in window.errors[-1]  # type: ignore[attr-defined]
 
 
 @needs_gmsh

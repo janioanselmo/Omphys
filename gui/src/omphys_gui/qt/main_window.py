@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -42,9 +42,11 @@ from omphys_gui.model.geometry import (
     PICK_KINDS,
     PRIMITIVES,
     Pick,
+    Preview,
     PreviewOutcome,
     Proposal,
     add_boundary,
+    add_interfaces,
     declared,
     import_source,
     primitive_source,
@@ -68,6 +70,7 @@ from omphys_gui.model.validation import (
     with_preview,
 )
 from omphys_gui.qt.forms import FormWidget, NamesEditor
+from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
     LogPanel,
@@ -207,6 +210,7 @@ class MainWindow(QMainWindow):
         self.view = GeometryView(self, render=render_3d, graphics=graphics)
         self.view.picked.connect(self._picked)
         self.view.preview_requested.connect(self.update_preview)
+        self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.addWidget(self.tabs)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
@@ -706,6 +710,9 @@ class MainWindow(QMainWindow):
             action = QAction(f"{name} ({', '.join(spaces)})", self)
             action.triggered.connect(lambda _checked=False, name=name: self.set_primitive(name))
             primitive_menu.addAction(action)
+        self.interfaces_action = QAction(self.tr("&Name interfaces..."), self)
+        self.interfaces_action.triggered.connect(lambda _checked=False: self.name_interfaces())
+        geometry_menu.addAction(self.interfaces_action)
         geometry_menu.addSeparator()
         self.preview_action = QAction(self.tr("&Update preview"), self)
         self.preview_action.setShortcut(QKeySequence(Qt.Key.Key_F6))
@@ -863,6 +870,64 @@ class MainWindow(QMainWindow):
             text=default,
         )
         return name.strip() or None if ok else None
+
+    def name_interfaces(self, chosen: Sequence[int] | None = None) -> bool:
+        """Offer an interface for each pair of regions that touch and has none.
+
+        Parameters
+        ----------
+        chosen : sequence of int, optional
+            The pairs marked at first (places in ``last_preview.preview.touching``); all when
+            omitted.
+
+        Returns
+        -------
+        bool
+            Whether any was added.
+        """
+        outcome = self._last_preview
+        preview = outcome.preview if outcome is not None else None
+        if preview is None:
+            self.report_error(self.tr("The interfaces are found in the geometry preview (F6)."))
+            return False
+        pairs = self._without_interface(preview)
+        if not pairs:
+            self.report_error(self.tr("No regions touch without an interface between them."))
+            return False
+        marked = range(len(preview.touching)) if chosen is None else chosen
+        taken = (*declared(self._document, "boundaries"), *declared(self._document, "interfaces"))
+        wanted = self.ask_interfaces(pairs, taken, [preview.touching[i].between for i in marked])
+        if not wanted:
+            return False
+        try:
+            add_interfaces(self._document, wanted)
+        except DocumentError as error:
+            self.report_error(str(error))
+            return False
+        for name, (first, second) in wanted:
+            self.log.write(
+                self.tr("New interface {0}: from {1} to {2}").format(name, first, second)
+            )
+        self._document_changed()
+        return True
+
+    def _without_interface(self, preview: Preview) -> list[tuple[str, str]]:
+        """Return the pairs of the preview the model has not named since."""
+        named = []
+        for name in declared(self._document, "interfaces"):
+            between = self._document.value(("geometry", "interfaces", name, "between"))
+            named.append(frozenset(names_of(between)))
+        return [t.between for t in preview.touching if frozenset(t.between) not in named]
+
+    def ask_interfaces(
+        self,
+        pairs: Sequence[tuple[str, str]],
+        taken: Sequence[str],
+        marked: Sequence[tuple[str, str]],
+    ) -> list[tuple[str, tuple[str, str]]]:
+        """Ask which interfaces to add and their names (a dialog; tests replace it)."""
+        dialog = InterfacesDialog(pairs, taken, marked, self)
+        return dialog.interfaces() if dialog.exec() == QDialog.DialogCode.Accepted else []
 
     def _document_changed(self) -> None:
         """Show an edit made to the document outside the forms and the YAML tab."""

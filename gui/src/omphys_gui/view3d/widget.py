@@ -32,7 +32,8 @@ from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.view3d.canvas import Canvas
 
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
-"""Item data role of the names list: ``(kind, name)``, or ``("entity", tag)``."""
+"""Item data role of the names list: ``(kind, name)``, ``("entity", tag)`` or
+``("touching", place)``."""
 
 _DRAG_PX = 4
 """A press and release farther apart than this is a rotation, not a click."""
@@ -65,10 +66,13 @@ class GeometryView(QWidget):
         A :class:`~omphys_gui.model.geometry.Pick`: a click on the view or a name activated.
     preview_requested()
         The user asked for the preview to be built again.
+    interface_requested(int)
+        A pair of regions that touch was activated: its place in ``preview.touching``.
     """
 
     picked = Signal(object)
     preview_requested = Signal()
+    interface_requested = Signal(int)
 
     def __init__(
         self,
@@ -287,6 +291,13 @@ class GeometryView(QWidget):
             for entity in unnamed:
                 item = QTreeWidgetItem(top, [f"#{entity}"])
                 item.setData(0, KIND_ROLE, ("entity", entity))
+        if preview.touching:
+            what = self.tr("Regions that touch, without an interface")
+            top = QTreeWidgetItem(self.names, [f"{what} ({len(preview.touching)})"])
+            for place, pair in enumerate(preview.touching):
+                item = QTreeWidgetItem(top, [" | ".join(pair.between)])
+                item.setToolTip(0, self.tr("Double-click or Enter to name an interface here"))
+                item.setData(0, KIND_ROLE, ("touching", place))
         self.names.expandAll()
 
     def _item_cells(self, item: QTreeWidgetItem | None) -> tuple[str, Any] | None:
@@ -300,12 +311,16 @@ class GeometryView(QWidget):
         kind, name = found
         if kind == "entity":
             self.highlight(self.preview.cells_of_entity(int(name), self.preview.dimension - 1))
+        elif kind == "touching":
+            self.highlight(self.preview.touching[int(name)].cells)
         else:
             self.highlight(self.preview.cells_named(kind, str(name)))
 
     def _name_activated(self, item: QTreeWidgetItem, _column: int) -> None:
         found = self._item_cells(item)
-        if found is not None:
+        if found is not None and found[0] == "touching":
+            self.interface_requested.emit(int(found[1]))
+        elif found is not None:
             self.activate(*found)
 
     def close_view(self) -> None:
