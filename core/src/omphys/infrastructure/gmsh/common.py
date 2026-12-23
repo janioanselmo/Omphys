@@ -18,10 +18,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
+from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.quality import safe_mesh_quality
 from omphys.infrastructure.gmsh.refinement import apply_refinements
 
@@ -99,10 +101,10 @@ def check_mesh_settings(model: SimulationModel) -> None:
     """
     if model.mesh.cell_shape is not CellShape.SIMPLEX:
         msg = "only simplex cells are supported for now"
-        raise SimulationError(msg)
+        raise SimulationError(msg, ("mesh", "cell_shape"))
     if model.mesh.geometric_order != 1:
         msg = "only geometric_order 1 is supported for now"
-        raise SimulationError(msg)
+        raise SimulationError(msg, ("mesh", "geometric_order"))
 
 
 def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> dict[str, Any]:
@@ -153,19 +155,19 @@ def on_root[T](comm: Any, build: Callable[[], T]) -> T | None:
         On every rank, if ``build`` raised it on rank 0.
     """
     result: T | None = None
-    message: str | None = None
+    failure: tuple[str, Location] | None = None
     if comm.rank == 0:
         try:
             result = build()
         except SimulationError as error:
-            message = str(error)
+            failure = (str(error), error.location)
         except Exception as error:  # noqa: BLE001 - Gmsh raises plain Exception
             # Shared too: raised on rank 0 alone, it left the other ranks waiting
             # in the broadcast below for ever.
-            message = f"Gmsh failed: {error}"
-    message = comm.bcast(message, root=0)
-    if message is not None:
-        raise SimulationError(message)
+            failure = (f"Gmsh failed: {error}", ())
+    failure = comm.bcast(failure, root=0)
+    if failure is not None:
+        raise SimulationError(*failure)
     shared: T | None = comm.bcast(result, root=0)
     return shared
 
@@ -286,14 +288,15 @@ def tag_interfaces(
     inner = np.flatnonzero(counts == 2).astype(np.int32)
     first_cell = region[links[offsets[inner]]]
     second_cell = region[links[offsets[inner] + 1]]
-    problems: list[str] = []
+    problems: list[tuple[str, Location]] = []
 
     lonely = np.setdiff1d(np.flatnonzero(counts[:owned] == 1), exterior_facet_indices(topology))
     if lonely.size:
-        problems.append(
+        msg = (
             f"{lonely.size} facet(s) between two cells have only one of them on process "
             f"{comm.rank}; the mesh must be ghosted across shared facets"
         )
+        problems.append((msg, ()))
     if data.facet_tags is None:
         empty = np.zeros(0, dtype=np.int32)
         data = data._replace(facet_tags=meshtags(mesh, tdim - 1, empty, empty))
@@ -303,6 +306,11 @@ def tag_interfaces(
     report: dict[str, Any] = {}
     for name, tag in interface_tags.items():
         first, second = model.geometry.boundary(name).sides or ("", "")
+        where: Location = (
+            (*SOURCE, "interfaces", name)
+            if name in selectors
+            else ("geometry", "interfaces", name)
+        )
         a, b = region_tags[str(first)], region_tags[str(second)]
         between = inner[
             ((first_cell == a) & (second_cell == b)) | ((first_cell == b) & (second_cell == a))
@@ -312,10 +320,11 @@ def tag_interfaces(
             stray = np.setdiff1d(marked[marked < owned], between)
             stray_count = comm.allreduce(int(stray.size), op=MPI.SUM)
             if stray_count:
-                problems.append(
+                msg = (
                     f"interface {name}: {stray_count} facet(s) selected by "
                     f"geometry.source.interfaces.{name} are not between {first} and {second}"
                 )
+                problems.append((msg, where))
             facets = np.intersect1d(between, marked)
         else:
             facets = between
@@ -327,15 +336,17 @@ def tag_interfaces(
                 if name in selectors
                 else "they share no facet"
             )
-            problems.append(f"interface {name}: no facet between {first} and {second}; {why}")
+            msg = f"interface {name}: no facet between {first} and {second}; {why}"
+            problems.append((msg, where))
         both = np.flatnonzero(taken[facets])
         clash = comm.allreduce(int(np.count_nonzero(facets[both] < owned)), op=MPI.SUM)
         if clash:
             others = sorted({_name_of(interface_tags, int(t)) for t in taken[facets[both]]})
-            problems.append(
+            msg = (
                 f"interface {name} shares {clash} facet(s) with interface(s) "
                 f"{', '.join(others) or 'on another process'}; their selections must not overlap"
             )
+            problems.append((msg, where))
         taken[facets] = tag
         chosen[name] = facets
         entry: dict[str, Any] = {"between": [str(first), str(second)]}
@@ -349,7 +360,11 @@ def tag_interfaces(
 
     everyone = [p for local in comm.allgather(problems) for p in local]
     if everyone:
-        raise SimulationError("; ".join(dict.fromkeys(everyone)))
+        places = {place for _, place in everyone}
+        raise SimulationError(
+            "; ".join(dict.fromkeys(message for message, _ in everyone)),
+            places.pop() if len(places) == 1 else (),
+        )
 
     outer_values = np.array(list(meshed.boundary_tags.values()), dtype=np.int32)
     keep = np.isin(data.facet_tags.values, outer_values)

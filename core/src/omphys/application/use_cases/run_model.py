@@ -538,14 +538,15 @@ def _run_model(
     try:
         mesh = mesher.mesh(model, validation.document.geometry.source, path.parent)
     except SimulationError as error:
-        return RunReport(validation, output_dir, problems=(Problem(f"meshing: {error}"),))
+        problem = validation.failure(error, "meshing")
+        return RunReport(validation, output_dir, problems=(problem,))
     events.emit("mesh_end", {"cells": mesh.cells, "vertices": mesh.vertices})
     if poor := quality_warning(mesh.quality):
         events.emit("warning", {"message": poor})
     try:
         result = solver.solve(model, mesh, output_dir)
     except SimulationError as error:
-        problem = Problem(f"solving: {error}")
+        problem = validation.failure(error, "solving")
         return RunReport(validation, output_dir, mesh, problems=(problem,))
     finished = clock()
     for warning in result.warnings:

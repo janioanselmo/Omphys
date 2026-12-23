@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -22,8 +22,11 @@ from omphys.application.ports.documents import (
     DocumentError,
     DocumentParser,
     DocumentReader,
+    Location,
     SourceDocument,
+    dotted,
 )
+from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Quantity
 from omphys.domain.sweep import ModelParameter, Sweep
@@ -61,6 +64,9 @@ class ValidationReport:
         The model's ``sweep:`` block, for ``omphys sweep`` (ADR 0031).
     source : Any, optional
         The parsed content as read, before the parameters were resolved.
+    lines : Mapping of Location to int, optional
+        1-based line of each value of the file, to locate what goes wrong
+        after the validation (:meth:`failure`).
     """
 
     origin: str
@@ -74,11 +80,42 @@ class ValidationReport:
     parameters: tuple[ModelParameter, ...] = ()
     sweep: Sweep | None = None
     source: Any = None
+    lines: Mapping[Location, int] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
         """Whether the model is valid."""
         return self.model is not None and not self.problems
+
+    def failure(self, error: SimulationError, phase: str, *, always: bool = False) -> Problem:
+        """Turn an error met while using the valid model into a problem.
+
+        Parameters
+        ----------
+        error : SimulationError
+            What an adapter raised.
+        phase : str
+            What was being done (``meshing``); it starts the message of an
+            error without a location, which would otherwise not say where it
+            comes from.
+        always : bool, optional
+            Start the message with ``phase`` in every case, when it says more
+            than the location does (the mesh of a convergence study).
+
+        Returns
+        -------
+        Problem
+            Located in the file, with the line of the value at fault, as the
+            problems of the validation, when the error knows its location.
+        """
+        message = str(error)
+        if not error.location:
+            return Problem(f"{phase}: {message}")
+        message = message.removeprefix(f"{dotted(error.location)}: ")  # the problem shows it
+        line = SourceDocument(self.source, self.origin, self.lines).line_of(error.location)
+        if always:
+            message = f"{phase}: {message}"
+        return Problem(message, error.location, line, self.origin)
 
 
 def schema_problems(error: ValidationError, document: SourceDocument) -> tuple[Problem, ...]:
@@ -242,6 +279,7 @@ def validate_document(
         resolution.parameters,
         resolution.sweep,
         document.data,
+        document.lines,
     )
 
 
@@ -296,6 +334,7 @@ def validate_geometry(
         data=resolution.data,
         parameters=resolution.parameters,
         source=data,
+        lines=document.lines,
     )
     return report, doc if model is not None else None
 

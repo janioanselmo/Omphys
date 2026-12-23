@@ -42,12 +42,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from omphys.application.dto.convert import quantity
 from omphys.application.dto.schema import NameList
+from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
-from omphys.domain.shared import DomainError
 from omphys.infrastructure.gmsh.common import (
     GmshPlan,
     apply_mesh_settings,
@@ -56,6 +55,13 @@ from omphys.infrastructure.gmsh.common import (
     model_tags,
     outer_boundary_names,
     tag_interfaces,
+)
+from omphys.infrastructure.gmsh.locations import (
+    SOURCE,
+    in_source,
+    malformed,
+    meters,
+    names_location,
 )
 
 Length = str | float
@@ -301,28 +307,21 @@ class Shape:
         return [(int(d), int(t)) for d, t in result]
 
 
-def _meters(value: Length, where: str) -> float:
-    try:
-        return quantity(value).require_dimension("m", name=where).si_value
-    except DomainError as error:
-        raise SimulationError(str(error)) from error
-
-
-def _positive(value: Length, where: str) -> float:
-    length = _meters(value, where)
+def _positive(value: Length, where: Location) -> float:
+    length = meters(value, where)
     if length <= 0:
-        msg = f"{where} must be a positive length, got {value}"
-        raise SimulationError(msg)
+        msg = f"{dotted(where)} must be a positive length, got {value}"
+        raise SimulationError(msg, where)
     return length
 
 
-def _point(values: list[Length] | None, count: int, where: str) -> tuple[float, ...]:
+def _point(values: list[Length] | None, count: int, where: Location) -> tuple[float, ...]:
     if values is None:
         return (0.0,) * count
     if len(values) != count:
-        msg = f"{where} needs {count} value(s), got {len(values)}"
-        raise SimulationError(msg)
-    return tuple(_meters(v, where) for v in values)
+        msg = f"{dotted(where)} needs {count} value(s), got {len(values)}"
+        raise SimulationError(msg, where)
+    return tuple(meters(v, (*where, i)) for i, v in enumerate(values))
 
 
 _FIELDS: dict[str, tuple[set[str], set[str]]] = {
@@ -338,7 +337,7 @@ _FIELDS: dict[str, tuple[set[str], set[str]]] = {
 
 
 def check_fields(
-    spec: BaseModel, kind: str, where: str, ignore: frozenset[str] = frozenset()
+    spec: BaseModel, kind: str, where: Location, ignore: frozenset[str] = frozenset()
 ) -> None:
     """Raise unless ``spec`` gives the fields of its kind of shape and no other.
 
@@ -363,11 +362,11 @@ def check_fields(
             problems.append(f"missing {', '.join(missing)}")
         if extra:
             problems.append(f"{', '.join(extra)} does not apply")
-        msg = f"{where}: a {kind} takes {takes}{also}; {'; '.join(problems)}"
-        raise SimulationError(msg)
+        msg = f"{dotted(where)}: a {kind} takes {takes}{also}; {'; '.join(problems)}"
+        raise SimulationError(msg, names_location(where, missing, extra))
 
 
-def build_shape(spec: ShapeSource, space: Space, where: str) -> Shape:
+def build_shape(spec: ShapeSource, space: Space, where: Location) -> Shape:
     """Check a shape against the model's space and return it in metres.
 
     Raises
@@ -379,41 +378,42 @@ def build_shape(spec: ShapeSource, space: Space, where: str) -> Shape:
         crosses the axis.
     """
     kind = spec.primitive
+    text = dotted(where)
     dim = SHAPE_DIMENSION[kind]
     if dim != space.dimension:
-        msg = f"{where}: a {kind} is {dim}d and does not fit space {space.value}"
-        raise SimulationError(msg)
+        msg = f"{text}: a {kind} is {dim}d and does not fit space {space.value}"
+        raise SimulationError(msg, (*where, "primitive"))
     check_fields(spec, kind, where)
     if kind in ("interval", "rectangle", "box"):
-        size = _point(spec.size, dim, f"{where}.size")
+        size = _point(spec.size, dim, (*where, "size"))
         if any(length <= 0 for length in size):
-            msg = f"{where}.size must be positive, got {', '.join(map(str, spec.size or []))}"
-            raise SimulationError(msg)
-        origin = _point(spec.origin, dim, f"{where}.origin")
+            msg = f"{text}.size must be positive, got {', '.join(map(str, spec.size or []))}"
+            raise SimulationError(msg, (*where, "size"))
+        origin = _point(spec.origin, dim, (*where, "origin"))
         if space is Space.AXISYMMETRIC and origin[0] < 0:
             msg = (
-                f"{where}: a 2d_axisymmetric rectangle must lie at r >= 0 (x is the radius); "
+                f"{text}: a 2d_axisymmetric rectangle must lie at r >= 0 (x is the radius); "
                 f"its origin is at r = {origin[0]:g} m"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*where, "origin", 0))
         return Shape(kind, origin, size)
     radius_field = "outer_radius" if kind == "annulus" else "radius"
     radius_value = spec.outer_radius if kind == "annulus" else spec.radius
     assert radius_value is not None  # checked by check_fields
-    radius = _positive(radius_value, f"{where}.{radius_field}")
+    radius = _positive(radius_value, (*where, radius_field))
     inner = 0.0
     if spec.inner_radius is not None:
-        inner = _positive(spec.inner_radius, f"{where}.inner_radius")
+        inner = _positive(spec.inner_radius, (*where, "inner_radius"))
         if inner >= radius:
-            msg = f"{where}: inner_radius ({spec.inner_radius}) must be below {radius_field}"
-            raise SimulationError(msg)
+            msg = f"{text}: inner_radius ({spec.inner_radius}) must be below {radius_field}"
+            raise SimulationError(msg, (*where, "inner_radius"))
     if kind == "cylinder":
         assert spec.height is not None
-        height = _positive(spec.height, f"{where}.height")
-        origin = _point(spec.origin, 3, f"{where}.origin")
+        height = _positive(spec.height, (*where, "height"))
+        origin = _point(spec.origin, 3, (*where, "origin"))
         axis = "xyz".index(spec.axis or "z")
         return Shape("cylinder", origin, (), radius, inner, height, axis)
-    center = _point(spec.center, dim, f"{where}.center")
+    center = _point(spec.center, dim, (*where, "center"))
     half = False
     if space is Space.AXISYMMETRIC:
         r = center[0]
@@ -422,11 +422,11 @@ def build_shape(spec: ShapeSource, space: Space, where: str) -> Shape:
             center, half = (0.0, center[1]), True
         elif r < radius - tol:
             msg = (
-                f"{where}: in 2d_axisymmetric a {kind} is centred on the axis (r = 0; its half "
+                f"{text}: in 2d_axisymmetric a {kind} is centred on the axis (r = 0; its half "
                 f"at r >= 0 is taken) or lies at r >= 0 (centre r >= {radius_field}); "
                 f"its centre is at r = {r:g} m"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*where, "center", 0))
     return Shape("sphere" if kind == "sphere" else "disk", center, (), radius, inner, half=half)
 
 
@@ -436,7 +436,7 @@ Expression = str | tuple[str, tuple["Expression", ...]]
 """A checked region expression: a shape's name or (operation, operands)."""
 
 
-def _expression(raw: Any, where: str) -> Expression:
+def _expression(raw: Any, where: Location) -> Expression:
     """Read a region expression from the model file, with a clear message when malformed.
 
     Raises
@@ -452,21 +452,28 @@ def _expression(raw: Any, where: str) -> Expression:
             return (
                 str(operation),
                 tuple(
-                    _expression(item, f"{where}.{operation}[{i}]")
+                    _expression(item, (*where, str(operation), i))
                     for i, item in enumerate(operands)
                 ),
             )
     msg = (
-        f"{where}: an expression is a shape name or one of union, difference, intersection "
-        f"with a list of two or more expressions (e.g. {{difference: [ball, hole]}}); got {raw!r}"
+        f"{dotted(where)}: an expression is a shape name or one of union, difference, "
+        "intersection with a list of two or more expressions (e.g. {difference: [ball, hole]}); "
+        f"got {raw!r}"
     )
-    raise SimulationError(msg)
+    raise SimulationError(msg, where)
 
 
-def _leaves(expression: Expression) -> list[str]:
+def _leaves(expression: Expression, where: Location) -> list[tuple[str, Location]]:
+    """Return the shapes an expression names, each with its location in the model file."""
     if isinstance(expression, str):
-        return [expression]
-    return [leaf for operand in expression[1] for leaf in _leaves(operand)]
+        return [(expression, where)]
+    operation, operands = expression
+    return [
+        leaf
+        for i, operand in enumerate(operands)
+        for leaf in _leaves(operand, (*where, operation, i))
+    ]
 
 
 def describe_expression(expression: Expression) -> Any:
@@ -510,17 +517,20 @@ _SINGULAR = {"regions": "region", "boundaries": "outer boundary"}
 
 def _match_names(what: str, declared: list[str], given: list[str]) -> None:
     if set(declared) != set(given):
-        missing = ", ".join(sorted(set(declared) - set(given))) or "-"
-        extra = ", ".join(sorted(set(given) - set(declared))) or "-"
+        absent, unknown = sorted(set(declared) - set(given)), sorted(set(given) - set(declared))
+        missing, extra = ", ".join(absent) or "-", ", ".join(unknown) or "-"
         msg = (
             f"geometry.source.{what} must name every declared {_SINGULAR[what]} "
             f"and nothing else (missing: {missing}; not declared: {extra})"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, names_location((*SOURCE, what), absent, unknown))
 
 
-def side_reference(text: str, shapes: Mapping[str, Shape], where: str) -> tuple[str, str]:
+def side_reference(text: str, shapes: Mapping[str, Shape], where: Location) -> tuple[str, str]:
     """Read ``shape.side`` and check that the shape has that side.
+
+    ``where`` is the location of the text in the model file; the messages name
+    the boundary it belongs to.
 
     Raises
     ------
@@ -528,20 +538,21 @@ def side_reference(text: str, shapes: Mapping[str, Shape], where: str) -> tuple[
         If the text is not ``shape.side``, the shape is unknown or has no such side.
     """
     shape_name, dot, side = text.rpartition(".")
+    name = dotted(where[:-1] if isinstance(where[-1], int) else where)
     if not dot or not shape_name:
-        msg = f"{where}: {text!r} must be shape.side (e.g. ball.outer)"
-        raise SimulationError(msg)
+        msg = f"{name}: {text!r} must be shape.side (e.g. ball.outer)"
+        raise SimulationError(msg, where)
     if shape_name not in shapes:
-        msg = f"{where}: unknown shape {shape_name!r}; shapes: {', '.join(shapes)}"
-        raise SimulationError(msg)
+        msg = f"{name}: unknown shape {shape_name!r}; shapes: {', '.join(shapes)}"
+        raise SimulationError(msg, where)
     shape = shapes[shape_name]
     if side not in shape.sides:
         msg = (
-            f"{where}: a {shape.kind} has no side {side!r}"
+            f"{name}: a {shape.kind} has no side {side!r}"
             f"{' here' if side in ('axis', 'inner') else ''}; "
             f"sides of {shape_name}: {', '.join(shape.sides)}"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, where)
     return shape_name, side
 
 
@@ -557,55 +568,55 @@ def parse_csg_source(model: SimulationModel, source: Mapping[str, Any] | None) -
     """
     if source is None:
         msg = "geometry.source is required to build the geometry"
-        raise SimulationError(msg)
+        raise SimulationError(msg, SOURCE)
     if "interfaces" in source:
         msg = (
             "geometry.source.interfaces is not supported for shapes: an interface "
             "takes every facet its two regions share"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "interfaces"))
     raw_regions = source.get("regions")
     expressions: dict[str, Expression] = {}
     if isinstance(raw_regions, Mapping):
         for name, raw in raw_regions.items():
-            expressions[str(name)] = _expression(raw, f"geometry.source.regions.{name}")
+            expressions[str(name)] = _expression(raw, (*SOURCE, "regions", str(name)))
     try:
         spec = CsgSource.model_validate(source)
     except ValidationError as error:
-        first = error.errors()[0]
-        where = "".join(f".{p}" for p in first["loc"])
-        msg = f"geometry.source{where}: {first['msg']}"
-        raise SimulationError(msg) from error
+        raise malformed(error, source) from error
     space = model.geometry.space
     shapes: dict[str, Shape] = {}
     for name, shape_spec in spec.shapes.items():
-        where = f"geometry.source.shapes.{name}"
+        where = (*SOURCE, "shapes", name)
         if not _NAME.match(name):
-            msg = f"{where}: a shape name has letters, digits, _ and - (no dots), got {name!r}"
-            raise SimulationError(msg)
+            msg = (
+                f"{dotted(where)}: a shape name has letters, digits, _ and - (no dots), "
+                f"got {name!r}"
+            )
+            raise SimulationError(msg, where)
         shapes[name] = build_shape(shape_spec, space, where)
     declared = [str(name) for name in model.geometry.region_names]
     _match_names("regions", declared, list(expressions))
     used: set[str] = set()
     for name, expression in expressions.items():
-        for leaf in _leaves(expression):
+        for leaf, place in _leaves(expression, (*SOURCE, "regions", name)):
             if leaf not in shapes:
                 msg = (
                     f"geometry.source.regions.{name}: unknown shape {leaf!r}; "
                     f"shapes: {', '.join(shapes)}"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, place)
             used.add(leaf)
     unused = [name for name in shapes if name not in used]
     if unused:
         msg = f"geometry.source.shapes: {', '.join(unused)} not used by any region"
-        raise SimulationError(msg)
+        raise SimulationError(msg, names_location((*SOURCE, "shapes"), (), unused))
     outer = outer_boundary_names(model)
     _match_names("boundaries", outer, list(spec.boundaries))
     boundaries = {
         name: tuple(
-            side_reference(text, shapes, f"geometry.source.boundaries.{name}")
-            for text in spec.boundaries[name]
+            side_reference(text, shapes, in_source(source, "boundaries", name, index))
+            for index, text in enumerate(spec.boundaries[name])
         )
         for name in outer
     }
@@ -750,7 +761,7 @@ def build_csg(
     empty = [name for name, entities in built.items() if not entities]
     if empty:
         msg = f"region(s) {', '.join(empty)}: the expression gives an empty {_ENTITY[dim]}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, names_location((*SOURCE, "regions"), (), empty))
     objects = [(name, entity) for name, entities in built.items() for entity in entities]
     owner: dict[int, str] = {}
     if len(objects) == 1:
@@ -768,7 +779,7 @@ def build_csg(
                         f"regions {owner[int(tag)]} and {name} overlap; a point must belong "
                         f"to one region only (subtract one from the other)"
                     )
-                    raise SimulationError(msg)
+                    raise SimulationError(msg, (*SOURCE, "regions", name))
                 owner[int(tag)] = name
     stray = [(d, t) for d, t in gmsh.model.getEntities(dim) if int(t) not in owner]
     if stray:  # pragma: no cover - every entity comes from a region
@@ -796,6 +807,7 @@ def build_csg(
     boundaries_report: dict[str, Any] = {}
     for name, tag in boundary_tags.items():
         references = csg.boundaries[name]
+        where = (*SOURCE, "sides" if csg.source == "primitive" else "boundaries", name)
         matched = {
             t
             for t in sides
@@ -814,14 +826,14 @@ def build_csg(
                 else "no part of them is left on the result"
             )
             msg = f"boundary {name}: no outer {side_name} on {listed}; {why}"
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
         for t in chosen:
             if t in taken:
                 msg = (
                     f"{side_name} #{t} lies on sides of both boundaries {taken[t]} and {name}; "
                     "a face belongs to one boundary only"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             taken[t] = name
         gmsh.model.addPhysicalGroup(dim - 1, chosen, tag, name=name)
         entry = {"sides": [f"{s}.{d}" for s, d in references], f"{side_name}s": len(chosen)}
