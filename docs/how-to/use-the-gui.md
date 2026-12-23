@@ -153,7 +153,7 @@ the manifest, reached between them. A mode shape has no unit: only its shape mea
 | --- | --- |
 | *Line plot* | the field, component and step chosen above, along a segment: an axis through the middle of the geometry, a line probe of the model, or any two points (`0, 50 mm, 0`; m when no unit is given). It is interpolated between the values at the mesh vertices, so it is not exact between them, least of all for a field of degree 2; points outside the geometry leave a gap |
 | *Probes* | the model's `probes`, from the CSV files the solver wrote: its own values, whatever the degree. Point probes are drawn over time, one curve each; a line probe along its length, at the instant chosen |
-| *Quantities* | the tables of the run's `manifest.json`: flows, reactions and other boundary quantities, region quantities, modes (double-click one to see its shape) and the range of each probe. A cell shows six digits, its tooltip all of them |
+| *Quantities* | the tables of the run's `manifest.json`: flows, reactions and other boundary quantities, region quantities, modes (double-click one to see its shape), the effective mass of each natural mode with its cumulative share of the total mass (*not available*, with the reason, where the run could not give it) and the range of each probe. A cell shows six digits, its tooltip all of them |
 
 The mouse over a plot reads its values; *Table* lists them instead; *Export CSV...* writes that
 table with every digit and the units in its header. A single instant is shown as a table.

@@ -128,10 +128,17 @@ match one of its patterns (`*` any text, `?` one character):
 | `boundary.<physics>.<quantity>.<boundary>` | a boundary quantity (flows, forces, currents) |
 | `field.<physics>.<field>.min` / `.max` | the range of a field |
 | `mode.<physics>.<n>.frequency` / `.decay_rate` | eigenvalue steps |
+| `mode.<physics>.<n>.effective_mass_<d>` | the effective mass of a natural mode of a displacement along `x`, `y` or `z` |
 | `mesh.cells`, `mesh.vertices` | the mesh of the point |
 
 With several study steps, `@<study>.<step>` ends the name. Without `results`,
 every result goes in. A pattern that matches nothing is reported.
+
+The effective masses add up to three columns per mode: leave them out with
+`results` when you do not need them. Modes of equal frequency share their mass in
+an arbitrary way, so add their columns. With a rotated or antiperiodic constraint
+the masses are not available: the cells are empty, never zero, and `sweep.json`
+and the command's output say why.
 
 ## Resume an interrupted sweep
 
