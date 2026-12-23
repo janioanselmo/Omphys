@@ -249,12 +249,16 @@ class Problem:
 
 
 def _option(
-    name: str, choice: str, interface: PhysicsInterface | None, label: str
+    name: str, value: bool | str, interface: PhysicsInterface | None, label: str
 ) -> tuple[Identifier, str] | None:
-    """Read one entry of a physics' ``options`` block (ADR 0034): a known option and choice."""
+    """Read one entry of a physics' ``options`` block (ADR 0034): a known option and choice.
+
+    An unquoted ``true`` or ``false`` is the choice of that name.
+    """
     if interface is None:
         return None
     key = Identifier(name)
+    choice = _option_text(value)
     interface.option(key).check(choice, context=f"physics {label}")
     return key, choice
 
@@ -1466,7 +1470,12 @@ def _source(doc: SourceDoc, interface: PhysicsInterface | None, *, scope: Scope)
 
 def _degree(doc: DiscretizationDoc | None, interface: PhysicsInterface | None) -> int:
     """Read the element degree and check it against the physics, if the physics is known."""
-    discretization = Discretization() if doc is None else Discretization(doc.degree)
+    if doc is not None and (interface is None or "degree" in doc.model_fields_set):
+        discretization = Discretization(doc.degree)
+    elif interface is not None:
+        discretization = Discretization(interface.default_degree)
+    else:
+        discretization = Discretization()
     if interface is not None:  # check here too, so the error points to the degree
         interface.check_discretization(discretization)
     return discretization.degree
@@ -1554,7 +1563,7 @@ def _solver(doc: SolverDoc | None) -> SolverSettings:
 
 
 def _option_text(value: bool | int | float | str) -> str:
-    """Text of a raw engine option: ``true``/``false`` for a flag, ``repr`` for a number."""
+    """Text of an option's value: ``true``/``false`` for a flag, ``repr`` for a number."""
     if isinstance(value, bool):
         return "true" if value else "false"
     return value if isinstance(value, str) else repr(value)

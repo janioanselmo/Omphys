@@ -83,7 +83,8 @@ ELECTRIC_CURRENTS = PhysicsInterface(
 )
 ```
 
-A model chooses the degree with `discretization: {degree: 2}`. The FEniCSx
+A model chooses the degree with `discretization: {degree: 2}`; without it, 1, or the
+lowest degree listed if 1 is not. The FEniCSx
 formulation builds the spaces of its fields with `context.degree`, so list a
 degree in `degrees` only once the formulation does so and your MMS test checks
 that degree's convergence rate.
