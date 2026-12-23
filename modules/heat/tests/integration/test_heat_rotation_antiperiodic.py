@@ -707,6 +707,11 @@ def test_the_rates_of_a_sector_are_among_those_of_the_full_circle(
     print(f"sector {angle} deg: rates {part}, largest gap to the circle's {max(gaps):.1e}")
     assert part[-1] < full[-1]
     assert max(gaps) < 1e-9
+    # every copy of a repeated value too, except beyond the last one asked for
+    for value in part:
+        if value < part[-1] * (1 - 1e-6):
+            copies = [sum(abs(v / value - 1) < 1e-7 for v in found) for found in (part, full)]
+            assert copies[0] == copies[1], (value, copies)
     # Bessel zeros: the first rate of the circle has angular order 0, the next two order 1.
     # The mesh is a polygon with a side every 12 degrees: rates go as one over its area.
     side = math.radians(12)

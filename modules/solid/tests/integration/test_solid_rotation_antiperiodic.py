@@ -556,6 +556,11 @@ def test_the_modes_of_a_sector_are_among_those_of_the_full_circle(
     assert len(part) == 4
     assert part[-1] < full[-1]
     assert max(gaps) < 1e-7
+    # every copy of a repeated value too, except beyond the last one asked for
+    for value in part:
+        if value < part[-1] * (1 - 1e-6):
+            copies = [sum(abs(v / value - 1) < 1e-7 for v in found) for found in (part, full)]
+            assert copies[0] == copies[1], (value, copies)
     constraints = report.manifest["engine"]["constraints"]
     assert [c["step"] for c in constraints] == ([1] if kind == "free" else [1, 2])
     assert all(m.modal_mass is None for m in report.result.modes)

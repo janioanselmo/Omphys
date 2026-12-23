@@ -18,6 +18,11 @@ zero (the lowest modes, the default) the shift is a small negative number,
 free body (singular ``K``, rigid-body modes at zero) factorises without relying
 on MUMPS' handling of null pivots; the modes found are the same.
 
+A Krylov method can pass over copies of a repeated eigenvalue, which any symmetric
+body has, and return the next ones instead. So the modes found are deflated and
+the solver looks again, with the same factorisation, until what is left holds nothing nearer
+(:meth:`SlepcEigenSolver.solve`).
+
 For a second-order field (``eigenfrequency``) ``lambda = omega^2`` and the natural
 frequency is ``omega / (2 pi)``; for a first-order field (``eigenvalue``) ``lambda``
 is a decay rate in 1/s.
@@ -55,6 +60,7 @@ infinity (``mu = 0`` when buckling); the modes written have them set from the so
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -91,6 +97,12 @@ RELATIVE_ZERO = 1e-8
 SYMMETRY_TOLERANCE = 1e-10
 """A tangent is symmetric when ``||A - A^T||_F <= SYMMETRY_TOLERANCE ||A||_F``."""
 
+NEARER = 1e-8
+"""A mode was missed if it is nearer than the last one found by this relative margin."""
+
+NOTHING_LEFT = 77
+"""PETSc's code (inconsistent data) when a search's start vector lies in the deflated space."""
+
 BUCKLING_SEARCH = 2
 """A buckling step asks SLEPc for this many times its ``modes`` (both signs of ``mu``)."""
 
@@ -105,6 +117,10 @@ class SlepcEigenSolver:
     eigenvalues of largest magnitude. The request's options are set under its
     prefix before ``setFromOptions`` and removed after the solve; the command
     line can still override any of them (``-<prefix>eps_...``).
+
+    When all the pairs asked for converge, the search is repeated in the complement of
+    their vectors for the one pair that comes next, as long as that one is nearer than
+    the last kept: it is then a missed copy of a repeated eigenvalue.
     """
 
     def solve(self, a: Any, b: Any, request: EigenRequest) -> EigenPairs:
@@ -152,16 +168,13 @@ class SlepcEigenSolver:
             try:
                 eps.setFromOptions()
                 eps.solve()
+                converged = int(eps.getConverged())
+                pairs = [_pair(eps, a, index) for index in range(min(converged, request.count))]
+                if converged >= request.count:
+                    _add_missed(eps, a, pairs)
             except (PETSc.Error, SystemError) as error:  # SystemError: raised in a callback
-                cause = getattr(error, "ierr", None) or getattr(error.__cause__, "ierr", None)
-                msg = f"the eigensolver failed (PETSc error {cause})"
+                msg = f"the eigensolver failed (PETSc error {_petsc_code(error)})"
                 raise SimulationError(msg) from error
-            converged = int(eps.getConverged())
-            pairs: list[tuple[float, Any]] = []
-            for index in range(min(converged, request.count)):
-                vector = a.createVecRight()
-                value = eps.getEigenpair(index, vector)
-                pairs.append((float(complex(value).real), vector))
         finally:
             eps.destroy()
             for name in given:
@@ -174,6 +187,73 @@ class SlepcEigenSolver:
             residuals,
             converged,
         )
+
+
+def _petsc_code(error: BaseException) -> int | None:
+    """PETSc's code of an error raised by a call or, as its cause, inside a callback."""
+    return getattr(error, "ierr", None) or getattr(error.__cause__, "ierr", None)
+
+
+def _pair(eps: Any, a: Any, index: int) -> tuple[float, Any]:
+    """Return an eigenvalue of ``eps`` and a new vector with its eigenvector."""
+    vector = a.createVecRight()
+    value = eps.getEigenpair(index, vector)
+    return float(complex(value).real), vector
+
+
+def _distance(eps: Any) -> Callable[[float], float] | None:
+    """How far an eigenvalue is, as ``eps`` ranks them after its options; ``None`` if unknown.
+
+    ``None`` too for a method other than Krylov-Schur (``-eps_type``), which may not
+    take a deflation space.
+    """
+    from slepc4py import SLEPc
+
+    if eps.getType() != SLEPc.EPS.Type.KRYLOVSCHUR:
+        return None
+    which, target = SLEPc.EPS.Which, float(complex(eps.getTarget()).real)
+    ranks: dict[Any, Callable[[float], float]] = {
+        which.TARGET_REAL: lambda value: abs(value - target),
+        which.TARGET_MAGNITUDE: lambda value: abs(value - target),
+        which.LARGEST_MAGNITUDE: lambda value: -abs(value),
+        which.SMALLEST_MAGNITUDE: abs,
+        which.LARGEST_REAL: lambda value: -value,
+        which.SMALLEST_REAL: lambda value: value,
+    }
+    return ranks.get(eps.getWhichEigenpairs())
+
+
+def _add_missed(eps: Any, a: Any, pairs: list[tuple[float, Any]]) -> None:
+    """Put in ``pairs`` the copies of repeated eigenvalues the solve passed over. Collective.
+
+    Each replaces the farthest pair. A search that finds nothing ends it.
+    """
+    from petsc4py import PETSc
+
+    distance = _distance(eps)
+    if distance is None:
+        return
+    pairs.sort(key=lambda pair: distance(pair[0]))
+    known = [vector for _, vector in pairs]
+    eps.setDimensions(1, PETSc.DECIDE, PETSc.DECIDE)
+    for _ in range(len(pairs)):
+        eps.setDeflationSpace(known)
+        try:
+            eps.solve()
+        except (PETSc.Error, SystemError) as error:
+            if _petsc_code(error) == NOTHING_LEFT:
+                return
+            raise
+        if eps.getConverged() < 1:
+            return
+        value, vector = _pair(eps, a, 0)
+        last = distance(pairs[-1][0])
+        if distance(value) >= last - NEARER * abs(last):
+            vector.destroy()
+            return
+        known.append(vector)
+        pairs[-1] = (value, vector)
+        pairs.sort(key=lambda pair: distance(pair[0]))
 
 
 def _residual(a: Any, b: Any, value: float, x: Any) -> float:

@@ -997,7 +997,8 @@ in `manifest.json` under `modes` (eigenvalue in SI, frequency or decay rate,
 relative residual). `normalization: mass` (the default) scales each mode so that
 `φᵀ M φ = 1` (a displacement mode is then in 1/√kg); `max` makes its largest
 nodal value 1. The sign makes the largest value positive. Modes of repeated
-eigenvalues (symmetric parts) are any basis of their eigenspace.
+eigenvalues (symmetric parts) are any basis of their eigenspace; every copy counts as one
+of the `modes` asked for.
 
 ### Buckling steps
 
