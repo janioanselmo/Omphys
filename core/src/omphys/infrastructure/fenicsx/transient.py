@@ -60,6 +60,7 @@ time-marching", J. Comput. Finance 9 (2006) 89-112.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import fields, replace
 from itertools import pairwise
 from types import TracebackType
@@ -768,7 +769,7 @@ def integrate(
     marcher: ThetaStepper | NewtonThetaStepper | _CoupledSteps = stepper
     if states:
         marcher = _CoupledSteps(stepper, state, states)
-    with stepper:
+    with stepper, window or nullcontext():
         if quasi_static:  # the first state solves the problem at the start of the span too
             marcher.advance(times[0], QUASI_STATIC_STEP)
             if observe is not None:
@@ -791,7 +792,7 @@ def integrate(
             if steps is not None:
                 steps.add(counts)
         elif window is not None:
-            window.march(theta, startup)
+            window.march(marcher, theta, startup)
         else:
             number = 0
             for taken, (old, new) in enumerate(pairwise(marched), start=1):
