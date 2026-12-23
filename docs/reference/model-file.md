@@ -1870,6 +1870,41 @@ geometry:
   file's SHA-256, its unit and, for each region and boundary, its groups and
   number of cells or facets.
 
+### Mesh file of another program
+
+`mesh` also takes an Abaqus input file (`.inp`) and a VTK unstructured grid (`.vtk`, `.vtu`).
+All of the section above holds for them, with these differences:
+
+```yaml
+geometry:
+  space: 3d
+  regions: [plate, weld]
+  boundaries: [hot]
+  source:
+    mesh: bracket.inp
+    unit: mm                      # required: these files do not say their unit
+    regions: {plate: STEEL, weld: WELD}     # element sets
+    boundaries: {hot: SURF-1}               # a surface, or an element set of facets
+```
+
+| Format | Regions | Boundaries |
+| --- | --- | --- |
+| `.inp` | element sets (`ELSET`) | surfaces of element faces (`*SURFACE` with `S1` to `S4`, `SPOS`, `SNEG`), or element sets of facets |
+| `.vtk`, `.vtu` | values of an integer cell array, as `"3"` | values of the same array on cells one dimension lower |
+
+- `cell_data: material` names the array of a VTK file; it is required when the file has more
+  than one integer array on its cells. VTK is needed to read these files.
+- `omphys cad bracket.inp` lists the groups (`--cell-data` names the array of a VTK file).
+- A node set (`NSET`) is not a boundary: it does not say which facets it means. Make a surface
+  in the program that wrote the file.
+- Of an `.inp`, one part with one instance that is not moved is read, or a file without parts.
+  Materials, sections, loads and steps are skipped, and the run lists them. A
+  keyword that could change the mesh or its sets, such as `*TIE` or `*INCLUDE`, is an error
+  with its line.
+- Nodes at the same place are not merged: the cells there are not connected. The run says
+  how many there are.
+- Other formats are refused; save the mesh in one of these from the program that made it.
+
 ### STL file
 
 `cad` may also name an STL file (`.stl`, ASCII or binary) or a list of them,

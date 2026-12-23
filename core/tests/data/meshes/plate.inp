@@ -1,0 +1,53 @@
+*Heading
+ Written by hand for Omphys (BSD-3-Clause): a plate of two materials, 2 x 1
+** A part with one instance, internal sets and a step, as pre-processors write them.
+*Part, name=PLATE
+*Node, nset=ALL
+   10,   0.,   0.
+   20,   1.,   0.
+   30,   1.,   1.
+   40,   0.,   1.
+   50,   2.,   0.,  0.
+   60,   2.,   1.D0
+*Element, type=CPS3, elset=Steel
+ 1, 10, 20, 30
+** The same set goes on in another block, after one without a set.
+*Element, type=CPS3
+ 7, 20, 60, 30
+*Element, type=CPE3T,
+ elset=STEEL
+ 2, 10, 30,
+ 40
+*Element, type=CPS3, elset=Copper
+ 5, 20, 50, 60
+*Elset, elset=copper
+ 7,
+*Elset, elset=Everything
+ Steel, Copper
+*Solid Section, elset=Steel, material=STEEL
+1.,
+*End Part
+*Assembly, name=Assembly
+*Instance, name=PLATE-1, part=PLATE
+*End Instance
+*Nset, nset=Hot, instance=PLATE-1
+ 10, 40
+*Nset, nset=Corner, instance=PLATE-1
+ 10,
+*Elset, elset=_Hot_S3, internal, instance=PLATE-1, generate
+ 2, 2, 1
+*Surface, type=ELEMENT, name=Hot
+_Hot_S3, S3
+*Surface, type=ELEMENT, name=Cold
+PLATE-1.5, S2
+*Surface, type=ELEMENT, name=Rest
+5
+*End Assembly
+*Material, name=STEEL
+*Conductivity
+ 16.,
+*Step, name=Heat
+*Heat Transfer, steady state
+*Model Change, remove
+ Copper
+*End Step
