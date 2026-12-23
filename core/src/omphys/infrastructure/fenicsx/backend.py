@@ -870,7 +870,7 @@ class FenicsxSolverBackend:
         if global_values is not None:
             context.global_fields = global_values.fields_for(context.mesh)
         prepare_user_states(
-            model, context, setup, states, transient=isinstance(step, Transient)
+            model, context, setup, states, step if isinstance(step, Transient) else None
         )  # ADR 0042: before the forms, which may read them
         forms = formulation.stationary(context, setup)
         if notes is not None:
@@ -1190,6 +1190,8 @@ class FenicsxSolverBackend:
                         if rate is not None:
                             states[label + RATE_KEY] = rate
                         kept = tracked.keep(instant)
+                        if notes is not None:  # an exchange not conserved (ADR 0042)
+                            notes.extend(note for note in context.notes if note not in notes)
                     if accumulated is not None:
                         accumulated.extend(kept)
                     if extra and nonlocal_reports is not None:

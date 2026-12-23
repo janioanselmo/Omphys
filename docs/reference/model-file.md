@@ -1262,14 +1262,30 @@ state_variables:
     until the end value changes by less than `coupling_tolerance` (relative to the
     variable's largest value; default 1e-8). Converged, the step is the carrier's
     θ scheme and the variable's scheme solved together at `tₙ₊₁`: backward Euler
-    order 1, Crank-Nicolson and a quasi-static carrier order 2, with no lag and no
-    stability limit from the coupling. Costs 2 to 8 solves of the field per step
+    order 1, Crank-Nicolson and a quasi-static carrier order 2, with no lag. That does
+    **not** make a fast exchange safe: see the warning below. Costs 2 to 8 solves of
+    the field per step
     (Newton starts each one from the last), recorded in `manifest.json` under
     `engine.notes` (`implicit coupling of the state variables ...: N steps, M solves`).
     It applies in every transient step of the carrier, adaptive steps and
     coupled groups included (the group is solved again as a whole); if a step
     does not settle in 50 solves the run stops (an adaptive step is retried
     smaller).
+
+  :::{warning}
+  **An exchange between a field that stores and a variable is not conserved in general**,
+  with either `coupling` (note of 23/12/2026 in ADR 0042). When the field's equation
+  gives what the variable takes (`source: "kb*y - kf*u"`, `rate: "kf*u - kb*y"`), the
+  field counts the rate by the step's scheme and the variable by its own. With backward
+  Euler the difference grows with `kb·Δt`: small when it is well below 1, and above it the
+  field stops changing at all (a flow of zero where there is one). The run measures the
+  difference and notes `WARNING: state variable ... the exchange was not conserved` when
+  it passes 5 % of the variable's largest value. Take smaller steps, or the trapezoidal
+  rule on both sides (`scheme: crank_nicolson` in the step; `scheme: implicit` and
+  `coupling: implicit` in the variable), which conserves except in its two start-up steps
+  (12 % lost at `kb·Δt = 0.5`; the warning counts them) and oscillates when `kb·Δt` is much larger than 1. For a stiff exchange solve the
+  second quantity as a field of its own (two species in a `species` physics).
+  :::
 - `scheme`: `exponential` for a rate affine in the variable (`a - b*y`, with `a`
   and `b` free of it; checked on the expression): exact for constant
   coefficients, second order otherwise and stable however stiff; `explicit`
