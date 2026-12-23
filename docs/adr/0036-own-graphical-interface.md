@@ -720,6 +720,17 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   the engine's exit code is not 0. **Decision:** a sweep run from the GUI does not add `vtk` to
   the model; a point without it says how to turn the fields on. matplotlib, until now installed
   by PyVista, is a declared dependency. **Not yet:** choosing `--jobs`, uncertainty studies.
+- **Leftovers of M1 and M2 (2026-12-23):** **Problems** of the preview join those of the live
+  validation, with their line; the same message is listed once. **Sweeps:** `--jobs` from the
+  engine settings; automatic is a quarter of the logical processors, the limit half of them;
+  never with MPI, which the engine refuses. **Interfaces:** the preview process builds the
+  geometry a second time with an interface declared for each pair of regions without one; the
+  pairs that get faces are those that touch, for any source and with the solver's own rule. It
+  doubles the preview's time for models with several regions. **Rectangle:** only faces wholly
+  inside and visible (VTK's hardware selector) are added. **Screens:** lists no longer ask for
+  their longest entry, long labels wrap above their field, and the window opens inside the
+  screen. **Engine test:** `gui/tests/qt/test_engine.py` runs a model and a sweep in the real
+  engine and compares with the analytical wall. **Not yet:** uncertainty studies.
 
 ## References
 

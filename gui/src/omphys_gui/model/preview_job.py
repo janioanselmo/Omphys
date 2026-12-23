@@ -4,7 +4,8 @@
 no FEM engine) and, for a CAD or STL source, ``api.cad_entities`` for the selector check, and
 writes one JSON object: ``version``, ``problems`` (message, location, line), ``preview`` (the
 fields of ``GeometryPreview``, or ``null``), ``geometry_only``, ``inventory``, ``space``,
-``source_kind`` and ``primitive``. A model that does not validate yet is previewed from its
+``source_kind``, ``primitive`` and ``touching`` (pairs of regions that touch and have no
+interface, each with its cells). A model that does not validate yet is previewed from its
 ``geometry`` and ``mesh`` alone (``api.preview(..., geometry_only=True)``, ADR 0036 addendum of
 2026-12-13): ``geometry_only`` is then ``true`` and ``problems`` are those of the geometry.
 The GUI runs it as a separate process (:func:`omphys_gui.model.geometry.run_preview`): Gmsh
@@ -16,13 +17,64 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Mapping, Sequence
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
 from omphys_gui.model.document import ModelDocument
-from omphys_gui.model.geometry import source_kind
+from omphys_gui.model.geometry import add_interfaces, declared, source_kind, write_beside
 
 FORMAT_VERSION = 1
+
+
+def touching(document: ModelDocument, folder: Path, cells: Sequence[Any]) -> list[Any]:
+    """Return the pairs of regions that touch and have no interface, with their cells.
+
+    The geometry is previewed once more with an interface declared for each such pair: the
+    ones that get faces are the regions that touch, found with the solver's own rule.
+
+    Parameters
+    ----------
+    document : ModelDocument
+        The model.
+    folder : Path
+        Its folder.
+    cells : sequence
+        The cells of the preview shown, which the numbers returned are of.
+    """
+    from omphys.interfaces import api
+
+    regions = declared(document, "regions")
+    known = document.value(("geometry", "interfaces"))
+    pairs = {
+        frozenset(map(str, item.get("between") or ()))
+        for item in (known.values() if isinstance(known, Mapping) else ())
+        if isinstance(item, Mapping)
+    }
+    missing = {
+        f"omphys_touching_{i}": pair
+        for i, pair in enumerate(combinations(regions, 2))
+        if frozenset(pair) not in pairs
+    }
+    if not missing:
+        return []
+    probe = ModelDocument(document.text)
+    add_interfaces(probe, tuple(missing.items()))
+    file = write_beside(probe.text, folder)
+    try:
+        shown = api.preview(file, geometry_only=True).preview
+    finally:
+        file.unlink(missing_ok=True)
+    if shown is None:
+        return []
+    same = list(map(tuple, shown.cells)) == list(map(tuple, cells))
+    found = []
+    for name, pair in missing.items():
+        tag = shown.interface_tags[name]
+        faces = [i for i, t in enumerate(shown.interface) if t == tag]
+        if faces:
+            found.append([list(pair), faces if same else []])
+    return found
 
 
 def preview_data(model: Path) -> dict[str, Any]:
@@ -38,6 +90,7 @@ def preview_data(model: Path) -> dict[str, Any]:
         "preview": None,
         "geometry_only": False,
         "inventory": [],
+        "touching": [],
         "space": str(document.value(("geometry", "space")) or ""),
         "source_kind": kind,
         "primitive": str(source.get("primitive", "")) if isinstance(source, Mapping) else "",
@@ -66,6 +119,10 @@ def preview_data(model: Path) -> dict[str, Any]:
         "boundary_tags": dict(shown.boundary_tags),
         "interface_tags": dict(shown.interface_tags),
     }
+    try:
+        data["touching"] = touching(document, model.parent, shown.cells)
+    except Exception as error:  # noqa: BLE001 (the preview stands without it)
+        data["problems"].append({"message": f"Regions that touch: {error}", "location": []})
     if kind in ("cad", "stl") and isinstance(source, Mapping):
         cad = source.get("cad")
         file = cad if isinstance(cad, str) else None
