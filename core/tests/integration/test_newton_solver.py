@@ -109,3 +109,61 @@ def test_exact_jacobian_operator_is_destroyed_by_close() -> None:
     finally:
         if collecting:
             gc.enable()
+
+
+def test_a_failed_backtracking_line_search_suggests_the_full_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``g(u) = u^3 - 3 u + 3 = 0`` from 1.05: ``|g|`` has a local minimum at 1.
+
+    Backtracking stops there, the full steps reach the only real root.
+    """
+    import numpy as np
+    import ufl
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    from omphys.application.ports.simulation import SimulationError
+    from omphys.domain.study import LineSearch, SolverSettings
+    from omphys.infrastructure.fenicsx import nonlinear
+
+    monkeypatch.setattr(nonlinear, "MAX_PSEUDO_STEPS", 1)  # the continuation gives up at once
+    domain = mesh.create_unit_interval(MPI.COMM_WORLD, 4)
+    space = fem.functionspace(domain, ("Lagrange", 1))
+    u, v = fem.Function(space), ufl.TestFunction(space)
+    diffusion = 100 * ufl.inner(ufl.grad(u), ufl.grad(v)) * ufl.dx
+    residual = diffusion - (u**3 - 3 * u + 3) * v * ufl.dx
+    linear = {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
+
+    def solve(settings: SolverSettings, name: str, *, continuation: bool = True) -> int:
+        u.x.array[:] = 1.05
+        options = nonlinear.newton_options(settings, linear)
+        solver = nonlinear.NewtonSolver(residual, u, [], options, f"search_{name}_")
+        solver.continuation = continuation
+        return solver.solve()
+
+    def failure(settings: SolverSettings, name: str, *, continuation: bool) -> str:
+        """Return the message only: ``pytest.raises(...) as caught`` puts the solver in a cycle.
+
+        The exception's traceback holds the solver and the test's frame, whose local
+        ``caught`` holds the exception. The cyclic collector then destroys the PETSc objects
+        at a different moment on each process, and the suite hung with ``mpirun -n 2``.
+        """
+        try:
+            solve(settings, name, continuation=continuation)
+        except SimulationError as error:
+            return str(error)
+        pytest.fail(f"{name}: the solve did not fail")
+
+    for continuation in (True, False):
+        text = failure(SolverSettings(), f"stuck{continuation}", continuation=continuation)
+        assert "found no step that lowers" in text
+        assert "solver.line_search: basic" in text
+    text = failure(SolverSettings(max_iterations=2), "short", continuation=False)
+    assert "reason -5" in text
+    assert "try solver.line_search: basic" in text
+    basic = SolverSettings(max_iterations=2, line_search=LineSearch.BASIC)
+    text = failure(basic, "basic_short", continuation=False)
+    assert "line_search" not in text  # already used
+    assert solve(SolverSettings(line_search=LineSearch.BASIC), "basic") <= 10
+    assert np.allclose(u.x.array, -2.10380340273554, rtol=0, atol=1e-8)

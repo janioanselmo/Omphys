@@ -442,6 +442,8 @@ class DiscretizationDoc(BaseModel):
     """Finite elements of a physics (ADR 0017): Lagrange elements of ``degree`` (1 is P1).
 
     Which degrees are allowed depends on the physics; the conversion checks it.
+    A model that gives no ``degree`` takes 1 where the physics offers it, otherwise
+    the lowest it offers (``PhysicsInterface.default_degree``).
     Every other key is a block of settings of one of the physics' methods (e.g.
     ``surface_to_surface: {patches: facets}`` in heat transfer, ADR 0022), read
     by the physics during the conversion.
@@ -497,7 +499,8 @@ class PhysicsDoc(_Strict):
     which reads and checks them; other physics take no ``equation``.
 
     ``options`` picks, by name, among the choices a physics offers (ADR 0034),
-    e.g. ``{material_model: neo_hookean}`` for a solid; options left out take
+    e.g. ``{material_model: neo_hookean}`` for a solid (a choice ``true`` or
+    ``false`` with or without quotes); options left out take
     the physics' default.
 
     ``parameters`` gives values that belong to the physics as a whole (ADR
@@ -516,7 +519,7 @@ class PhysicsDoc(_Strict):
     discretization: DiscretizationDoc | None = None
     dynamics: Literal["quasi_static", "dynamic"] | None = None
     damping: DampingDoc | None = None
-    options: dict[str, str] = Field(default_factory=dict)
+    options: dict[str, StrictBool | StrictStr] = Field(default_factory=dict)
     parameters: dict[str, ParameterValueDoc] = Field(default_factory=dict)
 
 
@@ -568,6 +571,7 @@ class SolverDoc(_Strict):
     relative_tolerance: float | None = None
     absolute_tolerance: float | None = None
     max_iterations: int | None = None
+    line_search: Literal["backtracking", "basic"] | None = None
     fieldsplit: FieldSplitDoc | None = None
 
 
@@ -848,6 +852,54 @@ class EventDoc(_Strict):
     aggregate: Literal["max", "min", "mean"] = "max"
 
 
+# --------------------------------------------------------------------------- co-simulation
+
+
+class ExternalFieldDoc(BaseModel):
+    """A field another program gives (ADR 0053): its ``name`` for the conditions, its ``unit``.
+
+    A ``vector`` gives one field per coordinate: ``t`` is ``t_x``, ``t_y`` (and ``t_z``).
+    Every other key depends on the type of the co-simulation.
+    """
+
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    name: str
+    unit: str
+    vector: bool = False
+
+
+class CoSimulationInterfaceDoc(BaseModel):
+    """Boundaries through which a physics exchanges data with another program (ADR 0053).
+
+    ``boundaries`` is the name of the interface when omitted. ``read`` and ``write`` are
+    by the name the data have in the other program; what an entry of ``write`` holds, and
+    every other key, depend on the type of the co-simulation.
+    """
+
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    physics: str = Field(json_schema_extra=picks("physics"))
+    boundaries: NameList = Field(default_factory=list, json_schema_extra=picks("boundaries"))
+    read: dict[str, ExternalFieldDoc] = Field(default_factory=dict)
+    write: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
+class CoSimulationDoc(BaseModel):
+    """One transient step solved together with another program (ADR 0053).
+
+    ``type`` is offered by an installed module (``precice``); ``step`` counts from 1.
+    Every other key depends on the type.
+    """
+
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    type: str
+    study: str
+    step: int = 1
+    interfaces: dict[str, CoSimulationInterfaceDoc] = Field(min_length=1)
+
+
 # --------------------------------------------------------------------------- verification
 
 
@@ -932,9 +984,9 @@ PARAMETERS_JSON_SCHEMA: dict[str, Any] = {
 class ModelDoc(_Strict):
     """A model file.
 
-    ``parameters`` and ``sweep`` (ADR 0031) and ``constraints`` (ADR 0052) were
-    added to ``schema_version: 1`` as optional blocks: every file written before
-    them keeps its meaning.
+    ``parameters`` and ``sweep`` (ADR 0031), ``constraints`` (ADR 0052) and
+    ``co_simulation`` (ADR 0053) were added to ``schema_version: 1`` as optional
+    blocks: every file written before them keeps its meaning.
     """
 
     schema_version: Literal[1]
@@ -956,6 +1008,7 @@ class ModelDoc(_Strict):
     state_variables: dict[str, StateVariableDoc] = Field(default_factory=dict)
     global_variables: dict[str, GlobalVariableDoc] = Field(default_factory=dict)
     events: dict[str, EventDoc] = Field(default_factory=dict)
+    co_simulation: CoSimulationDoc | None = None
     verification: VerificationDoc | None = None
 
 

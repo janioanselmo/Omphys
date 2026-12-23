@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from importlib.metadata import EntryPoints, entry_points
+from importlib.metadata import EntryPoints
 
 from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface
 from omphys.domain.shared import UnknownEntityError
+from omphys.infrastructure.plugins.installed import entry_points
 
 PHYSICS_ENTRY_POINT_GROUP = "omphys.physics"
 """Entry-point group where modules publish their :class:`PhysicsInterface` objects.

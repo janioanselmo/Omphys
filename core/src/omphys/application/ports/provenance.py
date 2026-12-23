@@ -9,7 +9,9 @@ from typing import Any, Protocol
 class ProvenanceSource(Protocol):
     """The installed packages a run used: versions and, from a checkout, the commit."""
 
-    def describe(self, physics: Sequence[str], couplings: Sequence[str]) -> Mapping[str, Any]:
+    def describe(
+        self, physics: Sequence[str], couplings: Sequence[str], cosimulation: Sequence[str] = ()
+    ) -> Mapping[str, Any]:
         """Return the ``provenance`` entry of the run manifest.
 
         Parameters
@@ -18,12 +20,14 @@ class ProvenanceSource(Protocol):
             Physics types the model uses (``heat_transfer``).
         couplings : sequence of str
             Coupling types the model uses (``joule_heating``).
+        cosimulation : sequence of str, optional
+            Type of its co-simulation (``precice``, ADR 0053).
 
         Returns
         -------
         mapping
             ``core``: the core package; ``modules``: one entry per installed
-            package that provides a physics or coupling of the model. Each
+            package that provides one of them. Each
             entry has ``distribution`` and ``version``, and ``commit`` (with
             ``dirty``) when it is known. Never raises: what cannot be found is
             left out.

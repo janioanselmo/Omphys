@@ -192,12 +192,12 @@ def test_the_step_must_be_transient_and_solve_the_physics() -> None:
     assert any("needs a transient step" in p for p in found)
 
 
-def test_axisymmetric_models_and_vector_reads_are_refused() -> None:
+def test_axisymmetric_models_are_refused_and_a_vector_physics_may_read() -> None:
     flat = Geometry(Space.AXISYMMETRIC, (Region(i("plate")),), (Boundary(i("top")),))
     assert any("2d_axisymmetric" in p for p in problems(geometry=flat))
     vector = replace(TOY, variables=(FieldVariable(i("u"), "K", rank=FieldRank.VECTOR),))
     solid = replace(setup(), interface=vector, initial_conditions=())
-    assert any("only scalars" in p for p in problems(physics=(solid,)))
+    assert not any("vector" in p or "scalar" in p for p in problems(physics=(solid,)))
 
 
 def test_interfaces_and_boundaries_are_required() -> None:

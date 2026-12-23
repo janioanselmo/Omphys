@@ -322,12 +322,19 @@ class BoundaryReaction:
         z, 2 for z); ``None`` (the default) for a scalar field.
     inward : bool, optional
         Report the inward flow, minus the outward one. ``False`` by default.
+    density : Any, optional
+        UFL outward flow density on a boundary, from the solution (a vector for a
+        vector field, with every component): it shares out the reaction of the
+        nodes on several fixed boundaries, which is split equally without it (see
+        :func:`~omphys.infrastructure.fenicsx.reaction.boundary_reactions`). Read
+        for the physics with several fields (ADR 0033) only, for now.
     """
 
     name: str
     unit: str
     component: int | None = None
     inward: bool = False
+    density: Any = None
 
 
 @dataclass(slots=True)
