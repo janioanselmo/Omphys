@@ -104,3 +104,36 @@ high order, AMR) are the next candidates (ticket `OPEN_REFERENCE_SOLVERS`).
    preconditioner for P2 or a direct solver (e.g. MUMPS through petsc4py, which the
    `reference` group does not have). Worth it, or is the yardstick's mesh error (stated
    in each comparison) enough?
+
+## Note (2026-12-23): NGSolve, the second open reference
+
+- **Licence and version**, checked on the version adopted (ADR 0050, rule 10): NGSolve and
+  Netgen 6.2.2608 (on PyPI since 2026-10-01), `LGPL-2.1-only` in the metadata of both wheels
+  and LGPL-2.1 in both repositories
+  ([NGSolve](https://github.com/NGSolve/ngsolve/blob/master/LICENSE),
+  [Netgen](https://github.com/NGSolve/netgen/blob/master/LICENSE)): class 2, imported from a
+  separately installed package by benchmark scripts only. They bring `netgen-occt` 7.8.1
+  (Open CASCADE, LGPL-2.1 with its exception) and `ngsolve-openblas` (BSD-3-Clause).
+- **It does not need conda or a compiler**, contrary to what decision 2 supposed: there are wheels for CPython
+  3.10 to 3.14 on Linux x86-64, Windows x86-64 and macOS, which cover the project's matrix (3.12
+  to 3.14). There are none for ARM Linux or ARM Windows, so it has its own `uv` group,
+  `reference-ngsolve`, with platform markers that leave it out there: `uv sync` works everywhere,
+  and neither tool's job installs the other's. MFEM is still open.
+- **Citation:** no DOI was found for NGSolve, nor citation advice on its site. The paper is J. Schöberl, "C++11
+  Implementation of Finite Elements in NGSolve", ASC Report 30/2014, Institute for Analysis and
+  Scientific Computing, Vienna University of Technology, 2014; with it, for the mesher, J.
+  Schöberl, "NETGEN An advancing front 2D/3D-mesh generator based on abstract rules", *Computing
+  and Visualization in Science* 1, 41–52, 1997,
+  [DOI 10.1007/s007910050004](https://doi.org/10.1007/s007910050004).
+- **Cases** (open question 2: electrostatics and elasticity first, H(curl) with
+  `EM_HIGH_FREQUENCY_MODULE`): `capacitor_fringing_reference` (axisymmetric, two dielectrics) and
+  `plate_hole_reference` (plane stress and plane strain). They are new cases with no private
+  reference, so NGSolve is their only one. High order, geometric refinement at singular corners
+  and curved elements put the reference's own error (about 1e-7 in the capacitances, below 1e-9
+  in the reaction and displacements) far below Omphys's.
+- **Result:** no discrepancy. Extrapolated from three meshes, Omphys's capacitances agree to 3e-6.
+  Its reaction of the plate agrees to 1.1e-7 with NGSolve on the same polygonal hole, and to 1.8e-5
+  with the circle: the straight cells (`geometric_order: 1`) are what limits it.
+- **Weekly check:** a second job of `open-reference.yml` (`open_reference_check.py --tool
+  ngsolve`), three solves of order 8, about 15 s. The same version gave the same numbers on
+  Windows and Linux to 2e-12, so the tool's own tolerance is scikit-fem's, 1e-7.

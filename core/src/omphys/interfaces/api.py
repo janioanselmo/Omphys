@@ -43,6 +43,7 @@ from omphys.application.use_cases.validate_model import ValidationReport, valida
 from omphys.application.use_cases.validate_model import validate_text as validate_text_use_case
 from omphys.application.use_cases.verify_model import VerificationReport, verify_model
 from omphys.domain.shared import Quantity
+from omphys.domain.shared.quantity import use_registry_source
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
@@ -59,7 +60,7 @@ from omphys.infrastructure.io.manifest import (
 from omphys.infrastructure.io.processes import ProcessPointRunner
 from omphys.infrastructure.io.progress import JsonLinesProgress
 from omphys.infrastructure.io.report import CsvTableReader, ReportFileWriter
-from omphys.infrastructure.io.vtu import VtuPreviewWriter
+from omphys.infrastructure.io.unit_cache import cached_registry
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader, YamlMappingReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
 from omphys.infrastructure.plugins.benchmarks import ModuleBenchmarkSource, file_declaration
@@ -70,6 +71,9 @@ from omphys.infrastructure.plugins.provenance import PackageProvenance
 
 DEFAULT_MATERIAL_FOLDERS = (Path("materials"), Path("data") / "materials")
 """Folders searched for materials, relative to the model file and then to the current folder."""
+
+
+use_registry_source(cached_registry)
 
 
 def installed_modules() -> ModuleReport:
@@ -344,6 +348,8 @@ def preview(
         tags by name), ``report.output`` and ``report.problems``.
     """
     model_file = Path(path)
+    from omphys.infrastructure.io.vtu import VtuPreviewWriter  # loads the XML and URL modules
+
     return preview_model(
         model_file,
         Path(output) if output is not None else None,

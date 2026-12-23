@@ -1,23 +1,31 @@
-"""Weekly check of the open-reference comparisons (ADR 0054); needs only the ``reference`` group.
+"""Weekly check of the open-reference comparisons (ADR 0054); needs no FEM stack.
 
-For each case whose mesh scikit-fem builds itself (``heat_plate_reference``,
-``heat_contact_reference``), solve the coarse P2 configuration again and check it
+One tool per call, each with its own dependency group. For each case whose mesh the tool
+builds itself, solve one quick configuration again and check it
 
-1. against the committed ``results_skfem.json`` (relative 1e-7): a new release of
-   scikit-fem, NumPy, SciPy or pyamg that changes its numbers shows up here;
-2. against the committed ``results_omphys.json``, Omphys's P2 run on its 4 mm mesh
-   (relative ``OMPHYS_TOLERANCE``): the two codes still agree to the level measured in
-   ``comparison_open.md``.
+1. against the committed ``results_<tool>.json``: a new release of the tool or of its
+   numeric stack that changes its numbers shows up here;
+2. against the committed ``results_omphys.json``: the two codes still agree to the level
+   measured in ``comparison_open.md``.
+
+- ``--tool skfem`` (default): ``heat_plate_reference`` and ``heat_contact_reference``,
+  scikit-fem's coarse P2 grid (relative 1e-7) and Omphys's P2 run on its 4 mm mesh.
+- ``--tool ngsolve``: ``capacitor_fringing_reference`` and ``plate_hole_reference`` (plane
+  stress and plane strain), an order 8 run of NGSolve (relative 1e-7) and Omphys's finest
+  mesh, with one tolerance per kind of quantity (``NGSOLVE_CASES``).
 
 Usage (from the repository root)::
 
     uv run --group reference python benchmarks/validation/open_reference_check.py
+    uv run --only-group reference-ngsolve python \
+        benchmarks/validation/open_reference_check.py --tool ngsolve
 
 Exits with status 1 on any failure and prints one line per checked quantity.
 """
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import sys
 from pathlib import Path
@@ -33,6 +41,27 @@ OMPHYS_TOLERANCE = 5e-4
 CASES = {
     "heat_plate_reference": ("p2_h5", "heat_plate_reference"),
     "heat_contact_reference": ("p2_h5", "heat_contact_reference"),
+}
+# NGSolve: the run solved again of each case and mode, the Omphys run it is checked against,
+# and the relative tolerances by the start of the quantity's key:
+# about three times the largest difference measured on 2026-12-23, which is Omphys's own
+# mesh error. The von Mises stress on the hole is left out: the hole of the Omphys mesh is a
+# polygon, whose corners are singular.
+NGSOLVE_CASES: dict[str, tuple[str, str, dict[str, float]]] = {
+    "capacitor_fringing_reference": (
+        "p8_l6_h2",
+        "near0.0025",
+        {"C_": 5e-5, "charge_": 5e-5, "energy_": 3e-4, "V_": 5e-5, "E_": 7e-3},
+    ),
+    "plate_hole_reference": (
+        "p8_h2.5",
+        "h0.25",
+        {
+            "reaction_": 5e-5,
+            "u_": 3e-4,
+            **{f"vm_{p}": 5e-4 for p in ("ligament", "near_hole", "middle", "free_corner")},
+        },
+    ),
 }
 
 
@@ -60,9 +89,8 @@ def check(name: str, ours: dict[str, float], theirs: dict[str, float], tol: floa
     return good
 
 
-def main() -> int:
-    """Run the checks; return the exit status."""
-    tools = load(HERE / "open_reference_tools.py", "open_reference_tools")
+def check_skfem(tools: ModuleType) -> bool:
+    """Rerun scikit-fem's coarse configurations; return whether every check passed."""
     good = True
     for case, (skfem_run, omphys_run) in CASES.items():
         folder = HERE / case / "reference_open"
@@ -79,6 +107,39 @@ def main() -> int:
         flat = compare.flat
         good &= check("vs committed scikit-fem", flat(fresh), flat(committed), SELF_TOLERANCE)
         good &= check("vs Omphys P2 4 mm", flat(fresh), flat(omphys), OMPHYS_TOLERANCE)
+    return good
+
+
+def check_ngsolve(tools: ModuleType) -> bool:
+    """Rerun one NGSolve configuration per case and mode; return whether every check passed."""
+    good = True
+    for case, (run, omphys_run, tolerances) in NGSOLVE_CASES.items():
+        folder = HERE / case / "reference_open"
+        solver = load(folder / "solve_ngsolve.py", f"{case}_solve")
+        flat = load(folder / "compare.py", f"{case}_compare").flat
+        committed = tools.read_json(folder / "results_ngsolve.json")["runs"]
+        omphys = tools.read_json(folder / "results_omphys.json")["runs"]
+        for mode in getattr(solver, "MODES", (None,)):
+            theirs, ours = (committed, omphys) if mode is None else (committed[mode], omphys[mode])
+            configuration = solver.RUNS[run] if mode is None else (*solver.RUNS[run], mode)
+            print(f"{case}: NGSolve {run}{'' if mode is None else ', ' + mode}", flush=True)
+            fresh = flat(solver.solve(*configuration))
+            good &= check("vs committed NGSolve", fresh, flat(theirs[run]), SELF_TOLERANCE)
+            for start, tolerance in tolerances.items():
+                chosen = {key: value for key, value in fresh.items() if key.startswith(start)}
+                if not chosen:
+                    raise KeyError(f"{case}: no quantity starts with {start!r}")
+                good &= check("vs Omphys, finest mesh", chosen, flat(ours[omphys_run]), tolerance)
+    return good
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the checks of one tool; return the exit status."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--tool", choices=("skfem", "ngsolve"), default="skfem")
+    args = parser.parse_args(argv)
+    tools = load(HERE / "open_reference_tools.py", "open_reference_tools")
+    good = check_skfem(tools) if args.tool == "skfem" else check_ngsolve(tools)
     print("all checks passed" if good else "some checks FAILED")
     return 0 if good else 1
 
