@@ -1,0 +1,57 @@
+# The hot half of the wall in two_slabs: steel, held at 380 K on its left face.
+# It takes the temperature of the joint from the other half and gives the heat flow.
+# Start both halves together (see ../README.md); this one alone waits for the other.
+schema_version: 1
+name: two_slabs_steel
+description: Steel half of a two-layer wall, co-simulated with the aluminium half.
+
+geometry:
+  space: 2d
+  regions: [steel]
+  boundaries: [hot, joint]
+  source:
+    primitive: rectangle
+    size: [10 mm, 20 mm]
+    origin: [0 mm, 0 mm]
+    sides: {hot: xmin, joint: xmax}
+
+mesh:
+  max_size: 1 mm
+
+materials:
+  steel:   # illustrative constants
+    regions: steel
+    properties:
+      thermal_conductivity: 15 W/(m*K)
+      density: 8000 kg/m^3
+      heat_capacity: 500 J/(kg*K)
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: hot, temperature: 380 K}
+      - {type: temperature, boundaries: joint, temperature: {expression: T_joint}}
+    initial: {temperature: 300 K}
+
+studies:
+  heating:
+    steps:
+      - {type: transient, span: {end: 300 s, step: 5 s}, output_every: 6}
+
+co_simulation:
+  type: precice
+  study: heating
+  participant: Steel
+  configuration: ../precice-config.xml
+  interfaces:
+    joint:
+      physics: heat
+      mesh: Steel-Mesh
+      read:
+        Temperature: {name: T_joint, unit: K}
+      write:
+        Heat-Flux: {flux: heat_flow, density: true}
+
+probes:
+  joint: {point: [10 mm, 10 mm]}

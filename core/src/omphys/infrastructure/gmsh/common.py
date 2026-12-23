@@ -14,6 +14,7 @@ Gmsh, dolfinx, numpy and mpi4py are imported inside the functions
 
 from __future__ import annotations
 
+import gc
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -240,6 +241,28 @@ def model_tags(model: SimulationModel) -> tuple[dict[str, int], dict[str, int], 
     return regions, boundaries, interfaces
 
 
+_meshed = False
+"""Whether this process has already made a dolfinx mesh (see :func:`_free_earlier_meshes`)."""
+
+
+def _free_earlier_meshes() -> None:
+    """Collect Python's cyclic garbage before a new mesh, at a point every process reaches.
+
+    dolfinx and UFL objects of an earlier run in the same Python process (a sweep,
+    a notebook, the tests) sit in reference cycles and hold its mesh, and with it
+    several MPI communicators (7 to 28 per run, measured on the examples). MPICH
+    has 2048 and reuses one only once every process has freed it; the collector
+    runs at different moments on each. With none left dolfinx aborts in
+    ``create_mesh`` or raises ``cannot create std::vector larger than max_size()``
+    in ``locate_dofs_topological``. The first mesh of a process skips it (about
+    0.2 s of CPU with the engine loaded).
+    """
+    global _meshed
+    if _meshed:
+        gc.collect()
+    _meshed = True
+
+
 def to_dolfinx(
     gmsh: Any,
     comm: Any,
@@ -255,6 +278,7 @@ def to_dolfinx(
     processes has both of its cells on each of them; integrals over internal
     faces need it, and without it they lose those facets silently.
     """
+    _free_earlier_meshes()
     from dolfinx.io import gmsh as gmshio
     from dolfinx.mesh import GhostMode, create_cell_partitioner
 

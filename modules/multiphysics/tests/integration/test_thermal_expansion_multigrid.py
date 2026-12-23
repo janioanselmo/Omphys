@@ -137,3 +137,22 @@ def test_an_affine_solid_keeps_its_matrix_with_the_rigid_body_motions(
     print(f"dynamic {dynamic}: {most} CG iterations per solve, {without} without the motions")
     assert max(most) <= 20
     assert most[-1] < without
+
+
+def test_a_run_leaves_no_solver_option_to_the_next_one(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """The solid alone, under the same names, would be solved to the group's residual norm."""
+    from petsc4py import PETSc
+
+    given = "omphys_test_given_by_the_user"
+    PETSc.Options().setValue(given, "1")
+    try:
+        before = PETSc.Options().getAll()
+        text = MODEL.format(h=0.2, solver="iterative", dynamics="")
+        report = run(write_model("options", text), shared_dir / "options")
+        assert report.ok, [str(p) for p in report.problems]
+        assert PETSc.Options().getAll() == before
+        assert before[given] == "1"
+    finally:
+        PETSc.Options().delValue(given)

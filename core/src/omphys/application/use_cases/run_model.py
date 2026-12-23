@@ -221,7 +221,8 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     previous step's loads, never a load); ``residual`` is the relative residual of
     the pair and ``flag`` is ``rigid``, ``unstable`` (a negative ``omega^2`` under a
     prestress, with ``frequency`` ``None``), ``reversed`` or empty. A natural mode of
-    a displacement adds its modal mass (:func:`_modal_mass_entry`).
+    a displacement adds its modal mass (:func:`_modal_mass_entry`), or
+    ``modal_mass_note``, the reason why it is not available.
     """
     entry: dict[str, Any] = {
         "study": mode.study,
@@ -248,6 +249,8 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     entry["residual"] = mode.residual
     entry["flag"] = mode.flag
     entry.update(_modal_mass_entry(mode))
+    if mode.modal_mass_note:
+        entry["modal_mass_note"] = mode.modal_mass_note
     if mode.file is not None:
         entry["file"] = str(mode.file)
     return entry
@@ -620,7 +623,9 @@ def _provenance_entry(source: ProvenanceSource, model: SimulationModel) -> dict[
     """Manifest entry ``provenance`` (RNF-02), for the physics and couplings the model uses."""
     physics = sorted({str(setup.interface.name) for setup in model.physics})
     couplings = sorted({str(coupling.interface.name) for coupling in model.couplings})
-    return dict(source.describe(physics, couplings))
+    if model.co_simulation is None:
+        return dict(source.describe(physics, couplings))
+    return dict(source.describe(physics, couplings, [model.co_simulation.type]))
 
 
 def anisotropic_entry(model: SimulationModel) -> dict[str, Any]:
