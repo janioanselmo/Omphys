@@ -337,6 +337,14 @@ def run_command(
     for entry in report.result.info.get("nonlocal", ()):  # e.g. radiation enclosures, ADR 0022
         if entry.get("summary"):
             typer.echo(f"    {entry['physics']}: {entry['summary']}")
+    if adaptive := report.result.info.get("adaptive"):  # ADR 0062
+        first, last = adaptive["rounds"][0], adaptive["rounds"][-1]
+        typer.echo(
+            f"    adaptive mesh: {len(adaptive['rounds'])} mesh(es), {first['cells']} to "
+            f"{last['cells']} cells, estimated relative error "
+            f"{first['estimated_relative_error']:.3g} to {last['estimated_relative_error']:.3g} "
+            f"(target {adaptive['target_error']:g})"
+        )
     for note in report.result.info.get("notes", ()):
         typer.echo(f"    note: {note}")
     for line in _range_lines(report.result.warnings):

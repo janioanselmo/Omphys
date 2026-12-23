@@ -466,6 +466,9 @@ class SolveResult:
         The modes of the eigenvalue steps (ADR 0028).
     region_quantities : tuple of RegionQuantity, optional
         Quantities integrated over regions (e.g. a lesion volume), per region and in total.
+    mesh : MeshedGeometry or None, optional
+        The mesh of the results when it is not the one given: refined by the
+        solver (ADR 0062).
     """
 
     files: tuple[Path, ...]
@@ -476,6 +479,7 @@ class SolveResult:
     warnings: tuple[RangeWarning, ...] = ()
     modes: tuple[ModeSummary, ...] = ()
     region_quantities: tuple[RegionQuantity, ...] = ()
+    mesh: MeshedGeometry | None = None
 
 
 class SolverBackend(Protocol):

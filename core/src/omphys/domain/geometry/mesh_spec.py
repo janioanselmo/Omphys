@@ -237,6 +237,51 @@ class MeshRefinement:
 
 
 @dataclass(frozen=True, slots=True)
+class AdaptiveRefinement:
+    """Refinement of the mesh where the estimated error of the solution is large (ADR 0062).
+
+    The model is solved, its error estimated, the cells that hold most of it
+    split, and so on until the target or a limit is reached.
+
+    Parameters
+    ----------
+    target_error : float
+        Estimated error at which to stop, in the energy norm, relative to the
+        solution minus its mean; between 0 and 1, both excluded.
+    max_cells : int, optional
+        Most cells of a mesh to solve on; a finer mesh is not solved.
+    max_rounds : int, optional
+        Most times the mesh is refined.
+    marking : float, optional
+        Fraction of the squared error that the cells marked in a round hold,
+        above 0 and at most 1. Less gives more rounds and a mesh closer to the best.
+
+    Raises
+    ------
+    InvariantViolationError
+        If a value is out of its range.
+    """
+
+    target_error: float
+    max_cells: int = 200_000
+    max_rounds: int = 20
+    marking: float = 0.5
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        if not 0 < self.target_error < 1:
+            msg = f"target_error must be between 0 and 1, got {self.target_error}"
+            raise InvariantViolationError(msg)
+        if not 0 < self.marking <= 1:
+            msg = f"marking must be above 0 and at most 1, got {self.marking}"
+            raise InvariantViolationError(msg)
+        for name, value in (("max_cells", self.max_cells), ("max_rounds", self.max_rounds)):
+            if value < 1:
+                msg = f"{name} must be at least 1, got {value}"
+                raise InvariantViolationError(msg)
+
+
+@dataclass(frozen=True, slots=True)
 class MeshSpec:
     """Settings for meshing a geometry.
 
@@ -258,12 +303,15 @@ class MeshSpec:
     refinements : tuple of MeshRefinement, optional
         Zones with smaller cells (RF-05); their names are unique. A size
         outside ``min_size`` to ``max_size`` is clamped to that range.
+    adaptive : AdaptiveRefinement or None, optional
+        Refine the mesh where the error of the solution is large; only with
+        first-order simplex cells. ``None``: one mesh, as built.
 
     Raises
     ------
     InvariantViolationError
-        If ``min_size`` exceeds ``max_size``, the order is not supported or two
-        refinements share a name.
+        If ``min_size`` exceeds ``max_size``, the order is not supported, two
+        refinements share a name, or ``adaptive`` comes with other cells.
     """
 
     max_size: MeshSize | None = None
@@ -271,6 +319,7 @@ class MeshSpec:
     geometric_order: int = 1
     cell_shape: CellShape = CellShape.SIMPLEX
     refinements: tuple[MeshRefinement, ...] = ()
+    adaptive: AdaptiveRefinement | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -297,6 +346,12 @@ class MeshSpec:
                 f"geometric_order must be one of {SUPPORTED_GEOMETRIC_ORDERS}, "
                 f"got {self.geometric_order!r}"
             )
+            raise InvariantViolationError(msg)
+        if self.adaptive is not None and self.geometric_order != 1:
+            msg = "adaptive refines first-order cells only: it needs geometric_order: 1"
+            raise InvariantViolationError(msg)
+        if self.adaptive is not None and self.cell_shape is not CellShape.SIMPLEX:
+            msg = "adaptive refines triangles and tetrahedra only: it needs cell_shape: simplex"
             raise InvariantViolationError(msg)
 
     def scaled(self, factor: float) -> MeshSpec:

@@ -74,6 +74,7 @@ from omphys.domain.expressions import (
     constant_value,
 )
 from omphys.domain.geometry import (
+    AdaptiveRefinement,
     Boundary,
     CellShape,
     Geometry,
@@ -775,6 +776,9 @@ class _Converter:
             self.mesh_refinement(name, refinement, max_size, min_size)
             for name, refinement in doc.refinements.items()
         ]
+        adaptive = (
+            None if doc.adaptive is None else AdaptiveRefinement(**doc.adaptive.model_dump())
+        )
         return self.attempt(
             ("mesh",),
             lambda: MeshSpec(
@@ -783,6 +787,7 @@ class _Converter:
                 doc.geometric_order,
                 CellShape(doc.cell_shape),
                 tuple(r for r in refinements if r is not None),
+                adaptive,
             ),
         )
 

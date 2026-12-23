@@ -618,3 +618,19 @@ def test_a_configurable_physics_records_its_equation_in_the_manifest() -> None:
     }
     plain = PhysicsSetup(Identifier("p"), interface, specification={"opaque": 1})
     assert "equation" not in _physics_entry(plain)
+
+
+def test_the_manifest_has_the_mesh_the_solver_refined(model_file: Path, tmp_path: Path) -> None:
+    """ADR 0062: the results are on the last mesh, not on the one the mesher built."""
+
+    class RefiningSolver(Solver):
+        def solve(
+            self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path
+        ) -> SolveResult:
+            result = super().solve(model, mesh, output_dir)
+            return replace(result, mesh=replace(mesh, cells=4321, vertices=1234))
+
+    report = _run(model_file, tmp_path, solver=RefiningSolver())
+    assert report.ok, report.problems
+    assert report.manifest["mesh"] == {"cells": 4321, "vertices": 1234}
+    assert report.mesh is not None and report.mesh.cells == 4321
