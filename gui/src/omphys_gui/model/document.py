@@ -200,6 +200,21 @@ class ModelDocument:
                 return default
         return node
 
+    def line_of(self, path: KeyPath) -> int | None:
+        """Return the line (from 1) of the text where ``path`` is, or its deepest part there."""
+        if not path or self._data is None:
+            return None
+        node = _load(self._text)[0]  # an edit leaves the lines of the data out of date
+        line = None
+        for key in path:
+            inside = _child(node, key)
+            if inside is _MISSING:
+                break
+            where = node.lc.item(key) if isinstance(key, int) else node.lc.key(key)
+            line = where[0] + 1
+            node = inside
+        return line
+
     def set_value(self, path: KeyPath, value: Any) -> None:
         """Set the value at ``path``, creating the maps on the way, and write the text again.
 
