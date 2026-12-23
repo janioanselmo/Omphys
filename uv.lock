@@ -1396,6 +1396,67 @@ wheels = [
 ]
 
 [[package]]
+name = "netgen-mesher"
+version = "6.2.2608"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "netgen-occt" },
+    { name = "numpy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6f/4d/994ee94cb66820bd6480dc252b808a2203c3ca245656fa4a0360e0134fbd/netgen_mesher-6.2.2608-cp312-cp312-macosx_10_15_universal2.whl", hash = "sha256:6d92c6e60adb138e971b90b5257c9b03ac38602363f0f53b42e2973c6c2fbdfe", size = 10951895, upload-time = "2026-10-01T14:01:31.335Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/98/6bab034e8b0d40bd8e15db87f04843009587df01c9b889d19cca00dd16c3/netgen_mesher-6.2.2608-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:d610911dd5a28263d49527cf6376352761534a8d1bfaaab0681fc29e8e81c2f5", size = 8505802, upload-time = "2026-10-01T13:52:29.339Z" },
+    { url = "https://files.pythonhosted.org/packages/47/53/72853102622604964131648d17a4ec89060b1f6f800375c0c935d741997d/netgen_mesher-6.2.2608-cp312-cp312-win_amd64.whl", hash = "sha256:a2ceb102155999e41095218b6d939044279318d597f958ed138565f2412a18db", size = 8090526, upload-time = "2026-10-01T14:01:20.073Z" },
+    { url = "https://files.pythonhosted.org/packages/31/cc/d17ad1878de0d470096909d356330a91d59eb0160391efcfdbe0d8085295/netgen_mesher-6.2.2608-cp313-cp313-macosx_10_15_universal2.whl", hash = "sha256:34dfe1116ebd97cf070c76b6baae8423222acf3277422dc18fb4110ff5203ef6", size = 10953012, upload-time = "2026-10-01T14:01:35.104Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/1e/64d73fd5a97813c86d1267b9f362e405f166854604c9d8d9699615f18ffe/netgen_mesher-6.2.2608-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:d8118835e2aec5739ee5755d61e866505313d92e3d4c6b947be7835f9fbf5122", size = 8506176, upload-time = "2026-10-01T13:51:44.563Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/5a/08faac1e5fdb86827aa44560939e463b8501120c2485e0c4aebab1853d47/netgen_mesher-6.2.2608-cp313-cp313-win_amd64.whl", hash = "sha256:ac943f090d8c7a60de541ba5560ee51b876acc02d02a4cc25b7ae12ecd49e291", size = 8090299, upload-time = "2026-10-01T13:57:31.967Z" },
+    { url = "https://files.pythonhosted.org/packages/64/2a/e208bf5cc06723d88d971da2f0b578df73191eea2ba7f966f5eb66fa80d2/netgen_mesher-6.2.2608-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:a2ea91edbb375f147e3618e334d0c0bf46765309291a25bb16f07ee84204c27b", size = 10960127, upload-time = "2026-10-01T15:30:24.192Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/ab/af980bd18e83bcb691be98914780ac25f6ff9655a92a3b7400402a34a5d8/netgen_mesher-6.2.2608-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:367fc22eb46847c4d705252ec628d3f7fbdd0f4bd5f214edb138ed4800cc3671", size = 8506742, upload-time = "2026-10-01T13:50:59.41Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/d0/560133cb058356d299e227e5b013402056ffc3cc7822877cc7b08efc25b2/netgen_mesher-6.2.2608-cp314-cp314-win_amd64.whl", hash = "sha256:77c21381e4f1f7050a393e12c317d117e14d11c8ee747c1e381fd41351419428", size = 8314840, upload-time = "2026-10-01T13:54:03.871Z" },
+]
+
+[[package]]
+name = "netgen-occt"
+version = "7.8.1"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/14/bf/82b076795dc8d26bcd37a89308cde295a5c3296d948a7cf11a8b483476da/netgen_occt-7.8.1-py3-none-macosx_10_15_x86_64.whl", hash = "sha256:fd2883ae5ce119cb0ff3467f6fc6d2e1540d6622662bdb2327c341ea302ada07", size = 21554286, upload-time = "2024-06-21T13:25:12.364Z" },
+    { url = "https://files.pythonhosted.org/packages/31/14/04f6ccea776378394861c56e7c12da5b1a1df934b1ae14b40654bff63874/netgen_occt-7.8.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:c93a22f7459866f3eba3e93d24bd184dcc93c4352817dac0520ca30f2edf50a9", size = 19837849, upload-time = "2024-06-21T13:25:15.9Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/9e/dbe6b538248f6e2d7c2972cdf9aa59e2904505c4a345fcd6cfcfe1841f9f/netgen_occt-7.8.1-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:db71d77f56f79c0768489e76dde8febdeb25b95777986587a5d09575fa112f94", size = 25610800, upload-time = "2024-06-21T13:25:19.373Z" },
+    { url = "https://files.pythonhosted.org/packages/00/6f/9e838c4e4445aa0dddff2501e7744787c941635b99589d968db14b1b20a2/netgen_occt-7.8.1-py3-none-win_amd64.whl", hash = "sha256:f701705183832cf2497c6c9339886d95dede7be63187f06be89fa146f6463d09", size = 18924411, upload-time = "2024-06-21T13:25:22.86Z" },
+]
+
+[[package]]
+name = "ngsolve"
+version = "6.2.2608"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "netgen-mesher" },
+    { name = "ngsolve-openblas", marker = "sys_platform != 'darwin'" },
+    { name = "numpy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7e/bf/84f62adb5727f8d6b3c43c384d069168a84b03ef7db4bdd9a8fe3f03d1f6/ngsolve-6.2.2608-cp312-cp312-macosx_10_15_universal2.whl", hash = "sha256:bfb0fd0acea589ed27aa893513de55a4bc428eb3c5b494c482d3d839ae9d74cd", size = 44007934, upload-time = "2026-10-01T17:09:40.296Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/6c/458b18b635a35b9c449f3df15c0b4215f7683754fd4ef4aa987328188125/ngsolve-6.2.2608-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:eac33f65c3ece26ea778d5306553043358ff210daee1294936dde06272ef4a33", size = 30205402, upload-time = "2026-10-01T16:32:20.17Z" },
+    { url = "https://files.pythonhosted.org/packages/57/e9/fa533d1ad8c780fd2baa0c98cd15ed1f7e7059536465d0da6d7a404193de/ngsolve-6.2.2608-cp312-cp312-win_amd64.whl", hash = "sha256:dbc1aa1d5faf70c9c3ecc5d2eaad48c882d40e8e35259ef9b7b9c84e7ba2faf1", size = 15011922, upload-time = "2026-10-01T18:21:36.118Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/c8/978d89c38509e8f2853d19ad60a4fee6b9788624c7a39df03aa058fbca59/ngsolve-6.2.2608-cp313-cp313-macosx_10_15_universal2.whl", hash = "sha256:9c68191944d4996473251a8dab42f4e959c3ad04350b4ca48f18cacd22c519da", size = 44008760, upload-time = "2026-10-01T17:09:49.882Z" },
+    { url = "https://files.pythonhosted.org/packages/61/25/432fd37a2671fcffa13d6958fd04363d2d8a27c2dd0c1b3dcef2857a1cb4/ngsolve-6.2.2608-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:4e02591fe98a1068b4f7ca094aec36844da1f6ddf826088b060e5a8e7780efff", size = 30204991, upload-time = "2026-10-01T16:31:29.545Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/03/8613e74865af5a485d354892d90b95f848395a33438d9863dc5204122f07/ngsolve-6.2.2608-cp313-cp313-win_amd64.whl", hash = "sha256:c4806677a4e3eea816f7a03cbe3062c8d85e519e4874fbd2c7612572ce9d5a65", size = 15011947, upload-time = "2026-10-01T17:39:26.898Z" },
+    { url = "https://files.pythonhosted.org/packages/41/5a/33e0102b1abfb04a8255479f0696d8955c92d31f6f21cd9f333bbfd9900a/ngsolve-6.2.2608-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:06507294d80f123645d002068059c286a0478340b6574f05e537a4f92f9db510", size = 44016679, upload-time = "2026-10-01T17:09:57.382Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/06/5ff977d2b8373e02174bc6c4e86860a332b8c802abfd5b83e700396f8cea/ngsolve-6.2.2608-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:091990bb448b2b4dc829d75f1f2e23139433d37ed537809d8997ce29ca5a3093", size = 30208490, upload-time = "2026-10-01T16:30:32.267Z" },
+    { url = "https://files.pythonhosted.org/packages/53/93/a239c47402fc6bf406a296d26504689d8026d7e888ade370ef3ba45cb2e7/ngsolve-6.2.2608-cp314-cp314-win_amd64.whl", hash = "sha256:d7c1f62143c02811263be78cec046fb24a14f2fd18b4a38d8aecb59d5e9355f1", size = 15449398, upload-time = "2026-10-01T17:03:42.304Z" },
+]
+
+[[package]]
+name = "ngsolve-openblas"
+version = "0.3.33"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/08/45/60d2124e32f2f07b2f3822f6325dd6bb60b42f743d73906ea93aa2db9a48/ngsolve_openblas-0.3.33-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:8d3266615c7b099e78c5891a41971c6bffe5d6014d13d736cef0cc119d1ca141", size = 15064649, upload-time = "2026-04-29T09:19:30.85Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/5f/2c0fc3c56758f9790fd7bbf576734432c04c6c40a4d336821229b89b1fcc/ngsolve_openblas-0.3.33-py3-none-win_amd64.whl", hash = "sha256:7f117cc2c92cc13dbba0a7d80cc7a5633e4a2bd6d701ea8143cb0dfe7e1b973f", size = 7743781, upload-time = "2026-04-29T09:19:34.884Z" },
+]
+
+[[package]]
 name = "nodeenv"
 version = "1.12.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1671,6 +1732,11 @@ reference = [
     { name = "pyamg" },
     { name = "scikit-fem" },
 ]
+reference-ngsolve = [
+    { name = "netgen-mesher", marker = "platform_machine == 'AMD64' or platform_machine == 'x86_64' or sys_platform == 'darwin'" },
+    { name = "ngsolve", marker = "platform_machine == 'AMD64' or platform_machine == 'x86_64' or sys_platform == 'darwin'" },
+    { name = "numpy" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -1710,6 +1776,11 @@ reference = [
     { name = "meshio", specifier = ">=5.3.5" },
     { name = "pyamg", specifier = ">=5.4.1" },
     { name = "scikit-fem", specifier = ">=12.0.2" },
+]
+reference-ngsolve = [
+    { name = "netgen-mesher", marker = "platform_machine == 'AMD64' or platform_machine == 'x86_64' or sys_platform == 'darwin'", specifier = ">=6.2.2608" },
+    { name = "ngsolve", marker = "platform_machine == 'AMD64' or platform_machine == 'x86_64' or sys_platform == 'darwin'", specifier = ">=6.2.2608" },
+    { name = "numpy", specifier = ">=2.1" },
 ]
 
 [[package]]
