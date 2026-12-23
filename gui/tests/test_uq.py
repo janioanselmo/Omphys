@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,7 +12,6 @@ from omphys_gui.model import uq
 from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.results import ResultsError
 from omphys_gui.model.uq import Uncertain
-from omphys_gui.model.validation import validate
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -23,21 +22,20 @@ def model(examples: Path, tmp_path: Path) -> ModelDocument:
     return ModelDocument.open(tmp_path / "model.yaml")
 
 
+def check(study: ModelDocument, model: ModelDocument) -> uq.StudyState:
+    return uq.check_study(study.text, model.text, model.base_folder)
+
+
 def messages(study: ModelDocument, model: ModelDocument) -> list[str]:
-    return [f.message for f in uq.check_study(study, model)]
-
-
-def probed(study: ModelDocument, model: ModelDocument) -> list[tuple[str, str]]:
-    result = validate(uq.probe_text(study, model), model.base_folder)
-    return [(".".join(map(str, f.path)), f.message) for f in uq.probe_findings(study, result)]
+    return [f.message for f in check(study, model).findings]
 
 
 def test_a_new_study_is_written_beside_the_model(model: ModelDocument) -> None:
     study = uq.create_study(model)
     assert study.path == model.base_folder / "uq.yaml" and study.path.is_file()
     assert uq.create_study(model).path == model.base_folder / "uq2.yaml"
-    assert messages(study, model) == ["add at least two uncertain parameters"]
-    assert uq.runs_of(study) == 0
+    assert "at least two uncertain parameters" in messages(study, model)[0]
+    assert check(study, model).runs == 0
     uq.add_input(study, model, "k")
     uq.add_input(study, model, "T_air")
     assert (
@@ -47,54 +45,56 @@ def test_a_new_study_is_written_beside_the_model(model: ModelDocument) -> None:
         'results: []                # patterns such as "probe.*"'
     ) in study.text
     assert "seed: 1                    # the same seed" in study.text
-    assert messages(study, model) == [] and probed(study, model) == []
-    assert uq.runs_of(study) == 10 * 3
+    assert messages(study, model) == []
+    assert check(study, model).runs == 10 * 3
     with pytest.raises(DocumentError, match="save the model first"):
         uq.create_study(ModelDocument())
 
 
-def test_the_file_the_form_writes_is_one_the_engine_takes(model: ModelDocument) -> None:
-    """The rules here are copies of the engine's: compare them on the same files."""
-    from omphys.application.dto.uq import read_study_file, to_study
-    from omphys.domain.shared import Quantity
-
-    declared = {n: Quantity.parse(str(v)) for n, v in model.value(("parameters",)).items()}
+def test_what_the_form_writes_is_checked_by_the_engines_rules(model: ModelDocument) -> None:
     study = uq.create_study(model)
     for name in ("k", "h", "L"):
         uq.add_input(study, model, name)
-
-    def engine_says() -> tuple[bool, int]:
-        plain = json.loads(json.dumps(study.data))
-        file, _ = read_study_file(plain, model.base_folder)
-        found = None if file is None else to_study(file.document, declared)[0]
-        return found is not None, 0 if found is None else found.size
-
-    def same() -> bool:
-        ok = not messages(study, model) and not probed(study, model)
-        return engine_says() == (ok, uq.runs_of(study) if ok else 0)
-
-    assert same()
+    assert check(study, model) == uq.StudyState((), 10 * 4, 10)
     uq.set_method(study, "sobol")
-    assert study.value(("samples",)) == 16 and same()
+    assert study.value(("samples",)) == 16 and check(study, model).runs == 16 * 5
     uq.set_option(study, "second_order", True)
-    assert uq.runs_of(study) == 16 * 8 and same()
+    assert check(study, model).runs == 16 * 8
     uq.set_option(study, "samples", 12)
-    assert "power of 2" in messages(study, model)[0] and same()
+    assert "power of 2" in messages(study, model)[0] and check(study, model).runs == 0
     uq.set_option(study, "samples", 4096)
-    assert "more than the engine takes" in messages(study, model)[0] and same()
+    assert "more than 10000" in messages(study, model)[0]
     uq.set_option(study, "samples", 64)
     uq.set_kind(study, uq.read_inputs(study)[0], "normal")
     uq.set_end(study, uq.read_inputs(study)[0], "min", "")
-    assert same()
+    assert messages(study, model) == []
     uq.set_method(study, "morris")
     assert "second_order" not in study.text
-    assert messages(study, model) == ["min is missing; morris samples the ends of every range"]
-    assert same()
+    assert "give min and max to the normal distribution of k" in messages(study, model)[0]
     uq.set_kind(study, uq.read_inputs(study)[0], "log_uniform")
-    assert same()
-    for key, text in (("min", "-1 W/(m*K)"), ("min", "900 W/(m*K)"), ("min", "3 K")):
-        uq.set_end(study, uq.read_inputs(study)[0], key, text)
-        assert probed(study, model) and same(), text
+    assert messages(study, model) == []
+    for text, said in (
+        ("-1 W/(m*K)", "positive min"),
+        ("900 W/(m*K)", "min must be below max"),
+        ("3 K", "do not have the same dimension"),
+    ):
+        uq.set_end(study, uq.read_inputs(study)[0], "min", text)
+        (finding,) = check(study, model).findings
+        assert said in finding.message and finding.path == ("parameters", "k"), text
+
+
+def test_a_wrong_model_is_told_from_a_wrong_study(model: ModelDocument) -> None:
+    study = uq.create_study(model)
+    broken = uq.check_study(study.text, "parameters: [", model.base_folder).findings
+    assert broken and broken[0].message.startswith("the model: ") and broken[0].line is None
+
+
+def test_a_check_that_cannot_be_made_says_why(
+    model: ModelDocument, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    study = uq.create_study(model)
+    monkeypatch.setitem(sys.modules, "omphys.interfaces.uq", None)
+    assert "the check failed: " in messages(study, model)[0]
 
 
 def test_edits_keep_the_comments(model: ModelDocument, tmp_path: Path) -> None:
@@ -109,7 +109,7 @@ def test_edits_keep_the_comments(model: ModelDocument, tmp_path: Path) -> None:
     )
     study = uq.open_study(path, model.path)
     assert uq.read_inputs(study)[0] == Uncertain("k", "normal", {"mean": "$k", "std": "$(0.1*k)"})
-    assert messages(study, model) == [] and probed(study, model) == []
+    assert messages(study, model) == []
     uq.set_kind(study, uq.read_inputs(study)[1], "uniform")
     assert uq.read_inputs(study)[1].values == {"min": "190 degC", "max": "210 degC"}
     uq.set_kind(study, uq.read_inputs(study)[1], "normal")
@@ -118,7 +118,7 @@ def test_edits_keep_the_comments(model: ModelDocument, tmp_path: Path) -> None:
     }  # fmt: skip
     uq.set_kind(study, uq.read_inputs(study)[0], "uniform")  # $k has no unit to compute with
     assert uq.read_inputs(study)[0].values == {"min": "$(0.9*k)", "max": "$(1.1*k)"}
-    assert probed(study, model) == []
+    assert messages(study, model) == []
     uq.set_patterns(study, ["probe.*"])
     for comment in ("# variance", "# enough here", "# from the supplier", "# datasheet"):
         assert comment in study.text
@@ -139,14 +139,17 @@ def test_wrong_distributions_say_where(model: ModelDocument) -> None:
             "h": {"type": "triangle"},
         },
     )
+    found = {".".join(map(str, f.path)): f for f in check(study, model).findings}
+    assert "triangle" in found["parameters.h"].message
+    study.remove(("parameters", "h"))
+    found = {".".join(map(str, f.path)): f for f in check(study, model).findings}
+    assert "same dimension" in found["parameters.k"].message
+    assert "no such parameter" in found["parameters.q"].message
+    assert found["parameters.q"].line == study.line_of(("parameters", "q"))
     study.set_value(("samples",), "many")
-    found = {".".join(map(str, f.path)): f.message for f in uq.check_study(study, model)}
-    assert "whole number" in found["samples"]
-    assert "does not fit the mean" in found["parameters.k.std"]
-    assert "does not declare" in found["parameters.q"]
-    assert "uniform, log_uniform, normal" in found["parameters.h.type"]
+    assert check(study, model).findings[0].path == ("samples",)
     study.set_text("method: [")
-    assert uq.check_study(study, model)[0].line is not None
+    assert check(study, model).findings[0].line is not None
 
 
 def test_a_study_of_another_model_is_not_opened(model: ModelDocument, tmp_path: Path) -> None:
