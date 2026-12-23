@@ -417,7 +417,10 @@ def _matrix_table(entry: Mapping[str, Any]) -> Table:
 
 
 def _notes_section(manifest: Mapping[str, Any]) -> list[Section]:
-    lines = [f"note: {n}" for n in manifest.get("engine", {}).get("notes", ())]
+    engine = manifest.get("engine", {})
+    lines = [f"note: {n}" for n in engine.get("notes", ())]
+    if warning := engine.get("adaptive", {}).get("warning"):  # ADR 0062
+        lines.insert(0, f"warning: {warning}")
     tables = []
     warnings = [w for w in manifest.get("warnings", ()) if isinstance(w, Mapping)]
     if warnings:

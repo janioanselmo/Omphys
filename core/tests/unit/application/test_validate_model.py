@@ -61,6 +61,7 @@ def i(name: str) -> Identifier:
 TOY = PhysicsInterface(
     name=i("toy_heat"),
     degrees=(1, 2),
+    adaptive_mesh=True,
     variables=(FieldVariable(i("temperature"), "K"),),
     boundary_condition_types=(
         BoundaryConditionType(

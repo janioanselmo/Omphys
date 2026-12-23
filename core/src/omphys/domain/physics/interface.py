@@ -269,6 +269,10 @@ class PhysicsInterface:
         ``source_unit``. A coupling role written into checks it against its own
         ``residual_unit`` (ADR 0026, section 6). ``None`` (the default) for
         the dedicated modules, which satisfy their roles by construction.
+    adaptive_mesh : bool, optional
+        Whether the error estimate of ``mesh.adaptive`` (ADR 0062) was verified for
+        this physics against an exact solution; without it a model that asks for
+        an adaptive mesh is refused.
 
     Raises
     ------
@@ -294,6 +298,7 @@ class PhysicsInterface:
     step_rules: tuple[StepRule, ...] = ()
     parameters: tuple[ParameterSpec, ...] = ()
     residual_unit: str | None = None
+    adaptive_mesh: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

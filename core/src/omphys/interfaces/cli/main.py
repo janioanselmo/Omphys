@@ -340,12 +340,15 @@ def run_command(
             typer.echo(f"    {entry['physics']}: {entry['summary']}")
     if adaptive := report.result.info.get("adaptive"):  # ADR 0062
         first, last = adaptive["rounds"][0], adaptive["rounds"][-1]
+        before, after = (r["estimated_relative_energy_error"] for r in (first, last))
         typer.echo(
             f"    adaptive mesh: {len(adaptive['rounds'])} mesh(es), {first['cells']} to "
-            f"{last['cells']} cells, estimated relative error "
-            f"{first['estimated_relative_error']:.3g} to {last['estimated_relative_error']:.3g} "
-            f"(target {adaptive['target_error']:g})"
+            f"{last['cells']} cells, estimated relative error (energy norm) "
+            f"{before:.3g} to {after:.3g} "
+            f"(target {adaptive['target_energy_error']:g})"
         )
+        if warning := adaptive.get("warning"):
+            typer.echo(f"    warning: {warning}")
     for note in report.result.info.get("notes", ()):
         typer.echo(f"    note: {note}")
     for line in _range_lines(report.result.warnings):

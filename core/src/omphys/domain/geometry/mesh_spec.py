@@ -245,7 +245,7 @@ class AdaptiveRefinement:
 
     Parameters
     ----------
-    target_error : float
+    target_energy_error : float
         Estimated error at which to stop, in the energy norm, relative to the
         solution minus its mean; between 0 and 1, both excluded.
     max_cells : int, optional
@@ -262,15 +262,15 @@ class AdaptiveRefinement:
         If a value is out of its range.
     """
 
-    target_error: float
+    target_energy_error: float
     max_cells: int = 200_000
     max_rounds: int = 20
     marking: float = 0.5
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
-        if not 0 < self.target_error < 1:
-            msg = f"target_error must be between 0 and 1, got {self.target_error}"
+        if not 0 < self.target_energy_error < 1:
+            msg = f"target_energy_error must be between 0 and 1, got {self.target_energy_error}"
             raise InvariantViolationError(msg)
         if not 0 < self.marking <= 1:
             msg = f"marking must be above 0 and at most 1, got {self.marking}"

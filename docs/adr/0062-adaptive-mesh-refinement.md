@@ -1,6 +1,7 @@
 # ADR 0062: The mesh is refined where a hierarchical estimate of the error is large
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-23; the two decisions below are his, the rest is under
+  his standing pre-approval)
 - **Date:** 2026-12-23
 - **Ticket:** `ADAPTIVE_MESH_REFINEMENT`
 - **Relates to:** ADR 0003 (geometry and mesh), ADR 0013 (formulations), ADR 0017
@@ -17,6 +18,15 @@ estimate the error, split the cells that hold most of it, repeat.
 dolfinx 0.11 refines meshes (`dolfinx.mesh.refine`) but has no error estimator, and its
 marking is by the maximum only (`mark_maximum`). The formulation of a physics gives the
 backend a weak form, not a flux, so the estimator has to work from the weak form.
+
+## Decisions of the author
+
+Jânio, 2026-12-23:
+
+1. The target is the relative error **in the energy norm**, a measure of the whole field,
+   not the error of one chosen result. The key `target_energy_error` and the manifest say so.
+2. A run that meets a limit before its target ends **as valid, with a clear warning** in the
+   terminal, the progress events and the report, and `target_reached: false` in the manifest.
 
 ## Decision
 
@@ -64,7 +74,7 @@ its source and from measurements:
 mesh:
   max_size: 5 mm
   adaptive:
-    target_error: 0.02     # required; relative, in the energy norm
+    target_energy_error: 0.02     # required; relative, in the energy norm
     max_cells: 200000      # a finer mesh is not solved
     max_rounds: 20         # refinements
     marking: 0.5
@@ -72,13 +82,14 @@ mesh:
 
 Without `adaptive` nothing changes. The run stops at the first of: the target reached,
 the next mesh above `max_cells`, or `max_rounds` refinements. When a limit stops it, the
-run is still valid and a note says that the target was not reached. `manifest.json` has
+run is still valid, with a warning that gives the error reached and the target. `manifest.json` has
 the cells, unknowns and estimated error of each round (`engine.adaptive`), and its `mesh`
 is the last one. The files are those of the last round.
 
 ### Refused
 
-With a message, when the model is validated where possible: 1D, curved cells and
+With a message, when the model is validated where possible: a physics whose estimate has not
+been verified (below), 1D, curved cells and
 quadrilaterals or hexahedra, contacts, periodic conditions, state variables, more than one
 physics, fields that are not a single scalar, a physics on part of the regions, anything
 but one stationary step, co-simulation and non-local terms (radiation between surfaces).
@@ -86,7 +97,18 @@ but one stationary step, co-simulation and non-local terms (radiation between su
 An equation whose linearised form is not positive on some cell is refused too, because it
 has no energy norm.
 
+### Which physics
+
+The estimator is generic, but a physics takes it only after a check against an exact
+solution: its interface then says `adaptive_mesh=True`. Verified in
+`core/tests/integration/test_adaptive_physics.py`: `heat_transfer`, `electric_currents`,
+`electrostatics`, `species_transport` and `pde`, with a jump of the coefficient between
+regions, and `bioheat`, `species_transport` and `pde` with a reaction and, in the last two,
+a velocity. Any other physics is refused.
+
 ## Measurements
+
+`benchmarks/verification/adaptive_mesh/run_study.py` repeats them.
 
 Energy-norm error against the number of unknowns N, `error ~ N^-rate`, over the second
 half of the rounds. "Efficiency" is the estimated error over the true one; 1 is exact.
@@ -103,9 +125,13 @@ half of the rounds. "Efficiency" is the estimated error over the true one; 1 is 
 | edge, 3D, P1 | 0.33 | 0.34 | 0.29 | 0.71 to 0.78 | 0.28, 0.09 |
 | edge, 3D, P2 | 0.67 | 0.61 | not measured | 0.64 to 0.73 | 0.31, 0.12 |
 
-With 4500 unknowns, P1 on `smooth` has an error of 0.162, and uniform meshes have 0.168
-with 4200. The 3D meshes are small (at most 14000 cells), so their rates are not yet the
-final ones. In 3D the estimate is lower than the error, by about a quarter.
+On `smooth`, against uniform meshes with as many unknowns, the error is the same for P1 and
+about a quarter larger for P2: the rate is kept, not the constant. The 3D meshes are small
+(at most 14000 cells), so their rates are not yet the final ones.
+
+**It is an estimate, not a guaranteed bound.** It is usually below the true error: by a few
+per cent in 2D on fine meshes, and by 22 % to 36 % in the 3D cases above. A run that reached
+`target_energy_error: 0.02` in 3D may have an error of 0.03.
 
 `corner` is the L-shaped plate with `r^(2/3)`; `quadrants` has four quadrants of
 conductivities 5.8 and 1, with `r^(1/2)`; `smooth` is `sin(pi x) exp(y)`; `edge` is the
@@ -143,7 +169,9 @@ degree, region by region (Zienkiewicz and Zhu 1987):
 
 - A curved boundary stays the polygon of the first mesh: refinement adds nodes on its
   straight sides. The estimate does not see that error. Give such a boundary a small
-  enough `max_size` or `refinements`.
+  enough `max_size` or `refinements`. A run on a geometry with curved sides has a note that
+  says so, from the curvature Gmsh gives. An STL surface or a mesh file has only flat
+  facets, with nothing about the shape they stand for, so those runs have no note.
 - The energy norm is a global measure. The error at a point, or of the largest flux, may
   be larger or smaller. At a re-entrant corner the largest flux is infinite, and refining
   makes it grow.

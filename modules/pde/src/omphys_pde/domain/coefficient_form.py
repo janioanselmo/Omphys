@@ -874,6 +874,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
     timed = any(form.given(name) for name in ("damping", "mass", "storage"))
     return PhysicsInterface(
         name=NAME,
+        adaptive_mesh=True,
         description=f"PDE in {form.form} form for {field} [{form.unit}].",
         variables=(
             FieldVariable(

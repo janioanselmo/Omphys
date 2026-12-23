@@ -16,6 +16,8 @@ gives :math:`\eta_S^2 = J(e_S, e_S)`, shared equally by the cells around
 :math:`S`. :math:`R` is the residual the physics gives the backend and
 :math:`J` its derivative, so every source, boundary condition and coefficient
 of the weak form is in the estimate and no physics has to describe its flux.
+It is an estimate, not a bound: the true error may be larger, by about a third
+in the 3D cases measured.
 
 **Tags.** A child cell takes the region of its parent, and a facet that lies on
 a facet of the parent takes its boundary or interface. The measures of every
@@ -124,13 +126,13 @@ def solve_adaptively(
                 "cells": mesh.cells,
                 "vertices": mesh.vertices,
                 "unknowns": estimate.unknowns,
-                "estimated_error": estimate.energy,
-                "estimated_relative_error": estimate.relative,
+                "estimated_energy_error": estimate.energy,
+                "estimated_relative_energy_error": estimate.relative,
             }
         )
         stopped = ""
-        if estimate.relative <= settings.target_error:
-            stopped = "target_error"
+        if estimate.relative <= settings.target_energy_error:
+            stopped = "target_energy_error"
         elif len(rounds) > settings.max_rounds:
             stopped = "max_rounds"
         else:
@@ -150,17 +152,26 @@ def solve_adaptively(
     info["adaptive"] = {
         "estimator": "hierarchical",
         "norm": "energy",
-        "target_error": settings.target_error,
-        "marking": settings.marking,
+        "target_energy_error": settings.target_energy_error,
+        "target_reached": stopped == "target_energy_error",
         "stopped_by": stopped,
+        "marking": settings.marking,
         "rounds": rounds,
     }
-    if stopped != "target_error":
+    if stopped != "target_energy_error":
         limit = getattr(settings, stopped)
+        warning = (
+            f"mesh.adaptive did not reach its target: it stopped at {stopped} ({limit}) with an "
+            "estimated relative error in the energy norm of "
+            f"{rounds[-1]['estimated_relative_energy_error']:.3g}, and the target is "
+            f"{settings.target_energy_error:g}"
+        )
+        info["adaptive"]["warning"] = warning
+        events.emit("warning", message=warning)
+    if curved := mesh.report.get("curved_sides"):
         note = (
-            f"mesh.adaptive stopped at {stopped} ({limit}) with an estimated relative error of "
-            f"{rounds[-1]['estimated_relative_error']:.3g}, above the target of "
-            f"{settings.target_error:g}"
+            f"mesh.adaptive: {curved} side(s) of the geometry are curved and stay the straight "
+            "sides of the first mesh; the estimated error does not include that difference"
         )
         info["notes"] = [*info.get("notes", []), note]
     return replace(result, info=info, mesh=mesh)

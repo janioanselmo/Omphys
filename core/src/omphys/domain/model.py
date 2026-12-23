@@ -1502,6 +1502,11 @@ class SimulationModel:
                     or setup.interface.variables[0].rank is not FieldRank.SCALAR,
                     "a physics that does not solve one scalar field",
                 ),
+                (
+                    not setup.interface.adaptive_mesh,
+                    f"the physics type {setup.interface.name}, whose error estimate was not "
+                    "verified,",
+                ),
                 (any(kind.breaks_field for kind in kinds), "a contact condition"),
                 (bool(setup.regions) and not self.is_whole_domain(setup), "part of the regions"),
                 (

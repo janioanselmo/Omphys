@@ -41,7 +41,7 @@ mesh:                             # optional
   geometric_order: 1              # 1 | 2; 2: curved cells, see "Curved cells"
   cell_shape: simplex             # simplex | hypercube
   refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
-  adaptive: {target_error: 0.02}  # optional; refine where the error is, see "Adaptive refinement"
+  adaptive: {target_energy_error: 0.02}  # optional; refine where the error is, see "Adaptive refinement"
 
 constraints: {}                   # optional; periodic sides, see "Periodic conditions"
 
@@ -623,13 +623,13 @@ solved, its error estimated, the cells with most of it split, and so on (ADR 006
 mesh:
   max_size: 5 mm                  # the first mesh
   adaptive:
-    target_error: 0.02
+    target_energy_error: 0.02
     max_cells: 50000
 ```
 
 | Key | Meaning |
 | --- | --- |
-| `target_error` | Estimated relative error at which to stop, between 0 and 1; required. |
+| `target_energy_error` | Estimated relative error at which to stop, between 0 and 1; required. |
 | `max_cells` | A mesh with more cells than this is not solved (default 200000). |
 | `max_rounds` | Most times the mesh is refined (default 20). |
 | `marking` | Fraction of the squared error held by the cells split in each round (default 0.5). Less gives more rounds. |
@@ -637,15 +637,21 @@ mesh:
 - The error is in the energy norm, a measure of the whole field: for heat conduction,
   the error of the temperature gradient weighted by the conductivity. It is relative to
   the solution minus its mean. The error at one point may be larger.
+- It is an estimate, not a bound. The true error is usually a little larger: by a few per
+  cent in 2D on fine meshes, and by up to half in the 3D cases measured.
 - `manifest.json` lists the cells, unknowns and estimated error of each round under
   `engine.adaptive`. The results, and `mesh`, are those of the last mesh. If a limit
-  stops the run before the target, a note says so.
-- It works with one physics that solves one scalar field, on every region, in one
+  stops the run before the target, the run is valid, with a warning, and the manifest has
+  `target_reached: false`.
+- It works with one physics (`heat_transfer`, `bioheat`, `electric_currents`,
+  `electrostatics`, `species_transport` or `pde` with one field), on every region, in one
   stationary step, in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under
   `mpirun`. Curved cells, contacts, periodic conditions, state variables, co-simulation
   and radiation between surfaces are refused.
 - Regions, boundaries and interfaces keep their names and sizes. A curved boundary keeps
-  the polygon of the first mesh, so give it a small enough cell size from the start.
+  the polygon of the first mesh, and the estimate does not see that difference, so give it
+  a small enough cell size from the start. A note reminds you of it, except with STL
+  surfaces and mesh files, where the curved sides cannot be told from flat ones.
 - With `refinements`, the first mesh has them. A mesh file can be refined too, if its
   cells are straight.
 - `omphys verify` ignores it.

@@ -333,16 +333,16 @@ class AdaptiveMeshDoc(_Strict):
 
     The model is solved, its error estimated, the cells with most of it split,
     and so on until the estimated error (energy norm, relative) reaches
-    ``target_error``, the next mesh would have more than ``max_cells``, or the
+    ``target_energy_error``, the next mesh would have more than ``max_cells``, or the
     mesh was refined ``max_rounds`` times. ``marking`` is the fraction of the
     squared error held by the cells marked in a round. For example::
 
         mesh:
           max_size: 5 mm
-          adaptive: {target_error: 0.02, max_cells: 50000}
+          adaptive: {target_energy_error: 0.02, max_cells: 50000}
     """
 
-    target_error: float = Field(gt=0, lt=1)
+    target_energy_error: float = Field(gt=0, lt=1)
     max_cells: int = Field(default=200_000, ge=1)
     max_rounds: int = Field(default=20, ge=1)
     marking: float = Field(default=0.5, gt=0, le=1)

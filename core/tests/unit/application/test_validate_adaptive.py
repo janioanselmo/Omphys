@@ -14,7 +14,7 @@ from .test_validate_model import base, messages, run
 
 def adaptive(**settings: Any) -> dict[str, Any]:
     data = base()
-    data["mesh"] = {"max_size": "1 cm", "adaptive": {"target_error": 0.05, **settings}}
+    data["mesh"] = {"max_size": "1 cm", "adaptive": {"target_energy_error": 0.05, **settings}}
     return data
 
 
@@ -28,7 +28,7 @@ def test_the_settings_reach_the_model() -> None:
 def test_the_target_is_required() -> None:
     data = adaptive()
     data["mesh"]["adaptive"] = {}
-    assert "mesh.adaptive.target_error" in messages(run(data))
+    assert "mesh.adaptive.target_energy_error" in messages(run(data))
 
 
 def _refused(data: dict[str, Any]) -> str:
@@ -96,3 +96,14 @@ def test_refuses_curved_cells(order: int) -> None:
     data = adaptive()
     data["mesh"]["geometric_order"] = order
     assert "first-order cells only" in messages(run(data))
+
+
+def test_refuses_a_physics_whose_estimate_was_not_verified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from . import test_validate_model as toys
+
+    monkeypatch.setattr(toys, "TOY", replace(toys.TOY, adaptive_mesh=False))
+    assert "toy_heat, whose error estimate was not verified," in _refused(adaptive())

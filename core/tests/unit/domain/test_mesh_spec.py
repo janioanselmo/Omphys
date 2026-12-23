@@ -195,8 +195,8 @@ def test_adaptive_defaults() -> None:
 @pytest.mark.parametrize(
     ("values", "message"),
     [
-        ({"target_error": 0.0}, "target_error must be between 0 and 1"),
-        ({"target_error": 1.0}, "target_error must be between 0 and 1"),
+        ({"target_energy_error": 0.0}, "target_energy_error must be between 0 and 1"),
+        ({"target_energy_error": 1.0}, "target_energy_error must be between 0 and 1"),
         ({"marking": 0.0}, "marking must be above 0 and at most 1"),
         ({"marking": 1.5}, "marking must be above 0 and at most 1"),
         ({"max_cells": 0}, "max_cells must be at least 1"),
@@ -205,7 +205,7 @@ def test_adaptive_defaults() -> None:
 )
 def test_adaptive_ranges(values: dict[str, Any], message: str) -> None:
     with pytest.raises(InvariantViolationError, match=message):
-        AdaptiveRefinement(**{"target_error": 0.05, **values})
+        AdaptiveRefinement(**{"target_energy_error": 0.05, **values})
 
 
 @pytest.mark.parametrize(
