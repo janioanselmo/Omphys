@@ -66,6 +66,23 @@ def library_version(precice: Any) -> str:
     return str(text.split(";")[0])
 
 
+def _check_world(comm: Any) -> None:
+    """Refuse a mesh that is not on every process of the run.
+
+    preCICE is left to use the world communicator. The communicator argument of pyprecice
+    3.4 cannot be used: it hands preCICE the address of the mpi4py object, not that of its
+    ``MPI_Comm``, so preCICE saw one process where there were two.
+    """
+    from mpi4py import MPI
+
+    if MPI.Comm.Compare(comm, MPI.COMM_WORLD) not in (MPI.IDENT, MPI.CONGRUENT):
+        msg = (
+            f"co-simulation needs the mesh on all {MPI.COMM_WORLD.size} processes of the run; "
+            f"it is on {comm.size}"
+        )
+        raise SimulationError(msg)
+
+
 @dataclass(slots=True)
 class _Exchange:
     """What one interface exchanges, on this process."""
@@ -134,9 +151,10 @@ class PreciceParticipant:
             )
         ]
         comm = context.mesh.comm
+        _check_world(comm)
         with self._calling("start"):
             self._precice = self._library.Participant(
-                self._settings.participant, str(configuration.path), comm.rank, comm.size, comm
+                self._settings.participant, str(configuration.path), comm.rank, comm.size
             )
         for exchange in self._exchanges:
             self._register(exchange)
