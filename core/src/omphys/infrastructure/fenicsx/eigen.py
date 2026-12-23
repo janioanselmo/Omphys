@@ -429,6 +429,16 @@ def solve_modes(
             f"property); {kind} steps need it constant (ADR 0028, section 5)"
         )
         raise SimulationError(msg)
+    if buckling and nonlinear and forms.primary is not None:
+        # K of a mixed element is indefinite; its product is still positive on what the
+        # solver iterates on, K^-1 K_sigma x, as long as K_sigma acts on the primary field
+        # only. The change of a tangent also acts on the auxiliary unknowns.
+        msg = (
+            f"physics {label}: a buckling step of a nonlinear model in a mixed formulation is "
+            "not possible yet (ADR 0051); use a linear material model, or raise the load until "
+            "an eigenfrequency step with prestress: previous reaches zero"
+        )
+        raise SimulationError(msg)
     stiffness = forms.a  # K
     geometric: Any = None  # K_sigma
     if about_state:

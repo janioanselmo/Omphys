@@ -308,6 +308,18 @@ latter). The adapter now deflates the pairs found and looks again for one more, 
 factorisation, until the next is not nearer than the last kept: one short extra search per
 step when nothing was missed.
 
+**2026-12-23, PR 6 (mixed solid).** `formulation: mixed` is solved in `eigenfrequency` steps
+(also with `prestress: previous`, linear and `incompressible_neo_hookean`) and in `buckling`
+steps with `linear_elastic`; modes are written, scaled and given their modal mass by the
+displacement alone. `K` is indefinite in the mixed form, so `K_σ φ = μ K φ` is not a definite
+pencil as decision 2 assumes, but SLEPc iterates only on `x = K⁻¹ K_σ y`, and there
+`xᵀ K x = fᵀ (K⁻¹)_uu f ≥ 0` because `K_σ` acts on the displacement only. The change of the
+tangent of `incompressible_neo_hookean` also acts on the pressure, the argument fails (the
+solver does stop with an error), and that buckling step is refused with a message. At
+`ν = 0.5` with every normal displacement prescribed the constant pressure is undetermined
+and `K − sM` is singular for every `s`; MUMPS' factorisation still gives the right modes,
+with or without its null-pivot detection (compared on several meshes and units).
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):

@@ -215,7 +215,7 @@ The forms are on one mixed space (``LinearForms.primary`` 0): the backend writes
 samples and summarises the displacement and reports the reactions of the momentum
 equations (:class:`~omphys.infrastructure.fenicsx.mixed.FieldView`); the pressure is
 the derived field ``pressure`` (Pa), next to the von Mises stress (and the Cauchy
-components of the neo-Hookean). Inertia, natural modes, eigenstrains (couplings)
+components of the neo-Hookean). Inertia, eigenstrains (couplings)
 and contact interfaces are refused with the mixed form for now.
 
 Every form reads :math:`E`, :math:`\nu` and :math:`\rho` as cell-wise (DG0) fields

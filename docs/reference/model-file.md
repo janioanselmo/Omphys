@@ -1041,7 +1041,9 @@ separate `K_σ`: its buckling step takes `K` as the tangent of the unloaded body
 and `K_σ` as the change of the tangent up to the reference load. Refused for
 now, with a message: physics without a geometric stiffness (or nonlinear
 terms), a tangent that is not symmetric (follower pressure) and
-`formulation: mixed` (ADR 0051, PR 6).
+`material_model: incompressible_neo_hookean` (raise the load until the frequency of a
+prestressed mode reaches zero instead). `formulation: mixed` with `linear_elastic` is
+solved.
 
 ### Prestressed modes
 
@@ -1603,9 +1605,10 @@ physics:
 ```
 
 `formulation: mixed` writes the pressure (Pa, minus the mean normal stress) as the
-derived field `pressure`, next to `von_mises_stress`. It is refused, for now, with
-`dynamics: dynamic`, in eigenfrequency steps, in couplings (`thermal_expansion`)
-and with contact interfaces.
+derived field `pressure`, next to `von_mises_stress`. Eigenvalue steps take it too
+(ADR 0051): the pressure has no inertia, and the mode files hold the displacement only.
+It is refused, for now, with `dynamics: dynamic`, in couplings (`thermal_expansion`),
+with periodic constraints and with contact interfaces.
 
 ## Physics parameters
 
