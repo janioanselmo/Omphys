@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from omphys_gui.model import run as run_module
 from omphys_gui.model.run import EngineSettings, RunProgress, check_engine, runner_config
 from omphys_runner import RunnerConfig, parse_line
 from omphys_runner.engine_file import EngineFile
@@ -89,6 +90,21 @@ def test_progress_of_a_transient_run() -> None:
     assert progress.done is not None and progress.done.ok
     assert progress.phase == "finished"
     assert progress.files
+
+
+def test_how_many_points_of_a_sweep_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_module.os, "cpu_count", lambda: 8)  # 4 cores of 2 threads
+    assert (run_module.most_jobs(), run_module.default_jobs()) == (4, 2)
+    plan = run_module.sweep_plan
+    assert plan(EngineSettings(), 12) == (2, 1)
+    assert plan(EngineSettings(jobs=16), 12) == (4, 1)  # saved on a larger machine
+    assert plan(EngineSettings(jobs=3), 2) == (2, 1)
+    assert plan(EngineSettings(processes=4), 12) == (1, 4)
+    assert plan(EngineSettings(jobs=3, processes=4), 12) == (3, 1)  # not both
+    monkeypatch.setattr(run_module.os, "cpu_count", lambda: None)
+    assert plan(EngineSettings(), 12) == (1, 1)
+    with pytest.raises(ValueError, match="jobs"):
+        EngineSettings(jobs=-1)
 
 
 def test_progress_of_a_sweep() -> None:

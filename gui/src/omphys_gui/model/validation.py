@@ -73,6 +73,8 @@ class ValidationResult:
         The size of a valid sweep, in one line.
     axes : dict, optional
         The values each swept parameter takes, in SI, ranges included.
+    points : int, optional
+        How many points a valid sweep has.
     """
 
     findings: tuple[Finding, ...] = ()
@@ -80,6 +82,7 @@ class ValidationResult:
     failure: str = field(default="")
     sweep: str = ""
     axes: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    points: int = 0
 
     @property
     def ok(self) -> bool:
@@ -148,6 +151,7 @@ def validate(
         time.perf_counter() - start,
         sweep=sweep.describe() if sweep else "",
         axes=axes,
+        points=sweep.size if sweep else 0,
     )
 
 

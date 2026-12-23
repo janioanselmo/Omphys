@@ -57,6 +57,7 @@ class SweepPanel(QWidget):
         """The sweep going on (or that ended without a summary)."""
         self.plotted: SweepPlot | None = None
         self._place: Callable[[str], Path] = Path
+        self._jobs = 1
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(REFRESH_MS)
@@ -129,9 +130,13 @@ class SweepPanel(QWidget):
         self.open_button.setEnabled(False)
         self.table.show_message(self.tr("No sweep yet."))
 
-    def begin(self, place: Callable[[str], Path]) -> None:
-        """Follow a sweep that starts; ``place`` gives where a folder of its events is here."""
+    def begin(self, place: Callable[[str], Path], jobs: int = 1) -> None:
+        """Follow a sweep that starts.
+
+        ``place`` gives where a folder of its events is here; ``jobs`` points are solved at once.
+        """
         self.clear()
+        self._jobs = jobs
         self.run = SweepRun()
         self._place = place
         self.table.note.setText(self.tr("Starting the sweep..."))
@@ -182,6 +187,8 @@ class SweepPanel(QWidget):
         text = self.tr("{0} of {1} points solved").format(ended - failed, len(run.points))
         if failed:
             text += self.tr(", {0} failed").format(failed)
+        if self._jobs > 1 and ended < len(run.points):
+            text += self.tr("; {0} at a time, each shown when it ends").format(self._jobs)
         self.table.note.setText(text)
 
     # ------------------------------------------------------------------ plot

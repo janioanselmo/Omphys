@@ -57,7 +57,7 @@ from omphys_gui.model.geometry import (
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.outline import OutlineNode, find, outline
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
-from omphys_gui.model.run import EngineSettings, RunProgress, runner_config
+from omphys_gui.model.run import EngineSettings, RunProgress, runner_config, sweep_plan
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.validation import (
@@ -1070,13 +1070,16 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Engine file ignored: {0}").format(error))
             engine = None
         config = runner_config(self.engine_settings, engine)
-        arguments = model_arguments(path, sweep=sweep)
+        jobs, processes = 1, self.engine_settings.processes
+        if sweep:
+            jobs, processes = sweep_plan(self.engine_settings, result.points)
+        arguments = model_arguments(path, sweep=sweep, jobs=jobs)
         try:
             command = self._runner.start(
                 config,
                 arguments,
                 str(path.parent),
-                processes=self.engine_settings.processes,
+                processes=processes,
                 popen=self.run_popen,
             )
         except (OSError, ValueError) as error:
@@ -1087,7 +1090,7 @@ class MainWindow(QMainWindow):
         self.results_view.prepare_graphics()  # the OpenGL check runs beside the engine
         if sweep:
             folder = str(path.parent)
-            self.sweep_panel.begin(lambda name: Path(host_path(config, name, folder)))
+            self.sweep_panel.begin(lambda name: Path(host_path(config, name, folder)), jobs)
             self._show_sweep_tab(on=True)
             self.view_tabs.setCurrentWidget(self.sweep_panel)
         self.log.write("$ " + " ".join(command))
