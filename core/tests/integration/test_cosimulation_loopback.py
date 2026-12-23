@@ -1,0 +1,543 @@
+"""Co-simulation without another program: a loopback participant (ADR 0053, decision 12.2).
+
+The double below imposes time windows, fills the external fields from a known history
+and may ask for windows to be solved again, with wrong data in the iterations that are
+thrown away. It is published through a temporary distribution, as a module would.
+
+- Fed the values of a built-in time-dependent condition, the run is the one with that
+  condition to round-off: Neumann, Dirichlet and Robin data, both schemes, fixed and
+  adaptive steps, and a quasi-static physics (a stationary problem at each instant).
+- Repeated windows change nothing, bit for bit: the checkpoint is complete, for a linear
+  and a nonlinear physics, adaptive steps and state variables; the outputs see only the
+  accepted iterations.
+
+Also run under ``mpirun -n 2``.
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from omphys.application.ports.simulation import SimulationError
+from omphys.domain.cosimulation import CoSimulation, CoSimulationInterface, ExternalField
+from omphys.domain.expressions import Expression
+from omphys.domain.model import SimulationModel
+from omphys.domain.physics import Parameters
+from omphys.domain.shared import Identifier
+from omphys.interfaces.api import validate
+
+pytestmark = pytest.mark.integration
+
+pytest.importorskip("dolfinx")
+pytest.importorskip("omphys_heat")
+
+ROUND_OFF = 1e-12
+"""Relative difference allowed between a loopback run and the built-in condition."""
+
+PLATE = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [10 mm, 10 mm]
+    sides: {{left: xmin, right: xmax, bottom: ymin, top: ymax}}
+mesh: {{max_size: 2 mm}}
+materials:
+  m:
+    regions: plate
+    properties:
+      thermal_conductivity: 15 W/(m*K)
+      density: 8000 kg/m^3
+      heat_capacity: 500 J/(kg*K)
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {{degree: 2}}
+    boundary_conditions:
+      - {condition}
+      - {{type: {other}}}
+    initial: {{temperature: 300 K}}
+{extra}
+studies:
+  main:
+    steps:
+      - {{type: transient, span: {{end: 2 s, step: 0.25 s}}, scheme: {scheme}{adaptive}}}
+"""
+
+COOLED = "convection, boundaries: right, heat_transfer_coefficient: 50 W/(m^2*K), external_temperature: 290 K"  # noqa: E501
+RADIATES = "radiation, boundaries: right, emissivity: 0.8, ambient_temperature: 290 K"
+CURE = """\
+state_variables:
+  cure:
+    physics: heat
+    rate: "0.5[1/s]*(temperature/300[K])^4*(1 - cure)"
+    initial: 0
+"""
+
+
+def _flux(t: float, y: Any) -> Any:
+    return 5e4 * math.sin(3 * t) * (1 + y / 0.01)
+
+
+def _temperature(t: float, y: Any) -> Any:
+    return 300 + 20 * t * (1 + y / 0.01)
+
+
+def _coefficient(t: float, y: Any) -> Any:
+    return (400 + 200 * t) * (1 + 0 * y)
+
+
+History = Callable[[float, Any], Any]
+
+CONDITIONS: dict[str, tuple[str, dict[str, tuple[str, History]]]] = {
+    "neumann": (
+        "{type: heat_flux, boundaries: left, heat_flux: "
+        '{expression: "5e4[W/m^2]*sin(3*t/1[s])*(1 + y/10[mm])"}}',
+        {"heat_flux": ("W/m^2", _flux)},
+    ),
+    "dirichlet": (
+        "{type: temperature, boundaries: left, temperature: "
+        '{expression: "300[K] + 20[K/s]*t*(1 + y/10[mm])"}}',
+        {"temperature": ("K", _temperature)},
+    ),
+    "robin": (
+        "{type: convection, boundaries: left, "
+        'heat_transfer_coefficient: {expression: "400[W/(m^2*K)] + 200[W/(m^2*K*s)]*t"}, '
+        'external_temperature: {expression: "300[K] + 20[K/s]*t*(1 + y/10[mm])"}}',
+        {
+            "heat_transfer_coefficient": ("W/(m^2*K)", _coefficient),
+            "external_temperature": ("K", _temperature),
+        },
+    ),
+}
+
+
+@dataclass
+class Loopback:
+    """A participant that replays known histories, in windows of a given length."""
+
+    histories: dict[str, History]
+    window: float
+    end: float
+    repeats: int = 0
+    """Times each window is solved again."""
+    implicit: bool = False
+    drop_end: bool = False
+    """Never say that the last window is over."""
+    label: str = "heat"
+    steps: list[tuple[float, float]] = field(default_factory=list)
+
+    def start(self, contexts: Mapping[str, Any], states: Mapping[str, Any], t0: float) -> float:
+        [context] = contexts.values()
+        assert list(states) == list(contexts) == [self.label]
+        self.external = context.external
+        self.dofs = {
+            name: context.boundary_dofs(e.function.function_space, [Identifier("left")])
+            for name, e in self.external.items()
+        }
+        self.begin, self.iteration = t0, 0
+        self._fill(t0)
+        return self.window
+
+    def _fill(self, t: float) -> None:
+        for name, external in self.external.items():
+            dofs = self.dofs[name]
+            y = external.function.function_space.tabulate_dof_coordinates()[dofs, 1]
+            wrong = 1.0 + 0.1 * (self.repeats - self.iteration)  # right in the last iteration
+            external.function.x.array[dofs] = self.histories[name](t, y) * wrong
+
+    def max_step(self, now: float) -> float:
+        return self.begin + self.window - now
+
+    def before_step(self, now: float, dt: float) -> None:
+        self._fill(now + dt)
+
+    def after_step(self, now: float, dt: float) -> Any:
+        from omphys.infrastructure.fenicsx import WindowOutcome
+
+        self.steps.append((now, dt))
+        if now < self.begin + self.window - 1e-9:
+            return WindowOutcome.ACCEPT
+        if self.iteration < self.repeats:
+            self.iteration += 1
+            return WindowOutcome.REPEAT_WINDOW
+        self.begin, self.iteration = now, 0
+        ended = now >= self.end - 1e-9 and not self.drop_end
+        return WindowOutcome.FINISHED if ended else WindowOutcome.ACCEPT
+
+    def report(self) -> dict[str, Any]:
+        return {"participant": "loopback"}
+
+
+@pytest.fixture
+def shared_dir(tmp_path: Path) -> Path:
+    """A folder seen by every MPI process (rank 0's ``tmp_path``)."""
+    from mpi4py import MPI
+
+    comm = MPI.COMM_WORLD
+    return Path(comm.bcast(str(tmp_path) if comm.rank == 0 else None, root=0))
+
+
+@pytest.fixture
+def publish(shared_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[Loopback], None]:
+    """Install the loopback as the co-simulation type ``loopback``, for this test only."""
+    from mpi4py import MPI
+
+    info = shared_dir / "site" / "omphys_loopback-1.0.0.dist-info"
+    if MPI.COMM_WORLD.rank == 0:
+        info.mkdir(parents=True)
+        (info / "METADATA").write_text(
+            "Metadata-Version: 2.1\nName: omphys-loopback\nVersion: 1.0.0\n"
+        )
+        (info / "entry_points.txt").write_text(
+            "[omphys.fenicsx.cosimulation]\nloopback = omphys_loopback:create\n"
+        )
+    MPI.COMM_WORLD.barrier()
+    monkeypatch.syspath_prepend(str(info.parent))
+    module = ModuleType("omphys_loopback")
+    monkeypatch.setitem(sys.modules, "omphys_loopback", module)
+
+    def install(participant: Loopback) -> None:
+        module.create = lambda model: participant  # type: ignore[attr-defined]
+
+    return install
+
+
+def _model(folder: Path, text: str) -> tuple[SimulationModel, Any]:
+    """Read and mesh a model file."""
+    from mpi4py import MPI
+
+    from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
+
+    path = folder / "model.yaml"
+    if MPI.COMM_WORLD.rank == 0:
+        path.write_text(text, encoding="utf-8")
+    MPI.COMM_WORLD.barrier()
+    report = validate(path)
+    assert report.model is not None and report.document is not None, report.problems
+    source = report.document.geometry.source
+    return report.model, GmshPrimitiveMesher().mesh(report.model, source, folder)
+
+
+def _co_simulated(
+    model: SimulationModel, reads: Mapping[str, tuple[str, History]], label: str = "heat"
+) -> SimulationModel:
+    """Return the model with the parameters ``reads`` of its first condition read from outside."""
+    names = {parameter: f"{parameter}_in" for parameter in reads}
+    shared = CoSimulation(
+        "loopback",
+        Identifier("main"),
+        (
+            CoSimulationInterface(
+                Identifier("side"),
+                Identifier(label),
+                (Identifier("left"),),
+                tuple(ExternalField(Identifier(names[p]), unit) for p, (unit, _) in reads.items()),
+            ),
+        ),
+    )
+    [setup] = model.physics
+    first, *others = setup.boundary_conditions
+    values = {
+        parameter: Expression.parse(name).with_external(shared.external)
+        for parameter, name in names.items()
+    }
+    condition = replace(first, parameters=Parameters.of(values))
+    changed = replace(setup, boundary_conditions=(condition, *others))
+    return replace(model, physics=(changed,), co_simulation=shared)
+
+
+@dataclass
+class Run:
+    """What a run solved: every instant written with the owned values, and the engine's info."""
+
+    times: list[float]
+    values: list[Any]
+    info: Mapping[str, Any]
+    result: Any
+
+
+def _solve(model: SimulationModel, mesh: Any, out: Path, monkeypatch: pytest.MonkeyPatch) -> Run:
+    """Solve with the backend, recording what is written."""
+    from omphys.infrastructure.fenicsx import FenicsxSolverBackend, backend
+
+    times: list[float] = []
+    values: list[Any] = []
+    plain = backend.FieldOutput.write
+
+    def write(self: Any, function: Any, time: float = 0.0) -> None:
+        if function.name in ("temperature", "electric_potential", "cure"):
+            owned = function.function_space.dofmap.index_map.size_local
+            times.append(time)
+            values.append(function.x.array[:owned].copy())
+        plain(self, function, time)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backend.FieldOutput, "write", write)
+        result = FenicsxSolverBackend().solve(model, mesh, out)
+    return Run(times, values, result.info, result)
+
+
+def _difference(a: Run, b: Run) -> float:
+    """Largest relative difference between two runs, over instants and processes."""
+    import numpy as np
+    from mpi4py import MPI
+
+    assert a.times == b.times
+    comm = MPI.COMM_WORLD
+    worst = 0.0
+    for x, y in zip(a.values, b.values, strict=True):
+        change = comm.allreduce(float(np.max(np.abs(x - y), initial=0.0)), op=MPI.MAX)
+        size = comm.allreduce(float(np.max(np.abs(y), initial=0.0)), op=MPI.MAX)
+        worst = max(worst, change / size if size else change)
+    return worst
+
+
+def _named(reads: Mapping[str, tuple[str, History]]) -> dict[str, History]:
+    return {f"{parameter}_in": history for parameter, (_, history) in reads.items()}
+
+
+@pytest.mark.parametrize(
+    ("scheme", "adaptive"),
+    [("backward_euler", False), ("crank_nicolson", False), ("crank_nicolson", True)],
+    ids=["euler", "cn", "cn-adaptive"],
+)
+@pytest.mark.parametrize("kind", list(CONDITIONS))
+def test_same_as_the_built_in_condition(
+    kind: str,
+    scheme: str,
+    adaptive: bool,
+    shared_dir: Path,
+    publish: Callable[[Loopback], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    condition, reads = CONDITIONS[kind]
+    text = PLATE.format(
+        name=kind,
+        condition=condition,
+        other=COOLED,
+        extra="",
+        scheme=scheme,
+        adaptive=", adaptive: {tolerance: 1e-4}" if adaptive else "",
+    )
+    model, mesh = _model(shared_dir, text)
+    built_in = _solve(model, mesh, shared_dir / "a", monkeypatch)
+    publish(Loopback(_named(reads), window=0.25, end=2.0))
+    read = _solve(_co_simulated(model, reads), mesh, shared_dir / "b", monkeypatch)
+    assert len(read.times) == 9
+    assert max(float(abs(v - 300).max(initial=0.0)) for v in read.values) > 1.0
+    difference = _difference(read, built_in)
+    print(f"{kind}, {scheme}, adaptive {adaptive}: relative difference {difference:.1e}")
+    assert difference < ROUND_OFF
+    for key in ("time_steps", "time_steps_rejected", "newton_iterations"):
+        assert read.info.get(key) == built_in.info.get(key), key
+    flows = [
+        {(q.name, q.boundary): q.value for q in run.result.boundary_quantities}
+        for run in (read, built_in)
+    ]
+    assert flows[0] == pytest.approx(flows[1], rel=1e-9, abs=1e-6)
+    assert read.info["co_simulation"] == {
+        "type": "loopback",
+        "study": "main",
+        "step": 1,
+        "physics": "heat",
+        "implicit": False,
+        "windows": 8,
+        "iterations": 8,
+        "iterations_mean": 1.0,
+        "iterations_max": 1,
+        "participant": "loopback",
+    }
+    assert "co_simulation" not in built_in.info
+
+
+@pytest.mark.parametrize(
+    ("scheme", "adaptive", "other", "extra"),
+    [
+        ("backward_euler", False, COOLED, ""),
+        ("crank_nicolson", False, COOLED, ""),
+        ("crank_nicolson", True, COOLED, ""),
+        ("crank_nicolson", True, RADIATES, ""),
+        ("backward_euler", False, RADIATES, CURE),
+        ("backward_euler", False, COOLED, CURE + "    coupling: implicit\n"),
+    ],
+    ids=["euler", "cn", "cn-adaptive", "newton-adaptive", "newton-state", "implicit-state"],
+)
+def test_repeated_windows_change_nothing(
+    scheme: str,
+    adaptive: bool,
+    other: str,
+    extra: str,
+    shared_dir: Path,
+    publish: Callable[[Loopback], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows of 0.5 s (two output instants each), each solved three times."""
+    condition, reads = CONDITIONS["neumann"]
+    text = PLATE.format(
+        name="repeats",
+        condition=condition,
+        other=other,
+        extra=extra,
+        scheme=scheme,
+        adaptive=", adaptive: {tolerance: 1e-4}" if adaptive else "",
+    )
+    model, mesh = _model(shared_dir, text)
+    shared = _co_simulated(model, reads)
+    once = Loopback(_named(reads), window=0.5, end=2.0)
+    publish(once)
+    straight = _solve(shared, mesh, shared_dir / "a", monkeypatch)
+    again = Loopback(_named(reads), window=0.5, end=2.0, repeats=2, implicit=True)
+    publish(again)
+    repeated = _solve(shared, mesh, shared_dir / "b", monkeypatch)
+    assert repeated.times == straight.times
+    assert _difference(repeated, straight) == 0.0
+    for key in ("time_steps", "time_steps_rejected", "newton_iterations"):
+        assert repeated.info.get(key) == straight.info.get(key), key
+    entry = repeated.info["co_simulation"]
+    assert (entry["windows"], entry["iterations"], entry["iterations_max"]) == (4, 12, 3)
+    assert ("newton_iterations_repeated" in entry) == ("newton_iterations" in straight.info)
+    if extra:
+        [ours] = [f for f in repeated.result.fields if f.name == "cure"]
+        [theirs] = [f for f in straight.result.fields if f.name == "cure"]
+        assert ours == theirs
+
+
+def test_steps_land_on_windows_that_do_not_divide_the_span_step(
+    shared_dir: Path, publish: Callable[[Loopback], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows of 0.1 s in steps of 0.25 s: cut at both, written only at the output instants."""
+    condition, reads = CONDITIONS["neumann"]
+    text = PLATE.format(
+        name="cut", condition=condition, other=COOLED, extra="", scheme="backward_euler",
+        adaptive="",
+    )  # fmt: skip
+    model, mesh = _model(shared_dir, text)
+    loopback = Loopback(_named(reads), window=0.1, end=2.0)
+    publish(loopback)
+    run = _solve(_co_simulated(model, reads), mesh, shared_dir / "a", monkeypatch)
+    ends = [t for t, _ in loopback.steps]
+    assert ends[:4] == pytest.approx([0.1, 0.2, 0.25, 0.3])
+    assert len(ends) == 24  # 20 windows, 4 of them cut by 0.25, 0.75, 1.25 and 1.75 s
+    assert run.times == [0.25 * k for k in range(9)]
+    assert run.info["co_simulation"]["windows"] == 20
+    assert any("longer than the time window" in note for note in run.info["notes"])
+
+
+def test_quasi_static_physics(
+    shared_dir: Path, publish: Callable[[Loopback], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A physics without a time derivative solves a stationary problem at each instant."""
+    pytest.importorskip("omphys_electric")
+    text = """\
+schema_version: 1
+name: conductor
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [10 mm, 10 mm]
+    sides: {left: xmin, right: xmax, bottom: ymin, top: ymax}
+mesh: {max_size: 2 mm}
+materials:
+  m: {regions: plate, properties: {electrical_conductivity: 2 S/m}}
+physics:
+  current:
+    type: electric_currents
+    boundary_conditions:
+      - type: normal_current_density
+        boundaries: left
+        current_density: {expression: "3[A/m^2]*(1 + sin(3*t/1[s]))*(1 + y/10[mm])"}
+      - {type: ground, boundaries: right}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 2 s, step: 0.25 s}}
+"""
+    reads = {"current_density": ("A/m^2", lambda t, y: 3 * (1 + math.sin(3 * t)) * (1 + y / 0.01))}
+    model, mesh = _model(shared_dir, text)
+    built_in = _solve(model, mesh, shared_dir / "a", monkeypatch)
+    shared = _co_simulated(model, reads, "current")
+    for name, repeats in (("b", 0), ("c", 2)):
+        publish(Loopback(_named(reads), 0.25, 2.0, repeats, implicit=repeats > 0, label="current"))
+        read = _solve(shared, mesh, shared_dir / name, monkeypatch)
+        assert len(read.times) == 9
+        if repeats:  # the first instant is solved before any window: with start()'s data
+            read.times.pop(0), read.values.pop(0)
+            built_in.times.pop(0), built_in.values.pop(0)
+        assert _difference(read, built_in) < ROUND_OFF
+
+
+@pytest.mark.parametrize(
+    ("participant", "message"),
+    [
+        ({"window": 0.5, "repeats": 1}, "its coupling is explicit"),
+        ({"window": 0.5, "end": 1.0}, "ended at t = 1 s"),
+        ({"window": 0.5, "drop_end": True}, "goes on at t = 2 s"),
+        ({"window": 0.75}, "does not fit in the span"),
+        ({"window": 0.0}, "does not fit in the span"),
+    ],
+    ids=["explicit-repeat", "early-end", "no-end", "past-the-span", "empty"],
+)
+def test_refuses_a_participant_that_disagrees(
+    participant: dict[str, Any],
+    message: str,
+    shared_dir: Path,
+    publish: Callable[[Loopback], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    condition, reads = CONDITIONS["neumann"]
+    text = PLATE.format(
+        name="refused", condition=condition, other=COOLED, extra="", scheme="backward_euler",
+        adaptive="",
+    )  # fmt: skip
+    model, mesh = _model(shared_dir, text)
+    publish(Loopback(_named(reads), **{"end": 2.0, **participant}))
+    with pytest.raises(SimulationError, match=message):
+        _solve(_co_simulated(model, reads), mesh, shared_dir / "a", monkeypatch)
+
+
+def test_refuses_events_with_an_implicit_coupling_and_an_unknown_type(
+    shared_dir: Path, publish: Callable[[Loopback], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    condition, reads = CONDITIONS["neumann"]
+    extra = """\
+probes:
+  middle: {point: [5 mm, 5 mm]}
+global_variables:
+  hottest: {unit: K, initial: 300 K}
+events:
+  sample: {physics: heat, at: {times: [0.6 s]}, set: hottest, value: temperature, probe: middle}
+"""
+    text = PLATE.format(
+        name="events", condition=condition, other=COOLED, extra=extra, scheme="backward_euler",
+        adaptive="",
+    )  # fmt: skip
+    model, mesh = _model(shared_dir, text)
+    shared = _co_simulated(model, reads)
+    explicit = Loopback(_named(reads), window=0.5, end=2.0)
+    publish(explicit)
+    run = _solve(shared, mesh, shared_dir / "a", monkeypatch)
+    assert 0.6 in [t for t, _ in explicit.steps]  # an event instant inside a window
+    assert [row["time_s"] for row in run.info["events"]] == [0.6]
+    publish(Loopback(_named(reads), window=0.5, end=2.0, implicit=True))
+    with pytest.raises(SimulationError, match=r"events .* implicit"):
+        _solve(shared, mesh, shared_dir / "b", monkeypatch)
+    assert shared.co_simulation is not None
+    other = replace(shared, co_simulation=replace(shared.co_simulation, type="nothing"))
+    with pytest.raises(SimulationError, match=r"'nothing'; installed: .*loopback"):
+        _solve(other, mesh, shared_dir / "c", monkeypatch)
