@@ -522,3 +522,189 @@ def test_partitioned_heat_conduction(processes: int, tmp_path: Path) -> None:
     assert worst < 1e-5
     entry = _entry(_manifest(halves["left"]))
     assert entry["interfaces"][0]["vertices"] == 9
+
+
+BAR = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: {space}
+  regions: [half]
+  boundaries: [end, joint, bottom{more}]
+  source:
+    primitive: {primitive}
+    size: [{length} m, {cross}]
+    origin: [{origin} m, 0 m{zero}]
+    sides: {{end: {end}, joint: {joint}, bottom: ymin{back}}}
+mesh: {{max_size: {size} m}}
+materials:
+  m: {{regions: half, properties: {{youngs_modulus: {young} GPa, poissons_ratio: {poisson}}}}}
+physics:
+  solid:
+    type: {physics}
+    dynamics: quasi_static
+    boundary_conditions:
+      - {{type: prescribed_displacement, boundaries: bottom, displacement_y: 0 m}}
+{conditions}
+studies:
+  main: {{steps: [{{type: transient, span: {{end: 1 s, step: 0.25 s}}}}]}}
+probes:
+  inside: {{point: [{probe}]}}
+co_simulation:
+  type: precice
+  participant: {participant}
+  configuration: ../precice-config.xml
+  study: main
+  interfaces:
+    joint:
+      mesh: {participant}-Mesh
+      physics: solid
+      {exchange}
+"""
+
+
+def _bar_configuration(dimensions: int, nodal: bool) -> str:
+    """Write the configuration of the bar: Left gives the force, Right the displacement.
+
+    A force per node goes through a conservative mapping between equal meshes; a traction
+    and the displacement through a radial basis one, exact for linear data on any meshes.
+    """
+
+    def mapping(direction: str, source: str, target: str, constraint: str) -> str:
+        ends = f'direction="{direction}" from="{source}" to="{target}" constraint="{constraint}"'
+        if nodal:
+            return f"<mapping:nearest-neighbor {ends} />"
+        return (
+            f'<mapping:rbf-global-direct {ends} x-dead="true">'
+            "<basis-function:thin-plate-splines /></mapping:rbf-global-direct>"
+        )
+
+    use = '<use-data name="Force" /><use-data name="Displacement" />'
+    return f"""\
+<precice-configuration>
+<data:vector name="Force" /><data:vector name="Displacement" />
+<mesh name="Left-Mesh" dimensions="{dimensions}">{use}</mesh>
+<mesh name="Right-Mesh" dimensions="{dimensions}">{use}</mesh>
+<participant name="Left">
+  <provide-mesh name="Left-Mesh" /><receive-mesh name="Right-Mesh" from="Right" />
+  <write-data name="Force" mesh="Left-Mesh" />
+  <read-data name="Displacement" mesh="Left-Mesh" />
+  {mapping("write", "Left-Mesh", "Right-Mesh", "conservative" if nodal else "consistent")}
+  {mapping("read", "Right-Mesh", "Left-Mesh", "consistent")}
+</participant>
+<participant name="Right">
+  <provide-mesh name="Right-Mesh" />
+  <write-data name="Displacement" mesh="Right-Mesh" />
+  <read-data name="Force" mesh="Right-Mesh" />
+</participant>
+<m2n:sockets acceptor="Left" connector="Right" exchange-directory=".." />
+<coupling-scheme:serial-implicit>
+  <participants first="Left" second="Right" />
+  <max-time value="1" /><time-window-size value="0.25" />
+  <exchange data="Force" mesh="Right-Mesh" from="Left" to="Right" />
+  <exchange data="Displacement" mesh="Right-Mesh" from="Right" to="Left" />
+  <max-iterations value="60" />
+  <relative-convergence-measure limit="1e-9" data="Force" mesh="Right-Mesh" />
+  <relative-convergence-measure limit="1e-9" data="Displacement" mesh="Right-Mesh" />
+  <acceleration:constant><relaxation value="0.7" /></acceleration:constant>
+</coupling-scheme:serial-implicit>
+</precice-configuration>
+"""
+
+
+@pytest.mark.parametrize(
+    ("space", "nodal", "processes"),
+    [("2d", False, 1), ("2d", True, 1), ("3d", False, 1), ("2d", True, 2), ("3d", False, 2)],
+)
+def test_two_halves_of_a_bar(space: str, nodal: bool, processes: int, tmp_path: Path) -> None:
+    """Vector data: a bar of two materials stretched at a steady rate, cut at the joint.
+
+    The stress is uniaxial and the displacement linear in each half (``nu / E`` is the same),
+    so P1 elements hold it exactly, on meshes that match (force per node) or not (traction).
+    """
+    # The softer half takes the displacement: the other way round the iterations diverge.
+    young = {"left": 70.0, "right": 200.0}  # GPa
+    contraction = 0.3 / 200e9  # nu / E, 1/Pa
+    lengths = {"left": 0.6, "right": 0.4}  # m
+    plane = space == "2d"
+    axes = ("x", "y") if plane else ("x", "y", "z")
+    solid = {} if plane else {"more": ", back", "zero": ", 0 m", "back": ", back: zmin"}
+    text = {"more": "", "zero": "", "back": "", **solid}
+    sizes = {"left": "0.05", "right": "0.05" if nodal else "0.07"}
+    given = ", ".join(f"displacement_{a}: {{expression: u_{a}}}" for a in axes)
+    # reaction_force is what the joint does to Left: the opposite acts on Right.
+    pulled = ", ".join(f'traction_{a}: {{expression: "-t_{a}"}}' for a in axes)
+    unit, per = "Pa", "nodal" if nodal else "density"
+    conditions = {
+        "left": [
+            "{type: prescribed_displacement, boundaries: end, displacement_x: 0 m}",
+            f"{{type: prescribed_displacement, boundaries: joint, {given}}}",
+        ],
+        "right": [
+            "{type: prescribed_displacement, boundaries: end, "
+            'displacement_x: {expression: "1[mm/s]*t"}}',
+            f"{{type: traction, boundaries: joint, {pulled}}}",
+        ],
+    }
+    exchange = {
+        "left": (
+            "read: {Displacement: {name: u, unit: m, vector: true}}\n"
+            f"      write: {{Force: {{flux: reaction_force, {per}: true}}}}"
+        ),
+        "right": (
+            f"read: {{Force: {{name: t, unit: {unit}, vector: true"
+            f"{', nodal: true' if nodal else ''}}}}}\n"
+            "      write: {Displacement: {field: displacement}}"
+        ),
+    }
+    if not plane:
+        for found in conditions.values():
+            found.append("{type: prescribed_displacement, boundaries: back, displacement_z: 0 m}")
+    at = {"left": (0.35, 0.13, 0.04), "right": (0.75, 0.07, 0.06)}
+    models = {
+        name: BAR.format(
+            name=name,
+            space=space,
+            primitive="rectangle" if plane else "box",
+            physics="solid_mechanics_plane_stress" if plane else "solid_mechanics",
+            length=lengths[name],
+            cross="0.2 m" if plane else "0.2 m, 0.1 m",
+            origin=0 if name == "left" else 0.6,
+            end="xmin" if name == "left" else "xmax",
+            joint="xmax" if name == "left" else "xmin",
+            size=sizes[name],
+            young=young[name],
+            poisson=contraction * young[name] * 1e9,
+            conditions="\n".join(f"      - {c}" for c in conditions[name]),
+            probe=", ".join(f"{v} m" for v in at[name][: len(axes)]),
+            participant=name.capitalize(),
+            exchange=exchange[name],
+            **text,
+        )
+        for name in lengths
+    }
+    (tmp_path / "precice-config.xml").write_text(
+        _bar_configuration(len(axes), nodal), encoding="utf-8"
+    )
+    halves = _run(tmp_path, models, processes)
+    compliance = sum(lengths[n] / (young[n] * 1e9) for n in lengths)  # m/Pa
+    worst = 0.0
+    for name, results in halves.items():
+        [path] = results.rglob("main_solid_probes.csv")
+        with path.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        assert len(rows) == 5
+        x, *cross = at[name][: len(axes)]
+        for row in rows:
+            stress = 1e-3 * float(row["time [s]"]) / compliance
+            along = x / 70e9 if name == "left" else 0.6 / 70e9 + (x - 0.6) / 200e9
+            expected = [stress * along, *(-contraction * stress * c for c in cross)]
+            for i, value in enumerate(expected):
+                worst = max(worst, abs(float(row[f"displacement[{i}] [m]"]) - value))
+    entry = _entry(_manifest(halves["right"]))
+    mean = entry["iterations_mean"]
+    print(f"{space}, {per}, {processes} each: {worst / 1e-3:.1e} of 1 mm, {mean} iterations")
+    assert worst < 1e-8 * 1e-3
+    assert entry["windows_at_max_iterations"] == 0
+    [interface] = entry["interfaces"]
+    assert interface["read"][0]["vector"] is True

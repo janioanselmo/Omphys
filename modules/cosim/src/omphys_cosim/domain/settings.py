@@ -21,10 +21,21 @@ class ReadData:
         Name in the preCICE configuration.
     name : str
         Name of the external field.
+    vector : bool, optional
+        Whether the data are vectors, read into one field per axis (``t_x``, ``t_y``...).
+    nodal : bool, optional
+        Whether the data are per node (a force in N, from a *conservative* mapping); they
+        are divided by the area of the nodes, so that the field is a density (Pa).
     """
 
     data: str
     name: str
+    vector: bool = False
+    nodal: bool = False
+
+    def names(self, axes: tuple[str, ...]) -> tuple[str, ...]:
+        """Names of the external fields, one per component."""
+        return tuple(f"{self.name}_{a}" for a in axes) if self.vector else (self.name,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,9 +47,10 @@ class WrittenData:
     data : str
         Name in the preCICE configuration.
     source : str
-        Name of the solved field, or of the boundary flow of the physics (``heat_flow``).
+        Name of the solved field, or of the boundary flow of the physics (``heat_flow``;
+        ``reaction_force`` for the vector of ``reaction_force_x``, ``reaction_force_y``...).
     flow : bool, optional
-        Whether ``source`` is a boundary flow, outward positive.
+        Whether ``source`` is a boundary flow, with the sign the physics reports it.
     nodal : bool, optional
         For a flow: write what leaves through each node (W for heat in 3D), for a
         *conservative* mapping, instead of its density (W/m^2), for a *consistent* one.
@@ -109,6 +121,16 @@ def _only(block: Mapping[str, Any], known: tuple[str, ...], path: Path = ()) -> 
             raise SettingsError(msg, (*path, str(key)))
 
 
+def _read(data: str, block: Mapping[str, Any], path: Path) -> ReadData:
+    """Read one entry of ``read``: ``{name, unit, vector, nodal}``."""
+    _only(block, ("name", "unit", "vector", "nodal"), path)
+    nodal = block.get("nodal", False)
+    if not isinstance(nodal, bool):
+        msg = f"nodal: expected true or false, got {nodal!r}"
+        raise SettingsError(msg, (*path, "nodal"))
+    return ReadData(data, block["name"], block["vector"], nodal)
+
+
 def _written(data: str, block: Mapping[str, Any], path: Path) -> WrittenData:
     """Read one entry of ``write``: ``{field: ...}`` or ``{flux: ..., density or nodal: true}``."""
     _only(block, ("field", "flux", "density", "nodal"), path)
@@ -157,7 +179,9 @@ def read_settings(raw: object) -> PreciceSettings:
             msg = f"mesh {mesh} is already used by interface {meshes[mesh]}; list both boundaries"
             raise SettingsError(msg, (*path, "mesh"))
         meshes[mesh] = name
-        reads = tuple(ReadData(data, item["name"]) for data, item in block["read"].items())
+        reads = tuple(
+            _read(data, item, (*path, "read", data)) for data, item in block["read"].items()
+        )
         writes = tuple(
             _written(data, item, (*path, "write", data)) for data, item in block["write"].items()
         )

@@ -66,5 +66,5 @@ jobs:
           print("added:", {n: v for n, v in after.items() if n not in before})
           raise SystemExit(f"locked packages moved: {moved}" if moved else 0)
           EOF
-      - run: pip install -e ./core -e ./modules/heat -e ./modules/cosim
+      - run: pip install -e ./core -e ./modules/heat -e ./modules/solid -e ./modules/cosim
       - run: python -m pytest -m cosim -q -s modules/cosim/tests
