@@ -300,6 +300,14 @@ spectra with **observed convergence rates** (eigenvalue error `O(h^{2p})` for sm
    them), the same names as columns after `flag` in the CSV, with `mass_unit` and
    `participation_unit`; a table with the cumulative share in `omphys report`.
 
+**2026-12-23, repeated eigenvalues.** Krylov–Schur starts from one vector and finds further
+copies of a repeated eigenvalue only through rounding, so it could return one mode of a pair and
+then the next eigenvalue, with no warning (four modes asked of a 120° sector: 57.30, 189.49, 193.08,
+200.08 instead of 57.30, 189.49, 189.49, 193.08; a dense solve and a run on two processes gave the
+latter). The adapter now deflates the pairs found and looks again for one more, with the same
+factorisation, until the next is not nearer than the last kept: one short extra search per
+step when nothing was missed.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):
