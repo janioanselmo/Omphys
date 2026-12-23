@@ -218,7 +218,8 @@ def open_results(path: str | Path) -> RunResults:
         raise ResultsError(f"{file} does not hold a run manifest")
     fields, notes = _fields(file.parent, manifest)
     if not fields and not notes:
-        notes.append(_nothing(manifest))
+        in_sweep = _POINT_FOLDER.fullmatch(file.parent.name) is not None
+        notes.append(_NOTHING_IN_POINT if in_sweep else _nothing(manifest))
     return RunResults(file.parent, manifest, tuple(fields), tuple(notes))
 
 
@@ -264,6 +265,16 @@ def _flow(items: list[str]) -> CommentedSeq:
     sequence = CommentedSeq(items)
     sequence.fa.set_flow_style()
     return sequence
+
+
+_POINT_FOLDER = re.compile(r"point_\d+")
+"""The folders the engine makes for the points of a sweep."""
+
+_NOTHING_IN_POINT = (
+    "This sweep point has no VTK field files; its tables and probe plots work. A sweep run here "
+    "does not add vtk by itself (every point would write its fields): to see them, write "
+    "formats: [xdmf, vtk] in the model's output section and run the sweep again."
+)
 
 
 def _nothing(manifest: Mapping[str, Any]) -> str:

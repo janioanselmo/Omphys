@@ -4,7 +4,7 @@
 [ADR 0036](../adr/0036-own-graphical-interface.md): PySide6 (Qt) and PyVista. It is a
 **preview**: milestone M1 of that ADR (build, validate and run a model) and most of M2 (the
 fields of a run, plots, probes and animations) are in, and it is published to try it and to
-collect problems; sweeps come with the rest of M2, the first full release of the GUI. See
+collect problems; M2, the first full release of the GUI, is nearly complete. See
 [Known limitations](#known-limitations) and [Report a problem](#report-a-problem).
 
 What it does now:
@@ -97,7 +97,8 @@ same check from a terminal (exit code 0 when the view can draw). The environment
 When a run ends, the **Results** tab beside the geometry view opens its first field at its last
 instant. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
 `manifest.json` in its results folder (`results/<model>` beside the model). A folder copied from
-another machine opens too, and so does the folder of one point of a sweep.
+another machine opens too, and so does the folder of one point of a sweep; a
+`sweep.json` opens the [sweep](#sweeps) as a whole.
 
 | Control | What it does |
 | --- | --- |
@@ -144,6 +145,39 @@ in it to look at its points.
 
 **Without OpenGL** the picture is missing, but the plots, the tables, the steps and the values
 under the view still work.
+
+## Sweeps
+
+*Sweep* in the tree edits the model's `sweep:` block ([Run a parametric
+sweep](run-a-parameter-sweep.md)); it is there also when the model has none.
+
+- **Parameters:** *Add* lists the parameters the model declares and does not sweep yet;
+  *New parameter...* declares one (`k = 14.9 W/(m*K)`), to be used in the model as `$k`. The
+  arrows change the order: the last parameter varies fastest. Without any parameter left the
+  `sweep:` block goes.
+- **Values:** of the chosen parameter, as a list, or as a range by the number of values (equal
+  steps or equal ratios) or by the step. Each is written with its unit, and may be `$L` or
+  `$(L/10)`. Changing between a list and a range keeps the values where it can. A range becomes
+  the list of all its values only while the model is valid; otherwise only its two ends stay.
+- The size of the sweep shows below while the model is valid; a wrong value is marked at its
+  parameter. Only the lines you edit change in the file: comments and order stay, and a
+  comment at the end of a line moves with its parameter.
+
+F5 runs the whole sweep. The *Sweep* tab lists its points from the start (waiting, running, done,
+skipped because solved before, failed), and a solved point opens while the others run. At the end:
+
+- **the table** has the columns and values of the engine's `sweep.csv`, in SI units (points
+  count from 0, as in their folders). A failed point stays, with its message in the last
+  column; click on it to read it below the table. *Export CSV...* writes the table.
+- **the plot** shows one result against one parameter, with a curve for each value of another.
+  With more parameters, choose the value kept for each. Where a point failed the curve has a
+  gap. *Table* and *Export CSV...* give the values drawn.
+- **a double click** on a row or on a point of the plot (or *Open point*) opens that point's own
+  results in the *Results* tab.
+
+A sweep never adds `vtk` to the model by itself, as every point would write its fields. Without
+them a point shows its tables and probe plots; to see the fields, write
+`output: {formats: [xdmf, vtk]}` in the model and run the sweep again.
 
 ## The engine
 
@@ -223,8 +257,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder) and no video export. XDMF files open in [ParaView](https://www.paraview.org) (reader *XDMF3*). Large
   results take a while to appear: the files are text (some 15 s for 400 000 cells).
-- **Sweeps:** a model with a `sweep:` block runs (`omphys sweep`), but the sweep is set up
-  in the YAML, not in a form, and its table is not shown.
+- **Sweeps:** the points run one after another (`omphys sweep --jobs` solves several at a
+  time).
 - **Picking:** one face or region per click; no selection by rectangle, and interfaces are
   not proposed for an unnamed face between two solids.
 - **Installer:** no Windows `.exe` with the GUI yet; it is installed with pip or uv.
@@ -279,7 +313,11 @@ problem to report.
    `examples/thermal/ramped_wall/model.yaml` and press *Play*: the wall warms up and the colour
    bar does not change. Run `examples/solid/cantilever_modes/model.yaml` and press *Play*: the
    beam swings.
-10. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
+10. **Sweep:** open `examples/thermal/wall_sweep/model.yaml` and select *Sweep*: two parameters,
+    12 points. Change a value, move `L` above `k`: the YAML tab keeps the comments. Undo both
+    and press F5: the points turn to *done* one by one, then the plot shows the temperature
+    against `L` with three curves. Double-click on a row: that point's results open.
+11. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).
 

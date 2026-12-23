@@ -710,6 +710,16 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   drawn. **Tests:** probe files and tables equal the manifests' values exactly; a line plot of a
   degree 1 field equals the solver's line probe to 1e-9 K at every instant. **Not yet:** a probe
   at a point chosen after the run, region quantities over time, a video file.
+- **M2 PR 13 (2026-12-23):** sweeps (ADR 0031). **Editor:** `sweep.parameters` has a table
+  instead of the generated form (`qt.sweep_form`, over `omphys_gui.model.sweep_edit`): it edits
+  the document entry by entry, and moves or removes whole lines of a block, so comments stay.
+  **Run:** the *Sweep* tab follows `sweep_start`, `point_start` and `point_end`; with several
+  points at a time (`--jobs`) the engine reports only their ends. **Results:** `sweep.json` is
+  read, not `sweep.csv` (it also has the messages); a test holds the table equal to the CSV, cell
+  by cell. A failed point keeps its row and leaves a gap in the plot, and the results show although
+  the engine's exit code is not 0. **Decision:** a sweep run from the GUI does not add `vtk` to
+  the model; a point without it says how to turn the fields on. matplotlib, until now installed
+  by PyVista, is a declared dependency. **Not yet:** choosing `--jobs`, uncertainty studies.
 
 ## References
 

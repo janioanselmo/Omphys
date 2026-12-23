@@ -79,6 +79,9 @@ class FieldEditor(QWidget):
         """Show a value of the model."""
         self._value = value
 
+    def show_findings(self, findings: Sequence[Finding]) -> None:
+        """Show the findings of this field inside the editor, where it has parts to mark."""
+
     def _commit(self, value: Any) -> None:
         if value is REMOVE and self._value is None:
             return
@@ -500,6 +503,7 @@ class FormWidget(QWidget):
             messages = "\n".join(f"{item.severity}: {item.message}" for item in group)
             label.setToolTip("\n".join(text for text in (messages, spec.description) if text))
             self.editors[path].setAccessibleDescription(messages or spec.description)
+            self.editors[path].show_findings(group)
         self._marked = by_field
         rest = [item for item in here if id(item) not in placed]
         if rest:
@@ -555,7 +559,11 @@ class FormWidget(QWidget):
             label.setBuddy(editor)
             self.editors[spec.path] = editor
             self._labels[spec.path] = label
-            form.addRow(label, editor)
+            if spec.kind is FieldKind.SWEEP:  # a table: it takes the whole width
+                form.addRow(label)
+                form.addRow(editor)
+            else:
+                form.addRow(label, editor)
         return form
 
     def _editor(self, spec: FieldSpec) -> FieldEditor:
@@ -571,6 +579,10 @@ class FormWidget(QWidget):
             return NamesEditor(spec, self._names, self)
         if spec.kind is FieldKind.QUANTITY:
             return QuantityEditor(spec, self)
+        if spec.kind is FieldKind.SWEEP:
+            from omphys_gui.qt.sweep_form import SweepEditor  # built on this module's editors
+
+            return SweepEditor(spec, self._values, self)
         return YamlEditor(spec, self)
 
 
