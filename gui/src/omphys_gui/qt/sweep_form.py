@@ -13,7 +13,6 @@ from typing import Any
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QComboBox,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -35,7 +34,7 @@ from omphys_gui.model.forms import SWEEP_PATH, DocumentEdit, FieldSpec
 from omphys_gui.model.sweep_edit import Axis, AxisForm
 from omphys_gui.model.validation import Finding, worst
 from omphys_gui.qt.forms import FieldEditor
-from omphys_gui.qt.panels import SEVERITY_MARKS
+from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox
 
 _ROWS_SHOWN = 4
 
@@ -89,7 +88,7 @@ class SweepEditor(FieldEditor):
 
         self.values_label = QLabel(self)
         self.values_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.form_box = QComboBox(self)
+        self.form_box = CompactBox(self)
         self.form_box.setAccessibleName(self.tr("How the values are written"))
         for text, form in (
             (self.tr("List of values"), AxisForm.LIST),
@@ -97,10 +96,6 @@ class SweepEditor(FieldEditor):
             (self.tr("Range, by the step"), AxisForm.STEP),
         ):
             self.form_box.addItem(text, form)
-        self.form_box.setMinimumContentsLength(3)
-        self.form_box.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
         self.form_box.activated.connect(self._form_chosen)
 
         self.items = _table(self, self.tr("Values of the parameter"), (self.tr("Value"),))
@@ -120,7 +115,7 @@ class SweepEditor(FieldEditor):
             button.setToolTip(name)
 
         self.ends: dict[str, QLineEdit] = {}
-        self.scale_box = QComboBox(self)
+        self.scale_box = CompactBox(self)
         self.scale_box.setAccessibleName(self.tr("Spacing of the values"))
         self.scale_box.addItem(self.tr("equal steps"), "linear")
         self.scale_box.addItem(self.tr("equal ratios (log)"), "log")

@@ -9,6 +9,7 @@ turns the progress events into a phase, a fraction and the latest residual.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from collections.abc import Callable, Mapping
@@ -63,6 +64,9 @@ class EngineSettings:
         The engine's Docker image.
     processes : int, optional
         MPI processes of a run; 1 runs ``omphys`` alone.
+    jobs : int, optional
+        Points of a sweep solved at once (``--jobs``); 0 chooses by the machine
+        (:func:`default_jobs`).
     """
 
     use_engine_file: bool = True
@@ -73,6 +77,7 @@ class EngineSettings:
     environment: str = "omphys"
     docker_image: str = "omphys"
     processes: int = 1
+    jobs: int = 0
 
     def __post_init__(self) -> None:
         """Check the mode and the processes."""
@@ -81,6 +86,9 @@ class EngineSettings:
             raise ValueError(msg)
         if self.processes < 1:
             msg = f"processes must be 1 or more, got {self.processes}"
+            raise ValueError(msg)
+        if self.jobs < 0:
+            msg = f"jobs must be 0 (automatic) or more, got {self.jobs}"
             raise ValueError(msg)
 
     def to_dict(self) -> dict[str, Any]:
@@ -108,6 +116,44 @@ class EngineSettings:
             return replace(default, **kept)
         except ValueError:
             return default
+
+
+def most_jobs() -> int:
+    """Return how many sweep points this machine may solve at once: its whole cores.
+
+    Each point keeps one core busy. The system counts two threads per core on most machines, so
+    half its count is taken; more points than cores make every one of them slower.
+    """
+    return max((os.cpu_count() or 1) // 2, 1)
+
+
+def default_jobs() -> int:
+    """Return how many sweep points to solve at once unless told: half the cores.
+
+    The other half is left for the user's work, and memory grows with each point.
+    """
+    return max(most_jobs() // 2, 1)
+
+
+def sweep_plan(settings: EngineSettings, points: int) -> tuple[int, int]:
+    """Return the points solved at once and the MPI processes of a sweep.
+
+    The engine does not take both. A number of points chosen by the user wins; with the
+    automatic one, MPI processes asked for solve one point after another.
+
+    Examples
+    --------
+    >>> sweep_plan(EngineSettings(processes=4), points=12)
+    (1, 4)
+    >>> sweep_plan(EngineSettings(jobs=1, processes=4), points=12)
+    (1, 4)
+    >>> sweep_plan(EngineSettings(), points=1)
+    (1, 1)
+    """
+    if settings.jobs == 0 and settings.processes > 1:
+        return 1, settings.processes
+    jobs = min(settings.jobs or default_jobs(), most_jobs(), max(points, 1))
+    return jobs, settings.processes if jobs == 1 else 1
 
 
 def runner_config(settings: EngineSettings, engine: EngineFile | None) -> RunnerConfig:
@@ -227,10 +273,10 @@ class RunProgress:
             self.phase = f"sweep of {event.points} points"
         elif isinstance(event, PointStart):
             self.points = event.points
-            self.phase = f"point {_ordinal(event.point)} of {event.points}"
+            self.phase = _point(event)
         elif isinstance(event, PointEnd):
             self.points_done += 1
-            self.phase = f"point {_ordinal(event.point)} of {event.points}: {event.status}"
+            self.phase = f"{_point(event)}: {event.status}"
         elif isinstance(event, StepStart):
             self.steps = max(event.steps, 1)
             self.step = event.step
@@ -275,6 +321,7 @@ class RunProgress:
         return self.phase
 
 
-def _ordinal(point: int | None) -> str:
-    """Write a sweep point (numbered from 0 in the events) from 1, as people count."""
-    return "?" if point is None else str(point + 1)
+def _point(event: PointStart | PointEnd) -> str:
+    """Name a sweep point by its number, from 0 as in its folder and the sweep's table."""
+    number = "?" if event.point is None else str(event.point)
+    return f"point {number} (0 to {event.points - 1})"
