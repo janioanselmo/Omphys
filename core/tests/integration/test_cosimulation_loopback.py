@@ -103,6 +103,10 @@ def _coefficient(t: float, y: Any) -> Any:
 
 History = Callable[[float, Any], Any]
 
+RECORDED = (
+    "temperature", "electric_potential", "cure", "displacement", "velocity", "acceleration",
+)  # fmt: skip
+
 CONDITIONS: dict[str, tuple[str, dict[str, tuple[str, History]]]] = {
     "neumann": (
         "{type: heat_flux, boundaries: left, heat_flux: "
@@ -298,8 +302,9 @@ def _solve(model: SimulationModel, mesh: Any, out: Path, monkeypatch: pytest.Mon
     plain = backend.FieldOutput.write
 
     def write(self: Any, function: Any, time: float = 0.0) -> None:
-        if function.name in ("temperature", "electric_potential", "cure"):
-            owned = function.function_space.dofmap.index_map.size_local
+        if function.name in RECORDED:
+            space = function.function_space
+            owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
             times.append(time)
             values.append(function.x.array[:owned].copy())
         plain(self, function, time)
@@ -511,6 +516,106 @@ studies:
             read.times.pop(0), read.values.pop(0)
             built_in.times.pop(0), built_in.values.pop(0)
         assert _difference(read, built_in) < ROUND_OFF
+
+
+BLOCK = """\
+schema_version: 1
+name: block
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [10 mm, 10 mm]
+    sides: {{left: xmin, right: xmax, bottom: ymin, top: ymax}}
+mesh: {{max_size: 2.5 mm}}
+materials:
+  m:
+    regions: plate
+    properties: {{youngs_modulus: 1 kPa, poissons_ratio: 0.3, density: 1000 kg/m^3}}
+physics:
+  solid:
+    type: solid_mechanics
+    dynamics: dynamic
+    options: {{material_model: {material}}}
+    damping: {{rayleigh: {{mass: 2 1/s, stiffness: 1e-4 s}}}}
+    boundary_conditions:
+      - {condition}
+      - {{type: fixed, boundaries: right}}
+studies:
+  main:
+    steps:
+      - {{type: transient, span: {{end: 40 ms, step: 2.5 ms}}{options}}}
+output: {{acceleration: true}}
+"""
+
+MOVES: dict[str, tuple[str, dict[str, tuple[str, History]]]] = {
+    "traction": (
+        "{type: traction, boundaries: left, "
+        'traction_x: {expression: "20[Pa]*sin(150*t/1[s])*(1 + y/10[mm])"}}',
+        {"traction_x": ("Pa", lambda t, y: 20 * math.sin(150 * t) * (1 + y / 0.01))},
+    ),
+    "displacement": (
+        "{type: prescribed_displacement, boundaries: left, displacement_y: 0 mm, "
+        'displacement_x: {expression: "0.2[mm]*sin(150*t/1[s])*(1 + y/10[mm])"}}',
+        {"displacement_x": ("m", lambda t, y: 2e-4 * math.sin(150 * t) * (1 + y / 0.01))},
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", list(MOVES))
+@pytest.mark.parametrize(
+    ("material", "options"),
+    [
+        ("linear_elastic", ""),
+        ("linear_elastic", ", spectral_radius: 1"),
+        ("linear_elastic", ", adaptive: {tolerance: 1e-3}"),
+        ("neo_hookean", ""),
+        ("neo_hookean", ", adaptive: {tolerance: 1e-3}"),
+    ],
+    ids=["linear", "linear-newmark", "linear-adaptive", "newton", "newton-adaptive"],
+)
+def test_solid_with_inertia(
+    kind: str,
+    material: str,
+    options: str,
+    shared_dir: Path,
+    publish: Callable[[Loopback], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Generalized-alpha in windows: the built-in condition, and repeats bit for bit.
+
+    The displacement, the velocity, the acceleration and the energies of every instant are
+    compared; the windows hold two steps.
+    """
+    from mpi4py import MPI
+
+    pytest.importorskip("omphys_solid")
+    condition, reads = MOVES[kind]
+    text = BLOCK.format(condition=condition, material=material, options=options)
+    model, mesh = _model(shared_dir, text)
+    built_in = _solve(model, mesh, shared_dir / "a", monkeypatch)
+    shared = _co_simulated(model, reads, "solid")
+    runs = []
+    for name, repeats in (("b", 0), ("c", 2)):
+        publish(Loopback(_named(reads), 5e-3, 0.04, repeats, implicit=repeats > 0, label="solid"))
+        runs.append(_solve(shared, mesh, shared_dir / name, monkeypatch))
+    straight, repeated = runs
+    assert len(built_in.times) == 3 * 17
+    difference = _difference(straight, built_in)
+    print(f"{kind}, {material}{options}: relative difference {difference:.1e}")
+    assert difference < 1e-9
+    for key in ("time_steps", "time_steps_rejected", "newton_iterations"):
+        assert straight.info.get(key) == repeated.info.get(key), key
+        if "adaptive" not in options:
+            assert straight.info.get(key) == built_in.info.get(key), key
+    assert _difference(repeated, straight) <= (0.0 if MPI.COMM_WORLD.size == 1 else 1e-9)
+    [ours], [theirs] = (r.info["dynamics"] for r in (repeated, straight))
+    if MPI.COMM_WORLD.size == 1:
+        assert ours["energies"] == theirs["energies"]
+    entry = repeated.info["co_simulation"]
+    assert (entry["windows"], entry["iterations"], entry["iterations_max"]) == (8, 24, 3)
 
 
 @pytest.mark.parametrize(

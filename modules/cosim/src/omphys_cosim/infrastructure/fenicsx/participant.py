@@ -180,7 +180,10 @@ class PreciceParticipant:
         [conditions] = fixed.values()
         step = self._context.step
         assert isinstance(step, Transient)
-        self._averages = bool(self._signs) and step.scheme is not TimeScheme.BACKWARD_EULER
+        theta = all(v.time_order == 1 for v in self._context.setup.interface.variables)
+        self._averages = (
+            bool(self._signs) and theta and step.scheme is not TimeScheme.BACKWARD_EULER
+        )
         if self._averages:
             self._context.notes.append(
                 "co-simulation: with the Crank-Nicolson scheme the flow written is the mean of "
