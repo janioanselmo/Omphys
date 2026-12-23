@@ -119,3 +119,29 @@ def test_periodic_constraint_problems(
             Translation((m(1),)),
             tuple(map(i, physics)),
         )
+
+
+@pytest.mark.parametrize(
+    ("degrees", "antiperiodic", "scalar", "vector"),
+    [
+        (None, False, False, False),
+        (None, True, True, True),
+        (60, False, False, False),
+        (60, True, True, True),
+        (180, True, True, False),
+        (-180, True, True, False),
+    ],
+)
+def test_which_constraints_leave_no_constant_free(
+    degrees: float | None, antiperiodic: bool, scalar: bool, vector: bool
+) -> None:
+    transform = (
+        Translation((m(1), m(0)))
+        if degrees is None
+        else Rotation(Quantity.parse(f"{degrees} deg"), (m(0), m(0)))
+    )
+    cell = PeriodicConstraint(
+        i("cell"), (i("a"),), (i("b"),), transform, antiperiodic=antiperiodic
+    )
+    assert cell.fixes_constants(vector=False) is scalar
+    assert cell.fixes_constants(vector=True) is vector

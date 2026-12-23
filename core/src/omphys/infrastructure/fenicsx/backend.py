@@ -892,6 +892,8 @@ class FenicsxSolverBackend:
             refuse_constraints(model, [label], "a physics with non-local terms")
         if periodic is not None and constrained is not None:
             constrained.append(periodic.entry)
+        if periodic is not None and notes is not None:  # incoherent corner values (ADR 0052)
+            notes.extend(note for note in periodic.notes if note not in notes)
         _refuse_time_in_bilinear_form(context, forms)
         options = petsc_options(step.solver)
         prefix = f"omphys_{stem}_"
