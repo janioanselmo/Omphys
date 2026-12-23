@@ -292,6 +292,7 @@ def _run(
     indices, entries, warnings, wrong = _analyse(study, design, runs, engine)
     warnings = [
         *(f"results pattern {p!r} matched no result" for p in runs.unmatched),
+        *map(str, runs.summary.get("notes", ())),
         *warnings,
     ]
     summary = {

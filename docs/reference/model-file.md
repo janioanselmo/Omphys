@@ -2499,8 +2499,10 @@ solved for the same model and values are skipped (`--restart` solves them again)
 `--jobs N` runs N points at once, each a serial process. Result names:
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
 `boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
-`mode.<physics>.<n>.frequency|decay_rate|effective_mass_<d>` (`<d>` is `x`, `y` or `z`),
-`mesh.cells|vertices`, with `@<study>.<step>` when the run has several steps.
+`mode.<physics>.<n>.frequency|decay_rate|load_factor|effective_mass_<d>` (`<d>` is `x`, `y`
+or `z`), `mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the probes and
+boundary quantities when more than one step gives any of them, and of a field when
+more than one step solves it.
 
 ## What `omphys validate` checks
 
