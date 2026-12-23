@@ -206,6 +206,8 @@ def sweep_plot(
     against: str,
     curves: str | None = None,
     fixed: Mapping[str, float] | None = None,
+    *,
+    joined: bool = True,
 ) -> SweepPlot:
     """Plot one result against one parameter.
 
@@ -221,6 +223,8 @@ def sweep_plot(
         A second parameter: one curve for each of its values.
     fixed : dict of str to float, optional
         The value kept for each other parameter, where every combination was solved.
+    joined : bool, optional
+        Whether a line joins the points; not for random samples.
 
     Returns
     -------
@@ -265,6 +269,7 @@ def sweep_plot(
         x=x,
         curves=lines,
         note=note,
+        joined=joined,
     )
     return SweepPlot(plot, tuple(found))
 

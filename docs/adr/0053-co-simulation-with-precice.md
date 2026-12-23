@@ -386,6 +386,45 @@ and a how-to (`docs/how-to/co-simulate-with-precice.md`) come with the implement
   (displacement, traction, nodal force), the FSI path; (4) how-to, example, heated-plate
   comparison.
 
+## Implementation notes
+
+### PR 1: the extension point in the core (2026-12-23)
+
+The core has the domain of a co-simulated step (`omphys.domain.cosimulation`), the
+participant protocol, `WindowMarch` and external fields
+(`omphys.infrastructure.fenicsx.cosimulation`), and the loopback tests
+(`core/tests/integration/test_cosimulation_loopback.py`). There is no `co_simulation`
+block in the model file yet: it comes with the module that gives it a type (PR 2). What
+the code settled, within the decisions above:
+
+- **An external field is a node of the expression** (`ExternalDatum`), not a readable
+  field: it depends on space and time, so the existing formulations put it in the
+  linear right-hand side, `h(t)` goes to Newton's method, and an essential condition takes
+  it, with no change in any module. It carries its dimension, so the unit checks of the
+  conditions apply as they are.
+- **Two time levels.** Between two levels the forms read the line
+  `(1 - w) E_old + w E_new`, `w = (t - t_n) / dt`, written with the forms' time constant.
+  Crank-Nicolson's old load and the consistent boundary flows then use the old values
+  without a change in the time steppers.
+- **The protocol** has one attribute more, `implicit` (read after `start`): only then
+  are checkpoints taken and outputs buffered. The core creates the external functions
+  (the forms need them before `start`), in `context.external`. `before_step` is also
+  called for the trial steps and halves of adaptive stepping.
+- **Several physics.** One co-simulated physics solved on its own is supported. A coupled
+  group, inertia and contact interfaces are refused with a message; the marches of
+  `coupled.py` get the hook in a follow-up.
+- **State variables** are restored if they have `snapshot()` and `restore(saved)`: those of
+  the model file (ADR 0042) do; a module's own (ADR 0038) are refused with an implicit
+  participant until they do.
+- **A step that is not the co-simulated one** may not solve a physics that reads external
+  fields.
+
+Checked again on 2026-12-23: conda-forge's `precice` 3.5.0 still needs PETSc 3.26 and
+`precice` 3.4.0 (build `_3`) with `pyprecice` 3.4.0 (build `_1`) matches the locked PETSc
+3.25.6, MPICH 5.0.1, Boost 1.90 and dolfinx 0.11.0 (a solver dry run finds them together;
+nothing was installed or run); both are LGPL-3.0-or-later. Upstream has a 3.4.1 (2026-04-21) that conda-forge
+does not build.
+
 ## Open questions (for the author)
 
 Answered by the author on 2026-12-13: all seven recommendations accepted, and they are now

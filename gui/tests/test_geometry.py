@@ -16,6 +16,7 @@ from omphys_gui.model.geometry import (
     CadFace,
     Preview,
     Proposal,
+    add_boundaries,
     add_boundary,
     add_interfaces,
     declared,
@@ -23,6 +24,8 @@ from omphys_gui.model.geometry import (
     outcome_from_json,
     primitive_source,
     primitives_for,
+    propose,
+    propose_common,
     propose_selector,
     propose_side,
     run_preview,
@@ -104,6 +107,38 @@ def test_no_selector_when_neither_plane_nor_box_isolates_the_face() -> None:
     assert not proposal.ok
     assert proposal.takes == (1, 12)
     assert "no plane or box takes only face #1" in proposal.message
+
+
+def test_faces_that_fit_one_plane_or_box_share_a_selector() -> None:
+    inventory = _layers()
+    assert propose_common(inventory, (7, 1), "3d") == Proposal(
+        {"plane": {"x": "0 mm"}}, (1, 7), "plane x = 0 mm"
+    )
+    sides = propose_common(inventory, (7, 8, 9, 10), "3d")  # their box holds the top too
+    assert not sides.ok and sides.takes == (7, 8, 9, 10, 11)
+    assert "only faces #7, #8, #9, #10" in sides.message
+    plate = propose_common(inventory, (1, 2, 3, 4, 5), "3d")
+    assert plate.selector == {"box": [["0 mm", "0 mm", "0 mm"], ["100 mm", "100 mm", "5 mm"]]}
+    assert "between AluminiumPlate" in propose_common(inventory, (1, 6), "3d").message
+    assert "#99" in propose_common(inventory, (1, 99), "3d").message
+
+
+def test_several_sides_share_a_name_and_a_bad_name_writes_nothing() -> None:
+    preview = _square()
+    both = propose(preview, (2, 4))
+    assert (both.selector, both.key) == (["xmax", "xmin"], "sides")
+    document = ModelDocument(
+        "geometry:\n  boundaries: [bottom]\n  source: {primitive: rectangle}\n"
+    )
+    before = document.text
+    one = propose(preview, (2,))
+    for wanted in ([("a", one), ("a", one)], [("bottom", one)], [("", one)]):
+        with pytest.raises(DocumentError):
+            add_boundaries(document, wanted)
+    assert document.text == before
+    add_boundaries(document, [("walls", both)])
+    assert document.value(("geometry", "source", "sides", "walls")) == ["xmax", "xmin"]
+    assert document.value(("geometry", "boundaries")) == ["bottom", "walls"]
 
 
 def test_planar_models_get_line_selectors_with_their_axes() -> None:
