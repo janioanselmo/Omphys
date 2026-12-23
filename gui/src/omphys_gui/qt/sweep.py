@@ -63,6 +63,7 @@ class SweepPanel(QWidget):
 
         self.table = TablePanel(self, self.tr("Points of the sweep"))
         self.table.file_name = "sweep.csv"
+        self.table.table_view.verticalHeader().hide()  # it counts from 1, the points from 0
         self.table.table_view.activated.connect(self._activated)
         self.table.table_view.clicked.connect(self._clicked)
         self.table.table_view.setMinimumHeight(ROWS_SHOWN * self.fontMetrics().height() * 2)

@@ -99,7 +99,7 @@ def test_progress_of_a_sweep() -> None:
         progress.update(event)
         seen.append(progress.fraction)
         if event.name == "point_end":
-            assert progress.phase.startswith(f"point {event.point + 1} of 12")
+            assert progress.phase.startswith(f"point {event.point} (0 to 11)")
     assert progress.points == 12
     assert progress.points_done == sum(event.name == "point_end" for event in recorded)
     assert seen == sorted(seen) and seen[-1] == 1.0

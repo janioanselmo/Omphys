@@ -227,10 +227,10 @@ class RunProgress:
             self.phase = f"sweep of {event.points} points"
         elif isinstance(event, PointStart):
             self.points = event.points
-            self.phase = f"point {_ordinal(event.point)} of {event.points}"
+            self.phase = _point(event)
         elif isinstance(event, PointEnd):
             self.points_done += 1
-            self.phase = f"point {_ordinal(event.point)} of {event.points}: {event.status}"
+            self.phase = f"{_point(event)}: {event.status}"
         elif isinstance(event, StepStart):
             self.steps = max(event.steps, 1)
             self.step = event.step
@@ -275,6 +275,7 @@ class RunProgress:
         return self.phase
 
 
-def _ordinal(point: int | None) -> str:
-    """Write a sweep point (numbered from 0 in the events) from 1, as people count."""
-    return "?" if point is None else str(point + 1)
+def _point(event: PointStart | PointEnd) -> str:
+    """Name a sweep point by its number, from 0 as in its folder and the sweep's table."""
+    number = "?" if event.point is None else str(event.point)
+    return f"point {number} (0 to {event.points - 1})"
