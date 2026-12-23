@@ -2423,7 +2423,7 @@ physics:
   (`heat_flow`), positive outwards, with either `density: true` (per unit of area, for a
   *consistent* mapping) or `nodal: true` (what leaves through each node, for a
   *conservative* one). The flow is the one that closes the balance of the discrete
-  equations. With `scheme: crank_nicolson` it is that of the middle of the step.
+  equations. With `scheme: crank_nicolson` it is the mean of the step and not that of its end.
 - **Vectors.** `vector: true` in an entry of `read` declares one field per coordinate:
   `{name: t, unit: Pa, vector: true}` gives `t_x`, `t_y` (and `t_z`), for the components of
   a `traction` or a `prescribed_displacement`. Writing `field: displacement` gives the whole

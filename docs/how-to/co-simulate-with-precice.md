@@ -100,9 +100,9 @@ element. What matters with Omphys:
   `"."` when they run in the same one, `".."` when each runs in its own subfolder.
 
 - **Time scheme of the model.** With `backward_euler` the flow written is that of the end of the
-  step. With `crank_nicolson` it is that of its middle, right for a partner that takes it as
-  the mean of the window, as `tank.py` does; the first two steps are backward Euler. Use
-  `backward_euler` in both when the partner is another Omphys.
+  step. With `crank_nicolson` it is the mean of the step, right for a partner that adds it up
+  over the window, as `tank.py` does. Use `backward_euler` in both when the partner is another
+  Omphys.
 
 Use an implicit scheme (`coupling-scheme:serial-implicit`) with a convergence measure for
 each data. An explicit scheme solves each window once; it costs less, but the two sides
