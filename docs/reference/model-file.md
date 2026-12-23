@@ -633,8 +633,21 @@ constraints:
 - A physics solved by a stationary step needs at least one `dirichlet`-type or
   `robin`-type condition (a fixed value, convection) outside the periodic sides:
   with only natural conditions its field would be known up to a constant.
-- A rotation does not apply to a vector field (displacement) yet: it needs
-  rotated components.
+  An `antiperiodic` constraint already excludes a constant, so it needs none
+  (except a displacement tied by a half-turn, which leaves translations free).
+- A rotation also turns a vector field (a displacement): `u(target) = R u(source)`,
+  or `-R u(source)` when antiperiodic. The model must allow it: the loads, the
+  axes of an anisotropic material and the prescribed values have to turn with the
+  sector. Where a boundary with prescribed values touches a target, prescribe
+  every component that the rotation mixes; a condition on only some of them is
+  refused at the solve (one on the component along the axis is fine).
+- `antiperiodic` reverses the sign of the field itself, not of its deviation from
+  a mean: solve for a temperature that oscillates about 300 K as a difference
+  to 300 K. The equation has to allow the change of sign too: a linear one does; a
+  conductivity that depends on the temperature must be even in it, and a hyperelastic
+  solid does not.
+- For a full circle, a periodic sector has an angle of 360 degrees / n; an
+  antiperiodic one needs an even n. Omphys does not check it.
 - When Omphys meshes a `rectangle` or a `box` primitive, the target sides get a
   copy of the source mesh, so their nodes pair one to one; a side that the map
   does not send onto the other stops the meshing with the largest gap found.
@@ -658,14 +671,29 @@ ordinary field of the physics' space. The formulations do not change.
   linear or nonlinear (Newton's method, with its pseudo-transient
   continuation): the θ schemes (backward Euler, Crank-Nicolson, adaptive
   steps, quasi-static physics) and generalized-alpha (elastodynamics, linear
-  or with Newton's method); scalar fields and vector fields (a displacement:
-  every component of the target follows the source); translations; several
-  constraints on one physics (a cell periodic in x and y: a target edge or
-  corner follows the one source edge or corner; their targets must be planar);
-  serial and MPI.
+  or with Newton's method); scalar fields and vector fields (a displacement);
+  translations and rotations, periodic and antiperiodic; several constraints on
+  one physics (a cell periodic in x and y, a sector periodic along its axis: a
+  target edge or corner follows the one source edge or corner; their targets
+  must be planar); serial and MPI.
+- **On the rotation axis** a node is its own image: a scalar is free there
+  (zero when antiperiodic), and a displacement can only be along the axis (zero in
+  2D).
+- **Prescribed values that contradict the constraint**, where a boundary with a
+  fixed value touches a target, are kept, and the run reports them in a note
+  (also in `manifest.json`, `engine.notes`): the largest difference from the
+  value the source gives, or the number of target nodes whose source node is
+  free. The values are those at the start of the step, compared where the meshes
+  of the two sides match.
+- **Target nodes that follow a prescribed source node** are reported in a note
+  too. It happens next to a corner with a fixed value when the meshes of the two
+  sides do not match there: the solver package does not carry the fixed value
+  to those nodes, and the solution near the corner, the fixed value
+  included, is less accurate (4 % off at the corner in an antiperiodic test). Mesh
+  the two sides alike, at least in the facets that touch the fixed boundary.
 - **Refused with a message, for now:** eigenvalue steps, coupled physics,
-  mixed formulations, rotations, `antiperiodic: true`, physics with non-local
-  terms, fields broken on contact interfaces.
+  mixed formulations, physics with non-local terms, fields broken on contact
+  interfaces.
 - Meshes read from a file are used as given: when the two sides do not match,
   each target node follows an interpolation of the source field (several
   masters, with their weights). Before solving, the backend checks that the map
@@ -674,9 +702,9 @@ ordinary field of the physics' space. The formulations do not change.
   `cell_x`: the translation does not map right onto left; largest gap ...").
 - `manifest.json` records, under `engine.constraints`, one entry per physics and
   step: `study`, `step`, `physics`, the `constraints` (name, sides,
-  `translation_m`, `largest_gap_m`), `slave_dofs` (target degrees of freedom
-  eliminated) and `masters`: `matching` (one source node per target node) or
-  `interpolated`.
+  `antiperiodic`, `translation_m` or `rotation`, `largest_gap_m`), `slave_dofs`
+  (target degrees of freedom eliminated) and `masters`: `matching` (one source
+  node per target node) or `interpolated`.
 - The consistent (reaction) boundary flows are not reported on source or target
   boundaries: their degrees of freedom are eliminated. Flows computed from the
   gradient are.

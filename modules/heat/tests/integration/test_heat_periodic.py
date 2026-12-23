@@ -378,6 +378,9 @@ def test_non_matching_meshes_from_a_mesh_file(
         )
         [entry] = report.manifest["engine"]["constraints"]
         assert entry["masters"] == "interpolated"
+        # the first nodes above and below the corners follow a prescribed corner too
+        [note] = [n for n in report.manifest["engine"]["notes"] if "strip_x" in n]
+        assert "follow source nodes with prescribed values" in note
         assert entry["constraints"][0]["largest_gap_m"] < 1e-12  # straight sides
         gaps = [v - _strip_exact(x, y, "sin") for (x, y), v in zip(PROBES, values, strict=True)]
         largest.append(max(map(abs, gaps)))
