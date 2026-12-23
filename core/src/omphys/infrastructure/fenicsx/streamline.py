@@ -15,14 +15,20 @@ degree of :math:`v`):
 
 which tends to :math:`s h_e^2 / (12 \alpha)` where diffusion dominates.
 
-**Quadrature.** UFL estimates the degree of an integrand by adding up its
-factors, and counts every square root, quotient and hyperbolic tangent nested in
-:math:`\tau`: 14 for :math:`\tau` alone with a quadratic velocity. But
-:math:`\tau` is one smooth function of its data, so :meth:`StreamlineTest.tested`
-gives each term the degree UFL estimates for it without :math:`\tau`, plus
-``d + 2`` with ``d`` the largest degree of the data (what UFL counts for one
-function of such an argument), or plus 0 where the data are constant on each
-cell. Sources, tables and expressions in the residual keep their full degree.
+**Quadrature.** All the terms of the strong residual share one quadrature degree.
+The method is consistent because the residual vanishes for the exact solution, so
+its parts (transport, diffusion, storage, reactions, sources) must cancel at the
+same points: with a degree each, a source and the transport it balances leave a
+quadrature error that does not shrink with the residual, larger than the
+discretisation error at high Péclet numbers.
+
+UFL estimates the degree of an integrand by adding up its factors, and counts
+every square root, quotient and hyperbolic tangent nested in :math:`\tau`: 14 for
+:math:`\tau` alone with a quadratic velocity. But :math:`\tau` is one smooth
+function of its data, so the common degree is the largest UFL estimates for the
+parts without :math:`\tau`, plus ``d + 2`` with ``d`` the largest degree of the data
+(what UFL counts for one function of such an argument), or plus 0 where the data
+are constant on each cell. Sources, tables and expressions count their full degree.
 
 The strong residual stays in the modules; ufl is imported inside the functions.
 """
@@ -50,13 +56,14 @@ class StreamlineTest:
         UFL expression of the stabilisation parameter, in s.
     along : Any
         UFL expression of ``u . grad v``.
-    degree : int
-        Quadrature degree ``tau`` counts for (see the module docstring).
+    degree : int or None
+        Quadrature degree of every term tested with it (see the module
+        docstring); ``None`` leaves each to UFL's estimate.
     """
 
     tau: Any
     along: Any
-    degree: int
+    degree: int | None
 
     @property
     def expression(self) -> Any:
@@ -64,32 +71,20 @@ class StreamlineTest:
         return self.tau * self.along
 
     def tested(self, context: FenicsxContext, residual: Any, regions: Iterable[Identifier]) -> Any:
-        """Return ``residual tau u . grad v dx`` over some regions, with its own quadrature.
-
-        UFL's own estimate stands when the model fixes the degree
-        (``discretization.quadrature_degree``), when the cells are curved, and
-        when the term reads the field of another physics: a coupled group builds the
-        forms on P1 placeholders and then puts the fields, of any degree, in their
-        place, so a degree fixed here could be too low.
+        """Return ``residual tau u . grad v dx`` over some regions.
 
         Parameters
         ----------
         context : FenicsxContext
             The physics' context.
         residual : Any
-            UFL expression of a part of the strong residual.
+            UFL expression of a part of the strong residual, one of those given to
+            :func:`streamline_test`.
         regions : iterable of Identifier
             Regions of the integral.
         """
-        dx = context.dx(regions)
-        form = residual * self.tau * self.along * dx
-        if (
-            context.quadrature
-            or _geometric_degree(context) != 1
-            or _reads_other_physics(context, form)
-        ):
-            return form
-        return _with_quadrature(form, _estimated_degree(residual * self.along * dx) + self.degree)
+        form = residual * self.expression * context.dx(regions)
+        return form if self.degree is None else _with_quadrature(form, self.degree)
 
 
 def streamline_test(
@@ -100,8 +95,15 @@ def streamline_test(
     *,
     factor: float,
     data: Iterable[Any],
+    residual: Iterable[Any],
 ) -> StreamlineTest:
     """Build the SUPG perturbation of a test function.
+
+    UFL's own estimate stands for every term when the model fixes the degree
+    (``discretization.quadrature_degree``), when the cells are curved, and when
+    ``tau`` or a part of the residual reads the field of another physics: a coupled
+    group builds the forms on P1 placeholders and then puts the fields, of any
+    degree, in their place, so a degree fixed here could be too low.
 
     Parameters
     ----------
@@ -116,9 +118,11 @@ def streamline_test(
     factor : float
         Factor ``s`` of the parameter (1: the optimal one of the 1D problem).
     data : iterable
-        The UFL expressions ``tau`` is made of, whose largest degree sets the
-        quadrature degree it counts for: the velocity and the coefficients of the
-        diffusivity.
+        The UFL expressions ``tau`` is made of: the velocity and the coefficients
+        of the diffusivity.
+    residual : iterable
+        Every part of the strong residual that will be tested with it, in terms of
+        the unknown or of any function of its space.
     """
     import ufl
 
@@ -128,8 +132,17 @@ def streamline_test(
     small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
     large = h / (2 * speed) * (1 / ufl.tanh(peclet) - 1 / peclet)
     tau = factor * ufl.conditional(ufl.lt(peclet, SMALL_PECLET), small, large)
-    degree = max(_estimated_degree(value) for value in data)
-    return StreamlineTest(tau, ufl.dot(velocity, ufl.grad(v)), degree + 2 if degree else 0)
+    along = ufl.dot(velocity, ufl.grad(v))
+    parts = tuple(residual)
+    if (
+        context.quadrature
+        or _geometric_degree(context) != 1
+        or _reads_other_physics(context, (tau, *parts))
+    ):
+        return StreamlineTest(tau, along, None)
+    smooth = max(_estimated_degree(value) for value in data)
+    rest = max(_estimated_degree(part * along * context.dx()) for part in parts)
+    return StreamlineTest(tau, along, rest + (smooth + 2 if smooth else 0))
 
 
 def _degree_of(v: Any) -> int:
@@ -137,16 +150,12 @@ def _degree_of(v: Any) -> int:
     return int(v.ufl_function_space().ufl_element().embedded_superdegree)
 
 
-def _reads_other_physics(context: FenicsxContext, form: Any) -> bool:
-    """Whether a form contains the field of another physics (``context.fields``)."""
+def _reads_other_physics(context: FenicsxContext, expressions: Iterable[Any]) -> bool:
+    """Whether any expression contains the field of another physics (``context.fields``)."""
     from ufl.algorithms import extract_coefficients
 
-    others = {
-        coefficient
-        for field in context.fields.values()
-        for coefficient in extract_coefficients(field)
-    }
-    return not others.isdisjoint(extract_coefficients(form))
+    others = {c for field in context.fields.values() for c in extract_coefficients(field)}
+    return any(not others.isdisjoint(extract_coefficients(e)) for e in expressions)
 
 
 def _estimated_degree(expression: Any) -> int:

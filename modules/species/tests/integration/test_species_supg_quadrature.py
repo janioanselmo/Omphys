@@ -1,12 +1,13 @@
 """Quadrature degree of the SUPG terms of species transport (CLAUDE.md, rule 6).
 
-- **Degrees:** each SUPG term has UFL's estimate of the term without tau plus the
-  degree of the data of tau + 2 (0 if they are constant on each cell); the other
-  terms, a degree fixed by the model and a term that reads the field of another
-  physics keep UFL's estimate.
+- **Degrees:** the SUPG terms share one, the largest UFL estimates for the parts of
+  the strong residual without tau, plus the degree of the data of tau + 2 (0 if
+  they are constant on each cell); the other terms, a degree fixed by the model
+  and a residual that reads the field of another physics keep UFL's estimate.
 - **Against a degree 30 rule**, the solution changes by a small part of its
-  discretisation error, for a Poiseuille profile and a rotation (cell Péclet
-  numbers above 10) with a first-order reaction, a stiff one included.
+  discretisation error, for a Poiseuille profile and a rotation with the
+  production of the exact solution in the model file, at cell Péclet numbers up to
+  the hundreds, with a first-order reaction, a stiff one included.
 - **MMS in space of a transient step** with the SUPG mass: the solution is linear
   in time, which Crank-Nicolson integrates exactly. L2 rates p + 1.
 - **Mass balance** of a channel and of a pipe with a Poiseuille profile and a
@@ -154,28 +155,28 @@ def _degrees(form: Any) -> list[int | None]:
 
 
 @pytest.mark.parametrize(
-    ("velocity", "degree", "transport", "storage"),
-    [  # storage: the reaction and the mass, p + deg(u . grad v) + deg(tau)
-        (CONSTANT, 1, 0, 1),
-        (CONSTANT, 2, 2, 3),
-        (POISEUILLE, 1, 8, 7),
-        (POISEUILLE, 2, 10, 9),
-        (ROTATION, 1, 5, 5),
-        (ROTATION, 2, 7, 7),
+    ("velocity", "degree", "shared"),
+    [  # the largest of transport and storage, plus deg(u . grad v) and deg(tau)
+        (CONSTANT, 1, 1),
+        (CONSTANT, 2, 3),
+        (POISEUILLE, 1, 8),
+        (POISEUILLE, 2, 10),
+        (ROTATION, 1, 5),
+        (ROTATION, 2, 7),
     ],
 )
-def test_quadrature_degree_of_the_supg_terms(
-    velocity: str, degree: int, transport: int, storage: int, write_model: WriteModel
+def test_the_supg_terms_share_one_quadrature_degree(
+    velocity: str, degree: int, shared: int, write_model: WriteModel
 ) -> None:
     context, setup, _ = _setup(write_model("degrees", _model(velocity, 2)))
     formulation = SpeciesFenicsxFormulation(degree)
     forms = formulation.stationary(context, setup)
     # Diffusion, advection and reaction as UFL estimates them, then their SUPG terms.
-    assert _degrees(forms.a) == [None, None, None, transport, storage]
-    assert _degrees(formulation.mass(context, setup, forms.space)) == [None, storage]
+    assert _degrees(forms.a) == [None, None, None, shared, shared]
+    assert _degrees(formulation.mass(context, setup, forms.space)) == [None, shared]
 
 
-def test_sources_and_reactions_keep_their_degree(write_model: WriteModel) -> None:
+def test_sources_and_reactions_count_their_degree(write_model: WriteModel) -> None:
     from dolfinx import fem
 
     text = _model(POISEUILLE, 2).replace(
@@ -187,12 +188,11 @@ def test_sources_and_reactions_keep_their_degree(write_model: WriteModel) -> Non
     context, setup, _ = _setup(write_model("sources", text))
     formulation = SpeciesFenicsxFormulation(1)
     forms = formulation.stationary(context, setup)
-    [source] = [d for d in _degrees(forms.L) if d is not None]
-    assert source == 5 + 2 + 4  # the source, u . grad v and tau
+    shared = 5 + 2 + 4  # the source, u . grad v and tau
+    assert [d for d in _degrees(forms.L) if d is not None] == [shared]
     terms = formulation.nonlinear(context, setup, fem.Function(forms.space))
     assert terms is not None
-    # c / (K_M + c) counts 2 for UFL, as in the Galerkin term
-    assert _degrees(terms.form) == [None, 2 + 2 + 4]
+    assert _degrees(terms.form) == [None, shared]
 
 
 def test_a_fixed_degree_and_the_fields_of_other_physics_keep_the_estimate_of_ufl(
@@ -220,11 +220,24 @@ def test_a_fixed_degree_and_the_fields_of_other_physics_keep_the_estimate_of_ufl
     placeholder = fem.Function(fem.functionspace(context.mesh, ("Lagrange", 1)))
     context.fields = {"c_b": placeholder}
     forms = SpeciesFenicsxFormulation().stationary(context, setup)
-    assert set(_degrees(forms.L)) == {None}
-    assert _degrees(forms.a) == [None, None, None, 8, 7]  # the other terms keep the rule
+    assert set(_degrees(forms.a)) == set(_degrees(forms.L)) == {None}
 
 
 # ---------------------------------------------------------------- accuracy
+
+
+def _fine(form: Any) -> Any:
+    """The form with a degree 30 rule in the terms with a quadrature degree of their own."""
+    import ufl
+
+    return ufl.form.Form(
+        [
+            i.reconstruct(metadata={**i.metadata(), "quadrature_degree": 30})
+            if i.metadata().get("quadrature_degree") is not None
+            else i
+            for i in form.integrals()
+        ]
+    )
 
 
 @pytest.mark.parametrize("degree", [1, 2])
@@ -234,41 +247,44 @@ def test_a_fixed_degree_and_the_fields_of_other_physics_keep_the_estimate_of_ufl
 def test_the_supg_quadrature_error_is_a_small_part_of_the_discretisation_error(
     velocity: str, rate: float, degree: int, write_model: WriteModel
 ) -> None:
-    import ufl
-    from dolfinx import fem
+    """c = 5 sin(pi x) sin(pi y), zero on every side, with its production in the model file."""
     from dolfinx.fem.petsc import LinearProblem
 
-    context, setup, _ = _setup(write_model("accuracy", _model(velocity, 12, rate)))
-    formulation = SpeciesFenicsxFormulation(degree)
-    forms = formulation.stationary(context, setup)
-    fine = ufl.form.Form(
-        [
-            i.reconstruct(metadata={**i.metadata(), "quadrature_degree": 30})
-            if i.metadata().get("quadrature_degree") is not None
-            else i
-            for i in forms.a.integrals()
-        ]
+    diffusivity = 1e-4  # m^2/s: cell Péclet numbers up to the hundreds
+    if velocity == POISEUILLE:
+        ux, uy = "6*y*(1[m] - y)/1[m^2]", "0"
+    else:
+        ux, uy = "(-2)*(y/1[m] - 0.5)", "2*(x/1[m] - 0.5)"
+    sx, cx, sy, cy = (f"{f}(pi*{c}/1[m])" for c in "xy" for f in ("sin", "cos"))
+    production = (
+        f"5[mol/m^3/s]*pi*(({ux})*{cx}*{sy} + ({uy})*{sx}*{cy})"
+        f" + 5[mol/m^3/s]*({2 * diffusivity:.6f}*pi^2 + {rate})*{sx}*{sy}"
     )
-    exact = _shape(context)
-    u = _velocity(velocity, ufl.SpatialCoordinate(context.mesh))
-    v = ufl.TestFunction(forms.space)
-    test = formulation.streamline_test(context, setup, v)
-    dx = context.dx()(metadata={"quadrature_degree": 16})
-    rhs = forms.L + _steady_production(context, exact, u, rate) * (v + test) * dx
+    text = _model(velocity, 12, rate).replace("0.01 m^2/s", f"{diffusivity:.6f} m^2/s")
+    text = text.replace(
+        "    initial:",
+        f'      - {{type: species_source, production_rate: {{expression: "{production}"}}}}\n'
+        "    initial:",
+    )
+    context, setup, _ = _setup(write_model("accuracy", text))
+    forms = SpeciesFenicsxFormulation(degree).stationary(context, setup)
     solutions = []
-    for which, a in (("rule", forms.a), ("fine", fine)):
+    for which, a, load in (
+        ("rule", forms.a, forms.L),
+        ("fine", _fine(forms.a), _fine(forms.L)),
+    ):
         solution = LinearProblem(
             a,
-            rhs,
+            load,
             bcs=forms.bcs,
             petsc_options={"ksp_type": "preonly", "pc_type": "lu"},
             petsc_options_prefix=f"species_quadrature_{which}_",
         ).solve()
         solutions.append(solution[0] if isinstance(solution, tuple) else solution)
-    assert isinstance(solutions[0], fem.Function)
-    error = _l2(context, solutions[1] - exact, degree)
+    error = _l2(context, solutions[1] - _shape(context), degree)
     change = _l2(context, solutions[0] - solutions[1], degree)
-    print(f"SUPG quadrature {velocity} k={rate} P{degree}: change {change:.2e}, error {error:.2e}")
+    print(f"SUPG quadrature {velocity} k={rate} P{degree}: {change:.2e} of {error:.2e}")
+    assert error < 1.0  # mol/m^3: the model's production is that of the exact solution
     assert change < 1e-3 * error
 
 
@@ -306,7 +322,7 @@ def test_l2_convergence_rate_of_a_transient_step(
         errors.append(_l2(context, state - exact, degree))
     rate = math.log2(errors[0] / errors[1])
     print(f"species transient {space} P{degree}: errors {errors}, rate {rate:.2f}")
-    assert rate == pytest.approx(degree + 1, abs=0.3)
+    assert rate > degree + 0.75  # p + 1 as h -> 0, from above in some cases
 
 
 @pytest.mark.parametrize("degree", [1, 2])

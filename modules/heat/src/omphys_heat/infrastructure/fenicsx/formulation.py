@@ -108,8 +108,8 @@ Huerta 2003, §2.3 and §5.4) tests the strong residual
     r(T) = \rho c_p (\partial_t T + \mathbf{u} \cdot \nabla T) - \nabla \cdot (k \nabla T) - Q
 
 with :math:`\tau \, \mathbf{u} \cdot \nabla v` on every cell, which keeps the method
-consistent. These terms have their own quadrature degree, that of the rest of the
-integrand plus what :math:`\tau` counts for
+consistent. These terms share one quadrature degree, that of the rest of their
+integrands plus what :math:`\tau` counts for
 (:mod:`omphys.infrastructure.fenicsx.streamline`), so that an
 elaborate :math:`\tau` does not raise the degree of every cell term.
 :math:`\tau` is that of the 1D optimal scheme (exact at the nodes for P1 in 1D at
@@ -532,8 +532,41 @@ class HeatFenicsxFormulation:
         u = advection.velocity
         k = self._reference_conductivity(context)
         diffusivity = context.along(k, u) / advection.capacity  # ADR 0048
-        data = (u, k, advection.capacity)
-        return streamline_test(context, u, diffusivity, v, factor=advection.factor, data=data)
+        return streamline_test(
+            context,
+            u,
+            diffusivity,
+            v,
+            factor=advection.factor,
+            data=(u, k, advection.capacity),
+            residual=self._residual_parts(context, setup, advection, v),
+        )
+
+    def _residual_parts(
+        self, context: FenicsxContext, setup: PhysicsSetup, advection: _Advection, v: Any
+    ) -> list[Any]:
+        """Parts of the strong residual, in W/m^3 (per unit of time, the storage).
+
+        They only set the quadrature degree the SUPG terms share, so the unknown is
+        a stand-in of the space of ``v``.
+        """
+        import ufl
+
+        t = ufl.Coefficient(v.ufl_function_space())
+        fields = {FIELD: t}
+        if context.material_nonlinear(CONDUCTIVITY, FIELD):
+            k = context.material_tensor_expression(CONDUCTIVITY, fields)
+        else:
+            k = self._reference_conductivity(context)
+        parts = [
+            advection.capacity * t,
+            advection.capacity * ufl.dot(advection.velocity, ufl.grad(t)),
+            _diffusive_residual(context, k, t),
+        ]
+        for source in setup.sources:
+            if str(source.type) == "heat_source" and _shared(context, advection, source.regions):
+                parts.append(context.value(source.parameters.value("power_density"), fields))
+        return parts
 
     def _advection_terms(
         self,

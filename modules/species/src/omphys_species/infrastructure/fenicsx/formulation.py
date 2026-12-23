@@ -58,7 +58,7 @@ Newton's method, whose Jacobian UFL derives exactly. The SUPG parameter
 :math:`\tau` then takes :math:`D` at Newton's starting concentration (a fixed
 value per cell): :math:`\tau` only scales the stabilisation, the method stays
 consistent, and the mass matrix of a transient step stays constant. The SUPG terms
-have their own quadrature degree (:mod:`omphys.infrastructure.fenicsx.streamline`).
+share one quadrature degree (:mod:`omphys.infrastructure.fenicsx.streamline`).
 
 **Nonlinear kinetics.** A ``power_law_reaction`` or ``michaelis_menten``
 source adds :math:`\int_\Omega r(c) \, v \, dx` to
@@ -492,7 +492,46 @@ class SpeciesFenicsxFormulation:
         u = advection.velocity
         d = self._reference_diffusivity(context, setup)
         along = context.along(d, u)  # ADR 0048
-        return streamline_test(context, u, along, v, factor=advection.factor, data=(u, d))
+        return streamline_test(
+            context,
+            u,
+            along,
+            v,
+            factor=advection.factor,
+            data=(u, d),
+            residual=self._residual_parts(context, setup, advection, v),
+        )
+
+    def _residual_parts(
+        self, context: FenicsxContext, setup: PhysicsSetup, advection: _Advection, v: Any
+    ) -> list[Any]:
+        """Parts of the strong residual, in mol/(m^3*s) (per unit of time, the storage).
+
+        They only set the quadrature degree the SUPG terms share, so the
+        concentration is a stand-in of the space of ``v``.
+        """
+        import ufl
+
+        c = ufl.Coefficient(v.ufl_function_space())
+        own = {field_name(setup): c}
+        dependent = self.concentration_dependent(context, setup)
+        diffusivity = self.diffusivity(context, setup, c if dependent else None)
+        parts = [
+            c,
+            ufl.dot(advection.velocity, ufl.grad(c)) + advection.divergence * c,
+            _diffusive_residual(context, diffusivity, c),
+        ]
+        for source in setup.sources:
+            if self._shared(context, advection, source) is None:
+                continue
+            kind = str(source.type)
+            if kind == "reaction":
+                parts.append(context.value(source.parameters.value("rate_constant")) * c)
+            elif kind == "species_source":
+                parts.append(context.value(source.parameters.value("production_rate"), own))
+            elif kind in NONLINEAR_REACTIONS:
+                parts.append(self.reaction_rate(context, source, c))
+        return parts
 
     # ------------------------------------------------------------------ helpers
 
