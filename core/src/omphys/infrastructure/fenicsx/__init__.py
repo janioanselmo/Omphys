@@ -40,6 +40,7 @@ from omphys.infrastructure.fenicsx.cosimulation import (
     WindowOutcome,
 )
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
+from omphys.infrastructure.fenicsx.near_nullspace import NearNullspaceModes
 from omphys.infrastructure.fenicsx.streamline import StreamlineTest, streamline_test
 from omphys.infrastructure.fenicsx.transient import (
     THETA,
@@ -69,6 +70,7 @@ __all__ = [
     "LinearForms",
     "LowRankJacobian",
     "MatrixReport",
+    "NearNullspaceModes",
     "NewtonAlphaStepper",
     "NewtonThetaStepper",
     "NonlinearTerms",

@@ -736,6 +736,14 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   their longest entry, long labels wrap above their field, and the window opens inside the
   screen. **Engine test:** `gui/tests/qt/test_engine.py` runs a model and a sweep in the real
   engine and compares with the analytical wall. **Not yet:** uncertainty studies.
+- **Sensitivity studies and undo (2026-12-23):** **Study file (ADR 0058):** edited beside the
+  model with the same round trip. The public API has no check of a study without running it, so
+  the GUI checks its shape with a copy of the engine's rules (a test compares both on the same
+  files) and its values by validating the model with the ends of each distribution as a sweep.
+  The runner's `progress_arguments` knows only `run` and `sweep`; the GUI builds the arguments of
+  `omphys uq`. **Undo:** every change of the model goes through the YAML tab's text as one edit,
+  so its undo serves the whole window. **Several faces:** a CAD or STL boundary has one selector,
+  so a common name needs a plane or box that takes exactly those faces.
 
 ## References
 

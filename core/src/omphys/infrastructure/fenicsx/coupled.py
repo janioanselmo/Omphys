@@ -164,6 +164,7 @@ from omphys.infrastructure.fenicsx.derived import DerivedOutput
 from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
+from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import FieldOutput
@@ -441,6 +442,9 @@ class _Member:
             options,
             f"omphys_{self.stem}_",
             self.context.entity_maps,
+            preconditioner=near_nullspace(
+                self.formulation, self.context, self.setup, self.forms.space, options
+            ),
         )
         self.affine = keep_affine(self.newton)
         self._diff = None

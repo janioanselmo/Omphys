@@ -1,0 +1,16 @@
+result,result_unit,index,parameter,with,value,half_width,samples_used
+probe.cooled.heat.temperature,K,S1,k,,0.017215748846908643,0.3590363074086471,8
+probe.cooled.heat.temperature,K,S1,h,,0.7935935751992073,0.5070181864807501,8
+probe.cooled.heat.temperature,K,ST,k,,0.12052890828808652,0.11237610756309946,8
+probe.cooled.heat.temperature,K,ST,h,,0.46557471339577783,0.3204250322331616,8
+probe.cooled.heat.temperature,K,S2,k,h,0.19801457068442618,0.6443727508480455,8
+boundary.heat.heat_flow.hot_face,W/m^2,S1,k,,0.08125241526229958,0.10404878061670968,8
+boundary.heat.heat_flow.hot_face,W/m^2,S1,h,,0.6648833241921116,0.6577058770588728,8
+boundary.heat.heat_flow.hot_face,W/m^2,ST,k,,0.04248084948987598,0.058219597457338026,8
+boundary.heat.heat_flow.hot_face,W/m^2,ST,h,,0.9666583398038813,0.5905812735781405,8
+boundary.heat.heat_flow.hot_face,W/m^2,S2,k,h,-0.08055932695137258,0.25857114761349415,8
+boundary.heat.heat_flow.cooled_face,W/m^2,S1,k,,0.08125241526240913,0.10404878061675536,8
+boundary.heat.heat_flow.cooled_face,W/m^2,S1,h,,0.6648833241922616,0.6577058770588797,8
+boundary.heat.heat_flow.cooled_face,W/m^2,ST,k,,0.04248084948984429,0.05821959745725323,8
+boundary.heat.heat_flow.cooled_face,W/m^2,ST,h,,0.9666583398038114,0.5905812735779059,8
+boundary.heat.heat_flow.cooled_face,W/m^2,S2,k,h,-0.08055932695160983,0.25857114761350125,8

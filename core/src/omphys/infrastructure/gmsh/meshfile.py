@@ -1,4 +1,4 @@
-"""``GeometryMesher`` adapter for ready-made Gmsh meshes (``.msh``) with physical groups (RF-02).
+"""``GeometryMesher`` adapter for ready-made meshes with named groups (RF-02, ADR 0060).
 
 The mesh is made elsewhere (Gmsh's GUI, a script, another tool that writes
 ``.msh``); its physical groups give the regions (groups of the mesh dimension)
@@ -22,6 +22,10 @@ of first or second order (curved), all of one order. ``mesh.max_size`` and
 ``mesh.min_size`` do not apply: the file's mesh is used as it is. The mapping is
 reported in the run manifest. Gmsh, dolfinx and mpi4py are imported inside the
 functions.
+
+Meshes of other programs (``.inp``, ``.vtk``, ``.vtu``) are read by
+``infrastructure/io/meshes`` and put into Gmsh with their groups; all the above then
+holds for them, except that ``unit`` is required.
 """
 
 from __future__ import annotations
@@ -53,7 +57,12 @@ from omphys.infrastructure.gmsh.common import (
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.curved import refuse_folded, region_cells
+from omphys.infrastructure.gmsh.imported import coincident_nodes, load_imported
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, malformed
+from omphys.infrastructure.io.meshes import IMPORTED_SUFFIXES, VTK_SUFFIXES, MeshFileError
+
+MESH_SUFFIXES = (".msh", *IMPORTED_SUFFIXES)
+"""Mesh files read: Gmsh's own, and those of other programs."""
 
 _SIMPLICES = {1: "Line", 2: "Triangle", 3: "Tetrahedron"}
 """Gmsh element family of the simplex of each dimension."""
@@ -67,12 +76,13 @@ GroupNames = Annotated[list[str], BeforeValidator(_as_list), OneOrList, Field(mi
 
 
 class MeshFileSource(BaseModel):
-    """Shape of ``geometry.source`` for a Gmsh mesh file."""
+    """Shape of ``geometry.source`` for a mesh file."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     mesh: str
     unit: str | None = None
+    cell_data: str | None = None
     regions: dict[str, GroupNames] = Field(default_factory=dict)
     boundaries: dict[str, GroupNames] = Field(default_factory=dict)
     interfaces: dict[str, GroupNames] = Field(default_factory=dict)
@@ -100,8 +110,9 @@ def parse_mesh_source(
     Raises
     ------
     SimulationError
-        If the source is malformed, the file is missing or not ``.msh``, the
-        unit is not a length or a name is not declared.
+        If the source is malformed, the file is missing or of another kind, the
+        unit is not a length (or is missing, for a file that is not Gmsh's) or a name
+        is not declared.
     """
     try:
         spec = MeshFileSource.model_validate(source)
@@ -110,12 +121,22 @@ def parse_mesh_source(
     path = Path(spec.mesh)
     if not path.is_absolute():
         path = base_dir / path
-    if path.suffix.lower() != ".msh":
-        msg = f"geometry.source.mesh: expected a Gmsh .msh file, got {path.suffix!r}"
+    suffix = path.suffix.lower()
+    if suffix not in MESH_SUFFIXES:
+        msg = f"geometry.source.mesh: {_expected(suffix)}"
         raise SimulationError(msg, (*SOURCE, "mesh"))
+    if spec.cell_data is not None and suffix not in VTK_SUFFIXES:
+        msg = "geometry.source.cell_data: it names a cell array of a .vtk or .vtu file only"
+        raise SimulationError(msg, (*SOURCE, "cell_data"))
     if not path.is_file():
         msg = f"geometry.source.mesh: file not found: {path}"
         raise SimulationError(msg, (*SOURCE, "mesh"))
+    if spec.unit is None and suffix != ".msh":
+        msg = (
+            f"geometry.source.unit is required for a {suffix} file, which does not say its "
+            "length unit: for example unit: mm"
+        )
+        raise SimulationError(msg, SOURCE)
     scale = 1.0
     if spec.unit is not None:
         try:
@@ -132,8 +153,17 @@ def parse_mesh_source(
     return MeshFile(spec, path, scale)
 
 
+def _expected(suffix: str) -> str:
+    """Say which mesh files are read, and what to do with one that is not."""
+    known = ", ".join(MESH_SUFFIXES)
+    return (
+        f"expected a mesh file {known}, got {suffix!r}; save it in one of these from the "
+        "program that made it"
+    )
+
+
 class GmshMeshFileReader:
-    """Read a Gmsh mesh, map its physical groups to regions and boundaries, and distribute it."""
+    """Read a mesh file, map its physical groups to regions and boundaries, and distribute it."""
 
     def mesh(
         self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
@@ -184,13 +214,12 @@ class GmshMeshFileReader:
         restricted = {name: interface_tags[name] for name in spec.spec.interfaces}
 
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
-            try:
-                gmsh.open(str(spec.path))
-            except Exception as error:  # Gmsh raises a bare Exception
-                msg = f"cannot read {spec.path.name}: {error}"
-                raise SimulationError(msg, (*SOURCE, "mesh")) from error
+            extra = _load(gmsh, spec, dimension, model)
             order = _check_elements(gmsh, dimension, spec, model)
             report = _map(gmsh, spec, dimension, region_tags, boundary_tags, restricted, model)
+            if "note" in extra and "note" in report:
+                extra["note"] = f"{report['note']}; {extra['note']}"
+            report.update(extra)
             if order == 1:
                 return report
             cells = region_cells(gmsh, dimension, region_tags.values())
@@ -199,6 +228,47 @@ class GmshMeshFileReader:
 
         selectors = {name: groups for name, groups in spec.spec.interfaces.items()}
         return GmshPlan(dimension, build, selectors, spec.scale, ready_made=True)
+
+
+def _load(gmsh: Any, spec: MeshFile, dimension: int, model: SimulationModel) -> dict[str, Any]:
+    """Open the file in Gmsh; return what the report says of a file that is not Gmsh's."""
+    if spec.path.suffix.lower() == ".msh":
+        try:
+            gmsh.open(str(spec.path))
+        except Exception as error:  # Gmsh raises a bare Exception
+            msg = f"cannot read {spec.path.name}: {error}"
+            raise SimulationError(msg, (*SOURCE, "mesh")) from error
+        return {}
+    try:
+        found = load_imported(gmsh, spec.path, dimension, spec.spec.cell_data)
+    except MeshFileError as error:
+        key = "cell_data" if spec.spec.cell_data and "cell array" in str(error) else "mesh"
+        raise SimulationError(str(error), (*SOURCE, key)) from error
+    for kind, dim, names in (
+        ("regions", dimension, model.geometry.region_names),
+        ("boundaries", dimension - 1, outer_boundary_names(model)),
+        ("interfaces", dimension - 1, spec.spec.interfaces),
+    ):
+        there = _groups(gmsh, dim)
+        for name in map(str, names):
+            for group in spec.groups(kind, name):
+                if group in found.unusable and group not in there:
+                    why = found.unusable[group]
+                    msg = f"{_SINGULAR[kind]} {name}: no group {group}: {why}"
+                    raise SimulationError(msg, (*SOURCE, kind, name))
+    twice = coincident_nodes(found)
+    note = (
+        f"{twice} node(s) are at the place of another one: the cells there are not connected; "
+        "merge them in the program that made the mesh unless it is a crack"
+    )
+    return {
+        "format": found.format,
+        "nodes": len(found.points),
+        "elements": len(found.elements),
+        **({"unusable": found.unusable} if found.unusable else {}),
+        **({"skipped": found.skipped} if found.skipped else {}),
+        **({"note": note} if twice else {}),
+    }
 
 
 def _check_elements(gmsh: Any, dimension: int, spec: MeshFile, model: SimulationModel) -> int:
@@ -399,7 +469,7 @@ def _check_radius(meshed: MeshedGeometry) -> None:
 
 @dataclass(frozen=True, slots=True)
 class MeshGroup:
-    """A physical group of a Gmsh mesh file, as listed by ``omphys cad``.
+    """A named group of a mesh file, as listed by ``omphys cad``.
 
     Parameters
     ----------
@@ -419,17 +489,19 @@ class MeshGroup:
     elements: int
 
 
-def mesh_groups(path: Path) -> tuple[MeshGroup, ...]:
-    """List the physical groups of a Gmsh mesh file, highest dimension first.
+def mesh_groups(path: Path, cell_data: str | None = None) -> tuple[MeshGroup, ...]:
+    """List the named groups of a mesh file, highest dimension first.
+
+    ``cell_data`` names the cell array that numbers the groups of a VTK file.
 
     Raises
     ------
     SimulationError
-        If the file is not a ``.msh`` file, is missing, or Gmsh is missing.
+        If the file is not a mesh file that is read, is missing, or Gmsh is missing.
     """
-    if path.suffix.lower() != ".msh":
-        msg = f"expected a Gmsh .msh file, got {path.suffix!r}"
-        raise SimulationError(msg)
+    suffix = path.suffix.lower()
+    if suffix not in MESH_SUFFIXES:
+        raise SimulationError(_expected(suffix))
     if not path.is_file():
         msg = f"file not found: {path}"
         raise SimulationError(msg)
@@ -440,7 +512,13 @@ def mesh_groups(path: Path) -> tuple[MeshGroup, ...]:
     gmsh.initialize()
     try:
         gmsh.option.setNumber("General.Terminal", 0)
-        gmsh.open(str(path))
+        if suffix == ".msh":
+            gmsh.open(str(path))
+        else:
+            try:
+                load_imported(gmsh, path, cell_data=cell_data)
+            except MeshFileError as error:
+                raise SimulationError(str(error)) from error
         groups = []
         for dim, tag in sorted(gmsh.model.getPhysicalGroups(), key=lambda g: (-g[0], g[1])):
             entities = gmsh.model.getEntitiesForPhysicalGroup(dim, tag)

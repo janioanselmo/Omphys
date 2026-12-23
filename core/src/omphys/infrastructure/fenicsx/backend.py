@@ -1188,6 +1188,7 @@ class FenicsxSolverBackend:
                             if terms is not None and periodic is not None
                             else None,
                             constraint=constraint,
+                            nearly_null=nearly_null,
                         )
                     conserved = step.spectral_radius == 1  # linear: exact with rho_inf = 1
                     if isinstance(stepper, NewtonAlphaStepper):
@@ -1320,8 +1321,9 @@ class FenicsxSolverBackend:
                             instants,
                             coupled_states,
                             constraint,
-                            window,
-                            None if history is None else history.measure,
+                            window=window,
+                            nearly_null=nearly_null,
+                            solved=None if history is None else history.measure,
                         )
                         instant = step.span.end.si_value
                         if window is not None and model.co_simulation is not None:
