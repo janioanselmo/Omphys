@@ -1,0 +1,32 @@
+SOL 101
+CEND
+TITLE = GRID 99 in the title is not a grid point
+SUBCASE 1
+  LOAD = 1
+$ Written by hand for Omphys (BSD-3-Clause): a plate of two materials, 2 x 1
+BEGIN BULK
+$ Small fields, blank ones for 0, a real without E, and a comment at the end
+GRID          10
+GRID          20              1.                                $ here
+GRID          30            .1+1     1.0
+GRID,40,0,,1.
+grid*                 50                              2.
+*
+GRID*                 60                             2.0          +1.D+0*G60
+*G60    0.
+CTRIA3         1       1      10      20      30     30.
+CTRIA3,7,2,20,60,30
+CTRIAR* 2               1               10              30
+*       40
+CPLSTN3 5       2       20      50      60      0.
+$ The boundaries: bars, with their orientation, which is not a node
+CBAR    11      11      40      10      0.      0.      1.
+CROD    12      12      50      60
+PSHELL  1       1       0.1
+PSHELL  2       2       0.1
+MAT1    1       2.+11           0.3
+CORD2R  9               0.      0.      0.      0.      0.      1.      +C9
++C9     1.      0.      0.
+FORCE,1,20,,100.,1.,0.,0.
+ENDDATA
+GRID    98              9.      9.      9.

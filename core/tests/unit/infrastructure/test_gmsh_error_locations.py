@@ -227,7 +227,7 @@ RING = DISKS + "regions:\n  a: {difference: [big, hole]}\n"
         ),
         # mesh files
         ("mesh: gone.msh  # <-", {}, "mesh", "file not found"),
-        ("mesh: part.vtk  # <-", {}, "mesh", "expected a Gmsh .msh file"),
+        ("mesh: part.cdb  # <-", {}, "mesh", "expected a mesh file .msh"),
         ("mesh: part.msh\nunit: s  # <-", {}, "unit", "unit"),
         (
             "mesh: part.msh\nregions:\n  a: g1\n  b: g2  # <-",

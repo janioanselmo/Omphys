@@ -919,11 +919,20 @@ Each step may set `solver:`; omitted keys keep their defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which in stationary steps gets the rigid-body motions of a solid's displacement as near-null space; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
+| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
+| `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
+
+`line_search: basic` is for a run that stops with "the backtracking line search
+found no step that lowers the residual", or that runs out of iterations with
+the residual hardly falling, as with fast reactions close to equilibrium. It has no protection against a step that makes things worse, so
+some problems that converge by default fail with it (surface radiation from a
+bad start). It applies to every Newton solve of the step: one physics, coupled
+groups (`segregated` and `monolithic`) and the continuation. The manifest
+records it in `engine.newton_line_search`.
 
 Without `absolute_tolerance`, Newton's method has no absolute test (ADR 0029):
 it stops when the residual has fallen by `relative_tolerance` or when its step
@@ -1890,6 +1899,46 @@ geometry:
 - `omphys run` prints, and `manifest.json` records under `geometry`, the
   file's SHA-256, its unit and, for each region and boundary, its groups and
   number of cells or facets.
+
+### Mesh file of another program
+
+`mesh` also takes an Abaqus input file (`.inp`), Nastran bulk data (`.bdf`, `.nas`) and a VTK
+unstructured grid (`.vtk`, `.vtu`). All of the section above holds for them, with these differences:
+
+```yaml
+geometry:
+  space: 3d
+  regions: [plate, weld]
+  boundaries: [hot]
+  source:
+    mesh: bracket.inp
+    unit: mm                      # required: these files do not say their unit
+    regions: {plate: STEEL, weld: WELD}     # element sets
+    boundaries: {hot: SURF-1}               # a surface, or an element set of facets
+```
+
+| Format | Regions | Boundaries |
+| --- | --- | --- |
+| `.inp` | element sets (`ELSET`) | surfaces of element faces (`*SURFACE` with `S1` to `S4`, `SPOS`, `SNEG`), or element sets of facets |
+| `.bdf`, `.nas` | property numbers (PID), as `"3"` | property numbers of elements one dimension lower (bars in 2D, shells in 3D) |
+| `.vtk`, `.vtu` | values of an integer cell array, as `"3"` | values of the same array on cells one dimension lower |
+
+- `cell_data: material` names the array of a VTK file; it is required when the file has more
+  than one integer array on its cells. VTK is needed to read these files.
+- `omphys cad bracket.inp` lists the groups (`--cell-data` names the array of a VTK file).
+- A node set (`NSET`) is not a boundary: it does not say which facets it means. Make a surface
+  in the program that wrote the file.
+- Of an `.inp`, one part with one instance that is not moved is read, or a file without parts.
+  Materials, sections, loads and steps are skipped, and the run lists them. A
+  keyword that could change the mesh or its sets, such as `*TIE` or `*INCLUDE`, is an error
+  with its line.
+- Of a Nastran file, the names that some programs write in comments are not read. Grid points
+  must be in the basic coordinate system. Loads, materials and properties are skipped, and the
+  run lists them; any other card that is not read, such as `CHEXA`, `RBE2` or `INCLUDE`, is an
+  error with its line.
+- Nodes at the same place are not merged: the cells there are not connected. The run says
+  how many there are.
+- Other formats are refused; save the mesh in one of these from the program that made it.
 
 ### STL file
 

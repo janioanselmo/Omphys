@@ -179,7 +179,7 @@ def test_inventory_checks_the_file_before_gmsh(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("source", [None, {}, {"shape": "box"}])
 def test_mesher_needs_a_primitive_or_a_cad_file(source: Any, tmp_path: Path) -> None:
-    with pytest.raises(SimulationError, match=r"a primitive .*, a CAD file .* or a Gmsh mesh"):
+    with pytest.raises(SimulationError, match=r"a primitive .*, a CAD file .* or a mesh file"):
         GmshMesher().mesh(_model(tmp_path), source, tmp_path)
 
 

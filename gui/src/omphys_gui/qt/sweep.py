@@ -40,6 +40,13 @@ REFRESH_MS = 200
 class SweepPanel(QWidget):
     """The points of a sweep, and one result plotted against one parameter.
 
+    Parameters
+    ----------
+    parent : QWidget, optional
+        The owner.
+    random : bool, optional
+        Whether the points are the samples of a study: they are then not joined by a line.
+
     Signals
     -------
     point_requested(object)
@@ -48,9 +55,10 @@ class SweepPanel(QWidget):
 
     point_requested = Signal(object)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, random: bool = False) -> None:
         super().__init__(parent)
-        self.setAccessibleName(self.tr("Sweep"))
+        self._random = random
+        self.setAccessibleName(self.tr("Samples") if random else self.tr("Sweep"))
         self.results: SweepResults | None = None
         """The finished sweep shown."""
         self.run: SweepRun | None = None
@@ -128,7 +136,9 @@ class SweepPanel(QWidget):
         self.results = self.run = self.plotted = None
         self.plot_area.setVisible(False)
         self.open_button.setEnabled(False)
-        self.table.show_message(self.tr("No sweep yet."))
+        self.table.show_message(
+            self.tr("No samples yet.") if self._random else self.tr("No sweep yet.")
+        )
 
     def begin(self, place: Callable[[str], Path], jobs: int = 1) -> None:
         """Follow a sweep that starts.
@@ -139,7 +149,7 @@ class SweepPanel(QWidget):
         self._jobs = jobs
         self.run = SweepRun()
         self._place = place
-        self.table.note.setText(self.tr("Starting the sweep..."))
+        self.table.note.setText(self.tr("Starting the engine..."))
 
     def update_run(self, event: ProgressEvent) -> None:
         """Take a progress event of the sweep going on."""
@@ -238,7 +248,12 @@ class SweepPanel(QWidget):
             return
         fixed = {name: float(box.currentData()) for name, box in self.fixed_boxes.items()}
         self.plotted = sweep_plot(
-            sweep, result, self.against_box.currentData(), self.curves_box.currentData(), fixed
+            sweep,
+            result,
+            self.against_box.currentData(),
+            self.curves_box.currentData(),
+            fixed,
+            joined=not self._random,
         )
         self.plot.show_plot(self.plotted.plot)
 
