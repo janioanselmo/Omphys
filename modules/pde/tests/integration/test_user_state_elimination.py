@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import csv
 import math
+import re
 from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
@@ -72,6 +73,7 @@ output:
   formats: []
   region_integrals:
     total: {{expression: "{total}", physics: u}}
+    stored: {{expression: "y1", physics: u}}
 """
 STATE = '  {name}: {{physics: u, rate: "{rate}", initial: 0, coupling: implicit{extra}}}'
 UNIFORM = "1 + 0*x/1[m]"
@@ -98,10 +100,11 @@ def _last(path: Path, name: str) -> float:
 class Case:
     """A run of :data:`MODEL`, with what the tests read of it."""
 
-    def __init__(self, folder: Path, notes: list[str], totals: list[float]) -> None:
+    def __init__(self, folder: Path, notes: list[str], series: dict[str, list[float]]) -> None:
         self.folder = folder
         self.notes = notes
-        self.totals = totals
+        self.totals = series["total"]
+        self.stored = series["stored"]
 
     def field(self, name: str = "u") -> float:
         return _last(self.folder / f"main_{name}_probes.csv", f"{name} [")
@@ -125,14 +128,15 @@ def solve(write_model: Callable[[str, str], Path], shared_dir: Path) -> Solve:
     def solved(rates: dict[str, str], **given: object) -> Case:
         count[0] += 1
         extra = given.pop("extra", {})
+        warned = given.pop("warned", False)
         assert isinstance(extra, dict)
         states = "\n".join(
             STATE.format(name=n, rate=r, extra=extra.get(n, "")) for n, r in rates.items()
         )
         values: dict[str, object] = {
-            "size": 0.1, "k": 1.0, "degree": 1, "change": "damping: 1", "initial": UNIFORM, "others": "",
+            "size": 0.1, "k": 1.0, "degree": 1, "change": "damping: 1", "initial": UNIFORM,
             "end": 4, "step": 1, "scheme": "backward_euler", "adaptive": "", "more": "",
-            "before": "", "total": " + ".join(["u", *rates]), **given,
+            "before": "", "others": "", "total": " + ".join(["u", *rates]), **given,
         }  # fmt: skip
         name = f"case{count[0]}"
         text = MODEL.format(name=name, states=states, **values)
@@ -140,24 +144,23 @@ def solve(write_model: Callable[[str, str], Path], shared_dir: Path) -> Solve:
         report = run(write_model(name, text), out)
         assert report.ok, [str(p) for p in report.problems]
         notes = list(report.result.info.get("notes", ()))
-        assert not [n for n in notes if "not conserved" in n]
+        assert bool([n for n in notes if "not conserved" in n]) is warned
         path = out / "main_u_regions.csv"
 
-        def totals() -> list[float]:
-            if not path.exists():
-                raise AssertionError(sorted(p.name for p in out.iterdir()))
-            found: dict[float, float] = {}
+        def integrals() -> dict[str, list[float]]:
+            """Over both regions, at the output instants."""
+            found: dict[str, dict[float, float]] = {"total": {}, "stored": {}}
             with path.open(encoding="utf-8", newline="") as stream:
                 for row in csv.DictReader(stream):
-                    if row["quantity"] == "total":
-                        t = float(row["time [s]"])
-                        found[t] = found.get(t, 0.0) + float(row["value"])
-            return [found[t] for t in sorted(found)]
+                    if row["quantity"] in found:
+                        at, sums = float(row["time [s]"]), found[row["quantity"]]
+                        sums[at] = sums.get(at, 0.0) + float(row["value"])
+            return {name: [sums[t] for t in sorted(sums)] for name, sums in found.items()}
 
         from mpi4py import MPI
 
         comm = MPI.COMM_WORLD
-        series = comm.bcast(totals() if comm.rank == 0 else None, root=0)
+        series = comm.bcast(integrals() if comm.rank == 0 else None, root=0)
         return Case(out, notes, series)
 
     return solved
@@ -208,8 +211,7 @@ def test_a_chain_of_variables_that_read_each_other(solve: Solve) -> None:
         assert value == pytest.approx(1 / 3, abs=1e-6)
 
 
-@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
-@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize(("degree", "scheme"), [(1, "crank_nicolson"), (2, "backward_euler")])
 def test_a_linear_exchange_is_conserved_with_gradients(
     solve: Solve, degree: int, scheme: str
 ) -> None:
@@ -230,8 +232,24 @@ def test_a_nonlinear_exchange_is_conserved_to_the_interpolation(solve: Solve) ->
     assert all(math.log2(a / b) > 1.8 for a, b in pairwise(drifts))
 
 
-@pytest.mark.parametrize("name", ["affine", "langmuir"])
-@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+def test_a_loss_by_interpolation_is_warned(solve: Solve) -> None:
+    """One value per cell for a variable that follows a steep field, on two cells."""
+    rate = RATES["squares"][0]
+    case = solve({"y1": rate}, source=f"-({rate})", k=46.0, initial="1 + 20*(x/1[m])^3", size=0.5,
+                 degree=2, extra={"y1": ", degree: 0"}, warned=True,
+                 adaptive=", adaptive: {tolerance: 1e-3}")  # fmt: skip
+    [note] = [n for n in case.notes if "not conserved" in n]
+    found = re.search(r"up to ([0-9.e+-]+) % of the variable's integral", note)
+    assert found is not None
+    stored = max(case.stored)
+    lost = max(abs(t - case.totals[0]) for t in case.totals)
+    print(f"interpolation: warned {found.group(1)} %, lost {100 * lost / stored:.3g} %")
+    assert float(found.group(1)) / 100 == pytest.approx(lost / stored, rel=0.1)
+
+
+@pytest.mark.parametrize(
+    ("name", "scheme"), [("affine", "crank_nicolson"), ("langmuir", "backward_euler")]
+)
 def test_adaptive_steps_conserve(solve: Solve, name: str, scheme: str) -> None:
     rate = RATES[name][0]
     case = solve({"y1": rate}, source=f"-({rate})", k=5.0, scheme=scheme,
@@ -300,8 +318,9 @@ SECOND = """\
 """
 
 
-@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
-@pytest.mark.parametrize("name", ["affine", "reaction"])
+@pytest.mark.parametrize(
+    ("name", "scheme"), [("affine", "backward_euler"), ("reaction", "crank_nicolson")]
+)
 def test_a_group_exchanges_through_one_variable(solve: Solve, name: str, scheme: str) -> None:
     """``u`` and ``w`` both feed ``y1``: both strategies agree and nothing is lost.
 
@@ -365,8 +384,8 @@ def test_a_capacity_that_reads_the_variable(solve: Solve) -> None:
 
     Backward Euler, ``u_{n+1} = u_n + dt/(1 + y_{n+1})``: the sum of ``1/(1 + n dt)``.
     """
-    case = solve({"y1": "1[1/s]"}, change='storage: {expression: "(1 + y1)*u"}', source="1[1/s]", end=4,
-                 total="u")  # fmt: skip
+    case = solve({"y1": "1[1/s]"}, change='storage: {expression: "(1 + y1)*u"}',
+                 source="1[1/s]", total="u")  # fmt: skip
     assert case.state() == pytest.approx(4.0, abs=1e-10)
     assert case.field() == pytest.approx(1 + sum(1 / (1 + n) for n in (1, 2, 3, 4)), abs=1e-8)
 

@@ -35,7 +35,9 @@ matrix :math:`G` is factorised symbolically.
 **Stored values.** :math:`y^{n+1}` is kept at the degrees of freedom of the variable, by
 interpolation of the same expression. If :math:`f` is linear in the field and the variable
 has the field's degree, that is the function the forms read and the exchange is conserved
-to the solver's tolerance; otherwise to the interpolation's error.
+to the solver's tolerance; otherwise to the interpolation's error, whose integral is
+followed and warned about like the explicit coupling's
+(:meth:`UserStateVariable.finish`).
 
 **Levels.** The march calls :meth:`StateElimination.begin` before and
 :meth:`StateElimination.finish` after each solve, half-steps and rejected attempts
@@ -146,8 +148,11 @@ class _PointSystem:
         ]
         solution = _solve_symbolic(matrix, rows)
         self.slopes = [slopes[i] + solution[i] for i in range(size)]
+        self.kept = [fem.Function(space) for space in spaces]
+        """The values stored at the end of a solve, to be compared with what the forms read."""
         self._rates: list[Any] = []
         self._ends: list[Any] = []
+        self._defects: list[Any] = []
 
     def value(self, index: int, time: Any) -> Any:
         """UFL of variable ``index`` at the forms' time ``time`` (see the module)."""
@@ -170,6 +175,14 @@ class _PointSystem:
         pairs = list(zip(self.variables, self.rates, self.slopes, strict=True))
         self._rates = [compiled(rate, v) for v, rate, _ in pairs]
         self._ends = [compiled(v.base + self.step * slope, v) for v, _, slope in pairs]
+        self._defects = []
+        for (v, _, slope), kept in zip(pairs, self.kept, strict=True):
+            if not v.exchanges:
+                self._defects.append(None)
+                continue
+            dx = v.context.dx(v.regions)
+            read = replace(v.base + self.step * slope)
+            self._defects.append((v.context.form((kept - read) * dx), v.context.form(kept * dx)))
 
     def _evaluate(self, pieces: Sequence[Any]) -> list[Any]:
         return [v.sample(piece) for v, piece in zip(self.variables, pieces, strict=True)]
@@ -233,8 +246,24 @@ class _PointSystem:
             values = [
                 g.x.array[v.dofs].copy() for v, g in zip(self.variables, self.guess, strict=True)
             ]
-        for variable, array in zip(self.variables, values, strict=True):
-            variable.ended = (new, array)
+        for index, (variable, array) in enumerate(zip(self.variables, values, strict=True)):
+            defect, size = self._defect(index, array)
+            variable.ended = (new, array, variable.base_defect + defect)
+            variable.largest = max(variable.largest, size)
+
+    def _defect(self, index: int, values: Any) -> tuple[float, float]:
+        """Integrals of what is stored minus what the forms read in a solve, and of the first."""
+        import numpy as np
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        if self._defects[index] is None:
+            return 0.0, 0.0
+        self.kept[index].x.array[self.variables[index].dofs] = values
+        local = np.array([fem.assemble_scalar(form) for form in self._defects[index]])
+        found = np.empty_like(local)
+        self.mesh.comm.Allreduce(local, found, op=MPI.SUM)
+        return float(found[0]), abs(float(found[1]))
 
 
 class StateElimination:

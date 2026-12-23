@@ -56,7 +56,7 @@ def _solve(variable: UserStateVariable, start: float, end: float, *values: float
     variable.rebase(start, end - start)
     variable.anchor.value = start
     began: list[float] = variable.base.x.array.tolist()
-    variable.ended = (end, np.array(values))
+    variable.ended = (end, np.array(values), variable.base_defect + 0.1)
     return began
 
 
@@ -70,6 +70,7 @@ def test_a_step_doubled_and_rejected_starts_from_the_right_values() -> None:
     y.advance(0.4, None)
     assert y.function.x.array.tolist() == [7.0, 8.0]
     assert y.base.x.array.tolist() == [1.0, 2.0]  # the forms still read the step just taken
+    assert y.defect == pytest.approx(0.1)  # of the accepted step only
     assert _solve(y, 0.4, 0.8, 0.0, 0.0) == [7.0, 8.0]
 
 

@@ -135,7 +135,17 @@ HALVES = 0.75
 """Weight of the new level in a step taken as two backward Euler halves, with the rate at the
 middle taken as the mean of the ends: half of it at the middle, half at the end."""
 
-_MARCHED = ("_time", "fresh", "startup", "unbalanced", "worst", "largest", "ended")
+_MARCHED = (
+    "_time",
+    "fresh",
+    "startup",
+    "unbalanced",
+    "worst",
+    "largest",
+    "ended",
+    "defect",
+    "base_defect",
+)
 """What a step changes in a variable besides its functions (:meth:`UserStateVariable.snapshot`)."""
 
 
@@ -251,8 +261,16 @@ class UserStateVariable:
     r"""Function holding the :math:`y^n` of the last solve (eliminated only)."""
     anchor: Any = None
     """dolfinx constant holding the time of :attr:`base`, in s (eliminated only)."""
-    ended: tuple[float, Any] | None = None
-    """End of the last solve, in s, and the values there at the dofs (eliminated only)."""
+    ended: tuple[float, Any, float] | None = None
+    """End of the last solve, in s, the values there at the dofs and the :attr:`defect` there
+    (eliminated only)."""
+    exchanges: bool = False
+    """Whether an eliminated variable may exchange with a field (:func:`_may_exchange`)."""
+    defect: float = 0.0
+    """Integral of what is stored minus that of what the forms read, so far: the error of the
+    interpolation (eliminated only)."""
+    base_defect: float = 0.0
+    """:attr:`defect` at :attr:`base`."""
     begun: float = 0.0
     """Start of the span, in s."""
     _time: float = 0.0
@@ -406,6 +424,7 @@ class UserStateVariable:
     def _keep(self, time: float) -> None:
         """Make the stored values the start :math:`y^n` the forms read, at ``time`` (s)."""
         self.base.x.array[:] = self.function.x.array
+        self.base_defect = self.defect
         self.anchor.value = time
         self._time = time
 
@@ -424,6 +443,8 @@ class UserStateVariable:
             raise SimulationError(msg)
         self.function.x.array[self.dofs] = self.ended[1]
         self.function.x.scatter_forward()
+        self.defect = self.ended[2]
+        self.worst = max(self.worst, abs(self.defect))
         self._time = time
 
     def rebase(self, time: float, dt: float) -> None:
@@ -438,8 +459,10 @@ class UserStateVariable:
 
         if at(self._time):
             self.base.x.array[:] = self.function.x.array
+            self.base_defect = self.defect
         elif self.ended is not None and at(self.ended[0]):
             self.base.x.array[self.dofs] = self.ended[1]
+            self.base_defect = self.ended[2]
         elif not at(float(self.anchor.value)):
             msg = f"state variable {self.name}: its value at t = {time:g} s is not known"
             raise SimulationError(msg)
@@ -508,6 +531,9 @@ class UserStateVariable:
         """Note in the context's notes an exchange that was not conserved (every process)."""
         import numpy as np
 
+        if self.eliminated:
+            self._finish_eliminated()
+            return
         if self.theta is None:
             return
         comm = self.function.function_space.mesh.comm
@@ -522,6 +548,23 @@ class UserStateVariable:
             f"{100 * found[0] / found[1]:.3g} % of the variable's largest value appeared or was "
             "lost at a point, and a fast exchange can stop the field from changing. "
             f"{ADVICE_IMPLICIT if not self.implicit else ADVICE_QUASI_STATIC} (ADR 0042)"
+        )
+
+    def _finish_eliminated(self) -> None:
+        """Note an exchange whose stored values are not what the forms read (every process).
+
+        The rule conserves it at every point; the nodes the variable is kept at do not carry
+        the integral of a rate that is not linear, or of a richer field, on a coarse mesh.
+        """
+        if self.worst <= BALANCE_LIMIT * self.largest or not self.largest:
+            return
+        self.context.notes.append(
+            f"WARNING: state variable {self.name} (physics {self.spec.physics}): if an equation "
+            "that reads it balances its rate (an exchange between a field and the variable), "
+            f"the exchange was not conserved from {self.begun:g} s to {self._time:g} s: up to "
+            f"{100 * self.worst / self.largest:.3g} % of the variable's integral appeared or was "
+            "lost because it is kept at the nodes of its elements. Refine the mesh, or give the "
+            "variable at least the field's degree (ADR 0042)"
         )
 
     def _integrate(self, dt: float) -> Any:
@@ -684,6 +727,7 @@ def prepare_user_states(
             startup=startup,
             eliminated=eliminated,
             base=fem.Function(space) if eliminated else None,
+            exchanges=eliminated and _may_exchange(model, spec),
         )
         previous = (states or {}).get(state_key(str(setup.label), name))
         if previous is not None:
