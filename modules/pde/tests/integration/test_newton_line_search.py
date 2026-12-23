@@ -7,6 +7,10 @@ rescued by the continuation, after many more iterations (``u' = g(u)`` runs away
 root, so a rescue is a lucky jump). The full steps reach the root in a few iterations. The
 failure itself is tested on the solver, in ``core/tests/integration/test_newton_solver.py``.
 
+A run that fails also frees its PETSc objects by reference counting, at the same point on
+every process: left to Python's cyclic collector, their collective destruction could hang
+what the program does next (a sweep, a retry) under MPI.
+
 One physics, a coupled group by both strategies, and a transient step (one step of 1e6 s,
 so its solution is the root to about 1e-6) with a periodic condition. Serial and
 ``mpirun -n 2``.
@@ -79,6 +83,10 @@ constraints:
   ring: {type: periodic, source: [start], target: [end], translation: [1 m]}
 """
 STATIONARY = "{{type: stationary, solver: {{{solver}}}}}"
+ADAPTIVE = (
+    "{{type: transient, span: {{end: 10 s, step: 5 s}}, scheme: backward_euler, "
+    "adaptive: {{tolerance: 1e-3, min_step: 2 s}}, solver: {{{solver}}}}}"
+)
 ONE_LONG_STEP = (
     "{{type: transient, span: {{end: 1e6 s, step: 1e6 s}}, "
     "scheme: backward_euler, solver: {{{solver}}}}}"
@@ -90,11 +98,18 @@ CASES: dict[str, dict[str, str]] = {
     "periodic": {"constraints": PERIODIC, "step": ONE_LONG_STEP},
 }
 
+FAILURES = {
+    **CASES,
+    "adaptive": {"step": ADAPTIVE},
+    "adaptive_segregated": {"strategy": "coupling_strategy: segregated", "step": ADAPTIVE},
+    "adaptive_monolithic": {"strategy": "coupling_strategy: monolithic", "step": ADAPTIVE},
+}
+
 
 def _run(
     write_model: Callable[[str, str], Path], folder: Path, case: str, solver: str, tag: str
 ) -> Any:
-    given = CASES[case]
+    given = FAILURES[case]
     coupled = "strategy" in given
     text = MODEL.format(
         name=f"{case}_{tag}",
@@ -138,6 +153,41 @@ def test_full_steps_reach_the_root(
     assert value == pytest.approx(ROOT, abs=2e-6 if case == "periodic" else 1e-6)
     assert engine["newton_line_search"] == "basic"
     assert engine["newton_strategy"] == "line_search"  # no continuation
+
+
+@pytest.mark.parametrize("case", FAILURES)
+def test_a_failed_run_leaves_nothing_to_the_cyclic_collector(
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+) -> None:
+    import gc
+    import weakref
+
+    from petsc4py import PETSc
+
+    from omphys.infrastructure.fenicsx import nonlinear
+
+    monkeypatch.setattr(nonlinear, "MAX_PSEUDO_STEPS", 2)
+    gc.collect()
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        report = _run(write_model, shared_dir, case, "max_iterations: 1", "failed")
+        assert not report.ok
+        assert "did not converge" in " ".join(str(p) for p in report.problems)
+        alive = [
+            (type(item).__name__, weakref.ref(item))
+            for item in gc.get_objects()
+            if isinstance(item, PETSc.Object) and item.handle
+        ]
+        gc.collect()
+        left = [name for name, ref in alive if (item := ref()) is None or not item.handle]
+    finally:
+        if collecting:
+            gc.enable()
+    assert left == []
 
 
 def test_the_default_is_backtracking(

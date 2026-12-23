@@ -142,15 +142,28 @@ def test_a_failed_backtracking_line_search_suggests_the_full_steps(
         solver.continuation = continuation
         return solver.solve()
 
+    def failure(settings: SolverSettings, name: str, *, continuation: bool) -> str:
+        """Return the message only: ``pytest.raises(...) as caught`` puts the solver in a cycle.
+
+        The exception's traceback holds the solver and the test's frame, whose local
+        ``caught`` holds the exception. The cyclic collector then destroys the PETSc objects
+        at a different moment on each process, and the suite hung with ``mpirun -n 2``.
+        """
+        try:
+            solve(settings, name, continuation=continuation)
+        except SimulationError as error:
+            return str(error)
+        pytest.fail(f"{name}: the solve did not fail")
+
     for continuation in (True, False):
-        with pytest.raises(SimulationError, match="found no step that lowers") as caught:
-            solve(SolverSettings(), f"stuck{continuation}", continuation=continuation)
-        assert "solver.line_search: basic" in str(caught.value)
-    with pytest.raises(SimulationError, match=r"reason -5.*try solver.line_search: basic"):
-        solve(SolverSettings(max_iterations=2), "short", continuation=False)
+        text = failure(SolverSettings(), f"stuck{continuation}", continuation=continuation)
+        assert "found no step that lowers" in text
+        assert "solver.line_search: basic" in text
+    text = failure(SolverSettings(max_iterations=2), "short", continuation=False)
+    assert "reason -5" in text
+    assert "try solver.line_search: basic" in text
     basic = SolverSettings(max_iterations=2, line_search=LineSearch.BASIC)
-    with pytest.raises(SimulationError) as other:
-        solve(basic, "basic_short", continuation=False)
-    assert "line_search" not in str(other.value)  # already used
+    text = failure(basic, "basic_short", continuation=False)
+    assert "line_search" not in text  # already used
     assert solve(SolverSettings(line_search=LineSearch.BASIC), "basic") <= 10
     assert np.allclose(u.x.array, -2.10380340273554, rtol=0, atol=1e-8)
