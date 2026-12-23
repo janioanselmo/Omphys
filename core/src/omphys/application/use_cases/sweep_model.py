@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
@@ -345,7 +345,9 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
       for a vector field), with ``.min`` and ``.max`` for a line;
     - ``boundary.<physics>.<quantity>.<boundary>`` for a boundary quantity;
     - ``field.<physics>.<field>.min`` and ``.max`` for the range of a field;
-    - ``mode.<physics>.<n>.frequency`` (Hz) or ``.decay_rate`` (1/s);
+    - ``mode.<physics>.<n>.frequency`` (Hz) or ``.decay_rate`` (1/s), and
+      ``.effective_mass_<d>`` along each coordinate ``d`` for the natural modes of
+      a displacement; left out, never zero, where the run could not give it;
     - ``mesh.cells`` and ``mesh.vertices``.
     """
     out: dict[str, Scalar] = {}
@@ -381,11 +383,39 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
             put(f"mode.{e['physics']}.{e['mode']}.frequency", e["frequency"], "Hz")
         else:
             put(f"mode.{e['physics']}.{e['mode']}.decay_rate", e.get("decay_rate"), "1/s")
+        for d in ("x", "y", "z"):
+            name = f"mode.{e['physics']}.{e['mode']}.effective_mass_{d}"
+            put(name, e.get(f"effective_mass_{d}"), str(e.get("mass_unit", "")))
     mesh = manifest.get("mesh", {})
     if isinstance(mesh, Mapping):
         put("mesh.cells", mesh.get("cells"), "")
         put("mesh.vertices", mesh.get("vertices"), "")
     return out
+
+
+def _missing_masses(outcomes: Iterable[PointOutcome], patterns: Sequence[str]) -> list[str]:
+    """Return notes on the effective masses the table should have and the runs could not give."""
+    points: dict[tuple[str, str], list[str]] = {}
+    for outcome in outcomes:
+        found = {
+            (str(e["physics"]), str(e["modal_mass_note"]))
+            for e in (outcome.manifest or {}).get("modes", ())
+            if e.get("modal_mass_note")
+            and (
+                not patterns
+                or any(
+                    fnmatchcase(f"mode.{e['physics']}.{e['mode']}.effective_mass_{d}", p)
+                    for p in patterns
+                    for d in ("x", "y", "z")
+                )
+            )
+        }
+        for key in sorted(found):
+            points.setdefault(key, []).append(str(outcome.task.point.index))
+    return [
+        f"effective masses of {physics} not available at point(s) {', '.join(where)}: {reason}"
+        for (physics, reason), where in points.items()
+    ]
 
 
 def _summary(
@@ -409,6 +439,7 @@ def _summary(
         for p in sweep.results
         if not any(fnmatchcase(name, p) for found in results.values() for name in found)
     )
+    notes = _missing_masses(outcomes, sweep.results)
     units = {a.parameter: si_symbol(a.values[0].si_unit) for a in sweep.axes}
     points = []
     rows = []
@@ -475,6 +506,7 @@ def _summary(
         },
         "columns": {name: unit for name, unit in columns.items()},
         **({"unmatched_results": list(unmatched)} if unmatched else {}),
+        **({"notes": notes} if notes else {}),
         "points": points,
     }
     return summary, header, rows, unmatched
