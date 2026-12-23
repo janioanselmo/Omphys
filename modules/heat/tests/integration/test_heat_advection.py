@@ -13,10 +13,11 @@
 - **MMS in space of a transient step**, plane 2D and 2d_axisymmetric, with the
   velocity and the SUPG mass: the solution is linear in time, which both schemes
   integrate exactly, so the error is that of the space discretisation.
-- **Quadrature of the SUPG terms:** their degrees follow the documented rule, the
-  other terms keep UFL's, and the solution differs from the one with a degree 30
-  rule by a small fraction of the discretisation error, also where the velocity
-  goes through zero (rotation, Poiseuille) at cell Péclet numbers above 10.
+- **Quadrature of the SUPG terms:** they share one degree, that of the documented
+  rule, the other terms keep UFL's, and the solution differs from the one with a
+  degree 30 rule by a small fraction of the discretisation error, also where the
+  velocity goes through zero (rotation, Poiseuille) and at cell Péclet numbers in
+  the hundreds.
 - **Analytic, 1D boundary layer:** steady advection-conduction between two fixed
   temperatures, T = (1 - e^(Pe (x - 1))) / (1 - e^(-Pe)) with Pe = rho c_p u L / k;
   Galerkin at a low cell Péclet number, SUPG exact at the nodes at a high one.
@@ -428,71 +429,86 @@ def _degrees(form: Any) -> list[int | None]:
 
 
 @pytest.mark.parametrize(
-    ("velocity", "degree", "advective", "diffusive", "mass"),
-    [  # advective: 2 deg(u) + 2 (p - 1) + deg(tau), deg(tau) = deg(u) + 2, or 0 if constant
-        ("velocity_x: 1 m/s", 1, 0, 0, 1),
-        ("velocity_x: 1 m/s", 2, 2, 1, 3),
-        (POISEUILLE, 1, 8, 6, 7),
-        (POISEUILLE, 2, 10, 7, 9),
-        (ROTATION, 1, 5, 4, 5),
-        (ROTATION, 2, 7, 5, 7),
+    ("velocity", "degree", "shared"),
+    [  # the largest of transport and storage, plus deg(u . grad v) and deg(tau)
+        ("velocity_x: 1 m/s", 1, 1),
+        ("velocity_x: 1 m/s", 2, 3),
+        (POISEUILLE, 1, 8),
+        (POISEUILLE, 2, 10),
+        (ROTATION, 1, 5),
+        (ROTATION, 2, 7),
     ],
 )
-def test_quadrature_degree_of_the_supg_terms(
-    velocity: str,
-    degree: int,
-    advective: int,
-    diffusive: int,
-    mass: int,
-    write_model: Callable[[str, str], Path],
+def test_the_supg_terms_share_one_quadrature_degree(
+    velocity: str, degree: int, shared: int, write_model: Callable[[str, str], Path]
 ) -> None:
     context, setup, _ = _setup(write_model("quadrature", _with_velocity(2, velocity)))
     formulation = HeatFenicsxFormulation(degree)
     forms = formulation.stationary(context, setup)
     # Conduction and advection as UFL estimates them, then the two SUPG terms.
-    assert _degrees(forms.a) == [None, None, advective, diffusive]
-    assert _degrees(formulation.mass(context, setup, forms.space)) == [None, mass]
+    assert _degrees(forms.a) == [None, None, shared, shared]
+    assert _degrees(formulation.mass(context, setup, forms.space)) == [None, shared]
 
 
-def test_a_source_keeps_its_degree_and_a_fixed_degree_is_kept(
+def _with_source(text: str, power: str) -> str:
+    """The model with a heat source given as an expression."""
+    source = f'      - {{type: heat_source, power_density: {{expression: "{power}"}}}}\n'
+    return text.replace("studies:\n", source + "studies:\n")
+
+
+def test_a_source_counts_its_degree_and_a_fixed_degree_is_kept(
     write_model: Callable[[str, str], Path],
 ) -> None:
-    text = _with_velocity(2, POISEUILLE)
-    power = '      - {type: heat_source, power_density: {expression: "1[W/m^10]*x*x*x*x*x*x*x"}}\n'
-    text = text.replace("studies:\n", power + "studies:\n")
+    text = _with_source(_with_velocity(2, POISEUILLE), "1[W/m^10]*x*x*x*x*x*x*x")
     context, setup, _ = _setup(write_model("high_source", text))
     forms = HeatFenicsxFormulation(1).stationary(context, setup)
-    [fixed] = [d for d in _degrees(forms.L) if d is not None]
-    assert fixed == 7 + 2 + 4  # the source, u . grad v and tau
+    shared = 7 + 2 + 4  # the source, u . grad v and tau
+    assert _degrees(forms.a) == [None, None, shared, shared]
+    assert [d for d in _degrees(forms.L) if d is not None] == [shared]
     given = text.replace(
         "    type: heat_transfer\n",
-        ("    type: heat_transfer\n    discretization: {quadrature_degree: 5}\n"),
+        "    type: heat_transfer\n    discretization: {quadrature_degree: 5}\n",
     )
     context, setup, _ = _setup(write_model("given_degree", given))
     forms = HeatFenicsxFormulation(1).stationary(context, setup)
     assert set(_degrees(forms.a)) == set(_degrees(forms.L)) == {5}
 
 
-def test_a_term_that_reads_another_physics_keeps_the_estimate_of_ufl(
+def test_a_residual_that_reads_another_physics_keeps_the_estimate_of_ufl(
     write_model: Callable[[str, str], Path],
 ) -> None:
     """A coupled group replaces P1 placeholders by the fields after building the forms."""
-    import ufl
     from dolfinx import fem
 
-    context, setup, _ = _setup(write_model("other_field", _with_velocity(2, POISEUILLE)))
+    other = (
+        "  electric:\n    type: electric_currents\n    boundary_conditions:\n"
+        "      - {type: ground, boundaries: fixed}\nstudies:\n"
+    )
+    text = _with_source(_with_velocity(2, POISEUILLE), "1[W/m^3/V]*electric_potential")
+    text = text.replace("studies:\n", other)
+    text = text.replace(
+        "heat_capacity: 3 J/(kg*K)",
+        "heat_capacity: 3 J/(kg*K)\n      electrical_conductivity: 1 S/m",
+    )
+    context, setup, _ = _setup(write_model("other_field", text))
     space = fem.functionspace(context.mesh, ("Lagrange", 1))
-    placeholder = fem.Function(space)
-    context.fields = {"other": placeholder}
-    formulation = HeatFenicsxFormulation(1)
-    advection = formulation._advection(context, setup)
-    assert advection is not None
-    test = formulation._streamline_test(context, setup, advection, ufl.TestFunction(space))
-    assert test is not None
-    regions = advection.regions
-    assert _degrees(test.tested(context, ufl.dot(*2 * [ufl.grad(placeholder)]), regions)) == [None]
-    own = fem.Function(space)  # e.g. the temperature: its degree is known
-    assert _degrees(test.tested(context, own, regions)) == [7]
+    context.fields = {"electric_potential": fem.Function(space)}
+    forms = HeatFenicsxFormulation(1).stationary(context, setup)
+    assert set(_degrees(forms.a)) == set(_degrees(forms.L)) == {None}
+
+
+def _fine(form: Any) -> Any:
+    """The form with a degree 30 rule in the terms with a quadrature degree of their own."""
+    import ufl
+
+    return ufl.form.Form(
+        [
+            i.reconstruct(metadata={**i.metadata(), "quadrature_degree": 30})
+            if i.metadata().get("quadrature_degree") is not None
+            else i
+            for i in form.integrals()
+        ]
+    )
 
 
 @pytest.mark.parametrize("degree", [1, 2])
@@ -500,53 +516,47 @@ def test_a_term_that_reads_another_physics_keeps_the_estimate_of_ufl(
 def test_the_supg_quadrature_error_is_a_small_part_of_the_discretisation_error(
     name: str, degree: int, write_model: Callable[[str, str], Path]
 ) -> None:
+    """T = 5 sin(pi x) sin(pi y), zero on every side, with its source in the model file."""
     import ufl
     from dolfinx import fem
     from dolfinx.fem.petsc import LinearProblem
 
-    conductivity = 0.01  # W/(m*K): cell Péclet numbers up to 38 and 35
-    velocity = POISEUILLE if name == "poiseuille" else ROTATION
-    path = write_model(f"quadrature_{name}_{degree}", _with_velocity(12, velocity))
-    context, setup, _ = _setup(path)
-    forms = HeatFenicsxFormulation(degree).stationary(context, setup)
-    fine = ufl.form.Form(
-        [
-            i.reconstruct(metadata={**i.metadata(), "quadrature_degree": 30})
-            if i.metadata().get("quadrature_degree") is not None
-            else i
-            for i in forms.a.integrals()
-        ]
-    )
-    x = ufl.SpatialCoordinate(context.mesh)
-    exact = _exact("2d", x)
+    conductivity = 6e-4  # W/(m*K): cell Péclet numbers up to the hundreds
     if name == "poiseuille":
-        u = ufl.as_vector([6 * x[1] * (1 - x[1]), 0.0])
+        velocity, ux, uy = POISEUILLE, "6*y*(1[m] - y)/1[m^2]", "0"
     else:
-        u = ufl.as_vector([-2 * (x[1] - 0.5), 2 * (x[0] - 0.5)])
-    gradient = ufl.grad(exact)
-    source = RHO * CP * ufl.dot(u, gradient) - conductivity * ufl.div(gradient)
-    v = ufl.TestFunction(forms.space)
-    test = HeatFenicsxFormulation(degree).streamline_test(context, setup, v)
-    dx = context.dx()(metadata={"quadrature_degree": 16})
-    rhs = forms.L + source * (v + test) * dx
-    inward = conductivity * ufl.dot(gradient, ufl.FacetNormal(context.mesh))
-    rhs = rhs + inward * v * context.ds([Identifier("fed")])
-    boundary = fem.Function(forms.space)
-    boundary.interpolate(fem.Expression(exact, forms.space.element.interpolation_points))
-    dofs = context.boundary_dofs(forms.space, [Identifier("fixed")])
+        velocity, ux, uy = ROTATION, "(-2)*(y/1[m] - 0.5)", "2*(x/1[m] - 0.5)"
+    sx, cx, sy, cy = (f"{f}(pi*{c}/1[m])" for c in "xy" for f in ("sin", "cos"))
+    power = (
+        f"{5 * RHO * CP}[W/m^3]*pi*(({ux})*{cx}*{sy} + ({uy})*{sx}*{cy})"
+        f" + {10 * conductivity}[W/m^3]*pi^2*{sx}*{sy}"
+    )
+    text = _with_source(_with_velocity(12, velocity, f"{conductivity:.6f}"), power)
+    text = text.replace("[xmin, ymin, ymax], fed: xmax", "[xmin, xmax, ymin, ymax]")
+    text = text.replace("boundaries: [fixed, fed]", "boundaries: [fixed]")
+    text = text.replace("      - {type: heat_flux, boundaries: fed, heat_flux: 0 W/m^2}\n", "")
+    context, setup, _ = _setup(write_model(f"quadrature_{name}_{degree}", text))
+    forms = HeatFenicsxFormulation(degree).stationary(context, setup)
     solutions = []
-    for which, a in (("rule", forms.a), ("fine", fine)):
+    for which, a, load in (
+        ("rule", forms.a, forms.L),
+        ("fine", _fine(forms.a), _fine(forms.L)),
+    ):
         solution = LinearProblem(
             a,
-            rhs,
-            bcs=[fem.dirichletbc(boundary, dofs)],
+            load,
+            bcs=forms.bcs,
             petsc_options={"ksp_type": "preonly", "pc_type": "lu"},
-            petsc_options_prefix=f"quadrature_{name}_p{degree}_{which}_",
+            petsc_options_prefix=f"quadrature_{which}_",
         ).solve()
         solutions.append(solution[0] if isinstance(solution, tuple) else solution)
+    x = ufl.SpatialCoordinate(context.mesh)
+    exact = 5 * ufl.sin(ufl.pi * x[0]) * ufl.sin(ufl.pi * x[1])
+    assert isinstance(solutions[0], fem.Function)
     error = _l2(context, solutions[1], exact, degree)
     change = _l2(context, solutions[0], solutions[1], degree)
-    print(f"SUPG quadrature {name} P{degree}: change {change:.2e}, error {error:.2e}")
+    print(f"SUPG quadrature {name} P{degree}: {change:.2e} of {error:.2e}")
+    assert error < 2.0  # K, of 5 K: the model's source is that of the exact solution
     assert change < 1e-3 * error
 
 

@@ -6,7 +6,8 @@ the node was parsed from, ``end`` excluded; errors show them as 1-based columns.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from enum import Enum
 from itertools import pairwise
 
@@ -114,6 +115,31 @@ class Variable:
     """A coordinate, time or a solved field, by name."""
 
     name: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalDatum:
+    """A datum given by another program during a co-simulation, by name (ADR 0053).
+
+    It varies in space and time, not with a solved field: whatever the other
+    program does, the value is fixed while a step is solved. It carries its own
+    dimension, since no scope lists it. :meth:`Expression.with_external` puts it in
+    place of the variable of that name.
+
+    Parameters
+    ----------
+    name : str
+        Name of the external field.
+    dimension : Dimension
+        Its declared dimension.
+    start, end : int
+        Position in the text.
+    """
+
+    name: str
+    dimension: Dimension
     start: int
     end: int
 
@@ -270,7 +296,18 @@ class Table:
         return 0
 
 
-Node = Literal | Variable | Unary | Binary | Call | Derivative | TestFunction | Conditional | Table
+Node = (
+    Literal
+    | Variable
+    | ExternalDatum
+    | Unary
+    | Binary
+    | Call
+    | Derivative
+    | TestFunction
+    | Conditional
+    | Table
+)
 """Any node of an expression tree."""
 
 
@@ -285,6 +322,26 @@ def children(node: Node) -> tuple[Node, ...]:
     if isinstance(node, Conditional):
         return (node.condition, node.if_true, node.if_false)
     return ()
+
+
+def _bound(node: Node, external: Mapping[str, Dimension]) -> Node:
+    """Return the tree with the variables named in ``external`` replaced by external data."""
+    if isinstance(node, Variable) and node.name in external:
+        return ExternalDatum(node.name, external[node.name], node.start, node.end)
+    if isinstance(node, Unary):
+        return replace(node, operand=_bound(node.operand, external))
+    if isinstance(node, Binary):
+        return replace(node, left=_bound(node.left, external), right=_bound(node.right, external))
+    if isinstance(node, Call):
+        return replace(node, arguments=tuple(_bound(a, external) for a in node.arguments))
+    if isinstance(node, Conditional):
+        return replace(
+            node,
+            condition=_bound(node.condition, external),
+            if_true=_bound(node.if_true, external),
+            if_false=_bound(node.if_false, external),
+        )
+    return node
 
 
 def walk(node: Node) -> tuple[Node, ...]:
@@ -336,6 +393,19 @@ class Expression:
         """Wrap a table."""
         return cls(table)
 
+    def with_external(self, external: Mapping[str, Dimension]) -> Expression:
+        """Return the expression with some names read from another program (ADR 0053).
+
+        Each variable named in ``external`` becomes an :class:`ExternalDatum` of
+        that dimension; the text is unchanged. A table is returned as it is.
+        """
+        return replace(self, root=_bound(self.root, external))
+
+    @property
+    def external(self) -> tuple[ExternalDatum, ...]:
+        """The external data used (ADR 0053), in the order of the text."""
+        return tuple(n for n in walk(self.root) if isinstance(n, ExternalDatum))
+
     @property
     def table(self) -> Table | None:
         """The table, if this value is one."""
@@ -367,8 +437,14 @@ class Expression:
         return tuple(v for v in self.variables if dependence_of(v) is Dependence.FIELD)
 
     def depends_on(self) -> frozenset[Dependence]:
-        """Return what the value depends on: space, time and/or a field; empty if constant."""
-        return frozenset(dependence_of(name) for name in self.variables)
+        """Return what the value depends on: space, time and/or a field; empty if constant.
+
+        An external datum (ADR 0053) varies in space and time.
+        """
+        found = {dependence_of(name) for name in self.variables}
+        if self.external:
+            found |= {Dependence.SPACE, Dependence.TIME}
+        return frozenset(found)
 
     def __str__(self) -> str:
         """Return the text, or a short description of a table."""

@@ -13,6 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
+from omphys.domain.cosimulation import CoSimulation, co_simulation_problems
 from omphys.domain.coupling import CouplingRole, CouplingSetup, coupled_groups
 from omphys.domain.expressions import (
     CONSTANTS,
@@ -324,6 +325,8 @@ class SimulationModel:
     constraints : tuple of PeriodicConstraint, optional
         Periodic and antiperiodic conditions between outer boundaries
         (ADR 0052); unique names.
+    co_simulation : CoSimulation, optional
+        The transient step solved together with another program (ADR 0053).
 
     Raises
     ------
@@ -371,6 +374,7 @@ class SimulationModel:
     global_variables: tuple[GlobalVariable, ...] = ()
     events: tuple[Event, ...] = ()
     constraints: tuple[PeriodicConstraint, ...] = ()
+    co_simulation: CoSimulation | None = None
 
     def __post_init__(self) -> None:
         """Check that the parts fit together."""
@@ -403,6 +407,9 @@ class SimulationModel:
             *self._check_placements(),
             *self._check_reads(),
             *self._check_constraints(),
+            *co_simulation_problems(
+                self, (str(n) for n in (*self._field_units(), *self._global_units()))
+            ),
             *(
                 (finding.message, finding.path)
                 for finding in self.findings()
@@ -448,6 +455,7 @@ class SimulationModel:
             "global_variables": (),
             "events": (),
             "constraints": (),
+            "co_simulation": None,
         }
         for key, value in values.items():
             object.__setattr__(model, key, value)

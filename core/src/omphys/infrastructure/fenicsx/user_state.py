@@ -69,21 +69,35 @@ and solve again with the new end value, until it changes by less than
 explicit predictor's; the iterates are relaxed by Aitken's factor (Irons and
 Tuck), over all the implicit variables of the solve together. Converged, the
 step is the field's θ scheme and the variable's scheme solved together, both at
-:math:`t_{n+1}`: a fully implicit step of the coupled system, with no lag.
+:math:`t_{n+1}`, with no lag.
+
+**An exchange is not conserved in general** (ADR 0042, note of 23/12/2026). When
+the field's equation balances the rate (a species that binds: the source is
+:math:`-f`), the field loses :math:`\Delta t\,[(1-\theta) f^n + \theta f(y^*,
+u^{n+1})]` while the variable gains :math:`y^{n+1} - y^n` by a scheme of its own.
+The two are equal only for the trapezoidal rule on both sides. For backward
+Euler and :math:`b \Delta t \gg 1`, the variable goes to equilibrium with the
+*mean* of :math:`u^n` and :math:`u^{n+1}`, so the end rate the field reads is
+:math:`a'(u^{n+1} - u^n)/2`, which vanishes only if the field does not change: it
+locks. No scheme is refused, since a field may read a state without an exchange
+(a conductivity): :meth:`UserStateVariable.finish` notes the measured difference
+when it passes :data:`BALANCE_LIMIT`.
 dolfinx, ufl and numpy are imported inside the functions.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Expression
+from omphys.domain.expressions.nodes import Call, Table, Variable, children
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup, StateCoupling, StateScheme, StateVariableSpec
 from omphys.domain.shared import Quantity, si_symbol
+from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
 
@@ -104,6 +118,18 @@ COUPLING_ITERATIONS = 50
 
 AITKEN_LIMIT = 2.0
 """Bound on the magnitude of the implicit coupling's Aitken factor (as in the coupled groups)."""
+
+BALANCE_LIMIT = 0.05
+"""Part of a variable's largest value that an exchange with the field may lose or create
+before the run notes it. In a closed box with backward Euler it is reached at a rate
+constant times step of about 0.05."""
+
+HALVES = 0.75
+"""Weight of the new level in a step taken as two backward Euler halves, with the rate at the
+middle taken as the mean of the ends: half of it at the middle, half at the end."""
+
+_MARCHED = ("_time", "fresh", "startup", "unbalanced", "worst", "largest")
+"""What a step changes in a variable besides its functions (:meth:`UserStateVariable.snapshot`)."""
 
 
 def phi1(z: Any) -> Any:
@@ -188,6 +214,19 @@ class UserStateVariable:
     """Whether the implicit coupling has not yet set :attr:`slope` since the last record."""
     owned: Any = None
     """Mask of :attr:`dofs` owned by this process (inner products, sizes)."""
+    theta: float | None = None
+    """Weight of the new level in a step of the carrier, when the exchange with the field is
+    followed (see :func:`_may_exchange`); ``None`` when it is not."""
+    startup: int = 0
+    """Steps still to come of Crank-Nicolson's start-up, each two backward Euler halves."""
+    unbalanced: Any = None
+    """At the dofs: what the variable gained minus what the field's equation read, so far."""
+    worst: float = 0.0
+    """Largest magnitude of :attr:`unbalanced` so far, on this process."""
+    largest: float = 0.0
+    """Largest magnitude of the variable so far, on this process."""
+    begun: float = 0.0
+    """Start of the span, in s."""
     _time: float = 0.0
 
     @property
@@ -306,6 +345,7 @@ class UserStateVariable:
         """Record the coefficients at the start of the span (``u`` the solution there)."""
         self._sample(time, u)
         self._record(time)
+        self.begun = time
 
     def advance(self, time: float, u: Any) -> None:
         """Integrate from the last recorded instant to ``time`` (s), ``u`` the solution there.
@@ -318,9 +358,90 @@ class UserStateVariable:
         dt = time - self._time
         self._sample(time, u)
         if dt != 0.0:
-            self.function.x.array[self.dofs] = self._integrate(dt)
+            values = self._integrate(dt)
+            if self.theta is not None:
+                self._balance(time, values, HALVES if self.startup > 0 else self.theta)
+                self.startup = max(self.startup - 1, 0)
+            self.function.x.array[self.dofs] = values
             self.function.x.scatter_forward()
         self._record(time)
+
+    def snapshot(self) -> tuple[list[Any], dict[str, Any]]:
+        """Copy what :meth:`advance` and the implicit coupling change (ADR 0053).
+
+        The balance of the exchange is part of it: :meth:`finish` must not count a time
+        window that was then solved again.
+        """
+        held = (self.function, self.last_a, self.last_b, self.slope)
+        arrays = [None if f is None else f.x.array.copy() for f in held]
+        values = {name: getattr(self, name) for name in _MARCHED}
+        values["unbalanced"] = None if self.unbalanced is None else self.unbalanced.copy()
+        return arrays, values
+
+    def restore(self, saved: tuple[list[Any], dict[str, Any]]) -> None:
+        """Put back a :meth:`snapshot`: the start of a time window solved again."""
+        arrays, values = saved
+        held = (self.function, self.last_a, self.last_b, self.slope)
+        for function, array in zip(held, arrays, strict=True):
+            if function is not None:
+                function.x.array[:] = array
+        for name, value in values.items():
+            setattr(self, name, value)
+        if self.unbalanced is not None:  # advanced in place; the snapshot may serve again
+            self.unbalanced = self.unbalanced.copy()
+        self.last_time.value = self._time
+
+    def _balance(self, time: float, values: Any, theta: float) -> None:
+        """Add a step to the balance of an exchange: ``values`` are the new ones, not yet stored.
+
+        The field's equation read the rate with the value of the variable its forms saw,
+        with the weight ``theta`` on the new level. For a step taken as two halves
+        (:data:`HALVES`) this is an estimate.
+        """
+        import numpy as np
+
+        dt = time - self._time
+        old = self.function.x.array[self.dofs]
+        if self.scheme is StateScheme.EXPONENTIAL:
+            a, b = self.last_a.x.array[self.dofs], self.last_b.x.array[self.dofs]
+            before = a - b * old
+            seen = old + before * dt * phi1(-b * dt)
+        else:
+            before = self.last_a.x.array[self.dofs]
+            seen = old + before * dt
+        if self.implicit:
+            seen = self.used(time)
+        if self.scheme is StateScheme.EXPONENTIAL:
+            after = self._evaluate(self.rate.a) - self._evaluate(self.rate.b) * seen
+        else:
+            after = self._rate_at(seen)
+        read = dt * ((1.0 - theta) * before + theta * after)
+        if self.unbalanced is None:
+            self.unbalanced = np.zeros_like(old)
+        self.unbalanced += (values - old) - read
+        self.worst = max(self.worst, float(np.max(np.abs(self.unbalanced), initial=0.0)))
+        self.largest = max(self.largest, float(np.max(np.abs(values), initial=0.0)))
+
+    def finish(self) -> None:
+        """Note in the context's notes an exchange that was not conserved (every process)."""
+        import numpy as np
+
+        if self.theta is None:
+            return
+        comm = self.function.function_space.mesh.comm
+        found = np.empty(2)
+        comm.Allreduce(np.array([self.worst, self.largest]), found, op=_max())
+        if found[0] <= BALANCE_LIMIT * found[1]:
+            return
+        self.context.notes.append(
+            f"WARNING: state variable {self.name} (physics {self.spec.physics}): if an equation "
+            "that reads it balances its rate (an exchange between a field and the variable), "
+            f"the exchange was not conserved from {self.begun:g} s to {self._time:g} s: up to "
+            f"{100 * found[0] / found[1]:.3g} % of the variable's largest value appeared or was "
+            "lost at a point, and a fast exchange can stop the field from changing. Take "
+            "smaller steps, or the trapezoidal rule on both sides (the step's scheme: "
+            "crank_nicolson; the variable's scheme: implicit, coupling: implicit) (ADR 0042)"
+        )
 
     def _integrate(self, dt: float) -> Any:
         """Return :math:`y` at the dofs a step ``dt`` after the stored values (clock set)."""
@@ -424,15 +545,14 @@ def prepare_user_states(
     context: FenicsxContext,
     setup: PhysicsSetup,
     states: Mapping[str, Any] | None = None,
-    *,
-    transient: bool,
+    step: Transient | None = None,
 ) -> list[UserStateVariable]:
     """Build the user state variables a physics carries and let its forms read them (ADR 0042).
 
     Each variable starts from its entry in ``states`` (``<label>:<name>``, left
     by an earlier step of the study) or else from its initial value; the
     context's :attr:`FenicsxContext.state_fields` get the predictor in a
-    transient step and the values in a stationary one.
+    transient step (``step`` given) and the values in a stationary one.
 
     Raises
     ------
@@ -449,6 +569,7 @@ def prepare_user_states(
 
     created: list[UserStateVariable] = []
     mesh = context.mesh
+    theta, startup = (None, 0) if step is None else _weights(step)
     for spec in specs:
         degree = context.degree if spec.degree is None else spec.degree
         space = fem.functionspace(mesh, ("DG", degree))
@@ -474,6 +595,8 @@ def prepare_user_states(
             slope=fem.Function(space),
             owned=dofs < space.dofmap.index_map.size_local * space.dofmap.index_map_bs,
             clock=fem.Constant(mesh, default_scalar_type(float(context.time.value))),
+            theta=theta if _may_exchange(model, spec) else None,
+            startup=startup,
         )
         previous = (states or {}).get(state_key(str(setup.label), name))
         if previous is not None:
@@ -482,11 +605,63 @@ def prepare_user_states(
             _initial(variable, spec.initial)
         function.x.scatter_forward()
         context.state_fields[name] = (
-            variable.predicted(context.time) if transient else variable.function
+            variable.function if step is None else variable.predicted(context.time)
         )
         created.append(variable)
     context.store[STORE_KEY] = created
     return created
+
+
+def _weights(step: Transient) -> tuple[float, int]:
+    """Weight of the new level in a step, and the number of start-up steps before it holds."""
+    from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
+
+    theta = THETA[step.scheme]
+    startup = STARTUP_STEPS if theta != 1 else 0
+    if step.adaptive is not None and theta == 1:  # each step is taken as two halves
+        theta = HALVES
+    return theta, startup
+
+
+def _may_exchange(model: SimulationModel, spec: StateVariableSpec) -> bool:
+    """Whether a field that stores (not quasi-static) may exchange with the variable.
+
+    So it is when the rate reads the value of a solved field (not only its
+    gradient) and something of the model reads the variable: a physics with a time
+    derivative, a material or a coupling.
+    """
+    states = {str(s.name) for s in model.state_variables}
+    solved = {str(v.name) for p in model.physics for v in p.interface.variables} - states
+    if not solved & _values_read(spec.rate.root):
+        return False
+    readers = [p for p in model.physics if not p.quasi_static]
+    found = _expressions([readers, model.materials, model.couplings] if readers else [])
+    return any(str(spec.name) in e.variables for e in found)
+
+
+def _values_read(root: Any) -> set[str]:
+    """Names of the variables an expression tree reads outside ``grad`` and ``diff``."""
+    if isinstance(root, Variable):
+        return {root.name}
+    if isinstance(root, Table):
+        return {root.variable}
+    if isinstance(root, Call) and root.function == "grad":
+        return set()
+    return {name for child in children(root) for name in _values_read(child)}
+
+
+def _expressions(item: Any) -> list[Expression]:
+    """Every expression in a tree of domain objects, sequences and mappings."""
+    if isinstance(item, Expression):
+        return [item]
+    parts: list[Any] = []
+    if isinstance(item, Mapping):
+        parts = list(item.values())
+    elif isinstance(item, (list, tuple)):
+        parts = list(item)
+    elif is_dataclass(item) and not isinstance(item, type):
+        parts = [getattr(item, f.name) for f in fields(item) if f.name != "interface"]
+    return [found for part in parts for found in _expressions(part)]
 
 
 def _initial(variable: UserStateVariable, value: Quantity | Expression) -> None:
