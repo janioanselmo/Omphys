@@ -1,0 +1,70 @@
+# Two Omphys processes coupled through preCICE, against one Omphys run of the whole (ADR 0053).
+# preCICE is optional: it is not in conda-lock.yml, and the other integration jobs skip these
+# tests. Here it is added to the locked environment with --freeze-installed, and the job fails
+# if that moves a locked package. It runs on PRs that touch the co-simulation, weekly and by
+# hand; it is not a required check.
+name: Co-simulation
+
+on:
+  schedule:
+    - cron: "41 5 * * 1" # Mondays, 05:41 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "modules/cosim/**"
+      - "core/src/omphys/domain/cosimulation/**"
+      - "core/src/omphys/infrastructure/fenicsx/cosimulation.py"
+      - "core/src/omphys/infrastructure/fenicsx/reaction.py"
+      - "core/src/omphys/infrastructure/fenicsx/transient.py"
+      - "conda-lock.yml"
+      - ".github/workflows/cosimulation.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PRECICE: "precice=3.4 pyprecice=3.4"
+  UCX_TLS: self,sm,tcp # see ci.yml (MPICH and the runners' RDMA card)
+
+jobs:
+  precice:
+    name: Omphys to Omphys through preCICE
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Omphys engine (locked environment)
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: conda-lock.yml
+          environment-name: omphys
+          cache-environment: true
+      - name: preCICE, without moving a locked package
+        run: |
+          micromamba list -n omphys --json > before.json
+          micromamba install -y -n omphys -c conda-forge --freeze-installed $PRECICE
+          micromamba list -n omphys --json > after.json
+          python - <<'EOF'
+          import json
+
+          def packages(name):
+              found = json.load(open(name))
+              found = found["packages"] if isinstance(found, dict) else found
+              return {p["name"]: (p["version"], p.get("build_string")) for p in found}
+
+          before, after = packages("before.json"), packages("after.json")
+          moved = {n: (v, after.get(n)) for n, v in before.items() if after.get(n) != v}
+          print("added:", {n: v for n, v in after.items() if n not in before})
+          raise SystemExit(f"locked packages moved: {moved}" if moved else 0)
+          EOF
+      - run: pip install -e ./core -e ./modules/heat -e ./modules/cosim
+      - run: python -m pytest -m cosim -q -s modules/cosim/tests
