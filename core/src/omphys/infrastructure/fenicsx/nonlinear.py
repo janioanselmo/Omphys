@@ -147,7 +147,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.study import SolverSettings
+from omphys.domain.study import LineSearch, SolverSettings
 from omphys.infrastructure.fenicsx.progress import monitor_newton
 
 
@@ -193,6 +193,17 @@ STEP_TOLERANCE = 1.0e-8
 POOR_DECREASE = 1.0e-4
 """Residual decrease (final over start) above which a stop by the absolute tolerance warns."""
 
+LINE_SEARCHES = {LineSearch.BACKTRACKING: "bt", LineSearch.BASIC: "basic"}
+"""PETSc's ``snes_linesearch_type`` of each line search."""
+
+OUT_OF_ITERATIONS = -5
+"""``SNES_DIVERGED_MAX_IT``."""
+
+LINE_SEARCH_FAILED = (-6, -8)
+"""Reasons of a solve whose line search found no step that lowers the residual enough:
+``SNES_DIVERGED_LINE_SEARCH``, and ``SNES_DIVERGED_LOCAL_MIN`` when the norm has a local
+minimum there."""
+
 
 def newton_options(settings: SolverSettings, linear: Mapping[str, Any]) -> dict[str, Any]:
     """PETSc SNES options: Newton with line search, the study's tolerances and linear solver.
@@ -204,7 +215,7 @@ def newton_options(settings: SolverSettings, linear: Mapping[str, Any]) -> dict[
     atol = settings.absolute_tolerance
     return {
         "snes_type": "newtonls",
-        "snes_linesearch_type": "bt",
+        "snes_linesearch_type": LINE_SEARCHES[settings.line_search],
         "snes_rtol": settings.relative_tolerance,
         "snes_atol": NO_ABSOLUTE_TOLERANCE if atol is None else atol,
         "snes_stol": STEP_TOLERANCE,
@@ -264,6 +275,8 @@ class NewtonStatistics:
     linear_iterations : int
         Iterations of the linear solver over all those Newton iterations (one
         per Newton iteration with a direct solver).
+    line_searches : frozenset of str
+        PETSc names of the line searches used (steps may differ).
     """
 
     iterations: int = 0
@@ -271,6 +284,7 @@ class NewtonStatistics:
     continued: int = 0
     pseudo_steps: int = 0
     linear_iterations: int = 0
+    line_searches: frozenset[str] = frozenset()
 
     def add(self, other: NewtonStatistics) -> None:
         """Add the counts of ``other`` to these."""
@@ -279,6 +293,12 @@ class NewtonStatistics:
         self.continued += other.continued
         self.pseudo_steps += other.pseudo_steps
         self.linear_iterations += other.linear_iterations
+        self.line_searches |= other.line_searches
+
+    @property
+    def line_search(self) -> str:
+        """The line searches used, by the names of the model file (``solver.line_search``)."""
+        return ", ".join(k.value for k, v in LINE_SEARCHES.items() if v in self.line_searches)
 
     @property
     def strategy(self) -> str:
@@ -460,7 +480,8 @@ class NewtonSolver:
 
         start = self.problem.x.duplicate()
         assign(self.u, start)
-        done = NewtonStatistics(solves=1)
+        used = str(self.options.get("snes_linesearch_type", "bt"))
+        done = NewtonStatistics(solves=1, line_searches=frozenset({used}))
         scope = nullcontext() if self.preconditioner is None else self.preconditioner.scope()
         with scope:
             return self._solve(start, done)
@@ -477,7 +498,7 @@ class NewtonSolver:
             if not self.continuation:
                 msg = (
                     f"Newton's method did not converge (PETSc reason {first}, "
-                    f"{done.iterations} iterations)"
+                    f"{done.iterations} iterations){self._advice(first)}"
                 )
                 raise SimulationError(msg)
             done.continued = 1
@@ -489,12 +510,25 @@ class NewtonSolver:
                 f"Newton's method did not converge (PETSc reason {first}), nor its "
                 f"pseudo-transient continuation ({done.pseudo_steps} steps, "
                 f"{done.iterations} iterations in all); try a smaller time step, a closer "
-                "initial value or more iterations (solver.max_iterations)"
+                f"initial value or more iterations (solver.max_iterations){self._advice(first)}"
             )
             raise SimulationError(msg)
         finally:
             start.destroy()
             self.statistics.add(done)
+
+    def _advice(self, reason: int) -> str:
+        """Say what else to try if the backtracking line search may be at fault; else empty."""
+        if self.options.get("snes_linesearch_type", "bt") != "bt":
+            return ""
+        if reason in LINE_SEARCH_FAILED:
+            return (
+                "; the backtracking line search found no step that lowers the residual: "
+                "solver.line_search: basic takes the full steps instead"
+            )
+        if reason == OUT_OF_ITERATIONS:  # it may be cutting every step short
+            return "; if more iterations do not help, try solver.line_search: basic"
+        return ""
 
     def close(self) -> None:
         """Free the exact Jacobian's operator of this solver and its continuation, now.
