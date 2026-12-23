@@ -17,12 +17,12 @@
   },
   "model": {
     "name": "ramped_wall",
-    "file": "/tmp/tmp4qi53s8k/model.yaml",
-    "sha256": "cf6ee157fe3d11500ccadf24addde1e17d6d814f0226cf8b9ffae54901355470"
+    "file": "/tmp/tmp_5ctizul/model.yaml",
+    "sha256": "67b2d301e8550f66c6162947792c8b3883d9a52e53fb3bcde8e06bf7cc2da3f8"
   },
-  "started": "2026-12-23T14:50:56.057082+00:00",
-  "finished": "2026-12-23T14:50:58.861315+00:00",
-  "elapsed_s": 2.804,
+  "started": "2026-12-23T15:50:27.459094+00:00",
+  "finished": "2026-12-23T15:50:43.350132+00:00",
+  "elapsed_s": 15.891,
   "python": "3.12.16",
   "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
   "mesh": {
@@ -43,7 +43,7 @@
     "petsc": "3.25.6",
     "processes": 1,
     "unknowns": 21,
-    "solve_s": 2.791,
+    "solve_s": 6.439,
     "time_steps": 20
   },
   "fields": [
@@ -78,29 +78,82 @@
       "time": 585.0
     }
   ],
+  "probes": [
+    {
+      "study": "heating",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "front",
+      "kind": "point",
+      "unit": "K",
+      "point": [
+        0.0
+      ],
+      "value": 343.15,
+      "time": 600.0,
+      "file": "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_probes.csv"
+    },
+    {
+      "study": "heating",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "middle",
+      "kind": "point",
+      "unit": "K",
+      "point": [
+        0.01
+      ],
+      "value": 339.8166687544485,
+      "time": 600.0,
+      "file": "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_probes.csv"
+    },
+    {
+      "study": "heating",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "through",
+      "kind": "line",
+      "unit": "K",
+      "from": [
+        0.0
+      ],
+      "to": [
+        0.02
+      ],
+      "points": 9,
+      "min": 338.7055586301911,
+      "max": 343.15,
+      "time": 600.0,
+      "file": "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_probes.csv"
+    }
+  ],
   "files": [
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat.pvd",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000000.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000000.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000001.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000001.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000002.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000002.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000003.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000003.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000004.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000004.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000005.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000005.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000006.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000006.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000007.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000007.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000008.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000008.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000009.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000009.vtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000010.pvtu",
-    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000010.vtu"
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_probes.csv",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat.pvd",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000000.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000000.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000001.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000001.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000002.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000002.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000003.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000003.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000004.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000004.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000005.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000005.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000006.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000006.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000007.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000007.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000008.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000008.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000009.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000009.vtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat000010.pvtu",
+    "/tmp/tmp_5ctizul/results/ramped_wall/heating_heat_p0_000010.vtu"
   ]
 }

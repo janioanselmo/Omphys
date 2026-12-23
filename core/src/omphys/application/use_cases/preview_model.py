@@ -102,7 +102,7 @@ def preview_model(
     try:
         preview = previewer.preview(validation.model, source, path.parent)
     except SimulationError as error:
-        return PreviewReport(validation, problems=(Problem(f"geometry: {error}"),))
+        return PreviewReport(validation, problems=(validation.failure(error, "geometry"),))
     if output is None:
         return PreviewReport(validation, preview)
     if writer is None:

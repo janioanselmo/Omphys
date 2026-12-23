@@ -85,6 +85,50 @@ class EigenPairs:
     converged: int
 
 
+@dataclass(frozen=True, slots=True)
+class ModalMass:
+    """Participation factors and effective masses of one natural mode (ADR 0051, section 6).
+
+    For each coordinate direction ``d`` with a rigid translation ``r_d`` (1 on
+    the field's component ``d``, 0 on the others) and the mode ``phi`` scaled to
+    ``phi^T M phi = 1`` (whatever the step's ``normalization``), the
+    participation factor is ``phi^T M r_d`` and the effective mass its square.
+    ``M`` is the mass matrix of the eigenvalue problem, without the constrained
+    degrees of freedom, so over all the modes of the mesh the effective masses
+    sum to ``free = r_d^T M r_d``: the total mass less the share assembled on
+    the constrained degrees of freedom, which vanishes as the mesh is refined.
+
+    Parameters
+    ----------
+    directions : tuple of str
+        Coordinate names (``x``, ``y``, ``z``; only ``z`` on axisymmetric models).
+    participation : tuple of float
+        Participation factor per direction, in the square root of ``unit``; its
+        sign is that of the mode as written (arbitrary).
+    effective : tuple of float
+        Effective mass per direction, in ``unit``.
+    free : tuple of float
+        Mass free to move per direction, in ``unit``: the sum of the effective
+        masses over all the modes.
+    total : float
+        Mass of the physics' regions, in ``unit``.
+    unit : str
+        ``kg``; ``kg/m`` (per metre of depth) on plane 2D models, ``kg/m^2`` on 1D ones.
+    """
+
+    directions: tuple[str, ...]
+    participation: tuple[float, ...]
+    effective: tuple[float, ...]
+    free: tuple[float, ...]
+    total: float
+    unit: str
+
+    @property
+    def participation_unit(self) -> str:
+        """Unit of the participation factors, e.g. ``kg^0.5`` or ``(kg/m)^0.5``."""
+        return f"({self.unit})^0.5" if "/" in self.unit else f"{self.unit}^0.5"
+
+
 class EigenSolver(Protocol):
     """Solves ``A x = lambda B x`` for the eigenvalues a request asks for."""
 

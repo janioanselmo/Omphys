@@ -408,3 +408,36 @@ def test_cells(value: Any, text: str) -> None:
 def test_manifest_path() -> None:
     assert manifest_path(Path("r")) == Path("r/manifest.json")
     assert manifest_path(Path("r/m.JSON")) == Path("r/m.JSON")
+
+
+def test_modal_mass_has_its_own_table_with_the_cumulative_share() -> None:
+    from omphys.application.use_cases.report_run import _results_section
+
+    def mode(number: int, factor: float) -> dict[str, Any]:
+        return {
+            "study": "modes",
+            "step": 1,
+            "physics": "solid",
+            "mode": number,
+            "frequency": 40.0 * number,
+            "participation_factor_y": factor,
+            "effective_mass_y": factor**2,
+            "free_mass_y": 24.5,
+            "total_mass": 25.0,
+            "mass_unit": "kg",
+            "participation_unit": "kg^0.5",
+        }
+
+    section = _results_section({"modes": [mode(1, -3.0), mode(2, 2.0)]})
+    modes, masses = section.tables
+    assert modes.header == ("study", "step", "physics", "mode", "frequency")
+    assert masses.header == (
+        "mode",
+        "participation y [kg^0.5]",
+        "effective mass y [kg]",
+        "cumulative y [%]",
+    )
+    assert masses.rows == (("1", "-3", "9", "36.00"), ("2", "2", "4", "52.00"))
+    assert "total mass 25 kg, free to move: y 24.5 kg" in masses.title
+    decay = {"study": "s", "step": 1, "physics": "heat", "mode": 1, "decay_rate": 0.5}
+    assert len(_results_section({"modes": [decay]}).tables) == 1

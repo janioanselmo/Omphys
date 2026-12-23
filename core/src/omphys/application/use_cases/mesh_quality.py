@@ -71,7 +71,7 @@ def inspect_mesh(
     try:
         quality = inspector.quality(validation.model, source, path.parent)
     except SimulationError as error:
-        return MeshQualityReport(validation, problems=(Problem(f"meshing: {error}"),))
+        return MeshQualityReport(validation, problems=(validation.failure(error, "meshing"),))
     return MeshQualityReport(validation, quality)
 
 

@@ -60,7 +60,7 @@ from omphys.application.ports.catalogs import (
     MaterialRepository,
     PhysicsCatalog,
 )
-from omphys.application.ports.documents import DocumentError, Location
+from omphys.application.ports.documents import DocumentError, Location, dotted
 from omphys.domain.coupling import CouplingInterface, CouplingSetup
 from omphys.domain.expressions import (
     COORDINATES,
@@ -228,10 +228,7 @@ class Problem:
     @property
     def field(self) -> str:
         """Location as a dotted path, e.g. ``physics.heat.boundary_conditions[0]``."""
-        text = ""
-        for part in self.location:
-            text += f"[{part}]" if isinstance(part, int) else f".{part}"
-        return text.lstrip(".")
+        return dotted(self.location)
 
     def __str__(self) -> str:
         """Return ``file:line: field: column N: message``, leaving out what is unknown.
@@ -1864,12 +1861,6 @@ def to_verification(
         problem found, located under ``verification``.
     """
     where: Location = ("verification",)
-    if model.mesh.refinements:
-        msg = (
-            "omphys verify halves only mesh.max_size at each level, so the zones of "
-            "mesh.refinements would keep their size and spoil the rates: remove them to verify"
-        )
-        return None, (Problem(msg, ("mesh", "refinements")),)
     if doc.physics is None:
         if len(model.physics) != 1:
             labels = ", ".join(str(p.label) for p in model.physics)

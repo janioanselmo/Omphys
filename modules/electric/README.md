@@ -36,18 +36,22 @@ conditions and sources may be expressions or tables in space and time (ADR 0015)
 
 `electrostatics` (ADR 0049, RF-14): −∇·(ε₀ε_r∇V) = ρ_v, field `electric_potential`
 (renamable, ADR 0035), material property `relative_permittivity` (required;
-constant, table or expression, ADR 0045; one that reads the potential or the time
+constant, table, expression, ADR 0045, or tensor, ADR 0048; one that reads the potential or the time
 goes to Newton's residual), source `space_charge_density` (C/m³), conditions
 `electric_potential`, `ground`, `zero_charge` (the default), `surface_charge_density`
 (C/m², on outer boundaries or interfaces) and `floating_potential` (a conductor at
 an unknown constant potential with a given `charge`, 0 C by default; solved by
-superposition with one LU factorisation, stationary steps, linear permittivity).
+superposition with one LU factorisation, stationary steps, linear permittivity), and
+`thin_dielectric_layer` on interfaces (`thickness`, `relative_permittivity`: the potential
+jumps, D_n = ε₀ε_l (V₁ − V₂)/d; its energy is `layer_energy`; stationary steps).
 Outputs: the consistent `charge` on every boundary (C, C/m, C/m²), derived fields
 `electric_field`, `electric_field_norm`, `electric_displacement`,
 `electric_energy_density`, region quantity `electric_energy` (½∫E·D), and the
 Maxwell capacitance matrix of the terminals named on the conditions (`terminal:
 <name>`; `<stem>_capacitance_matrix.csv` and `engine.matrices` in the manifest).
-Not yet: `thin_dielectric_layer`, forces. Theory: `docs/theory/electrostatics.md`.
+With `options: {maxwell_force: conductors}`, also the electrostatic force on each conductor
+(`maxwell_force_x`, `_y`, `_z`, N), from a volume integral of the Maxwell stress. Not yet: the
+force on dielectric bodies, open domains. Theory: `docs/theory/electrostatics.md`.
 
 ## Layout (ADR 0008)
 
@@ -55,9 +59,9 @@ Not yet: `thin_dielectric_layer`, forces. Theory: `docs/theory/electrostatics.md
 | --- | --- |
 | Manifest | `src/omphys_electric/manifest.py` |
 | Declarative physics description (domain) | `src/omphys_electric/domain/electric_currents.py`, `electrostatics.py` |
-| Weak form (FEniCSx) | `src/omphys_electric/infrastructure/fenicsx/formulation.py`, `electrostatics.py` |
+| Weak form (FEniCSx) | `src/omphys_electric/infrastructure/fenicsx/formulation.py`, `electrostatics.py`, `maxwell_force.py` |
 | Theory page and tutorial | `docs/theory/electric-currents.md`, `docs/theory/electrostatics.md` (main docs) |
-| Example | `examples/electric/busbar/` |
+| Examples | `examples/electric/busbar/`, `busbar_joint/`, `capacitor_fringing/` |
 | Tests | `tests/` (unit), `tests/integration/` (FEM) |
 | Entry points | `pyproject.toml`: `omphys.modules`, `omphys.physics`, `omphys.fenicsx` |
 

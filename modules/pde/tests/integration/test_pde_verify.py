@@ -8,6 +8,7 @@ L2 and H1 rates must reach ``p + 1`` and ``p``.
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,11 @@ convection: [{expression: "1e-3[1/s]*r"}, 1e-3 m/s]
 absorption: 2e-3 1/s
 source: 1e-3 mol/(m^3*s)"""
 
+ZONES = {
+    "edge": "{boundaries: fed, distance: 0.1 m, size: 0.03 m}",
+    "box": "{box: [[0.3 m, 0.3 m], [0.5 m, 0.6 m]], size: 0.03 m, transition: 0.2 m}",
+}
+
 CASES = {
     # name: space, fixed sides, coefficients, solution
     "linear": ("2d", "[xmin, ymin, ymax]", LINEAR, PLANE),
@@ -110,6 +116,27 @@ def test_verify_reaches_the_expected_rates(
     assert report.expected == (degree + 1, degree)
     assert report.ok, (report.l2_rate, report.h1_rate, errors)
     assert report.l2_rate < degree + 1.4  # pre-asymptotic meshes run a little fast
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize("zone", ["edge", "box"])
+def test_verify_with_local_refinement(
+    zone: str, degree: int, write_model: Callable[[str, str], Path]
+) -> None:
+    text = _model("linear", degree).replace(
+        "mesh: {max_size: 0.125 m}",
+        f"mesh: {{max_size: 0.125 m, refinements: {{zone: {ZONES[zone]}}}}}",
+    )
+    report = verify(write_model(f"verify_{zone}_{degree}", text))
+    assert report.solved, report.problems
+    unknowns = [level.unknowns for level in report.levels]
+    print(f"{zone} P{degree}: L2 {report.l2_rate:.2f}, H1 {report.h1_rate:.2f}, {unknowns}")
+    assert report.ok, (report.l2_rate, report.h1_rate, unknowns)
+    # If distance and transition shrank too, the L2 rates would read 2.6 and 3.9 at the edge.
+    assert report.l2_rate < degree + 1.4
+    # One family: the cells are halved everywhere, so there are four times as many each time.
+    for coarse, fine in pairwise(unknowns):
+        assert 3.4 < fine / coarse < 4.4
 
 
 def test_verify_refuses_by_region(write_model: Callable[[str, str], Path]) -> None:
