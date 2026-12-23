@@ -23,7 +23,9 @@ What it does now:
   and line (double-click it to go there), on its node of the tree and on every node above it
   (✖ error, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
   in its tooltip and accessible description); a problem of the node itself shows on top of
-  the form; the status bar sums up (`1 error (0.12 s)`); the markers go when it is fixed;
+  the form; the status bar sums up (`1 error (0.12 s)`); the markers go when it is fixed.
+  What only building the geometry finds (a CAD solid that is not in the file, a selector that
+  takes no face) appears there too, once the 3D view was updated;
 - **runs the model in the engine** (*Run → Run model*, F5): the model must have no error;
   a changed model is saved first; `omphys run` (or `omphys sweep`, for a model with a
   `sweep:` block) `--progress jsonl` starts as a separate process, natively, in the `Omphys`
@@ -56,7 +58,7 @@ mesh or the parameters change, or with *Update preview* (F6). It takes a second 
 model that does not validate yet (no material, physics or study, or a wrong one) is shown
 from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the view says
 *geometry only*; when the geometry itself is wrong, the view says why there is no preview,
-with the place in the file in the log. *Colour by*
+with the place in the file in the *Problems* panel. *Colour by*
 shows the regions, boundaries or interfaces; cells without a name are grey. The list under
 the view has every region, boundary and interface, and the outer faces (2D: edges) without a
 boundary name: selecting a name outlines its cells.
@@ -67,6 +69,12 @@ names (the `boundaries` of a condition, the `regions` of a material or a physics
 picked name is added to it, or taken out if it was there; a face gives its boundary (or its
 interface), a region cell or a face of a region gives the region. The field that has the
 keyboard focus is filled first. The names a form holds are outlined in the view.
+
+**Several faces.** With *Select rectangle* pressed, a drag draws a rectangle instead of turning
+the view. The faces (2D: edges) that lie wholly inside and are not hidden behind others are
+added to the field; none is taken out. Faces without a name are only listed in the log: click
+one to name it. For a field of regions, the regions of those faces are added. Press the button
+again to turn the view.
 
 **A face without a name.** Picking an outer face that has no boundary name, with a
 condition's form open, proposes a new boundary:
@@ -81,7 +89,16 @@ condition's form open, proposes a new boundary:
 
 A dialog asks the boundary's name (`face_<n>` by default); `geometry.boundaries` and the
 selector are written, with the file's comments kept, and the name goes into the field. A face
-between two solids is an interface, not a boundary: it is not proposed.
+between two solids is an interface, not a boundary: it is not proposed as one.
+
+**Interfaces.** The list under the view also has the *regions that touch, without an
+interface*: selecting a pair outlines the faces they share (2D: edges); double-click, or
+*Geometry → Name interfaces...* for all of them at once, offers names (`plate_insulation`) and
+writes `interfaces: {<name>: {between: [plate, insulation]}}`. A flow through an interface
+counts from the first region to the second. An interface is needed only for a condition or a
+result there, such as a contact resistance: without one a field goes on through the shared
+faces. Regions that do not share their faces (a gap, or solids that only lie against each other
+in a mesh file) are not in the list.
 
 **OpenGL.** The 3D view (VTK) needs OpenGL 3.2 or later. Before it draws for the first
 time, the GUI checks that in a separate process (`python -m omphys_gui.view3d.glprobe`), so
@@ -163,11 +180,16 @@ sweep](run-a-parameter-sweep.md)); it is there also when the model has none.
   parameter. Only the lines you edit change in the file: comments and order stay, and a
   comment at the end of a line moves with its parameter.
 
-F5 runs the whole sweep. The *Sweep* tab lists its points from the start (waiting, running, done,
-skipped because solved before, failed), and a solved point opens while the others run. At the end:
+F5 runs the whole sweep, several points at once: by default a fourth of the machine's logical
+processors (2 of 8), at most half of them, which is about its cores. *Run → Engine settings...*
+→ *Sweep points at once* changes it (`omphys sweep --jobs`); choose 1 for large models, since
+each point takes its own memory. When MPI processes are set and the points are left on
+*automatic*, the points are solved with MPI, one after another. The *Sweep* tab lists its points from the start (waiting, running, done,
+skipped because solved before, failed), and a solved point opens while the others run. With
+several points at once, a point shows only when it ends. At the end:
 
 - **the table** has the columns and values of the engine's `sweep.csv`, in SI units (points
-  count from 0, as in their folders). A failed point stays, with its message in the last
+  count from 0, as in their folders and in the status bar). A failed point stays, with its message in the last
   column; click on it to read it below the table. *Export CSV...* writes the table.
 - **the plot** shows one result against one parameter, with a curve for each value of another.
   With more parameters, choose the value kept for each. Where a point failed the curve has a
@@ -257,10 +279,12 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder) and no video export. XDMF files open in [ParaView](https://www.paraview.org) (reader *XDMF3*). Large
   results take a while to appear: the files are text (some 15 s for 400 000 cells).
-- **Sweeps:** the points run one after another (`omphys sweep --jobs` solves several at a
-  time).
-- **Picking:** one face or region per click; no selection by rectangle, and interfaces are
-  not proposed for an unnamed face between two solids.
+- **Sweeps:** the number of points at once follows this machine's processors, not the memory a
+  point needs nor what else is running.
+- **Picking:** faces without a name are named one at a time, also after a rectangle.
+- **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
+  scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and
+  *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
 - **Installer:** no Windows `.exe` with the GUI yet; it is installed with pip or uv.
 - **Tried on:** Windows 11 and Ubuntu 24.04 in CI (offscreen Qt, no real display). A machine
   without a dedicated GPU (Intel UHD) has OpenGL 4.5 or 4.6, enough for the 3D view; please
@@ -296,7 +320,9 @@ problem to report.
    panel shows an error with its line; double-click goes there. Undo the change: it goes.
 6. **3D view:** the geometry appears coloured by region (two seconds or so); *Colour by →
    Boundaries*; rotate with a drag; click a face: the status line says what was picked.
-   With a boundary condition's form open, the click adds its boundary to the field. The
+   With a boundary condition's form open, the click adds its boundary to the field. Press
+   *Select rectangle* and drag around the geometry: a rectangle shows while you drag, the
+   geometry does not turn, and the visible faces are added. The
    first log lines name the OpenGL found.
 7. **Engine:** *Run → Engine settings...*, then *Check engine*: the engine's version, and a
    warning only if it differs from the GUI's.
@@ -315,9 +341,14 @@ problem to report.
    beam swings.
 10. **Sweep:** open `examples/thermal/wall_sweep/model.yaml` and select *Sweep*: two parameters,
     12 points. Change a value, move `L` above `k`: the YAML tab keeps the comments. Undo both
-    and press F5: the points turn to *done* one by one, then the plot shows the temperature
+    and press F5: the points turn to *done*, two or more at a time, then the plot shows the temperature
     against `L` with three curves. Double-click on a row: that point's results open.
-11. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
+11. **Interfaces:** open `examples/thermal/layered_plate/model.yaml`; under the 3D view, *plate |
+    insulation* is among the regions that touch: double-click, accept the name, and the YAML tab
+    has the interface.
+12. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
+    sideways (say which resolution and scaling you use).
+13. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).
 
