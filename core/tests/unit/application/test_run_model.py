@@ -25,6 +25,7 @@ from omphys.application.use_cases.run_model import (
     model_fingerprint,
     run_model,
 )
+from omphys.application.use_cases.sweep_model import scalar_results
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
@@ -152,6 +153,33 @@ def _run(
         core_version="9.9.9",
         clock=Clock(),
     )
+
+
+def test_a_field_says_its_study_step_and_files(model_file: Path, tmp_path: Path) -> None:
+    class Placed(Solver):
+        def solve(
+            self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path
+        ) -> SolveResult:
+            opened = (output_dir / "main_step2_heat.xdmf",)
+            field = FieldSummary("heat", "temperature", "K", 1.0, 2.0, 60.0, "main", 2, opened)
+            return SolveResult((*opened, output_dir / "main_step2_heat.h5"), (field,))
+
+    manifest = _run(model_file, tmp_path / "out", solver=Placed()).manifest
+    assert manifest["fields"] == [
+        {
+            "study": "main",
+            "step": 2,
+            "physics": "heat",
+            "name": "temperature",
+            "unit": "K",
+            "min": 1.0,
+            "max": 2.0,
+            "time": 60.0,
+            "files": [str(tmp_path / "out" / "main_step2_heat.xdmf")],
+        }
+    ]
+    # The names of a sweep's results do not change (ADR 0031).
+    assert "field.heat.temperature.max" in scalar_results(manifest)
 
 
 def test_success_writes_the_manifest(model_file: Path, tmp_path: Path) -> None:

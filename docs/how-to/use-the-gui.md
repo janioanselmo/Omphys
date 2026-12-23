@@ -40,6 +40,10 @@ What it does now:
   clipped, sliced or deformed by the displacement, with its unit on the colour bar; plots
   over a line and of the probes, tables of the flows, reactions and modes, all exported as
   CSV; and animations of the steps and of the mode shapes (see [The results](#the-results));
+- edits and runs **sensitivity studies**, and draws their indices (see
+  [Sensitivity studies](#sensitivity-studies));
+- **undoes and redoes** any change of the model (*Edit → Undo*, Ctrl+Z), made in a form, the
+  3D view or the YAML tab, one step each; the steps start again when another model is opened;
 - keeps a **Log** of what it did.
 
 ## The geometry and the 3D view
@@ -72,8 +76,7 @@ keyboard focus is filled first. The names a form holds are outlined in the view.
 
 **Several faces.** With *Select rectangle* pressed, a drag draws a rectangle instead of turning
 the view. The faces (2D: edges) that lie wholly inside and are not hidden behind others are
-added to the field; none is taken out. Faces without a name are only listed in the log: click
-one to name it. For a field of regions, the regions of those faces are added. Press the button
+added to the field; none is taken out. For a field of regions, the regions of those faces are added. Press the button
 again to turn the view.
 
 **A face without a name.** Picking an outer face that has no boundary name, with a
@@ -90,6 +93,18 @@ condition's form open, proposes a new boundary:
 A dialog asks the boundary's name (`face_<n>` by default); `geometry.boundaries` and the
 selector are written, with the file's comments kept, and the name goes into the field. A face
 between two solids is an interface, not a boundary: it is not proposed as one.
+
+**Naming several faces.** Select them with a rectangle, or in the list under the view (*Unnamed
+faces*, with Ctrl or Shift), and press *Name faces...*. The dialog offers:
+
+- **one boundary with all of them**, when one plane or box takes exactly those faces, or for the
+  sides of a primitive. Otherwise it says which other faces would come along: a boundary of a CAD
+  or STL file has a single selector;
+- **a boundary for each**, numbered after the name you type (`side_1`, `side_2`...). Any name can
+  be changed in the table, and a face left out.
+
+The names go into the form's field of boundaries, if it has one. A single *Undo* takes everything
+back.
 
 **Interfaces.** The list under the view also has the *regions that touch, without an
 interface*: selecting a pair outlines the faces they share (2D: edges); double-click, or
@@ -201,6 +216,34 @@ A sweep never adds `vtk` to the model by itself, as every point would write its 
 them a point shows its tables and probe plots; to see the fields, write
 `output: {formats: [xdmf, vtk]}` in the model and run the sweep again.
 
+## Sensitivity studies
+
+A [sensitivity study](run-a-sensitivity-study.md) solves the model for random values of its
+uncertain parameters and says how much each one matters. *Run → New sensitivity study* writes a
+file beside the model (`uq.yaml`) and opens the *Sensitivity* tab; *Open sensitivity study...*
+opens one of the same model. The model file does not change.
+
+- **Study:** the method, the number of samples (the arrows go through the powers of 2 that Sobol
+  needs), the seed, the results analysed and the uncertain parameters. *Add* lists those the
+  model declares, each starting 10 % to either side of its value: that is only a start, write the
+  range you know. The values have units, and may be `$k` or `$(0.1*k)`. Changing the distribution
+  keeps about the same range. Comments and entries the form does not show (`confidence`,
+  `resamples`) stay in the file.
+- **Runs:** the number of runs shows above the form and on the *Run study* button before
+  anything starts. Problems show there too, in place of the number, and beside the parameter's
+  name. The button saves the study and the model; as many samples are solved at once as points
+  of a sweep. An interrupted study goes on where it stopped when it is run again.
+- **Samples:** the points of a sweep, with their states, table and plot (without lines, since the
+  samples are random).
+- **Indices:** for each result, bars for each parameter, the most important first: `S1` and `ST`
+  for Sobol, `mu*` and `sigma` for Morris, with the confidence intervals the engine gives. *Table*
+  lists all the indices, those of pairs included, and *Export CSV...* writes them; `uq.csv` in the
+  results folder has those of every result. *Run → Open results...* opens a `uq.json`.
+
+The engine needs SALib. Without it the study ends at once and the *Indices* page shows the engine's
+message, with the command that installs it: run that where the engine is (in WSL, for the engine
+in WSL).
+
 ## The engine
 
 *Run → Engine settings...* says how to reach the engine: the engine file an installer
@@ -281,7 +324,9 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   results take a while to appear: the files are text (some 15 s for 400 000 cells).
 - **Sweeps:** the number of points at once follows this machine's processors, not the memory a
   point needs nor what else is running.
-- **Picking:** faces without a name are named one at a time, also after a rectangle.
+- **Picking:** one name for several faces of a CAD or STL file needs a plane or a box that takes
+  only them; otherwise each gets its own.
+- **Sensitivity studies:** *Undo* is for the model, not for the study's form.
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and
   *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
@@ -302,7 +347,7 @@ the last lines it printed.
 
 ## Try the preview: a short manual check
 
-About 15 minutes, on the machine where the GUI will be used (a notebook with integrated
+About 20 minutes, on the machine where the GUI will be used (a notebook with integrated
 graphics included). Each step says what to expect; a step that does not do that is a
 problem to report.
 
@@ -346,15 +391,21 @@ problem to report.
 11. **Interfaces:** open `examples/thermal/layered_plate/model.yaml`; under the 3D view, *plate |
     insulation* is among the regions that touch: double-click, accept the name, and the YAML tab
     has the interface.
-12. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
+12. **Several faces:** in the same model press *Select rectangle*, drag around the whole geometry
+    and press *Name faces...*: choose the numbered series and accept. The list under the view
+    has the new boundaries. Ctrl+Z once: all of them go.
+13. **Sensitivity study** (the engine needs SALib): open `examples/thermal/wall_sweep/model.yaml`,
+    *Run → New sensitivity study*, *Add* `k` and `h`: 30 runs. Press *Run study*: the samples turn
+    to *done*, then the bars show `h` above `k` for the temperature.
+14. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
     sideways (say which resolution and scaling you use).
-13. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
+15. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).
 
 ## Keyboard
 
-Every action has a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Q), the panels can be
+Every action has a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q), the panels can be
 reached with Tab, and every widget has an accessible name. Problems carry an icon and the
 word `error`, `warning` or `note`, never a colour alone.
 

@@ -191,8 +191,9 @@ need to reproduce and trust the run (abridged):
     "solve_s": 0.801
   },
   "fields": [
-    {"physics": "heat", "name": "temperature", "unit": "K",
-     "min": 427.92386934673306, "max": 473.15}
+    {"study": "steady", "step": 1, "physics": "heat", "name": "temperature", "unit": "K",
+     "min": 427.92386934673306, "max": 473.15,
+     "files": ["examples/thermal/steel_wall/results/steel_wall/steady_heat.xdmf"]}
   ],
   "files": ["examples/thermal/steel_wall/results/steel_wall/steady_heat.xdmf", "..."]
 }

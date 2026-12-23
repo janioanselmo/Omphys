@@ -113,7 +113,7 @@ def test_cad_lists_the_groups_of_a_mesh_file(monkeypatch: pytest.MonkeyPatch) ->
     from omphys.infrastructure.gmsh.meshfile import MeshGroup
 
     groups = (MeshGroup(2, 1, "Steel", 400), MeshGroup(1, 2, "", 20))
-    monkeypatch.setattr(main, "mesh_groups", lambda path: groups)
+    monkeypatch.setattr(main, "mesh_groups", lambda path, cell_data: groups)
     result = runner.invoke(app, ["cad", "wall.msh"])
     assert result.exit_code == 0, result.output
     assert "Physical groups (2):" in result.stdout
@@ -125,7 +125,7 @@ def test_cad_lists_the_groups_of_a_mesh_file(monkeypatch: pytest.MonkeyPatch) ->
 def test_mesh_groups_check_the_file_before_gmsh(tmp_path: Path) -> None:
     from omphys.infrastructure.gmsh.meshfile import mesh_groups
 
-    with pytest.raises(SimulationError, match=r"expected a Gmsh .msh file"):
-        mesh_groups(tmp_path / "wall.vtk")
+    with pytest.raises(SimulationError, match=r"expected a mesh file \.msh"):
+        mesh_groups(tmp_path / "wall.cdb")
     with pytest.raises(SimulationError, match="file not found"):
         mesh_groups(tmp_path / "wall.msh")

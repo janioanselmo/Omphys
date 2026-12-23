@@ -57,7 +57,8 @@ def test_valid_source_is_parsed(tmp_path: Path, msh: Path) -> None:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"mesh": "wall.vtk"}, "expected a Gmsh .msh file"),
+        ({"mesh": "wall.cdb"}, "expected a mesh file .msh, .inp, .vtk, .vtu, got '.cdb'"),
+        ({"cell_data": "material"}, "geometry.source.cell_data"),
         ({"mesh": "missing.msh"}, "file not found"),
         ({"unit": "s"}, "geometry.source.unit"),
         ({"regions": {"shell": "Shell"}}, "names undeclared regions: shell"),
@@ -74,3 +75,13 @@ def test_invalid_sources(change: dict[str, Any], message: str, tmp_path: Path, m
 def test_mesher_sends_mesh_sources_to_the_reader(tmp_path: Path) -> None:
     with pytest.raises(SimulationError, match="file not found"):
         GmshMesher().mesh(_model(tmp_path), {"mesh": "nothing.msh"}, tmp_path)
+
+
+def test_a_file_of_another_program_needs_its_unit(tmp_path: Path) -> None:
+    (tmp_path / "wall.inp").write_text("*NODE\n", encoding="utf-8")
+    model = _model(tmp_path)
+    with pytest.raises(SimulationError, match=r"unit is required for a \.inp file") as caught:
+        parse_mesh_source(model, {"mesh": "wall.inp"}, tmp_path)
+    assert caught.value.location == ("geometry", "source")
+    spec = parse_mesh_source(model, {"mesh": "wall.inp", "unit": "mm"}, tmp_path)
+    assert spec.scale == pytest.approx(1e-3)

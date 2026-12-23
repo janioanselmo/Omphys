@@ -308,9 +308,11 @@ class PlotPanel(TablePanel):
         """Whether the plot is shown, not its table."""
         return self._canvas is not None and self.stack.currentWidget() is self._canvas
 
+    def _can_draw(self) -> bool:
+        return self.plot is not None and len(self.plot.x) > 1
+
     def _choose(self) -> None:
-        plot = self.plot
-        can = plot is not None and len(plot.x) > 1 and self._make_canvas()
+        can = self._can_draw() and self._make_canvas()
         self.table_button.setEnabled(can)
         if can and not self.table_button.isChecked():
             self.stack.setCurrentWidget(self._canvas)
@@ -336,9 +338,8 @@ class PlotPanel(TablePanel):
             self.stack.addWidget(self._canvas)
         return self._canvas is not None
 
-    def _draw(self) -> None:
-        plot = self.plot
-        assert plot is not None
+    def _clean_axes(self) -> tuple[Any, tuple[str, ...], str, str, str]:
+        """Start a drawing: the axes, the series' colours, and those of text, notes and paper."""
         palette = self.palette()
         base = palette.color(QPalette.ColorRole.Base)
         dark = base.lightness() < 128
@@ -350,14 +351,26 @@ class PlotPanel(TablePanel):
         axes = self.axes = figure.add_subplot()
         self._cursor = None
         axes.set_facecolor(base.name())
-        for curve, colour in zip(plot.curves, DARK if dark else LIGHT, strict=False):
+        axes.tick_params(colors=soft)
+        axes.grid(visible=True, color="#303030" if dark else "#e7e7e7", linewidth=0.8)
+        axes.set_axisbelow(True)
+        for side, spine in axes.spines.items():
+            spine.set_visible(side in ("left", "bottom"))
+            spine.set_color("#474747" if dark else "#c2c2c2")
+        return axes, DARK if dark else LIGHT, ink, soft, base.name()
+
+    def _draw(self) -> None:
+        plot = self.plot
+        assert plot is not None
+        axes, colours, ink, soft, paper = self._clean_axes()
+        for curve, colour in zip(plot.curves, colours, strict=False):
             axes.plot(
                 plot.x,
                 curve.y,
                 color=colour,
-                linewidth=1.8,
-                marker="o" if len(plot.x) <= MARKED else None,
-                markersize=5,
+                linewidth=1.8 if plot.joined else 0.0,
+                marker="o" if len(plot.x) <= MARKED or not plot.joined else None,
+                markersize=5 if len(plot.x) <= MARKED else 3,
                 label=curve.label,
             )
         axes.set_title(plot.title, color=ink, fontsize=10)
@@ -366,17 +379,11 @@ class PlotPanel(TablePanel):
         unit = f"({display_unit(plot.y_unit)})" if plot.y_unit else ""
         axes.set_ylabel(unit if long else plot.y_label, color=soft)
         axes.ticklabel_format(useOffset=False)
-        axes.tick_params(colors=soft)
-        axes.grid(visible=True, color="#303030" if dark else "#e7e7e7", linewidth=0.8)
-        axes.set_axisbelow(True)
-        for side, spine in axes.spines.items():
-            spine.set_visible(side in ("left", "bottom"))
-            spine.set_color("#474747" if dark else "#c2c2c2")
         low, high = self.limits or self._ends(plot)
         margin = 0.05 * (high - low)
         axes.set_ylim(low - margin, high + margin)
         if len(plot.curves) > 1:
-            axes.legend(fontsize="small", labelcolor=ink, facecolor=base.name(), framealpha=0.8)
+            axes.legend(fontsize="small", labelcolor=ink, facecolor=paper, framealpha=0.8)
         self._canvas.draw_idle()
 
     @staticmethod
