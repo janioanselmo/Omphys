@@ -1,4 +1,4 @@
-"""Make the results the GUI's tests read: four examples solved on coarse meshes, two sweeps.
+"""Make the results the GUI's tests read: four examples solved on coarse meshes, sweeps, studies.
 
 Run it where the FEM engine is: ``python gui/tests/data/make_results.py [model ...]`` (all of
 them by default). It writes one folder per model here, with the manifest, the VTK files and
@@ -53,6 +53,33 @@ SWEEPS: dict[str, tuple[tuple[str, str], ...]] = {
 """Sweeps of ``examples/thermal/wall_sweep``, with what is changed; their progress is kept too."""
 
 
+STUDIES: dict[str, str] = {
+    "wall_sobol": """\
+uq_version: 1
+model: model.yaml
+method: sobol
+samples: 8
+second_order: true
+parameters:
+  k: {type: uniform, min: 10 W/(m*K), max: 20 W/(m*K)}
+  h: {type: uniform, min: 20 W/(m^2*K), max: 80 W/(m^2*K)}
+results: ["probe.*", "boundary.heat.heat_flow.*", "domain.*"]
+""",
+    "wall_morris": """\
+uq_version: 1
+model: model.yaml
+method: morris
+samples: 4
+parameters:
+  k: {type: uniform, min: 10 W/(m*K), max: 20 W/(m*K)}
+  h: {type: uniform, min: 20 W/(m^2*K), max: 80 W/(m^2*K)}
+  T_hot: {type: normal, mean: 200 degC, std: 5 K, min: 190 degC, max: 210 degC}
+results: ["probe.*", "boundary.heat.heat_flow.*"]
+""",
+}
+"""Sensitivity studies of ``examples/thermal/wall_sweep`` (they need SALib, ``omphys[uq]``)."""
+
+
 def keep(source: Path, target: Path) -> None:
     """Copy what the GUI reads of a results folder."""
     target.mkdir()
@@ -87,6 +114,29 @@ def solve_sweep(name: str, changes: tuple[tuple[str, str], ...]) -> None:
         shutil.copyfile(events, HERE / name / "progress.jsonl")
 
 
+def solve_study(name: str, text: str) -> None:
+    """Run a sensitivity study and keep its tables and its progress events, not its samples."""
+    from omphys.interfaces.uq import sensitivity
+
+    with tempfile.TemporaryDirectory() as folder:
+        shutil.copyfile(
+            EXAMPLES / "thermal" / "wall_sweep" / "model.yaml", Path(folder) / "model.yaml"
+        )
+        study = Path(folder) / "uq.yaml"
+        study.write_text(text, encoding="utf-8")
+        events = Path(folder) / "progress.jsonl"
+        with events.open("w", encoding="utf-8") as stream:
+            report = sensitivity(study, progress=progress_stream(stream))
+        if not report.ok or report.output_dir is None:
+            raise SystemExit(f"{name}: {report.problems}")
+        target = HERE / name
+        shutil.rmtree(target, ignore_errors=True)
+        target.mkdir()
+        for file in ("uq.json", "uq.csv", "sweep.json", "sweep.csv"):
+            shutil.copyfile(report.output_dir / file, target / file)
+        shutil.copyfile(events, target / "progress.jsonl")
+
+
 def main(wanted: list[str]) -> None:
     """Solve the models (all of them if none is named) and keep what the GUI reads."""
     for example, changes in MODELS.items():
@@ -110,6 +160,9 @@ def main(wanted: list[str]) -> None:
     for name, changes in SWEEPS.items():
         if not wanted or name in wanted:
             solve_sweep(name, changes)
+    for name, study in STUDIES.items():
+        if not wanted or name in wanted:
+            solve_study(name, study)
 
 
 if __name__ == "__main__":

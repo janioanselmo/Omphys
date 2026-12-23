@@ -11,7 +11,12 @@ from typing import Any
 from omphys.application.dto.convert import Problem
 from omphys.application.dto.parameters import resolve_parameters
 from omphys.application.dto.uq import StudyDoc, read_study_file, to_study
-from omphys.application.ports.documents import DocumentError, DocumentReader, SourceDocument
+from omphys.application.ports.documents import (
+    DocumentError,
+    DocumentParser,
+    DocumentReader,
+    SourceDocument,
+)
 from omphys.application.ports.progress import NullProgress, ProgressReporter
 from omphys.application.ports.sensitivity import (
     SensitivityEngine,
@@ -79,6 +84,113 @@ class SensitivityReport:
     def ok(self) -> bool:
         """Whether indices were computed without a problem."""
         return bool(self.indices) and not self.problems
+
+
+@dataclass(frozen=True, slots=True)
+class StudyCheck:
+    """Result of :func:`check_study`: a study that can run, or what is wrong with it.
+
+    Parameters
+    ----------
+    origin : str
+        The study file.
+    problems : tuple of Problem, optional
+        Everything found. ``problem.origin`` tells the study from the model it names.
+    study : SensitivityStudy or None, optional
+        The study, with its values in SI; ``None`` when there are problems.
+    document : StudyDoc or None, optional
+        The study as written, given with ``study``.
+    model : Path or None, optional
+        The model file it names, once the study's shape is right.
+    """
+
+    origin: str
+    problems: tuple[Problem, ...] = ()
+    study: SensitivityStudy | None = None
+    document: StudyDoc | None = None
+    model: Path | None = None
+
+    @property
+    def ok(self) -> bool:
+        """Whether the study has no problem."""
+        return self.study is not None
+
+    @property
+    def runs(self) -> int:
+        """How many times the model would be solved; 0 for a study with problems."""
+        return 0 if self.study is None else self.study.size
+
+
+def check_study(path: Path, reader: DocumentReader) -> StudyCheck:
+    """Check a study file and its values against the model it names, without running it.
+
+    The model is read only for its parameters: check the rest of it with
+    :func:`~omphys.application.use_cases.validate_model.validate_model`.
+
+    Parameters
+    ----------
+    path : Path
+        The study file.
+    reader : DocumentReader
+        Reads the study and the model.
+    """
+    try:
+        source = reader.read(path)
+    except DocumentError as error:
+        return StudyCheck(str(path), (_unreadable(error, str(path)),))
+    return _check(source, path.parent, reader.read)
+
+
+def check_study_text(
+    text: str,
+    base_folder: Path,
+    origin: str,
+    model_text: str | None,
+    parser: DocumentParser,
+    reader: DocumentReader,
+) -> StudyCheck:
+    """Check a study given as text, such as an editor's buffer (as :func:`check_study`).
+
+    Parameters
+    ----------
+    text : str
+        The study.
+    base_folder : Path
+        The folder the study belongs to: ``model`` is relative to it.
+    origin : str
+        Name of the study in the problems.
+    model_text : str or None
+        The model's text, when it is being edited too; ``None``: the file is read.
+    parser, reader : DocumentParser, DocumentReader
+        Parse the texts, and read the model's file.
+    """
+    try:
+        source = parser.parse(text, origin)
+    except DocumentError as error:
+        return StudyCheck(origin, (_unreadable(error, origin),))
+    if model_text is None:
+        return _check(source, base_folder, reader.read)
+    return _check(source, base_folder, lambda path: parser.parse(model_text, str(path)))
+
+
+def _check(
+    source: SourceDocument, folder: Path, read_model: Callable[[Path], SourceDocument]
+) -> StudyCheck:
+    origin = source.origin
+    file, problems = read_study_file(source.data, folder)
+    if file is None:
+        return StudyCheck(origin, _located(problems, source))
+    try:
+        model = read_model(file.model)
+    except DocumentError as error:
+        return StudyCheck(origin, (_unreadable(error, str(file.model)),), model=file.model)
+    resolution = resolve_parameters(model.data)
+    if resolution.problems:
+        return StudyCheck(origin, _located(resolution.problems, model), model=file.model)
+    study, problems = to_study(file.document, {p.name: p.value for p in resolution.declared})
+    if study is None:
+        return StudyCheck(origin, _located(problems, source), model=file.model)
+    return StudyCheck(origin, (), study, file.document, file.model)
 
 
 class _UntilDone:
@@ -165,29 +277,16 @@ def _run(
     events: ProgressReporter,
 ) -> SensitivityReport:
     origin = str(path)
-    try:
-        source = reader.read(path)
-    except DocumentError as error:
-        return SensitivityReport(origin, (_unreadable(error, origin),))
-    file, problems = read_study_file(source.data, path.parent)
-    if file is None:
-        return SensitivityReport(origin, _located(problems, source))
-    try:
-        model = reader.read(file.model)
-    except DocumentError as error:
-        return SensitivityReport(origin, (_unreadable(error, str(file.model)),))
-    resolution = resolve_parameters(model.data)
-    if resolution.problems:
-        return SensitivityReport(origin, _located(resolution.problems, model))
-    study, problems = to_study(file.document, {p.name: p.value for p in resolution.declared})
-    if study is None:
-        return SensitivityReport(origin, _located(problems, source))
+    check = check_study(path, reader)
+    study, document, model = check.study, check.document, check.model
+    if study is None or document is None or model is None:
+        return SensitivityReport(origin, check.problems)
     try:
         library = engine.version()
         design = engine.design(study)
     except SensitivityUnavailableError as error:
         return SensitivityReport(origin, (Problem(str(error)),))
-    runs = solve(file.model, folder, study.sweep(design), _UntilDone(events))
+    runs = solve(model, folder, study.sweep(design), _UntilDone(events))
     if runs.problems or not runs.points:
         return SensitivityReport(origin, runs.problems, output_dir=folder, sweep=runs)
     indices, entries, warnings, wrong = _analyse(study, design, runs, engine)
@@ -198,7 +297,7 @@ def _run(
     summary = {
         "omphys_version": core_version,
         "library": library,
-        "study": {"file": origin, **_describe(study, file.document)},
+        "study": {"file": origin, **_describe(study, document)},
         "model": runs.summary.get("model", {}),
         "runs": {
             "size": study.size,

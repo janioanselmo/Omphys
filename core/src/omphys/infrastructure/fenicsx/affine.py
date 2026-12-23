@@ -49,6 +49,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
 
 
@@ -231,7 +232,10 @@ def keep_affine(newton: NewtonSolver) -> AffineResidual | None:
     """Make ``newton`` keep its matrix and load if its residual is affine; else leave it, ``None``.
 
     For the solver of one field with a UFL residual: not a block one, nor one with
-    non-local terms or a periodic constraint.
+    non-local terms or a periodic constraint, nor one whose preconditioner is set up
+    around each solve (a field split). A near-null space is no obstacle: it is
+    attached to the solver's matrix once, stays with it when it is assembled again,
+    and changes only the multigrid built from it, which is kept as the matrix is.
     """
     import ufl
     from ufl.algorithms import expand_derivatives
@@ -241,7 +245,7 @@ def keep_affine(newton: NewtonSolver) -> AffineResidual | None:
         or newton.jacobians
         or newton.update is not None
         or newton.constraint is not None
-        or newton.preconditioner is not None
+        or not (newton.preconditioner is None or isinstance(newton.preconditioner, NearNullspace))
     ):
         return None
     u = newton.u

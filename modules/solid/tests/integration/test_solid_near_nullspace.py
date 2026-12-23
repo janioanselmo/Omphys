@@ -10,13 +10,18 @@ A clamped 4 x 1 (x 1) m bar under an end load, solved through the backend. Check
   the scale of the body or its distance from the origin;
 - on an axisymmetric model the axial translation, its only rigid motion, is not enough:
   the plane rotation and the radial translation are needed too;
-- the hyperelastic Newton path attaches them too; the direct solver gets none.
+- the hyperelastic Newton path attaches them too; the direct solver gets none;
+- transient steps, quasi-static and with inertia, linear and hyperelastic, and with a periodic
+  constraint: fewer iterations, bounded under refinement, and the direct solver's field;
+- the attached modes put neither themselves nor the Newton problem in a reference cycle.
 
 Each check also holds under ``mpirun -n 2``.
 """
 
 from __future__ import annotations
 
+import gc
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -169,6 +174,133 @@ def test_newton_attaches_the_modes(
     print(f"Newton: {newton} with the modes, {plain} without")
     assert newton.iterations == plain.iterations
     assert newton.linear_iterations < plain.linear_iterations
+
+
+TIES = """\
+constraints:
+  across: {type: periodic, source: bottom, target: top, translation: [0 m, 1 m]}
+materials:
+"""
+
+
+def _transient(h: float, solver: str, law: str, dynamic: bool, periodic: bool = False) -> str:
+    """Return the 2D P1 bar loaded suddenly, over three steps."""
+    text = _text(2, h, 1, solver, law)
+    text = text.replace("type: stationary,", "type: transient, span: {end: 0.03 s, step: 0.01 s},")
+    text = text.replace("poissons_ratio: 0.3", "poissons_ratio: 0.3, density: 1000 kg/m^3")
+    if dynamic:
+        text = text.replace("    discretization:", "    dynamics: dynamic\n    discretization:")
+    if periodic:
+        text = text.replace("materials:\n", TIES)
+        text = text.replace("[left, right]", "[left, right, bottom, top]")
+        text = text.replace("right: xmax", "right: xmax, bottom: ymin, top: ymax")
+    return text
+
+
+@pytest.fixture
+def step_iterations(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Krylov iterations of every step of the linear steppers."""
+    from omphys.infrastructure.fenicsx.transient import GeneralizedAlphaStepper, ThetaStepper
+
+    seen: list[int] = []
+    advance, solve = ThetaStepper.advance, GeneralizedAlphaStepper._solve
+
+    def advanced(self: Any, *args: Any) -> Any:
+        state = advance(self, *args)
+        seen.append(self.operators[-1].solver.getIterationNumber())
+        return state
+
+    def solved(self: Any, solver: Any, at: float) -> None:
+        solve(self, solver, at)
+        if self.operator is not None:  # not the initial acceleration
+            seen.append(solver.getIterationNumber())
+
+    monkeypatch.setattr(ThetaStepper, "advance", advanced)
+    monkeypatch.setattr(GeneralizedAlphaStepper, "_solve", solved)
+    return seen
+
+
+@pytest.mark.parametrize("periodic", [False, True], ids=["free", "periodic"])
+@pytest.mark.parametrize("dynamic", [False, True], ids=["quasi-static", "dynamic"])
+def test_linear_transient_steps_attach_the_modes(
+    dynamic: bool,
+    periodic: bool,
+    step_iterations: list[int],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    most = []
+    for h in (0.2, 0.1, 0.05):
+        texts = [_transient(h, s, "", dynamic, periodic) for s in ("direct", "iterative")]
+        direct, _ = _solve(write_model("direct", texts[0]), shared_dir)
+        step_iterations.clear()
+        path = write_model("iterative", texts[1])
+        u, _ = _solve(path, shared_dir)
+        assert _difference(u, direct) < 1e-6
+        assert len(step_iterations) == (3 if dynamic else 4)  # quasi-static: the start too
+        most.append(max(step_iterations))
+    step_iterations.clear()
+    monkeypatch.setattr(SolidFenicsxFormulation, "near_nullspace", lambda *_: None)
+    _solve(path, shared_dir)
+    without = max(step_iterations)
+    print(f"dynamic {dynamic}, periodic {periodic}: {most} iterations a step, {without} without")
+    assert max(most) <= 15
+    if not periodic:  # a strip tied across cannot turn: the constants alone serve it well
+        assert most[-1] < without
+
+
+@pytest.mark.parametrize("dynamic", [False, True], ids=["quasi-static", "dynamic"])
+def test_newton_transient_steps_attach_the_modes(
+    dynamic: bool,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    law = "saint_venant_kirchhoff"
+    direct, _ = _solve(write_model("direct", _transient(0.05, "direct", law, dynamic)), shared_dir)
+    path = write_model("iterative", _transient(0.05, "iterative", law, dynamic))
+    u, newton = _solve(path, shared_dir)
+    assert _difference(u, direct) < 1e-6
+    monkeypatch.setattr(SolidFenicsxFormulation, "near_nullspace", lambda *_: None)
+    _, plain = _solve(path, shared_dir)
+    print(f"dynamic {dynamic}: {newton} with the modes, {plain} without")
+    assert newton.iterations == plain.iterations
+    assert newton.linear_iterations <= 15 * newton.iterations
+    assert newton.linear_iterations < plain.linear_iterations
+
+
+@pytest.mark.parametrize("dynamic", [False, True], ids=["quasi-static", "dynamic"])
+def test_the_modes_and_the_newton_problem_are_freed_without_the_cycle_collector(
+    dynamic: bool,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Their destruction is collective, and the collector runs at other moments on each process."""
+    problems: list[Any] = []
+    attached: list[Any] = []
+    configure = NearNullspace.configure
+
+    def recorded(self: Any, problem: Any) -> None:
+        configure(self, problem)
+        problems.append(weakref.ref(problem))
+        attached.append(weakref.ref(self))
+
+    monkeypatch.setattr(NearNullspace, "configure", recorded)
+    text = _transient(0.2, "iterative", "saint_venant_kirchhoff", dynamic)
+    path = write_model("freed", text)
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        solution = _solve(path, shared_dir)
+        assert problems
+        assert all(problem() is None for problem in problems), "a problem is in a cycle"
+        assert all(modes() is None for modes in attached), "the modes are in a cycle"
+        del solution
+    finally:
+        if collecting:
+            gc.enable()
 
 
 @pytest.mark.parametrize("dim", [2, 3])

@@ -548,6 +548,24 @@ def test_adaptive_problems_are_located(adaptive: Any, message: str) -> None:
     assert message in messages(run(_adaptive(adaptive)))
 
 
+@pytest.mark.parametrize("name", ["backtracking", "basic"])
+def test_line_search_reaches_the_step(name: str) -> None:
+    data = base()
+    data["studies"]["main"]["steps"][0]["solver"] = {"line_search": name}
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.studies[0].steps[0].solver.line_search.value == name
+
+
+def test_a_wrong_line_search_is_located() -> None:
+    data = base()
+    data["studies"]["main"]["steps"][0]["solver"] = {"line_search": "bt"}
+    text = messages(run(data))
+    assert "studies.main.steps[0]" in text and "solver.line_search" in text
+    assert "'backtracking' or 'basic'" in text
+
+
 def test_schema_rules() -> None:
     data = base()
     data["materials"]["copper"] = {"regions": ["slab"]}

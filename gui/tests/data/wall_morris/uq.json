@@ -1,0 +1,241 @@
+{
+  "omphys_version": "1.0.0",
+  "library": "SALib 1.6.0",
+  "study": {
+    "file": "/tmp/tmpknl83ljx/uq.yaml",
+    "method": "morris",
+    "samples": 4,
+    "seed": 1,
+    "levels": 4,
+    "confidence": 0.95,
+    "resamples": 1000,
+    "failed_samples": "stop",
+    "parameters": {
+      "k": {
+        "type": "uniform",
+        "min": {
+          "value": 10.0,
+          "unit": "W/(m*K)"
+        },
+        "max": {
+          "value": 20.0,
+          "unit": "W/(m*K)"
+        }
+      },
+      "h": {
+        "type": "uniform",
+        "min": {
+          "value": 20.0,
+          "unit": "W/(m^2*K)"
+        },
+        "max": {
+          "value": 80.0,
+          "unit": "W/(m^2*K)"
+        }
+      },
+      "T_hot": {
+        "type": "normal",
+        "mean": {
+          "value": 473.15,
+          "unit": "K"
+        },
+        "std": {
+          "value": 5.0,
+          "unit": "K"
+        },
+        "min": {
+          "value": 463.15,
+          "unit": "K"
+        },
+        "max": {
+          "value": 483.15,
+          "unit": "K"
+        }
+      }
+    }
+  },
+  "model": {
+    "name": "wall_sweep",
+    "file": "/tmp/tmpknl83ljx/model.yaml",
+    "sha256": "8f04ed5bfe6d6cf69fc265c0c5e9d5b720a5f4bb411caa0d5dc0b8e0ed34dd5c",
+    "source_sha256": "2241a35825c72564e625230b46fccfee4348daca0f9fe6501cf44c811cffc949"
+  },
+  "runs": {
+    "size": 16,
+    "block": 4,
+    "counts": {
+      "done": 16,
+      "skipped": 0,
+      "failed": 0
+    }
+  },
+  "results": {
+    "probe.cooled.heat.temperature": {
+      "unit": "K",
+      "samples_used": 4,
+      "status": "ok",
+      "indices": [
+        {
+          "index": "mu_star",
+          "parameter": "k",
+          "value": 21.381935074845998,
+          "half_width": 5.308118368290106
+        },
+        {
+          "index": "mu_star",
+          "parameter": "h",
+          "value": 46.24761211960876,
+          "half_width": 9.690031605636664
+        },
+        {
+          "index": "mu_star",
+          "parameter": "T_hot",
+          "value": 12.467078214035595,
+          "half_width": 1.5208869239118072
+        },
+        {
+          "index": "mu",
+          "parameter": "k",
+          "value": 21.381935074845998
+        },
+        {
+          "index": "mu",
+          "parameter": "h",
+          "value": -46.24761211960876
+        },
+        {
+          "index": "mu",
+          "parameter": "T_hot",
+          "value": 12.467078214035595
+        },
+        {
+          "index": "sigma",
+          "parameter": "k",
+          "value": 6.200603909960801
+        },
+        {
+          "index": "sigma",
+          "parameter": "h",
+          "value": 11.569805656218389
+        },
+        {
+          "index": "sigma",
+          "parameter": "T_hot",
+          "value": 1.7831906698723694
+        }
+      ]
+    },
+    "boundary.heat.heat_flow.hot_face": {
+      "unit": "W/m^2",
+      "samples_used": 4,
+      "status": "ok",
+      "indices": [
+        {
+          "index": "mu_star",
+          "parameter": "k",
+          "value": 916.4603551105641,
+          "half_width": 490.27140982299807
+        },
+        {
+          "index": "mu_star",
+          "parameter": "h",
+          "value": 5526.444968652713,
+          "half_width": 375.33968435294406
+        },
+        {
+          "index": "mu_star",
+          "parameter": "T_hot",
+          "value": 733.7766034547211,
+          "half_width": 138.1711440114779
+        },
+        {
+          "index": "mu",
+          "parameter": "k",
+          "value": -916.4603551105641
+        },
+        {
+          "index": "mu",
+          "parameter": "h",
+          "value": -5526.444968652713
+        },
+        {
+          "index": "mu",
+          "parameter": "T_hot",
+          "value": -733.7766034547211
+        },
+        {
+          "index": "sigma",
+          "parameter": "k",
+          "value": 585.96039119578
+        },
+        {
+          "index": "sigma",
+          "parameter": "h",
+          "value": 445.8335485773462
+        },
+        {
+          "index": "sigma",
+          "parameter": "T_hot",
+          "value": 165.99769782577295
+        }
+      ]
+    },
+    "boundary.heat.heat_flow.cooled_face": {
+      "unit": "W/m^2",
+      "samples_used": 4,
+      "status": "ok",
+      "indices": [
+        {
+          "index": "mu_star",
+          "parameter": "k",
+          "value": 916.4603551095222,
+          "half_width": 490.271409822827
+        },
+        {
+          "index": "mu_star",
+          "parameter": "h",
+          "value": 5526.444968652679,
+          "half_width": 375.33968435274784
+        },
+        {
+          "index": "mu_star",
+          "parameter": "T_hot",
+          "value": 733.7766034546662,
+          "half_width": 138.17114401133935
+        },
+        {
+          "index": "mu",
+          "parameter": "k",
+          "value": 916.4603551095222
+        },
+        {
+          "index": "mu",
+          "parameter": "h",
+          "value": 5526.444968652679
+        },
+        {
+          "index": "mu",
+          "parameter": "T_hot",
+          "value": 733.7766034546662
+        },
+        {
+          "index": "sigma",
+          "parameter": "k",
+          "value": 585.960391195604
+        },
+        {
+          "index": "sigma",
+          "parameter": "h",
+          "value": 445.8335485771122
+        },
+        {
+          "index": "sigma",
+          "parameter": "T_hot",
+          "value": 165.99769782560864
+        }
+      ]
+    }
+  },
+  "warnings": [],
+  "problems": []
+}

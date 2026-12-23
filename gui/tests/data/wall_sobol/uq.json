@@ -1,0 +1,173 @@
+{
+  "omphys_version": "1.0.0",
+  "library": "SALib 1.6.0",
+  "study": {
+    "file": "/tmp/tmphxnaegf5/uq.yaml",
+    "method": "sobol",
+    "samples": 8,
+    "seed": 1,
+    "second_order": true,
+    "confidence": 0.95,
+    "resamples": 1000,
+    "failed_samples": "stop",
+    "parameters": {
+      "k": {
+        "type": "uniform",
+        "min": {
+          "value": 10.0,
+          "unit": "W/(m*K)"
+        },
+        "max": {
+          "value": 20.0,
+          "unit": "W/(m*K)"
+        }
+      },
+      "h": {
+        "type": "uniform",
+        "min": {
+          "value": 20.0,
+          "unit": "W/(m^2*K)"
+        },
+        "max": {
+          "value": 80.0,
+          "unit": "W/(m^2*K)"
+        }
+      }
+    }
+  },
+  "model": {
+    "name": "wall_sweep",
+    "file": "/tmp/tmphxnaegf5/model.yaml",
+    "sha256": "8f04ed5bfe6d6cf69fc265c0c5e9d5b720a5f4bb411caa0d5dc0b8e0ed34dd5c",
+    "source_sha256": "2241a35825c72564e625230b46fccfee4348daca0f9fe6501cf44c811cffc949"
+  },
+  "runs": {
+    "size": 48,
+    "block": 6,
+    "counts": {
+      "done": 48,
+      "skipped": 0,
+      "failed": 0
+    }
+  },
+  "results": {
+    "probe.cooled.heat.temperature": {
+      "unit": "K",
+      "samples_used": 8,
+      "status": "ok",
+      "indices": [
+        {
+          "index": "S1",
+          "parameter": "k",
+          "value": 0.017215748846908643,
+          "half_width": 0.3590363074086471
+        },
+        {
+          "index": "S1",
+          "parameter": "h",
+          "value": 0.7935935751992073,
+          "half_width": 0.5070181864807501
+        },
+        {
+          "index": "ST",
+          "parameter": "k",
+          "value": 0.12052890828808652,
+          "half_width": 0.11237610756309946
+        },
+        {
+          "index": "ST",
+          "parameter": "h",
+          "value": 0.46557471339577783,
+          "half_width": 0.3204250322331616
+        },
+        {
+          "index": "S2",
+          "parameter": "k",
+          "with": "h",
+          "value": 0.19801457068442618,
+          "half_width": 0.6443727508480455
+        }
+      ]
+    },
+    "boundary.heat.heat_flow.hot_face": {
+      "unit": "W/m^2",
+      "samples_used": 8,
+      "status": "ok",
+      "indices": [
+        {
+          "index": "S1",
+          "parameter": "k",
+          "value": 0.08125241526229958,
+          "half_width": 0.10404878061670968
+        },
+        {
+          "index": "S1",
+          "parameter": "h",
+          "value": 0.6648833241921116,
+          "half_width": 0.6577058770588728
+        },
+        {
+          "index": "ST",
+          "parameter": "k",
+          "value": 0.04248084948987598,
+          "half_width": 0.058219597457338026
+        },
+        {
+          "index": "ST",
+          "parameter": "h",
+          "value": 0.9666583398038813,
+          "half_width": 0.5905812735781405
+        },
+        {
+          "index": "S2",
+          "parameter": "k",
+          "with": "h",
+          "value": -0.08055932695137258,
+          "half_width": 0.25857114761349415
+        }
+      ]
+    },
+    "boundary.heat.heat_flow.cooled_face": {
+      "unit": "W/m^2",
+      "samples_used": 8,
+      "status": "ok",
+      "indices": [
+        {
+          "index": "S1",
+          "parameter": "k",
+          "value": 0.08125241526240913,
+          "half_width": 0.10404878061675536
+        },
+        {
+          "index": "S1",
+          "parameter": "h",
+          "value": 0.6648833241922616,
+          "half_width": 0.6577058770588797
+        },
+        {
+          "index": "ST",
+          "parameter": "k",
+          "value": 0.04248084948984429,
+          "half_width": 0.05821959745725323
+        },
+        {
+          "index": "ST",
+          "parameter": "h",
+          "value": 0.9666583398038114,
+          "half_width": 0.5905812735779059
+        },
+        {
+          "index": "S2",
+          "parameter": "k",
+          "with": "h",
+          "value": -0.08055932695160983,
+          "half_width": 0.25857114761350125
+        }
+      ]
+    }
+  },
+  "warnings": [
+    "results pattern 'domain.*' matched no result"
+  ],
+  "problems": []
+}

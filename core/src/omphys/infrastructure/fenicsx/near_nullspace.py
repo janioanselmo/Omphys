@@ -27,7 +27,14 @@ from omphys.domain.physics import PhysicsSetup
 if TYPE_CHECKING:
     from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
 
-__all__ = ["Mode", "NearNullspace", "NearNullspaceModes", "near_nullspace", "orthonormal_vectors"]
+__all__ = [
+    "Mode",
+    "NearNullspace",
+    "NearNullspaceModes",
+    "near_nullspace",
+    "orthonormal_vectors",
+    "orthonormalised",
+]
 
 Mode = Callable[[Any], Any]
 """A field as dolfinx interpolates it: coordinates ``(3, n)`` in m to values ``(size, n)``."""
@@ -61,11 +68,8 @@ class NearNullspaceModes(Protocol):
 def orthonormal_vectors(matrix: Any, space: Any, modes: Sequence[Mode]) -> list[Any]:
     """Interpolate ``modes`` on ``space`` and orthonormalise them, as vectors of ``matrix``.
 
-    Gram-Schmidt with a second pass, each vector scaled first, so that the size
-    of the body does not matter and its distance from the origin matters little
-    (dolfinx's ``la.orthonormalize`` makes one pass and tests an absolute norm,
-    which refuses the rotations of a body of about 1 nm). A mode that depends
-    on the previous ones is left out. The vectors have the matrix' row layout and block size and
+    A mode that depends on the previous ones is left out (:func:`orthonormalised`).
+    The vectors have the matrix' row layout and block size and
     no ghosts (GAMG reads the owned values only). Collective.
     """
     from dolfinx import fem
@@ -77,19 +81,33 @@ def orthonormal_vectors(matrix: Any, space: Any, modes: Sequence[Mode]) -> list[
         function.interpolate(mode)
         vector = matrix.createVecLeft()
         vector.array[:] = function.x.array[:owned]
+        vectors.append(vector)
+    return orthonormalised(vectors)
+
+
+def orthonormalised(vectors: Sequence[Any]) -> list[Any]:
+    """Orthonormalise PETSc vectors in place; those that depend on the others are destroyed.
+
+    Gram-Schmidt with a second pass, each vector scaled first, so that the size
+    of the body does not matter and its distance from the origin matters little
+    (dolfinx's ``la.orthonormalize`` makes one pass and tests an absolute norm,
+    which refuses the rotations of a body of about 1 nm). Collective.
+    """
+    kept: list[Any] = []
+    for vector in vectors:
         size = vector.norm()
         if size > 0:
             vector.scale(1 / size)
             for _ in range(2):
-                for other in vectors:
+                for other in kept:
                     vector.axpy(-vector.dot(other), other)
             size = vector.norm()
         if size <= DEPENDENT:
             vector.destroy()
             continue
         vector.scale(1 / size)
-        vectors.append(vector)
-    return vectors
+        kept.append(vector)
+    return kept
 
 
 class NearNullspace:

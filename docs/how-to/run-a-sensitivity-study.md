@@ -104,3 +104,13 @@ for result, indices in report.indices.items():
 ```
 
 The same study file and seed give the same indices.
+
+`check_study` checks the file and its values against the model's parameters without running anything;
+it needs neither the FEM engine nor SALib. `check_study_text` does the same for texts not saved yet:
+
+```python
+from omphys.interfaces.uq import check_study
+
+check = check_study("uq.yaml")
+print(check.runs if check.ok else check.problems)
+```

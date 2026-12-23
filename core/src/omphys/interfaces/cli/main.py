@@ -43,6 +43,7 @@ from omphys.domain.physics import (
     PhysicsInterface,
 )
 from omphys.domain.shared import DomainError
+from omphys.infrastructure.gmsh.meshfile import MESH_SUFFIXES
 from omphys.infrastructure.io import engine_file
 from omphys.interfaces.api import (
     bench,
@@ -829,6 +830,9 @@ def _mapping_lines_of_source(report: Mapping[str, Any]) -> list[str]:
             f"boundary {name}: {entry['facets']} facet(s) (groups {', '.join(entry['groups'])})"
             for name, entry in report.get("boundaries", {}).items()
         ]
+        if report.get("skipped"):
+            skipped = ", ".join(f"{name} ({n})" for name, n in report["skipped"].items())
+            lines.append(f"not read, as not part of the mesh: {skipped}")
         if "note" in report:
             lines.append(str(report["note"]))
         return lines
@@ -858,16 +862,24 @@ app.command(name="fluid")(fluid_command)
 @app.command()
 def cad(
     path: Annotated[
-        Path, typer.Argument(help="CAD file (STEP, IGES, BREP, STL) or Gmsh mesh (.msh).")
+        Path,
+        typer.Argument(
+            help="CAD file (STEP, IGES, BREP, STL) or mesh file (.msh, .inp, .bdf, .nas, "
+            ".vtk, .vtu)."
+        ),
     ],
     unit: Annotated[
         str | None,
         typer.Option("--unit", "-u", help="Length unit of a BREP or STL file, e.g. mm."),
     ] = None,
+    cell_data: Annotated[
+        str | None,
+        typer.Option("--cell-data", help="Cell array of a VTK file that numbers its groups."),
+    ] = None,
 ) -> None:
     """List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's groups."""
-    if path.suffix.lower() == ".msh":
-        _list_groups(path)
+    if path.suffix.lower() in MESH_SUFFIXES:
+        _list_groups(path, cell_data)
         return
     try:
         entities = cad_entities(path, unit)
@@ -889,10 +901,10 @@ def cad(
             typer.echo(f"  #{e.tag:<4} {name:<20} {size}  [{low}] to [{high}]{shared}")
 
 
-def _list_groups(path: Path) -> None:
-    """Print the physical groups of a Gmsh mesh file."""
+def _list_groups(path: Path, cell_data: str | None) -> None:
+    """Print the named groups of a mesh file."""
     try:
-        groups = mesh_groups(path)
+        groups = mesh_groups(path, cell_data)
     except SimulationError as error:
         typer.echo(f"ERR {path}: {error}", err=True)
         raise typer.Exit(code=1) from error
