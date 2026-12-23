@@ -189,8 +189,9 @@ def test_field_variable() -> None:
 def test_field_variable_time_order() -> None:
     assert FieldVariable(i("temperature"), "K").time_order == 1
     assert FieldVariable(i("u"), "m", FieldRank.VECTOR, time_order=2).time_order == 2
-    for wrong in (0, 3, 1.0, True):
-        with pytest.raises(InvariantViolationError, match="time_order must be 1 or 2"):
+    assert FieldVariable(i("p"), "Pa", time_order=0).rate is None  # algebraic (ADR 0033)
+    for wrong in (-1, 3, 1.0, True):
+        with pytest.raises(InvariantViolationError, match="time_order must be 0, 1 or 2"):
             FieldVariable(i("u"), "m", time_order=wrong)  # type: ignore[arg-type]
 
 

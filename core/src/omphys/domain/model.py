@@ -2335,6 +2335,22 @@ def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> l
             "backward_euler or crank_nicolson (second-order fields always use "
             "generalized-alpha)"
         )
+    algebraic = [
+        setup for setup in first if any(v.time_order == 0 for v in setup.interface.variables)
+    ]
+    single = [setup for setup in first if setup not in algebraic]
+    if step.scheme is TimeScheme.CRANK_NICOLSON and algebraic:
+        problems.append(
+            f"{where}: scheme crank_nicolson averages over the step a field without a time "
+            f"derivative (physics {_listing(s.label for s in algebraic)}), which then "
+            "oscillates: choose backward_euler or bdf2 (ADR 0033)"
+        )
+    if step.scheme is TimeScheme.BDF2 and single:
+        problems.append(
+            f"{where}: scheme bdf2 is not available for physics "
+            f"{_listing(s.label for s in single)} yet, only for a flow (ADR 0033): choose "
+            "backward_euler or crank_nicolson"
+        )
     return problems
 
 
@@ -2395,7 +2411,9 @@ def _eigen_physics(
                 f"has no {kind}s"
             )
             continue
-        wrong = [v.name for v in setup.interface.variables if v.time_order != step.time_order]
+        wrong = [
+            v.name for v in setup.interface.variables if v.time_order not in (0, step.time_order)
+        ]
         if wrong:
             what = "first" if step.time_order == 2 else "second"
             problems.append(

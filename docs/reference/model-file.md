@@ -87,6 +87,7 @@ studies:
       - type: transient
         span: {start: 0 s, end: 10 min, step: 5 s}
         scheme: backward_euler    # backward_euler | crank_nicolson (starts with 4 BE half-steps)
+                                  # | bdf2 (laminar_flow only)
         spectral_radius: 0.8      # rho_inf of generalized-alpha, for second-order fields only
         output_every: 12
         solver: {linear_solver: direct, relative_tolerance: 1e-8, max_iterations: 25}
@@ -794,6 +795,10 @@ with the θ scheme: `backward_euler` (first order, the default) or
 `crank_nicolson` (second order; it starts with backward Euler steps, which damp
 the oscillations of rough initial data).
 
+`laminar_flow` solves the velocity with a pressure that has no time derivative, and takes
+`backward_euler` or `bdf2` (second order), not `crank_nicolson`; the other physics do not
+take `bdf2` yet. See [transient flow](../theory/laminar-flow.md#transient-steps).
+
 A *quasi-static* physics has no time derivative (`electric_currents`, ADR
 0018): a transient step solves it as a stationary problem at each of its
 instants, the first included, with the data of that instant. It needs no
@@ -1293,7 +1298,7 @@ values in SI, `from` and `to` only on an interface.
   `crank_nicolson` and every adaptive step are solved as two halves, and the row
   is the second half: integrate the series over `time` there.
 - `interval` is empty, and `time` equals `output`, for a quasi-static physics, a
-  solid with inertia, and quantities integrated from the solution (net radiation,
+  solid with inertia, steps of `bdf2`, and quantities integrated from the solution (net radiation,
   electrostatic forces).
 - The start of the step has no row, since no time step ends there; only a
   quasi-static physics, solved at that instant too, has one.

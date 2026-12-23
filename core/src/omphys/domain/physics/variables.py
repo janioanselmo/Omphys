@@ -16,7 +16,7 @@ from omphys.domain.shared import (
     si_symbol,
 )
 
-TIME_ORDERS = (1, 2)
+TIME_ORDERS = (0, 1, 2)
 """Orders of the highest time derivative a field may have (ADR 0028)."""
 
 
@@ -58,7 +58,10 @@ class FieldVariable:
         temperature, whose ``mass`` form multiplies ``du/dt`` and whose
         eigenvalue steps give decay rates in 1/s; 2 for an inertial field such
         as a displacement, whose ``mass`` form multiplies ``d2u/dt2`` and whose
-        eigenfrequency steps give natural frequencies in Hz.
+        eigenfrequency steps give natural frequencies in Hz; 0 for an algebraic
+        field, without a time derivative of its own, solved together with an
+        evolving one (the pressure of an incompressible flow, ADR 0033): it needs
+        no initial value.
     rate_name : Identifier, optional
         Name of the field's first time derivative as an initial value of a
         second-order field (ADR 0028), e.g. ``velocity`` for a displacement;
@@ -69,7 +72,7 @@ class FieldVariable:
     UnitError
         If ``unit`` is unknown.
     InvariantViolationError
-        If ``time_order`` is not 1 or 2, or a first-order field names a rate.
+        If ``time_order`` is not 0, 1 or 2, or a first-order field names a rate.
     """
 
     name: Identifier
@@ -85,7 +88,7 @@ class FieldVariable:
         object.__setattr__(self, "initial_varies_in", frozenset(self.initial_varies_in))
         Quantity.of(1, self.unit)  # raises UnitError if the unit is unknown
         if type(self.time_order) is not int or self.time_order not in TIME_ORDERS:
-            msg = f"field {self.name}: time_order must be 1 or 2, got {self.time_order!r}"
+            msg = f"field {self.name}: time_order must be 0, 1 or 2, got {self.time_order!r}"
             raise InvariantViolationError(msg)
         if self.rate_name is not None and self.time_order != 2:
             msg = f"field {self.name}: only a second-order field has an initial rate"
