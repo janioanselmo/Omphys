@@ -386,3 +386,53 @@ def test_a_click_on_the_view_picks_the_face_under_the_mouse(
     main.view.color_box.setCurrentIndex(1)  # colour by boundary
     assert scene.color_by == "boundaries"
     main.close()
+
+
+@needs_gmsh
+@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
+def test_a_rectangle_adds_the_faces_seen_inside(
+    qtbot: QtBot, complete_schema: dict[str, Any], examples: Path
+) -> None:
+    ok = GraphicsCheck(ok=True, reason="vtk_renders() drew in Qt")
+    main = MainWindow(schema=complete_schema, live_validation=False, graphics=ok)
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    main.show()
+    assert main.open_file(examples / "thermal" / "layered_plate" / "model.yaml")
+    _wait_preview(main, qtbot)
+    if min(main.view.plotter.render_window.GetSize()) < 50:
+        main.close()
+        pytest.skip("the VTK window has no pixels on this Qt platform")
+    # The button makes a drag draw one instead of turning the view.
+    main.select_path(("physics", "heat", "boundary_conditions", 0))
+    condition = ("physics", "heat", "boundary_conditions", 0, "boundaries")
+    assert main.document.value(condition) == "heated"
+    areas: list[tuple[Pick, ...]] = []
+    main.view.area_picked.connect(areas.append)
+    interactor = main.view.plotter.iren.interactor
+    turning = interactor.GetInteractorStyle()
+    camera = main.view.plotter.camera_position
+    width, height = main.view.plotter.render_window.GetSize()
+
+    def drag(start: tuple[int, int], end: tuple[int, int]) -> None:
+        interactor.SetEventInformation(*start, 0, 0, chr(0), 0, None)
+        interactor.InvokeEvent("LeftButtonPressEvent")
+        interactor.SetEventInformation(*end, 0, 0, chr(0), 0, None)
+        interactor.InvokeEvent("MouseMoveEvent")
+        interactor.InvokeEvent("LeftButtonReleaseEvent")
+
+    main.view.rectangle_button.setChecked(True)
+    drag((2, 2), (width - 3, height - 3))
+    assert main.view.plotter.camera_position == camera
+    (area,) = areas
+    names = {p.boundary for p in area}
+    assert "cooled" in names  # seen from above
+    assert "heated" not in names  # underneath: hidden
+    assert 6 not in {p.entity for p in area}  # the face between the plates
+    assert len(area) == 5  # the top and two sides of each plate
+    assert list(main.document.value(condition)) == ["heated", "cooled"]
+    drag((2, 2), (2 + width // 10, 2 + height // 10))  # nothing wholly inside
+    assert len(areas) == 1
+    main.view.rectangle_button.setChecked(False)
+    assert interactor.GetInteractorStyle() is turning
+    main.close()

@@ -209,6 +209,7 @@ class MainWindow(QMainWindow):
         self.tabs.setMinimumWidth(FORMS_WIDTH)
         self.view = GeometryView(self, render=render_3d, graphics=graphics)
         self.view.picked.connect(self._picked)
+        self.view.area_picked.connect(self._area_picked)
         self.view.preview_requested.connect(self.update_preview)
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -1045,6 +1046,24 @@ class MainWindow(QMainWindow):
             )
             return
         editor.toggle(name, name not in names_of(editor.value))
+
+    def _area_picked(self, picks: tuple[Pick, ...]) -> None:
+        """Add the names of the faces in a rectangle to the form's field."""
+        editor = self._pick_target(picks[0])
+        if editor is None:
+            self.log.write(self.tr("Picked {0}").format("; ".join(pick.text for pick in picks)))
+            return
+        kind = editor.spec.picks
+        editor.add([name for pick in picks if (name := pick.name_for(kind))])
+        without = [f"#{pick.entity}" for pick in picks if not pick.name_for(kind)]
+        if without:
+            text = self.tr("{0} of {1} faces have no name among the {2}: {3}").format(
+                len(without), len(picks), kind, ", ".join(without)
+            )
+            if kind == "boundaries":
+                text += self.tr(". Click one to name it.")
+            self.log.write(text)
+            self.statusBar().showMessage(text)
 
     def _name_new_boundary(self, pick: Pick) -> str | None:
         outcome = self._last_preview

@@ -247,6 +247,14 @@ class NamesEditor(FieldEditor):
         self.line.setText(", ".join(names))
         self._finished()
 
+    def add(self, names: Sequence[str]) -> None:
+        """Add several names, those already there kept as they are."""
+        before = names_of(self.line.text())
+        after = tuple(dict.fromkeys((*before, *names)))
+        if after != tuple(before):
+            self.line.setText(", ".join(after))
+            self._finished()
+
     def _fill_menu(self) -> None:
         self.menu.clear()
         chosen = set(names_of(self.line.text()))

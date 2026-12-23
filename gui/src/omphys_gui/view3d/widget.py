@@ -16,7 +16,6 @@ from typing import Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -29,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from omphys_gui.model.geometry import Pick, Preview
 from omphys_gui.model.graphics import GraphicsCheck
+from omphys_gui.qt.panels import CompactBox
 from omphys_gui.view3d.canvas import Canvas
 
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -64,6 +64,8 @@ class GeometryView(QWidget):
     -------
     picked(object)
         A :class:`~omphys_gui.model.geometry.Pick`: a click on the view or a name activated.
+    area_picked(object)
+        A tuple of picks, one for each face seen wholly inside a rectangle drawn on the view.
     preview_requested()
         The user asked for the preview to be built again.
     interface_requested(int)
@@ -71,6 +73,7 @@ class GeometryView(QWidget):
     """
 
     picked = Signal(object)
+    area_picked = Signal(object)
     preview_requested = Signal()
     interface_requested = Signal(int)
 
@@ -91,7 +94,7 @@ class GeometryView(QWidget):
         self.update_button = QPushButton(self.tr("&Update preview"), self)
         self.update_button.setAccessibleName(self.tr("Update the geometry preview"))
         self.update_button.clicked.connect(self.preview_requested.emit)
-        self.color_box = QComboBox(self)
+        self.color_box = CompactBox(self)
         self.color_box.setAccessibleName(self.tr("Colour the geometry by"))
         for text, value in _COLOR_CHOICES:
             self.color_box.addItem(self.tr(text), value)
@@ -102,10 +105,23 @@ class GeometryView(QWidget):
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setAccessibleName(self.tr("Geometry preview status"))
+        self.rectangle_button = QPushButton(self.tr("Select &rectangle"), self)
+        self.rectangle_button.setCheckable(True)
+        self.rectangle_button.setEnabled(False)  # until something is drawn
+        self.rectangle_button.setAccessibleName(self.tr("Select faces with a rectangle"))
+        self.rectangle_button.setToolTip(
+            self.tr(
+                "Drag a rectangle on the view instead of turning it: the visible faces wholly "
+                "inside are added to the form's field. Press again to turn the view."
+            )
+        )
+        self.rectangle_button.toggled.connect(self._rectangle_mode)
+        self._turning: Any = None
         bar = QHBoxLayout()
         bar.addWidget(self.update_button)
         bar.addWidget(colour_label)
         bar.addWidget(self.color_box)
+        bar.addWidget(self.rectangle_button)
         bar.addStretch(1)
 
         self.canvas = Canvas(
@@ -131,6 +147,7 @@ class GeometryView(QWidget):
         splitter.addWidget(self.names)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 1)
+        splitter.setSizes([300, 100])
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(bar)
@@ -217,6 +234,28 @@ class GeometryView(QWidget):
         cell = self.scene.pick_at(x, y)
         return self.pick_cell(cell) if cell is not None else None
 
+    def pick_area(self, x0: float, y0: float, x1: float, y1: float) -> tuple[Pick, ...]:
+        """Pick the faces seen wholly inside a rectangle of the VTK window.
+
+        They are highlighted and emitted together, by :attr:`area_picked`.
+        """
+        if self.scene is None or self.preview is None:
+            return ()
+        cells = [
+            self.preview.cells_of_entity(entity, self.preview.dimension - 1)
+            for entity in self.scene.facets_in(x0, y0, x1, y1)
+        ]
+        picks = tuple(self.preview.pick(found[0]) for found in cells)
+        self.highlight([c for found in cells for c in found])
+        self.show_message(
+            self.tr("{0} faces in the rectangle").format(len(picks))
+            if picks
+            else self.tr("No face is wholly inside the rectangle.")
+        )
+        if picks:
+            self.area_picked.emit(picks)
+        return picks
+
     def activate(self, kind: str, name: str | int) -> Pick | None:
         """Pick a name from the list (``kind`` regions, boundaries, interfaces; or an entity)."""
         if self.preview is None:
@@ -252,6 +291,28 @@ class GeometryView(QWidget):
         plotter.iren.add_observer("LeftButtonPressEvent", self._pressed)
         plotter.iren.add_observer("LeftButtonReleaseEvent", self._released)
         self.scene = Scene(plotter)
+        self.rectangle_button.setEnabled(True)
+
+    def _rectangle_mode(self, on: bool) -> None:
+        """Make a drag draw a rectangle, or turn the view again."""
+        if self.scene is None:
+            return
+        interactor = self.plotter.iren.interactor
+        if on:
+            import vtk  # type: ignore[import-untyped]
+
+            self._turning = interactor.GetInteractorStyle()
+            style = vtk.vtkInteractorStyleRubberBand2D()
+            style.AddObserver("SelectionChangedEvent", self._rectangle_drawn)
+            interactor.SetInteractorStyle(style)
+        elif self._turning is not None:
+            interactor.SetInteractorStyle(self._turning)
+            self._turning = None
+
+    def _rectangle_drawn(self, style: Any, _event: str) -> None:
+        (x0, y0), (x1, y1) = style.GetStartPosition(), style.GetEndPosition()
+        if abs(x1 - x0) > _DRAG_PX or abs(y1 - y0) > _DRAG_PX:  # else a click, picked as one
+            self.pick_area(x0, y0, x1, y1)
 
     def _pressed(self, *_args: Any) -> None:
         x, y = self.plotter.iren.get_event_position()
