@@ -1,8 +1,9 @@
-"""Work done off the GUI thread: the modules' schema, validation, the geometry preview."""
+"""Work done off the GUI thread: the modules' schema, validation, the preview, the results."""
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -123,4 +124,57 @@ class PreviewWorker(QObject):
         try:
             self.finished.emit(generation, future.result())
         except RuntimeError:  # the window went away while the preview ran
+            return
+
+
+class LatestTask(QObject):
+    """Run calls one at a time in a worker thread, for a caller that wants only the latest.
+
+    A call asked for before and not started yet is given up when another one comes.
+
+    Signals
+    -------
+    finished(int, object)
+        The request's number and what the call returned, or the exception it raised, in the GUI
+        thread.
+    """
+
+    finished = Signal(int, object)
+
+    def __init__(self, name: str, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=name)
+        self._waiting: Future[object] | None = None
+        self._closed = False
+        self.number = 0
+        """The number of the latest request; an older one's answer is out of date."""
+
+    def request(self, call: Callable[[], object]) -> int:
+        """Queue a call and return its number."""
+        self.drop()
+        number = self.number
+        if not self._closed:
+            self._waiting = self._executor.submit(call)
+            self._waiting.add_done_callback(lambda done: self._done(number, done))
+        return number
+
+    def drop(self) -> None:
+        """Forget the latest request: its answer will be out of date."""
+        self.number += 1
+        if self._waiting is not None:
+            self._waiting.cancel()
+            self._waiting = None
+
+    def shutdown(self) -> None:
+        """Stop taking requests (a call going on ends on its own)."""
+        self._closed = True
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def _done(self, number: int, future: Future[object]) -> None:
+        if future.cancelled():
+            return
+        error = future.exception()
+        try:
+            self.finished.emit(number, error if error is not None else future.result())
+        except RuntimeError:  # the window went away while the call ran
             return

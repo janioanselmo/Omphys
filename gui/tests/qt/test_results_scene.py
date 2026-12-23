@@ -7,6 +7,7 @@ before committing it).
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ import numpy as np
 import pytest
 
 from omphys_gui.model.graphics import check_graphics
+from omphys_gui.model.plots import probe_plot, probe_series, read_probes
 from omphys_gui.model.results import Frame, ResultField, ResultsError, open_results
 from omphys_gui.view3d.results import (
     DISPLACEMENT,
@@ -26,6 +28,8 @@ from omphys_gui.view3d.results import (
     colour_limits,
     load_frame,
     plane_position,
+    sample_line,
+    scan_range,
     section,
     values,
     warp,
@@ -143,6 +147,64 @@ def test_a_constant_field_is_one_colour() -> None:
     assert colour_limits(0.0, 0.0) == (-1.0, 1.0)
 
 
+def test_a_line_equals_the_probe_the_solver_sampled() -> None:
+    """Elements of degree 1 are linear between vertices: the same values, at every instant."""
+    field = _field("ramped_wall", "temperature")
+    series = probe_series(open_results(DATA / "ramped_wall"))[1]
+    data = read_probes(series)
+    entry = series.entries[0]
+    start, end = (entry["from"][0], 0.0, 0.0), (entry["to"][0], 0.0, 0.0)
+    for instant, frame in enumerate(field.frames):
+        mesh = load_frame(field, frame)
+        plot = sample_line(mesh, field, None, start, end, entry["points"], frame.label)
+        solver = probe_plot(series, data, instant)
+        assert plot.x == pytest.approx(solver.x)
+        assert plot.curves[0].y == pytest.approx(solver.curves[0].y, abs=1e-9)
+        assert plot.y_label == solver.y_label
+    values_at_end = plot.curves[0].y
+    assert (min(values_at_end), max(values_at_end)) == pytest.approx((entry["min"], entry["max"]))
+
+
+def test_a_line_through_a_vector_field_and_out_of_it() -> None:
+    mesh, field = _last("cantilever", "displacement")
+    plot = sample_line(mesh, field, 1, (1.0, 0.05, 0.0), (3.0, 0.05, 0.0), 21)
+    (curve,) = plot.curves
+    assert [math.isnan(v) for v in curve.y] == [False] * 11 + [True] * 10
+    assert "10 of 21 points lie outside" in plot.note
+    assert plot.y_label == "displacement y (m)"
+    assert plot.places[0][1][10] == pytest.approx(2.0)
+    with pytest.raises(ResultsError, match="does not meet"):
+        sample_line(mesh, field, 1, (3.0, 0.0, 0.0), (4.0, 0.0, 0.0), 5)
+    with pytest.raises(ResultsError, match="two different ends"):
+        sample_line(mesh, field, 1, (1.0, 0.0, 0.0), (1.0, 0.0, 0.0), 5)
+
+
+def test_the_range_over_all_the_instants(tmp_path: Path) -> None:
+    field = _field("ramped_wall", "temperature")
+    counts = []
+
+    def seen(count: int, _frame: Frame, _mesh: Any) -> bool:
+        counts.append(count)
+        return True
+
+    span = scan_range(field, {}, seen)
+    assert span is not None
+    assert span.limits[None] == pytest.approx((293.15, field.maximum))  # the manifest: from 338.7
+    assert counts == list(range(1, 12))
+    assert scan_range(field, {}, lambda *_: False) is None
+    lost = Frame(0.0, tmp_path / "none.pvtu", "t = 0 s")
+    partial = scan_range(replace(field, frames=(lost, field.frames[-1])), {}, seen)
+    assert partial is not None and "is missing" in partial.problems[0]
+    assert partial.limits[None] == pytest.approx((field.minimum, field.maximum))
+    with pytest.raises(ResultsError, match="is missing"):
+        scan_range(replace(field, frames=(lost,)), {}, seen)
+    vector = _field("cantilever", "displacement")
+    span = scan_range(vector, {}, seen)
+    assert span is not None and set(span.limits) == {None, 0, 1, 2}
+    assert span.limits[1][0] == pytest.approx(vector.minimum)
+    assert span.largest == span.limits[None][1]
+
+
 def test_files_that_cannot_be_read(tmp_path: Path) -> None:
     field = _field("heated_plate", "temperature")
     with pytest.raises(ResultsError, match="is missing"):
@@ -215,6 +277,48 @@ def test_draw_deformed_with_arrows_and_cut() -> None:
     low, high = scene.limits or (math.nan, math.nan)
     component = values(load_frame(field, field.frames[-1]), field, 2)
     assert (low, high) == pytest.approx((component.min(), component.max()))
+
+
+@needs_opengl
+def test_a_mode_swings_about_the_original_geometry() -> None:
+    import pyvista as pv
+
+    field = _field("cantilever_modes", "displacement")
+    mesh = load_frame(field, field.frames[0])
+    attach_displacement(mesh, field)
+    plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    scene = ResultsScene(plotter)
+    scene.show(mesh, field, Display(warp=0.1))
+    up = np.array(scene.drawn.points)
+    colours = np.array(scene.drawn["omphys_colour"])
+    scene.swing(0.0)
+    assert np.asarray(scene.drawn.points) == pytest.approx(np.asarray(mesh.points))
+    flat = np.asarray(plotter.screenshot(return_img=True))[..., :3].copy()
+    scene.swing(-1.0)
+    assert np.asarray(scene.drawn.points) - mesh.points == pytest.approx(mesh.points - up)
+    down = np.asarray(plotter.screenshot(return_img=True))[..., :3].copy()
+    assert difference(flat, down) > TOLERANCE  # the picture moves, not only the numbers
+    assert np.asarray(scene.drawn["omphys_colour"]) == pytest.approx(colours)
+    scene.show(mesh, field, Display())
+    scene.swing(1.0)  # not deformed: nothing to move
+    assert np.asarray(scene.drawn.points) == pytest.approx(np.asarray(mesh.points))
+    plotter.close()
+
+
+@needs_opengl
+def test_the_colours_keep_the_range_over_all_the_instants() -> None:
+    import pyvista as pv
+
+    field = _field("ramped_wall", "temperature")
+    span = scan_range(field, {}, lambda *_: True)
+    plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    scene = ResultsScene(plotter)
+    limits = set()
+    for frame in field.frames:
+        scene.show(load_frame(field, frame), field, Display(span=span))
+        limits.add(scene.limits)
+    assert limits == {(span.limits[None] if span else None)}
+    plotter.close()
 
 
 if __name__ == "__main__":

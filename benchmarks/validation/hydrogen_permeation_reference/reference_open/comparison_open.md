@@ -1,0 +1,67 @@
+# Permeation through a slab: Omphys, FESTIM and the series (ADR 0054)
+
+Written by `reference_open/compare.py` from `results_festim.json` (computed by FESTIM 1.4.2, fenics-dolfin 2019.1.0, numpy 1.24.4) and
+`results_omphys.json` (main of 2026-12-23 (dolfinx 0.11.0, WSL2)). Downstream flow of mobile hydrogen;
+steady value D c0 / L = 1.643001e-07 mol/(m² s). Meshes: coarse 99 cells and 0.5 s (those of
+the FESTIM V&V book), middle 198 and 0.25 s, fine 396 and 0.125 s; P1, backward Euler.
+The effective diffusivity is D / (1 + k n / p) = 6.687967e-09 m²/s.
+
+## Without the trap: the series is exact
+
+Run minus series, over the steady flow:
+
+| Run | 10 s | 15 s | 20 s | 30 s | 40 s | 60 s | 100 s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Series** (mol/(m² s)) | 1.123825e-07 | 1.435446e-07 | 1.560316e-07 | 1.629884e-07 | 1.640920e-07 | 1.642949e-07 | 1.643001e-07 |
+| Omphys, coarse | -2.4e-02 | -1.6e-02 | -8.7e-03 | -2.2e-03 | -4.8e-04 | -2.0e-05 | -2.5e-08 |
+| Omphys, middle | -1.2e-02 | -8.0e-03 | -4.3e-03 | -1.0e-03 | -2.3e-04 | -8.9e-06 | -1.0e-08 |
+| Omphys, fine | -6.2e-03 | -4.0e-03 | -2.1e-03 | -5.2e-04 | -1.1e-04 | -4.2e-06 | -4.7e-09 |
+| FESTIM, coarse | -2.4e-02 | -1.6e-02 | -8.7e-03 | -2.2e-03 | -4.8e-04 | -2.0e-05 | -4.2e-07 |
+| FESTIM, middle | -1.2e-02 | -8.0e-03 | -4.3e-03 | -1.0e-03 | -2.3e-04 | -8.9e-06 | -6.0e-07 |
+| FESTIM, fine | -6.2e-03 | -4.0e-03 | -2.1e-03 | -5.2e-04 | -1.1e-04 | -4.2e-06 | -8.9e-07 |
+
+Omphys minus FESTIM on the same mesh and step, over the steady flow:
+
+| Mesh | 10 s | 15 s | 20 s | 30 s | 40 s | 60 s | 100 s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| coarse | -5.5e-05 | -2.4e-05 | -9.9e-06 | -1.7e-06 | -2.9e-07 | -8.6e-09 | +4.0e-07 |
+| middle | -1.3e-05 | -5.6e-06 | -2.3e-06 | -3.8e-07 | -6.3e-08 | -1.7e-09 | +5.9e-07 |
+| fine | -3.3e-06 | -1.4e-06 | -5.5e-07 | -8.9e-08 | -1.4e-08 | -3.8e-10 | +8.8e-07 |
+
+## With the trap: the series is the effective-diffusivity approximation
+
+Run minus series, over the steady flow:
+
+| Run | 10 s | 15 s | 20 s | 30 s | 40 s | 60 s | 100 s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Series** (mol/(m² s)) | 1.706194e-08 | 4.843083e-08 | 7.820279e-08 | 1.190601e-07 | 1.408664e-07 | 1.580388e-07 | 1.638534e-07 |
+| Omphys, coarse | +8.3e-03 | -2.2e-03 | -7.7e-03 | -8.5e-03 | -6.1e-03 | -2.5e-03 | -3.0e-04 |
+| Omphys, middle | +4.3e-03 | -1.2e-03 | -4.0e-03 | -4.3e-03 | -3.1e-03 | -1.2e-03 | -1.5e-04 |
+| Omphys, fine | +2.2e-03 | -6.1e-04 | -2.0e-03 | -2.2e-03 | -1.5e-03 | -6.2e-04 | -7.5e-05 |
+| FESTIM, coarse | +8.3e-03 | -2.1e-03 | -7.6e-03 | -8.4e-03 | -6.1e-03 | -2.5e-03 | -3.0e-04 |
+| FESTIM, middle | +4.4e-03 | -1.1e-03 | -3.9e-03 | -4.2e-03 | -3.1e-03 | -1.2e-03 | -1.5e-04 |
+| FESTIM, fine | +2.2e-03 | -5.9e-04 | -2.0e-03 | -2.1e-03 | -1.5e-03 | -6.1e-04 | -7.3e-05 |
+
+Omphys minus FESTIM on the same mesh and step, over the steady flow:
+
+| Mesh | 10 s | 15 s | 20 s | 30 s | 40 s | 60 s | 100 s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| coarse | -8.5e-05 | -1.1e-04 | -1.0e-04 | -7.3e-05 | -4.7e-05 | -1.7e-05 | -2.0e-06 |
+| middle | -2.7e-05 | -4.0e-05 | -4.4e-05 | -3.8e-05 | -2.8e-05 | -1.2e-05 | -1.6e-06 |
+| fine | -1.1e-05 | -2.2e-05 | -2.8e-05 | -2.9e-05 | -2.3e-05 | -1.1e-05 | -1.5e-06 |
+
+## Trapping rate, with and without saturation
+
+Omphys, 99 cells, steps of 0.02 s (`short_steps` and `full_rate`):
+
+| Rate | 10 s | 15 s | 20 s | 30 s |
+| --- | --- | --- | --- | --- |
+| k c_m n (mol/(m² s)) | 1.710702e-08 | 4.840820e-08 | 7.814952e-08 | 1.190068e-07 |
+| k c_m (n - c_t) (mol/(m² s)) | 1.710803e-08 | 4.841087e-08 | 7.815335e-08 | 1.190111e-07 |
+| Difference over the steady flow | -6.2e-06 | -1.6e-05 | -2.3e-05 | -2.6e-05 |
+
+## Trapped hydrogen as a state variable
+
+`state_variable`, 99 cells, steps of 0.5 s: the flow at 100 s is 1.8e-59 mol/(m² s),
+where the two-species model gives 1.6e-07 on
+the same mesh and step. See the README, "What this case found".

@@ -1,0 +1,128 @@
+# Permeation of hydrogen through a slab, with and without a trap
+
+- **Reference:** the series of transient permeation, and FESTIM, open source (Apache-2.0);
+  citation below. Everything in this case is public.
+- **Question:** does `species_transport` give the downstream flow of FESTIM and of the series,
+  with the trapped hydrogen written as a second species that does not move?
+
+## Problem
+
+"Effective diffusivity regime" of the FESTIM V&V book
+([page](https://festim-vv-report.readthedocs.io/en/latest/verification/mes/tmap_1da.html)), which
+takes it from TMAP7's V&V report (J. Ambrosek, INEEL/EXT-04-01657, 2008, case Val-1da,
+[DOI 10.2172/952009](https://doi.org/10.2172/952009)). A slab of 1 mm at 1000 K, empty at t = 0;
+hydrogen held at c0 on one face and at zero on the other; one kind of trap:
+
+```text
+d(c_m)/dt = div(D grad c_m) - r      c_m: mobile,  c_t: trapped
+d(c_t)/dt = r,   r = k c_m (n - c_t) - p c_t
+```
+
+| | Value at 1000 K | In the book |
+| --- | --- | --- |
+| D | 1.8655e-8 m²/s | 1.9e-7 exp(−0.2 eV / k_B T) |
+| c0 | 8.8072e-3 mol/m³ | √(1e5) · 2.9e-5 exp(−1 eV / k_B T) · 1.0525e5 |
+| n | 105.25 mol/m³ | 1e-3 of 6.3382e28 atoms/m³ |
+| k | 1.5513e6 m³/(mol·s) | 1.58e7 / N_A · exp(−0.2 eV / k_B T) |
+| p | 9.1247e7 1/s | 1e13 exp(−1 eV / k_B T) |
+
+Trapping and detrapping are far faster than diffusion, so the flow follows the slab without
+traps with D replaced by D / (1 + k n / p) = 6.688e-9 m²/s:
+J = (D c0 / L) [1 + 2 Σ (−1)^m exp(−m² π² D_eff t / L²)]. This series is an approximation with
+the trap and exact without it, so the slab is also run without the trap (not in the book).
+The book's text defines τ = L² / (2π² D_eff); its code uses L² / (π² D_eff), the correct one.
+
+**Difference from the book:** `model.yaml` uses r = k c_m n − p c_t. At most 1.5e-4 of the traps
+fill, so the saturation it drops is small; it is measured below. The reason is under "What this
+case found".
+
+## Settings in each code
+
+| | FESTIM 1.4.2 | Omphys |
+| --- | --- | --- |
+| Elements | P1 | P1 |
+| Mesh, step | 99 cells, 0.5 s (the book's); 198, 0.25 s; 396, 0.125 s | the same |
+| Time scheme | backward Euler | backward Euler |
+| Trapped hydrogen | its own trap equation, full rate | a second `species_transport`, diffusivity 1e-30 m²/s, solved together (`monolithic`) |
+| Flow | −D grad c · n on the face | consistent (`molar_flow`) |
+
+## Open reference: FESTIM (ADR 0054)
+
+**FESTIM**: R. Delaporte-Mathurin, J. Dark, G. Ferrero, E. A. Hodille, V. Kulagin, S. Meschini,
+"FESTIM: An open-source code for hydrogen transport simulations", *International Journal of
+Hydrogen Energy* 63, 786–802, 2024,
+[DOI 10.1016/j.ijhydene.2024.03.184](https://doi.org/10.1016/j.ijhydene.2024.03.184). The case:
+R. Delaporte-Mathurin, J. Santana, V. Kulagin, *FESTIM V&V book*, MIT, 2024,
+[hdl 1721.1/156690.3](https://hdl.handle.net/1721.1/156690.3).
+
+**Where the FESTIM numbers come from:** the book's page has a figure and no numbers. Every FESTIM
+number here is from FESTIM 1.4.2 itself (the book's series, 1.4), run by
+`reference_open/solve_festim.py` with the book's parameters, in an environment of its own.
+
+Measured 2026-12-23; all differences over the steady flow, 1.643001e-7 mol/(m²·s). Full tables in
+[`reference_open/comparison_open.md`](reference_open/comparison_open.md):
+
+| Largest difference, 10 s to 100 s | Coarse | Middle | Fine |
+| --- | --- | --- | --- |
+| Without trap, Omphys − series (exact) | 2.4e-2 | 1.2e-2 | 6.2e-3 |
+| Without trap, FESTIM − series (exact) | 2.4e-2 | 1.2e-2 | 6.2e-3 |
+| Without trap, Omphys − FESTIM | 5.5e-5 | 1.3e-5 | 3.3e-6 |
+| With trap, Omphys − series (approximate) | 8.5e-3 | 4.3e-3 | 2.2e-3 |
+| With trap, FESTIM − series (approximate) | 8.4e-3 | 4.4e-3 | 2.2e-3 |
+| With trap, Omphys − FESTIM | 1.1e-4 | 4.4e-5 | 2.9e-5 |
+
+- **No discrepancy.** Both codes approach the series at first order, the order of backward Euler,
+  with the same error.
+- Without the trap, what separates the codes falls four times per mesh: it is the way each one
+  computes the flow through the face.
+- With the trap it levels off near 3e-5. That is the dropped saturation: the full rate changes
+  Omphys's own flow by 6e-6 at 10 s to 2.6e-5 at 30 s (99 cells, 0.02 s steps).
+- **How independent this is:** FESTIM 1.4 runs on the legacy DOLFIN 2019.1 and Omphys on dolfinx
+  0.11, two generations of the FEniCS family, with the same elements and time scheme. The
+  independent check of the equations is the series without the trap.
+- `mpirun -n 2` gives the same flows to 2e-8 of the steady flow.
+
+## What this case found
+
+1. **The full trapping rate stalls Newton's method at the book's step.** With
+   r = k c_m (n − c_t) − p c_t and 0.5 s steps the run stops at the second step ("Newton's method
+   did not converge (PETSc reason -5)"). The product k c_m c_t makes the residual rise after a
+   correct Newton step, and the backtracking line search then accepts only tiny steps. In a
+   scratch copy of the core with the line search off (`snes_linesearch_type: basic`) the same
+   model ran in 422 iterations for 201 solves. There is no such setting in a model file. With the
+   line search, steps of 0.1, 0.05 and 0.02 s converge (tried up to 10 s), the longer ones slowly (up to 292 iterations
+   in one solve at 0.1 s, 20 at 0.02 s).
+2. **A state variable gives a wrong flow, without a warning.** Trapped hydrogen is an ODE at every
+   point, which `state_variables` (ADR 0042) is made for. With `coupling: implicit` the run
+   finishes, but almost nothing comes through the slab (`state_variable`; about 1e-59 instead of
+   1.6e-7 mol/(m²·s)). Scaling k and p together, which keeps their ratio, shows when
+   (flow at 20 s, 0.5 s steps, mol/(m²·s)):
+
+   | p Δt | Two species | State variable |
+   | --- | --- | --- |
+   | 0.046 | 9.15e-8 | 9.12e-8 |
+   | 0.46 | 7.77e-8 | 7.64e-8 |
+   | 46 | 7.69e-8 | 1.6e-16 |
+   | 4.6e7 (this case) | 7.69e-8 | 2.2e-59 |
+
+   Likely cause, from reading ADR 0042, not yet traced in the code: the species' equation reads
+   the rate at the end of the step, while the variable advances with the mean of its coefficients
+   over the step. For p Δt ≫ 1 the two are far apart, and the only field on which the iteration
+   settles is one that barely changes.
+3. **A species cannot have zero diffusivity**, so the trapped one gets 1e-30 m²/s.
+
+## Regenerate
+
+```bash
+# Omphys, in the FEM environment (6 to 10 minutes); PROCESSES=2 for mpirun -n 2
+bash benchmarks/validation/hydrogen_permeation_reference/run_variants.sh
+# FESTIM, in its own environment, never Omphys's (a few minutes)
+micromamba create -f benchmarks/validation/hydrogen_permeation_reference/reference_open/environment-festim.yml
+micromamba run -n festim-reference python \
+    benchmarks/validation/hydrogen_permeation_reference/reference_open/solve_festim.py
+# The tables, with plain Python
+uv run python \
+    benchmarks/validation/hydrogen_permeation_reference/reference_open/compare.py --from-runs
+```
+
+FESTIM's side is not in the weekly `open-reference.yml`: it needs conda.

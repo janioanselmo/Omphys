@@ -1,0 +1,153 @@
+{
+  "omphys_version": "1.0.0",
+  "model": {
+    "name": "wall_sweep_failed",
+    "file": "/tmp/tmpdkcuynyu/model.yaml",
+    "sha256": "e343bfa882fc3216ab4fd82cac27b3df22f73377b0c92d0821476108f4c04ba7",
+    "source_sha256": "daaa2da1b59513881383d26e8ee9a234f48019f18e47a417cb7c8c29ecc1a1c6"
+  },
+  "started": "2026-12-23T16:23:11.823864+00:00",
+  "finished": "2026-12-23T16:23:17.054819+00:00",
+  "elapsed_s": 5.231,
+  "sweep": {
+    "combine": "product",
+    "size": 4,
+    "parameters": {
+      "k": {
+        "unit": "W/(m*K)",
+        "values": [
+          14.9,
+          50.0
+        ]
+      },
+      "L": {
+        "unit": "m",
+        "values": [
+          0.1,
+          0.2
+        ]
+      }
+    },
+    "results": [
+      "probe.*",
+      "boundary.heat.heat_flow.*"
+    ]
+  },
+  "counts": {
+    "done": 2,
+    "skipped": 0,
+    "failed": 2
+  },
+  "columns": {
+    "probe.cooled.heat.temperature": "K",
+    "probe.deep.heat.temperature": "K",
+    "boundary.heat.heat_flow.hot_face": "W/m^2",
+    "boundary.heat.heat_flow.cooled_face": "W/m^2"
+  },
+  "points": [
+    {
+      "index": 0,
+      "folder": "point_000",
+      "status": "failed",
+      "parameters": {
+        "k": {
+          "value": 14.9,
+          "unit": "W/(m*K)"
+        },
+        "L": {
+          "value": 0.1,
+          "unit": "m"
+        }
+      },
+      "results": {},
+      "problems": [
+        "solving: probe points outside the mesh: probe deep: (x = 0.15 m); probes must lie inside or on the geometry (coordinates in the model's units, converted to m)"
+      ]
+    },
+    {
+      "index": 1,
+      "folder": "point_001",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 14.9,
+          "unit": "W/(m*K)"
+        },
+        "L": {
+          "value": 0.2,
+          "unit": "m"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 400.8608433734932,
+          "unit": "K"
+        },
+        "probe.deep.heat.temperature": {
+          "value": 418.9331325301198,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -5385.542168674935,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 5385.542168674661,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 2,
+      "folder": "point_002",
+      "status": "failed",
+      "parameters": {
+        "k": {
+          "value": 50.0,
+          "unit": "W/(m*K)"
+        },
+        "L": {
+          "value": 0.1,
+          "unit": "m"
+        }
+      },
+      "results": {},
+      "problems": [
+        "solving: probe points outside the mesh: probe deep: (x = 0.15 m); probes must lie inside or on the geometry (coordinates in the model's units, converted to m)"
+      ]
+    },
+    {
+      "index": 3,
+      "folder": "point_003",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 50.0,
+          "unit": "W/(m*K)"
+        },
+        "L": {
+          "value": 0.2,
+          "unit": "m"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 443.15000000000185,
+          "unit": "K"
+        },
+        "probe.deep.heat.temperature": {
+          "value": 450.65000000000146,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -7499.99999999921,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 7500.000000000093,
+          "unit": "W/m^2"
+        }
+      }
+    }
+  ]
+}

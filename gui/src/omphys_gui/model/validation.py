@@ -66,11 +66,19 @@ class ValidationResult:
         Errors first, then warnings and notes, each in the order found.
     seconds : float, optional
         How long the check took.
+    failure : str, optional
+        Why the check itself could not run.
+    sweep : str, optional
+        The size of a valid sweep, in one line.
+    axes : dict, optional
+        The values each swept parameter takes, in SI, ranges included.
     """
 
     findings: tuple[Finding, ...] = ()
     seconds: float = 0.0
     failure: str = field(default="")
+    sweep: str = ""
+    axes: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -132,7 +140,14 @@ def validate(
         *findings_of(report.warnings, Severity.WARNING),
         *findings_of(report.notes, Severity.NOTE),
     )
-    return ValidationResult(findings, time.perf_counter() - start)
+    sweep = report.sweep
+    axes = {a.parameter: tuple(map(_exact, a.values)) for a in sweep.axes} if sweep else {}
+    return ValidationResult(
+        findings,
+        time.perf_counter() - start,
+        sweep=sweep.describe() if sweep else "",
+        axes=axes,
+    )
 
 
 def findings_of(problems: Iterable[Any], severity: Severity) -> tuple[Finding, ...]:
@@ -167,6 +182,12 @@ def node_marks(
             if current is None or _RANK[item.severity] < _RANK[current]:
                 marks[path] = item.severity
     return marks
+
+
+def _exact(value: Any) -> str:
+    """Write a quantity in SI with every digit that matters (its own text rounds to six)."""
+    _, _, unit = str(value).partition(" ")
+    return f"{value.si_value:.15g} {unit}".rstrip()
 
 
 def field_findings(

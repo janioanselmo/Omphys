@@ -1,0 +1,412 @@
+"""The pages beside the results' picture: a line plot, the probes and the run's tables.
+
+None needs OpenGL. The slow parts (reading a probe file, sampling a large mesh) run in a worker
+thread; only the latest request is shown.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QModelIndex, QSignalBlocker, Signal
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from omphys_gui.model.plots import (
+    MODES_TITLE,
+    Plot,
+    ProbeData,
+    ProbeSeries,
+    Table,
+    parse_point,
+    probe_plot,
+    probe_series,
+    quantity_tables,
+    read_probes,
+)
+from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults
+from omphys_gui.qt.plot import PlotPanel, TablePanel, prepare_matplotlib
+from omphys_gui.qt.workers import LatestTask
+from omphys_gui.view3d.results import colour_limits, sample_line
+
+Point = tuple[float, float, float]
+
+LINE_POINTS = 201
+"""Points along a line, unless it is a probe's, which has its own number."""
+
+
+def _labelled(row: QHBoxLayout, text: str, widget: QWidget, stretch: int = 0) -> None:
+    label = QLabel(text, widget.parentWidget())
+    label.setBuddy(widget)
+    row.addWidget(label)
+    row.addWidget(widget, stretch)
+
+
+def _wide_box(parent: QWidget) -> QComboBox:
+    """Return a box that does not ask for the width of its longest name."""
+    box = QComboBox(parent)
+    box.setMinimumContentsLength(16)
+    box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    return box
+
+
+@dataclass(frozen=True, slots=True)
+class LineRequest:
+    """What the line page plots: a frame, the component and the vertical axis' ends."""
+
+    mesh: Any
+    field: ResultField
+    frame: Frame
+    component: int | None
+    limits: tuple[float, float] | None = None
+
+
+class LinePage(QWidget):
+    """The field shown, along a segment.
+
+    Signals
+    -------
+    done()
+        The plot (or why there is none) is shown.
+    """
+
+    done = Signal()
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.line_box = _wide_box(self)
+        self.start_edit = QLineEdit(self)
+        self.end_edit = QLineEdit(self)
+        self.points_box = QSpinBox(self)
+        self.points_box.setRange(2, 10001)
+        self.points_box.setValue(LINE_POINTS)
+        self.points_box.setKeyboardTracking(False)
+        for widget, name in (
+            (self.line_box, self.tr("Line plotted")),
+            (self.start_edit, self.tr("Start of the line")),
+            (self.end_edit, self.tr("End of the line")),
+            (self.points_box, self.tr("Points along the line")),
+        ):
+            widget.setAccessibleName(name)
+        for edit in (self.start_edit, self.end_edit):
+            edit.setToolTip(self.tr("x, y, z in m, or with a unit: 0, 50 mm, 0"))
+        self.panel = PlotPanel(self, self.tr("Plot over the line"))
+        row = QHBoxLayout()
+        _labelled(row, self.tr("Line"), self.line_box, 2)
+        _labelled(row, self.tr("from"), self.start_edit, 1)
+        _labelled(row, self.tr("to"), self.end_edit, 1)
+        _labelled(row, self.tr("Points"), self.points_box)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(row)
+        layout.addWidget(self.panel, 1)
+        self.line_box.currentIndexChanged.connect(self._line_chosen)
+        self.start_edit.editingFinished.connect(self._ends_typed)
+        self.end_edit.editingFinished.connect(self._ends_typed)
+        self.points_box.valueChanged.connect(self._sample)
+        self._results: RunResults | None = None
+        self._request: LineRequest | None = None
+        self._typed = ("", "")
+        self._limits: tuple[float, float] | None = None
+        self._task = LatestTask("omphys-line", self)
+        self._task.finished.connect(self._sampled)
+
+    def open(self, results: RunResults | None) -> None:
+        """Start with another run (its lines are listed with its first frame)."""
+        self._results = results
+        self._request = None
+        self._task.drop()
+        with QSignalBlocker(self.line_box):
+            self.line_box.clear()
+        for edit in (self.start_edit, self.end_edit):
+            edit.clear()
+        self.panel.show_message(self.tr("No field to plot."))
+        if results is not None:
+            self.panel.folder = results.folder
+
+    def show_field(self, request: LineRequest) -> None:
+        """Plot a frame along the line chosen; ``done`` follows."""
+        self._request = request
+        if self.line_box.count() == 0:
+            self._list_lines(request.mesh)
+        self.panel.file_name = f"{request.field.stem}_line.csv"
+        self._sample()
+
+    def shutdown(self) -> None:
+        """Stop working (when the window closes)."""
+        self._task.shutdown()
+
+    def _list_lines(self, mesh: Any) -> None:
+        """Offer the axes through the middle of the geometry and the run's line probes."""
+        bounds = [round(float(b), 12) + 0.0 for b in mesh.bounds]
+        middle = [(bounds[2 * a] + bounds[2 * a + 1]) / 2 for a in range(3)]
+        lines: list[tuple[str, tuple[Point, Point, int] | None]] = []
+        for axis in range(3):
+            if bounds[2 * axis] < bounds[2 * axis + 1]:
+                ends = [list(middle), list(middle)]
+                ends[0][axis], ends[1][axis] = bounds[2 * axis], bounds[2 * axis + 1]
+                text = self.tr("Along {0}, through the middle").format("xyz"[axis])
+                lines.append((text, (_point(ends[0]), _point(ends[1]), LINE_POINTS)))
+        # The longest one first: a beam is looked at along its axis.
+        lines.sort(key=lambda line: -max(b - a for a, b in zip(*line[1][:2], strict=True)))  # type: ignore[index]
+        assert self._results is not None
+        names = []
+        for entry in self._results.manifest.get("probes") or ():
+            if entry.get("kind") == "line" and entry.get("probe") not in names:
+                names.append(entry["probe"])
+                text = self.tr("Probe {0}").format(entry["probe"])
+                start, end = _point(entry["from"]), _point(entry["to"])
+                lines.append((text, (start, end, int(entry["points"]))))
+        lines.append((self.tr("Between two points"), None))
+        with QSignalBlocker(self.line_box):
+            for text, data in lines:
+                self.line_box.addItem(text, data)
+        self._fill()
+
+    def _fill(self) -> None:
+        """Write the ends of the line chosen in the boxes."""
+        data = self.line_box.currentData()
+        if data is None:
+            return
+        start, end, points = data
+        self.start_edit.setText(_write(start))
+        self.end_edit.setText(_write(end))
+        self._typed = self.start_edit.text(), self.end_edit.text()
+        with QSignalBlocker(self.points_box):
+            self.points_box.setValue(points)
+
+    def _line_chosen(self, _index: int = 0) -> None:
+        self._fill()
+        self._sample()
+
+    def _ends_typed(self) -> None:
+        typed = self.start_edit.text(), self.end_edit.text()
+        if typed == self._typed:  # only the focus went away
+            return
+        self._typed = typed
+        with QSignalBlocker(self.line_box):
+            self.line_box.setCurrentIndex(self.line_box.count() - 1)
+        self._sample()
+
+    def _sample(self, _value: int = 0) -> None:
+        request = self._request
+        if request is None:
+            return
+        try:
+            start, end = parse_point(self.start_edit.text()), parse_point(self.end_edit.text())
+        except ResultsError as error:
+            self._task.drop()
+            self.panel.show_message(str(error))
+            self.done.emit()
+            return
+        self._limits = request.limits
+        mesh = request.mesh.copy(deep=False)  # VTK keeps its search tables in the mesh
+        points = self.points_box.value()
+
+        def sample() -> Plot:
+            prepare_matplotlib()
+            return sample_line(
+                mesh,
+                request.field,
+                request.component,
+                start,
+                end,
+                points,
+                request.frame.label,
+            )
+
+        self._task.request(sample)
+
+    def _sampled(self, number: int, answer: object) -> None:
+        if number != self._task.number:
+            return
+        if isinstance(answer, Plot):
+            limits = colour_limits(*self._limits) if self._limits is not None else None
+            self.panel.show_plot(answer, limits)
+        else:
+            self.panel.show_message(str(answer))
+        self.done.emit()
+
+
+def _point(values: Any) -> Point:
+    x, y, z = [*(float(v) for v in values), 0.0, 0.0][:3]
+    return x, y, z
+
+
+def _write(point: Point) -> str:
+    return ", ".join(f"{v:.12g}" for v in point)
+
+
+class ProbePage(QWidget):
+    """The run's probes: the points over time, or a line at one instant."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.series_box = _wide_box(self)
+        self.series_box.setAccessibleName(self.tr("Probes plotted"))
+        self.time_box = QComboBox(self)
+        self.time_box.setAccessibleName(self.tr("Instant of the line plotted"))
+        self.panel = PlotPanel(self, self.tr("Plot of the probes"))
+        row = QHBoxLayout()
+        _labelled(row, self.tr("Probes"), self.series_box, 2)
+        _labelled(row, self.tr("At"), self.time_box, 1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(row)
+        layout.addWidget(self.panel, 1)
+        self.series_box.currentIndexChanged.connect(self._read)
+        self.time_box.currentIndexChanged.connect(self._plot)
+        self._series: tuple[ProbeSeries, ...] = ()
+        self._data: ProbeData | None = None
+        self._file: Path | None = None
+        self._task = LatestTask("omphys-probes", self)
+        self._task.finished.connect(self._loaded)
+
+    def open(self, results: RunResults | None) -> None:
+        """List a run's probes; their file is read when the page is looked at."""
+        self._task.drop()
+        self._data = self._file = None
+        self._series = probe_series(results) if results is not None else ()
+        with QSignalBlocker(self.series_box):
+            self.series_box.clear()
+            self.series_box.addItems([s.label for s in self._series])
+        with QSignalBlocker(self.time_box):
+            self.time_box.clear()
+        self.series_box.setEnabled(bool(self._series))
+        self.time_box.setEnabled(False)
+        if results is not None:
+            self.panel.folder = results.folder
+        self.panel.show_message(self.tr("The run has no probes: the model's probes section asks."))
+        if self.isVisible():
+            self.refresh()
+
+    def refresh(self) -> None:
+        """Read what the page shows, unless it is there already (when it is looked at)."""
+        if self._series and self._data is None:
+            self._read()
+
+    def shutdown(self) -> None:
+        """Stop working (when the window closes)."""
+        self._task.shutdown()
+
+    @property
+    def series(self) -> ProbeSeries | None:
+        """The probes chosen."""
+        index = self.series_box.currentIndex()
+        return self._series[index] if 0 <= index < len(self._series) else None
+
+    def _read(self, _index: int = 0) -> None:
+        series = self.series
+        if series is None:
+            return
+        if self._data is not None and series.file == self._file:
+            self._offer_times()
+            self._plot()
+            return
+        self._data, self._file = None, series.file
+        self.panel.show_message(self.tr("Reading the probes..."))
+
+        def read() -> ProbeData:
+            prepare_matplotlib()
+            return read_probes(series)
+
+        self._task.request(read)
+
+    def _loaded(self, number: int, answer: object) -> None:
+        if number != self._task.number:
+            return
+        if not isinstance(answer, ProbeData):
+            self.panel.show_message(str(answer))
+            return
+        self._data = answer
+        self._offer_times()
+        self._plot()
+
+    def _offer_times(self) -> None:
+        assert self._data is not None
+        texts = [f"t = {t:.6g} s" for t in self._data.times]
+        if len(texts) == 1:
+            texts = [self.tr("the only instant")]
+        now = [self.time_box.itemText(i) for i in range(self.time_box.count())]
+        if now != texts:
+            with QSignalBlocker(self.time_box):
+                self.time_box.clear()
+                self.time_box.addItems(texts)
+                self.time_box.setCurrentIndex(len(texts) - 1)
+        series = self.series
+        self.time_box.setEnabled(series is not None and series.line and len(texts) > 1)
+
+    def _plot(self, _index: int = 0) -> None:
+        series, data = self.series, self._data
+        if series is None or data is None:
+            return
+        self.panel.file_name = f"{series.file.stem if series.file else 'probes'}_plot.csv"
+        try:
+            self.panel.show_plot(probe_plot(series, data, self.time_box.currentIndex()))
+        except ResultsError as error:
+            self.panel.show_message(str(error))
+
+
+class QuantityPage(QWidget):
+    """The manifest's tables: boundary and region quantities, modes, probe ranges.
+
+    Signals
+    -------
+    mode_chosen(object)
+        A mode's row was activated (double click, Enter): the row, by column name.
+    """
+
+    mode_chosen = Signal(object)
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.table_box = _wide_box(self)
+        self.table_box.setAccessibleName(self.tr("Table shown"))
+        self.panel = TablePanel(self, self.tr("Quantities of the run"))
+        row = QHBoxLayout()
+        _labelled(row, self.tr("Table"), self.table_box, 1)
+        row.addStretch(1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(row)
+        layout.addWidget(self.panel, 1)
+        self.table_box.currentIndexChanged.connect(self._show)
+        self.panel.table_view.activated.connect(self._activated)
+        self._tables: tuple[Table, ...] = ()
+
+    def open(self, results: RunResults | None) -> None:
+        """Show a run's tables."""
+        self._tables = quantity_tables(results.manifest) if results is not None else ()
+        if results is not None:
+            self.panel.folder = results.folder
+        with QSignalBlocker(self.table_box):
+            self.table_box.clear()
+            self.table_box.addItems([t.title for t in self._tables])
+        self.table_box.setEnabled(bool(self._tables))
+        self._show()
+
+    def _show(self, _index: int = 0) -> None:
+        index = self.table_box.currentIndex()
+        if index < 0:
+            self.panel.show_message(self.tr("The run manifest has no quantities."))
+            return
+        table = self._tables[index]
+        self.panel.file_name = f"{table.title.lower().replace(',', '').replace(' ', '_')}.csv"
+        note = self.tr("From the run manifest.")
+        if table.title == MODES_TITLE:
+            note += self.tr(" Double-click a mode to see its shape.")
+        self.panel.show_table(table, note)
+
+    def _activated(self, index: QModelIndex) -> None:
+        table = self.panel.table
+        if table is not None and table.title == MODES_TITLE:
+            self.mode_chosen.emit(dict(zip(table.header, table.rows[index.row()], strict=True)))

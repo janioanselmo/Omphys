@@ -1,0 +1,46 @@
+# Parallel-plate capacitor with the field that spreads around its edges (electrostatics, ADR 0049).
+# Run it with:  omphys run examples/electric/capacitor_fringing/model.yaml
+# Capacitance 0.978 pF (0.696 pF without the fringing field) and 3.79 uN between the discs.
+schema_version: 1
+name: capacitor_fringing
+description: Two metal discs, 10 mm across and 1 mm apart, in air.
+
+geometry:
+  space: 2d_axisymmetric            # x = r, y = z; the axis is r = 0
+  regions: [air]                    # the discs are left out: their surfaces are boundaries
+  boundaries: [upper, lower]
+  source:
+    shapes:
+      space: {primitive: rectangle, origin: [0 mm, -10 mm], size: [20 mm, 20 mm]}
+      top: {primitive: rectangle, origin: [0 mm, 0.5 mm], size: [5 mm, 0.5 mm]}
+      bottom: {primitive: rectangle, origin: [0 mm, -1 mm], size: [5 mm, 0.5 mm]}
+    regions:
+      air: {difference: [space, top, bottom]}
+    boundaries:
+      upper: [top.xmax, top.ymin, top.ymax]
+      lower: [bottom.xmax, bottom.ymin, bottom.ymax]
+    # The edge of the air box has no name: no charge there, n . D = 0.
+
+mesh:
+  max_size: 0.25 mm
+
+materials:
+  air: {regions: air, properties: {relative_permittivity: 1.0006}}   # illustrative
+
+physics:
+  es:
+    type: electrostatics
+    options: {maxwell_force: conductors}
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: upper, electric_potential: 100 V, terminal: upper}
+      - {type: ground, boundaries: lower, terminal: lower}
+
+studies:
+  main:
+    steps:
+      - type: stationary
+
+# The field in the middle plane: uniform (100 kV/m) between the discs, fading outside them.
+probes:
+  middle: {line: {from: [0 mm, 0 mm], to: [10 mm, 0 mm], points: 21}}
