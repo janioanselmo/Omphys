@@ -568,6 +568,7 @@ class SolverDoc(_Strict):
     relative_tolerance: float | None = None
     absolute_tolerance: float | None = None
     max_iterations: int | None = None
+    line_search: Literal["backtracking", "basic"] | None = None
     fieldsplit: FieldSplitDoc | None = None
 
 

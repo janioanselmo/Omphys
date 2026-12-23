@@ -191,6 +191,6 @@ def unit_choices(unit: str) -> tuple[str, ...]:
 
 @cache
 def _registry() -> Any:
-    import pint
+    from omphys.interfaces.units import unit_registry  # read from Omphys's cache on disk
 
-    return pint.UnitRegistry(autoconvert_offset_to_baseunit=True)
+    return unit_registry()

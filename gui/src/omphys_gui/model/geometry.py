@@ -44,9 +44,14 @@ PICK_KINDS = ("regions", "boundaries", "interfaces")
 CAD_SUFFIXES = (".step", ".stp", ".iges", ".igs", ".brep")
 STL_SUFFIX = ".stl"
 MESH_SUFFIX = ".msh"
+IMPORTED_MESH_SUFFIXES = (".inp", ".bdf", ".nas", ".vtk", ".vtu")
+"""Meshes of other programs (ADR 0060): none says its length unit."""
+
 IMPORT_FILTER = (
-    "Geometry files (*.step *.stp *.iges *.igs *.brep *.stl *.msh);;"
-    "CAD (*.step *.stp *.iges *.igs *.brep);;STL (*.stl);;Gmsh mesh (*.msh);;All files (*)"
+    "Geometry files (*.step *.stp *.iges *.igs *.brep *.stl *.msh "
+    "*.inp *.bdf *.nas *.vtk *.vtu);;"
+    "CAD (*.step *.stp *.iges *.igs *.brep);;STL (*.stl);;"
+    "Mesh (*.msh *.inp *.bdf *.nas *.vtk *.vtu);;All files (*)"
 )
 """File dialog filter of *Import geometry file*."""
 
@@ -500,11 +505,11 @@ def source_kind(source: Any) -> str:
 
 
 def import_source(file: Path, base_folder: Path) -> dict[str, Any]:
-    """Return the ``geometry.source`` that reads a CAD, STL or Gmsh mesh file.
+    """Return the ``geometry.source`` that reads a CAD, STL or mesh file.
 
     The path is written relative to the model's folder when the file is inside it (with
-    ``/``, so the model works on every system), else absolute. A BREP or STL file carries
-    no unit: ``mm`` is written, to be checked.
+    ``/``, so the model works on every system), else absolute. A BREP or STL file, and
+    a mesh of another program, carry no unit: ``mm`` is written, to be checked.
 
     Raises
     ------
@@ -522,7 +527,9 @@ def import_source(file: Path, base_folder: Path) -> dict[str, Any]:
         return {"cad": shown, "unit": "mm"}
     if suffix == MESH_SUFFIX:
         return {"mesh": shown}
-    known = ", ".join((*CAD_SUFFIXES, STL_SUFFIX, MESH_SUFFIX))
+    if suffix in IMPORTED_MESH_SUFFIXES:
+        return {"mesh": shown, "unit": "mm"}
+    known = ", ".join((*CAD_SUFFIXES, STL_SUFFIX, MESH_SUFFIX, *IMPORTED_MESH_SUFFIXES))
     raise ValueError(f"Omphys does not read {suffix or 'files without a suffix'}; use {known}")
 
 

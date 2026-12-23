@@ -116,6 +116,24 @@ class LinearSolver(Enum):
     FIELDSPLIT = "fieldsplit"
 
 
+class LineSearch(Enum):
+    """How far Newton's method goes along each step (PETSc ``SNESLineSearch``).
+
+    Attributes
+    ----------
+    BACKTRACKING
+        The full step, shortened until the residual norm falls enough (``bt``).
+        A solve stops if no length lowers it.
+    BASIC
+        Always the full step (``basic``): the residual may rise on the way.
+        For problems whose residual norm is a poor guide, such as fast
+        reactions close to equilibrium.
+    """
+
+    BACKTRACKING = "backtracking"
+    BASIC = "basic"
+
+
 class FieldSplitType(Enum):
     """How the blocks of a field-split preconditioner are combined (PETSc ``PCFIELDSPLIT``).
 
@@ -328,6 +346,8 @@ class SolverSettings:
         :data:`DEFAULT_ABSOLUTE_TOLERANCE`.
     max_iterations : int, optional
         Newton iteration limit; at least 1.
+    line_search : LineSearch, optional
+        Length of Newton's steps: backtracking (default) or basic.
     fieldsplit : FieldSplitSettings, optional
         The field-split preconditioner, with ``linear_solver`` fieldsplit only;
         its defaults when not given.
@@ -343,6 +363,7 @@ class SolverSettings:
     relative_tolerance: float = 1e-8
     absolute_tolerance: float | None = None
     max_iterations: int = 25
+    line_search: LineSearch = LineSearch.BACKTRACKING
     fieldsplit: FieldSplitSettings | None = None
 
     @property

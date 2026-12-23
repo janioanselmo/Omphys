@@ -744,6 +744,10 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   `omphys uq`. **Undo:** every change of the model goes through the YAML tab's text as one edit,
   so its undo serves the whole window. **Several faces:** a CAD or STL boundary has one selector,
   so a common name needs a plane or box that takes exactly those faces.
+- **One check of a study (2026-12-23):** `omphys.interfaces.uq` checks a study without running
+  it (`check_study`, `check_study_text`), the same check `omphys uq` makes first. The GUI calls it
+  in its worker with the texts being edited, and has no copy of the rules any more. The runner's
+  `progress_arguments` knows `uq`; an engine without that command still shows its own message.
 
 ## References
 

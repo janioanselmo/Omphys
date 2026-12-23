@@ -63,6 +63,16 @@ def test_newton_options_use_the_study_tolerances_and_linear_solver() -> None:
     assert options["snes_linesearch_type"] == "bt"  # kept: the fallback is the continuation
 
 
+def test_newton_options_line_search() -> None:
+    from omphys.domain.study import LineSearch
+    from omphys.infrastructure.fenicsx.nonlinear import newton_options
+
+    default = newton_options(SolverSettings(), {})
+    basic = newton_options(SolverSettings(line_search=LineSearch.BASIC), {})
+    assert basic == {**default, "snes_linesearch_type": "basic"}
+    assert default["snes_linesearch_type"] == "bt"
+
+
 def test_newton_options_without_absolute_tolerance_use_the_scale_free_tests() -> None:
     from omphys.infrastructure.fenicsx.nonlinear import (
         NO_ABSOLUTE_TOLERANCE,
@@ -129,6 +139,10 @@ def test_newton_statistics_add_up_and_name_the_strategy() -> None:
     total.add(NewtonStatistics(iterations=30, solves=1, continued=1, pseudo_steps=7))
     assert total == NewtonStatistics(iterations=34, solves=2, continued=1, pseudo_steps=7)
     assert total.strategy == "line_search+pseudo_transient"
+    total.add(NewtonStatistics(line_searches=frozenset({"basic"})))
+    assert total.line_search == "basic"
+    total.add(NewtonStatistics(line_searches=frozenset({"bt"})))
+    assert total.line_search == "backtracking, basic"
 
 
 AXISYMMETRIC_MODEL = """schema_version: 1

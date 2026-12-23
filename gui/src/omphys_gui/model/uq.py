@@ -4,9 +4,7 @@ The study is a file of its own beside the model, kept as a
 :class:`~omphys_gui.model.document.ModelDocument`: every function here changes only the entry
 it is about, so the comments and the entries the form does not show stay.
 
-What can be told from the file alone (the number of runs, a missing range) is checked here, with
-the engine's rules. The values are checked by the model's own live validation: :func:`probe_text`
-is the model with the ends of every distribution as a sweep. The engine checks it all again.
+:func:`check_study` is the engine's own check, made in this process by ``omphys.interfaces.uq``.
 
 :func:`open_indices` reads the ``uq.json`` the engine wrote.
 """
@@ -28,22 +26,18 @@ from omphys_gui.model.forms import yaml_value
 from omphys_gui.model.plots import Table
 from omphys_gui.model.results import ResultsError
 from omphys_gui.model.units import (
-    convert,
     display_unit,
     join_quantity,
     moved,
     spacing,
     split_quantity,
 )
-from omphys_gui.model.validation import Finding, Severity, ValidationResult
+from omphys_gui.model.validation import Finding, Severity, findings_of
 
 UQ_FILE = "uq.json"
 """The summary of a study, in its results folder."""
 
 SOBOL, MORRIS = "sobol", "morris"
-
-MOST_RUNS = 10_000
-"""The engine refuses a larger study."""
 
 DISTRIBUTIONS: Mapping[str, tuple[str, ...]] = {
     "uniform": ("min", "max"),
@@ -272,124 +266,56 @@ def _value(text: str) -> Any:
 
 
 # --------------------------------------------------------------------------- checks
-def block_of(study: ModelDocument) -> int:
-    """Return the runs of each sample: they grow with the number of parameters."""
-    count = len(read_inputs(study))
-    if study.value(("method",)) == MORRIS:
-        return count + 1
-    return 2 * count + 2 if option(study, "second_order") is True else count + 2
+@dataclass(frozen=True, slots=True)
+class StudyState:
+    """What the engine's check says of a study.
+
+    Parameters
+    ----------
+    findings : tuple of Finding, optional
+        What is wrong; empty for a study that can run.
+    runs, samples : int, optional
+        How many times the model is solved, and for how many samples; 0 when something is wrong.
+    """
+
+    findings: tuple[Finding, ...] = ()
+    runs: int = 0
+    samples: int = 0
 
 
-def runs_of(study: ModelDocument) -> int:
-    """Return how many times the model is solved (0 when the file does not say)."""
-    samples = study.value(("samples",))
-    if not isinstance(samples, int) or isinstance(samples, bool) or not read_inputs(study):
-        return 0
-    return max(samples, 0) * block_of(study)
+def check_study(text: str, model_text: str, folder: Path) -> StudyState:
+    """Check a study as ``omphys uq`` would before running it (never raises).
 
+    Takes texts, not documents, so that it can run in a worker while they are edited.
 
-def check_study(study: ModelDocument, model: ModelDocument) -> tuple[Finding, ...]:
-    """Check what the study file alone tells, with the engine's rules."""
-    problem = study.syntax_problem
-    if problem is not None:
-        return (Finding(Severity.ERROR, problem.message, (), problem.line, problem.column),)
-    found: list[tuple[KeyPath, str]] = []
-    method = study.value(("method",))
-    if method not in (SOBOL, MORRIS):
-        found.append((("method",), "choose the method: sobol or morris"))
-    samples = study.value(("samples",))
-    if not isinstance(samples, int) or isinstance(samples, bool) or samples < 2:
-        found.append((("samples",), "samples must be a whole number, at least 2"))
-    elif method == SOBOL and samples & (samples - 1):
-        found.append((("samples",), f"samples must be a power of 2 for sobol, got {samples}"))
-    levels = option(study, "levels")
-    if method == MORRIS and (not isinstance(levels, int) or levels < 2 or levels % 2):
-        found.append((("levels",), "levels must be even and at least 2"))
-    inputs = read_inputs(study)
-    if len(inputs) < 2:
-        found.append((("parameters",), "add at least two uncertain parameters"))
-    declared = model.value(("parameters",)) or {}
-    for item in inputs:
-        found.extend(_wrong(item, declared, method))
-    runs = runs_of(study)
-    if runs > MOST_RUNS:
-        found.append((("samples",), f"{runs} runs are more than the engine takes, {MOST_RUNS}"))
-    return tuple(
-        Finding(Severity.ERROR, message, path, study.line_of(path)) for path, message in found
+    Parameters
+    ----------
+    text, model_text : str
+        The study and its model, saved or not.
+    folder : Path
+        The folder of both.
+    """
+    try:
+        from omphys.interfaces.uq import check_study_text
+
+        check = check_study_text(text, folder, origin=_STUDY, model_text=model_text)
+    except Exception as error:  # noqa: BLE001 (shown, not raised: as the model's validation)
+        message = f"the check failed: {type(error).__name__}: {error}"
+        return StudyState((Finding(Severity.ERROR, message),))
+    if check.study is not None:
+        return StudyState((), check.runs, check.study.samples)
+    own = [p for p in check.problems if p.origin == _STUDY]
+    others = [p for p in check.problems if p.origin != _STUDY]
+    return StudyState(
+        (
+            *findings_of(own, Severity.ERROR),
+            *(Finding(Severity.ERROR, f"the model: {p.message}") for p in others),
+        )
     )
 
 
-def _wrong(item: Uncertain, declared: Mapping[str, Any], method: Any) -> list[tuple[KeyPath, str]]:
-    path: KeyPath = ("parameters", item.name)
-    if item.name not in declared:
-        return [(path, "the model does not declare this parameter")]
-    if item.kind not in DISTRIBUTIONS:
-        return [((*path, "type"), f"choose its distribution: {', '.join(DISTRIBUTIONS)}")]
-    found: list[tuple[KeyPath, str]] = []
-    normal = item.kind == "normal"
-    for key in item.needs:
-        if item.values.get(key) or (normal and key in ("min", "max") and method != MORRIS):
-            continue
-        why = (
-            "; morris samples the ends of every range" if normal and key in ("min", "max") else ""
-        )
-        found.append(((*path, key), f"{key} is missing{why}"))
-    std, mean = split_quantity(item.values.get("std")), split_quantity(item.values.get("mean"))
-    if normal and std is not None:
-        if float(std.number) <= 0:
-            found.append(((*path, "std"), "std must be positive"))
-        elif mean is not None and convert(std.number, std.unit, mean.unit) is None:
-            message = f"std ({item.values['std']}) does not fit the mean ({item.values['mean']})"
-            found.append(((*path, "std"), message))
-    return found
-
-
-def probe_text(study: ModelDocument, model: ModelDocument) -> str:
-    """Return the model with the ends of every distribution as a sweep, to be validated.
-
-    The standard deviations are not in it: a difference is not a value of the parameter.
-    """
-    axes = {
-        item.name: [_value(item.values[k]) for k in ("min", "mean", "max") if item.values.get(k)]
-        for item in read_inputs(study)
-    }
-    axes = {name: values for name, values in axes.items() if values}
-    if not axes or model.data is None:
-        return model.text
-    longest = max(map(len, axes.values()))
-    padded = {name: [*v, *[v[-1]] * (longest - len(v))] for name, v in axes.items()}
-    copy = ModelDocument(model.text, model.path)
-    copy.set_value(("sweep",), {"combine": "zip", "parameters": padded})
-    return copy.text
-
-
-def probe_findings(study: ModelDocument, result: ValidationResult) -> tuple[Finding, ...]:
-    """Turn the check of :func:`probe_text` into problems of the study."""
-    if result.failure:
-        return (Finding(Severity.ERROR, f"the check failed: {result.failure}"),)
-    found = []
-    others = 0
-    for finding in result.errors:
-        if finding.path[:2] == ("sweep", "parameters") and len(finding.path) > 2:
-            path = ("parameters", finding.path[2])
-            found.append(Finding(Severity.ERROR, finding.message, path, study.line_of(path)))
-        else:
-            others += 1
-            if others == 1:
-                found.append(Finding(Severity.ERROR, f"the model: {finding.message}"))
-    for item in read_inputs(study):
-        values = [split_quantity(v) for v in result.axes.get(item.name, ())]
-        kept = [k for k in ("min", "mean", "max") if item.values.get(k)]
-        ends = {k: float(v.number) for k, v in zip(kept, values, strict=False) if v is not None}
-        path = ("parameters", item.name)
-        if "min" in ends and "max" in ends and ends["min"] >= ends["max"]:
-            message = "min must be below max"
-        elif item.kind == "log_uniform" and ends.get("min", 1.0) <= 0:
-            message = "a log_uniform distribution needs a positive min"
-        else:
-            continue
-        found.append(Finding(Severity.ERROR, message, path, study.line_of(path)))
-    return tuple(found)
+_STUDY = "<study>"
+"""Tells the study's problems from the model's: no file has this name."""
 
 
 # --------------------------------------------------------------------------- results

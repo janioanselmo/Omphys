@@ -2,12 +2,16 @@
 # (conda-lock.yml) plus the Omphys wheels, runs the integration tests inside it, exports the
 # same tree as the WSL distribution Omphys-<version>.wsl and writes the licence inventory.
 #
+# The image is built once (job build) and passed to the test jobs as the artifact
+# engine-image-untested; the parts of the tests run at the same time. One job took 45 to 80 min,
+# nearly all of it tests. The job "Build and test the engine image" passes only if all passed.
+#
 # - Pull requests that touch the image, and by hand (Actions -> Engine image -> Run
 #   workflow): build and test only; the .wsl and the inventory are kept as a run artifact
 #   for a week (to try the distribution before a release).
 # - release.yml calls it with release: true BEFORE the PyPI upload, with the wheels it is about
 #   to upload (artifact dist): a failure here blocks the whole release (Jânio, 09/12/2026).
-#   The tested image is saved as the artifact engine-image; release.yml pushes exactly that
+#   Once every test passed, the same file becomes the artifact engine-image; release.yml pushes exactly that
 #   image to ghcr.io/janioanselmo/omphys:<version> (and :latest) and attaches the .wsl and the
 #   inventory to the GitHub release only after PyPI succeeds.
 name: Engine image
@@ -35,22 +39,29 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops the run of the one before; a release is never stopped.
+concurrency:
+  group: engine-image-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RELEASE: ${{ inputs.release == true }}
+  INPUT_VERSION: ${{ inputs.version }}
+  UCX_TLS: self,sm,tcp # see ci.yml
+
 jobs:
-  image:
-    name: Build and test the engine image
+  build:
+    name: Build the engine image
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    permissions:
-      contents: read
-    env:
-      RELEASE: ${{ inputs.release == true }}
-      INPUT_VERSION: ${{ inputs.version }}
-      UCX_TLS: self,sm,tcp # see ci.yml
+    timeout-minutes: 45
     steps:
-      - name: Free disk space (the build needs about 10 GB)
+      - name: Free disk space, if there is little (the build needs about 10 GB)
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
+          if [ "$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)" -lt 30 ]; then
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+            df -h /
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -103,29 +114,21 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/work":/work omphys:test \
             bash -c 'touch /work/ok && test -w "$HOME" && python -c "import dolfinx, gmsh"'
           test -f "$RUNNER_TEMP/work/ok"
-      - name: Integration tests inside the image (1 process)
+      - name: Save the image for the test jobs
         run: |
-          docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
-            omphys:test python -m pytest -m integration -q -p no:cacheprovider
-      - name: Integration tests inside the image (2 MPI processes)
-        # One mpirun per test folder, as in ci.yml: a single run of the whole suite was ended
-        # at ~75 % with exit code 15 and no failing test (PR #277, 12/12/2026), the abort seen
-        # in ci.yml on 11/12/2026. Exit code 5 (nothing collected) is fine.
-        run: |
-          docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
-            omphys:test bash -c '
-              status=0
-              for dir in core/tests modules/*/tests integrations/freecad_workbench/tests; do
-                echo "::group::mpirun -n 2 pytest $dir"
-                mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider "$dir"
-                rc=$?
-                echo "::endgroup::"
-                if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
-                  echo "::error::MPI integration tests failed in $dir (exit $rc)"
-                  status=1
-                fi
-              done
-              exit "$status"'
+          mkdir -p image
+          if command -v pigz >/dev/null; then zip=pigz; else zip=gzip; fi
+          docker save omphys:test | "$zip" -1 > image/omphys-image.tar.gz
+          bytes=$(stat -c %s image/omphys-image.tar.gz)
+          echo "| Image passed to the tests (compressed) | $(( bytes / 1000000 )) MB |" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-image-untested
+          path: image/
+          if-no-files-found: error
+          compression-level: 0 # already gzip
+          retention-days: 1
       - name: WSL distribution and licence inventory
         run: |
           mkdir -p assets
@@ -157,12 +160,120 @@ jobs:
           if-no-files-found: error
           compression-level: 0 # the .wsl is already gzip
           retention-days: 7
-      - name: Save the tested image (pushed by release.yml after PyPI)
-        if: env.RELEASE == 'true'
+
+  # The parts of ci.yml's `integration`, inside the image: a part runs its folders in series and
+  # with MPI; `rest` runs every folder no other part names, so a new module is tested without a
+  # change here. scripts/tests/test_module_lists.py compares the parts with ELSEWHERE.
+  tests:
+    name: Tests inside the image, ${{ matrix.part }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: heat
+            folders: modules/heat/tests
+          - part: solid, bio
+            folders: modules/solid/tests modules/bio/tests
+          - part: multiphysics, electric
+            folders: modules/multiphysics/tests modules/electric/tests
+          - part: rest
+            folders: ""
+    env:
+      FOLDERS: ${{ matrix.folders }}
+      # The folders of the parts above: what `rest` leaves out.
+      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests
+      # Modules of the repository that the image does not hold, because no release has them yet
+      # (`Private :: Do Not Upload`, not in PACKAGES of scripts/release.py): their tests are left
+      # out below. scripts/tests/test_module_lists.py keeps this list equal to those modules.
+      NOT_IN_IMAGE: modules/flow modules/cosim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-image-untested
+          path: ${{ runner.temp }}/image
+      - name: Load the image
         run: |
-          mkdir -p image
-          docker save omphys:test | gzip -1 > image/omphys-image.tar.gz
-          ls -l image
+          docker load --input "$RUNNER_TEMP/image/omphys-image.tar.gz"
+          rm "$RUNNER_TEMP/image/omphys-image.tar.gz"
+      - name: Integration tests inside the image (1 process)
+        # A test over 5 min prints where it is, as in ci.yml.
+        run: |
+          chosen=()
+          if [ -n "$FOLDERS" ]; then
+            read -ra chosen <<< "$FOLDERS"
+          else
+            for dir in $ELSEWHERE; do
+              test -d "$dir" || { echo "::error::$dir does not exist"; exit 1; }
+              chosen+=("--ignore=$dir")
+            done
+            for dir in $NOT_IN_IMAGE; do
+              test -d "$dir/tests" || { echo "::error::$dir/tests does not exist"; exit 1; }
+              echo "::notice::$dir is not in the image (not released): its tests do not run here"
+              chosen+=("--ignore=$dir/tests")
+            done
+          fi
+          docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
+            omphys:test timeout --kill-after=30 2400 python -m pytest -m integration -q \
+            -p no:cacheprovider -o faulthandler_timeout=300 "${chosen[@]}"
+      - name: Integration tests inside the image (2 MPI processes)
+        # One mpirun per test folder, as in ci.yml: a single run of the whole suite was ended
+        # at ~75 % with exit code 15 and no failing test (PR #277, 12/12/2026), the abort seen
+        # in ci.yml on 11/12/2026. Exit code 5 (nothing collected) is fine. A folder over 20 min
+        # is stopped (exit 124) with the others still run; the slowest took 11 min.
+        run: |
+          docker run --rm -e UCX_TLS -e FOLDERS -e ELSEWHERE -e NOT_IN_IMAGE \
+            -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src omphys:test bash -c '
+              status=0
+              chosen=$FOLDERS
+              if [ -z "$chosen" ]; then
+                for dir in core/tests modules/*/tests integrations/freecad_workbench/tests; do
+                  if [[ " $NOT_IN_IMAGE " == *" ${dir%/tests} "* ]]; then
+                    echo "$dir: not in the image (see NOT_IN_IMAGE)"
+                  elif [[ " $ELSEWHERE " != *" $dir "* ]]; then
+                    chosen="$chosen $dir"
+                  fi
+                done
+              fi
+              for dir in $chosen; do
+                echo "::group::mpirun -n 2 pytest $dir"
+                timeout --kill-after=30 1200 mpirun -n 2 python -m pytest -m integration -q \
+                  -p no:cacheprovider -o faulthandler_timeout=300 "$dir"
+                rc=$?
+                echo "::endgroup::"
+                if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
+                  echo "::error::MPI integration tests failed in $dir (exit $rc)"
+                  status=1
+                fi
+              done
+              exit "$status"'
+
+  image:
+    name: Build and test the engine image
+    needs: [build, tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: The build and every part of the tests passed
+        env:
+          BUILD: ${{ needs.build.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "build: $BUILD; tests: $TESTS"
+          test "$BUILD" = success
+          test "$TESTS" = success
+      # The file the tests loaded, not a new one: pushed by release.yml after PyPI.
+      - if: env.RELEASE == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-image-untested
+          path: image/
       - if: env.RELEASE == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -1,0 +1,30 @@
+# Lid-driven cavity at Re = rho U L / mu = 100: see README.md
+schema_version: 1
+name: lid_driven_cavity
+parameters:
+  viscosity: 1 mPa*s          # 0.25 mPa*s gives Re = 400
+geometry:
+  space: 2d
+  regions: [fluid]
+  boundaries: [walls, lid]
+  source:
+    primitive: rectangle
+    size: [1 cm, 1 cm]
+    sides: {walls: [xmin, xmax, ymin], lid: ymax}
+mesh: {max_size: 0.25 mm}
+materials:
+  water:
+    regions: fluid
+    properties: {density: 1000 kg/m^3, dynamic_viscosity: $viscosity}
+physics:
+  flow:
+    type: laminar_flow
+    discretization: {degree: 2}   # velocity P2, pressure P1 (Taylor-Hood)
+    boundary_conditions:
+      - {type: wall, boundaries: walls}
+      - {type: wall, boundaries: lid, wall_velocity_x: 1 cm/s}
+studies:
+  main: {steps: [{type: stationary}]}
+probes:
+  vertical: {line: {from: [5 mm, 0 mm], to: [5 mm, 10 mm], points: 101}}
+  horizontal: {line: {from: [0 mm, 5 mm], to: [10 mm, 5 mm], points: 101}}
