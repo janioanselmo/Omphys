@@ -260,6 +260,16 @@ needs a velocity constant in time. Hence the rule in a transient step whose
 velocity depends on time: SUPG is off by default there ($s = 0$), and an
 explicit $s > 0$ is refused with an error.
 
+*Quadrature.* Each stabilisation term is integrated with the degree UFL estimates
+for it without $\tau$, plus the largest degree of $\mathbf{u}$ and $D$ plus 2 (plus 0
+where both are constant on each cell). Productions, reactions, tables and
+expressions keep their full degree. UFL's own estimate adds up every square root,
+quotient and hyperbolic tangent of $\tau$: for a Poiseuille profile it gives 18
+with P1 and 20 with P2, instead of 8 and 10. It still stands when the model gives
+`discretization.quadrature_degree` and in the terms that read the field of
+another physics (a species of a coupled group, for instance). Heat transfer uses
+the same rule ([Heat transfer](heat-transfer.md)).
+
 ### Boundary molar flow
 
 After solving, the molar flow through each named boundary,

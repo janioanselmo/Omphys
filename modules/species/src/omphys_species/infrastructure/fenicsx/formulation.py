@@ -57,7 +57,8 @@ moves to :meth:`SpeciesFenicsxFormulation.nonlinear` and the backend solves with
 Newton's method, whose Jacobian UFL derives exactly. The SUPG parameter
 :math:`\tau` then takes :math:`D` at Newton's starting concentration (a fixed
 value per cell): :math:`\tau` only scales the stabilisation, the method stays
-consistent, and the mass matrix of a transient step stays constant.
+consistent, and the mass matrix of a transient step stays constant. The SUPG terms
+have their own quadrature degree (:mod:`omphys.infrastructure.fenicsx.streamline`).
 
 **Nonlinear kinetics.** A ``power_law_reaction`` or ``michaelis_menten``
 source adds :math:`\int_\Omega r(c) \, v \, dx` to
@@ -119,6 +120,8 @@ from omphys.infrastructure.fenicsx import (
     FenicsxContext,
     LinearForms,
     NonlinearTerms,
+    StreamlineTest,
+    streamline_test,
 )
 from omphys_species.domain.species_transport import (
     ARRHENIUS,
@@ -133,8 +136,6 @@ MOLAR_FLOW_UNITS = {"m^2": "mol/s", "m": "mol/(m*s)", "1": "mol/(m^2*s)"}
 """Unit of the boundary molar flow, by the unit of the boundary measure."""
 GAS_CONSTANT = 8.314462618
 """Molar gas constant R, in J/(mol*K) (exact since the 2019 SI)."""
-SMALL_PECLET = 1e-2
-"""Cell Péclet number below which tau takes its series expansion (avoids 1/Pe - coth Pe)."""
 
 
 def _timed(*values: ParameterValue) -> bool:
@@ -239,7 +240,7 @@ class SpeciesFenicsxFormulation:
             test = self._streamline_test(context, setup, advection, v)
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
-                rhs += production * test * context.dx(shared)
+                rhs += test.tested(context, production, shared)
         return LinearForms(field_name(setup), space, a, rhs, bcs)
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
@@ -263,7 +264,7 @@ class SpeciesFenicsxFormulation:
                     "step needs a velocity that does not depend on time"
                 )
                 raise SimulationError(msg)
-            form = form + c * test * context.dx(advection.regions)
+            form = form + test.tested(context, c, advection.regions)
         return form
 
     def nonlinear(
@@ -296,7 +297,7 @@ class SpeciesFenicsxFormulation:
             terms.append(rate * v * context.dx(source.regions))
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
-                terms.append(rate * test * context.dx(shared))
+                terms.append(test.tested(context, rate, shared))
         own = {field_name(setup): u}
         for source in setup.sources:
             if str(source.type) != "species_source" or not _self_produced(setup, source):
@@ -305,13 +306,13 @@ class SpeciesFenicsxFormulation:
             terms.append(-production * v * context.dx(source.regions))
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
-                terms.append(-production * test * context.dx(shared))
+                terms.append(test.tested(context, -production, shared))
         if self.concentration_dependent(context, setup):
             diffusivity = self.diffusivity(context, setup, u)
             terms.append(ufl.inner(diffusivity * ufl.grad(u), ufl.grad(v)) * context.dx())
             if advection is not None and test is not None:
                 residual = _diffusive_residual(context, diffusivity, u)
-                terms.append(residual * test * context.dx(advection.regions))
+                terms.append(test.tested(context, residual, advection.regions))
         if not terms:
             return None
         form = terms[0]
@@ -469,7 +470,8 @@ class SpeciesFenicsxFormulation:
         tests that add terms to the forms by hand (a manufactured source must be
         tested with ``v`` plus this perturbation to keep the method consistent).
         """
-        return self._streamline_test(context, setup, self._advection(context, setup), v)
+        test = self._streamline_test(context, setup, self._advection(context, setup), v)
+        return None if test is None else test.expression
 
     def advection_regions(
         self, context: FenicsxContext, setup: PhysicsSetup
@@ -484,20 +486,13 @@ class SpeciesFenicsxFormulation:
         setup: PhysicsSetup,
         advection: _Advection | None,
         v: Any,
-    ) -> Any | None:
-        import ufl
-
+    ) -> StreamlineTest | None:
         if advection is None or advection.factor == 0:
             return None
         u = advection.velocity
-        h = ufl.CellDiameter(context.mesh) / _degree_of(v)
-        diffusivity = context.along(self._reference_diffusivity(context, setup), u)  # ADR 0048
-        speed = ufl.sqrt(ufl.dot(u, u))
-        peclet = speed * h / (2 * diffusivity)
-        small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
-        large = h / (2 * speed) * (1 / ufl.tanh(peclet) - 1 / peclet)
-        tau = advection.factor * ufl.conditional(ufl.lt(peclet, SMALL_PECLET), small, large)
-        return tau * ufl.dot(u, ufl.grad(v))
+        d = self._reference_diffusivity(context, setup)
+        along = context.along(d, u)  # ADR 0048
+        return streamline_test(context, u, along, v, factor=advection.factor, data=(u, d))
 
     # ------------------------------------------------------------------ helpers
 
@@ -541,12 +536,12 @@ class SpeciesFenicsxFormulation:
             if not self.concentration_dependent(context, setup):  # else in :meth:`nonlinear`
                 diffusivity = self.diffusivity(context, setup, None)
                 residual = residual + _diffusive_residual(context, diffusivity, c)
-            terms.append(residual * test * context.dx(advection.regions))
+            terms.append(test.tested(context, residual, advection.regions))
         for source in reactions:
             rate = source.parameters.value("rate_constant")
             shared = self._shared(context, advection, source)
             if shared is not None and (advection.timed or _timed(rate)) == timed:
-                terms.append(context.value(rate) * c * test * context.dx(shared))
+                terms.append(test.tested(context, context.value(rate) * c, shared))
         return terms
 
     @staticmethod
@@ -645,11 +640,6 @@ def _constant(value: ParameterValue) -> float:
     """SI value of a parameter that takes constants only."""
     assert isinstance(value, Quantity)  # no varies_in
     return value.si_value
-
-
-def _degree_of(v: Any) -> int:
-    """Polynomial degree of the space of the test function ``v``."""
-    return int(v.ufl_function_space().ufl_element().embedded_superdegree)
 
 
 def _guess(setup: PhysicsSetup) -> float:
