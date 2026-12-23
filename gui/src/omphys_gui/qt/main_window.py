@@ -64,6 +64,7 @@ from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, re
 from omphys_gui.model.run import EngineSettings, RunProgress, runner_config, sweep_plan
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.sweep import FAILED
+from omphys_gui.model.uq import UQ_FILE, create_study, open_study, runs_of
 from omphys_gui.model.validation import (
     Finding,
     Severity,
@@ -82,9 +83,10 @@ from omphys_gui.qt.panels import (
     SettingsPanel,
     monospace,
 )
-from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
+from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments, study_arguments
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor
+from omphys_gui.qt.uq import StudyPanel
 from omphys_gui.qt.workers import PreviewWorker, SchemaLoader, ValidationWorker
 from omphys_gui.view3d.results_widget import ResultsView
 from omphys_gui.view3d.widget import GeometryView
@@ -115,7 +117,7 @@ MODEL_FILTER = "Omphys model (*.yaml *.yml);;All files (*)"
 FORMS_WIDTH = 280
 """Least width of the settings: the forms fit it, long names above their fields."""
 
-RESULTS_FILTER = "Run or sweep (manifest.json sweep.json);;All files (*)"
+RESULTS_FILTER = "Run, sweep or study (manifest.json sweep.json uq.json);;All files (*)"
 
 
 class MainWindow(QMainWindow):
@@ -177,6 +179,7 @@ class MainWindow(QMainWindow):
         self.last_outcome: RunOutcome | None = None
         self._run_active = False
         self._run_document: ModelDocument | None = None
+        self._run_panel: SweepPanel | StudyPanel | None = None
         self._runner = RunWorker(self)
         self._runner.item.connect(self._run_item)
         self._runner.finished.connect(self._run_finished)
@@ -227,7 +230,15 @@ class MainWindow(QMainWindow):
         self.sweep_panel = SweepPanel(self)
         self.sweep_panel.point_requested.connect(self.open_results)
         self.view_tabs.addTab(self.sweep_panel, self.tr("S&weep"))
+        self.study_panel = StudyPanel(lambda: self._document, self)
+        self.study_panel.run_requested.connect(self.run_study)
+        self.study_panel.save_requested.connect(self.save_study)
+        self.study_panel.point_requested.connect(self.open_results)
+        self.study_panel.failed.connect(self.report_error)
+        self.study_panel.edited.connect(self._update_title)
+        self.view_tabs.addTab(self.study_panel, self.tr("Sensitivit&y"))
         self._show_sweep_tab(on=False)
+        self._show_study_tab(on=False)
         splitter.addWidget(self.view_tabs)
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 3)
@@ -354,6 +365,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(self.tr("Checking the model..."))
 
     def _schedule_validation(self) -> None:
+        self.study_panel.check()  # its parameters are the model's
         self._generation += 1  # a check already running is now stale
         self._validation_timer.start()
 
@@ -472,8 +484,10 @@ class MainWindow(QMainWindow):
         self._document = document
         self.results_view.clear()
         self.sweep_panel.clear()
+        self.study_panel.clear()
         self.view_tabs.setCurrentWidget(self.view)
         self._show_sweep_tab(on=False)
+        self._show_study_tab(on=False)
         self._selected = ()
         self._preview_key = None
         self._show_document()
@@ -495,21 +509,36 @@ class MainWindow(QMainWindow):
         return Path(name) if name else None
 
     def confirm_discard(self) -> bool:
-        """Whether the current model may be replaced: saved, or the user says so."""
+        """Whether the model and its study may be replaced: saved, or the user says so."""
         self._flush_text()
-        if not self._document.modified or self._document.text == ModelDocument().text:
+        if self._document.modified and self._document.text != ModelDocument().text:
+            answer = self.ask_to_save(self._document.title)
+            if answer == QMessageBox.StandardButton.Cancel:
+                return False
+            if answer == QMessageBox.StandardButton.Save and not self.save():
+                return False
+        return self.confirm_discard_study()
+
+    def confirm_discard_study(self) -> bool:
+        """Whether the study may be replaced: saved, or the user says so."""
+        study = self.study_panel.study
+        if study is None or not study.modified:
             return True
-        answer = QMessageBox.question(
+        answer = self.ask_to_save(study.path.name if study.path is not None else "")
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_study()
+        return answer == QMessageBox.StandardButton.Discard
+
+    def ask_to_save(self, name: str) -> QMessageBox.StandardButton:
+        """Ask whether to save changes (a dialog; tests replace it)."""
+        return QMessageBox.question(
             self,
             self.tr("Unsaved changes"),
-            self.tr("Save the changes to {0}?").format(self._document.title),
+            self.tr("Save the changes to {0}?").format(name),
             QMessageBox.StandardButton.Save
             | QMessageBox.StandardButton.Discard
             | QMessageBox.StandardButton.Cancel,
         )
-        if answer == QMessageBox.StandardButton.Save:
-            return self.save()
-        return answer == QMessageBox.StandardButton.Discard
 
     def confirm_abort(self) -> bool:
         """Whether to abort the run going on to close the window (a dialog; tests replace it)."""
@@ -805,6 +834,13 @@ class MainWindow(QMainWindow):
         for action in (self.run_action, self.abort_action):
             run_menu.addAction(action)
         run_menu.addSeparator()
+        self.new_study_action = QAction(self.tr("&New sensitivity study"), self)
+        self.new_study_action.triggered.connect(lambda _checked=False: self.new_study())
+        self.open_study_action = QAction(self.tr("Open &sensitivity study..."), self)
+        self.open_study_action.triggered.connect(lambda _checked=False: self.open_study())
+        for action in (self.new_study_action, self.open_study_action):
+            run_menu.addAction(action)
+        run_menu.addSeparator()
         self.results_action = QAction(self.tr("&Open results..."), self)
         self.results_action.setShortcut(QKeySequence("Ctrl+R"))
         self.results_action.triggered.connect(lambda _checked=False: self.open_results())
@@ -844,7 +880,7 @@ class MainWindow(QMainWindow):
     def _update_title(self) -> None:
         name = self._document.path.name if self._document.path else self.tr("untitled")
         self.setWindowTitle(f"{name}[*] - Omphys")
-        self.setWindowModified(self._document.modified)
+        self.setWindowModified(self._document.modified or self.study_panel.modified)
 
     # ------------------------------------------------------------------ geometry
     @property
@@ -1233,8 +1269,32 @@ class MainWindow(QMainWindow):
         bool
             Whether the run started.
         """
-        if self.running:
+        result = self._ready_to_run()
+        if result is None:
             return False
+        sweep = self._document.value(("sweep",)) is not None
+        if not sweep and self.vtk_action.isChecked():
+            self._request_vtk()
+        if (self._document.path is None or self._document.modified) and not self.save():
+            return False
+        path = self._document.path
+        assert path is not None
+        jobs, processes = 1, self.engine_settings.processes
+        if sweep:
+            jobs, processes = sweep_plan(self.engine_settings, result.points)
+        arguments = model_arguments(path, sweep=sweep, jobs=jobs)
+        panel = self.sweep_panel if sweep else None
+        if not self._start(arguments, path.parent, jobs, processes, panel):
+            return False
+        if sweep:
+            self._show_sweep_tab(on=True)
+            self.view_tabs.setCurrentWidget(self.sweep_panel)
+        return True
+
+    def _ready_to_run(self) -> ValidationResult | None:
+        """Return the check of a model that can run now; ``None`` (the user is told) if not."""
+        if self.running:
+            return None
         self._flush_text()
         result = self._result
         if result is None or self._result_generation != self._generation:  # edits not checked
@@ -1245,31 +1305,31 @@ class MainWindow(QMainWindow):
         if not result.ok:
             self.problems_dock.raise_()
             self.report_error(self.tr("The model has errors: fix them before running it."))
-            return False
-        sweep = self._document.value(("sweep",)) is not None
-        if not sweep and self.vtk_action.isChecked():
-            self._request_vtk()
-        if (self._document.path is None or self._document.modified) and not self.save():
-            return False
+            return None
+        return result
+
+    def _start(
+        self,
+        arguments: list[str],
+        folder: Path,
+        jobs: int,
+        processes: int,
+        panel: SweepPanel | StudyPanel | None = None,
+    ) -> bool:
+        """Start the engine in a folder; ``panel`` follows the points."""
         self.run_progress = RunProgress()
         self.last_outcome = None
-        path = self._document.path
-        assert path is not None
         try:
             engine = engine_file.read()
         except engine_file.EngineFileError as error:
             self.log.write(self.tr("Engine file ignored: {0}").format(error))
             engine = None
         config = runner_config(self.engine_settings, engine)
-        jobs, processes = 1, self.engine_settings.processes
-        if sweep:
-            jobs, processes = sweep_plan(self.engine_settings, result.points)
-        arguments = model_arguments(path, sweep=sweep, jobs=jobs)
         try:
             command = self._runner.start(
                 config,
                 arguments,
-                str(path.parent),
+                str(folder),
                 processes=processes,
                 popen=self.run_popen,
             )
@@ -1279,11 +1339,10 @@ class MainWindow(QMainWindow):
         self._run_active = True
         self._run_document = self._document
         self.results_view.prepare_graphics()  # the OpenGL check runs beside the engine
-        if sweep:
-            folder = str(path.parent)
-            self.sweep_panel.begin(lambda name: Path(host_path(config, name, folder)), jobs)
-            self._show_sweep_tab(on=True)
-            self.view_tabs.setCurrentWidget(self.sweep_panel)
+        self._run_panel = panel
+        if panel is not None:
+            panel.begin(lambda name: Path(host_path(config, name, str(folder))), jobs)
+        self.study_panel.set_busy(True)
         self.log.write("$ " + " ".join(command))
         self.log_dock.raise_()
         self.run_action.setEnabled(False)
@@ -1292,6 +1351,96 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(True)
         self.run_label.setText(self.tr("starting the engine..."))
         return True
+
+    # ------------------------------------------------------------------ sensitivity studies
+    def new_study(self) -> bool:
+        """Write a new sensitivity study beside the model and show it (``omphys uq``)."""
+        self._flush_text()
+        if self._document.path is None and not self.save():
+            return False
+        if not self.confirm_discard_study():
+            return False
+        try:
+            study = create_study(self._document)
+        except (OSError, DocumentError) as error:
+            self.report_error(self.tr("No new study: {0}").format(error))
+            return False
+        self.log.write(self.tr("New sensitivity study: {0}").format(study.path))
+        self._show_study(study)
+        return True
+
+    def open_study(self, path: str | Path | None = None) -> bool:
+        """Open a sensitivity study of this model, asking for it when ``path`` is ``None``."""
+        if not self.confirm_discard_study():
+            return False
+        if path is None:
+            path = self.ask_study_path()
+            if path is None:
+                return False
+        try:
+            study = open_study(path, self._document.path)
+        except (OSError, DocumentError) as error:
+            self.report_error(self.tr("Cannot open the study: {0}").format(error))
+            return False
+        self._show_study(study)
+        return True
+
+    def ask_study_path(self) -> Path | None:
+        """Ask for a study file (a dialog; tests replace it)."""
+        name, _ = QFileDialog.getOpenFileName(
+            self,
+            self.tr("Open sensitivity study"),
+            str(self._document.base_folder),
+            self.tr("Sensitivity study (*.yaml *.yml);;All files (*)"),
+        )
+        return Path(name) if name else None
+
+    def save_study(self) -> bool:
+        """Save the study to its file."""
+        study = self.study_panel.study
+        if study is None:
+            return False
+        try:
+            written = study.save()
+        except OSError as error:
+            self.report_error(self.tr("Cannot save {0}: {1}").format(study.path, error))
+            return False
+        self.log.write(self.tr("Saved {0}").format(written))
+        self.study_panel.saved()
+        self._update_title()
+        return True
+
+    def run_study(self) -> bool:
+        """Run the study in the engine (``omphys uq``), after saving it and the model.
+
+        Returns
+        -------
+        bool
+            Whether the run started.
+        """
+        study = self.study_panel.study
+        if study is None or study.path is None or self._ready_to_run() is None:
+            return False
+        if not self.study_panel.check_now():
+            self.report_error(self.tr("The study has errors: fix them before running it."))
+            return False
+        if self._document.modified and not self.save():
+            return False
+        if study.modified and not self.save_study():
+            return False
+        jobs, processes = sweep_plan(self.engine_settings, runs_of(study))
+        arguments = study_arguments(study.path, jobs)
+        return self._start(arguments, study.path.parent, jobs, processes, self.study_panel)
+
+    def _show_study(self, study: ModelDocument) -> None:
+        self.study_panel.clear()
+        self.study_panel.show_study(study)
+        self._show_study_tab(on=True)
+        self.view_tabs.setCurrentWidget(self.study_panel)
+        self._update_title()
+
+    def _show_study_tab(self, *, on: bool) -> None:
+        self.view_tabs.setTabVisible(self.view_tabs.indexOf(self.study_panel), on)
 
     def _request_vtk(self) -> None:
         """Make the run write the files the results view reads (ADR 0036 §7)."""
@@ -1331,8 +1480,8 @@ class MainWindow(QMainWindow):
         if not isinstance(item, ProgressEvent):
             return
         self.run_progress.update(item)
-        if self._run_document is self._document:
-            self.sweep_panel.update_run(item)
+        if self._run_document is self._document and self._run_panel is not None:
+            self._run_panel.update_run(item)
         if isinstance(item, RunWarning | RunError):
             self.log.write(f"{item.name}: {item.message}")
         self.progress_bar.setValue(round(self.run_progress.fraction * 1000))
@@ -1343,17 +1492,21 @@ class MainWindow(QMainWindow):
         self._run_ended()
         ours = self._run_document is self._document
         failed_points = 0
-        if ours:
-            self.sweep_panel.end()
-            if outcome.manifest and Path(outcome.manifest).name == SWEEP_FILE:
-                self._show_results(Path(outcome.manifest))  # also when some points failed
-                failed_points = sum(p.status == FAILED for p in self.sweep_panel.points)
+        study = self._run_panel is self.study_panel
+        if ours and self._run_panel is not None:
+            self._run_panel.end()
+        if ours and study:
+            self._study_finished(outcome)
+        elif ours and outcome.manifest and Path(outcome.manifest).name == SWEEP_FILE:
+            self._show_results(Path(outcome.manifest))  # also when some points failed
+            failed_points = sum(p.status == FAILED for p in self.sweep_panel.points)
         if outcome.ok:
             self.progress_bar.setValue(1000)
             where = outcome.manifest or outcome.output_dir or ""
             self.log.write(self.tr("Finished: {0}").format(where))
             self.run_label.setText(self.tr("finished"))
-            if outcome.manifest and ours and Path(outcome.manifest).name != SWEEP_FILE:
+            shown = (SWEEP_FILE, UQ_FILE)
+            if outcome.manifest and ours and Path(outcome.manifest).name not in shown:
                 self._show_results(Path(outcome.manifest))
         elif self._runner.cancelled or outcome.process.cancelled:
             self.log.write(self.tr("Run aborted."))
@@ -1370,6 +1523,15 @@ class MainWindow(QMainWindow):
             code = outcome.process.code
             self.log.write(self.tr("Run failed (exit code {0}).").format(code))
             self.run_label.setText(self.tr("failed"))
+
+    def _study_finished(self, outcome: RunOutcome) -> None:
+        """Show the indices of a study that ended, or why there are none."""
+        if outcome.manifest and Path(outcome.manifest).name == UQ_FILE:
+            problem = self._show_results(Path(outcome.manifest))
+            if problem:
+                self.study_panel.show_problem(problem)
+        elif outcome.errors:
+            self.study_panel.show_problem("\n".join(e.message for e in outcome.errors))
 
     # ------------------------------------------------------------------ results
     def open_results(self, path: str | Path | None = None) -> bool:
@@ -1395,6 +1557,8 @@ class MainWindow(QMainWindow):
 
     def _show_results(self, path: Path) -> str:
         """Show the results in ``path``; return why they cannot be shown, or ``""``."""
+        if path.name == UQ_FILE or (path / UQ_FILE).is_file():
+            return self._show_indices(path)
         sweep = path.is_dir() and not (path / MANIFEST_FILE).is_file()
         if path.name == SWEEP_FILE or (sweep and (path / SWEEP_FILE).is_file()):
             return self._show_sweep(path)
@@ -1407,6 +1571,20 @@ class MainWindow(QMainWindow):
         self.log.write(self.tr("Results of {0}: {1}").format(results.model, results.folder))
         for note in results.notes:
             self.log.write(self.tr("Results: {0}").format(note))
+        return ""
+
+    def _show_indices(self, path: Path) -> str:
+        """Show a study's indices; return why they cannot be shown, or ``""``."""
+        try:
+            study = self.study_panel.open(path)
+        except ResultsError as error:
+            self.log.write(self.tr("Results: {0}").format(error))
+            return str(error)
+        self._show_study_tab(on=True)
+        self.view_tabs.setCurrentWidget(self.study_panel)
+        self.log.write(self.tr("Study {0}: {1}").format(study.study, study.folder))
+        for note in study.notes:
+            self.log.write(self.tr("Study: {0}").format(note))
         return ""
 
     def _show_sweep(self, path: Path) -> str:
@@ -1433,6 +1611,7 @@ class MainWindow(QMainWindow):
 
     def _run_ended(self) -> None:
         self._run_active = False
+        self.study_panel.set_busy(False)
         self.run_action.setEnabled(True)
         self.abort_action.setEnabled(False)
 
@@ -1449,6 +1628,7 @@ class MainWindow(QMainWindow):
             if self._validator is not None:
                 self._validator.shutdown()
             self._previewer.shutdown()
+            self.study_panel.shutdown()
             self.view.close_view()
             self.results_view.close_view()
             event.accept()
