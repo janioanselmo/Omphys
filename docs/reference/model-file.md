@@ -2373,7 +2373,8 @@ by `monolithic`, which ignores them.
 ## Co-simulation with another program
 
 `co_simulation` solves one transient step together with another program, which exchanges
-data with this one at the end of each time window (ADR 0053). The type `precice` comes
+data with this one at the end of each time window (ADR 0053); see
+[how to do it](../how-to/co-simulate-with-precice.md). The type `precice` comes
 from the package `omphys-cosim` and uses the [preCICE](https://precice.org) library, which
 is not installed with Omphys:
 
