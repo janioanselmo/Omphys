@@ -12,13 +12,16 @@ A clamped 4 x 1 (x 1) m bar under an end load, solved through the backend. Check
   the plane rotation and the radial translation are needed too;
 - the hyperelastic Newton path attaches them too; the direct solver gets none;
 - transient steps, quasi-static and with inertia, linear and hyperelastic, and with a periodic
-  constraint: fewer iterations, bounded under refinement, and the direct solver's field.
+  constraint: fewer iterations, bounded under refinement, and the direct solver's field;
+- the attached modes put neither themselves nor the Newton problem in a reference cycle.
 
 Each check also holds under ``mpirun -n 2``.
 """
 
 from __future__ import annotations
 
+import gc
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -265,6 +268,39 @@ def test_newton_transient_steps_attach_the_modes(
     assert newton.iterations == plain.iterations
     assert newton.linear_iterations <= 15 * newton.iterations
     assert newton.linear_iterations < plain.linear_iterations
+
+
+@pytest.mark.parametrize("dynamic", [False, True], ids=["quasi-static", "dynamic"])
+def test_the_modes_and_the_newton_problem_are_freed_without_the_cycle_collector(
+    dynamic: bool,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Their destruction is collective, and the collector runs at other moments on each process."""
+    problems: list[Any] = []
+    attached: list[Any] = []
+    configure = NearNullspace.configure
+
+    def recorded(self: Any, problem: Any) -> None:
+        configure(self, problem)
+        problems.append(weakref.ref(problem))
+        attached.append(weakref.ref(self))
+
+    monkeypatch.setattr(NearNullspace, "configure", recorded)
+    text = _transient(0.2, "iterative", "saint_venant_kirchhoff", dynamic)
+    path = write_model("freed", text)
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        solution = _solve(path, shared_dir)
+        assert problems
+        assert all(problem() is None for problem in problems), "a problem is in a cycle"
+        assert all(modes() is None for modes in attached), "the modes are in a cycle"
+        del solution
+    finally:
+        if collecting:
+            gc.enable()
 
 
 @pytest.mark.parametrize("dim", [2, 3])

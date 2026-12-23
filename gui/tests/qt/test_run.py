@@ -129,6 +129,8 @@ def test_engine_dialog_settings_and_check(qtbot: QtBot) -> None:
     assert dialog.settings() == settings
     dialog.processes.setValue(3)
     assert dialog.settings().processes == 3
+    dialog.jobs.setValue(1)
+    assert dialog.settings().jobs == 1
     dialog.check()  # the real `omphys --version` of this environment
     qtbot.waitUntil(lambda: dialog.last_check is not None, timeout=60_000)
     assert dialog.last_check is not None and dialog.last_check.ok

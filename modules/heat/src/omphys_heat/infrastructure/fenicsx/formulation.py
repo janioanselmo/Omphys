@@ -563,7 +563,7 @@ class HeatFenicsxFormulation:
         if advection is None or advection.factor == 0:
             return None
         u = advection.velocity
-        h = ufl.CellDiameter(context.mesh) / _degree_of(v)
+        h = context.cell_diameter / _degree_of(v)
         reference = self._reference_conductivity(context)
         conductivity = context.along(reference, u)  # ADR 0048
         diffusivity = conductivity / advection.capacity
@@ -909,7 +909,7 @@ def _peclet_note(context: FenicsxContext, setup: PhysicsSetup, advection: _Advec
     space = fem.functionspace(context.mesh, ("DG", 0))
     u = advection.velocity
     k = context.along(HeatFenicsxFormulation._reference_conductivity(context), u)
-    number = advection.capacity * ufl.sqrt(ufl.dot(u, u)) * ufl.CellDiameter(context.mesh)
+    number = advection.capacity * ufl.sqrt(ufl.dot(u, u)) * context.cell_diameter
     values = fem.Function(space)
     values.interpolate(fem.Expression(number / (2 * k), space.element.interpolation_points))
     owned = context.mesh.topology.index_map(context.mesh.topology.dim).size_local

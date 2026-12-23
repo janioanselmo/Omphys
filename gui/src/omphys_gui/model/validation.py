@@ -10,13 +10,14 @@ edit, and drops results older than the text shown.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.geometry import PreviewOutcome
 from omphys_gui.model.outline import OutlineNode, find
 
 
@@ -72,6 +73,8 @@ class ValidationResult:
         The size of a valid sweep, in one line.
     axes : dict, optional
         The values each swept parameter takes, in SI, ranges included.
+    points : int, optional
+        How many points a valid sweep has.
     """
 
     findings: tuple[Finding, ...] = ()
@@ -79,6 +82,7 @@ class ValidationResult:
     failure: str = field(default="")
     sweep: str = ""
     axes: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    points: int = 0
 
     @property
     def ok(self) -> bool:
@@ -147,6 +151,7 @@ def validate(
         time.perf_counter() - start,
         sweep=sweep.describe() if sweep else "",
         axes=axes,
+        points=sweep.size if sweep else 0,
     )
 
 
@@ -182,6 +187,36 @@ def node_marks(
             if current is None or _RANK[item.severity] < _RANK[current]:
                 marks[path] = item.severity
     return marks
+
+
+def with_preview(
+    findings: Sequence[Finding],
+    outcome: PreviewOutcome | None,
+    line_of: Callable[[KeyPath], int | None],
+) -> tuple[Finding, ...]:
+    """Add what the geometry preview found to the findings of the check.
+
+    Parameters
+    ----------
+    findings : sequence of Finding
+        The check's findings. A problem it tells already is not repeated.
+    outcome : PreviewOutcome or None
+        The preview. Its problems are errors when it could not be built, else warnings.
+    line_of : callable
+        Gives the line of a key path in the text of now, which may have changed since.
+    """
+    if outcome is None:
+        return tuple(findings)
+    known = {item.message for item in findings}
+    severity = Severity.ERROR if outcome.preview is None else Severity.WARNING
+    more = []
+    for problem in outcome.problems:
+        if problem.message in known:
+            continue
+        known.add(problem.message)
+        path = tuple(problem.location) or ("geometry",)  # nowhere else: the preview is of it
+        more.append(Finding(severity, problem.message, path, line_of(path)))
+    return tuple(sorted((*findings, *more), key=lambda item: _RANK[item.severity]))
 
 
 def _exact(value: Any) -> str:

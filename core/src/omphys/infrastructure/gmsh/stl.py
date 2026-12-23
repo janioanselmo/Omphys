@@ -64,6 +64,7 @@ from omphys.infrastructure.gmsh.cad import (
     describe,
 )
 from omphys.infrastructure.gmsh.common import (
+    GEOMETRIC_ORDER,
     GmshPlan,
     apply_mesh_settings,
     check_mesh_settings,
@@ -984,6 +985,12 @@ class GmshStlMesher:
             raise SimulationError(msg)
         stl = parse_stl_source(model, source, base_dir)
         check_mesh_settings(model)
+        if model.mesh.geometric_order != 1:
+            msg = (
+                "an STL surface is made of flat triangles, so curved cells cannot follow the "
+                "shape it stands for: use geometric_order: 1, or a STEP, IGES or BREP file"
+            )
+            raise SimulationError(msg, GEOMETRIC_ORDER)
         region_tags, boundary_tags, interface_tags = model_tags(model)
         restricted = {
             name: (*_sides_of(model, name), interface_tags[name]) for name in stl.spec.interfaces

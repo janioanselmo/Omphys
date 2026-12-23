@@ -5,7 +5,8 @@ dolfinx's bounding-box tree: a point outside the mesh is an error then, not
 after a long solve. In parallel each point is evaluated by one process only,
 the lowest rank that owns a cell containing it (a point on the boundary
 between two partitions is counted once); the values are gathered on every
-process, and only rank 0 writes the file.
+process, and only rank 0 writes the file. On second-order (curved) cells the
+point is mapped back to the reference cell instead (:func:`_curved_cells`).
 
 The CSV file of a field (``<stem>_probes.csv``, next to its XDMF file) has
 one row per probe point and instant written, in a long format::
@@ -40,6 +41,16 @@ from omphys.domain.results import Probe
 
 GEOMETRIC_DIMENSION = 3
 """dolfinx stores mesh coordinates with three components, whatever the space."""
+
+REFERENCE_TOLERANCE = 1e-8
+"""How far outside a second-order cell a point may lie, on the unit reference simplex."""
+
+_EDGES = {
+    1: ((0, 1),),
+    2: ((1, 2), (0, 2), (0, 1)),
+    3: ((2, 3), (1, 3), (1, 2), (0, 3), (0, 2), (0, 1)),
+}
+"""Vertices of each edge of the simplex of each dimension, in dolfinx's order."""
 
 
 def probes_file(directory: Path, stem: str) -> Path:
@@ -120,16 +131,19 @@ class ProbePoints:
         self.rows = [(str(p.name), k) for p, k, _ in rows]
         """Probe name and index of each point."""
 
-        tdim = mesh.topology.dim
-        owned = mesh.topology.index_map(tdim).size_local
-        tree = geometry.bb_tree(mesh, tdim, entities=np.arange(owned, dtype=np.int32))
-        candidates = geometry.compute_collisions_points(tree, coordinates)
-        colliding = geometry.compute_colliding_cells(mesh, candidates, coordinates)
-        cells = np.full(len(rows), -1, dtype=np.int32)
-        for row in range(len(rows)):
-            links = colliding.links(row)
-            if len(links):
-                cells[row] = links[0]
+        if mesh.geometry.cmaps[0].degree > 1:
+            cells = _curved_cells(mesh, coordinates)
+        else:
+            tdim = mesh.topology.dim
+            owned = mesh.topology.index_map(tdim).size_local
+            tree = geometry.bb_tree(mesh, tdim, entities=np.arange(owned, dtype=np.int32))
+            candidates = geometry.compute_collisions_points(tree, coordinates)
+            colliding = geometry.compute_colliding_cells(mesh, candidates, coordinates)
+            cells = np.full(len(rows), -1, dtype=np.int32)
+            for row in range(len(rows)):
+                links = colliding.links(row)
+                if len(links):
+                    cells[row] = links[0]
         size = self.comm.size
         mine = np.where(cells >= 0, self.comm.rank, size).astype(np.int32)
         owner = np.empty_like(mine)
@@ -195,6 +209,52 @@ class ProbePoints:
         for indices, part in self.comm.allgather((self._local, values)):
             result[indices] = part
         return result
+
+
+def _curved_cells(mesh: Any, coordinates: Any) -> Any:
+    """Return the owned cell that holds each point on a mesh of second-order simplices, or -1.
+
+    dolfinx's test for a point in a cell takes the cell as the simplex of its
+    vertices, which misses the points between a chord and its arc and gives
+    those next to a curved interface to the wrong side. Here each candidate
+    maps the point back to the reference simplex. The candidates come from the
+    bounding boxes of the nodes, padded: an edge may pass the box of its three
+    nodes, by less than the distance of the middle node from the chord, and the
+    inside of a cell by less than 3/2 of the largest of them.
+    """
+    import numpy as np
+    from dolfinx import geometry
+
+    topology = mesh.topology
+    tdim = topology.dim
+    owned = topology.index_map(tdim).size_local
+    cells = np.full(len(coordinates), -1, dtype=np.int32)
+    if not owned:
+        return cells
+    cmap = mesh.geometry.cmaps[0]
+    nodes = mesh.geometry.x[mesh.geometry.dofmaps[0][:owned]]
+    bulge = 0.0
+    for edge, (first, second) in enumerate(_EDGES[tdim]):
+        middle = nodes[:, tdim + 1 + edge]
+        chord = 0.5 * (nodes[:, first] + nodes[:, second])
+        bulge = max(bulge, float(np.linalg.norm(middle - chord, axis=1).max()))
+    tree = geometry.bb_tree(
+        mesh, tdim, padding=1.5 * bulge, entities=np.arange(owned, dtype=np.int32)
+    )
+    candidates = geometry.compute_collisions_points(tree, coordinates)
+    for row, point in enumerate(coordinates):
+        best = REFERENCE_TOLERANCE
+        for cell in candidates.links(row):
+            try:
+                reference = cmap.pull_back(
+                    point[None, :tdim].copy(), nodes[cell][:, :tdim].copy()
+                )[0]
+            except RuntimeError:  # Newton's method finds no such point: far from the cell
+                continue
+            outside = max(-float(reference.min()), float(reference.sum()) - 1.0)
+            if outside < best:
+                best, cells[row] = outside, cell
+    return cells
 
 
 class ProbeOutput:

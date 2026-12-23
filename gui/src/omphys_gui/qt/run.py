@@ -23,7 +23,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from omphys_gui.model.run import EngineCheck, EngineSettings, check_engine, runner_config
+from omphys_gui.model.run import (
+    EngineCheck,
+    EngineSettings,
+    check_engine,
+    default_jobs,
+    most_jobs,
+    runner_config,
+)
 from omphys_runner import EngineRun, RunnerConfig
 from omphys_runner.engine import MODES
 from omphys_runner.engine_file import EngineFile
@@ -159,6 +166,17 @@ class EngineDialog(QDialog):
         self.processes.setRange(1, 256)
         self.processes.setValue(settings.processes)
         self.processes.setToolTip(self.tr("MPI processes of a run (mpirun -n N); 1: serial"))
+        self.jobs = QSpinBox(self)
+        self.jobs.setRange(0, most_jobs())
+        self.jobs.setSpecialValueText(self.tr("automatic ({0})").format(default_jobs()))
+        self.jobs.setValue(settings.jobs)
+        self.jobs.setToolTip(
+            self.tr(
+                "Points of a sweep solved at the same time (--jobs): each takes a core and its "
+                "own memory. At most {0} here, the machine's cores. Choose 1 for large models. "
+                "More than one point at once is solved without MPI."
+            ).format(most_jobs())
+        )
         self.check_button = QPushButton(self.tr("&Check engine"), self)
         self.check_button.clicked.connect(self.check)
         self.check_result = QLabel(self)
@@ -177,6 +195,7 @@ class EngineDialog(QDialog):
             (self.tr("Environment"), self.environment),
             (self.tr("Docker image"), self.docker_image),
             (self.tr("Processes"), self.processes),
+            (self.tr("Sweep points at once"), self.jobs),
         ):
             widget.setAccessibleName(label)
             form.addRow(label, widget)
@@ -206,6 +225,7 @@ class EngineDialog(QDialog):
             environment=self.environment.text().strip() or "omphys",
             docker_image=self.docker_image.text().strip() or "omphys",
             processes=self.processes.value(),
+            jobs=self.jobs.value(),
         )
 
     def check(self) -> None:
@@ -237,8 +257,12 @@ class EngineDialog(QDialog):
             widget.setEnabled(manual)
 
 
-def model_arguments(model_file: Path, sweep: bool) -> list[str]:
-    """Return the ``omphys`` arguments of a run of ``model_file``, from its folder."""
+def model_arguments(model_file: Path, sweep: bool, jobs: int = 1) -> list[str]:
+    """Return the ``omphys`` arguments of a run of ``model_file``, from its folder.
+
+    ``jobs`` is how many points of a sweep are solved at once.
+    """
     from omphys_runner import progress_arguments
 
-    return progress_arguments("sweep" if sweep else "run", model_file.name)
+    arguments = progress_arguments("sweep" if sweep else "run", model_file.name)
+    return [*arguments, "--jobs", str(jobs)] if sweep and jobs > 1 else arguments
