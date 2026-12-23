@@ -1,7 +1,7 @@
 """Shared helpers of the open reference scripts (``<case>/reference_open/``, ADR 0054).
 
 The scripts that redo a validation case with an independent open-source code
-(scikit-fem) and compare it with Omphys import this module by path::
+(scikit-fem, NGSolve) and compare it with Omphys import this module by path::
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     import open_reference_tools as tools
@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -99,9 +100,12 @@ class Constrained:
 # --------------------------------------------------------------------------- bookkeeping
 
 
-def versions() -> dict[str, str]:
-    """Versions of the open reference stack, written into every result file."""
-    names = ("scikit-fem", "numpy", "scipy", "pyamg", "meshio")
+SKFEM_STACK = ("scikit-fem", "numpy", "scipy", "pyamg", "meshio")
+NGSOLVE_STACK = ("ngsolve", "netgen-mesher", "netgen-occt", "ngsolve-openblas", "numpy")
+
+
+def versions(names: Iterable[str] = SKFEM_STACK) -> dict[str, str]:
+    """Versions of an open reference's stack, written into every result file."""
     found: dict[str, str] = {}
     for name in names:
         try:
@@ -143,7 +147,8 @@ def omphys_summary(run_dir: Path) -> dict[str, Any]:
     Returns ``{"cells", "elapsed_s", "studies": {study: {...}}}``; each study holds
     ``"boundary"``, ``"interface"`` and ``"region"`` quantities keyed ``"<name>:<where>"``
     (the interface side appended) and ``"probes"`` keyed ``"<field>:<probe>"`` (a line
-    probe is a list in point order). In a transient study every value is a
+    probe is a list in point order; a vector field has one key per component,
+    ``"<field>[<i>]:<probe>"``). In a transient study every value is a
     ``{time: value}`` dict (time as text, ``%.6g``). ``"max"`` holds the largest value of
     each field of the stationary results (the manifest's field summaries without a time).
     """
@@ -177,16 +182,17 @@ def omphys_summary(run_dir: Path) -> dict[str, Any]:
     for study, field, name in sorted(files):
         with (run_dir / name).open(encoding="utf-8", newline="") as handle:
             rows = list(csv.DictReader(handle))
-        column = next((c for c in rows[0] if c.startswith(f"{field} [")), None)
-        if column is None:  # a vector field (one column per component): not summarised
-            continue
-        samples: dict[tuple[str, float | None], list[float]] = {}
-        for row in rows:
-            moment = float(row["time [s]"]) if study in transient else None
-            samples.setdefault((row["probe"], moment), []).append(float(row[column]))
-        for (probe, moment), values in samples.items():
-            value: Any = values[0] if len(values) == 1 else values
-            put(study, "probes", f"{field}:{probe}", value, moment)
+        columns = {
+            c.split(" [")[0]: c for c in rows[0] if re.match(rf"{re.escape(field)}(\[\d\])? \[", c)
+        }
+        for quantity, column in columns.items():
+            samples: dict[tuple[str, float | None], list[float]] = {}
+            for row in rows:
+                moment = float(row["time [s]"]) if study in transient else None
+                samples.setdefault((row["probe"], moment), []).append(float(row[column]))
+            for (probe, moment), values in samples.items():
+                value: Any = values[0] if len(values) == 1 else values
+                put(study, "probes", f"{quantity}:{probe}", value, moment)
     largest = {
         item["name"]: item["max"]
         for item in manifest.get("fields", [])
@@ -350,3 +356,45 @@ Largest |difference| from the yardstick at the points over the outputs every 30 
 
 {table(["Run", "Largest |difference| (K)"], transient_rows)}
 """
+
+
+@dataclass(frozen=True, slots=True)
+class Group:
+    """One table of a grouped comparison: a title and the keys of the quantities it shows."""
+
+    title: str
+    unit: str
+    quantities: tuple[str, ...]
+    scale: float | None = None  # differences relative to this value instead of to each one
+
+
+def aitken(values: Iterable[float]) -> float:
+    """Limit of three values that converge geometrically (Aitken's delta-squared).
+
+    With meshes refined by a constant factor this is Richardson's extrapolation with the
+    observed order of convergence; ``nan`` when the differences do not shrink.
+    """
+    coarse, middle, fine = values
+    first, second = middle - coarse, fine - middle
+    if not 0 < second / first < 1:
+        return math.nan
+    return fine + second * second / (first - second)
+
+
+def grouped_table(
+    group: Group, reference: dict[str, float], runs: dict[str, dict[str, float]]
+) -> str:
+    """Markdown table: one row per quantity, its reference value and each run's difference.
+
+    Differences (run minus reference) are relative: to the quantity itself, or to
+    ``group.scale`` when given (components that may be near zero).
+    """
+    rows = []
+    for key in group.quantities:
+        row = [f"`{key}`", f"{reference[key]:.8g}"]
+        for values in runs.values():
+            scale = abs(reference[key]) if group.scale is None else group.scale
+            relative_difference = (values[key] - reference[key]) / scale
+            row.append("" if math.isnan(relative_difference) else f"{relative_difference:+.1e}")
+        rows.append(row)
+    return table([f"{group.title} ({group.unit})", "Yardstick", *runs], rows)
