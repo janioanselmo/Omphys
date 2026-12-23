@@ -44,9 +44,22 @@ class YamlDocumentReader:
         """
         import yaml
 
+        lines: dict[Location, int] = {}
+        data: Any = None
+        repeated: DocumentError | None = None
         try:
-            root = yaml.compose(text, Loader=yaml.SafeLoader)
-            data = yaml.load(text, Loader=yaml.SafeLoader)
+            loader = yaml.SafeLoader(text)
+            try:
+                root = loader.get_single_node()
+                if root is not None:
+                    # Before the values: building them rewrites the nodes of merge keys (<<).
+                    try:
+                        _index(root, (), lines, origin)
+                    except DocumentError as error:
+                        repeated = error
+                    data = loader.construct_document(root)
+            finally:
+                loader.dispose()
         except yaml.MarkedYAMLError as error:
             mark = error.problem_mark
             line = mark.line + 1 if mark else None
@@ -58,8 +71,8 @@ class YamlDocumentReader:
             raise DocumentError(f"invalid YAML: {error}", origin) from error
         if root is None:
             raise DocumentError("the file is empty", origin, 1, column=1)
-        lines: dict[Location, int] = {}
-        _index(root, (), lines, origin)
+        if repeated is not None:
+            raise repeated
         return SourceDocument(data, origin, lines)
 
 
