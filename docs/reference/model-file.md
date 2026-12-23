@@ -1149,6 +1149,16 @@ values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
 
 ## Output
 
+In `manifest.json`, each entry of `fields` is one field of one study step: `study`, `step`
+(from 1), `physics`, `name`, `unit`, its range `min` and `max` (at `time`, the last instant, in a
+transient step) and `files`, those to open to see it (`.xdmf`, `.bp`, `.pvd`; empty with
+`formats: []`). There are several with several formats, and with XDMF for a field that jumps on a
+contact interface, one for each side. The mode shapes of an eigenvalue step are under `modes`,
+with their `study`, `step` and `file`. Manifests of Omphys 1.0.1 and earlier have no `study`,
+`step` and `files` in `fields`; there, the entries of a field follow the order of the steps.
+The velocity and the acceleration of a step with inertia have no entry: their files are the
+displacement's with `_velocity` and `_acceleration` added to the name.
+
 `output.formats` chooses the file formats every solved field is written in,
 at the same instants (each transient output and the end; the instant of a
 stationary step):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext
 from functools import partial
 from importlib.metadata import entry_points
@@ -640,11 +640,14 @@ class FenicsxSolverBackend:
                         )
                     newton.add(statistics)
                     files.extend(written.files)
+                    placed = partial(
+                        _placed, str(study.name), number, f"{where}_{summary.physics}"
+                    )
                     if written.note is not None and written.note not in notes:
                         notes.append(written.note)
-                    fields.append(summary)
+                    fields.append(placed(written.files, summary))
                     files.extend(derived.files)
-                    fields.extend(derived.summaries)
+                    fields.extend(placed(derived.files, s, s.name) for s in derived.summaries)
                     probes.extend(
                         ProbeSummary(
                             str(study.name),
@@ -1931,6 +1934,29 @@ def _start_broken(
             state.x.scatter_forward()
             continue
         _set_start(state, group, None, guess)
+
+
+def _placed(
+    study: str,
+    step: int,
+    stem: str,
+    files: Iterable[Path],
+    summary: FieldSummary,
+    name: str | None = None,
+) -> FieldSummary:
+    """Return a field's summary with its study, its step and the files to open for it.
+
+    ``stem`` is that of the physics' files in the step. ``name`` is the field's for a derived
+    field or a state variable, written to ``<stem>_<name>`` among the ``files`` of the others;
+    without it all the ``files`` are the field's own.
+    """
+    opened = tuple(
+        f
+        for f in files
+        if f.suffix in (".xdmf", ".bp", ".pvd")
+        and (name is None or f.name == f"{stem}_{name}{f.suffix}")
+    )
+    return dataclasses.replace(summary, study=study, step=step, files=opened)
 
 
 def _broken_summary(

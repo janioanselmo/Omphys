@@ -41,6 +41,7 @@ from omphys.infrastructure.fenicsx.cosimulation import (
 )
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspaceModes
+from omphys.infrastructure.fenicsx.streamline import StreamlineTest, streamline_test
 from omphys.infrastructure.fenicsx.transient import (
     THETA,
     NewtonAlphaStepper,
@@ -80,9 +81,11 @@ __all__ = [
     "StateVariables",
     "Storage",
     "StoredEnergy",
+    "StreamlineTest",
     "ThetaStepper",
     "TimeWindowParticipant",
     "WindowOutcome",
     "integrate",
     "load_formulation",
+    "streamline_test",
 ]

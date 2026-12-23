@@ -284,6 +284,10 @@ def test_mesh_physics_and_solver_sections() -> None:
 def test_results_warnings_and_files() -> None:
     document = build_report(MANIFEST, FOLDER, _tables())
     results = _section(document, "Results")
+    (field,) = MANIFEST["fields"]
+    placed = {"study": "s", "step": 1, **field, "files": ["out/s_heat.xdmf"]}
+    same = build_report({**MANIFEST, "fields": [placed]}, FOLDER, _tables())
+    assert _section(same, "Results") == results  # the place of a field changes no report
     assert [t.title for t in results.tables] == [
         "Field ranges",
         "Boundary quantities",
