@@ -593,3 +593,70 @@ def test_the_newton_problem_is_freed_without_the_cycle_collector(
     finally:
         if collecting:
             gc.enable()
+
+
+EXCHANGE = """\
+    sources:
+      - {{type: heat_source, regions: plate, power_density: {{expression: "-1e6[W/m^3]*cure"}}}}
+state_variables:
+  cure:
+    physics: heat
+    rate: "20[1/s]*((temperature - 300[K])/1[K] - cure)"
+    initial: 0
+    coupling: {coupling}
+"""
+
+
+@pytest.mark.parametrize(
+    ("scheme", "adaptive", "coupling"),
+    [
+        ("backward_euler", False, "explicit"),
+        ("crank_nicolson", False, "implicit"),
+        ("crank_nicolson", True, "explicit"),
+    ],
+    ids=["euler", "cn-implicit", "cn-adaptive"],
+)
+def test_a_repeated_window_does_not_count_in_the_balance_of_an_exchange(
+    scheme: str,
+    adaptive: bool,
+    coupling: str,
+    shared_dir: Path,
+    publish: Callable[[Loopback], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The warning of an exchange that is not conserved (ADR 0042) sees accepted windows only."""
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx.user_state import UserStateVariable
+
+    allowed = 0.0 if MPI.COMM_WORLD.size == 1 else 1e-9
+    condition, reads = CONDITIONS["neumann"]
+    text = PLATE.format(
+        name="exchange",
+        condition=condition,
+        other=COOLED,
+        extra=EXCHANGE.format(coupling=coupling),
+        scheme=scheme,
+        adaptive=", adaptive: {tolerance: 1e-3}" if adaptive else "",
+    )
+    model, mesh = _model(shared_dir, text)
+    shared = _co_simulated(model, reads)
+    balances: list[tuple[Any, ...]] = []
+    plain = UserStateVariable.finish
+
+    def finish(self: Any) -> None:
+        balances.append((self.unbalanced.copy(), self.worst, self.largest, self.startup))
+        plain(self)
+
+    monkeypatch.setattr(UserStateVariable, "finish", finish)
+    warned = []
+    for folder, repeats in (("a", 0), ("b", 2)):
+        publish(Loopback(_named(reads), 0.5, 2.0, repeats=repeats, implicit=repeats > 0))
+        run = _solve(shared, mesh, shared_dir / folder, monkeypatch)
+        warned.append([n for n in run.info.get("notes", ()) if "not conserved" in n])
+    assert len(warned[0]) == 1
+    assert warned[1] == warned[0]
+    (gained, *straight), (gained_again, *repeated) = balances
+    assert gained_again == pytest.approx(gained, rel=allowed, abs=allowed)
+    assert repeated == pytest.approx(straight, rel=allowed, abs=allowed)
+    assert straight[-1] == 0  # the start-up steps were taken once
