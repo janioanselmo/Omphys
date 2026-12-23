@@ -92,6 +92,17 @@ class TimeWindowParticipant(Protocol):
         """
         ...
 
+    def bind(self, residuals: Mapping[str, Any], fixed: Mapping[str, Sequence[Any]]) -> None:
+        """Receive the residual and the fixed values of each physics, by label, once.
+
+        Called before the first step, with the UFL residual of a step and the Dirichlet
+        conditions of the solve. The residual's functions and constants are those of the
+        last solve, so after a step it gives the consistent flow through a boundary (see
+        :mod:`~omphys.infrastructure.fenicsx.reaction`): with the theta scheme, that of
+        the instant ``now - (1 - theta) dt``.
+        """
+        ...
+
     def max_step(self, now: float) -> float:
         """Return the longest step allowed from ``now``: what is left of the window.
 
@@ -108,11 +119,18 @@ class TimeWindowParticipant(Protocol):
         ...
 
     def after_step(self, now: float, dt: float) -> WindowOutcome:
-        """Exchange data after a step of ``dt`` that reached ``now``."""
+        """Exchange data after a step of ``dt`` that reached ``now``.
+
+        Called before the state variables advance, so the residual still is the one solved.
+        """
+        ...
+
+    def close(self) -> None:
+        """End the exchange: once, after the last step or after an error."""
         ...
 
     def report(self) -> Mapping[str, Any]:
-        """Return the participant's entries of the run manifest."""
+        """Return the participant's entries of the run manifest (after :meth:`close`)."""
         ...
 
 
@@ -300,6 +318,8 @@ class WindowMarch:
         self._counters = list(counters)
         if self._watch is not None:
             self._watch(times[0], state)
+        label = str(self._context.setup.label)
+        self.participant.bind({label: stepper.residual}, {label: stepper.bcs})
         return _ReadingSteps(self, stepper, fixed_step)  # not kept: it refers to the march
 
     def __enter__(self) -> WindowMarch:
@@ -307,12 +327,15 @@ class WindowMarch:
         return self
 
     def __exit__(self, *_: object) -> None:
-        """Let go of what the march worked on; only the notes and the report remain.
+        """Close the participant and let go of what the march worked on.
+
+        Only the notes and the report remain.
 
         The callbacks may refer to the march. In that cycle the Newton problem would wait
         for the garbage collector, which runs at different moments on different processes;
         its destruction is collective, so a parallel run would hang.
         """
+        self.participant.close()
         self._write = self._observe = self._watch = None
         self._state = self._controller = None
         self._counters = []
@@ -365,10 +388,7 @@ class WindowMarch:
         """
         self._taken += 1
         self._accepted = (new, self._levels())
-        if self._observe is not None:
-            self._observe(new, self._state)
         implicit = self.participant.implicit
-        self._pending.append(_Pending(new, dt, self._taken, self._capture() if implicit else None))
         outcome = self.participant.after_step(new, dt)
         at_end = new >= self._end
         if outcome is WindowOutcome.REPEAT_WINDOW:
@@ -378,6 +398,9 @@ class WindowMarch:
                 )
                 raise SimulationError(msg)
             return self._repeat()
+        if self._observe is not None:
+            self._observe(new, self._state)
+        self._pending.append(_Pending(new, dt, self._taken, self._capture() if implicit else None))
         self._finished = outcome is WindowOutcome.FINISHED
         if self._finished != (new >= self._times[-1]):
             msg = (
