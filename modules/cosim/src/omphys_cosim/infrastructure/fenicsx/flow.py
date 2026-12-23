@@ -20,6 +20,9 @@ A participant on a matching mesh that takes :math:`q_h` as a prescribed flow the
 exactly :math:`r_i` in its equations: two coupled halves solve, at convergence, the discrete
 problem of the whole. The mass matrix of the interface is small and well conditioned;
 conjugate gradients with its diagonal solve it.
+
+A vector field has one flow per component (for a solid, the force on its surroundings), each
+with the same mass matrix.
 """
 
 from __future__ import annotations
@@ -51,47 +54,69 @@ class BoundaryFlow:
     boundaries : sequence of Identifier
         The boundaries of the interface.
     dofs : Any
-        Owned degrees of freedom of the field on them.
+        Owned nodes of the field on them.
+    mass : InterfaceMass
+        Mass matrix of the interface.
     """
 
     def __init__(
-        self, context: FenicsxContext, residual: Any, boundaries: Sequence[Identifier], dofs: Any
+        self,
+        context: FenicsxContext,
+        residual: Any,
+        boundaries: Sequence[Identifier],
+        dofs: Any,
+        mass: InterfaceMass,
     ) -> None:
         """Compile the residual without its integrals over the interface."""
         self._dofs = dofs
-        self._boundaries = boundaries
-        self._context = context
         [test] = residual.arguments()
-        self._space = test.ufl_function_space()
+        space = test.ufl_function_space()
+        self._components = space.dofmap.index_map_bs
+        self._vector = space.value_shape != ()
         form = residual
         for name in boundaries:
             part = boundary_part(context, residual, name)
             if part is not None:
                 form = form - part
         self._form = context.form(form)
-        self._mass: _InterfaceMass | None = None
+        self._mass = mass
 
     def nodal(self) -> Any:
-        """Flow through each node of the interface that this process owns (W for heat in 3D)."""
+        """Flow through each node of the interface that this process owns (W for heat in 3D).
+
+        One row per node, with a column per component for a vector field.
+        """
         from dolfinx import fem, la
 
         assembled = fem.assemble_vector(self._form)
         assembled.scatter_reverse(la.InsertMode.add)
-        return -assembled.array[self._dofs]
+        rows = -assembled.array.reshape(-1, self._components)[self._dofs]
+        return rows if self._vector else rows[:, 0]
 
     def density(self) -> Any:
         """Density of the flow at the same nodes (W/m^2 for heat)."""
-        if self._mass is None:
-            self._mass = _InterfaceMass(self._context, self._space, self._boundaries, self._dofs)
-        return self._mass.solve(self.nodal())
+        return self._mass.density(self.nodal())
 
 
-class _InterfaceMass:
-    """The mass matrix of the trace of a space on an interface."""
+class InterfaceMass:
+    """The mass matrix of the trace of a scalar Lagrange space on an interface.
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        Context of the physics.
+    space : Any
+        The space.
+    boundaries : sequence of Identifier
+        The boundaries of the interface.
+    dofs : Any
+        Owned degrees of freedom of the space on them.
+    """
 
     def __init__(
         self, context: FenicsxContext, space: Any, boundaries: Sequence[Identifier], dofs: Any
     ) -> None:
+        """Assemble the rows of this process."""
         import numpy as np
         import ufl
         from dolfinx import fem, la
@@ -125,6 +150,15 @@ class _InterfaceMass:
         self._work.scatter_forward()
         product = self._data * self._work.array[self._columns]
         return np.bincount(self._rows, weights=product, minlength=self._owned)[self._dofs]
+
+    def density(self, nodal: Any) -> Any:
+        """Divide what belongs to each node by its share of the interface, by component."""
+        import numpy as np
+
+        if nodal.ndim == 1:
+            return self.solve(nodal)
+        columns = [self.solve(nodal[:, i].copy()) for i in range(nodal.shape[1])]
+        return np.stack(columns, axis=1)
 
     def solve(self, b: Any) -> Any:
         """Solve ``M x = b`` for the values at the interface's owned nodes.

@@ -26,7 +26,7 @@ from omphys.infrastructure.fenicsx.backend import load_formulation
 from omphys.infrastructure.fenicsx.context import BoundaryReaction, FenicsxContext
 from omphys_cosim.domain import InterfaceSettings, PreciceSettings, WrittenData
 from omphys_cosim.infrastructure.configuration import PreciceConfiguration, read_configuration
-from omphys_cosim.infrastructure.fenicsx.flow import BoundaryFlow
+from omphys_cosim.infrastructure.fenicsx.flow import BoundaryFlow, InterfaceMass
 
 INSTALL = 'micromamba install -n omphys -c conda-forge "precice=3.4" "pyprecice=3.4"'
 """How to install the coupling library next to the locked engine (ADR 0053)."""
@@ -94,6 +94,8 @@ class _Exchange:
     points: Any
     vertices: Any = None
     """preCICE's numbers of those nodes."""
+    mass: InterfaceMass | None = None
+    """For the densities: only when some data are per node or per area."""
     flow: BoundaryFlow | None = None
 
 
@@ -114,6 +116,7 @@ class PreciceParticipant:
         assert isinstance(model.co_simulation.settings, PreciceSettings)
         self.implicit = False
         self._setup: CoSimulation = model.co_simulation
+        self._axes: tuple[str, ...] = ()
         self._settings: PreciceSettings = model.co_simulation.settings
         self._library = library()
         self._precice: Any = None
@@ -141,6 +144,7 @@ class PreciceParticipant:
         [context] = contexts.values()  # one physics (the core refuses more)
         [state] = states.values()
         self._context, self._state = context, state
+        self._axes = context.model.geometry.space.coordinates
         self._time = self._window = t0
         configuration = self._configuration(context, t0)
         self._limit = configuration.max_iterations
@@ -181,8 +185,13 @@ class PreciceParticipant:
             )
         for exchange in self._exchanges:
             if any(w.flow for w in exchange.settings.writes):
+                assert exchange.mass is not None
                 exchange.flow = BoundaryFlow(
-                    self._context, residual, exchange.interface.boundaries, exchange.dofs
+                    self._context,
+                    residual,
+                    exchange.interface.boundaries,
+                    exchange.dofs,
+                    exchange.mass,
                 )
                 self._note_shared_nodes(exchange, conditions)
 
@@ -192,8 +201,9 @@ class PreciceParticipant:
         from mpi4py import MPI
 
         others: list[Any] = [np.empty(0, dtype=np.int32)]
+        size = self._state.function_space.dofmap.index_map_bs
         for condition in conditions:
-            dofs = condition.dof_indices()[0]
+            dofs = condition.dof_indices()[0] // size  # nodes
             inside = np.isin(exchange.dofs, dofs)
             comm = self._context.mesh.comm
             if not comm.allreduce(bool(inside.all()), op=MPI.LAND):  # not the interface's own
@@ -301,24 +311,31 @@ class PreciceParticipant:
         import numpy as np
 
         context, space = self._context, self._state.function_space
-        if space.value_shape != () or space.dofmap.index_map_bs != 1 or space.num_sub_spaces:
-            msg = f"interface {interface.name}: only scalar fields are exchanged yet"
+        if space.num_sub_spaces and space.value_shape == ():  # a mixed space (ADR 0037)
+            msg = (
+                f"interface {interface.name}: physics {context.setup.label} solves a mixed "
+                "field; co-simulation needs its displacement form"
+            )
             raise SimulationError(msg)
         dofs = np.unique(context.boundary_dofs(space, interface.boundaries))
         dofs = dofs[dofs < space.dofmap.index_map.size_local]
         points = space.tabulate_dof_coordinates()[dofs]
-        for read in settings.reads:
-            other = context.external[read.name].function.function_space
+        scalar = context.function_space(("Lagrange", space.ufl_element().degree))
+        for name in [n for r in settings.reads for n in r.names(self._axes)]:
+            other = context.external[name].function.function_space
             size = other.dofmap.index_map.size_local
             if size != space.dofmap.index_map.size_local or not np.array_equal(
                 other.tabulate_dof_coordinates()[dofs], points
             ):
-                msg = f"interface {interface.name}: the nodes of {read.name} are not the field's"
+                msg = f"interface {interface.name}: the nodes of {name} are not the field's"
                 raise SimulationError(msg)
         for written in settings.writes:
             if written.flow:
                 self._signs[written.source] = self._sign(written)
-        return _Exchange(settings, interface, dofs, points)
+        mass = None
+        if any(w.flow for w in settings.writes) or any(r.nodal for r in settings.reads):
+            mass = InterfaceMass(context, scalar, interface.boundaries, dofs)
+        return _Exchange(settings, interface, dofs, points, mass=mass)
 
     def _sign(self, written: WrittenData) -> float:
         """Check that the physics reports a flow; return 1 if it counts it outward, else -1."""
@@ -326,7 +343,11 @@ class PreciceParticipant:
         name = str(context.setup.interface.name)
         report = getattr(load_formulation(name), "boundary_quantities", None)
         quantities = [] if report is None else report(context, context.setup, self._state)
-        flows = {q.name: q for q in quantities if isinstance(q, BoundaryReaction)}
+        flows = {
+            q.name if q.component is None else q.name.rsplit("_", 1)[0]: q
+            for q in quantities
+            if isinstance(q, BoundaryReaction)
+        }  # reaction_force_x, reaction_force_y: the vector reaction_force
         if written.source not in flows:
             listed = ", ".join(flows) or "none"
             msg = f"{written.data}: {name} has no boundary flow {written.source}; it has: {listed}"
@@ -349,6 +370,20 @@ class PreciceParticipant:
                 exchange.vertices = self._precice.set_mesh_vertices(mesh, points)
             else:
                 exchange.vertices = np.empty(0, dtype=np.int32)
+            axes = len(self._axes)
+            size = axes if self._state.function_space.value_shape != () else 1
+            for data, count in [
+                *((r.data, axes if r.vector else 1) for r in exchange.settings.reads),
+                *((w.data, size) for w in exchange.settings.writes),
+            ]:
+                found = int(self._precice.get_data_dimensions(mesh, data))
+                if found != count:
+                    kinds = {True: "a vector", False: "a scalar"}
+                    msg = (
+                        f"{data} is {kinds[found > 1]} in the preCICE configuration, but "
+                        f"{kinds[count > 1]} in the model (interface {exchange.settings.name})"
+                    )
+                    raise SimulationError(msg)
             if self._precice.requires_mesh_connectivity_for(mesh):
                 self._context.notes.append(
                     f"co-simulation: the mapping of mesh {mesh} asks for its edges or faces, "
@@ -360,29 +395,40 @@ class PreciceParticipant:
 
     def _read(self, relative: float) -> None:
         """Read every external field ``relative`` s after the last step preCICE knows."""
+        import numpy as np
+
         with self._calling("read_data"):
             left = float(self._precice.get_max_time_step_size())
             at = min(max(relative, 0.0), left)
             for exchange in self._exchanges:
                 for read in exchange.settings.reads:
-                    if len(exchange.dofs) == 0:
-                        continue
-                    values = self._precice.read_data(
-                        exchange.settings.mesh, read.data, exchange.vertices, at
-                    )
-                    external = self._context.external[read.name].function
-                    external.x.array[exchange.dofs] = values
+                    names = read.names(self._axes)
+                    values = np.zeros((len(exchange.dofs), len(names)))
+                    if len(exchange.dofs):
+                        values[:] = self._precice.read_data(
+                            exchange.settings.mesh, read.data, exchange.vertices, at
+                        ).reshape(values.shape)
+                    if read.nodal:  # every process takes part
+                        assert exchange.mass is not None
+                        values = exchange.mass.density(values)
+                    for column, name in enumerate(names):
+                        external = self._context.external[name].function
+                        external.x.array[exchange.dofs] = values[:, column]
 
     def _write(self, initial: bool = False) -> None:
         """Write every field and flow; at the start of the run a flow is not known yet."""
         import numpy as np
 
+        space = self._state.function_space
         for exchange in self._exchanges:
+            count = len(exchange.dofs)
+            shape = (count, space.dofmap.index_map_bs) if space.value_shape else (count,)
             for written in exchange.settings.writes:
                 if not written.flow:
-                    values = self._state.x.array[exchange.dofs]
+                    rows = self._state.x.array.reshape(-1, space.dofmap.index_map_bs)
+                    values = rows[exchange.dofs].reshape(shape)
                 elif initial:
-                    values = np.zeros(len(exchange.dofs))
+                    values = np.zeros(shape)
                     self._context.notes.append(
                         f"co-simulation: the initial value of {written.data} is written as zero, "
                         "which is right only for a uniform initial field"
@@ -420,6 +466,7 @@ class PreciceParticipant:
         from mpi4py import MPI
 
         comm = self._context.mesh.comm
+        axes = self._axes
         units = {str(f.name): f.unit for i in self._setup.interfaces for f in i.reads}
         interfaces = []
         for exchange in self._exchanges:
@@ -431,7 +478,13 @@ class PreciceParticipant:
                     "boundaries": [str(b) for b in exchange.interface.boundaries],
                     "vertices": int(comm.allreduce(len(exchange.dofs), op=MPI.SUM)),
                     "read": [
-                        {"data": r.data, "name": r.name, "unit": units[r.name]}
+                        {
+                            "data": r.data,
+                            "name": r.name,
+                            "unit": units[r.names(axes)[0]],
+                            **({"vector": True} if r.vector else {}),
+                            **({"per": "node"} if r.nodal else {}),
+                        }
                         for r in settings.reads
                     ],
                     "write": [

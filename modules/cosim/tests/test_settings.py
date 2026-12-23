@@ -114,6 +114,8 @@ FLUX = "Heat-Flux: {flux: heat_flow, density: true}"
         (FLUX, "T: {field: pressure}", "solves temperature, not pressure"),
         ("unit: K}", "unit: Pa}", "must have the dimension of"),
         ("unit: K}", "unit: parsec/x}", "parsec"),
+        ("unit: K}", "unit: K, nodal: 1}", "nodal: expected true or false"),
+        ("unit: K}", "unit: K, colour: red}", "unknown key 'colour'"),
         ("temperature: {expression: T_in}}", "temperature: {expression: T_out}}", "T_out"),
         ("  study: main\n", "  study: other\n", "unknown study other"),
         ("      physics: heat\n", "      physics: flow\n", "unknown physics flow"),
@@ -147,6 +149,32 @@ def test_refuses_a_second_interface(more: str, message: str, tmp_path: Path) -> 
     path = tmp_path / "model.yaml"
     path.write_text(MODEL + more, encoding="utf-8")
     assert message in " | ".join(p.message for p in validate(path).problems)
+
+
+VECTOR = MODEL.replace("space: 1d", "space: 2d").replace(
+    "primitive: interval, size: [10 mm]", "primitive: rectangle, size: [10 mm, 10 mm]"
+)
+
+
+def test_a_vector_is_one_field_per_axis(tmp_path: Path) -> None:
+    old, new = "name: T_in, unit: K}", "name: q, unit: W/m^2, vector: true, nodal: true}"
+    path = tmp_path / "model.yaml"
+    flux = "{type: heat_flux, boundaries: joint, heat_flux: {expression: q_x + q_y}}"
+    text = VECTOR.replace(old, new).replace(
+        "{type: temperature, boundaries: joint, temperature: {expression: T_in}}", flux
+    )
+    path.write_text(text, encoding="utf-8")
+    report = validate(path)
+    assert not report.problems
+    assert report.model is not None and report.model.co_simulation is not None
+    shared = report.model.co_simulation
+    assert [str(f.name) for f in shared.interfaces[0].reads] == ["q_x", "q_y"]
+    assert isinstance(shared.settings, PreciceSettings)
+    [read] = shared.settings.interfaces[0].reads
+    assert read == ReadData("Temperature", "q", vector=True, nodal=True)
+    assert read.names(("x", "y")) == ("q_x", "q_y")
+    path.write_text(MODEL.replace(old, new), encoding="utf-8")
+    assert "a 1d model has no vectors" in " | ".join(p.message for p in validate(path).problems)
 
 
 def test_refuses_a_sweep(tmp_path: Path) -> None:

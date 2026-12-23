@@ -35,8 +35,8 @@ The conditions read `T_fluid` like any other field, for example
 
 Written: the solved field (`field: temperature`) or a boundary flow, outward positive, per
 unit of area (`density: true`, for a consistent mapping) or per node (`nodal: true`, for a
-conservative one). Only scalar fields are exchanged yet, and only one physics is solved in
-the co-simulated step.
+conservative one). Vectors (displacement, traction, force) are exchanged with `vector: true`.
+Only one physics is solved in the co-simulated step, without inertia.
 
 ## Layout (ADR 0008)
 

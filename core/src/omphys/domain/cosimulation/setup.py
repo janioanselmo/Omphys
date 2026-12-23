@@ -15,7 +15,8 @@ class ExternalField:
     Parameters
     ----------
     name : Identifier
-        Name in the expressions of the boundary conditions.
+        Name in the expressions of the boundary conditions. A vector is one field per
+        component.
     unit : str
         Its unit; it fixes the dimension. The values exchanged are in SI.
 

@@ -2418,6 +2418,15 @@ physics:
   *consistent* mapping) or `nodal: true` (what leaves through each node, for a
   *conservative* one). The flow is the one that closes the balance of the discrete
   equations. With `scheme: crank_nicolson` it is that of the middle of the step.
+- **Vectors.** `vector: true` in an entry of `read` declares one field per coordinate:
+  `{name: t, unit: Pa, vector: true}` gives `t_x`, `t_y` (and `t_z`), for the components of
+  a `traction` or a `prescribed_displacement`. Writing `field: displacement` gives the whole
+  vector, and `flux: reaction_force` the force of a solid's `reaction_force_x`,
+  `reaction_force_y`...: what the surroundings do to this body. The force on the other side
+  is the opposite, `traction_x: {expression: "-t_x"}`.
+- **Data per node.** `nodal: true` in an entry of `read` takes a force in N (or a flow in W)
+  per node, from a *conservative* mapping, and gives it to the condition as a density;
+  `unit` is that of the density.
 - **SI only.** preCICE has no units: values are exchanged in SI.
 - **Same time.** `max-time` of the preCICE configuration is the length of the step. The
   steps end at the ends of the windows; shorter steps are allowed. An implicit coupling
@@ -2430,8 +2439,10 @@ physics:
   dimension 2 (`y = 0`). The nodes are those of the field, so elements of degree 2 also
   give the middle of the edges. Edges and faces are not given to preCICE yet: a
   `nearest-projection` mapping works as `nearest-neighbor`.
-- **Limits.** Scalar fields, one physics solved on its own in that step, no
-  axisymmetric model, no events with an implicit scheme, no sweep.
+  With several processes, preCICE takes only *read-consistent* and *write-conservative*
+  mappings.
+- **Limits.** One physics solved on its own in that step and without inertia (a solid needs
+  `dynamics: quasi_static`), no mixed displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no sweep.
 - The manifest records the version of preCICE, the SHA-256 of its configuration, the
   meshes, the data and the number of windows and iterations.
 
