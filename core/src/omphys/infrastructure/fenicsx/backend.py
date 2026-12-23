@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext
 from functools import partial
 from importlib.metadata import entry_points
@@ -65,6 +65,12 @@ from omphys.infrastructure.fenicsx.context import (
     LinearForms,
     NonlinearTerms,
     NonlocalTerm,
+)
+from omphys.infrastructure.fenicsx.cosimulation import (
+    TimeWindowParticipant,
+    WindowMarch,
+    external_functions,
+    load_participant,
 )
 from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
 from omphys.infrastructure.fenicsx.derived import DerivedOutput, write_derived_fields
@@ -366,6 +372,12 @@ class FenicsxSolverBackend:
         changes: list[dict[str, Any]] = []  # of the global variables (ADR 0043)
         matrices: list[dict[str, Any]] = []  # reported by the formulations (ADR 0049)
         periodic: list[dict[str, Any]] = []  # constrained solves (ADR 0052)
+        co_simulated: list[dict[str, Any]] = []  # the co-simulated step (ADR 0053)
+        shared = model.co_simulation
+        if shared is not None and len(shared.physics) > 1:
+            msg = "co-simulation through interfaces of several physics is not available yet"
+            raise SimulationError(msg)
+        participant = None if shared is None else load_participant(model)
         for study in model.studies:
             states: dict[str, Any] = {}
             global_values = GlobalValues.of(model)
@@ -405,6 +417,17 @@ class FenicsxSolverBackend:
                     coupled = len(labels) > 1 or bool(model.couplings_into(labels[0])) or crossing
                     meshed = subdomains.mesh_of(labels[0])
                     sampled_on = subdomains.points_of(labels[0])
+                    exchanging = (
+                        shared is not None
+                        and (shared.study, shared.step) == (study.name, number)
+                        and str(shared.physics[0]) in labels
+                    )
+                    if coupled and exchanging:
+                        msg = (
+                            f"coupled physics {', '.join(labels)}: co-simulation of a coupled "
+                            "group is not available yet (ADR 0053)"
+                        )
+                        raise SimulationError(msg)
                     if coupled:
                         _refuse_mixed(model, labels, "coupled to other physics")
                         refuse_constraints(model, labels, "a coupled solve")
@@ -513,6 +536,8 @@ class FenicsxSolverBackend:
                             global_values,
                             reported,
                             constrained,
+                            participant if exchanging else None,
+                            co_simulated,
                         )
                         subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
@@ -615,11 +640,14 @@ class FenicsxSolverBackend:
                         )
                     newton.add(statistics)
                     files.extend(written.files)
+                    placed = partial(
+                        _placed, str(study.name), number, f"{where}_{summary.physics}"
+                    )
                     if written.note is not None and written.note not in notes:
                         notes.append(written.note)
-                    fields.append(summary)
+                    fields.append(placed(written.files, summary))
                     files.extend(derived.files)
-                    fields.extend(derived.summaries)
+                    fields.extend(placed(derived.files, s, s.name) for s in derived.summaries)
                     probes.extend(
                         ProbeSummary(
                             str(study.name),
@@ -686,6 +714,8 @@ class FenicsxSolverBackend:
             info["eigensolver"] = eigensolver
         if periodic:
             info["constraints"] = periodic
+        if co_simulated:
+            info["co_simulation"] = co_simulated[0]
         if subdomains.entries:
             info["subdomains"] = subdomains.entries
         if newton.continued:
@@ -786,6 +816,8 @@ class FenicsxSolverBackend:
         global_values: GlobalValues | None = None,
         matrices: list[MatrixReport] | None = None,
         constrained: list[dict[str, Any]] | None = None,
+        participant: TimeWindowParticipant | None = None,
+        co_simulated: list[dict[str, Any]] | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -819,7 +851,8 @@ class FenicsxSolverBackend:
         global variables, which events of the physics set (ADR 0043). ``matrices``
         receives the matrices the formulation leaves in :attr:`FenicsxContext.matrices`.
         ``constrained`` receives the record of the physics' periodic constraints
-        (ADR 0052).
+        (ADR 0052). ``participant`` is the other side of a co-simulated step (ADR 0053),
+        whose record goes to ``co_simulated``.
         """
         import ufl
         from dolfinx import fem
@@ -827,6 +860,10 @@ class FenicsxSolverBackend:
 
         own = str(setup.interface.variables[0].name)
         reads = {name: f for name, f in (fields or {}).items() if name != own}
+        if participant is not None and (contact_interfaces(setup) or _dynamic(setup)):
+            what = "with contact interfaces" if contact_interfaces(setup) else "with inertia"
+            msg = f"physics {setup.label}: co-simulation {what} is not available yet (ADR 0053)"
+            raise SimulationError(msg)
         if contact_interfaces(setup):
             refuse_constraints(model, [str(setup.label)], "a field broken on contact interfaces")
             if any(need.physics == setup.label for need in model.field_needs()):
@@ -869,6 +906,8 @@ class FenicsxSolverBackend:
         label = str(setup.label)
         if global_values is not None:
             context.global_fields = global_values.fields_for(context.mesh)
+        if participant is not None:
+            external_functions(model, context)  # ADR 0053: before the forms, which read them
         prepare_user_states(
             model, context, setup, states, step if isinstance(step, Transient) else None
         )  # ADR 0042: before the forms, which may read them
@@ -1117,8 +1156,9 @@ class FenicsxSolverBackend:
                     elif nonlinear_storage is not None and label not in nonlinear_storage:
                         nonlinear_storage.append(label)
 
+                    variables = state_variables_of(formulation, context, setup, view.of(uh))
                     tracked = StateVariableOutput(
-                        state_variables_of(formulation, context, setup, view.of(uh)),
+                        variables,
                         label,
                         output_dir,
                         stem,
@@ -1146,9 +1186,21 @@ class FenicsxSolverBackend:
                         else []
                     )
 
+                    window = (
+                        None
+                        if participant is None
+                        else WindowMarch(
+                            participant,
+                            context,
+                            lambda _, state: monitor.observe(view.of(state)),
+                            variables,
+                        )
+                    )  # ADR 0053: the monitor sees only the accepted windows
+
                     def observe(at: float, state: Any) -> None:
                         shown = view.of(state)
-                        monitor.observe(shown)
+                        if window is None:
+                            monitor.observe(shown)
                         tracked.advance(at, shown)
                         if runner:
                             runner.apply(at, shown, span.step.si_value, user_states(context))
@@ -1162,6 +1214,14 @@ class FenicsxSolverBackend:
                     coupled_states = implicit_states([(context, partial(view.of, uh))])
                     with tracked:
                         tracked.start(step.span.start.si_value, view.of(uh))
+                        if window is not None and participant is not None:
+                            window.start(uh, step.span.start.si_value)
+                            if runner and participant.implicit:
+                                msg = (
+                                    "events (ADR 0043) are not available with an implicit "
+                                    "co-simulation; use an explicit coupling scheme"
+                                )
+                                raise SimulationError(msg)
                         integrate(
                             context,
                             forms,
@@ -1183,8 +1243,22 @@ class FenicsxSolverBackend:
                             instants,
                             coupled_states,
                             constraint,
+                            window,
                         )
                         instant = step.span.end.si_value
+                        if window is not None and model.co_simulation is not None:
+                            if notes is not None:
+                                notes.extend(window.notes)
+                            if co_simulated is not None:
+                                co_simulated.append(
+                                    {
+                                        "type": model.co_simulation.type,
+                                        "study": str(model.co_simulation.study),
+                                        "step": model.co_simulation.step,
+                                        "physics": label,
+                                        **window.report(),
+                                    }
+                                )
                         if coupled_states and notes is not None:
                             notes.append(coupled_states.note((span.times[0], span.times[-1])))
                         if rate is not None:
@@ -1858,6 +1932,29 @@ def _start_broken(
             state.x.scatter_forward()
             continue
         _set_start(state, group, None, guess)
+
+
+def _placed(
+    study: str,
+    step: int,
+    stem: str,
+    files: Iterable[Path],
+    summary: FieldSummary,
+    name: str | None = None,
+) -> FieldSummary:
+    """Return a field's summary with its study, its step and the files to open for it.
+
+    ``stem`` is that of the physics' files in the step. ``name`` is the field's for a derived
+    field or a state variable, written to ``<stem>_<name>`` among the ``files`` of the others;
+    without it all the ``files`` are the field's own.
+    """
+    opened = tuple(
+        f
+        for f in files
+        if f.suffix in (".xdmf", ".bp", ".pvd")
+        and (name is None or f.name == f"{stem}_{name}{f.suffix}")
+    )
+    return dataclasses.replace(summary, study=study, step=step, files=opened)
 
 
 def _broken_summary(

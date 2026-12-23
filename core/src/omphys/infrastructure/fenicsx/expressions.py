@@ -30,6 +30,7 @@ from omphys.domain.expressions import (
     Conditional,
     Derivative,
     Expression,
+    ExternalDatum,
     Interpolation,
     Literal,
     Node,
@@ -407,7 +408,7 @@ def to_ufl(expression: Expression, scope: UflScope) -> Any:
     def visit(node: Node) -> Any:
         if isinstance(node, Literal):
             return node.value
-        if isinstance(node, Variable):
+        if isinstance(node, Variable | ExternalDatum):
             return scope.variable(node.name)
         if isinstance(node, Unary):
             operand = visit(node.operand)

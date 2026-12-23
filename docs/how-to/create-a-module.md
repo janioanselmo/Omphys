@@ -132,6 +132,16 @@ joule_heating = "omphys_multiphysics.domain.joule_heating:JOULE_HEATING"
 joule_heating = "omphys_multiphysics.infrastructure.fenicsx:JOULE_HEATING_FENICSX"
 ```
 
+A module that couples Omphys to another program publishes, by co-simulation type, a
+callable that takes the model and returns a `TimeWindowParticipant` (ADR 0053): the time
+march asks it for the length of each window, for the external fields before every solve
+and, after each step, whether to go on or to solve the window again.
+
+```toml
+[project.entry-points."omphys.fenicsx.cosimulation"]
+my_type = "omphys_mine.infrastructure.fenicsx:create_participant"
+```
+
 ## 5. Register it in the workspace
 
 Add the folder to `[tool.uv.workspace] members`, the package to
