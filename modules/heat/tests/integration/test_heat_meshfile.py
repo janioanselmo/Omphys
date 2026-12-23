@@ -218,7 +218,7 @@ def test_mesh_file_problems_are_reported(
     assert message in str(problem), str(problem)
 
 
-def test_second_order_elements_are_refused(
+def test_plane_wall_from_second_order_elements(
     msh_file: Callable[[str, Builder], Path],
     write_model: Callable[[str, str], Path],
     shared_dir: Path,
@@ -229,8 +229,11 @@ def test_second_order_elements_are_refused(
 
     msh_file("curved", build)
     report = run(write_model("curved", _model("curved", "mesh: curved.msh")), shared_dir / "out")
-    [problem] = report.problems
-    assert "only first-order triangles are supported" in str(problem)
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.manifest["geometry"]["geometric_order"] == 2
+    [field] = report.result.fields
+    assert field.minimum == pytest.approx(T_COOLED, rel=1e-9)
+    assert field.maximum == pytest.approx(T0, rel=1e-9)
 
 
 def test_axisymmetric_pipe_wall_from_a_mesh_file(
