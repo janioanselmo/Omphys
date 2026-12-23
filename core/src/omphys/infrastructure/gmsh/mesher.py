@@ -10,7 +10,7 @@ from typing import Any, Protocol
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import GmshCadMesher
-from omphys.infrastructure.gmsh.common import GmshPlan, model_tags
+from omphys.infrastructure.gmsh.common import GmshPlan, build_mesh, model_tags
 from omphys.infrastructure.gmsh.csg import GmshCsgMesher
 from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
@@ -116,7 +116,7 @@ class GmshQualityInspector:
         try:
             gmsh.option.setNumber("General.Terminal", 0)
             try:
-                plan.build(gmsh, plan.dimension)
+                build_mesh(gmsh, plan, model)
             except SimulationError:
                 raise
             except Exception as error:

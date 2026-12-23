@@ -101,16 +101,15 @@ def test_mesher_checks_lengths(tmp_path: Path, source: dict[str, Any], message: 
         GmshPrimitiveMesher().mesh(_model(tmp_path), source, tmp_path)
 
 
-@pytest.mark.parametrize(
-    ("mesh", "message"),
-    [
-        ("mesh: {cell_shape: hypercube}", "only simplex cells"),
-        ("mesh: {geometric_order: 2}", "only geometric_order 1"),
-    ],
-)
-def test_mesher_rejects_unsupported_mesh_settings(tmp_path: Path, mesh: str, message: str) -> None:
-    with pytest.raises(SimulationError, match=message):
-        GmshPrimitiveMesher().mesh(_model(tmp_path, mesh=mesh), BOX, tmp_path)
+def test_mesher_rejects_hypercube_cells(tmp_path: Path) -> None:
+    model = _model(tmp_path, mesh="mesh: {cell_shape: hypercube}")
+    with pytest.raises(SimulationError, match="only simplex cells"):
+        GmshPrimitiveMesher().mesh(model, BOX, tmp_path)
+
+
+def test_mesher_accepts_second_order_cells(tmp_path: Path) -> None:
+    model = _model(tmp_path, mesh="mesh: {geometric_order: 2}")
+    assert GmshPrimitiveMesher().plan(model, BOX, tmp_path).dimension == 3
 
 
 def test_axisymmetric_rectangle_must_lie_at_non_negative_radius(tmp_path: Path) -> None:

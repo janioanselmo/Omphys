@@ -906,7 +906,7 @@ class FenicsxSolverBackend:
         if participant is not None:
             external_functions(model, context)  # ADR 0053: before the forms, which read them
         prepare_user_states(
-            model, context, setup, states, transient=isinstance(step, Transient)
+            model, context, setup, states, step if isinstance(step, Transient) else None
         )  # ADR 0042: before the forms, which may read them
         forms = formulation.stationary(context, setup)
         if notes is not None:
@@ -914,7 +914,7 @@ class FenicsxSolverBackend:
         if matrices is not None:
             matrices.extend(context.matrices)
         periodic = periodic_space(model, context, setup, forms)  # None without constraints
-        constraint = None if periodic is None else periodic.mpc
+        constraint = periodic
         unknown = fem.Function(
             forms.space if periodic is None else periodic.space, name=forms.field_name
         )
@@ -1261,6 +1261,8 @@ class FenicsxSolverBackend:
                         if rate is not None:
                             states[label + RATE_KEY] = rate
                         kept = tracked.keep(instant)
+                        if notes is not None:  # an exchange not conserved (ADR 0042)
+                            notes.extend(note for note in context.notes if note not in notes)
                     if accumulated is not None:
                         accumulated.extend(kept)
                     if extra and nonlocal_reports is not None:
@@ -2162,6 +2164,7 @@ def _solve_linear(
         msg = f"linear solver did not converge (PETSc reason {reason})"
         raise SimulationError(msg)
     if periodic is not None:
+        periodic.complete(uh)
         uh = periodic.restore(uh)
     uh.name = forms.field_name
     return uh

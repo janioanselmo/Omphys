@@ -1071,7 +1071,8 @@ def solve_cluster(
         member.context.entity_maps = list(entity_maps)
         if global_values is not None:
             member.context.global_fields = global_values.fields_for(member.context.mesh)
-        prepare_user_states(model, member.context, member.setup, states, transient=transient)
+        marched = step if isinstance(step, Transient) else None
+        prepare_user_states(model, member.context, member.setup, states, marched)
     for member in members.values():  # members on the same mesh read each other's (ADR 0042)
         for other in members.values():
             if other is not member and other.context.mesh is member.context.mesh:

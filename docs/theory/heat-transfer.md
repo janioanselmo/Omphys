@@ -255,6 +255,25 @@ time multiplies the unknown, so its terms go to Newton's method (one iteration);
 in a transient step SUPG is then off by default and refused if asked for. The run
 notes the largest cell Péclet number of the advection and whether SUPG is on.
 
+*Quadrature.* UFL estimates the degree of an integrand by adding up its factors,
+and counts every square root, quotient and hyperbolic tangent of $\tau$: $\tau$
+alone is estimated at 10 for a velocity linear in space and at 14 for a quadratic
+one. But $\tau$ is one smooth function of $\mathbf{u}$, $k$ and $\rho c_p$, so in each SUPG
+term it counts as UFL counts a single function of such an argument:
+
+$$
+q = q_{\text{rest}} + q_\tau, \qquad
+q_\tau = \begin{cases} 0 & \text{data constant on each cell} \\
+\max(q_{\mathbf{u}}, q_k, q_{\rho c_p}) + 2 & \text{otherwise,} \end{cases}
+$$
+
+where $q_{\text{rest}}$ is UFL's estimate of the same term without $\tau$ (the
+source, the tables, the expressions, $\mathbf{u} \cdot \nabla v$ and the weight
+$2 \pi r$ keep their full degree). For a plane Poiseuille profile the advective
+term goes from 18 to 8 with P1 and from 20 to 10 with P2. The other terms keep
+UFL's degree, `discretization.quadrature_degree` still sets all of them, and a SUPG
+term that reads the field of another physics keeps UFL's estimate.
+
 **Enthalpy flow.** With advection the run also reports, per named boundary,
 `enthalpy_flow` $= \int_\Gamma \rho c_p T \, \mathbf{u} \cdot \mathbf{n} \, ds$
 (outward, relative to 0 K, in the unit of `heat_flow`). For a divergence-free
@@ -1032,7 +1051,14 @@ Galerkin on a fine mesh, and Galerkin oscillates at Pe = 200 on the coarse mesh.
 channel with a Poiseuille profile (plane and pipe, P1 and P2), a uniform source,
 a fixed inlet temperature and a free outlet closes the energy balance
 `heat_flow` + `enthalpy_flow` = generated heat to 1e-8 (to round-off). A velocity
-in time through Newton's method equals the linear path to 1e-10.
+in time through Newton's method equals the linear path to 1e-10. A Crank-Nicolson
+step with the SUPG mass keeps the rates in space (P1 1.99 and 2.02, P2 2.99 and
+3.04, plane and axisymmetric). Against a rule of degree 30 for the SUPG terms, their
+own quadrature degree changes the solution by less than 1e-4 of its discretisation
+error on 12 divisions, for a Poiseuille profile and a rotation (cell Péclet numbers
+above 10), with P1 and P2. With a conductivity 100 times smaller the change stays
+below 1e-2 of the error on 24 and 48 divisions; the largest, 2e-2, is that of a pipe
+with P2 on 12 divisions, where UFL's own degree gives 5e-3.
 
 ## References
 

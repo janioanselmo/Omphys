@@ -209,7 +209,7 @@ linear mesh), the run also writes `<study>_<physics>.bp`: a **folder** in the
 VTX format (ADIOS2) with the field at its own degree, at the same instants as
 the XDMF file, when XDMF is among the output formats (VTK alone writes no
 `.bp`). It is listed under `files` in `manifest.json`. Fields of the
-geometry degree (P1 models, the default) get no `.bp` folder: the XDMF file
+geometry degree (P1 models, the default, and P2 on curved cells) get no `.bp` folder: the XDMF file
 already holds them exactly.
 
 To open it in ParaView (5.12 or later), choose *File → Open*, select the

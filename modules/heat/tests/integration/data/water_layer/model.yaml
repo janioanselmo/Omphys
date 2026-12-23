@@ -1,0 +1,42 @@
+# A layer of still water heated from above (stable, so it conducts and does not convect).
+# Run by test_heat_fluid_tables.py. The water's properties are tables written by `omphys fluid`
+# (ADR 0059) in materials/fluids/, whose first lines have the command; no CoolProp to run.
+schema_version: 1
+name: water_layer
+description: Water layer 1 cm thick at 1 atm, 10 degC below and 90 degC above from t = 0.
+
+geometry:
+  space: 1d
+  regions: [water]
+  boundaries: [bottom, top]
+  source:
+    primitive: interval
+    size: [1 cm]
+    sides: {bottom: xmin, top: xmax}
+
+mesh:
+  max_size: 0.25 mm
+
+materials:
+  water:
+    library: fluids/water_tabulated
+    regions: water
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: temperature, boundaries: bottom, temperature: 10 degC}
+      - {type: temperature, boundaries: top, temperature: 90 degC}
+    initial: {temperature: 10 degC}
+
+studies:
+  heating:
+    steps:
+      - type: transient
+        span: {end: 20 min, step: 5 s}
+        output_every: 12
+
+probes:
+  middle: {point: [5 mm]}

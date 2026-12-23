@@ -6,6 +6,7 @@ import pytest
 
 from omphys_gui.model import validation
 from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.geometry import PreviewOutcome, PreviewProblem
 from omphys_gui.model.outline import outline
 from omphys_gui.model.validation import (
     Finding,
@@ -14,6 +15,7 @@ from omphys_gui.model.validation import (
     field_findings,
     node_marks,
     validate,
+    with_preview,
     worst,
 )
 
@@ -93,3 +95,23 @@ def test_field_findings_and_worst() -> None:
     assert worst(grouped) is Severity.ERROR
     assert worst([]) is None
     assert ValidationResult(tuple(findings)).summary().startswith("1 error, 1 warning, 1 note")
+
+
+def test_the_preview_adds_only_what_the_check_did_not_find() -> None:
+    known = Finding(Severity.WARNING, "a tiny region", ("geometry",), 2)
+    outcome = PreviewOutcome(
+        None,
+        (
+            PreviewProblem("a tiny region", ("geometry", "source"), 5),
+            PreviewProblem("side top does not exist", ("geometry", "source", "sides", "hot"), 9),
+            PreviewProblem("Gmsh failed"),
+        ),
+    )
+    lines = {("geometry", "source", "sides", "hot"): 11, ("geometry",): 2}
+    found = with_preview((known,), outcome, lines.get)
+    assert [(f.severity, f.message, f.line) for f in found] == [
+        (Severity.ERROR, "side top does not exist", 11),  # the line of now, not 9
+        (Severity.ERROR, "Gmsh failed", 2),
+        (Severity.WARNING, "a tiny region", 2),
+    ]
+    assert with_preview((known,), None, lines.get) == (known,)
