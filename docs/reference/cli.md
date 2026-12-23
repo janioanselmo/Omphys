@@ -25,6 +25,7 @@ Open, modular multiphysics simulation for STEM.
 | `verify` | command | | Check the convergence rates of a physics with a manufactured solution (ADR 0026). |
 | `report` | command | | Write a report of a run from its manifest, without solving again (ADR 0047). |
 | `bench` | command | | Run the benchmarks the modules declare and check them (ADR 0047, RF-11). |
+| `fluid` | command | | Write a material file with a real fluid's properties, tabulated in temperature (ADR 0059). |
 | `cad` | command | | List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's groups. |
 | `mesh` | command | | Build a model's geometry with the names the solver uses, without solving (ADR 0036). |
 | `schema` | command | | Print the JSON Schema of model files, for editor autocompletion. |
@@ -150,6 +151,28 @@ A run case is solved as omphys run and each check compares a manifest value (pro
 | `--list` | `<bool>` | off | List the cases without running them. |
 | `--quick` | `<bool>` | off | Only the cases marked quick (seconds each). |
 | `-o, --output` | `<path>` | `omphys-bench` | Folder for the runs, \<output\>/\<module\>/\<case\>. \[default: omphys-bench\] |
+| `--help` | | | Show the help of this command and exit. |
+
+### `omphys fluid`
+
+```text
+omphys fluid [OPTIONS] {fluid}
+```
+
+Write a material file with a real fluid's properties, tabulated in temperature (ADR 0059).
+
+Density, heat capacity, thermal conductivity and viscosity at one pressure come from CoolProp; the table points follow from the tolerance, and the file records the source, the equations' references and the error measured. A range that boils or crosses the critical region is refused. Needs CoolProp: pip install "omphys\[fluids\]"; running a model does not.
+
+| Parameter | Type | Default | Help |
+| --- | --- | --- | --- |
+| `fluid` | `<str>` | required | Pure or pseudo-pure fluid of CoolProp, e.g. Water, Air, R744. \[required\] |
+| `-p, --pressure` | `<str>` | required | Absolute pressure, e.g. '1 atm'. \[required\] |
+| `-t, --temperature <str,str>...` | `<str,str>` | required | Lowest and highest temperature, e.g. '280 K' '370 K'. \[required\] |
+| `--tolerance` | `<float>` | `0.001` | Largest relative error of the interpolation between table points. \[default: 0.001\] |
+| `--property` | `<list[str]>` | none | Property to write: thermal\_conductivity, density, heat\_capacity or dynamic\_viscosity; repeat for more (default: all that CoolProp has). |
+| `--id` | `<str>` | none | Library id (default: fluids/\<fluid\>). |
+| `-l, --library` | `<path>` | `materials` | Library folder; the file is \<id\>.yaml in it. \[default: materials\] |
+| `--force` | `<bool>` | off | Replace a file that has other content. |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys cad`

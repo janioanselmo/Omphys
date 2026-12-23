@@ -41,6 +41,11 @@ dependencies = [
     "typer>=0.15",
 ]
 
+# Real-fluid properties, omphys fluid (ADR 0059): CoolProp (MIT), imported late in
+# infrastructure/fluids.
+[project.optional-dependencies]
+fluids = ["coolprop>=8.0"]
+
 [project.scripts]
 omphys = "omphys.interfaces.cli.main:app"
 
