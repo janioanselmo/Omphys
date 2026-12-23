@@ -64,6 +64,7 @@ from omphys.domain.physics import (
     ParameterKind,
     ParameterSpec,
     PhysicsInterface,
+    PhysicsOption,
     PhysicsSetup,
     Placement,
     SourceType,
@@ -75,6 +76,24 @@ FLOATING = "floating_potential"
 LAYER = "thin_dielectric_layer"
 TERMINAL = "terminal"
 """Optional name of the terminal a fixed or floating potential belongs to (capacitance)."""
+
+
+MAXWELL_FORCE = PhysicsOption(
+    Identifier("maxwell_force"),
+    ("none", "conductors"),
+    "none",
+    description=(
+        "conductors: report the electrostatic force on every outer boundary with a fixed or "
+        "floating potential (maxwell_force_x, _y, _z); needs a permittivity constant in "
+        "each region. none: not computed."
+    ),
+)
+"""The ``maxwell_force`` option of ``electrostatics`` (ADR 0049, decision 5)."""
+
+
+def reports_forces(setup: PhysicsSetup) -> bool:
+    """Whether the setup asks for the force on the conductors."""
+    return setup.option("maxwell_force") == "conductors"
 
 
 def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec:
@@ -316,6 +335,7 @@ ELECTROSTATICS = PhysicsInterface(
     renamable_field=True,
     degrees=(1, 2, 3),
     quasi_static=True,
+    options=(MAXWELL_FORCE,),
     rules=(_floating_needs_a_reference, _layer_without_superposition),
     step_rules=(_floating_in_stationary_steps, _layer_in_stationary_steps),
 )

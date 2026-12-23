@@ -59,6 +59,10 @@ so the normal displacement is continuous and equal to :math:`c_l (V_a - V_b)` fr
 :math:`a` into :math:`b`. The energy stored in the layer, :math:`\tfrac12 \int_\Gamma
 c_l (V_a - V_b)^2 dS`, is the boundary quantity ``layer_energy``.
 
+With ``options: {maxwell_force: conductors}``, the boundary quantities
+``maxwell_force_x``, ``_y``, ``_z`` give the electrostatic force on each conductor
+(:mod:`~omphys_electric.infrastructure.fenicsx.maxwell_force`).
+
 **Outputs.** The boundary quantity ``charge`` (C; C/m on plane 2D models, per unit
 depth; C/m² in 1D, per unit area), on every named boundary: the consistent
 (residual-based) charge, :math:`Q = -\int_\Gamma \mathbf{D} \cdot \mathbf{n} \,
@@ -95,7 +99,13 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
 )
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
-from omphys_electric.domain.electrostatics import FLOATING, LAYER, terminal_of, terminals
+from omphys_electric.domain.electrostatics import (
+    FLOATING,
+    LAYER,
+    reports_forces,
+    terminal_of,
+    terminals,
+)
 from omphys_electric.infrastructure.fenicsx.formulation import (
     PERMITTIVITY,
     VACUUM_PERMITTIVITY,
@@ -103,6 +113,7 @@ from omphys_electric.infrastructure.fenicsx.formulation import (
     _guess,
     project,
 )
+from omphys_electric.infrastructure.fenicsx.maxwell_force import conductor_forces
 
 CHARGE_UNITS = {"m^2": "C", "m": "C/m", "1": "C/m^2"}
 """Unit of the boundary charge, by the unit of the boundary measure."""
@@ -186,6 +197,13 @@ class ElectrostaticsFenicsxFormulation:
         bcs: list[Any] = []
         fixed: list[BoundaryCondition] = []
         floating: list[BoundaryCondition] = []
+        if reports_forces(setup) and context.material_varies(PERMITTIVITY):
+            msg = (
+                f"physics {setup.label}: maxwell_force needs a relative_permittivity that is "
+                "constant in each region (ADR 0049); a table or an expression puts a force "
+                "inside the dielectric"
+            )
+            raise SimulationError(msg)
         outer = {str(name) for name in context.outer_faces()}
         for condition in setup.boundary_conditions:
             kind = str(condition.type)
@@ -334,7 +352,8 @@ class ElectrostaticsFenicsxFormulation:
 
         With thin dielectric layers, also ``layer_energy`` on each one, the energy
         stored in it, ``(1/2) c_l (V_a - V_b)^2`` integrated (``u`` is then the broken
-        potential on the whole mesh, whose ``'+'`` side is the first region).
+        potential on the whole mesh, whose ``'+'`` side is the first region). With
+        ``maxwell_force: conductors``, also the force on each conductor's boundary.
         """
         unit = context.boundary_measure_unit
         items: list[BoundaryIntegrand | BoundaryReaction] = [
@@ -346,6 +365,9 @@ class ElectrostaticsFenicsxFormulation:
         }
         if energy:
             items.append(BoundaryIntegrand("layer_energy", LAYER_ENERGY_UNITS[unit], energy))
+        if reports_forces(setup):
+            eps = ElectricFenicsxFormulation.permittivity(context, {_field(setup): u})
+            items.extend(conductor_forces(context, setup, u, eps))
         return items
 
     def derived_fields(

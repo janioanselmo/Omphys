@@ -49,7 +49,9 @@ Outputs: the consistent `charge` on every boundary (C, C/m, C/m²), derived fiel
 `electric_energy_density`, region quantity `electric_energy` (½∫E·D), and the
 Maxwell capacitance matrix of the terminals named on the conditions (`terminal:
 <name>`; `<stem>_capacitance_matrix.csv` and `engine.matrices` in the manifest).
-Not yet: forces. Theory: `docs/theory/electrostatics.md`.
+With `options: {maxwell_force: conductors}`, also the electrostatic force on each conductor
+(`maxwell_force_x`, `_y`, `_z`, N), from a volume integral of the Maxwell stress. Not yet: the
+force on dielectric bodies, open domains. Theory: `docs/theory/electrostatics.md`.
 
 ## Layout (ADR 0008)
 
@@ -57,9 +59,9 @@ Not yet: forces. Theory: `docs/theory/electrostatics.md`.
 | --- | --- |
 | Manifest | `src/omphys_electric/manifest.py` |
 | Declarative physics description (domain) | `src/omphys_electric/domain/electric_currents.py`, `electrostatics.py` |
-| Weak form (FEniCSx) | `src/omphys_electric/infrastructure/fenicsx/formulation.py`, `electrostatics.py` |
+| Weak form (FEniCSx) | `src/omphys_electric/infrastructure/fenicsx/formulation.py`, `electrostatics.py`, `maxwell_force.py` |
 | Theory page and tutorial | `docs/theory/electric-currents.md`, `docs/theory/electrostatics.md` (main docs) |
-| Example | `examples/electric/busbar/` |
+| Examples | `examples/electric/busbar/`, `busbar_joint/`, `capacitor_fringing/` |
 | Tests | `tests/` (unit), `tests/integration/` (FEM) |
 | Entry points | `pyproject.toml`: `omphys.modules`, `omphys.physics`, `omphys.fenicsx` |
 

@@ -18,7 +18,12 @@ from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, 
 from omphys.domain.study import Stationary, TimeSpan, Transient
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 from omphys_electric import MANIFEST
-from omphys_electric.domain import ELECTROSTATICS, floating_conductors, terminals
+from omphys_electric.domain import (
+    ELECTROSTATICS,
+    floating_conductors,
+    reports_forces,
+    terminals,
+)
 from omphys_electric.infrastructure.fenicsx import (
     ELECTROSTATICS_FENICSX,
     ElectrostaticsFenicsxFormulation,
@@ -29,6 +34,7 @@ from omphys_electric.infrastructure.fenicsx.electrostatics import (
     ENERGY_UNITS,
     _charge,
 )
+from omphys_electric.infrastructure.fenicsx.maxwell_force import FORCE_UNITS
 
 
 def _condition(
@@ -201,3 +207,21 @@ def test_capacitance_units_follow_the_charge() -> None:
         farad = Quantity.of(1, unit.replace("^", "**"))
         per_volt = Quantity.of(1, f"({CHARGE_UNITS[measure].replace('^', '**')})/V")
         assert farad.dimension == per_volt.dimension
+
+
+def test_maxwell_force_is_an_option_off_by_default() -> None:
+    [option] = ELECTROSTATICS.options
+    assert (str(option.name), option.choices, option.default) == (
+        "maxwell_force",
+        ("none", "conductors"),
+        "none",
+    )
+    assert not reports_forces(_setup(_condition("ground", ("shield",))))
+    asked = PhysicsSetup(
+        Identifier("es"),
+        ELECTROSTATICS,
+        boundary_conditions=(_condition("ground", ("shield",)),),
+        options=((Identifier("maxwell_force"), "conductors"),),
+    )
+    assert reports_forces(asked)
+    assert FORCE_UNITS == {"m^2": "N", "m": "N/m", "1": "N/m^2"}
