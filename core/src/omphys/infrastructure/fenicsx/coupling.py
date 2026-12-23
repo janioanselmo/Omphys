@@ -12,12 +12,12 @@ are imported by the modules, inside their methods.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from importlib.metadata import entry_points
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.coupling import CouplingSetup
 from omphys.infrastructure.fenicsx.context import FenicsxContext
+from omphys.infrastructure.plugins.installed import entry_points
 
 COUPLING_ENTRY_POINT_GROUP = "omphys.fenicsx.couplings"
 """Entry-point group where coupling modules publish their FEniCSx terms, by coupling type."""

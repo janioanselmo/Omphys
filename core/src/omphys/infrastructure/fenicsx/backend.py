@@ -7,7 +7,6 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext
 from functools import partial
-from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
@@ -117,6 +116,7 @@ from omphys.infrastructure.fenicsx.user_state import (
     prepare_user_states,
     user_states,
 )
+from omphys.infrastructure.plugins.installed import entry_points
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 
