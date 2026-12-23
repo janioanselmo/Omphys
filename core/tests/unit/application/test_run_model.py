@@ -410,6 +410,33 @@ def test_manifest_entries_of_modes() -> None:
     ]
 
 
+def test_modal_mass_in_the_manifest_and_the_table() -> None:
+    from omphys.application.ports import ModalMass
+    from omphys.application.use_cases.run_model import (
+        EIGENVALUE_COLUMNS,
+        MODAL_MASS_COLUMNS,
+        _mode_entry,
+        eigenvalue_rows,
+    )
+
+    where = ("modes", 1, "solid", "displacement", "eigenfrequency")
+    plane = ModalMass(("x", "y"), (0.5, -3.0), (0.25, 9.0), (14.0, 14.5), 15.7, "kg/m")
+    mode = ModeSummary(*where, 1, 4.0, 1e-12, modal_mass=plane)
+    entry = _mode_entry(mode)
+    assert [entry[k] for k in MODAL_MASS_COLUMNS if k in entry] == [
+        0.5, -3.0, 0.25, 9.0, 14.0, 14.5, 15.7, "kg/m", "(kg/m)^0.5"
+    ]  # fmt: skip
+    [row] = eigenvalue_rows((mode,))
+    assert len(row) == len(EIGENVALUE_COLUMNS)
+    cells = dict(zip(EIGENVALUE_COLUMNS, row, strict=True))
+    assert (cells["effective_mass_y"], cells["effective_mass_z"]) == (9.0, "")
+    assert (cells["flag"], cells["total_mass"], cells["mass_unit"]) == ("", 15.7, "kg/m")
+    assert ModalMass(("z",), (1.0,), (1.0,), (1.0,), 1.0, "kg").participation_unit == "kg^0.5"
+    assert not any(
+        k in _mode_entry(ModeSummary(*where, 1, 4.0, 1e-12)) for k in MODAL_MASS_COLUMNS
+    )
+
+
 class Table:
     def __init__(self) -> None:
         self.written: list[tuple[Path, list[str], list[list[Any]]]] = []
@@ -447,7 +474,8 @@ def test_eigenvalue_table_is_written_with_the_modes(model_file: Path, tmp_path: 
     assert path == out / "bar_eigenvalues.csv" and header == list(EIGENVALUE_COLUMNS)
     assert str(path) in report.manifest["files"]
     assert rows[1] == [
-        "main", 1, "heat", "temperature", "eigenvalue", 2, 4.0, "1/s", "", 4.0, 0.25, "", 1e-12, ""
+        "main", 1, "heat", "temperature", "eigenvalue", 2, 4.0, "1/s", "", 4.0, 0.25, "", 1e-12,
+        "", *[""] * 12,
     ]  # fmt: skip
     assert rows[0][9:11] == [0.0, ""]  # a zero rate: no time constant
     assert [m["flag"] for m in report.manifest["modes"]] == ["", ""]

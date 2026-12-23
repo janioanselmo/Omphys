@@ -40,6 +40,10 @@ factor (it holds the initial-displacement stiffness too, ``O(u_0)`` smaller than
 ``K_sigma`` when the strains are small). A tangent must be symmetric (no follower
 loads) for the ``GHEP`` solve.
 
+The modes of an ``eigenfrequency`` step of a displacement field (a vector of
+time order 2 in a unit of length) carry their participation factors and effective
+masses (:class:`ModalMasses`; ADR 0051, section 6), with the same ``M``.
+
 ``slepc4py``, ``petsc4py`` and dolfinx are imported inside the functions.
 """
 
@@ -50,11 +54,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenRequest
+from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenRequest, ModalMass
 from omphys.application.ports.simulation import MeshedGeometry, ModeSummary, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import FieldRank, PhysicsSetup
+from omphys.domain.physics import FieldRank, FieldVariable, PhysicsSetup
+from omphys.domain.shared import Quantity
 from omphys.domain.study import Buckling, Eigenfrequency, EigenStep, Normalization, Prestress
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
@@ -417,6 +422,9 @@ def solve_modes(
             threshold = max(RELATIVE_ZERO * largest, ZERO_FRACTION * ratio)
         variable = setup.interface.variable(forms.field_name)
         mode = fem.Function(forms.space, name=forms.field_name)
+        modal = None
+        if isinstance(step, Eigenfrequency) and has_modal_mass(variable):
+            modal = ModalMasses(context, forms.space, m, b)
         with FieldOutput(
             output_dir, stem, forms.space, forms.field_name, model.output.formats
         ) as output:
@@ -437,8 +445,11 @@ def solve_modes(
                         residual,
                         abs(value) < threshold,
                         mode_file(output_dir, stem, model.output.formats),
+                        None if modal is None else modal.of(vector),
                     )
                 )
+        if modal is not None:
+            modal.destroy()
         for vector in pairs.vectors:
             vector.destroy()
         result.files.extend(output.files)
@@ -593,6 +604,110 @@ def normalise_mode(vector: Any, matrix: Any, normalization: Normalization) -> No
     low = comm.allreduce(float(local.min(initial=math.inf)), op=MPI.MIN)
     if -low > high:
         vector.scale(-1.0)
+
+
+MASS_UNITS = {
+    Space.LINE: "kg/m^2",
+    Space.PLANE: "kg/m",
+    Space.AXISYMMETRIC: "kg",
+    Space.SOLID: "kg",
+}
+"""Unit of the integral of a density over the mesh (``2 pi r`` in the axisymmetric measure)."""
+
+
+def has_modal_mass(variable: FieldVariable) -> bool:
+    """Whether the modes of a field have participation factors and effective masses.
+
+    A vector field of time order 2 in a unit of length: its ``mass`` form is an
+    inertia, and a unit vector is a rigid translation.
+    """
+    return (
+        variable.rank is FieldRank.VECTOR
+        and variable.time_order == 2
+        and Quantity.of(1, variable.unit).has_dimension_of("m")
+    )
+
+
+class ModalMasses:
+    """Participation factors and effective masses of the modes of one step.
+
+    Holds ``M r_d`` for each rigid translation ``r_d`` along a coordinate of the
+    model (only ``z`` on axisymmetric models: a uniform radial displacement is not
+    a rigid motion), so that a mode costs one product with ``M`` and a few dot
+    products.
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        The physics' context.
+    space : Any
+        The displacement's function space (a vector).
+    form : Any
+        The mass form ``m(u, v)`` in UFL.
+    matrix : Any
+        ``M`` as the eigenproblem has it, 0 on the rows and columns of the
+        constrained degrees of freedom.
+    """
+
+    def __init__(self, context: FenicsxContext, space: Any, form: Any, matrix: Any) -> None:
+        """Build ``M r_d``, the free mass of each direction and the total mass."""
+        import ufl
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        spatial = context.model.geometry.space
+        self.matrix = matrix
+        self.unit = MASS_UNITS[spatial]
+        self.directions: list[str] = []
+        self.products: list[Any] = []
+        self.free: list[float] = []
+        rigid = fem.Function(space, name="rigid")
+        for index, name in enumerate(spatial.coordinates):
+            if spatial is Space.AXISYMMETRIC and name == "r":
+                continue
+
+            def unit(x: Any, component: int = index) -> Any:
+                import numpy as np
+
+                values = np.zeros((len(spatial.coordinates), x.shape[1]))
+                values[component] = 1.0
+                return values
+
+            rigid.interpolate(unit)
+            rigid.x.scatter_forward()
+            product = matrix.createVecLeft()
+            matrix.mult(rigid.x.petsc_vec, product)
+            self.directions.append(name)
+            self.products.append(product)
+            self.free.append(float(rigid.x.petsc_vec.dot(product)))
+        # rigid holds the last translation; a scalar density gives the same mass along any
+        mass = context.form(ufl.action(ufl.action(form, rigid), rigid))
+        local = fem.assemble_scalar(mass)
+        self.total = float(space.mesh.comm.allreduce(local, op=MPI.SUM))
+
+    def of(self, vector: Any) -> ModalMass:
+        """Return the modal mass of a mode, whatever its scale (the sign is kept)."""
+        product = self.matrix.createVecLeft()
+        self.matrix.mult(vector, product)
+        size = math.sqrt(max(float(vector.dot(product)), 0.0))
+        product.destroy()
+        factors = tuple(
+            float(vector.dot(column)) / size if size > 0 else 0.0 for column in self.products
+        )
+        return ModalMass(
+            tuple(self.directions),
+            factors,
+            tuple(factor**2 for factor in factors),
+            tuple(self.free),
+            self.total,
+            self.unit,
+        )
+
+    def destroy(self) -> None:
+        """Free the PETSc vectors."""
+        for product in self.products:
+            product.destroy()
+        self.products.clear()
 
 
 def _infinity() -> Any:

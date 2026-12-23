@@ -206,6 +206,25 @@ axisymmetric modes exist, and plane 2D models have in-plane modes only. Equal
 frequencies (symmetric sections) have modes that are any basis of their
 eigenspace.
 
+### Participation factors and effective modal mass
+
+For a uniform motion of the supports along the coordinate direction $d$, with
+$\mathbf{r}_d$ the rigid translation (1 on component $d$, 0 on the others), the mode
+$\boldsymbol{\phi}$, $\boldsymbol{\phi}^T \mathbf{M} \boldsymbol{\phi} = 1$, has
+
+$$
+\Gamma_d = \boldsymbol{\phi}^T \mathbf{M} \mathbf{r}_d , \qquad
+m_d = \Gamma_d^2 ,
+$$
+
+the participation factor (√kg) and the effective mass (kg; per metre of depth on
+plane 2D models). $\mathbf{M}$ is the matrix of the eigenproblem, without the
+constrained degrees of freedom. Its modes are a basis, so over all of them
+$\sum m_d = \mathbf{r}_d^T \mathbf{M} \mathbf{r}_d$: the mass of the body less the
+share the finite elements assign to the constrained degrees of freedom. That share
+falls with the mesh size. With repeated frequencies only the sum of $m_d$ over the eigenspace is defined. On
+axisymmetric models only $d = z$ is a rigid translation.
+
 ## Linear buckling
 
 A `buckling` step (ADR 0051) after a stationary step solves
@@ -557,6 +576,18 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     against 255.50 Hz (−1.0 %, shear and rotary inertia at L/h = 20);
   - the first mode of the bar is $\sin(\pi x / (2 L))$ to $2.7 \times 10^{-6}$
     (relative L2, P2), with $\boldsymbol{\phi}^T \mathbf{M} \boldsymbol{\phi} = 1$.
+- **Modal mass** (`test_solid_modal_mass.py`), through `omphys run`:
+  - all the modes of small P1 meshes (clamped, free, prestressed, axisymmetric, 3D): the
+    effective masses sum to the free mass within $10^{-11}$;
+  - fixed–free axial bar, first mode against $8/\pi^2$ of the mass: rates 2.00 (P1) and
+    3.98 (P2), as the eigenvalues;
+  - cantilever, plane stress, P2, $L/h = 50$: 61.306, 18.843, 6.482 and 3.317 % of the mass
+    against 61.308, 18.830, 6.473 and 3.309 % (Euler-Bernoulli); ten bending modes add up to
+    96.03 % (95.95 %);
+  - square section, 3D, $L/h = 20$: the first pair adds up to 61.22 % in each transverse
+    direction, the second to 18.92 %;
+  - free plate: the three rigid modes carry the whole mass, the elastic ones less than
+    $10^{-20}$ of it.
 - **Elastodynamics** (`test_solid_dynamics.py`, `test_solid_free_vibration.py`), through
   `omphys run`:
   - suddenly loaded bar: mean tip displacement over a period +0.12 % from $SL/E$, peak
