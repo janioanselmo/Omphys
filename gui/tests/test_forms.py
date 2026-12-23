@@ -87,6 +87,15 @@ def test_bio_example_form_shows_its_differentials(index: SchemaIndex, examples: 
     assert "youngs_modulus" not in properties  # read by no physics of this model
 
 
+def test_flow_form_shows_its_flag_once_and_its_default_degree(index: SchemaIndex) -> None:
+    form = form_at(index, model_with("laminar_flow"), ("physics", "p"))
+    fields = {spec.path[-1]: spec for spec in form.walk()}
+    assert fields["inertia"].kind is FieldKind.CHOICE
+    assert fields["inertia"].choices == (True, False)
+    assert fields["inertia"].default == "true"
+    assert (fields["degree"].choices, fields["degree"].default) == ((2, 3), 2)
+
+
 def test_pde_example_equation_is_a_yaml_block(index: SchemaIndex, examples: Path) -> None:
     """Acceptance: the equation written in the model is edited as YAML (ADR 0036 §3)."""
     data = ModelDocument.open(examples / "pde" / "manufactured" / "model.yaml").data

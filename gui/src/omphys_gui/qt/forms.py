@@ -174,7 +174,7 @@ class ChoiceEditor(FieldEditor):
             default = "" if spec.default is None else f" ({spec.default})"
             self._add(self.tr("default") + default, REMOVE)
         for choice in spec.choices:
-            self._add(str(choice), choice)
+            self._add(_choice_text(choice), choice)
         self.combo.activated.connect(self._chosen)
         _single(self, self.combo)
 
@@ -188,7 +188,7 @@ class ChoiceEditor(FieldEditor):
         wanted = REMOVE if value is None else value
         index = next((i for i, item in enumerate(self._items) if _same(item, wanted)), -1)
         if index < 0:
-            self._add(str(value), value)
+            self._add(_choice_text(value), value)
             index = len(self._items) - 1
         self.combo.setCurrentIndex(index)
 
@@ -605,7 +605,12 @@ def _single(owner: QWidget, widget: QWidget) -> None:
 def _same(a: Any, b: Any) -> bool:
     if a is REMOVE or b is REMOVE:
         return a is b
-    return bool(type(a) is type(b) and a == b) or str(a) == str(b)
+    return bool(type(a) is type(b) and a == b) or _choice_text(a) == _choice_text(b)
+
+
+def _choice_text(value: Any) -> str:
+    """Text of a choice as the model file writes it: a flag is ``true`` or ``false``."""
+    return str(value).lower() if isinstance(value, bool) else str(value)
 
 
 def _is_number(text: str) -> bool:

@@ -456,7 +456,8 @@ def _string_items(index: SchemaIndex, schema: Schema) -> bool:
 
 def _choices(index: SchemaIndex, schema: Schema) -> tuple[Any, ...]:
     if "enum" in schema:
-        return tuple(schema["enum"])
+        values = tuple(schema["enum"])  # a flag listed plain and quoted is one choice
+        return tuple(v for v in values if not (v in ("true", "false") and (v == "true") in values))
     if "const" in schema:
         return (schema["const"],)
     for key in ("anyOf", "oneOf"):
