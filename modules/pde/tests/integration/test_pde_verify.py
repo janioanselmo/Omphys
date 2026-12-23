@@ -220,3 +220,18 @@ def test_verify_per_term_names_a_wrong_flux_condition(
     assert name == "flux on fed (boundary_conditions[1])"
     assert not condition.ok
     assert condition.l2_rate < 0.5
+
+
+def test_rates_on_curved_cells(write_model: Callable[[str, str], Path]) -> None:
+    """Second-order cells (``mesh.geometric_order: 2``) on a ring, with a flux on its outside."""
+    square = "rectangle\n    size: [1 m, 1 m]\n    sides: {fixed: [xmin, ymin, ymax], fed: xmax}"
+    ring = "annulus\n    inner_radius: 0.4 m\n    outer_radius: 1 m\n"
+    ring += "    sides: {fixed: inner, fed: outer}"
+    text = _model("linear", 2, 0.3)
+    assert square in text
+    text = text.replace(square, ring).replace("mesh: {", "mesh: {geometric_order: 2, ")
+    report = verify(write_model("ring", text))
+    assert report.solved, report.problems
+    assert report.ok, (report.l2_rate, report.h1_rate)
+    assert report.l2_rate > 2.8
+    assert report.h1_rate > 1.85
