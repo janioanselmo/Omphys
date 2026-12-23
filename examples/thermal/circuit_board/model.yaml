@@ -1,0 +1,78 @@
+# A component on a printed circuit board, whose copper planes spread the heat in the plane
+# of the board but not through it: an orthotropic conductivity (ADR 0048).
+# Run it with:  omphys run examples/thermal/circuit_board/model.yaml
+# README.md gives the closed form (a double cosine series) and what an isotropic board would do.
+schema_version: 1
+name: circuit_board
+description: Quarter of a 100 mm board with a 2 W component, k in plane 67 times k through.
+
+# Named constants; values below refer to them as $name or $(expression).
+parameters:
+  H: 1.59 mm                 # thickness of the board
+  t_cu: 70 um                # two continuous copper planes of 35 um (1 oz/ft^2)
+  k_cu: 390 W/(m*K)
+  k_fr4: 0.25 W/(m*K)
+  # The stack as one homogeneous material: layers in parallel in the plane, in series through it.
+  k_in: $((k_cu*t_cu + k_fr4*(H - t_cu))/H)          # 17.41 W/(m*K)
+  k_through: $(H/(t_cu/k_cu + (H - t_cu)/k_fr4))     # 0.2615 W/(m*K)
+  a: 50 mm                   # half side of the board
+  c: 7.5 mm                  # half side of the component
+  P: 2 W                     # power of the whole component
+  h: 10 W/(m^2*K)            # air on both faces, illustrative
+  T_air: 25 degC
+
+geometry:
+  space: 3d
+  regions: [under, rest]     # one board, split under the component to name its footprint
+  boundaries: [footprint, top, bottom]
+  source:
+    shapes:
+      column: {primitive: box, size: [$c, $c, $H]}                                   # x, y < c
+      behind: {primitive: box, size: [$c, $(a-c), $H], origin: [0 mm, $c, 0 mm]}     # x < c
+      beside: {primitive: box, size: [$(a-c), $a, $H], origin: [$c, 0 mm, 0 mm]}     # x > c
+    regions:
+      under: column
+      rest: {union: [behind, beside]}
+    boundaries:
+      footprint: column.zmax
+      top: [behind.zmax, beside.zmax]
+      bottom: [column.zmin, behind.zmin, beside.zmin]
+    # x = 0 and y = 0 are planes of symmetry, left insulated. That is right only because they
+    # are principal planes of the material too; x = a and y = a are the edges, insulated.
+
+mesh:
+  max_size: 0.75 mm          # two cells across the board; see the mesh table in README.md
+
+materials:
+  board:
+    regions: [under, rest]
+    properties:              # no orientation: the principal axes are x, y, z
+      thermal_conductivity: {principal: [$k_in, $k_in, $k_through], reference: ec1998}
+    references:
+      ec1998:                # representative values, not a measurement of one board
+        citation: >-
+          Electronics Cooling Editors, "Conduction heat transfer in a printed circuit board",
+          Electronics Cooling, May 1998: a 1.59 mm board, copper 390 W/(m*K) and FR-4
+          0.25 W/(m*K); 17.4 W/(m*K) in plane and 0.26 W/(m*K) through with 70 um of copper.
+        url: "https://www.electronics-cooling.com/1998/05/conduction-heat-transfer-in-a-printed-circuit-board/"
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: heat_flux, boundaries: footprint, heat_flux: $(P/(4*c*c))}
+      - type: convection
+        boundaries: [footprint, top, bottom]
+        heat_transfer_coefficient: $h
+        external_temperature: $T_air
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  component: {point: [0 mm, 0 mm, $H]}     # centre of the footprint
+  below: {point: [0 mm, 0 mm, 0 mm]}       # the same place on the other face
+  edge: {point: [$a, 0 mm, 0 mm]}          # middle of an edge of the board

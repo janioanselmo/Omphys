@@ -696,6 +696,30 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   that must fail. For PR 12 and 13: `RunResults.manifest` keeps the probe, boundary and mode
   tables, and `load_frame` works without a plotter. **Not yet:** a colour range fixed over all the
   instants (with the animation), other units than SI on the colour bar.
+- **M2 PR 12 (2026-12-23):** plots, probes, quantities and animation, as pages beside the
+  picture (*Line plot*, *Probes*, *Quantities*) and a row of playing controls. None of the
+  pages needs OpenGL. **Sources, kept apart:** the probes come from the `*_probes.csv` files,
+  the solver's own values at any degree; the tables from `manifest.json`; the line plot is
+  sampled from the VTK files, linear between vertex values, and says so under the plot.
+  **The numbers** are in `omphys_gui.model.plots` (standard library only): what is drawn,
+  listed and exported is one object. **Plots:** matplotlib, which PyVista requires and installs (PSF-based licence,
+  permissive, ADR 0050); without it the panel shows the table. **Animation:** the next step is
+  asked for only when the last one is on the screen. The range over all the instants is found
+  by reading them once (the manifest has the last instant's), and the frames read stay in
+  memory up to 512 MB (instead of the last 8). A mode swings by moving the points of the mesh
+  drawn. **Tests:** probe files and tables equal the manifests' values exactly; a line plot of a
+  degree 1 field equals the solver's line probe to 1e-9 K at every instant. **Not yet:** a probe
+  at a point chosen after the run, region quantities over time, a video file.
+- **M2 PR 13 (2026-12-23):** sweeps (ADR 0031). **Editor:** `sweep.parameters` has a table
+  instead of the generated form (`qt.sweep_form`, over `omphys_gui.model.sweep_edit`): it edits
+  the document entry by entry, and moves or removes whole lines of a block, so comments stay.
+  **Run:** the *Sweep* tab follows `sweep_start`, `point_start` and `point_end`; with several
+  points at a time (`--jobs`) the engine reports only their ends. **Results:** `sweep.json` is
+  read, not `sweep.csv` (it also has the messages); a test holds the table equal to the CSV, cell
+  by cell. A failed point keeps its row and leaves a gap in the plot, and the results show although
+  the engine's exit code is not 0. **Decision:** a sweep run from the GUI does not add `vtk` to
+  the model; a point without it says how to turn the fields on. matplotlib, until now installed
+  by PyVista, is a declared dependency. **Not yet:** choosing `--jobs`, uncertainty studies.
 
 ## References
 

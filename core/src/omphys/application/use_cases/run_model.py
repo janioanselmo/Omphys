@@ -213,7 +213,8 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     rate is zero); a buckling mode adds ``load_factor`` (ADR 0051, the factor on the
     previous step's loads, never a load); ``residual`` is the relative residual of
     the pair and ``flag`` is ``rigid``, ``unstable`` (a negative ``omega^2`` under a
-    prestress, with ``frequency`` ``None``), ``reversed`` or empty.
+    prestress, with ``frequency`` ``None``), ``reversed`` or empty. A natural mode of
+    a displacement adds its modal mass (:func:`_modal_mass_entry`).
     """
     entry: dict[str, Any] = {
         "study": mode.study,
@@ -239,13 +240,48 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
         entry["time_constant_unit"] = "s"
     entry["residual"] = mode.residual
     entry["flag"] = mode.flag
+    entry.update(_modal_mass_entry(mode))
     if mode.file is not None:
         entry["file"] = str(mode.file)
     return entry
 
 
+def _modal_mass_entry(mode: ModeSummary) -> dict[str, Any]:
+    """Modal mass of a natural mode (ADR 0051, section 6), flat keys; empty without it.
+
+    ``participation_factor_<d>`` (in ``participation_unit``), ``effective_mass_<d>``
+    and ``free_mass_<d>`` per direction ``d``, and ``total_mass`` (in ``mass_unit``).
+    """
+    modal = mode.modal_mass
+    if modal is None:
+        return {}
+    entry: dict[str, Any] = {}
+    for name, values in (
+        ("participation_factor", modal.participation),
+        ("effective_mass", modal.effective),
+        ("free_mass", modal.free),
+    ):
+        entry.update({f"{name}_{d}": v for d, v in zip(modal.directions, values, strict=True)})
+    entry["total_mass"] = modal.total
+    entry["mass_unit"] = modal.unit
+    entry["participation_unit"] = modal.participation_unit
+    return entry
+
+
 EIGENVALUE_TABLE = "{name}_eigenvalues.csv"
 """File of the eigenvalue table of a run, by model name (ADR 0051, section 6)."""
+
+MODAL_MASS_COLUMNS = (
+    *(
+        f"{name}_{d}"
+        for name in ("participation_factor", "effective_mass", "free_mass")
+        for d in ("x", "y", "z")
+    ),
+    "total_mass",
+    "mass_unit",
+    "participation_unit",
+)
+"""Columns of the modal mass, the last ones of the eigenvalue table (natural modes only)."""
 
 EIGENVALUE_COLUMNS = (
     "study",
@@ -262,6 +298,7 @@ EIGENVALUE_COLUMNS = (
     "load_factor",
     "residual",
     "flag",
+    *MODAL_MASS_COLUMNS,
 )
 """Columns of the eigenvalue table, one row per mode of every eigenvalue step."""
 
@@ -290,6 +327,7 @@ def eigenvalue_rows(modes: tuple[ModeSummary, ...]) -> list[list[Any]]:
                 _cell(entry.get("load_factor")),
                 mode.residual,
                 mode.flag,
+                *(_cell(entry.get(name)) for name in MODAL_MASS_COLUMNS),
             ]
         )
     return rows
@@ -500,14 +538,15 @@ def _run_model(
     try:
         mesh = mesher.mesh(model, validation.document.geometry.source, path.parent)
     except SimulationError as error:
-        return RunReport(validation, output_dir, problems=(Problem(f"meshing: {error}"),))
+        problem = validation.failure(error, "meshing")
+        return RunReport(validation, output_dir, problems=(problem,))
     events.emit("mesh_end", {"cells": mesh.cells, "vertices": mesh.vertices})
     if poor := quality_warning(mesh.quality):
         events.emit("warning", {"message": poor})
     try:
         result = solver.solve(model, mesh, output_dir)
     except SimulationError as error:
-        problem = Problem(f"solving: {error}")
+        problem = validation.failure(error, "solving")
         return RunReport(validation, output_dir, mesh, problems=(problem,))
     finished = clock()
     for warning in result.warnings:

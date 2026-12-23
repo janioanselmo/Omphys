@@ -40,6 +40,7 @@ mesh:                             # optional
   min_size: 1 mm
   geometric_order: 1              # 1 | 2
   cell_shape: simplex             # simplex | hypercube
+  refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
 
 constraints: {}                   # optional; periodic sides, see "Periodic conditions"
 
@@ -263,7 +264,7 @@ physics:
   boundaries, some only on interfaces (`surface_heat_source` for heat, a power
   per unit area deposited on the interface; `thermal_contact`, a contact
   resistance; `electrical_contact` and `thin_resistive_layer` for electric
-  currents). An interface with no condition is perfect contact: the field and
+  currents; `thin_dielectric_layer` for electrostatics). An interface with no condition is perfect contact: the field and
   its flux are continuous.
 - **Report.** The mapping report (`manifest.json`, under `geometry`) has
   `interfaces`: for each, `between`, the `selector` if any, the number of
@@ -368,6 +369,23 @@ physics:
   `contact_power` on the interface is the Joule power dissipated in the contact,
   `∫ (V_first - V_second)² / R_c` (W in 3D and axisymmetric, W/m in plane 2D,
   W/m² in 1D).
+
+### Thin dielectric layer
+
+For `electrostatics`, `thin_dielectric_layer` is an unmeshed layer of thickness `d` and
+relative permittivity `eps_l` on an interface: the normal displacement is continuous and
+equals `eps_0 eps_l (V_first - V_second) / d`, and the potential jumps.
+
+```yaml
+      - {type: thin_dielectric_layer, boundaries: film, thickness: 100 nm,
+         relative_permittivity: 3.9}
+```
+
+`charge` through the interface is reported for each side, and `layer_energy` is the energy
+stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` does not
+include. Rules and output as for the contacts above; stationary steps only, and not yet with
+a `floating_potential` or a `terminal`. Theory:
+[Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
 - **Not yet** (refused with a message): a contact in a transient step (the
   physics is quasi-static), and a contact in a physics coupled to others (for
   example by `joule_heating`, which would also need the contact power as a surface
@@ -536,11 +554,64 @@ Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
   longest edge of a tetrahedron may reach about twice it.
 - Without `max_size`, Gmsh's default applies: about a tenth of the diagonal of
   the geometry's bounding box.
-- `min_size` (not larger than `max_size`) raises any size below it; with
-  `max_size` set it has no effect yet (there are no local refinements), and
-  without it, it coarsens a mesh whose default size is smaller.
+- `min_size` (not larger than `max_size`) raises any size below it: without
+  `max_size`, it coarsens a mesh whose default size is smaller. With `max_size`
+  set it changes nothing, since a refinement (below) may not ask for less.
 - A ready-made mesh file (`geometry.source.mesh`) is used as it is: both
   settings are ignored, and `omphys run` and `manifest.json` (`geometry.note`) say so.
+
+### Local refinement
+
+`mesh.refinements` asks for smaller cells in part of the geometry, each zone
+under a name of your choice:
+
+```yaml
+mesh:
+  max_size: 5 mm
+  refinements:
+    in_the_coating:               # a region
+      regions: coating
+      size: 0.5 mm
+    at_the_electrode:             # a boundary: from it, the size grows into the domain
+      boundaries: electrode
+      size: 0.2 mm
+    near_the_joint:               # a distance to a boundary, here an interface
+      boundaries: joint
+      distance: 1 mm              # the size holds up to here
+      size: 0.2 mm
+      transition: 4 mm            # then grows to max_size over this length
+    hot_spot:                     # a box: two opposite corners
+      box: [[0 mm, 0 mm], [2 mm, 1 mm]]
+      size: 0.1 mm
+```
+
+| Key | Meaning |
+| --- | --- |
+| `size` | Cell size in the zone; required, from `min_size` to `max_size`. |
+| `regions`, `boundaries`, `box` | The zone: exactly one of them. `boundaries` takes outer boundaries and interfaces. A corner of the `box` has one length per coordinate (`r`, `z` in `2d_axisymmetric`). |
+| `distance` | Only with `boundaries`: the size holds up to this distance from them (default 0). |
+| `transition` | Length, outside the zone, over which the size grows linearly to `max_size`. By default twice the difference between the two sizes, so that the size grows by half the distance travelled. |
+
+- Where zones overlap or their transitions meet, the smallest size applies.
+- Sizes are targets, as `max_size` is. A zone much smaller than the cells
+  around it needs its transition for Gmsh to notice it: do not shorten it below
+  the size of those cells.
+- With refinements, sizes come only from these zones and `max_size` (without it,
+  a tenth of the diagonal). Without them the mesh is the same as before.
+- Primitives, shapes, CAD and STL files take refinements, and so do the
+  preview and the runs under `mpirun`. A mesh file (`source.mesh`) is refused:
+  refine it where it was made.
+- `omphys verify` halves `size` at each level, as it does `max_size` and
+  `min_size`; `box`, `distance` and `transition` say where the zone is and stay,
+  so the cells are halved everywhere.
+- The two sides of a [periodic condition](#periodic-conditions) share one mesh:
+  zones must reach both alike (name both boundaries, or let a box span them),
+  otherwise the run stops with the two sizes found.
+- `manifest.json` records each zone under `geometry.refinements`: the sizes and
+  lengths in m, and the number of faces, edges or solids it took.
+
+`examples/thermal/reentrant_corner` refines the corner of an L-shaped plate,
+where the temperature gradient is unbounded.
 
 ## Periodic conditions
 
@@ -581,8 +652,21 @@ constraints:
 - A physics solved by a stationary step needs at least one `dirichlet`-type or
   `robin`-type condition (a fixed value, convection) outside the periodic sides:
   with only natural conditions its field would be known up to a constant.
-- A rotation does not apply to a vector field (displacement) yet: it needs
-  rotated components.
+  An `antiperiodic` constraint already excludes a constant, so it needs none
+  (except a displacement tied by a half-turn, which leaves translations free).
+- A rotation also turns a vector field (a displacement): `u(target) = R u(source)`,
+  or `-R u(source)` when antiperiodic. The model must allow it: the loads, the
+  axes of an anisotropic material and the prescribed values have to turn with the
+  sector. Where a boundary with prescribed values touches a target, prescribe
+  every component that the rotation mixes; a condition on only some of them is
+  refused at the solve (one on the component along the axis is fine).
+- `antiperiodic` reverses the sign of the field itself, not of its deviation from
+  a mean: solve for a temperature that oscillates about 300 K as a difference
+  to 300 K. The equation has to allow the change of sign too: a linear one does; a
+  conductivity that depends on the temperature must be even in it, and a hyperelastic
+  solid does not.
+- For a full circle, a periodic sector has an angle of 360 degrees / n; an
+  antiperiodic one needs an even n. Omphys does not check it.
 - When Omphys meshes a `rectangle` or a `box` primitive, the target sides get a
   copy of the source mesh, so their nodes pair one to one; a side that the map
   does not send onto the other stops the meshing with the largest gap found.
@@ -606,14 +690,29 @@ ordinary field of the physics' space. The formulations do not change.
   linear or nonlinear (Newton's method, with its pseudo-transient
   continuation): the θ schemes (backward Euler, Crank-Nicolson, adaptive
   steps, quasi-static physics) and generalized-alpha (elastodynamics, linear
-  or with Newton's method); scalar fields and vector fields (a displacement:
-  every component of the target follows the source); translations; several
-  constraints on one physics (a cell periodic in x and y: a target edge or
-  corner follows the one source edge or corner; their targets must be planar);
-  serial and MPI.
+  or with Newton's method); scalar fields and vector fields (a displacement);
+  translations and rotations, periodic and antiperiodic; several constraints on
+  one physics (a cell periodic in x and y, a sector periodic along its axis: a
+  target edge or corner follows the one source edge or corner; their targets
+  must be planar); serial and MPI.
+- **On the rotation axis** a node is its own image: a scalar is free there
+  (zero when antiperiodic), and a displacement can only be along the axis (zero in
+  2D).
+- **Prescribed values that contradict the constraint**, where a boundary with a
+  fixed value touches a target, are kept, and the run reports them in a note
+  (also in `manifest.json`, `engine.notes`): the largest difference from the
+  value the source gives, or the number of target nodes whose source node is
+  free. The values are those at the start of the step, compared where the meshes
+  of the two sides match.
+- **Target nodes that follow a prescribed source node** are reported in a note
+  too. It happens next to a corner with a fixed value when the meshes of the two
+  sides do not match there: the solver package does not carry the fixed value
+  to those nodes, and the solution near the corner, the fixed value
+  included, is less accurate (4 % off at the corner in an antiperiodic test). Mesh
+  the two sides alike, at least in the facets that touch the fixed boundary.
 - **Refused with a message, for now:** eigenvalue steps, coupled physics,
-  mixed formulations, rotations, `antiperiodic: true`, physics with non-local
-  terms, fields broken on contact interfaces.
+  mixed formulations, physics with non-local terms, fields broken on contact
+  interfaces.
 - Meshes read from a file are used as given: when the two sides do not match,
   each target node follows an interpolation of the source field (several
   masters, with their weights). Before solving, the backend checks that the map
@@ -622,9 +721,9 @@ ordinary field of the physics' space. The formulations do not change.
   `cell_x`: the translation does not map right onto left; largest gap ...").
 - `manifest.json` records, under `engine.constraints`, one entry per physics and
   step: `study`, `step`, `physics`, the `constraints` (name, sides,
-  `translation_m`, `largest_gap_m`), `slave_dofs` (target degrees of freedom
-  eliminated) and `masters`: `matching` (one source node per target node) or
-  `interpolated`.
+  `antiperiodic`, `translation_m` or `rotation`, `largest_gap_m`), `slave_dofs`
+  (target degrees of freedom eliminated) and `masters`: `matching` (one source
+  node per target node) or `interpolated`.
 - The consistent (reaction) boundary flows are not reported on source or target
   boundaries: their degrees of freedom are eliminated. Flows computed from the
   gradient are.
@@ -777,7 +876,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
+| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which in stationary steps gets the rigid-body motions of a solid's displacement as near-null space; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
@@ -944,9 +1043,40 @@ Every run with eigenvalue steps also writes **`<name>_eigenvalues.csv`** (the
 model's `name`), one row per mode of every eigenvalue step, with the columns
 `study, step, physics, field, kind, mode, eigenvalue, eigenvalue_unit,
 frequency_Hz, decay_rate_1_s, time_constant_s, load_factor, residual, flag`
-(values in SI; empty cells where a column does not apply; `flag` is `rigid`
+and those of the modal mass, below (values in SI; empty cells where a column does not apply; `flag` is `rigid`
 for a zero natural frequency, `reversed` for a negative load factor). Each mode
 in the manifest also has `flag`, and a buckling mode `load_factor`.
+
+### Participation factors and effective modal mass
+
+Every mode of an `eigenfrequency` step of a displacement (`solid_mechanics`,
+`solid_mechanics_plane_stress`), prestressed or not, also has its participation
+factors and effective masses (ADR 0051), in the manifest's `modes` entries and
+in the last columns of the table:
+
+| Name | Unit | Meaning |
+| --- | --- | --- |
+| `participation_factor_<d>` | `participation_unit`: `kg^0.5` or `(kg/m)^0.5` | `Γ_d = φᵀ M r_d`, with `φᵀ M φ = 1` and `r_d` the unit rigid translation along `d` |
+| `effective_mass_<d>` | `mass_unit`: `kg`, or `kg/m` of depth on plane 2D models | `Γ_d²` |
+| `free_mass_<d>` | `mass_unit` | `r_dᵀ M r_d`, the mass the supports leave free to move along `d` |
+| `total_mass` | `mass_unit` | the mass of the physics' regions |
+
+`<d>` is `x`, `y`, `z` as the model has them; a `2d_axisymmetric` model has only `z`
+(a uniform radial displacement is not a rigid motion) and its masses are those of
+the full revolution. The columns are empty for `eigenvalue` and `buckling` steps.
+
+- Over **all** the modes of the mesh the effective masses along `d` sum to
+  `free_mass_<d>`, not to `total_mass`: the difference is the mass that the finite
+  element mass matrix assigns to the constrained degrees of freedom, and it vanishes
+  as the mesh is refined. The share `effective_mass_<d> / total_mass`, added over the
+  modes computed, tells how much of the body they represent; `omphys report` gives
+  that cumulative share.
+- The values do not depend on `normalization`. The sign of a participation factor
+  follows the sign of the mode as written, which is arbitrary.
+- Modes of **repeated** (or nearly equal) frequencies are any basis of their
+  eigenspace, so only the *sum* of their effective masses has a meaning.
+- An unsupported body has all its mass in the rigid modes (add them up) and none
+  in the elastic ones.
 
 The pure eigenproblem of an operator, `−∇·(c∇u) = λu`, is an `eigenvalue`
 step of a [`pde`](pde.md) with `damping: 1 s/m^2` (and the source unit
@@ -1365,6 +1495,7 @@ A physics may offer choices among named alternatives, made once per setup under
 
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
+| `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
 | `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
@@ -1677,7 +1808,8 @@ geometry:
 - Every cell must be in a region; boundary groups must lie on the outer
   surface (conditions on faces between cells come later).
 - Only first-order simplices (lines, triangles, tetrahedra) for now.
-- The mesh is used as it is: `mesh.max_size` and `mesh.min_size` do not apply.
+- The mesh is used as it is: `mesh.max_size` and `mesh.min_size` do not apply,
+  and `mesh.refinements` are refused.
 - `omphys run` prints, and `manifest.json` records under `geometry`, the
   file's SHA-256, its unit and, for each region and boundary, its groups and
   number of cells or facets.
@@ -2212,7 +2344,7 @@ verification:
   solution: "1[mol/m^3] + 0.5[mol/m^3]*sin(pi*y/1[m])*(x/1[m] + sin(2*x/1[m]))"
   physics: drug        # optional when the model has one physics
   field: concentration # optional when the physics solves one field
-  levels: 3            # meshes, mesh.max_size halved at each one; 3 to 6
+  levels: 3            # meshes, the mesh sizes halved at each one; 3 to 6
 ```
 
 `solution` is an expression (or `{expression: ...}`) in the field's unit that

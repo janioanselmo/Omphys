@@ -197,12 +197,25 @@ class _VectorCatalog:
         return self.VECTOR
 
 
-def test_a_rotation_of_a_vector_field_is_refused() -> None:
+def test_a_rotation_of_a_vector_field() -> None:
     rotation = {"angle": "30 deg", "center": ["0 m", "0 m", "0 m"], "axis": [0, 0, 1]}
     data = periodic(translation=None, rotation=rotation)
     report = validate_model(Path("model.yaml"), FakeReader(data), _VectorCatalog(), FakeLibrary())
-    assert "needs rotated components; not yet supported" in messages(report)
+    assert report.ok, messages(report)
     shifted = validate_model(
         Path("model.yaml"), FakeReader(periodic()), _VectorCatalog(), FakeLibrary()
     )
     assert shifted.ok, messages(shifted)
+
+
+@pytest.mark.parametrize(("angle", "ok"), [("60 deg", True), ("180 deg", False)])
+def test_an_antiperiodic_constraint_needs_no_other_condition(angle: str, ok: bool) -> None:
+    data = periodic(antiperiodic=True)
+    data["physics"]["heat"]["boundary_conditions"] = []
+    report = run(data)
+    assert report.ok, messages(report)
+    rotation = {"angle": angle, "center": ["0 m", "0 m", "0 m"], "axis": [0, 0, 1]}
+    turned = periodic(translation=None, rotation=rotation, antiperiodic=True)
+    turned["physics"]["heat"]["boundary_conditions"] = []
+    vector = validate_model(Path("m.yaml"), FakeReader(turned), _VectorCatalog(), FakeLibrary())
+    assert vector.ok is ok, messages(vector)  # a half-turn leaves rigid translations free

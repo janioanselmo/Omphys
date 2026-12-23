@@ -18,6 +18,7 @@ def test_outline_of_the_bio_example(examples: Path) -> None:
         "Physics",
         "Studies",
         "Probes",
+        "Sweep",
     ]
     physics = nodes[4].children[0]
     assert (physics.label, physics.detail, physics.kind) == ("tissue", "bioheat", NodeKind.ENTRY)
@@ -44,7 +45,7 @@ def test_find_gives_the_deepest_node() -> None:
 
 def test_outline_of_nothing_still_has_the_main_sections() -> None:
     labels = [node.label for node in outline(None)]
-    assert labels == ["Model", "Geometry", "Mesh", "Materials", "Physics", "Studies"]
+    assert labels == ["Model", "Geometry", "Mesh", "Materials", "Physics", "Studies", "Sweep"]
 
 
 def test_every_example_has_an_outline(examples: Path) -> None:

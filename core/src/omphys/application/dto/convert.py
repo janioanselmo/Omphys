@@ -33,6 +33,7 @@ from omphys.application.dto.schema import (
     MaterialDoc,
     MaterialFileDoc,
     MeshDoc,
+    MeshRefinementDoc,
     ModelDoc,
     OrientationDoc,
     OutputDoc,
@@ -59,7 +60,7 @@ from omphys.application.ports.catalogs import (
     MaterialRepository,
     PhysicsCatalog,
 )
-from omphys.application.ports.documents import DocumentError, Location
+from omphys.application.ports.documents import DocumentError, Location, dotted
 from omphys.domain.coupling import CouplingInterface, CouplingSetup
 from omphys.domain.expressions import (
     COORDINATES,
@@ -72,7 +73,17 @@ from omphys.domain.expressions import (
     check,
     constant_value,
 )
-from omphys.domain.geometry import Boundary, CellShape, Geometry, MeshSize, MeshSpec, Region, Space
+from omphys.domain.geometry import (
+    Boundary,
+    CellShape,
+    Geometry,
+    MeshBox,
+    MeshRefinement,
+    MeshSize,
+    MeshSpec,
+    Region,
+    Space,
+)
 from omphys.domain.materials import (
     Angle2D,
     Axes3D,
@@ -217,10 +228,7 @@ class Problem:
     @property
     def field(self) -> str:
         """Location as a dotted path, e.g. ``physics.heat.boundary_conditions[0]``."""
-        text = ""
-        for part in self.location:
-            text += f"[{part}]" if isinstance(part, int) else f".{part}"
-        return text.lstrip(".")
+        return dotted(self.location)
 
     def __str__(self) -> str:
         """Return ``file:line: field: column N: message``, leaving out what is unknown.
@@ -601,7 +609,7 @@ class _Converter:
         self.coordinates = self.space.coordinates
         name = self.attempt(("name",), lambda: Identifier(doc.name))
         geometry = self.geometry(doc.geometry)
-        mesh = self.mesh(doc.mesh)
+        mesh = self.mesh(doc.mesh, doc.geometry)
         assignments = [self.material(label, m, doc.name) for label, m in doc.materials.items()]
         for key, state in doc.state_variables.items():  # fields for the scopes (ADR 0042)
             variable = self.attempt(
@@ -746,7 +754,9 @@ class _Converter:
             )
         return names & set(doc.interfaces)
 
-    def mesh(self, doc: MeshDoc) -> MeshSpec | None:
+    def mesh(self, doc: MeshDoc, geometry: GeometryDoc) -> MeshSpec | None:
+        """Build the mesh settings; the names in ``refinements`` are checked by the model."""
+
         def size(field: str, value: QuantityText | None) -> MeshSize | None:
             if value is None:
                 return None
@@ -754,9 +764,82 @@ class _Converter:
 
         max_size = size("max_size", doc.max_size)
         min_size = size("min_size", doc.min_size)
+        if doc.refinements and "mesh" in (geometry.source or {}):
+            msg = (
+                "refinements do not apply to a ready-made mesh (geometry.source.mesh), which is "
+                "used as it is: refine it in the program that made it"
+            )
+            self.problems.append(Problem(msg, ("mesh", "refinements")))
+        refinements = [
+            self.mesh_refinement(name, refinement, max_size, min_size)
+            for name, refinement in doc.refinements.items()
+        ]
         return self.attempt(
             ("mesh",),
-            lambda: MeshSpec(max_size, min_size, doc.geometric_order, CellShape(doc.cell_shape)),
+            lambda: MeshSpec(
+                max_size,
+                min_size,
+                doc.geometric_order,
+                CellShape(doc.cell_shape),
+                tuple(r for r in refinements if r is not None),
+            ),
+        )
+
+    def mesh_refinement(
+        self,
+        name: str,
+        doc: MeshRefinementDoc,
+        max_size: MeshSize | None,
+        min_size: MeshSize | None,
+    ) -> MeshRefinement | None:
+        """Convert one refinement (RF-05); its size must lie between the mesh's two sizes."""
+        where: Location = ("mesh", "refinements", name)
+
+        def limited() -> MeshSize:
+            size = MeshSize(quantity(doc.size))
+            if max_size is not None and size.meters > max_size.meters:
+                msg = f"size ({size.length}) must not exceed mesh.max_size ({max_size.length})"
+                raise InvariantViolationError(msg)
+            if min_size is not None and size.meters < min_size.meters:
+                msg = f"size ({size.length}) must not be below mesh.min_size ({min_size.length})"
+                raise InvariantViolationError(msg)
+            return size
+
+        def length(key: str, value: QuantityText | None) -> Quantity | None:
+            if value is None:
+                return None
+            return self.attempt(
+                (*where, key), lambda: quantity(value).require_dimension("m", name=key)
+            )
+
+        before = len(self.problems)
+        size = self.attempt((*where, "size"), limited)
+        distance = length("distance", doc.distance)
+        transition = length("transition", doc.transition)
+        corners = doc.box
+        box = (
+            None
+            if corners is None
+            else self.attempt(
+                (*where, "box"),
+                lambda: MeshBox(
+                    tuple(quantity(v) for v in corners[0]), tuple(quantity(v) for v in corners[1])
+                ),
+            )
+        )
+        if size is None or len(self.problems) > before:
+            return None
+        return self.attempt(
+            where,
+            lambda: MeshRefinement(
+                Identifier(name),
+                size,
+                tuple(Identifier(r) for r in doc.regions or ()),
+                tuple(Identifier(b) for b in doc.boundaries or ()),
+                box,
+                distance,
+                transition,
+            ),
         )
 
     def material(self, label: str, doc: MaterialDoc, model_name: str) -> MaterialAssignment | None:
@@ -1746,13 +1829,15 @@ def to_geometry_model(doc: GeometryOnlyDoc) -> tuple[SimulationModel | None, tup
     converter.space = Space(doc.geometry.space)
     converter.coordinates = converter.space.coordinates
     geometry = converter.geometry(doc.geometry)
-    mesh = converter.mesh(doc.mesh)
+    mesh = converter.mesh(doc.mesh, doc.geometry)
     if converter.problems or geometry is None or mesh is None:
         return None, tuple(converter.problems)
     try:
         name = Identifier(doc.name)
     except DomainError:
         name = Identifier("geometry")
+    if wrong := mesh.reference_problems(geometry):  # what the whole model checks when built
+        return None, tuple(Problem(message, ("mesh", *path)) for message, path in wrong)
     return SimulationModel.geometry_only(name, geometry, mesh), ()
 
 

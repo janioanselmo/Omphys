@@ -8,7 +8,8 @@ from omphys.application.dto.schema import SweepDoc
 
 def test_the_keys_of_the_top_level_and_of_nested_blocks() -> None:
     assert "materials" in accepted_keys(())
-    assert accepted_keys(("mesh",)) == ("max_size", "min_size", "geometric_order", "cell_shape")
+    mesh = ("max_size", "min_size", "geometric_order", "cell_shape", "refinements")
+    assert accepted_keys(("mesh",)) == mesh
     assert "boundary_conditions" in accepted_keys(("physics", "heat"))
 
 

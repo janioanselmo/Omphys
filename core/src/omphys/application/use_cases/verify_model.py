@@ -1,11 +1,12 @@
 """Use case: verify a physics of a model with its manufactured solution (ADR 0026, item 5).
 
 The model's ``verification:`` block names a physics, a field and a manufactured
-solution. The physics is solved, stationary, on ``levels`` meshes, the model's
-``mesh.max_size`` halved at each one, with the source and boundary data that make
-the manufactured solution exact (built by the physics' formulation from its
-*strong* operator, so a sign or a missing term in the weak form is caught). The
-L2 and H1 errors must fall at the rates of the elements: ``p + 1`` and ``p``.
+solution. The physics is solved, stationary, on ``levels`` meshes, the sizes of
+the model's ``mesh`` (those of its refinements too) halved at each one, with the
+source and boundary data that make the manufactured solution exact (built by the
+physics' formulation from its *strong* operator, so a sign or a missing term in
+the weak form is caught). The L2 and H1 errors must fall at the rates of the
+elements: ``p + 1`` and ``p``.
 
 With ``per_term`` the study is repeated so that a failure names its cause:
 once for each term of the equation (beside what keeps it well posed), with the
@@ -34,14 +35,13 @@ from omphys.application.ports.simulation import (
     SimulationError,
 )
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
-from omphys.domain.geometry import MeshSize
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
     SeparableSpecification,
 )
-from omphys.domain.shared import DomainError, Identifier, Quantity
+from omphys.domain.shared import DomainError, Identifier
 from omphys.domain.verification import (
     RATE_TOLERANCE,
     ConvergenceLevel,
@@ -171,7 +171,8 @@ def verify_model(
     model = validation.model
     if model.mesh.max_size is None:
         problem = Problem(
-            "omphys verify halves mesh.max_size at each level: give one", ("mesh", "max_size")
+            "omphys verify halves the mesh sizes at each level: give mesh.max_size",
+            ("mesh", "max_size"),
         )
         return VerificationReport(validation, problems=(problem,))
     report = _study(validation, model, path, mesher, solver)
@@ -234,7 +235,7 @@ def _study(
     mesher: GeometryMesher,
     solver: ManufacturedSolver,
 ) -> VerificationReport:
-    """Solve the model's verification on each level, ``mesh.max_size`` halved at each one."""
+    """Solve the model's verification on each level, the mesh sizes halved at each one."""
     verification = validation.verification
     assert verification is not None and validation.document is not None
     assert model.mesh.max_size is not None
@@ -244,13 +245,16 @@ def _study(
     for level in range(verification.levels):
         h = size / 2**level
         try:
-            refined = replace(
-                model, mesh=replace(model.mesh, max_size=MeshSize(Quantity.of(h, "m")))
-            )
+            refined = replace(model, mesh=model.mesh.scaled(0.5**level))
             mesh = mesher.mesh(refined, validation.document.geometry.source, path.parent)
             errors = solver.errors(refined, mesh, verification)
         except (SimulationError, DomainError) as error:
-            problem = Problem(f"level {level + 1} (max_size {h:g} m): {error}")
+            place = f"level {level + 1} (max_size {h:g} m)"
+            problem = (
+                validation.failure(error, place, always=True)
+                if isinstance(error, SimulationError)
+                else Problem(f"{place}: {error}")
+            )
             return VerificationReport(validation, tuple(levels), degree, dimension, (problem,))
         degree, dimension = errors.degree, errors.dimension
         levels.append(ConvergenceLevel(h, errors.unknowns, errors.l2, errors.h1))

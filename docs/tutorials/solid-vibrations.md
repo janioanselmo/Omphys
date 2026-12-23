@@ -95,7 +95,8 @@ solid: natural frequencies (study modes, step 1): <f1>, <f2>, ..., <f6> Hz
 ```
 
 and writes them to `manifest.json` under `modes`, each with its eigenvalue
-$\omega^2$ (1/s²) and relative residual.
+$\omega^2$ (1/s²), relative residual, and participation factors and effective
+masses ([reference](../reference/model-file.md#participation-factors-and-effective-modal-mass)).
 
 ### 3. Compare with beam theory
 
