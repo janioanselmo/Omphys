@@ -1,0 +1,61 @@
+# The cooled half of the wall in two_slabs: aluminium, with water on its right face.
+# It takes the heat flow of the joint from the other half and gives the temperature.
+# Start both halves together (see ../README.md); this one alone waits for the other.
+schema_version: 1
+name: two_slabs_aluminium
+description: Aluminium half of a two-layer wall, co-simulated with the steel half.
+
+geometry:
+  space: 2d
+  regions: [aluminium]
+  boundaries: [joint, cold]
+  source:
+    primitive: rectangle
+    size: [10 mm, 20 mm]
+    origin: [10 mm, 0 mm]
+    sides: {joint: xmin, cold: xmax}
+
+mesh:
+  max_size: 1.5 mm   # the nodes of the two halves do not match at the joint
+
+materials:
+  aluminium:   # illustrative constants
+    regions: aluminium
+    properties:
+      thermal_conductivity: 40 W/(m*K)
+      density: 2700 kg/m^3
+      heat_capacity: 900 J/(kg*K)
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: heat_flux, boundaries: joint, heat_flux: {expression: q_joint}}
+      - type: convection
+        boundaries: cold
+        heat_transfer_coefficient: 2000 W/(m^2*K)
+        external_temperature: 290 K
+    initial: {temperature: 300 K}
+
+studies:
+  heating:
+    steps:
+      - {type: transient, span: {end: 300 s, step: 5 s}, output_every: 6}
+
+co_simulation:
+  type: precice
+  study: heating
+  participant: Aluminium
+  configuration: ../precice-config.xml
+  interfaces:
+    joint:
+      physics: heat
+      mesh: Aluminium-Mesh
+      read:
+        Heat-Flux: {name: q_joint, unit: W/m^2}
+      write:
+        Temperature: {field: temperature}
+
+probes:
+  joint: {point: [10 mm, 10 mm]}
+  cold_face: {point: [20 mm, 10 mm]}
