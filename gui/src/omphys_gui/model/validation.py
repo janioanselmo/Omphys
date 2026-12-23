@@ -10,13 +10,14 @@ edit, and drops results older than the text shown.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.geometry import PreviewOutcome
 from omphys_gui.model.outline import OutlineNode, find
 
 
@@ -182,6 +183,36 @@ def node_marks(
             if current is None or _RANK[item.severity] < _RANK[current]:
                 marks[path] = item.severity
     return marks
+
+
+def with_preview(
+    findings: Sequence[Finding],
+    outcome: PreviewOutcome | None,
+    line_of: Callable[[KeyPath], int | None],
+) -> tuple[Finding, ...]:
+    """Add what the geometry preview found to the findings of the check.
+
+    Parameters
+    ----------
+    findings : sequence of Finding
+        The check's findings. A problem it tells already is not repeated.
+    outcome : PreviewOutcome or None
+        The preview. Its problems are errors when it could not be built, else warnings.
+    line_of : callable
+        Gives the line of a key path in the text of now, which may have changed since.
+    """
+    if outcome is None:
+        return tuple(findings)
+    known = {item.message for item in findings}
+    severity = Severity.ERROR if outcome.preview is None else Severity.WARNING
+    more = []
+    for problem in outcome.problems:
+        if problem.message in known:
+            continue
+        known.add(problem.message)
+        path = tuple(problem.location) or ("geometry",)  # nowhere else: the preview is of it
+        more.append(Finding(severity, problem.message, path, line_of(path)))
+    return tuple(sorted((*findings, *more), key=lambda item: _RANK[item.severity]))
 
 
 def _exact(value: Any) -> str:

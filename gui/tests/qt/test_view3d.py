@@ -288,6 +288,38 @@ def test_a_model_that_does_not_validate_shows_its_geometry(
 
 
 @needs_gmsh
+def test_a_problem_of_the_geometry_shows_among_the_problems(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    text = (
+        "schema_version: 1\nname: plate\ngeometry:\n  space: 2d\n  regions: [plate]\n"
+        "  boundaries: [hot]\n  source:\n    primitive: rectangle\n    size: [1 m, 1 m]\n"
+        "    sides:\n      hot: top\n"
+    )
+    window.set_document(ModelDocument(text))
+    window.update_preview()
+    qtbot.waitUntil(lambda: bool(window.problems.rows), timeout=PREVIEW_TIMEOUT_MS)
+    row = next(r for r in window.problems.rows if "side top" in r.message)
+    assert (row.severity, row.path, row.line) == (
+        "error",
+        ("geometry", "source", "sides", "hot"),
+        11,
+    )
+    window.yaml_editor.setPlainText("# a comment\n" + text)  # the line moves with the text
+    window.refresh()
+    window._show_findings(())
+    moved = next(r for r in window.problems.rows if "side top" in r.message)
+    assert moved.line == 12
+    window.go_to_problem(moved)
+    assert window.selected_path == ("geometry",)
+    assert window.yaml_editor.textCursor().blockNumber() == 11
+    window.yaml_editor.setPlainText(text.replace("hot: top", "hot: ymax"))
+    window.refresh()  # another geometry: what was wrong with the one before is gone
+    window._show_findings(())
+    assert not window.problems.rows
+
+
+@needs_gmsh
 @pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
 def test_a_click_on_the_view_picks_the_face_under_the_mouse(
     qtbot: QtBot, complete_schema: dict[str, Any], examples: Path

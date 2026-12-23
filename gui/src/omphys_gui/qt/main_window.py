@@ -59,7 +59,13 @@ from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, re
 from omphys_gui.model.run import EngineSettings, RunProgress, runner_config
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.sweep import FAILED
-from omphys_gui.model.validation import Finding, Severity, ValidationResult, node_marks
+from omphys_gui.model.validation import (
+    Finding,
+    Severity,
+    ValidationResult,
+    node_marks,
+    with_preview,
+)
 from omphys_gui.qt.forms import FormWidget, NamesEditor
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
@@ -172,6 +178,9 @@ class MainWindow(QMainWindow):
         self._preview_generation = 0
         self._preview_key: str | None = None
         self._last_preview: PreviewOutcome | None = None
+        self._requested_key: str | None = None
+        self._preview_problems: PreviewOutcome | None = None
+        self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
 
         self.tree_model = QStandardItemModel(self)
@@ -329,6 +338,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(result.summary())
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
+        """Show the check's findings, with what the geometry preview found besides."""
+        self._checked = findings
+        if self._document.data is not None:
+            findings = with_preview(findings, self._preview_problems, self._document.line_of)
         self._findings = findings
         self.problems.show_problems(
             [ProblemRow(i.severity.value, i.message, i.path, i.line, i.column) for i in findings]
@@ -506,17 +519,21 @@ class MainWindow(QMainWindow):
             self.tree.scrollTo(index)
 
     def go_to_problem(self, row: ProblemRow) -> None:
-        """Show where a problem is: its node in the tree, else its line in the YAML tab."""
+        """Show where a problem is: its node in the tree, else its line in the YAML tab.
+
+        The YAML tab goes to the line in both cases.
+        """
         if row.path:
             self.select_path(row.path)
             self.tabs.setCurrentWidget(self.settings)
-        elif row.line is not None:
-            self.tabs.setCurrentWidget(self.yaml_editor)
+        if row.line is not None:
             block = self.yaml_editor.document().findBlockByLineNumber(row.line - 1)
             cursor = self.yaml_editor.textCursor()
             cursor.setPosition(block.position() + max((row.column or 1) - 1, 0))
             self.yaml_editor.setTextCursor(cursor)
-            self.yaml_editor.setFocus()
+            if not row.path:
+                self.tabs.setCurrentWidget(self.yaml_editor)
+                self.yaml_editor.setFocus()
 
     def _fill_tree(self) -> None:
         selected = self._selected
@@ -755,6 +772,7 @@ class MainWindow(QMainWindow):
             )
             return
         self._preview_generation += 1
+        self._requested_key = self._preview_key
         saved = self._document.path is not None and not self._document.modified
         self.view.prepare_graphics()  # the OpenGL check runs beside the preview
         self._previewer.request(
@@ -847,6 +865,7 @@ class MainWindow(QMainWindow):
         if key == self._preview_key:
             return
         self._preview_key = key
+        self._preview_problems = None  # of the geometry before; the next preview tells anew
         if self.auto_preview:
             self._preview_timer.start()
 
@@ -854,6 +873,9 @@ class MainWindow(QMainWindow):
         if generation != self._preview_generation:
             return
         self._last_preview = outcome
+        if self._requested_key == self._preview_key:  # else the geometry changed meanwhile
+            self._preview_problems = outcome
+            self._show_findings(self._checked)
         preview = outcome.preview
         if preview is None:
             texts = [
