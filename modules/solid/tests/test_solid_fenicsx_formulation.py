@@ -22,6 +22,7 @@ from omphys_solid.infrastructure.fenicsx.formulation import (
     FORCE_UNITS,
     _check_axes,
     cauchy_components,
+    rigid_body_motions,
 )
 
 
@@ -152,3 +153,31 @@ def test_formulation_option_of_a_setup(choice: str | None, mixed: bool) -> None:
     assert SOLID_FENICSX.mixed(setup) is mixed
     plate = PhysicsSetup(Identifier("plate"), SOLID_MECHANICS_PLANE_STRESS)
     assert SOLID_PLANE_STRESS_FENICSX.mixed(plate) is False
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_rigid_body_motions_strain_nothing(dimension: int) -> None:
+    """Each motion is ``c + W x`` with ``W`` antisymmetric."""
+    np = pytest.importorskip("numpy")
+    points = np.zeros((3, dimension + 1))
+    points[:dimension, 1:] = np.eye(dimension)  # the origin and one point on each axis
+    motions = rigid_body_motions(dimension)
+    assert len(motions) == {2: 3, 3: 6}[dimension]
+    gradients = []
+    for motion in motions:
+        values = motion(points)
+        assert values.shape == (dimension, dimension + 1)
+        gradient = values[:, 1:] - values[:, :1]
+        assert np.array_equal(gradient, -gradient.T)
+        gradients.append(np.concatenate([values[:, 0], gradient.ravel()]))
+    assert np.linalg.matrix_rank(np.array(gradients)) == len(motions)
+
+
+def test_multigrid_modes_by_space() -> None:
+    setup = PhysicsSetup(Identifier("solid"), SOLID_MECHANICS)
+    for space, count in ((Space.PLANE, 3), (Space.AXISYMMETRIC, 3), (Space.SOLID, 6)):
+        modes = SOLID_FENICSX.near_nullspace(_context(space), setup, None)  # type: ignore[arg-type]
+        assert modes is not None and len(modes) == count
+    options = ((Identifier("formulation"), "mixed"),)
+    mixed = PhysicsSetup(Identifier("solid"), SOLID_MECHANICS, options=options)
+    assert SOLID_FENICSX.near_nullspace(_context(Space.PLANE), mixed, None) is None  # type: ignore[arg-type]
