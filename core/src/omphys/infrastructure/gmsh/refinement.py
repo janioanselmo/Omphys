@@ -29,9 +29,6 @@ from omphys.domain.geometry import MeshBox, MeshRefinement
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import Affine
 
-GROWTH = 0.5
-"""Growth of the cell size per unit of length in the default transition."""
-
 MAX_CURVE_SAMPLES = 100_000
 MAX_SURFACE_SAMPLES = 1000
 """Largest sampling of a curve, and of a surface in each direction, for ``Distance``.
@@ -162,10 +159,7 @@ def _zone(
             f"of this geometry ({far:.3g} m, a tenth of its diagonal); give mesh.max_size"
         )
         raise SimulationError(msg, (*where, "size"))
-    if refinement.transition is not None:
-        transition = refinement.transition.si_value
-    else:  # a size equal to ``far`` refines nothing, but the length must be positive
-        transition = max((far - size) / GROWTH, size)
+    transition = refinement.transition_to(far)
     if refinement.box is not None:
         low, high = _corners(refinement.box, math.inf)
         if any(

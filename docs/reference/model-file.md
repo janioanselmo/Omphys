@@ -583,8 +583,10 @@ mesh:
   a tenth of the diagonal). Without them the mesh is the same as before.
 - Primitives, shapes, CAD and STL files take refinements, and so do the
   preview and the runs under `mpirun`. A mesh file (`source.mesh`) is refused:
-  refine it where it was made. `omphys verify` also refuses them, because it
-  halves only `max_size` at each level.
+  refine it where it was made.
+- `omphys verify` halves `size` at each level, as it does `max_size` and
+  `min_size`; `box`, `distance` and `transition` say where the zone is and stay,
+  so the cells are halved everywhere.
 - The two sides of a [periodic condition](#periodic-conditions) share one mesh:
   zones must reach both alike (name both boundaries, or let a box span them),
   otherwise the run stops with the two sizes found.
@@ -2265,7 +2267,7 @@ verification:
   solution: "1[mol/m^3] + 0.5[mol/m^3]*sin(pi*y/1[m])*(x/1[m] + sin(2*x/1[m]))"
   physics: drug        # optional when the model has one physics
   field: concentration # optional when the physics solves one field
-  levels: 3            # meshes, mesh.max_size halved at each one; 3 to 6
+  levels: 3            # meshes, the mesh sizes halved at each one; 3 to 6
 ```
 
 `solution` is an expression (or `{expression: ...}`) in the field's unit that
