@@ -1,0 +1,409 @@
+"""State variables solved inside their carrier's forms (ADR 0042, decision of 23/12/2026).
+
+With ``coupling: implicit`` on a physics with a time derivative the variable takes the
+step's theta rule and is eliminated at every point. What a field gives, the variable must
+gain, whatever the rate, the stiffness and the way the step is marched:
+
+1. **The step itself**: a uniform box, against the theta rule solved apart (scalar
+   arithmetic), for affine and nonlinear rates and rates that read each other.
+2. **Conservation in space**: a bar with a gradient, ``int u + int y`` constant. With rates
+   linear in the field it is the solver's tolerance; with others, the interpolation's error,
+   which falls with the mesh.
+3. **Marching**: adaptive steps, events, the start-up halves of Crank-Nicolson.
+4. **Groups**, both strategies, a rate that reads two fields; periodic sides; a variable on
+   part of the regions; a capacity that reads the variable; a rate that reads a gradient.
+5. **Order in time** of a nonlinear stiff exchange against a fine solution.
+
+Serial and ``mpirun -n 2``.
+"""
+
+from __future__ import annotations
+
+import csv
+import math
+from collections.abc import Callable
+from itertools import pairwise
+from pathlib import Path
+
+import pytest
+
+from omphys.interfaces.api import run
+
+pytestmark = pytest.mark.integration
+
+MODEL = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 1d
+  regions: [left, right]
+  boundaries: [start, end]
+  source:
+    primitive: interval
+    layers: {{left: 0.5 m, right: 0.5 m}}
+    sides: {{start: xmin, end: xmax}}
+mesh: {{max_size: {size} m}}
+materials: {{}}
+parameters: {{k: {k} 1/s}}
+{more}physics:
+  u:
+    type: pde
+    discretization: {{degree: {degree}}}
+    equation:
+      form: coefficient
+      field: u
+      unit: "1"
+      source_unit: 1/s
+      coefficients:
+        damping: {damping}
+        diffusion: 0.01 m^2/s
+        source: {{expression: "{source}"}}
+    initial: {{u: {{expression: "{initial}"}}}}
+{others}state_variables:
+{before}{states}
+studies:
+  main:
+    steps:
+      - {{type: transient, span: {{end: {end} s, step: {step} s}}, scheme: {scheme}{adaptive}}}
+probes:
+  at: {{point: [0.3 m]}}
+output:
+  formats: []
+  region_integrals:
+    total: {{expression: "{total}", physics: u}}
+"""
+STATE = '  {name}: {{physics: u, rate: "{rate}", initial: 0, coupling: implicit{extra}}}'
+UNIFORM = "1 + 0*x/1[m]"
+WAVE = "1 + 0.8*cos(3*x/1[m])"
+
+
+def _shared(read: Callable[[], float]) -> float:
+    from mpi4py import MPI
+
+    comm = MPI.COMM_WORLD
+    found: float = comm.bcast(read() if comm.rank == 0 else None, root=0)
+    return found
+
+
+def _last(path: Path, name: str) -> float:
+    def read() -> float:
+        with path.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        return float(rows[-1][next(key for key in rows[0] if key.startswith(name))])
+
+    return _shared(read)
+
+
+class Case:
+    """A run of :data:`MODEL`, with what the tests read of it."""
+
+    def __init__(self, folder: Path, notes: list[str], totals: list[float]) -> None:
+        self.folder = folder
+        self.notes = notes
+        self.totals = totals
+
+    def field(self, name: str = "u") -> float:
+        return _last(self.folder / f"main_{name}_probes.csv", f"{name} [")
+
+    def state(self, name: str = "y1") -> float:
+        return _last(self.folder / f"main_u_{name}_probes.csv", f"{name} [")
+
+    @property
+    def drift(self) -> float:
+        """Largest relative change of the total."""
+        return max(abs(t / self.totals[0] - 1) for t in self.totals)
+
+
+Solve = Callable[..., Case]
+
+
+@pytest.fixture
+def solve(write_model: Callable[[str, str], Path], shared_dir: Path) -> Solve:
+    count = [0]
+
+    def solved(rates: dict[str, str], **given: object) -> Case:
+        count[0] += 1
+        extra = given.pop("extra", {})
+        assert isinstance(extra, dict)
+        states = "\n".join(
+            STATE.format(name=n, rate=r, extra=extra.get(n, "")) for n, r in rates.items()
+        )
+        values: dict[str, object] = {
+            "size": 0.1, "k": 1.0, "degree": 1, "damping": 1, "initial": UNIFORM, "others": "",
+            "end": 4, "step": 1, "scheme": "backward_euler", "adaptive": "", "more": "",
+            "before": "", "total": " + ".join(["u", *rates]), **given,
+        }  # fmt: skip
+        name = f"case{count[0]}"
+        text = MODEL.format(name=name, states=states, **values)
+        out = shared_dir / name
+        report = run(write_model(name, text), out)
+        assert report.ok, [str(p) for p in report.problems]
+        notes = list(report.result.info.get("notes", ()))
+        assert not [n for n in notes if "not conserved" in n]
+        path = out / "main_u_regions.csv"
+
+        def totals() -> list[float]:
+            if not path.exists():
+                raise AssertionError(sorted(p.name for p in out.iterdir()))
+            found: dict[float, float] = {}
+            with path.open(encoding="utf-8", newline="") as stream:
+                for row in csv.DictReader(stream):
+                    if row["quantity"] == "total":
+                        t = float(row["time [s]"])
+                        found[t] = found.get(t, 0.0) + float(row["value"])
+            return [found[t] for t in sorted(found)]
+
+        from mpi4py import MPI
+
+        comm = MPI.COMM_WORLD
+        series = comm.bcast(totals() if comm.rank == 0 else None, root=0)
+        return Case(out, notes, series)
+
+    return solved
+
+
+def _root(function: Callable[[float], float], low: float, high: float) -> float:
+    for _ in range(200):
+        middle = 0.5 * (low + high)
+        low, high = (middle, high) if function(middle) * function(low) > 0 else (low, middle)
+    return 0.5 * (low + high)
+
+
+RATES: dict[str, tuple[str, Callable[[float, float], float]]] = {
+    "affine": ("k*u - k*y1", lambda u, y: u - y),
+    "langmuir": ("k*u*(1 - y1) - 0.5*k*y1", lambda u, y: u * (1 - y) - 0.5 * y),
+    "squares": ("k*u^2 - k*y1^2", lambda u, y: u * u - y * y),
+}
+
+
+@pytest.mark.parametrize("k", [0.3, 46.0, 1e4])
+@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+@pytest.mark.parametrize("name", list(RATES))
+def test_the_step_is_the_theta_rule_of_both(
+    solve: Solve, name: str, scheme: str, k: float
+) -> None:
+    """The total is 1, so the step is one scalar equation: solved here by bisection."""
+    rate, f = RATES[name]
+    case = solve({"y1": rate}, source=f"-({rate})", k=k, scheme=scheme)
+    y = 0.0
+    steps = [(1.0, 1.0)] * 4 if scheme == "backward_euler" else [(0.5, 1.0)] * 4 + [(1.0, 0.5)] * 2
+    for dt, theta in steps:
+        known = y + dt * (1 - theta) * k * f(1 - y, y)
+        y = _root(lambda new: new - known - dt * theta * k * f(1 - new, new), -1.0, 2.0)  # noqa: B023
+    print(f"{name} {scheme} k {k:g}: y {case.state():.12f} against {y:.12f}; {case.drift:.1e}")
+    assert case.state() == pytest.approx(y, abs=1e-8)
+    assert case.field() == pytest.approx(1 - y, abs=1e-8)
+    assert case.drift < 1e-9
+
+
+def test_a_chain_of_variables_that_read_each_other(solve: Solve) -> None:
+    """``u <-> y1 <-> y2``, stiff: a third each, and nothing lost on the way."""
+    first, second = "k*u - k*y1", "k*y1*(2 - y2) - k*y2*(2 - y1)"
+    case = solve({"y1": f"{first} - ({second})", "y2": second}, source=f"-({first})", k=200.0,
+                 end=60)  # fmt: skip
+    print(f"chain: {case.field()} {case.state('y1')} {case.state('y2')} {case.drift:.1e}")
+    assert case.drift < 1e-9
+    for value in (case.field(), case.state("y1"), case.state("y2")):
+        assert value == pytest.approx(1 / 3, abs=1e-6)
+
+
+@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+@pytest.mark.parametrize("degree", [1, 2])
+def test_a_linear_exchange_is_conserved_with_gradients(
+    solve: Solve, degree: int, scheme: str
+) -> None:
+    rate = RATES["affine"][0]
+    case = solve({"y1": rate}, source=f"-({rate})", k=46.0, scheme=scheme, initial=WAVE,
+                 degree=degree)  # fmt: skip
+    assert case.drift < 1e-9
+
+
+def test_a_nonlinear_exchange_is_conserved_to_the_interpolation(solve: Solve) -> None:
+    rate = RATES["langmuir"][0]
+    drifts = [
+        solve({"y1": rate}, source=f"-({rate})", k=46.0, initial=WAVE, size=size).drift
+        for size in (0.1, 0.05, 0.025)
+    ]
+    print(f"nonlinear exchange in space: {drifts}")
+    assert drifts[0] < 1e-3
+    assert all(math.log2(a / b) > 1.8 for a, b in pairwise(drifts))
+
+
+@pytest.mark.parametrize("name", ["affine", "langmuir"])
+@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+def test_adaptive_steps_conserve(solve: Solve, name: str, scheme: str) -> None:
+    rate = RATES[name][0]
+    case = solve({"y1": rate}, source=f"-({rate})", k=5.0, scheme=scheme,
+                 adaptive=", adaptive: {tolerance: 1e-4}")  # fmt: skip
+    print(f"adaptive {name} {scheme}: y {case.state()} drift {case.drift:.1e}")
+    assert case.drift < 1e-9
+    if name == "affine":
+        assert case.state() == pytest.approx(0.5, abs=1e-4)
+
+
+EVENTS = """\
+global_variables:
+  gate: {unit: "1", initial: 0}
+events:
+  switch: {physics: u, at: {times: [1.5 s]}, set: gate, value: "1", probe: at}
+"""
+
+
+@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+def test_an_event_that_switches_the_exchange_on(solve: Solve, scheme: str) -> None:
+    rate = "gate*(k*u - k*y1)"
+    case = solve({"y1": rate}, k=20.0, scheme=scheme, end=8, source=f"-({rate})",
+                 more=EVENTS)  # fmt: skip
+    print(f"event {scheme}: y {case.state()} drift {case.drift:.1e}")
+    assert case.drift < 1e-9
+    assert case.state() == pytest.approx(0.5, abs=0.02 if scheme == "crank_nicolson" else 1e-6)
+
+
+def test_a_variable_on_part_of_the_regions(solve: Solve) -> None:
+    """The rate is zero outside its region, for the field's equation as for the variable."""
+    rate = RATES["affine"][0]
+    case = solve({"y1": rate}, source=f"if(x < 0.5[m], -({rate}), 0[1/s])", k=46.0,
+                 initial=WAVE, extra={"y1": ", regions: [left]"})  # fmt: skip
+    print(f"one region: drift {case.drift:.1e}")
+    assert case.drift < 1e-9
+
+
+def test_periodic_sides(solve: Solve) -> None:
+    """Affine and not: the estimates at the points need the dependent values of the field."""
+    more = "constraints:\n  ring: {type: periodic, source: [start], target: [end], "
+    more += "translation: [1 m]}\n"
+    for name in ("affine", "langmuir"):
+        rate = RATES[name][0]
+        given = {"source": f"-({rate})", "k": 46.0, "end": 4}
+        ring = solve({"y1": rate}, more=more, **given)
+        plain = solve({"y1": rate}, **given)
+        assert ring.drift < 1e-9
+        assert ring.state() == pytest.approx(plain.state(), abs=1e-9)
+        wave = solve({"y1": rate}, more=more, initial="1 + 0.5*cos(2*pi*x/1[m])", **given)
+        print(f"periodic {name}: drift {wave.drift:.1e}")
+        assert wave.drift < (1e-9 if name == "affine" else 5e-3)
+
+
+SECOND = """\
+  w:
+    type: pde
+    equation:
+      form: coefficient
+      field: w
+      unit: "1"
+      source_unit: 1/s
+      coefficients:
+        damping: 1
+        diffusion: 0.02 m^2/s
+        source: {expression: "-(RATE)"}
+    initial: {w: {expression: "2 - 0.5*x/1[m]"}}
+"""
+
+
+@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+@pytest.mark.parametrize("name", ["affine", "reaction"])
+def test_a_group_exchanges_through_one_variable(solve: Solve, name: str, scheme: str) -> None:
+    """``u`` and ``w`` both feed ``y1``: both strategies agree and nothing is lost.
+
+    ``reaction`` is ``k (u w - y1^2)``, nonlinear in the variable and in both fields.
+    """
+    rate = {"affine": "k*(u + w - y1)", "reaction": "k*(u*w - y1^2)"}[name]
+    found = []
+    for strategy in ("segregated", "monolithic"):
+        study = f", coupling_strategy: {strategy}"
+        if strategy == "segregated":
+            study += ", coupling: {tolerance: 1e-10, max_iterations: 200}"
+        case = solve({"y1": rate}, source=f"-({rate})", k=2.0, scheme=scheme, initial=WAVE,
+                     others=SECOND.replace("RATE", rate), adaptive=study,
+                     total="u + w + 2*y1")  # fmt: skip
+        found.append((case.field("u"), case.field("w"), case.state()))
+        print(f"group {name} {scheme} {strategy}: {found[-1]} drift {case.drift:.1e}")
+        assert case.drift < (1e-8 if name == "affine" else 1e-3)
+    assert found[0] == pytest.approx(found[1], rel=1e-6)
+
+
+QUASI_STATIC = """\
+  V:
+    type: pde
+    equation:
+      form: coefficient
+      field: V
+      unit: "1"
+      source_unit: 1/m^2
+      coefficients:
+        diffusion: 1
+        absorption: 1 1/m^2
+        source: {expression: "(u + s)*1[1/m^2]"}
+"""
+
+
+def test_a_quasi_static_carrier_in_the_same_group(solve: Solve) -> None:
+    """``y1`` is eliminated on ``u``; ``s``, on the quasi-static ``V``, is still iterated.
+
+    The exchange's rate reads ``V``, ``V`` reads ``u`` and ``s``, and ``s`` reads ``V``.
+    """
+    rate = "(1 + V)*(k*u - k*y1)"
+    found = []
+    for strategy in ("segregated", "monolithic"):
+        study = f", coupling_strategy: {strategy}"
+        if strategy == "segregated":
+            study += ", coupling: {tolerance: 1e-10, max_iterations: 200}"
+        states = '  s: {physics: V, rate: "k*(V - 2*s)", initial: 0, coupling: implicit}\n'
+        case = solve({"y1": rate}, source=f"-({rate})", k=3.0, initial=WAVE, adaptive=study,
+                     others=QUASI_STATIC, before=states)  # fmt: skip
+        found.append(
+            (case.field("u"), case.state(), _last(case.folder / "main_V_s_probes.csv", "s"))
+        )
+        print(f"with a quasi-static carrier, {strategy}: {found[-1]} drift {case.drift:.1e}")
+        assert len([n for n in case.notes if "implicit coupling" in n]) == 2
+        assert case.drift < 1e-3  # the rate is not linear in the fields
+    assert found[0] == pytest.approx(found[1], rel=1e-6)
+
+
+def test_a_capacity_that_reads_the_variable(solve: Solve) -> None:
+    """``(1 + y) u' = 1`` with ``y' = 1`` and no exchange: the new ``y`` weighs the whole change.
+
+    Backward Euler, ``u_{n+1} = u_n + dt/(1 + y_{n+1})``: the sum of ``1/(1 + n dt)``.
+    """
+    case = solve({"y1": "1[1/s]"}, damping='{expression: "1 + y1"}', source="1[1/s]", end=4,
+                 total="u")  # fmt: skip
+    assert case.state() == pytest.approx(4.0, abs=1e-10)
+    assert case.field() == pytest.approx(1 + sum(1 / (1 + n) for n in (1, 2, 3, 4)), abs=1e-8)
+
+
+def test_a_rate_that_reads_the_gradient(solve: Solve) -> None:
+    """The heat a flow gives off, ``c |grad u|^2``, taken back as a source: Newton's tangent."""
+    rate = "k*inner(grad(u), grad(u))*0.01[m^2] - k*y1"
+    case = solve({"y1": rate}, source=f"-({rate})", k=3.0, initial=WAVE, degree=1)
+    print(f"gradient: drift {case.drift:.1e}")
+    assert case.drift < 1e-9
+
+
+def test_order_in_time_of_a_nonlinear_exchange(solve: Solve) -> None:
+    """Against ``y' = f(1 - y, y)`` integrated finely (the total is 1)."""
+    rate, f = RATES["langmuir"]
+    k, end, n = 1.5, 1.0, 20000
+    y, h = 0.0, end / n
+    for _ in range(n):  # the classical fourth-order method
+        a = k * f(1 - y, y)
+        b = k * f(1 - y - h / 2 * a, y + h / 2 * a)
+        c = k * f(1 - y - h / 2 * b, y + h / 2 * b)
+        d = k * f(1 - y - h * c, y + h * c)
+        y += h / 6 * (a + 2 * b + 2 * c + d)
+    for scheme, order in (("backward_euler", 1), ("crank_nicolson", 2)):
+        errors = [
+            abs(solve({"y1": rate}, source=f"-({rate})", k=k, scheme=scheme, end=1, step=step)
+                .state() - y)
+            for step in (0.1, 0.05, 0.025)
+        ]  # fmt: skip
+        orders = [math.log2(a / b) for a, b in pairwise(errors)]
+        print(f"order {scheme}: errors {errors} orders {orders}")
+        assert orders == pytest.approx([order] * 2, abs=0.12)
+
+
+def test_a_scheme_that_is_not_used_is_noted(solve: Solve) -> None:
+    rate = RATES["affine"][0]
+    case = solve({"y1": rate}, source=f"-({rate})", extra={"y1": ", scheme: exponential"})
+    assert len([n for n in case.notes if "scheme: exponential is not used" in n]) == 1
+    case = solve({"y1": rate}, source=f"-({rate})")
+    assert not [n for n in case.notes if "is not used" in n]

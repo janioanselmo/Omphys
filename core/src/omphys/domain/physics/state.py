@@ -68,10 +68,13 @@ class StateCoupling(Enum):
         The forms read an explicit predictor built from the start of the step;
         one solve per step (the default).
     IMPLICIT
-        The field and the state are solved together in the step: the field is
-        solved again with the state its own solution gives until the two agree
-        to ``coupling_tolerance`` (fixed point with Aitken relaxation; addendum
-        of 12/12/2026 to ADR 0042).
+        The field and the state are solved together in the step. On a physics
+        with a time derivative the state takes the step's time scheme and is
+        eliminated at every point inside the field's equations, so an exchange
+        between them is conserved (decision of 23/12/2026 in ADR 0042). On a
+        quasi-static one the field is solved again with the state its own
+        solution gives until the two agree to ``coupling_tolerance`` (fixed
+        point with Aitken relaxation; addendum of 12/12/2026).
     """
 
     EXPLICIT = "explicit"
@@ -166,6 +169,7 @@ class StateVariableSpec:
     scheme : StateScheme or None, optional
         Time scheme; ``None`` (default) takes :attr:`StateScheme.EXPONENTIAL`
         when the rate is affine in the variable, else :attr:`StateScheme.IMPLICIT`.
+        Not used with the implicit coupling on a physics with a time derivative.
     degree : int or None, optional
         Degree of the discontinuous Lagrange space the values live in (0: one
         value per cell); ``None`` (default) takes the carrier's element degree.
@@ -174,7 +178,8 @@ class StateVariableSpec:
         predictor (default) or the implicit coupling, iterated in the step.
     coupling_tolerance : float, optional
         Relative tolerance of the implicit coupling: the largest change of the
-        variable at the end of the step, over its largest value (1e-8 by default).
+        variable at the end of the step, over its largest value (1e-8 by default); on a
+        quasi-static physics only.
 
     Raises
     ------

@@ -63,7 +63,9 @@ def combined_update(terms: Sequence[NonlocalTerm]) -> Callable[[Any], None]:
     return update
 
 
-def install_update(problem: Any, u: Any, update: Callable[[Any], None]) -> None:
+def install_update(
+    problem: Any, u: Any, update: Callable[[Any], None], constraint: Any = None
+) -> None:
     """Make SNES call ``update(u)`` at its iterate before every residual evaluation.
 
     Parameters
@@ -75,6 +77,10 @@ def install_update(problem: Any, u: Any, update: Callable[[Any], None]) -> None:
         receives the iterate before ``update`` runs.
     update : callable
         The coefficients' update.
+    constraint : Any, optional
+        The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of ``u``: its
+        dependent values are set from the others before ``update`` (the problem's own
+        evaluation then sets ``u`` again as it needs it).
     """
     from dolfinx.fem.petsc import assign
     from petsc4py import PETSc
@@ -86,6 +92,8 @@ def install_update(problem: Any, u: Any, update: Callable[[Any], None]) -> None:
     def residual(solver: Any, x: Any, b: Any, *extra: Any, **named: Any) -> None:
         x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
         assign(x, u)
+        if constraint is not None:
+            constraint.complete(u)
         update(u)
         function(solver, x, b, *extra, **named)
 

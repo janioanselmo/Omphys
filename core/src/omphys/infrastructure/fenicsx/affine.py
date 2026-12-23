@@ -244,6 +244,7 @@ def keep_affine(newton: NewtonSolver) -> AffineResidual | None:
         newton.blocked
         or newton.jacobians
         or newton.update is not None
+        or newton.pointwise is not None
         or newton.constraint is not None
         or not (newton.preconditioner is None or isinstance(newton.preconditioner, NearNullspace))
     ):

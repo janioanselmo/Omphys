@@ -1,7 +1,8 @@
 # ADR 0042: User-defined state variables: an ODE per point, written in the model file, carried by a physics
 
 - **Status:** Accepted (pre-approved, 2026-12-09)
-- **Date:** 2026-12-11
+- **Date:** 2026-12-11; amended 2026-12-23 (implicit coupling on a carrier that stores, see
+  "Decision (author, 23/12/2026)" at the end)
 - **Ticket:** `THESIS_PEF_BENCHMARK` (stage 3; the thesis case is only a validation
   benchmark, everything here is generic)
 
@@ -254,7 +255,7 @@ without any exchange (a conductivity), where the difference means nothing. In a 
 as two backward Euler halves (Crank-Nicolson's start-up, adaptive steps) the rate at the
 middle is taken as the mean of the ends, so the size is an estimate there. No number of any run changes.
 
-**What a fix needs (proposed, not decided).** Two decisions have to change.
+**What a fix needs** (proposed in this note, decided below). Two decisions have to change.
 
 1. With `coupling: implicit` on a storing carrier, the variable is integrated by the
    *carrier's* rule, `yⁿ⁺¹ = yⁿ + Δt[(1−θ) fⁿ + θ f(uⁿ⁺¹, yⁿ⁺¹)]`, start-up halves included.
@@ -272,3 +273,50 @@ order 2 today, where nothing is exchanged, falls to order 1; Crank-Nicolson cons
 oscillates for `z ≫ 1`. Alternative: keep the variable's scheme and give the field the
 increment `(yⁿ⁺¹ − yⁿ)/Δt` as its source, which needs the model to declare the exchange
 instead of writing the rate twice.
+
+## Decision (author, 23/12/2026): the variable takes the carrier's rule and is solved with it
+
+Ticket `STATE_IMPLICIT_STIFF`. With `coupling: implicit` on a carrier with a time derivative:
+
+1. **The rule.** The variable is integrated by the scheme of the *step*,
+   `yⁿ⁺¹ = yⁿ + Δt[(1−θ) fⁿ + θ f(uⁿ⁺¹, yⁿ⁺¹)]`, for every solve: Crank-Nicolson's start-up
+   halves and the attempts of adaptive steps included. What the field's equation takes out
+   through `f` is what the variable gains.
+2. **Eliminated, not iterated.** The rule is solved for `yⁿ⁺¹` at every point inside the
+   carrier's forms (`state_elimination.py`), which read
+   `y*(t) = yⁿ + (t − tₙ)(ŝ + G⁻¹ r)`, with `ŷ = yⁿ + Δt ŝ` a frozen estimate,
+   `r = (1−θ) fⁿ + θ f(u, ŷ) − ŝ` and `G = I − Δt θ ∂f/∂y`: one Newton iteration of the
+   rule, in UFL, at the quadrature point.
+   - A rate affine in the variables is solved exactly from `ŷ = yⁿ`.
+   - For any other, `ŷ` is solved at the variable's degrees of freedom before every residual
+     evaluation, so at the quadrature points the error is the square of the
+     interpolation's.
+   - The derivative with `ŷ` frozen is that of the implicit function, so Newton's tangent is
+     consistent in both cases. This answers the objection of "Why not monolithic" (the state
+     at the DG points, Newton at the quadrature points) without a mixed space.
+   - Implicit variables that read each other, also of other physics solved together on the
+     same mesh, are one small system per point, with `G` factorised symbolically.
+3. **Where.** Single physics (a linear one is then solved by Newton's method), coupled groups
+   with both strategies, periodic conditions, events, repeated windows of a co-simulation.
+   Inertia and fields broken on interfaces stay refused, as before.
+4. **What it replaces.** The addendum of 12/12/2026 (fixed point, the variable's own scheme)
+   holds from now on only for a **quasi-static** carrier, which stores nothing to conserve.
+   Its decision 3 is withdrawn for the others.
+5. **The price.**
+   - The variable's `scheme` and `coupling_tolerance` are not used there; the run notes a
+     `scheme` that was given.
+   - With backward Euler the variable is order 1, also where nothing is exchanged (the
+     schemes of decision 5 are order 2).
+   - Crank-Nicolson conserves but oscillates where the rate constant times the step is much
+     larger than 1.
+   - A linear carrier takes Newton's method, two residuals and one factorisation per step,
+     instead of one factorisation for all of them.
+6. **`explicit` stays the default**, with the same numbers bit for bit and the warning, which
+   now advises `coupling: implicit`.
+
+**What is conserved.** The field integrates the exchange at the quadrature points and the
+variable keeps nodal values. With a rate linear in the field and the variable of the
+field's degree they are the same function and the exchange is conserved to the solver's
+tolerance. Otherwise they differ by the interpolation's error, whatever the step.
+
+@@VERIFIED@@
