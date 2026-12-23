@@ -111,8 +111,13 @@ def _value_entry(value: Quantity) -> dict[str, Any]:
 
 
 def _field_entry(summary: FieldSummary) -> dict[str, Any]:
-    """Manifest entry of a solved field; ``time`` (s) only for transient steps."""
+    """Manifest entry of a solved field.
+
+    ``study``, ``step`` and ``files`` (to open, none with ``output.formats: []``) say where it
+    comes from; ``time`` (s) only for transient steps.
+    """
     entry: dict[str, Any] = {
+        **({"study": summary.study, "step": summary.step} if summary.study else {}),
         "physics": summary.physics,
         "name": summary.name,
         "unit": summary.unit,
@@ -121,6 +126,8 @@ def _field_entry(summary: FieldSummary) -> dict[str, Any]:
     }
     if summary.time is not None:
         entry["time"] = summary.time
+    if summary.study:
+        entry["files"] = [str(f) for f in summary.files]
     return entry
 
 

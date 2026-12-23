@@ -139,6 +139,37 @@ def test_a_range_is_not_guessed_when_files_are_missing(tmp_path: Path) -> None:
     assert "s_step1_heat.pvd is missing" in results.notes[0]
 
 
+def test_fields_that_name_their_files_need_no_order(tmp_path: Path) -> None:
+    """Manifests after 1.0.1: study, step and files, whatever the order and the names."""
+    entry = {"study": "a_step2", "physics": "heat", "name": "temperature", "unit": "K", "min": 0}
+    files = ["C:\\work\\a_step2_heat.xdmf", "C:\\work\\a_step2_heat.pvd"]
+    path = _run(
+        tmp_path,
+        {
+            "a_step2_heat": ("temperature", 1),  # a study called a_step2, with one step
+            "a_step2_heat_velocity": ("velocity", 3),
+            "b_step1_heat": ("temperature", 1),
+            "b_step2_heat": ("temperature", 1),
+        },
+        {
+            "physics": {"heat": {}},
+            "fields": [
+                {**entry, "study": "b", "step": 2, "max": 3, "files": ["/w/b_step2_heat.pvd"]},
+                {**entry, "study": "b", "step": 1, "max": 2, "files": ["/w/b_step1_heat.pvd"]},
+                {**entry, "step": 1, "max": 1, "files": files},
+            ],
+        },
+    )
+    assert [(f.study, f.step, f.unit, f.maximum) for f in open_results(path).fields] == [
+        ("a_step2", 1, "K", 1),
+        ("a_step2", 1, "K/s", None),
+        ("b", 1, "K", 2),
+        ("b", 2, "K", 3),
+    ]
+    (tmp_path / "b_step1_heat.pvd").unlink()  # the other steps keep their ranges
+    assert [f.maximum for f in open_results(path).fields] == [1, None, 3]
+
+
 def test_what_cannot_be_shown_says_why(tmp_path: Path) -> None:
     with pytest.raises(ResultsError, match="no run manifest"):
         open_results(tmp_path)
