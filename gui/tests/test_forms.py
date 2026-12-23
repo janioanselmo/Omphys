@@ -140,6 +140,40 @@ def test_model_geometry_mesh_and_study_forms(index: SchemaIndex, examples: Path)
     assert step["physics"].picks == "physics"
 
 
+CO_SIMULATION = """\
+co_simulation:
+  type: precice                 # the coupling library
+  study: steady
+  participant: Solid            # a key of the type: no form field
+  configuration: precice-config.xml
+  interfaces:
+    skin:
+      mesh: Solid-Mesh
+      physics: tissue
+      read: {Heat-Flux: {name: q_in, unit: W/m^2}}
+"""
+
+
+def test_the_co_simulation_block_has_a_node_and_survives_an_edit(
+    index: SchemaIndex, examples: Path, tmp_path: Path
+) -> None:
+    text = (examples / "bio" / "muscle_slab" / "model.yaml").read_text(encoding="utf-8")
+    path = tmp_path / "model.yaml"
+    path.write_text(text + CO_SIMULATION, encoding="utf-8")
+    document = ModelDocument.open(path)
+    fields = {spec.key for spec in form_at(index, document.data, ("co_simulation",)).fields}
+    assert {"type", "study", "step"} <= fields
+    before = document.data["co_simulation"]
+    apply_edit(document, index, ("name",), "renamed")
+    apply_edit(document, index, ("co_simulation", "step"), 2)
+    document.save()
+    saved = ModelDocument.open(path)
+    assert saved.data["name"] == "renamed"
+    assert dict(saved.data["co_simulation"]) == {**before, "step": 2}
+    assert "# the coupling library" in saved.text
+    assert "# a key of the type: no form field" in saved.text
+
+
 def test_every_example_node_has_a_form(index: SchemaIndex, examples: Path) -> None:
     from omphys_gui.model.outline import outline
 

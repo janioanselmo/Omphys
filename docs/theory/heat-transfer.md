@@ -255,11 +255,12 @@ time multiplies the unknown, so its terms go to Newton's method (one iteration);
 in a transient step SUPG is then off by default and refused if asked for. The run
 notes the largest cell Péclet number of the advection and whether SUPG is on.
 
-*Quadrature.* All the SUPG terms share one quadrature degree. The method is
-consistent because $r(T)$ vanishes for the exact solution, so its parts (transport,
-diffusion, storage, sources) must cancel at the same points; integrated with a
-degree each, they leave an error that can exceed the discretisation error at high
-Péclet numbers. UFL estimates the degree of an integrand by adding up its factors,
+*Quadrature.* All the volume terms share one quadrature degree, those tested with
+$v$ and those with $\tau \mathbf{u} \cdot \nabla v$. The method is consistent because
+$r(T)$ vanishes for the exact solution, so its parts (transport, diffusion, storage,
+sources) must cancel at the same points; integrated with a degree each, they leave
+an error that can exceed the discretisation error at high Péclet numbers.
+UFL estimates the degree of an integrand by adding up its factors,
 and counts every square root, quotient and hyperbolic tangent of $\tau$: $\tau$
 alone is estimated at 10 for a velocity linear in space and at 14 for a quadratic
 one. But $\tau$ is one smooth function of $\mathbf{u}$, $k$ and $\rho c_p$, so it counts
@@ -271,12 +272,13 @@ q_\tau = \begin{cases} 0 & \text{data constant on each cell} \\
 \max(q_{\mathbf{u}}, q_k, q_{\rho c_p}) + 2 & \text{otherwise,} \end{cases}
 $$
 
-where $q_i$ is UFL's estimate of the part $i$ of $r$ times $\mathbf{u} \cdot \nabla v$
-(and the weight $2 \pi r$), so sources, tables and expressions count their full
-degree. For a plane Poiseuille profile it is 8 with P1 and 10 with P2, where UFL
-estimates 18 and 20. The other terms keep UFL's degree, and so do the SUPG terms
-when the model gives `discretization.quadrature_degree` (which sets all of them) or
-when the residual reads the field of another physics.
+where $q_i$ is UFL's estimate of the part $i$ of $r$ times $v$ or
+$\mathbf{u} \cdot \nabla v$, whichever is larger (and the weight
+$2 \pi r$), so sources, tables and expressions count their full degree. For a plane Poiseuille profile it is 8 with P1 and 10 with P2, where UFL
+estimates 18 and 20. Curved cells (`mesh.geometric_order: 2`) add the degree of the
+Jacobian determinant, 2 in 2D and 3 in 3D, and the field of another physics counts
+with the degree of its own `discretization`. Boundary terms keep UFL's degree;
+`discretization.quadrature_degree`, when the model gives it, sets all of them.
 
 **Enthalpy flow.** With advection the run also reports, per named boundary,
 `enthalpy_flow` $= \int_\Gamma \rho c_p T \, \mathbf{u} \cdot \mathbf{n} \, ds$

@@ -200,7 +200,7 @@ def prepare_boundary_reactions(
     one = fem.Function(space)
     one.x.array[c::size] = 1.0  # 1, or the unit vector of the component
     form = context.form(residual)
-    parts = [_boundary_part(context, residual, name) for name in names]
+    parts = [boundary_part(context, residual, name) for name in names]
     prescribed = [None if p is None else context.form(ufl.action(p, one)) for p in parts]
 
     def evaluate() -> list[tuple[str, float]]:
@@ -275,7 +275,7 @@ def _component(space: Any, component: int | None) -> tuple[int, int]:
     return size, component
 
 
-def _boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> Any:
+def boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> Any:
     """Return the exterior-facet integrals of ``residual`` over the facets of a boundary.
 
     Integrals over the whole boundary (``ds`` without tags) are restricted to

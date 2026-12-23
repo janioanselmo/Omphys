@@ -90,6 +90,7 @@ _SECTIONS = (
     _Section("state_variables", "State variables", always=False, named=True),
     _Section("global_variables", "Global variables", always=False, named=True),
     _Section("events", "Events", always=False, named=True),
+    _Section("co_simulation", "Co-simulation", always=False, named=False),
     _Section("sweep", "Sweep", always=True, named=False),
     _Section("output", "Output", always=False, named=False),
     _Section("verification", "Verification", always=False, named=False),
