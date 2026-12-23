@@ -25,6 +25,9 @@ After adding or changing a file, regenerate the reference page
 uv run python scripts/materials_doc.py
 ```
 
+For a real fluid, `omphys fluid` writes the file from CoolProp, with its references
+(ADR 0059, `docs/how-to/use-real-fluid-properties.md`).
+
 `core/tests/unit/infrastructure/test_material_data.py` loads every file and checks
 units, ranges and references; property names must be those the physics read (the
 list is in the test).

@@ -423,3 +423,39 @@ def test_probes_and_region_integrals_read_both_fields(
     assert [m.value for m in means] == pytest.approx([DROP / 2] * 2, rel=1e-8)  # once per step
     value = next(float(v) for k, v in row.items() if k.startswith("pressure"))
     assert value == pytest.approx(DROP / 2, rel=1e-8)
+
+
+@pytest.mark.parametrize(("order", "tolerance"), [(1, 5e-2), (2, 1e-3)])
+def test_slip_on_a_curved_boundary(
+    order: int, tolerance: float, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """A ring turned by its outer wall, on a frictionless core, turns as a rigid body."""
+    source = (
+        "{primitive: annulus, inner_radius: 1 cm, outer_radius: 2 cm, center: [0 m, 0 m], "
+        "sides: {core: inner, rim: outer}}"
+    )
+    spin = 0.1  # 1/s
+    rim = (
+        "{type: wall, boundaries: rim, "
+        f'wall_velocity_x: {{expression: "-{spin}[1/s]*y"}}, '
+        f'wall_velocity_y: {{expression: "{spin}[1/s]*x"}}}}'
+    )
+    name = f"ring{order}"
+    text = _model(
+        name,
+        [rim, "{type: slip, boundaries: core}"],
+        "core, rim",
+        source,
+        extra="probes:\n  inside: {point: [1.2 cm, 0 cm]}\n  outside: {point: [1.8 cm, 0 cm]}",
+    )
+    text = text.replace("max_size: 0.0025 m", f"max_size: 0.0025 m, geometric_order: {order}")
+    report = run(write_model(name, text), shared_dir / name)
+    assert report.ok and report.result is not None, report.problems
+    found = {(p.field, p.probe): p for p in report.result.probes}
+    speed = {k: found["velocity", k].components[1][1] for k in ("inside", "outside")}
+    rise = found["pressure", "outside"].minimum - found["pressure", "inside"].minimum
+    exact = RHO * spin**2 * (0.018**2 - 0.012**2) / 2
+    errors = (speed["inside"] / (spin * 0.012) - 1, speed["outside"] / (spin * 0.018) - 1)
+    print(f"ring, cells of order {order}: speed {errors}, pressure {rise / exact - 1}")
+    assert max(map(abs, errors)) < tolerance
+    assert rise == pytest.approx(exact, rel=2 * tolerance)

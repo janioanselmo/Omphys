@@ -490,7 +490,7 @@ class SpeciesFenicsxFormulation:
         if advection is None or advection.factor == 0:
             return None
         u = advection.velocity
-        h = ufl.CellDiameter(context.mesh) / _degree_of(v)
+        h = context.cell_diameter / _degree_of(v)
         diffusivity = context.along(self._reference_diffusivity(context, setup), u)  # ADR 0048
         speed = ufl.sqrt(ufl.dot(u, u))
         peclet = speed * h / (2 * diffusivity)

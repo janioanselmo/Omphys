@@ -39,6 +39,11 @@ care there:
   only the axial component free for a rotated vector (:func:`_own_relation`);
 - a source node may itself follow others (a node of the axis, or a corner next
   to an interpolated point): it is replaced by what it follows (:func:`_resolved`);
+- a source node may have a prescribed value (meshes that do not match, or a
+  condition that touches only the source). ``dolfinx_mpc`` lifts the Dirichlet
+  values of the nodes of a cell, not those its slaves follow, so such a master
+  is left out of the constraint and its share, a known value, is carried by
+  :class:`_Offset`: ``u = w + g`` with ``w`` tied to the free masters only;
 - Dirichlet conditions win: their degrees of freedom are not made slaves; values
   prescribed on a target that contradict the constraint are reported in
   :attr:`PeriodicSpace.notes`.
@@ -139,6 +144,9 @@ class PeriodicSpace:
     """Manifest entry: constraints, slave degrees of freedom, masters, largest gap."""
     notes: list[str] = field(default_factory=list)
     """Warnings for the run report: Dirichlet values that contradict a constraint."""
+    offset: _Offset | None = None
+    """What the slaves receive from masters with prescribed values; ``None`` if no slave of
+    any process has one."""
 
     @property
     def space(self) -> Any:
@@ -157,6 +165,22 @@ class PeriodicSpace:
         out = fem.Function(self.original, name=u.name)
         copy_owned(out, u)
         return out
+
+    def refresh(self) -> None:
+        """Read the present Dirichlet values into :attr:`offset` (collective; before a solve)."""
+        if self.offset is not None:
+            self.offset.refresh()
+
+    def complete(self, u: Any, *, offset: bool = True) -> None:
+        """Set the slave values of ``u`` (on :attr:`space`) from its masters, after a solve.
+
+        ``offset=False`` leaves out the share of the prescribed masters, for a
+        field that is zero where the solution is prescribed.
+        """
+        self.mpc.homogenize(u)
+        self.mpc.backsubstitution(u)
+        if offset and self.offset is not None:
+            u.x.array[:] += self.offset.function.x.array
 
 
 def periodic_space(
@@ -249,6 +273,7 @@ def periodic_space(
     pairs = _pairs(dolfinx_mpc, where, space, tags, sides, diameter)
     prescribed = _Prescribed.of(space, forms.bcs)
     rows = _resolved(where, space, _rows(where, space, pairs, prescribed), len(sides))
+    rows, known = _split(space, rows, prescribed)
     mpc = dolfinx_mpc.MultiPointConstraint(space)
     mpc.add_constraint(space, *rows.arrays(space))
     mpc.finalize()
@@ -260,21 +285,30 @@ def periodic_space(
         "slave_dofs": count,
         "masters": "matching" if most <= 1 else "interpolated",
     }
-    notes = [
-        *_incoherent(where, space, pairs, prescribed),
-        *_follows_prescribed(where, space, rows, prescribed),
-    ]
-    return PeriodicSpace(mpc, space, entry, notes)
+    notes = _incoherent(where, space, pairs, prescribed)
+    offset = None if known is None else _Offset.of(mpc.function_space, space, known, forms.bcs)
+    return PeriodicSpace(mpc, space, entry, notes, offset)
 
 
 def constrained_linear_problem(
     forms: Any, periodic: PeriodicSpace, options: dict[str, Any], prefix: str
 ) -> Any:
-    """Return a ``dolfinx_mpc.LinearProblem`` for ``a(u, v) = L(v)`` on the constrained space."""
+    """Return a ``dolfinx_mpc.LinearProblem`` for ``a(u, v) = L(v)`` on the constrained space.
+
+    With an offset ``g`` (masters with prescribed values) it solves
+    ``a(w, v) = L(v) - a(g, v)``; :meth:`PeriodicSpace.complete` turns ``w``
+    into ``u = w + g``.
+    """
+    import ufl
+
     dolfinx_mpc = importlib.import_module("dolfinx_mpc")
+    load = forms.L
+    if periodic.offset is not None:
+        periodic.refresh()
+        load = load - ufl.action(forms.a, periodic.offset.function)
     return dolfinx_mpc.LinearProblem(
         forms.a,
-        forms.L,
+        load,
         periodic.mpc,
         bcs=list(forms.bcs),
         petsc_options=options,
@@ -283,20 +317,39 @@ def constrained_linear_problem(
 
 
 def constrained_nonlinear_problem(
-    residual: Any, u: Any, mpc: Any, bcs: list[Any], options: dict[str, Any], prefix: str
+    residual: Any,
+    u: Any,
+    periodic: PeriodicSpace,
+    bcs: list[Any],
+    options: dict[str, Any],
+    prefix: str,
 ) -> Any:
     """Return a ``dolfinx_mpc.NonlinearProblem`` (SNES) for ``F(u; v) = 0``.
 
-    ``u`` lives on ``mpc.function_space``; the residual's test function, and
+    ``u`` lives on ``periodic.space``; the residual's test function, and
     the Jacobian's trial function, on the formulation's space.
+
+    The library sets the slaves of ``u`` from their masters before every
+    evaluation, which would erase an offset ``g`` (masters with prescribed
+    values) stored in ``u``. The problem is therefore written for ``w``, with
+    ``F(w + g; v)``: while it is being solved ``u`` holds ``w``, and
+    :meth:`PeriodicSpace.complete` sets ``u = w + g`` afterwards.
     """
     import ufl
 
     dolfinx_mpc = importlib.import_module("dolfinx_mpc")
     [test] = residual.arguments()
+    if periodic.offset is not None:
+        residual = ufl.replace(residual, {u: u + periodic.offset.function})
     jacobian = ufl.derivative(residual, u, ufl.TrialFunction(test.ufl_function_space()))
     return dolfinx_mpc.NonlinearProblem(
-        residual, u, mpc, bcs=bcs, J=jacobian, petsc_options=options, petsc_options_prefix=prefix
+        residual,
+        u,
+        periodic.mpc,
+        bcs=bcs,
+        J=jacobian,
+        petsc_options=options,
+        petsc_options_prefix=prefix,
     )
 
 
@@ -327,16 +380,28 @@ class ConstrainedAssembly:
 
     Parameters
     ----------
-    mpc : Any
-        A finalised ``dolfinx_mpc.MultiPointConstraint``.
+    periodic : PeriodicSpace
+        The constraint and its space.
     """
 
-    def __init__(self, mpc: Any) -> None:
+    def __init__(self, periodic: PeriodicSpace) -> None:
         """Keep the constraint and a work function on its space."""
         from dolfinx import fem
 
-        self.mpc = mpc
-        self.work = fem.Function(mpc.function_space)
+        self.periodic = periodic
+        self.mpc = periodic.mpc
+        self.work = fem.Function(periodic.space)
+        self._action: Any = None  # a(g, v), compiled, and its vector
+        self._lift: Any = None
+
+    def lift_through(self, lhs: Any) -> None:
+        """Compile what :meth:`apply_lifting` needs of the UFL ``lhs`` of the steps."""
+        import ufl
+        from dolfinx import fem
+
+        if self.periodic.offset is not None:
+            self._action = fem.form(ufl.action(lhs, self.periodic.offset.function))
+            self._lift = self.create_vector()
 
     def create_vector(self) -> Any:
         """Create a PETSc vector of the constrained space (masters owned elsewhere as ghosts)."""
@@ -355,18 +420,31 @@ class ConstrainedAssembly:
         dolfinx_mpc.assemble_vector(form, self.mpc, vector)
 
     def apply_lifting(self, vector: Any, lhs: Any, bcs: list[Any]) -> None:
-        """Lift ``vector`` by the Dirichlet values through the constrained ``lhs``."""
+        """Lift ``vector`` by the present Dirichlet values through the constrained ``lhs``.
+
+        ``lhs`` is the compiled form given to :meth:`lift_through`, which
+        serves the part of the slaves that follow prescribed values.
+        """
         dolfinx_mpc = importlib.import_module("dolfinx_mpc")
         dolfinx_mpc.apply_lifting(vector, [lhs], [bcs], self.mpc)
+        if self.periodic.offset is None:
+            return
+        self.periodic.refresh()
+        self.assemble_vector(self._lift, self._action)
+        with vector.localForm() as local, self._lift.localForm() as lift:
+            local.axpy(-1.0, lift)
 
-    def assign(self, vector: Any, state: Any) -> None:
-        """Set the slaves of a solved ``vector`` from its masters; copy it into ``state``."""
+    def assign(self, vector: Any, state: Any, *, offset: bool = True) -> None:
+        """Set the slaves of a solved ``vector`` from its masters; copy it into ``state``.
+
+        ``offset`` as in :meth:`PeriodicSpace.complete`.
+        """
         from petsc4py import PETSc
 
         vector.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
         with vector.localForm() as local:
             self.work.x.array[:] = local.array_r
-        back_substitute(self.mpc, self.work)
+        self.periodic.complete(self.work, offset=offset)
         copy_owned(state, self.work)
 
 
@@ -381,12 +459,6 @@ def copy_owned(target: Any, source: Any) -> None:
     owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
     target.x.array[:owned] = source.x.array[:owned]
     target.x.scatter_forward()
-
-
-def back_substitute(mpc: Any, u: Any) -> None:
-    """Set the slave values of ``u`` from its masters (after a solve or an accepted iterate)."""
-    mpc.homogenize(u)
-    mpc.backsubstitution(u)
 
 
 @dataclass(slots=True)
@@ -628,6 +700,68 @@ class _Rows:
         )
 
 
+@dataclass(slots=True)
+class _Offset:
+    """The known part ``g`` of the slaves: what they receive from masters with prescribed values.
+
+    ``g[slave] = sum(coefficient * value[master])`` over the prescribed masters,
+    zero at every other degree of freedom. The values are read again at each
+    :meth:`refresh`, since they may depend on time.
+    """
+
+    function: Any
+    """``g``, on the constrained space."""
+    space: Any
+    """The formulation's space, which numbers the masters."""
+    rows: _Rows
+    """The relation to the prescribed masters."""
+    bcs: list[Any]
+
+    @classmethod
+    def of(cls, constrained: Any, space: Any, rows: _Rows, bcs: list[Any]) -> _Offset:
+        from dolfinx import fem
+
+        offset = cls(fem.Function(constrained), space, rows, list(bcs))
+        offset.refresh()
+        return offset
+
+    def refresh(self) -> None:
+        """Update :attr:`function` from the present values of the conditions (collective)."""
+        import numpy as np
+
+        rows, size = self.rows, self.space.dofmap.index_map_bs
+        _, value = _fetch(self.space, rows.master // size, _Prescribed.of(self.space, self.bcs))
+        share = rows.coefficient * value[np.arange(len(rows.master)), rows.master % size]
+        total = np.bincount(rows.row, weights=share, minlength=len(rows.slave))
+        # owned degrees of freedom have one number in both spaces; the ghosts follow
+        owned = rows.slave < self.space.dofmap.index_map.size_local * size
+        self.function.x.array[rows.slave[owned]] = total[owned]
+        self.function.x.scatter_forward()
+
+
+def _split(space: Any, rows: _Rows, prescribed: _Prescribed) -> tuple[_Rows, _Rows | None]:
+    """Separate the masters with prescribed values (collective).
+
+    Returns
+    -------
+    tuple
+        The relation to the free masters, of every slave, and the one to the
+        prescribed masters, ``None`` when no process has any.
+    """
+    import numpy as np
+
+    size = space.dofmap.index_map_bs
+    fixed, _ = _fetch(space, rows.master // size, prescribed)
+    known = fixed[np.arange(len(rows.master)), rows.master % size]
+    if not space.mesh.comm.allreduce(bool(known.any()), op=_or_op()):
+        return rows, None
+
+    def part(keep: Any) -> _Rows:
+        return _Rows(rows.slave, rows.row[keep], rows.master[keep], rows.coefficient[keep])
+
+    return part(~known), part(known)
+
+
 def _own_relation(factor: Any) -> list[dict[int, float]]:
     """Solve ``u = factor @ u`` at a node that is its own image, component by component.
 
@@ -801,31 +935,6 @@ def _incoherent(where: str, space: Any, pairs: _Pairs, prescribed: _Prescribed) 
             "nodes are free; the prescribed values are kept, and the field is not periodic there"
         )
     return notes
-
-
-def _follows_prescribed(where: str, space: Any, rows: _Rows, prescribed: _Prescribed) -> list[str]:
-    """Report free target nodes that follow a prescribed source node (collective).
-
-    ``dolfinx_mpc`` 0.11 lifts the Dirichlet values of the nodes of a cell, not
-    those its slaves follow, so the solution near such a node, and the
-    prescribed value itself, are only approximate. On matching meshes with a
-    condition that touches both sides alike there are none.
-    """
-    import numpy as np
-
-    size = space.dofmap.index_map_bs
-    known, _ = _fetch(space, rows.master // size, prescribed)
-    follows = known[np.arange(len(rows.master)), rows.master % size]
-    owned = rows.slave < space.dofmap.index_map.size_local * size
-    mine = int(np.count_nonzero(owned[np.unique(rows.row[follows])]))
-    count = int(space.mesh.comm.allreduce(mine, op=_sum_op()))
-    if not count:
-        return []
-    return [
-        f"{where}: {count} target degrees of freedom follow source nodes with prescribed values "
-        "(meshes that do not match, or a condition that touches only the source); the solution "
-        "is less accurate near them; mesh the two sides alike"
-    ]
 
 
 def _fetch(space: Any, nodes: Any, prescribed: _Prescribed) -> tuple[Any, Any]:

@@ -10,7 +10,6 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QDoubleValidator, QIntValidator
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -43,7 +42,7 @@ from omphys_gui.model.units import (
     unit_choices,
 )
 from omphys_gui.model.validation import Finding, field_findings, worst
-from omphys_gui.qt.panels import SEVERITY_MARKS
+from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox
 
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
@@ -168,7 +167,7 @@ class ChoiceEditor(FieldEditor):
 
     def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
         super().__init__(spec, parent)
-        self.combo = QComboBox(self)
+        self.combo = CompactBox(self)
         self.combo.setAccessibleName(spec.title)
         self._items: list[Any] = []
         if not spec.required:
@@ -248,6 +247,14 @@ class NamesEditor(FieldEditor):
         self.line.setText(", ".join(names))
         self._finished()
 
+    def add(self, names: Sequence[str]) -> None:
+        """Add several names, those already there kept as they are."""
+        before = names_of(self.line.text())
+        after = tuple(dict.fromkeys((*before, *names)))
+        if after != tuple(before):
+            self.line.setText(", ".join(after))
+            self._finished()
+
     def _fill_menu(self) -> None:
         self.menu.clear()
         chosen = set(names_of(self.line.text()))
@@ -274,7 +281,7 @@ class QuantityEditor(FieldEditor):
 
     def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
         super().__init__(spec, parent)
-        self.mode = QComboBox(self)
+        self.mode = CompactBox(self, 5)
         self.mode.setAccessibleName(self.tr("{0}: form").format(spec.title))
         self.mode.addItem(self.tr("value"), self.VALUE)
         if spec.varies_in:
@@ -286,7 +293,7 @@ class QuantityEditor(FieldEditor):
         if spec.default is not None:
             self.number.setPlaceholderText(str(spec.default))
         self.number.editingFinished.connect(self._finished)
-        self.unit = QComboBox(self)
+        self.unit = CompactBox(self, 4)
         self.unit.setEditable(True)
         self.unit.setAccessibleName(self.tr("{0}: unit").format(spec.title))
         for choice in unit_choices(spec.unit):
@@ -307,6 +314,7 @@ class QuantityEditor(FieldEditor):
         self.setToolTip(tip)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(3)
         row.addWidget(self.mode)
         row.addWidget(self.number, 2)
         row.addWidget(self.unit, 1)
@@ -542,6 +550,8 @@ class FormWidget(QWidget):
     def _rows(self, fields: list[FieldSpec]) -> QFormLayout:
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        # A long name goes above its field where the pane is narrow.
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         for spec in fields:
             if spec.kind is FieldKind.GROUP:
                 box = QGroupBox(spec.title, self)

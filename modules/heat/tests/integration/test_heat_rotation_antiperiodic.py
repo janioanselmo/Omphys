@@ -22,8 +22,14 @@ read them as differences to a mean.
    ``T = q0/(k alpha^2) (1 - cosh(alpha (y - H/2))/cosh(alpha H/2)) sin(alpha x + phi)``;
    and the decaying mode ``T = 10 exp(-lambda t) sin(alpha x + phi) sin(pi y / H)``,
    ``lambda = k (alpha^2 + (pi / H)^2) / (rho c_p)``.
-5. Meshes that do not match across a turn: interpolated masters, one of them on
-   the axis, itself constrained.
+5. Meshes that do not match across a turn, up to the outer corner: interpolated
+   masters, one of them on the axis, itself constrained, and one at the corner,
+   with a prescribed value that the first target nodes follow. A field
+   like that of 1 but with no flux through the cuts has its rates; with a flux,
+   P2 has lower ones, since interpolated values do not balance it facet by
+   facet. Also the first field times ``1 + t/1 s``, which backward Euler
+   (at the new time) and Crank-Nicolson step exactly, so that the errors are
+   those of the mesh while the prescribed values change at every step.
 6. Values prescribed at a corner against the constraint: a note in the report.
 
 Serial and ``mpirun -n 2``.
@@ -504,39 +510,31 @@ def test_analytic_decaying_antiperiodic_mode(write_model: Write, shared_dir: Pat
 
 
 def _uneven_pie(folder: Path, level: int) -> str:
-    """Write an unstructured 60 degree pie whose cuts have 6 and 8 divisions (rank 0).
+    """Write an unstructured 60 degree pie whose cuts have 8 and 11 divisions (rank 0).
 
-    They match for r > 0.75 m, so that no node follows the prescribed outer corner.
+    The first nodes of the target below the outer corner follow the source's
+    corner, where the temperature is prescribed.
     """
     from mpi4py import MPI
 
     path = folder / f"uneven_{level}.msh"
-    if MPI.COMM_WORLD.rank == 0:
+    if MPI.COMM_WORLD.rank == 0 and not path.exists():
         import gmsh
 
         gmsh.initialize()
         try:
             gmsh.option.setNumber("General.Terminal", 0)
             geo = gmsh.model.geo
-            ends = [
-                (r * math.cos(a), r * math.sin(a))
-                for a in (START, START + math.pi / 3)
-                for r in (0.75, 1.0)
-            ]
-            apex, a1, a2, b1, b2 = (
-                geo.addPoint(x, y, 0, 0.12 / level) for x, y in [(0.0, 0.0), *ends]
-            )
-            cut_a = [geo.addLine(apex, a1), geo.addLine(a1, a2)]
-            cut_b = [geo.addLine(apex, b1), geo.addLine(b1, b2)]
-            outer = geo.addCircleArc(a2, apex, b2)
-            loop = geo.addCurveLoop([*cut_a, outer, -cut_b[1], -cut_b[0]])
-            surface = geo.addPlaneSurface([loop])
+            ends = [(math.cos(a), math.sin(a)) for a in (START, START + math.pi / 3)]
+            apex, a, b = (geo.addPoint(x, y, 0, 0.12 / level) for x, y in [(0.0, 0.0), *ends])
+            cut_a, cut_b = geo.addLine(apex, a), geo.addLine(apex, b)
+            outer = geo.addCircleArc(a, apex, b)
+            surface = geo.addPlaneSurface([geo.addCurveLoop([cut_a, outer, -cut_b])])
             geo.synchronize()
-            for curves, inner in ((cut_a, 6), (cut_b, 8)):
-                gmsh.model.mesh.setTransfiniteCurve(curves[0], inner * level + 1)
-                gmsh.model.mesh.setTransfiniteCurve(curves[1], 2 * level + 1)
-            for name, tags in (("cut_a", cut_a), ("cut_b", cut_b), ("outer", [outer])):
-                gmsh.model.addPhysicalGroup(1, tags, name=name)
+            gmsh.model.mesh.setTransfiniteCurve(cut_a, 8 * level + 1)
+            gmsh.model.mesh.setTransfiniteCurve(cut_b, 11 * level + 1)
+            for name, tag in (("cut_a", cut_a), ("cut_b", cut_b), ("outer", outer)):
+                gmsh.model.addPhysicalGroup(1, [tag], name=name)
             gmsh.model.addPhysicalGroup(2, [surface], name="pie")
             gmsh.model.mesh.generate(2)
             gmsh.write(str(path))
@@ -546,26 +544,140 @@ def _uneven_pie(folder: Path, level: int) -> str:
     return path.name
 
 
-def test_non_matching_cuts(write_model: Write, shared_dir: Path) -> None:
+FLAT = (math.cos(3 * START), math.sin(3 * START))
+"""Cosine and sine parts of a field with its crests on the cuts: no flux crosses them."""
+SLOPED = (1.0, 1.0)
+"""Those of the field of 1, whose flux crosses the cuts."""
+
+
+def _harmonic(parts: tuple[float, float]) -> str:
+    """Return ``parts[0] Re z^3 + parts[1] Im z^3`` as an expression."""
+    c, s = parts
+    return f"({c!r}*({X}^3 - 3*{X}*{Y}^2) + {s!r}*(3*{X}^2*{Y} - {Y}^3))"
+
+
+def _load(parts: tuple[float, float], case: str) -> tuple[str, str]:
+    """Conductivity and heat source of ``T = size h r^2``, with ``size`` 10 K or growing."""
+    h = _harmonic(parts)
+    size, rate = (SIZE, 10) if case in GROWING else ("10", 0)
+    k, bend, slope = "1 W/(m*K)", "1", "0"
+    if case.endswith("newton"):
+        k = NONLINEAR[0]
+        bend = f"(1 + 0.01*{size}^2*{h}^2*{R2}^2)"
+        square = f"({9 * (parts[0] ** 2 + parts[1] ** 2)!r}*{R2}^4 + 16*{R2}*{h}^2)"
+        slope = f"0.02*{size}^3*{h}*{R2}*{square}"
+    return k, f"1[W/m^3]*({rate}*{h}*{R2} - {bend}*16*{size}*{h} - {slope})"
+
+
+SIZE = "(10*(1 + t/1[s]))"  # K, amplitude of the transient field
+GROWING = ("backward_euler", "crank_nicolson", "transient-newton")
+
+
+def _uneven_errors(
+    parts: tuple[float, float], degree: int, case: str, write_model: Write, folder: Path
+) -> list[tuple[float, float]]:
+    """Errors on three non-matching meshes; checks the values at the axis and the corners."""
     import ufl
 
+    k, source = _load(parts, case)
+    step, amplitude, size = STATIONARY, "10[K]", 10.0
+    if case in GROWING:
+        scheme = "crank_nicolson" if case == "crank_nicolson" else "backward_euler"
+        step = EULER.replace("backward_euler", scheme)
+        amplitude, size = f"{SIZE}*1[K]", 11.0  # K, at the end: 0.1 s
+    shape = f"{_harmonic(parts)}*{R2}"
+    corners = [(math.cos(a), math.sin(a)) for a in (START, START + math.pi / 3)]
+    inside = [(x * (1 - 1e-9), y * (1 - 1e-9)) for x, y in corners]
+    value = size * (parts[0] * FLAT[0] + parts[1] * FLAT[1])  # 13.6 K for 10 K and SLOPED
     errors = []
-    for level in (1, 2):
+    for level in (1, 2, 4):
+        name = f"uneven_{level}_{degree}_{case}"
         text = _model(
-            mesh=_uneven_pie(shared_dir, level),
+            mesh=_uneven_pie(folder, level),
             constraints=_turn(60, True),
-            outer=f"10[K]*{W}",
-            source=LINEAR[1],
+            k=k,
+            degree=degree,
+            outer=f"{amplitude}*{shape}",
+            source=source,
+            step=step,
         )
-        name = f"uneven_{level}"
-        uh, [record] = _solve(write_model(name, text), shared_dir / name)
+        if case in GROWING:
+            text = text.replace(
+                "temperature: 0 K", f'temperature: {{expression: "10[K]*{shape}"}}'
+            )
+        uh, [record] = _solve(write_model(name, text), folder / name)
         assert record["masters"] == "interpolated"
-        x, y = ufl.SpatialCoordinate(uh.function_space.mesh)
-        h = x**3 - 3 * x * y**2 + 3 * x**2 * y - y**3
-        errors.append(_errors(uh, 10 * h * (x**2 + y**2), 2))
         assert abs(_values(uh, [(0.0, 0.0)])).max() < 1e-12
-    print(f"antiperiodic pie, non-matching cuts: {errors}")
-    assert errors[1][0] < errors[0][0] / 4  # at least second order in h
+        assert _values(uh, inside)[:, 0] == pytest.approx([value, -value], abs=1e-6)
+        x, y = ufl.SpatialCoordinate(uh.function_space.mesh)
+        h = parts[0] * (x**3 - 3 * x * y**2) + parts[1] * (3 * x**2 * y - y**3)
+        errors.append(_errors(uh, size * h * (x**2 + y**2), degree))
+    return errors
+
+
+@pytest.mark.parametrize(
+    ("degree", "case"),
+    [
+        (1, "stationary"),
+        (2, "stationary"),
+        (2, "stationary-newton"),
+        (2, "backward_euler"),
+        (2, "crank_nicolson"),
+        (2, "transient-newton"),
+    ],
+)
+def test_non_matching_cuts(degree: int, case: str, write_model: Write, shared_dir: Path) -> None:
+    errors = _uneven_errors(FLAT, degree, case, write_model, shared_dir)
+    l2, h1 = _rates(errors, 2)
+    print(f"non-matching cuts, {case}, P{degree}: L2 {l2:.3f}, H1 {h1:.3f}, {errors}")
+    assert l2 > degree + 1 - 0.25, errors
+    assert h1 > degree - 0.25, errors
+
+
+def test_non_matching_cuts_through_the_continuation(
+    write_model: Write, shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Newton's method cut short falls back to pseudo-time and reaches the same field."""
+    from omphys.infrastructure.fenicsx.nonlinear import _PseudoTransient
+
+    marches: list[bool] = []
+    march = _PseudoTransient.march
+
+    def recorded(self: Any, newton: Any, done: Any) -> bool:
+        marches.append(march(self, newton, done))
+        return marches[-1]
+
+    monkeypatch.setattr(_PseudoTransient, "march", recorded)
+    k, source = _load(FLAT, "stationary-newton")
+    fields = []
+    for name, limit in (("direct", 50), ("short", 3)):
+        text = _model(
+            mesh=_uneven_pie(shared_dir, 1),
+            constraints=_turn(60, True),
+            k=k,
+            outer=f"10[K]*{_harmonic(FLAT)}*{R2}",
+            source=source,
+            step=STATIONARY.replace("1e-12", f"1e-12, max_iterations: {limit}"),
+        )
+        uh, _ = _solve(write_model(f"march_{name}", text), shared_dir / f"march_{name}")
+        fields.append(uh.x.array.copy())
+    assert marches == [True]
+    assert fields[1] == pytest.approx(fields[0], abs=1e-8)
+
+
+@pytest.mark.parametrize("degree", [1, 2], ids=["p1", "p2"])
+def test_non_matching_cuts_crossed_by_a_flux(
+    degree: int, write_model: Write, shared_dir: Path
+) -> None:
+    """Interpolating the source's values does not balance the flux facet by facet.
+
+    That leaves an error of its own, of a lower order than P2's, whatever is prescribed.
+    """
+    errors = _uneven_errors(SLOPED, degree, "stationary", write_model, shared_dir)
+    l2, h1 = _rates(errors, 2)
+    print(f"non-matching cuts with flux, P{degree}: L2 {l2:.3f}, H1 {h1:.3f}, {errors}")
+    assert l2 > (1.75 if degree == 1 else 1.25), errors
+    assert h1 > 0.75, errors
 
 
 # -- 6: values against the constraint ---------------------------------------------------------

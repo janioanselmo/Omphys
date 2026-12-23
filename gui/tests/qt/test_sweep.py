@@ -58,7 +58,7 @@ def window(
     shutil.copytree(examples / "thermal" / "wall_sweep", folder)
     main = MainWindow(
         schema=complete_schema,
-        engine_settings=EngineSettings(use_engine_file=False, mode="native"),
+        engine_settings=EngineSettings(use_engine_file=False, mode="native", jobs=1),
         render_3d=False,
     )
     main.auto_preview = False
@@ -230,6 +230,23 @@ def test_failed_points_stay_with_their_message(
     assert window.view_tabs.currentWidget() is panel
     panel.open_point(panel.points[1])
     assert window.results_view.field_box.count() == 1  # this one was written with vtk
+
+
+def test_several_points_at_once(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("omphys_gui.model.run.os.cpu_count", lambda: 8)
+    window.engine_settings = EngineSettings(
+        use_engine_file=False, mode="native", jobs=3, processes=2
+    )
+    window.run_popen = engine(tmp_path, "wall_sweep")
+    assert window.run_model()
+    qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
+    command = window.run_popen.seen[0]  # type: ignore[attr-defined]
+    assert command == [
+        *("omphys", "sweep", "model.yaml", "--progress", "jsonl"),
+        *("--jobs", "3"),  # and no mpirun: the engine refuses both
+    ]
 
 
 def test_a_sweep_that_stops_keeps_its_points(

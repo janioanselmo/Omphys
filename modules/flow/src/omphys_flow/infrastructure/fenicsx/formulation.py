@@ -156,7 +156,7 @@ class FlowFenicsxFormulation:
         bcs, weak = self._essential(context, setup, V)
         if weak:
             ds = context.ds(weak)
-            h = ufl.CellDiameter(context.mesh)
+            h = context.cell_diameter
             normal_u, normal_v = ufl.dot(u, n), ufl.dot(v, n)
 
             def stretch(w: Any) -> Any:
@@ -375,6 +375,8 @@ class FlowFenicsxFormulation:
         straight = bool(aligned.any(axis=1).all())
         if not mesh.comm.allreduce(straight, op=MPI.LAND):
             return None
+        if mesh.geometry.cmaps[0].degree > 1 and _curved_off_axis(context, name):
+            return None  # cell_normals sees the vertices only (mesh.geometric_order: 2)
         return [facets[aligned[:, axis]] for axis in range(size)]
 
     # --------------------------------------------------------- pressure level
@@ -519,6 +521,17 @@ def _mean_normal(context: FenicsxContext, name: Identifier) -> tuple[list[float]
     if area == 0:
         return [0.0] * len(n), area
     return [_integral(context, n[i] * ds) / area for i in range(len(n))], area
+
+
+def _curved_off_axis(context: FenicsxContext, name: Identifier) -> bool:
+    """Whether the normal leaves the coordinate axes somewhere on a boundary."""
+    import ufl
+
+    n = ufl.FacetNormal(context.mesh)
+    tags = context.exterior_subdomain(name)
+    ds = ufl.Measure("ds", domain=context.mesh, subdomain_data=tags[1])(tags[0])
+    off = _integral(context, (1 - sum(n[i] ** 4 for i in range(len(n)))) * ds)
+    return abs(off) > FLAT * _integral(context, ufl.dot(n, n) * ds)
 
 
 def _mean(context: FenicsxContext, function: Any) -> float:

@@ -29,8 +29,9 @@ from omphys.infrastructure.gmsh.common import GmshPlan, model_tags
 from omphys.infrastructure.gmsh.mesher import builder_for
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
 
-_NODES = {15: 1, 1: 2, 2: 3, 4: 4}
-"""Gmsh first-order simplex element types (point, line, triangle, tetrahedron) and their nodes."""
+_NODES = {15: (1, 1), 1: (2, 2), 2: (3, 3), 4: (4, 4), 8: (3, 2), 9: (6, 3), 11: (10, 4)}
+"""Nodes and vertices of Gmsh's simplex element types: point, line, triangle and tetrahedron,
+then the second-order line, triangle and tetrahedron (their vertices come first)."""
 
 _Cell = tuple[tuple[int, ...], int, int, int, int, int]
 """Gmsh node tags, entity dimension, entity tag, region, boundary and interface tags."""
@@ -103,15 +104,15 @@ def _pairs(model: SimulationModel, restricted: Iterable[str]) -> dict[frozenset[
 
 
 def _elements(gmsh: Any, dim: int, tag: int) -> list[tuple[int, ...]]:
-    """Node tags of the first-order simplices of an entity."""
+    """Node tags of the vertices of the simplices of an entity (second-order ones too)."""
     found: list[tuple[int, ...]] = []
     types, _, nodes = gmsh.model.mesh.getElements(dim, tag)
     for kind, flat in zip(types, nodes, strict=True):
-        size = _NODES.get(int(kind))
-        if size is None:
+        if int(kind) not in _NODES:
             continue
+        size, vertices = _NODES[int(kind)]
         values = [int(n) for n in flat]
-        found.extend(tuple(values[i : i + size]) for i in range(0, len(values), size))
+        found.extend(tuple(values[i : i + vertices]) for i in range(0, len(values), size))
     return found
 
 
