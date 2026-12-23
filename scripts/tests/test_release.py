@@ -2,6 +2,7 @@
 
 import importlib
 import importlib.util
+import shutil
 import sys
 from pathlib import Path
 
@@ -19,16 +20,59 @@ def test_repository_is_ready_to_release() -> None:
     assert release.check() == []
 
 
+@pytest.fixture
+def copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The files ``check`` and ``bump`` use, in a folder that can be changed."""
+    files = ["pyproject.toml", "LICENSE", "CITATION.cff"]
+    files += [relative for relative, _ in release.ADDON_VERSION_FILES]
+    for folder in {*release.PACKAGES, *release.workspace_members()}:
+        files += [f"{folder}/{name}" for name in ("pyproject.toml", "LICENSE", "README.md")]
+    files += [p.manifest.relative_to(release.ROOT) for p in release.packages() if p.manifest]
+    for file in map(Path, files):
+        if (release.ROOT / file).is_file():
+            (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(release.ROOT / file, tmp_path / file)
+    monkeypatch.setattr(release, "ROOT", tmp_path)
+    monkeypatch.setattr(release, "CITATION", tmp_path / "CITATION.cff")
+    return tmp_path
+
+
+@pytest.mark.parametrize("version", ["1.0.2", "1.1.0", "2.3.4"])
+def test_a_bumped_version_can_be_released(copy: Path, version: str) -> None:
+    release.bump(version)
+    assert release.check(f"v{version}") == []
+    assert release.current_range() == release.compatible_range(version)
+
+
+def test_a_release_that_accepts_older_packages_is_refused(copy: Path) -> None:
+    """The GUI of 1.0.2 may call what the core gained in 1.0.2: 1.0.1 must not satisfy it."""
+    release.bump("1.0.2")
+    for file in ("gui/pyproject.toml", "modules/heat/src/omphys_heat/manifest.py"):
+        path = copy / file
+        text = path.read_text(encoding="utf-8")
+        assert ">=1.0.2,<2" in text
+        path.write_text(text.replace(">=1.0.2,<2", ">=1.0,<2"), encoding="utf-8")
+    problems = release.check("v1.0.2")
+    assert len(problems) == 3
+    assert any("must be omphys-runner>=1.0.2,<2" in p for p in problems)
+    assert any("core_compatibility must be '>=1.0.2,<2'" in p for p in problems)
+
+
 def test_tag_must_match_the_version() -> None:
     version = release.packages()[0].version
-    assert release.check(f"v{version}") == []
+    assert not any("tag" in p for p in release.check(f"v{version}"))
     assert any("does not match" in p for p in release.check("v99.0.0"))
     assert any("is not vX.Y.Z" in p for p in release.check("99.0.0"))
 
 
 @pytest.mark.parametrize(
     ("version", "expected"),
-    [("0.1.0", ">=0.1,<0.2"), ("0.12.3", ">=0.12,<0.13"), ("1.4.2", ">=1.4,<2")],
+    [
+        ("0.1.0", ">=0.1,<0.2"),
+        ("0.12.3", ">=0.12.3,<0.13"),
+        ("1.4.0", ">=1.4,<2"),
+        ("1.4.2", ">=1.4.2,<2"),
+    ],
 )
 def test_compatible_range(version: str, expected: str) -> None:
     assert release.compatible_range(version) == expected
@@ -47,7 +91,7 @@ def test_installed_manifests_match_the_packages() -> None:
             continue
         module = importlib.import_module(package.name.replace("-", "_") + ".manifest")
         assert module.MANIFEST.version == package.version
-        assert module.MANIFEST.core_compatibility == release.compatible_range(package.version)
+        assert module.MANIFEST.core_compatibility == release.current_range()
 
 
 def test_relative_readme_links_are_found() -> None:
