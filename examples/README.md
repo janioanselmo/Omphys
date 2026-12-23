@@ -14,8 +14,11 @@ and a short README explaining what it shows.
 | [`thermal/radiant_oven`](thermal/radiant_oven/README.md) | Surface-to-surface radiation: a heater radiating to a load in a closed cavity, one patch per facet; the net radiation balances the heater's power. |
 | [`thermal/wall_sweep`](thermal/wall_sweep/README.md) | A parametric sweep (`omphys sweep`): the steel wall for 3 conductivities x 4 thicknesses, the thickness driving geometry, mesh and probe; `sweep.csv` against the closed form at all 12 points. |
 | [`thermal/fin_sweep`](thermal/fin_sweep/README.md) | A sweep of the heat transfer coefficient on an aluminium fin (5 points): tip temperature and heat flow through the base against the fin formula with a convective tip. |
+| [`thermal/circuit_board`](thermal/circuit_board/README.md) | A 2 W component on a printed circuit board that conducts 67 times better in its plane than through it (`principal` conductivity, ADR 0048): temperatures against a double cosine series. |
+| [`thermal/angle_ply_laminate`](thermal/angle_ply_laminate/README.md) | A ±45° carbon/epoxy laminate, one material in two orientations: effective conductivity and free-edge temperatures against the closed form. |
 | [`electric/busbar`](electric/busbar/README.md) | Stationary electric currents in a copper busbar with 10 mV between its ends: the boundary `current` against Ohm's law (R = L/(σA)). |
 | [`electric/busbar_joint`](electric/busbar_joint/README.md) | Two copper bars from a STEP file joined with an electrical contact resistance: the potential jumps at the joint; current and `contact_power` against resistances in series. |
+| [`electric/capacitor_fringing`](electric/capacitor_fringing/README.md) | Electrostatics of two metal discs in air (axisymmetric): the fringing field adds 41 % to the parallel-plate capacitance; capacitance matrix and the force between the discs. |
 | [`solid/cantilever`](solid/cantilever/README.md) | Linear elastic steel cantilever in plane stress (P2): tip deflection against Euler-Bernoulli, reaction force at the clamp, von Mises stress. |
 | [`solid/cantilever_modes`](solid/cantilever_modes/README.md) | Natural frequencies of a 3D steel cantilever (P2, `eigenfrequency` step): the first bending pairs against Euler-Bernoulli, mode shapes as an XDMF series indexed by mode number. |
 | [`species/reactive_channel`](species/reactive_channel/README.md) | Steady transport along a channel with plug flow, dispersion and first-order decay, SUPG on (the default): outlet concentration and molar flows against the closed form. |
@@ -32,6 +35,9 @@ and a short README explaining what it shows.
 uv run omphys validate examples/thermal/copper_slab/model.yaml
 omphys run examples/electric/busbar/model.yaml        # electric currents: 298 A for 10 mV
 omphys run examples/electric/busbar_joint/model.yaml  # contact resistance: 186.7 A, 0.697 W in the joint
+omphys run examples/electric/capacitor_fringing/model.yaml  # electrostatics: 0.978 pF, 3.79 uN between the discs
+omphys run examples/thermal/circuit_board/model.yaml  # anisotropic board: 66.6 degC at the component
+omphys run examples/thermal/angle_ply_laminate/model.yaml  # +-45 degree laminate: k_eff = 1.956 W/(m*K)
 omphys run examples/solid/cantilever/model.yaml       # linear elasticity: 0.160 mm at the tip
 omphys run examples/solid/cantilever_modes/model.yaml # natural frequencies: 40.8 Hz (twice)
 omphys run examples/species/reactive_channel/model.yaml  # species: c = 0.3686 mol/m^3 at the outlet
