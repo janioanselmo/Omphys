@@ -851,11 +851,18 @@ class EventDoc(_Strict):
 # --------------------------------------------------------------------------- co-simulation
 
 
-class ExternalFieldDoc(_Strict):
-    """A field another program gives (ADR 0053): its ``name`` for the conditions, its ``unit``."""
+class ExternalFieldDoc(BaseModel):
+    """A field another program gives (ADR 0053): its ``name`` for the conditions, its ``unit``.
+
+    A ``vector`` gives one field per coordinate: ``t`` is ``t_x``, ``t_y`` (and ``t_z``).
+    Every other key depends on the type of the co-simulation.
+    """
+
+    model_config = ConfigDict(extra="allow", frozen=True)
 
     name: str
     unit: str
+    vector: bool = False
 
 
 class CoSimulationInterfaceDoc(BaseModel):

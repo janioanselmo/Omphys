@@ -717,7 +717,13 @@ class _Converter:
             self.problems.append(Problem(msg, where))
         kind = self.attempt((*where, "type"), self.co_simulation_type, block.type)
         interfaces = [
-            self.attempt((*where, "interfaces", name), _co_simulation_interface, name, item)
+            self.attempt(
+                (*where, "interfaces", name),
+                _co_simulation_interface,
+                name,
+                item,
+                Space(doc.geometry.space),
+            )
             for name, item in block.interfaces.items()
         ]
         for interface in interfaces:
@@ -1504,13 +1510,26 @@ def _model_property(name: str, value: PropertyDoc | QuantityText) -> Property:
     return to_property(name, doc, default_reference=MODEL_REFERENCE_KEY)
 
 
-def _co_simulation_interface(name: str, doc: CoSimulationInterfaceDoc) -> CoSimulationInterface:
+def _co_simulation_interface(
+    name: str, doc: CoSimulationInterfaceDoc, space: Space
+) -> CoSimulationInterface:
     """Read what the core knows of an interface of a co-simulation (ADR 0053)."""
+    reads: list[ExternalField] = []
+    for field in doc.read.values():
+        if field.vector and space is Space.LINE:
+            msg = f"{field.name}: a 1d model has no vectors"
+            raise InvariantViolationError(msg)
+        names = (
+            [f"{field.name}_{axis}" for axis in space.coordinates]
+            if field.vector
+            else [field.name]
+        )
+        reads.extend(ExternalField(Identifier(n), field.unit) for n in names)
     return CoSimulationInterface(
         Identifier(name),
         Identifier(doc.physics),
         tuple(Identifier(b) for b in doc.boundaries or [name]),
-        tuple(ExternalField(Identifier(f.name), f.unit) for f in doc.read.values()),
+        tuple(reads),
     )
 
 
