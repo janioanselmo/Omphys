@@ -375,7 +375,8 @@ def solve_modes(
         nonlinear terms outside a buckling or prestressed step, or whose
         stiffness or tangent is not symmetric (e.g. convection); a buckling or
         prestressed step of a linear physics without a geometric stiffness,
-        without a previous solution, with an antiperiodic constraint, or (buckling) of an unsupported body; or if the solver fails.
+        without a previous solution, with an antiperiodic constraint, or
+        (buckling) of an unsupported body; or if the solver fails.
     """
     import ufl
     from dolfinx import fem

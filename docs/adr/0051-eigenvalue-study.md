@@ -328,7 +328,8 @@ with or without its null-pivot detection (compared on several meshes and units).
 steps. The transient side (generalized-α, with `d_a` as its damping form) is left for a
 later PR and stays refused by `omphys validate`. Every eigenvalue step now checks the
 symmetry of its matrix, not only those that take a tangent: a linear operator with
-convection was given to the symmetric solver, which returned wrong rates without a warning.
+convection was given to the symmetric solver, which returned wrong rates (10 % off on a 1D
+case with a cell Péclet number of 0.025) with large residuals and no warning.
 
 ## Alternatives considered
 
