@@ -487,6 +487,27 @@ The package `modules/cosim` gives the type `precice`, and the model file the blo
   second half alone, as at first, left the water of `stirred_tank` 0.056 K from the exact
   solution instead of 0.019 K.
 
+### PR 5, 2026-12-23: solids with inertia (plan)
+
+`WindowMarch` also drives the generalized-alpha marches (ADR 0028), linear and Newton, with
+fixed and adaptive steps.
+
+1. **Checkpoint.** A window that is solved again needs $u$, $\dot u$, $\ddot u$ and the running
+   totals of the energy balance. Velocity, acceleration and totals become one more state
+   variable of the march, so the outputs of a step also see its own.
+2. **Data read.** Nothing new: the loads are evaluated at $t_{n+1-\alpha_f}$ and the prescribed
+   values at $t_{n+1}$, by the time constant that the external fields already follow.
+3. **Force written:** the balance of the interface nodes at the end of the step,
+   $r_{n+1} = M a_{n+1} + C v_{n+1} + K u_{n+1} - F(t_{n+1})$, and not that of
+   $t_{n+1-\alpha_f}$: a partner with another time scheme expects the force of the end of the
+   window. For a linear solid with $\rho_\infty = 1$ ($\alpha_m = \alpha_f$) the mean of two
+   such balances is the balance the scheme solves, so two halves give the discrete problem of
+   the whole. Below 1 there is a difference, proportional to $\alpha_f - \alpha_m$ and to the
+   change of the acceleration of the interface nodes in the step.
+4. **Tests:** the loopback participant against the built-in condition, with repeated windows
+   bit for bit; two halves of a bar in longitudinal vibration against one run of the whole.
+5. **Out of it:** writing the velocity or the acceleration; contact interfaces; events.
+
 ## Open questions (for the author)
 
 Answered by the author on 2026-12-13: all seven recommendations accepted, and they are now
