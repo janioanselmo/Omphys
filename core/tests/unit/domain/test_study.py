@@ -11,6 +11,7 @@ from omphys.domain.study import (
     EigenStep,
     Eigenvalue,
     LinearSolver,
+    LineSearch,
     Normalization,
     Prestress,
     SolverSettings,
@@ -76,6 +77,7 @@ def test_solver_settings_defaults() -> None:
     settings = SolverSettings()
     assert settings.linear_solver is LinearSolver.DIRECT
     assert settings.max_iterations == 25
+    assert settings.line_search is LineSearch.BACKTRACKING
     assert settings.absolute_tolerance is None  # Newton's absolute test is off (ADR 0029)
     assert settings.absolute_floor == 1e-10
     assert SolverSettings(absolute_tolerance=1e-14).absolute_floor == 1e-14

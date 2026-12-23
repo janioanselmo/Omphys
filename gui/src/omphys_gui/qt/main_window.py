@@ -65,7 +65,7 @@ from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, re
 from omphys_gui.model.run import EngineSettings, RunProgress, runner_config, sweep_plan
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.sweep import FAILED
-from omphys_gui.model.uq import UQ_FILE, create_study, open_study, runs_of
+from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
     Finding,
     Severity,
@@ -84,14 +84,14 @@ from omphys_gui.qt.panels import (
     SettingsPanel,
     monospace,
 )
-from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments, study_arguments
+from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor
 from omphys_gui.qt.uq import StudyPanel
 from omphys_gui.qt.workers import PreviewWorker, SchemaLoader, ValidationWorker
 from omphys_gui.view3d.results_widget import ResultsView
 from omphys_gui.view3d.widget import GeometryView
-from omphys_runner import OutputLine, RunOutcome, engine_file
+from omphys_runner import OutputLine, RunOutcome, engine_file, progress_arguments
 from omphys_runner.engine import host_path
 from omphys_runner.progress import ProgressEvent, RunError, RunWarning
 
@@ -1434,8 +1434,9 @@ class MainWindow(QMainWindow):
             return False
         if study.modified and not self.save_study():
             return False
-        jobs, processes = sweep_plan(self.engine_settings, runs_of(study))
-        arguments = study_arguments(study.path, jobs)
+        jobs, processes = sweep_plan(self.engine_settings, self.study_panel.runs)
+        extra = ["--jobs", str(jobs)] if jobs > 1 else []
+        arguments = progress_arguments("uq", study.path.name, extra=extra)
         return self._start(arguments, study.path.parent, jobs, processes, self.study_panel)
 
     def _show_study(self, study: ModelDocument) -> None:

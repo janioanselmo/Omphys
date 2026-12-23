@@ -698,6 +698,7 @@ class FenicsxSolverBackend:
         if newton.solves:
             info["newton_iterations"] = newton.iterations
             info["newton_strategy"] = newton.strategy
+            info["newton_line_search"] = newton.line_search
         if nonlinear_storage:
             info["nonlinear_storage"] = nonlinear_storage
         if couplings:
