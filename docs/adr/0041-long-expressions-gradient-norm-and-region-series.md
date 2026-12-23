@@ -165,4 +165,6 @@ keeps, unchanged, the values at the end of the step. Decisions:
   rejected adaptive step or a repeated time window (ADR 0053) leaves no row.
 - The initial instant has no row, since no step ends there; a quasi-static physics is
   solved there and has one.
-- Off by default: one evaluation can cost as much as a time step.
+- Off by default. With the forms compiled once, one evaluation on a 3D heat model (747 to
+  72 000 cells) took about 0.7 of a linear time step and 2 % to 6 % of a nonlinear one;
+  compiling them again each time took 0.3 s to 0.6 s.
