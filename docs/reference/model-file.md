@@ -918,6 +918,15 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
+| `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
+
+`line_search: basic` is for a run that stops with "the backtracking line search
+found no step that lowers the residual", or that runs out of iterations with
+the residual hardly falling, as with fast reactions close to equilibrium. It has no protection against a step that makes things worse, so
+some problems that converge by default fail with it (surface radiation from a
+bad start). It applies to every Newton solve of the step: one physics, coupled
+groups (`segregated` and `monolithic`) and the continuation. The manifest
+records it in `engine.newton_line_search`.
 
 Without `absolute_tolerance`, Newton's method has no absolute test (ADR 0029):
 it stops when the residual has fallen by `relative_tolerance` or when its step
