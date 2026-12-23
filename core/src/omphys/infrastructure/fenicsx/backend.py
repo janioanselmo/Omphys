@@ -877,7 +877,7 @@ class FenicsxSolverBackend:
         if matrices is not None:
             matrices.extend(context.matrices)
         periodic = periodic_space(model, context, setup, forms)  # None without constraints
-        constraint = None if periodic is None else periodic.mpc
+        constraint = periodic
         unknown = fem.Function(
             forms.space if periodic is None else periodic.space, name=forms.field_name
         )
@@ -2083,6 +2083,7 @@ def _solve_linear(
         msg = f"linear solver did not converge (PETSc reason {reason})"
         raise SimulationError(msg)
     if periodic is not None:
+        periodic.complete(uh)
         uh = periodic.restore(uh)
     uh.name = forms.field_name
     return uh

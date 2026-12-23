@@ -18,6 +18,13 @@ vector physics that exercises it. Plane strain, ``E = 10 Pa``, ``nu = 0.3``.
    strain is not reversed by reversing the displacement, so there the full
    circle has no such symmetry.)
 3. A condition on one component where the rotation mixes two is refused.
+4. The MMS of 1 on cuts that do not match, up to the outer corner, whose prescribed
+   displacement the first target nodes follow: P1, the same rates (P2 has lower ones
+   there, see the heat tests). Static; and
+   times ``1 + t/1 s``, which generalized-alpha steps exactly (no acceleration),
+   with prescribed values that change at every step, by the linear stepper and by
+   Newton's method (a neo-Hookean solid with displacements 1e-6 times smaller,
+   where it is linear).
 
 Serial and ``mpirun -n 2``.
 """
@@ -282,18 +289,36 @@ def _model(**changes: Any) -> str:
 
 # -- 1: MMS --------------------------------------------------------------------------------
 
+EXACT = [f"({p}*{R2} + {q})" for p, q in zip(_times(A, SQUARE), _times(C, FOURTH), strict=True)]
+LOAD = -(12 * MU * A + (LAM + MU) * (24 * C.conjugate() + 6 * A))
+
+
+def _field(domain: Any) -> Any:
+    """Return the exact displacement of the MMS, in UFL."""
+    import ufl
+
+    x, y = ufl.SpatialCoordinate(domain)
+    square = (x**2 - y**2, -2 * x * y)
+    fourth = (x**4 - 6 * x**2 * y**2 + y**4, 4 * x**3 * y - 4 * x * y**3)
+    r2 = x**2 + y**2
+    return ufl.as_vector(
+        [
+            (A.real * square[0] - A.imag * square[1]) * r2
+            + C.real * fourth[0]
+            - C.imag * fourth[1],
+            (A.imag * square[0] + A.real * square[1]) * r2
+            + C.imag * fourth[0]
+            + C.real * fourth[1],
+        ]
+    )
+
 
 @pytest.mark.parametrize("degree", [1, 2], ids=["p1", "p2"])
 @pytest.mark.parametrize("antiperiodic", [False, True], ids=["periodic", "antiperiodic"])
 def test_mms_on_a_sector_with_its_apex(
     antiperiodic: bool, degree: int, write_model: Write, shared_dir: Path
 ) -> None:
-    import ufl
-
     angle = 60 if antiperiodic else 120
-    first, second = _times(A, SQUARE), _times(C, FOURTH)
-    exact = [f"{p}*{R2} + {q}" for p, q in zip(first, second, strict=True)]
-    load = -(12 * MU * A + (LAM + MU) * (24 * C.conjugate() + 6 * A))
     errors = []
     for level in (1, 2, 4):
         n = level * (8 if degree == 1 else 4)
@@ -302,25 +327,11 @@ def test_mms_on_a_sector_with_its_apex(
             mesh=_pie(shared_dir, name, math.radians(angle), 1, n, n * angle // 60, 0),
             constraints=_turn(angle, antiperiodic),
             degree=degree,
-            conditions=_prescribed("outer", *exact),
-            force=_force(*_times(load, SQUARE)),
+            conditions=_prescribed("outer", *EXACT),
+            force=_force(*_times(LOAD, SQUARE)),
         )
         uh, [record] = _solve(write_model(name, text), shared_dir / name)
-        x, y = ufl.SpatialCoordinate(uh.function_space.mesh)
-        square = (x**2 - y**2, -2 * x * y)
-        fourth = (x**4 - 6 * x**2 * y**2 + y**4, 4 * x**3 * y - 4 * x * y**3)
-        r2 = x**2 + y**2
-        field = ufl.as_vector(
-            [
-                (A.real * square[0] - A.imag * square[1]) * r2
-                + C.real * fourth[0]
-                - C.imag * fourth[1],
-                (A.imag * square[0] + A.real * square[1]) * r2
-                + C.imag * fourth[0]
-                + C.real * fourth[1],
-            ]
-        )
-        errors.append(_errors(uh, field, degree))
+        errors.append(_errors(uh, _field(uh.function_space.mesh), degree))
         assert record["masters"] == "matching"
         assert record["slave_dofs"] == 2 * n * degree  # every node of the cut but the outer corner
         assert abs(_values(uh, [(0.0, 0.0)])).max() < 1e-14
@@ -422,3 +433,85 @@ def test_one_prescribed_component_that_the_rotation_mixes_is_refused(
     )
     with pytest.raises(SimulationError, match="prescribes only some components"):
         _solve(write_model("mixed", text), shared_dir / "mixed")
+
+
+# -- 4: meshes that do not match ---------------------------------------------------------------
+
+
+def _uneven_pie(folder: Path, level: int) -> str:
+    """Write an unstructured 60 degree pie whose cuts have 8 and 11 divisions (rank 0).
+
+    The first nodes of the target below the outer corner follow the source's
+    corner, where the displacement is prescribed.
+    """
+    from mpi4py import MPI
+
+    path = folder / f"uneven_{level}.msh"
+    if MPI.COMM_WORLD.rank == 0 and not path.exists():
+        import gmsh
+
+        gmsh.initialize()
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            geo = gmsh.model.geo
+            ends = [(math.cos(a), math.sin(a)) for a in (START, START + math.pi / 3)]
+            apex, a, b = (geo.addPoint(x, y, 0, 0.12 / level) for x, y in [(0.0, 0.0), *ends])
+            cut_a, cut_b = geo.addLine(apex, a), geo.addLine(apex, b)
+            outer = geo.addCircleArc(a, apex, b)
+            surface = geo.addPlaneSurface([geo.addCurveLoop([cut_a, outer, -cut_b])])
+            geo.synchronize()
+            gmsh.model.mesh.setTransfiniteCurve(cut_a, 8 * level + 1)
+            gmsh.model.mesh.setTransfiniteCurve(cut_b, 11 * level + 1)
+            for name, tag in (("cut_a", cut_a), ("cut_b", cut_b), ("outer", outer)):
+                gmsh.model.addPhysicalGroup(1, [tag], name=name)
+            gmsh.model.addPhysicalGroup(2, [surface], name="pie")
+            gmsh.model.mesh.generate(2)
+            gmsh.write(str(path))
+        finally:
+            gmsh.finalize()
+    MPI.COMM_WORLD.barrier()
+    return path.name
+
+
+@pytest.mark.parametrize(
+    ("degree", "case"),
+    [(1, "static"), (1, "dynamic"), (1, "dynamic-newton")],
+)
+def test_non_matching_cuts(degree: int, case: str, write_model: Write, shared_dir: Path) -> None:
+    size = 1e-6 if case == "dynamic-newton" else 1.0
+    options, step, growth, end = "", STATIONARY, "1", 1.0
+    if case != "static":
+        step, growth, end = SWING, "(1 + t/1[s])", 1.5  # at the end: 0.5 s
+        material = "neo_hookean" if case == "dynamic-newton" else "linear_elastic"
+        options = (
+            f"    options: {{material_model: {material}}}\n    dynamics: dynamic\n    initial:"
+        )
+        for axis, value in zip("xy", EXACT, strict=True):
+            options += f'\n      displacement_{axis}: {{expression: "{size}[m]*{value}"}}'
+            options += f'\n      velocity_{axis}: {{expression: "{size}[m/s]*{value}"}}'
+    errors = []
+    for level in (1, 2, 4):
+        name = f"uneven_{level}_{degree}_{case}"
+        text = _model(
+            mesh=_uneven_pie(shared_dir, level),
+            constraints=_turn(60, True),
+            degree=degree,
+            options=options,
+            step=step,
+            conditions=_prescribed("outer", *(f"{size}*{growth}*{v}" for v in EXACT)),
+            force=_force(*(f"{size}*{growth}*{v}" for v in _times(LOAD, SQUARE))),
+        )
+        uh, [record] = _solve(write_model(name, text), shared_dir / name)
+        assert record["masters"] == "interpolated"
+        corners = [(math.cos(a), math.sin(a)) for a in (START, START + math.pi / 3)]
+        near = _values(uh, [(x * (1 - 1e-9), y * (1 - 1e-9)) for x, y in corners])
+        for (x, y), value in zip(corners, near, strict=True):  # as prescribed
+            z = complex(x, y)
+            exact = end * (A * z.conjugate() ** 2 * abs(z) ** 2 + C * z**4)
+            assert complex(*value) / size == pytest.approx(exact, abs=1e-8)
+        l2, h1 = _errors(uh, size * end * _field(uh.function_space.mesh), degree)
+        errors.append((l2 / size, h1 / size))
+    l2, h1 = _rates(errors, 2)
+    print(f"elastic pie, non-matching cuts, {case}, P{degree}: {l2:.3f} {h1:.3f}, {errors}")
+    assert l2 > degree + 1 - 0.25, errors
+    assert h1 > degree - 0.25, errors

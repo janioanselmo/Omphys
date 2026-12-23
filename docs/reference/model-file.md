@@ -633,12 +633,15 @@ ordinary field of the physics' space. The formulations do not change.
   value the source gives, or the number of target nodes whose source node is
   free. The values are those at the start of the step, compared where the meshes
   of the two sides match.
-- **Target nodes that follow a prescribed source node** are reported in a note
-  too. It happens next to a corner with a fixed value when the meshes of the two
-  sides do not match there: the solver package does not carry the fixed value
-  to those nodes, and the solution near the corner, the fixed value
-  included, is less accurate (4 % off at the corner in an antiperiodic test). Mesh
-  the two sides alike, at least in the facets that touch the fixed boundary.
+- **Target nodes that follow a source node with a prescribed value** receive its
+  share as a known value, also when it changes with time. It happens next to a
+  corner with a fixed value when the meshes of the two sides do not match there, or
+  when a condition touches only the source.
+- **Accuracy on sides that do not match:** interpolating the source's values does not
+  balance the flux through the two sides facet by facet. Where a flux crosses
+  them this adds an error of a lower order than quadratic elements have (measured
+  on a sector: L² rate about 1.5 instead of 3, H¹ about 0.9 instead of 2; linear
+  elements keep theirs). Mesh the two sides alike when that matters.
 - **Refused with a message, for now:** eigenvalue steps, coupled physics,
   mixed formulations, physics with non-local terms, fields broken on contact
   interfaces.
@@ -664,7 +667,7 @@ temperature-dependent conductivity; in 3D, periodic in x and y, P2 gives 3.12
 and 1.98; a periodic strip heated by `q₀ (1 + cos αx)` or `q₀ (1 + sin αx)`
 matches the closed-form solution to 4e-3 K on a P2 mesh of 6 cm cells (wave
 amplitude 12.7 K); on a mesh file with 8 and 11 facets on the two sides the
-error is 2.4e-2 K and falls to 4.1e-3 K when both are halved. Transient (heat): with a
+error is 2.5e-3 K and falls to 5.4e-4 K when both are halved. Transient (heat): with a
 solution periodic in x that P3 holds exactly, the time rates are 0.98 (backward
 Euler) and 2.07 (Crank-Nicolson), also with k(T); the L² space rates of a
 transient MMS are 2.18 (P1) and 3.13 (P2); a decaying mode of a periodic strip

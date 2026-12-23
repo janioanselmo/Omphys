@@ -382,8 +382,7 @@ follow in their own PR.
   cell, not those its slaves follow, and the row of such a master is not kept clean. A target
   node next to a corner with a prescribed value, on meshes that do not match, is
   therefore solved only approximately: 0.6 K at a corner prescribed at 13.6 K, not improving
-  with the mesh. This was so since PR 2; it is now reported in the run's notes. Open: eliminate those
-  rows and columns after the assembly.
+  with the mesh. This was so since PR 2; corrected afterwards (next note).
 - **MPI** (decision 7): a test distributes the mesh by hand, so that source and target are on
   different processes.
 
@@ -395,3 +394,35 @@ P2 2.76 and 1.78 on two coarse meshes. A sector gives the solution of a full cir
 its turned copies: heat to 1.4e-11 K (stationary and transient), linear elasticity and a
 neo-Hookean solid (static and generalized-alpha) and a 3D sector to 2e-16 m. Antiperiodic strip:
 1.8e-3 K from the closed form (amplitude 12.4 K), its decaying mode 1.5e-3 K.
+
+### Note (2026-12-23): masters with prescribed values
+
+Limit (b) above is removed for every path that takes constraints: stationary, θ and
+generalized-alpha steps, linear and with Newton's method, scalar and vector, with
+prescribed values that may change with time.
+
+- **How.** The masters with a prescribed value are taken out of the constraint when it is
+  built. Their share of each slave is a known field `g`, zero elsewhere, and the
+  solution is `u = w + g`, with `w` tied to the free masters only. Linear problems solve
+  `a(w, v) = L(v) − a(g, v)`; Newton's method solves `F(w + g; v) = 0`. `g` is read again from the
+  Dirichlet conditions before each solve. The initial acceleration of a second-order step
+  leaves it out, since it is zero where the displacement is prescribed.
+- **Why not eliminate the rows and columns after the assembly.** The steppers reuse one
+  factorised matrix over many steps, so the removed columns would have to be kept and applied at each
+  one, and Newton's method, which assembles inside the library, would need a hook in every
+  residual and Jacobian. With `g` the matrix is right as assembled, and a model without
+  such masters compiles the same forms as before.
+- **What was wrong.** The linear solves only. Newton's method lifts increments that are zero at
+  convergence, and gave the right values already.
+- **What remains.** On sides that do not match, interpolated masters do not balance the flux facet
+  by facet. That consistency error of point-by-point ties is there without any prescribed value and
+  does not come from the lifting: with a flux through the cuts P2 gives L² 1.5 and H¹ 0.87 (P1: 1.85
+  and 0.93), and without one 2.88 and 1.91. A mortar constraint would remove it; not planned here.
+
+Verification (serial and `mpirun -n 2`): the solution on sides that do not match equals, to
+1e-10, the one of the system reduced by hand with dense matrices (scalar and vector, translation
+and rotation, periodic and antiperiodic); the corner prescribed at 13.6 K has that value; the
+antiperiodic pie with 8 and 11 facets on its cuts, up to the prescribed corner, has the rates
+above in stationary, backward Euler, Crank-Nicolson and Newton solves, and P1 elasticity on it
+its own, static and with inertia. The periodic strip with 8 and 11 facets of PR 2 goes from
+2.4e-2 K and 4.1e-3 K (halved) to 2.5e-3 K and 5.4e-4 K.
