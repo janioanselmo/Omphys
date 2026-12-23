@@ -1056,7 +1056,9 @@ step with the SUPG mass keeps the rates in space (P1 1.99 and 2.02, P2 2.99 and
 3.04, plane and axisymmetric). Against a rule of degree 30 for the SUPG terms, their
 own quadrature degree changes the solution by less than 1e-4 of its discretisation
 error on 12 divisions, for a Poiseuille profile and a rotation (cell Péclet numbers
-above 10), with P1 and P2.
+above 10), with P1 and P2. With a conductivity 100 times smaller the change stays
+below 1e-2 of the error on 24 and 48 divisions; the largest, 2e-2, is that of a pipe
+with P2 on 12 divisions, where UFL's own degree gives 5e-3.
 
 ## References
 
