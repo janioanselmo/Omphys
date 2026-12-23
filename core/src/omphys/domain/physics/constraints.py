@@ -3,10 +3,11 @@
 A periodic condition ties the field on the *target* boundaries to the field on
 the *source* boundaries through a geometric map ``x_t = g(x_s)``:
 ``u(x_t) = s * u(x_s)``, with ``s = 1`` (periodic) or ``s = -1``
-(antiperiodic). It changes the space a field lives in rather than adding a
-boundary term, and it is shared by every physics on the two sides, so it is
-declared once in the model (``constraints:``), not per physics. The map is a
-:class:`Translation` (``x_t = x_s + t``) or a :class:`Rotation` about a centre
+(antiperiodic); a rotation also turns a vector field, ``u(x_t) = s R u(x_s)``.
+It changes the space a field lives in rather than adding a boundary term, and it
+is shared by every physics on the two sides, so it is declared once in the model
+(``constraints:``), not per physics. The map is a :class:`Translation`
+(``x_t = x_s + t``) or a :class:`Rotation` about a centre
 (``x_t = R (x_s - c) + c``).
 
 Lengths are stored in m and angles in rad. How the constraint is imposed
@@ -204,7 +205,8 @@ class PeriodicConstraint:
     physics : tuple of Identifier, optional
         Physics the constraint applies to; empty means every physics on both sides.
     antiperiodic : bool, optional
-        ``u(target) = -u(source)`` instead of ``u(target) = u(source)``.
+        ``u(target) = -u(source)`` instead of ``u(target) = u(source)`` (with the
+        rotated ``R u(source)`` for a vector field and a rotation).
 
     Raises
     ------
@@ -249,6 +251,19 @@ class PeriodicConstraint:
     def scale(self) -> float:
         """``1`` for a periodic constraint, ``-1`` for an antiperiodic one."""
         return -1.0 if self.antiperiodic else 1.0
+
+    def fixes_constants(self, *, vector: bool) -> bool:
+        """Whether the constraint alone leaves no constant (or rigid) field free.
+
+        An antiperiodic constant is zero, and so is an antiperiodic rigid
+        displacement, except about a half-turn, which reverses the vectors
+        itself: the translations across its axis then remain.
+        """
+        if not self.antiperiodic:
+            return False
+        if not vector or isinstance(self.transform, Translation):
+            return True
+        return math.cos(self.transform.angle.si_value) > -1.0 + 1e-12
 
     @property
     def boundaries(self) -> tuple[Identifier, ...]:

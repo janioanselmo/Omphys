@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from omphys.application.ports.documents import Location
+from omphys.application.ports.eigen import ModalMass
 from omphys.domain.model import SimulationModel
 from omphys.domain.verification import ManufacturedSolution
 
@@ -368,6 +369,9 @@ class ModeSummary:
         field that does not decay): reported as exactly zero.
     file : Path or None, optional
         Result file holding the mode shapes of the step.
+    modal_mass : ModalMass or None, optional
+        Participation factors and effective masses of a natural mode of a
+        displacement field (ADR 0051, section 6); ``None`` for other modes.
     """
 
     study: str
@@ -380,6 +384,7 @@ class ModeSummary:
     residual: float
     zero: bool = False
     file: Path | None = None
+    modal_mass: ModalMass | None = None
 
     @property
     def frequency(self) -> float | None:
