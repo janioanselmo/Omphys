@@ -322,6 +322,22 @@ class UserStateVariable:
             self.function.x.scatter_forward()
         self._record(time)
 
+    def snapshot(self) -> tuple[list[Any], float, bool]:
+        """Copy what :meth:`advance` and the implicit coupling change (ADR 0053)."""
+        held = (self.function, self.last_a, self.last_b, self.slope)
+        return [None if f is None else f.x.array.copy() for f in held], self._time, self.fresh
+
+    def restore(self, saved: tuple[list[Any], float, bool]) -> None:
+        """Put back a :meth:`snapshot`: the start of a time window solved again."""
+        arrays, time, fresh = saved
+        held = (self.function, self.last_a, self.last_b, self.slope)
+        for function, values in zip(held, arrays, strict=True):
+            if function is not None:
+                function.x.array[:] = values
+        self._time = time
+        self.last_time.value = time
+        self.fresh = fresh
+
     def _integrate(self, dt: float) -> Any:
         """Return :math:`y` at the dofs a step ``dt`` after the stored values (clock set)."""
         y0 = self.function.x.array[self.dofs].copy()
