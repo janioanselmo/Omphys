@@ -1891,8 +1891,8 @@ geometry:
 
 ### Mesh file of another program
 
-`mesh` also takes an Abaqus input file (`.inp`) and a VTK unstructured grid (`.vtk`, `.vtu`).
-All of the section above holds for them, with these differences:
+`mesh` also takes an Abaqus input file (`.inp`), Nastran bulk data (`.bdf`, `.nas`) and a VTK
+unstructured grid (`.vtk`, `.vtu`). All of the section above holds for them, with these differences:
 
 ```yaml
 geometry:
@@ -1909,6 +1909,7 @@ geometry:
 | Format | Regions | Boundaries |
 | --- | --- | --- |
 | `.inp` | element sets (`ELSET`) | surfaces of element faces (`*SURFACE` with `S1` to `S4`, `SPOS`, `SNEG`), or element sets of facets |
+| `.bdf`, `.nas` | property numbers (PID), as `"3"` | property numbers of elements one dimension lower (bars in 2D, shells in 3D) |
 | `.vtk`, `.vtu` | values of an integer cell array, as `"3"` | values of the same array on cells one dimension lower |
 
 - `cell_data: material` names the array of a VTK file; it is required when the file has more
@@ -1920,6 +1921,10 @@ geometry:
   Materials, sections, loads and steps are skipped, and the run lists them. A
   keyword that could change the mesh or its sets, such as `*TIE` or `*INCLUDE`, is an error
   with its line.
+- Of a Nastran file, the names that some programs write in comments are not read. Grid points
+  must be in the basic coordinate system. Loads, materials and properties are skipped, and the
+  run lists them; any other card that is not read, such as `CHEXA`, `RBE2` or `INCLUDE`, is an
+  error with its line.
 - Nodes at the same place are not merged: the cells there are not connected. The run says
   how many there are.
 - Other formats are refused; save the mesh in one of these from the program that made it.

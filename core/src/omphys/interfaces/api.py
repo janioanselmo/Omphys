@@ -735,7 +735,7 @@ def cad_entities(path: str | Path, unit: str | None = None) -> tuple[CadEntity, 
 
 
 def mesh_groups(path: str | Path, cell_data: str | None = None) -> tuple[MeshGroup, ...]:
-    """List the named groups of a mesh file (``.msh``, ``.inp``, ``.vtk``, ``.vtu``).
+    """List the named groups of a mesh file (Gmsh, Abaqus, Nastran, VTK).
 
     The highest dimension comes first. ``cell_data`` names the cell array that numbers the
     groups of a VTK file with several.
