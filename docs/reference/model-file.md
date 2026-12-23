@@ -263,7 +263,7 @@ physics:
   boundaries, some only on interfaces (`surface_heat_source` for heat, a power
   per unit area deposited on the interface; `thermal_contact`, a contact
   resistance; `electrical_contact` and `thin_resistive_layer` for electric
-  currents). An interface with no condition is perfect contact: the field and
+  currents; `thin_dielectric_layer` for electrostatics). An interface with no condition is perfect contact: the field and
   its flux are continuous.
 - **Report.** The mapping report (`manifest.json`, under `geometry`) has
   `interfaces`: for each, `between`, the `selector` if any, the number of
@@ -368,6 +368,23 @@ physics:
   `contact_power` on the interface is the Joule power dissipated in the contact,
   `∫ (V_first - V_second)² / R_c` (W in 3D and axisymmetric, W/m in plane 2D,
   W/m² in 1D).
+
+### Thin dielectric layer
+
+For `electrostatics`, `thin_dielectric_layer` is an unmeshed layer of thickness `d` and
+relative permittivity `eps_l` on an interface: the normal displacement is continuous and
+equals `eps_0 eps_l (V_first - V_second) / d`, and the potential jumps.
+
+```yaml
+      - {type: thin_dielectric_layer, boundaries: film, thickness: 100 nm,
+         relative_permittivity: 3.9}
+```
+
+`charge` through the interface is reported for each side, and `layer_energy` is the energy
+stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` does not
+include. Rules and output as for the contacts above; stationary steps only, and not yet with
+a `floating_potential` or a `terminal`. Theory:
+[Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
 - **Not yet** (refused with a message): a contact in a transient step (the
   physics is quasi-static), and a contact in a physics coupled to others (for
   example by `joule_heating`, which would also need the contact power as a surface

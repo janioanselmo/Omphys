@@ -19,7 +19,11 @@ boundaries :math:`-\mathbf{n} \cdot \mathbf{D} = \rho_s` and on interfaces the
 jump :math:`\mathbf{n}_1 \cdot (\mathbf{D}_2 - \mathbf{D}_1) = \rho_s` (the
 potential stays continuous); ``floating_potential``, a conductor at an unknown
 constant potential whose boundaries carry the total charge :math:`Q` (C, zero by
-default), solved by superposition (ADR 0049, decision 4).
+default), solved by superposition (ADR 0049, decision 4);
+``thin_dielectric_layer``, an unmeshed layer of thickness :math:`d` and relative
+permittivity :math:`\varepsilon_l` on an interface: the potential jumps and
+:math:`D_n = \varepsilon_0 \varepsilon_l (V_{first} - V_{second}) / d`, continuous
+(stationary steps; not yet together with floating conductors or terminals).
 
 Capacitance matrix (ADR 0049, decision 5 and addendum): the conditions with a
 fixed or floating potential take an optional ``terminal`` name; the boundaries
@@ -68,6 +72,7 @@ from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Stationary, Step
 
 FLOATING = "floating_potential"
+LAYER = "thin_dielectric_layer"
 TERMINAL = "terminal"
 """Optional name of the terminal a fixed or floating potential belongs to (capacitance)."""
 
@@ -141,6 +146,38 @@ def _floating_in_stationary_steps(setup: PhysicsSetup, step: Step) -> Iterator[F
         if str(condition.type) == FLOATING:
             yield Finding(
                 "floating_potential is solved in stationary steps only (ADR 0049); "
+                "use one stationary step per instant",
+                ("boundary_conditions", index, "type"),
+            )
+
+
+def _layer_without_superposition(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Refuse a thin layer with floating conductors or terminals.
+
+    Both are solved by superposition on one continuous potential; a thin layer
+    breaks the potential into one per side (ADR 0049, addendum of 2026-12-23).
+    """
+    if not any(str(c.type) == LAYER for c in setup.boundary_conditions):
+        return
+    for index, condition in enumerate(setup.boundary_conditions):
+        floating = str(condition.type) == FLOATING
+        if floating or terminal_of(condition) is not None:
+            what = "a floating_potential" if floating else "a terminal (capacitance matrix)"
+            yield Finding(
+                f"{what} is not solved together with a {LAYER} yet (ADR 0049): mesh the "
+                "layer as a region with its permittivity",
+                ("boundary_conditions", index, "type" if floating else TERMINAL),
+            )
+
+
+def _layer_in_stationary_steps(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Thin dielectric layers are solved in stationary steps only (ADR 0049)."""
+    if isinstance(step, Stationary):
+        return
+    for index, condition in enumerate(setup.boundary_conditions):
+        if str(condition.type) == LAYER:
+            yield Finding(
+                f"{LAYER} is solved in stationary steps only (ADR 0049); "
                 "use one stationary step per instant",
                 ("boundary_conditions", index, "type"),
             )
@@ -223,6 +260,33 @@ ELECTROSTATICS = PhysicsInterface(
             ),
             placement=Placement.OUTER,
         ),
+        BoundaryConditionType(
+            Identifier(LAYER),
+            BoundaryConditionKind.CONTACT,
+            (
+                _spec(
+                    "thickness",
+                    "m",
+                    "Thickness d of the layer (> 0); the layer is not meshed.",
+                    minimum=Quantity.of(0, "m"),
+                    exclusive_minimum=True,
+                    varies_in=SPACE_TIME,
+                ),
+                _spec(
+                    "relative_permittivity",
+                    "",
+                    "Relative permittivity eps_l of the layer (> 0, dimensionless).",
+                    minimum=Quantity.of(0, ""),
+                    exclusive_minimum=True,
+                    varies_in=SPACE_TIME,
+                ),
+            ),
+            description=(
+                "Thin dielectric layer between two regions (an oxide, a coating, an air gap): "
+                "D_n = eps_0 eps_l (V_first - V_second)/d is continuous; the potential jumps."
+            ),
+            placement=Placement.INTERFACE,
+        ),
     ),
     source_types=(
         SourceType(
@@ -252,6 +316,6 @@ ELECTROSTATICS = PhysicsInterface(
     renamable_field=True,
     degrees=(1, 2, 3),
     quasi_static=True,
-    rules=(_floating_needs_a_reference,),
-    step_rules=(_floating_in_stationary_steps,),
+    rules=(_floating_needs_a_reference, _layer_without_superposition),
+    step_rules=(_floating_in_stationary_steps, _layer_in_stationary_steps),
 )

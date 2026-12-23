@@ -32,8 +32,8 @@ $$
 | $Q$ | charge of a floating conductor | C | condition `floating_potential`, `charge` |
 
 The permittivity may be constant per region, a table (of the potential or of
-another physics' field, e.g. the temperature) or an expression (ADR 0045) of the
-coordinates, the time, the fields and their gradients. One that reads the
+another physics' field, e.g. the temperature), an expression (ADR 0045) of the
+coordinates, the time, the fields and their gradients, or a tensor (ADR 0048). One that reads the
 potential or the time makes the problem go through Newton's method (it is then
 in the residual); so does a space charge density that reads the potential.
 
@@ -46,6 +46,7 @@ in the residual); so does a space charge density that reads the potential.
 | `zero_charge` | natural, outer | none | $\mathbf{n} \cdot \mathbf{D} = 0$, also the default |
 | `surface_charge_density` | Neumann, outer or interface | `surface_charge_density` (C/m²) | outer: $-\mathbf{n} \cdot \mathbf{D} = \rho_s$; interface: $\mathbf{n}_1 \cdot (\mathbf{D}_2 - \mathbf{D}_1) = \rho_s$ |
 | `floating_potential` | non-local, outer | `charge` (C, 0 by default) | a conductor at an unknown constant potential carrying $Q$ |
+| `thin_dielectric_layer` | contact, interface | `thickness` $d$ (m), `relative_permittivity` $\varepsilon_l$ | an unmeshed layer: $D_n = \varepsilon_0 \varepsilon_l (V_1 - V_2)/d$, the potential jumps |
 
 `electric_potential`, `ground` and `floating_potential` also take an optional
 `terminal` name, for the [capacitance matrix](#capacitance-matrix).
@@ -81,6 +82,36 @@ gives the signs of the table above. On an interface the potential is continuous
 the normal displacement jumps by $\rho_s$. On `2d_axisymmetric` models the
 measures carry the weight $2 \pi r$. Lagrange elements of degree 1, 2 or 3
 (`discretization: {degree: 2}`, ADR 0017).
+
+## Thin dielectric layers
+
+An oxide, a coating or an air gap much thinner than the bodies around it need not be
+meshed. `thin_dielectric_layer` on the interface between a first region (1) and a second
+(2) breaks the potential there: one potential per side (ADR 0020), coupled by
+
+$$
+\int_\Gamma c_l \, (V_1 - V_2)(v_1 - v_2) \, dS , \qquad
+c_l = \frac{\varepsilon_0 \varepsilon_l}{d} ,
+$$
+
+so that $\mathbf{n}_1 \cdot \mathbf{D} = c_l (V_1 - V_2)$ on both sides. It is the
+series capacitance of the layer; the field *along* the layer is left out, an error of
+order $d^2$ in the energy against the same layer meshed.
+
+```yaml
+    boundary_conditions:
+      - {type: thin_dielectric_layer, boundaries: film, thickness: 100 nm,
+         relative_permittivity: 3.9}
+```
+
+The `charge` through the interface is reported from each side, and `layer_energy` is the
+energy stored in the layer, $\tfrac12 \int c_l (V_1 - V_2)^2 dS$ (J; J/m on plane 2D
+models, J/m² in 1D). It is **not** in `electric_energy`, which integrates the meshed
+regions: the total energy is the sum of the two.
+
+Stationary steps only. Not yet together with a floating conductor or a terminal, whose
+superposition needs one continuous potential; a surface charge on the layer's own
+interface is refused (which side holds it is ambiguous). In those cases mesh the layer.
 
 ## Floating conductors
 
@@ -163,7 +194,7 @@ The $n$ terminals (plus the floating conductors that are not terminals) take one
 solve each with the **same** matrix and LU factorisation as the floating
 conductors, before the model itself is solved, whose results do not change. The
 consistent charges make the discrete matrix symmetric,
-$C_{ij} = a(arphi_j, arphi_i) = C_{ji}$, to round-off.
+$C_{ij} = a(\varphi_j, \varphi_i) = C_{ji}$, to round-off.
 
 **Units:** F (3D and axisymmetric, the full revolution), F/m on plane 2D models
 (per metre of depth), F/m² in 1D (per square metre).
@@ -231,6 +262,15 @@ renames one (`field`, ADR 0035).
   inner sphere with charge $Q$ inside a grounded one, $V_f = Q / C$ to 3.4e-4
   and its reported charge $Q$ to 1e-9.
 
+- **Thin dielectric layer** (`test_electrostatics_layer.py`): 1D series capacitor with a
+  50 µm layer, P1 and P2, both orders of `between`: charge, jump of the potential,
+  energy of each region and of the layer to 1e-9 or better, and the same with the layer
+  meshed; MMS with a jump of the potential (2D), L2 rates P1 2.03, P2 2.98; a potential
+  that varies along the interface, energy with the layer meshed against the thin one:
+  relative difference 1.2e-4, 3.3e-5, 8.4e-6 for $d$ = 0.2, 0.1, 0.05 m between unit
+  squares (rate 1.97); concentric spheres with a layer (axisymmetric, P2), charge to
+  2.9e-4.
+
 - **Capacitance matrix**
   (`modules/electric/tests/integration/test_electrostatics_capacitance.py`, serial
   and `mpirun -n 2`), symmetry error below 1e-12 in every case:
@@ -284,8 +324,7 @@ top plate divided by 1 kV: $\varepsilon_0 \cdot 2.1 \cdot 0.02 / 0.001$ =
 
 ## Not yet
 
-From ADR 0049, for later pull requests: the `thin_dielectric_layer` contact
-condition, the EQS consistency check, Maxwell stress forces and open domains (open
+From ADR 0049, for later pull requests: the EQS consistency check, Maxwell stress forces and open domains (open
 questions 5 and 6). An anisotropic `relative_permittivity` (`principal` values with
 an `orientation`, or a `tensor`, ADR 0048) is available: see
 [Model an anisotropic material](../how-to/model-an-anisotropic-material.md).

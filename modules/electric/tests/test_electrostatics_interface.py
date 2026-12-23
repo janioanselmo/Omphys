@@ -63,11 +63,18 @@ def test_variables_conditions_sources_and_permittivity() -> None:
         "zero_charge": BoundaryConditionKind.NEUMANN,
         "surface_charge_density": BoundaryConditionKind.NEUMANN,
         "floating_potential": BoundaryConditionKind.DIRICHLET,
+        "thin_dielectric_layer": BoundaryConditionKind.CONTACT,
     }
     placements = {str(b.name): b.placement for b in ELECTROSTATICS.boundary_condition_types}
     assert placements["surface_charge_density"] is Placement.ANY
     assert placements["floating_potential"] is Placement.OUTER
     assert placements["zero_charge"] is Placement.OUTER
+    assert placements["thin_dielectric_layer"] is Placement.INTERFACE
+    thickness, eps_l = ELECTROSTATICS.boundary_condition_type("thin_dielectric_layer").parameters
+    thickness.check(Quantity.of(50, "nm"))
+    for spec, zero in ((thickness, Quantity.of(0, "m")), (eps_l, Quantity.dimensionless(0))):
+        with pytest.raises(InvariantViolationError, match="must be greater"):
+            spec.check(zero)
     [rho_s] = ELECTROSTATICS.boundary_condition_type("surface_charge_density").parameters
     rho_s.check(Quantity.of(1e-6, "C/m**2"))
     with pytest.raises(UnitError):
@@ -97,7 +104,7 @@ def test_an_essential_condition_excludes_others_on_the_same_boundary() -> None:
 def test_floating_conductor_needs_a_fixed_potential_elsewhere() -> None:
     lone = _setup(_condition("floating_potential", ("body",), charge=Quantity.of(1e-9, "C")))
     assert floating_conductors(lone) == 1
-    [rule] = ELECTROSTATICS.rules
+    rule = ELECTROSTATICS.rules[0]
     [finding] = rule(lone, Space.SOLID)
     assert "needs an electric_potential or a ground" in finding.message
     grounded = _setup(
@@ -109,12 +116,40 @@ def test_floating_conductor_needs_a_fixed_potential_elsewhere() -> None:
 
 def test_floating_conductor_only_in_stationary_steps() -> None:
     setup = _setup(_condition("floating_potential", ("body",)), _condition("ground", ("shield",)))
-    [rule] = ELECTROSTATICS.step_rules
+    rule = ELECTROSTATICS.step_rules[0]
     assert not list(rule(setup, Stationary()))
     step = Transient(TimeSpan(end=Quantity.of(1, "s"), step=Quantity.of(0.1, "s")))
     [finding] = rule(setup, step)
     assert "stationary steps only" in finding.message
     assert finding.path == ("boundary_conditions", 0, "type")
+
+
+def test_thin_layer_without_floating_conductors_terminals_or_time() -> None:
+    layer = _condition(
+        "thin_dielectric_layer",
+        ("film",),
+        thickness=Quantity.of(1, "um"),
+        relative_permittivity=Quantity.dimensionless(3.9),
+    )
+    rule, step_rule = ELECTROSTATICS.rules[1], ELECTROSTATICS.step_rules[1]
+    alone = _setup(_condition("ground", ("shield",)), layer)
+    assert not list(rule(alone, Space.SOLID))
+    assert not list(step_rule(alone, Stationary()))
+    step = Transient(TimeSpan(end=Quantity.of(1, "s"), step=Quantity.of(0.1, "s")))
+    [finding] = step_rule(alone, step)
+    assert "stationary steps only" in finding.message
+    assert finding.path == ("boundary_conditions", 1, "type")
+    mixed = _setup(
+        layer,
+        _condition("ground", ("shield",), terminal=Identifier("a")),
+        _condition("floating_potential", ("plate",)),
+    )
+    terminal, floating = rule(mixed, Space.SOLID)
+    assert "a terminal" in terminal.message
+    assert terminal.path == ("boundary_conditions", 1, "terminal")
+    assert "a floating_potential" in floating.message
+    without = _setup(_condition("floating_potential", ("plate",)))
+    assert not list(rule(without, Space.SOLID))
 
 
 def test_formulation_units_and_defaults() -> None:

@@ -266,3 +266,20 @@ Implemented in the ticket `ELECTROSTATICS_EXTRAS` (pre-approved, 2026-12-09).
    `mpirun -n 2`.
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.
+
+## Addendum (2026-12-23): thin layers
+
+Implemented in the ticket `ELECTROSTATICS_EXTRAS`.
+
+1. **`thin_dielectric_layer`** as in decision 3, on the contact machinery of ADR 0020: the
+   formulation's `contact` with `c_l = ε₀ε_l/d`. Its energy is a boundary quantity,
+   `layer_energy`, not part of `electric_energy`.
+2. **Not with floating conductors or terminals.** The superposition of decision 4 solves one
+   continuous potential before the forms are returned; with a layer the backend calls
+   `stationary` once per continuity group, and no group sees the whole problem. Refused at
+   validation. Lifting it needs the superposition on the block system.
+3. **Stationary steps only**, checked at validation (the backend refuses a quasi-static
+   physics with a broken field in a transient step).
+4. **Tensor permittivity** (verification 1) was already done with ADR 0048: MMS with
+   principal values turned by 20°, 2D, P1 and P2, in `test_electric_anisotropic.py`, and
+   plates with the axes turned by 90°, in `test_electrostatics_analytic.py`.

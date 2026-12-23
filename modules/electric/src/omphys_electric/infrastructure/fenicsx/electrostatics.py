@@ -45,6 +45,20 @@ backend then solves the model with each floating conductor at its potential,
 which is :math:`V` above, and reports its charge (:math:`Q` to the solver's
 tolerance). Each :math:`V_f` goes to the run's notes.
 
+**Thin dielectric layers** (``thin_dielectric_layer``, thickness :math:`d`, relative
+permittivity :math:`\varepsilon_l`) break the potential on an interface between a
+first region :math:`a` and a second :math:`b`, as a contact resistance does for
+``electric_currents`` (ADR 0020): one potential per continuity group, coupled by
+
+.. math::
+
+    \int_\Gamma c_l (V_a - V_b)(v_a - v_b) \, dS, \qquad
+    c_l = \varepsilon_0 \varepsilon_l / d ,
+
+so the normal displacement is continuous and equal to :math:`c_l (V_a - V_b)` from
+:math:`a` into :math:`b`. The energy stored in the layer, :math:`\tfrac12 \int_\Gamma
+c_l (V_a - V_b)^2 dS`, is the boundary quantity ``layer_energy``.
+
 **Outputs.** The boundary quantity ``charge`` (C; C/m on plane 2D models, per unit
 depth; C/m² in 1D, per unit area), on every named boundary: the consistent
 (residual-based) charge, :math:`Q = -\int_\Gamma \mathbf{D} \cdot \mathbf{n} \,
@@ -64,7 +78,7 @@ dolfinx, ufl and petsc4py are imported inside the methods.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -81,9 +95,10 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
 )
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
-from omphys_electric.domain.electrostatics import FLOATING, terminal_of, terminals
+from omphys_electric.domain.electrostatics import FLOATING, LAYER, terminal_of, terminals
 from omphys_electric.infrastructure.fenicsx.formulation import (
     PERMITTIVITY,
+    VACUUM_PERMITTIVITY,
     ElectricFenicsxFormulation,
     _guess,
     project,
@@ -93,6 +108,8 @@ CHARGE_UNITS = {"m^2": "C", "m": "C/m", "1": "C/m^2"}
 """Unit of the boundary charge, by the unit of the boundary measure."""
 ENERGY_UNITS = {"m^3": "J", "m^2": "J/m", "m": "J/m^2"}
 """Unit of the electric energy, by the unit of the volume measure."""
+LAYER_ENERGY_UNITS = {"m^2": "J", "m": "J/m", "1": "J/m^2"}
+"""Unit of the energy stored in a thin layer, by the unit of the boundary measure."""
 CAPACITANCE_UNITS = {"m^2": "F", "m": "F/m", "1": "F/m^2"}
 """Unit of the capacitance matrix, by the unit of the boundary measure."""
 CAPACITANCE = "capacitance_matrix"
@@ -143,7 +160,8 @@ class ElectrostaticsFenicsxFormulation:
 
         A permittivity or a space charge that reads the potential (or a permittivity
         that reads the time) is left to :meth:`nonlinear`. Floating conductors are
-        solved here by superposition and enter as fixed potentials.
+        solved here by superposition and enter as fixed potentials. Thin layers are
+        left to :meth:`contact`; the backend then calls this once per continuity group.
 
         Raises
         ------
@@ -186,10 +204,13 @@ class ElectrostaticsFenicsxFormulation:
                 inner = [b for b in condition.boundaries if str(b) not in outer]
                 if on_outer:
                     rhs += rho_s * v * context.ds(on_outer)
+                inner = _inside(context, inner)
                 if inner:  # V is continuous: v('+') = v('-')
                     rhs += rho_s * v("+") * context.dS(inner)
             elif kind == FLOATING:
                 floating.append(condition)
+            elif kind == LAYER:
+                continue  # in :meth:`contact`
             else:
                 msg = (
                     f"physics {setup.label}: boundary condition {kind} is not supported by "
@@ -252,6 +273,27 @@ class ElectrostaticsFenicsxFormulation:
             )
         return LinearForms(field, space, a, rhs, bcs)
 
+    def contact(
+        self, context: FenicsxContext, setup: PhysicsSetup, spaces: Mapping[Identifier, Any]
+    ) -> Any:
+        """Build ``c_l (V_a - V_b)(v_a - v_b) dS`` over every thin dielectric layer.
+
+        ``V_a``, ``v_a`` live in the space of the interface's first region (its
+        ``'+'`` side in :meth:`FenicsxContext.dS`), ``V_b``, ``v_b`` in that of the
+        second; ``c_l = eps_0 eps_l / d`` in F/m^2. ``None`` without layers.
+        """
+        import ufl
+
+        form: Any = None
+        for name, c_l in _layers(context, setup).items():
+            first, second = context.interface_sides(name)
+            v_a, w_a = ufl.TrialFunction(spaces[first]), ufl.TestFunction(spaces[first])
+            v_b, w_b = ufl.TrialFunction(spaces[second]), ufl.TestFunction(spaces[second])
+            jump = (v_a("+") - v_b("-")) * (w_a("+") - w_b("-"))
+            term = c_l * jump * context.dS([name])
+            form = term if form is None else form + term
+        return form
+
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> NonlinearTerms | None:
@@ -287,11 +329,24 @@ class ElectrostaticsFenicsxFormulation:
         form tested with the boundary's shape functions, ``-integral of D . n``
         with ``n`` the outward normal of the dielectric, the charge on an electrode
         (positive when ``D`` leaves it into the dielectric). On a boundary with a
-        surface charge, the charge given there.
+        surface charge, the charge given there. Through an interface, one value for
+        each side.
+
+        With thin dielectric layers, also ``layer_energy`` on each one, the energy
+        stored in it, ``(1/2) c_l (V_a - V_b)^2`` integrated (``u`` is then the broken
+        potential on the whole mesh, whose ``'+'`` side is the first region).
         """
-        return [
-            BoundaryReaction("charge", CHARGE_UNITS[context.boundary_measure_unit], inward=True)
+        unit = context.boundary_measure_unit
+        items: list[BoundaryIntegrand | BoundaryReaction] = [
+            BoundaryReaction("charge", CHARGE_UNITS[unit], inward=True)
         ]
+        energy = {
+            str(name): 0.5 * c_l * (u("+") - u("-")) ** 2
+            for name, c_l in _layers(context, setup).items()
+        }
+        if energy:
+            items.append(BoundaryIntegrand("layer_energy", LAYER_ENERGY_UNITS[unit], energy))
+        return items
 
     def derived_fields(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -358,6 +413,29 @@ class ElectrostaticsFenicsxFormulation:
         return [
             RegionIntegrand("electric_energy", ENERGY_UNITS[context.volume_measure_unit], density)
         ]
+
+
+def _layers(context: FenicsxContext, setup: PhysicsSetup) -> dict[Identifier, Any]:
+    """Capacitance per unit area ``eps_0 eps_l / d`` of each thin layer, in F/m^2 (UFL)."""
+    found: dict[Identifier, Any] = {}
+    for condition in setup.boundary_conditions:
+        if str(condition.type) != LAYER:
+            continue
+        p = condition.parameters
+        relative = context.value(p.value("relative_permittivity"))
+        c_l = VACUUM_PERMITTIVITY * relative / context.value(p.value("thickness"))
+        found.update(dict.fromkeys(condition.boundaries, c_l))
+    return found
+
+
+def _inside(context: FenicsxContext, interfaces: Sequence[Identifier]) -> list[Identifier]:
+    """Interfaces with both sides in the context's regions (all of them, or a continuity group's).
+
+    A model with a surface charge on a thin layer's own interface is refused before
+    (the core's rule for contact conditions).
+    """
+    regions = set(context.regions())
+    return [name for name in interfaces if regions.issuperset(context.interface_sides(name))]
 
 
 class _UnitSolves:
