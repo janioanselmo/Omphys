@@ -152,3 +152,15 @@ jobs:
             fi
           done
           exit "$status"
+      - name: The GUI against the engine (Qt offscreen)
+        # Versions of uv.lock, so a new release of Qt does not break the job. --no-deps: what they
+        # need is listed here or comes from conda (Gmsh, VTK, PyVista, matplotlib), which pip must
+        # not replace. Last, so that the other steps run without Qt and pytest-qt.
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+          pip install --no-deps PySide6-Essentials==6.12.1 shiboken6==6.12.1 pyvistaqt==0.14.1 QtPy==2.4.3 \
+            ruamel.yaml==0.19.1 pytest-qt==4.5.0 -e ./runner -e ./gui
+          timeout 600 python -m pytest gui/tests -m integration -q
