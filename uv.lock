@@ -1596,6 +1596,7 @@ version = "1.0.1"
 source = { editable = "gui" }
 dependencies = [
     { name = "gmsh" },
+    { name = "matplotlib" },
     { name = "omphys" },
     { name = "omphys-runner" },
     { name = "pint" },
@@ -1608,6 +1609,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "gmsh", specifier = ">=4.13" },
+    { name = "matplotlib", specifier = ">=3.9" },
     { name = "omphys", editable = "core" },
     { name = "omphys-runner", editable = "runner" },
     { name = "pint", specifier = ">=0.24" },
