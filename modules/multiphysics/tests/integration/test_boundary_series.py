@@ -407,7 +407,7 @@ def test_an_event_changes_the_flow_only_after_its_instant(
 
 STATE = """\
 state_variables:
-  p: {physics: heat, initial: 1, rate: "-0.1[1/s]*p", coupling: staggered}
+  p: {physics: heat, initial: 1, rate: "-0.1[1/s]*p", coupling: explicit}
 """
 
 

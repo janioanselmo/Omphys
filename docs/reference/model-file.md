@@ -1298,11 +1298,11 @@ values in SI, `from` and `to` only on an interface.
 - The start of the step has no row, since no time step ends there; only a
   quasi-static physics, solved at that instant too, has one.
 - An event at the instant changes the flow only from the next step on, and so does
-  a state variable with staggered coupling. The value at the end of the step in
-  `boundary_quantities` is evaluated after both. With an event at the end of the
-  step, or a staggered state variable the coefficients read, it therefore differs
-  from the last row, and **the row is the flow that balances the step**; otherwise
-  the two are identical.
+  a state variable with `coupling: explicit` (the default). The value at the end of
+  the step in `boundary_quantities` is evaluated after both. With an event at the
+  end of the step, or coefficients that read such a state variable, it therefore
+  differs from the last row, and **the row is the flow that balances the step**;
+  otherwise the two are identical.
 - It costs one evaluation per output instant: measured on a 3D heat model with 747
   to 72 000 cells, about 0.7 of a linear time step and 2 % to 6 % of a nonlinear
   one. Hence off by default; `output_every` spaces the instants out.
