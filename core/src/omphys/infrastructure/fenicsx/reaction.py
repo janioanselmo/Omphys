@@ -182,7 +182,7 @@ def boundary_reactions(
         shared = takers & (counts > 1)[:, None]
         on_shared = comm.allreduce(np.count_nonzero(shared, axis=0), op=MPI.SUM)
         for index in map(int, np.flatnonzero(on_shared)):
-            form = ufl.inner(density, test) * context.ds([names[index]])
+            form = _weighted(context, ufl.inner(density, test), names[index])
             vector = fem.assemble_vector(context.form(form))
             vector.scatter_reverse(la.InsertMode.add)
             flows = vector.array[: owned * size].reshape(owned, size)[:, c]
@@ -202,6 +202,25 @@ def boundary_reactions(
             flow += float(comm.allreduce(float(local), op=MPI.SUM))
         values.append((str(name), flow))
     return values
+
+
+def _weighted(context: FenicsxContext, integrand: Any, name: Identifier) -> Any:
+    """Integral over a boundary, whose facets are tagged 1 so that every boundary has one kernel.
+
+    The tag is part of the signature FFCx compiles by: with the model's own tags the same
+    form would be compiled once per boundary.
+    """
+    import math
+
+    import numpy as np
+    import ufl
+    from dolfinx import mesh as dmesh
+
+    tag, data = context.exterior_subdomain(name)
+    facets = data.find(tag)
+    own = dmesh.meshtags(context.mesh, data.dim, facets, np.ones(len(facets), dtype=np.int32))
+    ds = ufl.Measure("ds", domain=context.mesh, subdomain_data=own, metadata=context.quadrature)(1)
+    return (2 * math.pi * context.radius if context.axisymmetric else 1) * integrand * ds
 
 
 def _component(space: Any, component: int | None) -> tuple[int, int]:
