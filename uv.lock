@@ -21,6 +21,7 @@ members = [
     "omphys",
     "omphys-bio",
     "omphys-electric",
+    "omphys-flow",
     "omphys-freecad",
     "omphys-gui",
     "omphys-heat",
@@ -1661,6 +1662,17 @@ dependencies = [
 requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
+name = "omphys-flow"
+version = "1.0.1"
+source = { editable = "modules/flow" }
+dependencies = [
+    { name = "omphys" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "omphys", editable = "core" }]
+
+[[package]]
 name = "omphys-freecad"
 version = "1.0.1"
 source = { editable = "integrations/freecad_workbench" }
@@ -1774,6 +1786,7 @@ dependencies = [
     { name = "omphys" },
     { name = "omphys-bio" },
     { name = "omphys-electric" },
+    { name = "omphys-flow" },
     { name = "omphys-freecad" },
     { name = "omphys-gui" },
     { name = "omphys-heat" },
@@ -1822,6 +1835,7 @@ requires-dist = [
     { name = "omphys", editable = "core" },
     { name = "omphys-bio", editable = "modules/bio" },
     { name = "omphys-electric", editable = "modules/electric" },
+    { name = "omphys-flow", editable = "modules/flow" },
     { name = "omphys-freecad", editable = "integrations/freecad_workbench" },
     { name = "omphys-gui", editable = "gui" },
     { name = "omphys-heat", editable = "modules/heat" },
