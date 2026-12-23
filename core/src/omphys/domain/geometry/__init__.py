@@ -10,6 +10,8 @@ from omphys.domain.geometry.geometry import Geometry
 from omphys.domain.geometry.mesh_spec import (
     SUPPORTED_GEOMETRIC_ORDERS,
     CellShape,
+    MeshBox,
+    MeshRefinement,
     MeshSize,
     MeshSpec,
 )
@@ -22,6 +24,8 @@ __all__ = [
     "BoundaryTag",
     "CellShape",
     "Geometry",
+    "MeshBox",
+    "MeshRefinement",
     "MeshSize",
     "MeshSpec",
     "Region",

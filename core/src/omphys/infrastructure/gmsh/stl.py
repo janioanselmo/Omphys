@@ -47,6 +47,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 
 from omphys.application.dto.convert import quantity
 from omphys.application.dto.schema import OneOrList
+from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
@@ -59,7 +60,6 @@ from omphys.infrastructure.gmsh.cad import (
     PlaneSelector,
     Selector,
     _check_selector,
-    _meters,
     _select,
     describe,
 )
@@ -71,6 +71,14 @@ from omphys.infrastructure.gmsh.common import (
     model_tags,
     outer_boundary_names,
     tag_interfaces,
+)
+from omphys.infrastructure.gmsh.locations import (
+    SOURCE,
+    check_declared,
+    in_source,
+    located,
+    malformed,
+    meters,
 )
 
 STL_SUFFIX = ".stl"
@@ -128,10 +136,10 @@ def _angle(value: float | str) -> float:
             degrees = quantity(value).to("deg")
         except DomainError as error:
             msg = f"geometry.source.feature_angle: {error}"
-            raise SimulationError(msg) from error
+            raise SimulationError(msg, (*SOURCE, "feature_angle")) from error
     if not 0 < degrees < 180:
         msg = f"geometry.source.feature_angle must lie between 0 and 180 deg, not {degrees:g}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "feature_angle"))
     return math.radians(degrees)
 
 
@@ -149,43 +157,37 @@ def parse_stl_source(
     try:
         spec = StlSource.model_validate(source)
     except ValidationError as error:
-        first = error.errors()[0]
-        where = ".".join(str(p) for p in first["loc"])
-        msg = f"geometry.source.{where}: {first['msg']}"
-        raise SimulationError(msg) from error
+        raise malformed(error, source) from error
     space = model.geometry.space
     if space is not Space.SOLID:
         msg = f"STL geometry needs space 3d, not {space.value} (STL files hold closed surfaces)"
-        raise SimulationError(msg)
+        raise SimulationError(msg, ("geometry", "space"))
     if spec.unit is None:
         msg = "geometry.source.unit is required for STL files, which carry no unit (e.g. mm)"
-        raise SimulationError(msg)
-    scale = _meters(f"1 {spec.unit}", "geometry.source.unit")
+        raise SimulationError(msg, (*SOURCE, "unit"))
+    scale = meters(f"1 {spec.unit}", (*SOURCE, "unit"))
     for what, selectors in (
         ("regions", spec.regions),
         ("boundaries", spec.boundaries),
         ("interfaces", spec.interfaces),
     ):
         for name, selector in selectors.items():
-            _check_selector(selector, space, f"geometry.source.{what}.{name}")
+            _check_selector(selector, space, (*SOURCE, what, name))
     paths = []
-    for name in spec.cad:
+    for index, name in enumerate(spec.cad):
         path = Path(name)
         if not path.is_absolute():
             path = base_dir / path
         if not path.is_file():
             msg = f"geometry.source.cad: file not found: {path}"
-            raise SimulationError(msg)
+            raise SimulationError(msg, in_source(source, "cad", index))
         paths.append(path)
     for what, declared, given in (
         ("regions", model.geometry.region_names, spec.regions),
         ("boundaries", outer_boundary_names(model), spec.boundaries),
         ("interfaces", model.geometry.interface_names, spec.interfaces),
     ):
-        unknown = sorted(set(given) - {str(name) for name in declared})
-        if unknown:
-            msg = f"geometry.source.{what} names undeclared {what}: {', '.join(unknown)}"
-            raise SimulationError(msg)
+        check_declared(what, declared, given)
     return StlFiles(spec, tuple(paths), scale, _angle(spec.feature_angle))
 
 
@@ -662,16 +664,23 @@ def _check_crossings(
                 raise SimulationError(msg)
 
 
-def load(stl: StlFiles) -> StlGeometry:
+def load(stl: StlFiles, source: Mapping[str, Any] | None = None) -> StlGeometry:
     """Read and check the STL files of a source.
+
+    ``source`` is the ``geometry.source`` block they come from, as written: it
+    tells which entry of its ``cad`` names the file a problem is in.
 
     Raises
     ------
     SimulationError
         If a file cannot be read or the solids are not closed and disjoint.
     """
-    solids = [solid for path in stl.paths for solid in read_stl(path)]
-    return assemble(solids, stl.scale)
+    solids = []
+    for index, path in enumerate(stl.paths):
+        with located(in_source(source, "cad", index)):
+            solids.extend(read_stl(path))
+    with located((*SOURCE, "cad")):  # the solids may come from several files
+        return assemble(solids, stl.scale)
 
 
 # --- Gmsh --------------------------------------------------------------------------------------
@@ -759,7 +768,7 @@ def _build(gmsh: Any, geometry: StlGeometry, angle: float) -> tuple[_Faces, dict
         kinds = {geometry.owners[f] for f in members}
         if len(kinds) != 1:  # pragma: no cover - Gmsh keeps the boundaries between groups
             msg = "Gmsh merged facets of different solids into one face; lower feature_angle"
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "feature_angle"))
         [owner] = kinds
         shells = {tuple(sorted(shell_of[(s, f)] for s in owner)) for f in members}
         if len(shells) != 1:  # pragma: no cover - a face is connected
@@ -784,10 +793,13 @@ def _solid_matches(name: str, selector: str | list[str]) -> bool:
 
 
 def _select_solids(
-    geometry: StlGeometry, selector: BoxSelector | str | list[str], tol: float
+    geometry: StlGeometry, selector: BoxSelector | str | list[str], tol: float, where: Location
 ) -> set[int]:
     if isinstance(selector, BoxSelector):
-        a, b = ([_meters(v, "geometry.source box") for v in corner] for corner in selector.box)
+        a, b = (
+            [meters(v, (*where, "box", c, i)) for i, v in enumerate(corner)]
+            for c, corner in enumerate(selector.box)
+        )
         lo = [min(x, y) - tol for x, y in zip(a, b, strict=True)]
         hi = [max(x, y) + tol for x, y in zip(a, b, strict=True)]
         chosen = set()
@@ -831,7 +843,8 @@ def _map(
     for name in region_tags:
         explicit = name in spec.regions
         selector: BoxSelector | str | list[str] = spec.regions.get(name, name)
-        chosen = _select_solids(geometry, selector, tol)
+        where: Location = (*SOURCE, "regions", name)
+        chosen = _select_solids(geometry, selector, tol, where)
         shown: Any = describe(selector)
         if not chosen and not explicit and len(region_tags) == 1:
             shown, chosen = "(all solids)", set(range(len(geometry.names)))
@@ -840,11 +853,11 @@ def _map(
                 f"region {name}: no STL solid matches {shown!r}; "
                 f"solids in the STL file(s): {available}"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
         for s in sorted(chosen):
             if s in owner:
                 msg = f"STL solid {geometry.names[s]} is in both regions {owner[s]} and {name}"
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             owner[s] = name
         shells = [n for n, shell in enumerate(geometry.shells) if shell.solid in chosen]
         gmsh.model.addPhysicalGroup(
@@ -862,7 +875,7 @@ def _map(
             f"STL solids without a region: {', '.join(unassigned)}; "
             "add them to a region in geometry.source"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "regions"))
 
     candidates = dict.fromkeys(faces.owners, "")
     taken: dict[int, str] = {}
@@ -870,16 +883,19 @@ def _map(
     for name in boundary_tags:
         selector_b: Selector = spec.boundaries.get(name, name)
         geometric = isinstance(selector_b, PlaneSelector | BoxSelector | LineSelector)
-        chosen = _select(gmsh, 2, selector_b, candidates, Space.SOLID) if geometric else set()
+        where = (*SOURCE, "boundaries", name)
+        chosen = (
+            _select(gmsh, 2, selector_b, candidates, Space.SOLID, where) if geometric else set()
+        )
         if not chosen:
             msg = f"boundary {name}: no STL face matches {describe(selector_b)!r}"
             if not geometric:
                 msg += " (STL faces have no names: select them with plane or box)"
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
         for tag in sorted(chosen):
             if tag in taken:
                 msg = f"STL face #{tag} is in both boundaries {taken[tag]} and {name}"
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             if len(faces.owners[tag]) > 1:
                 pair = " and ".join(geometry.names[s] for s in faces.owners[tag])
                 msg = (
@@ -887,7 +903,7 @@ def _map(
                     "boundaries are outer faces: declare a face between two regions under "
                     "geometry.interfaces"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             taken[tag] = name
         gmsh.model.addPhysicalGroup(2, sorted(chosen), boundary_tags[name], name=name)
         boundaries_report[name] = {
@@ -903,7 +919,8 @@ def _map(
         }
         selector_i = spec.interfaces[name]
         geometric = isinstance(selector_i, PlaneSelector | BoxSelector | LineSelector)
-        chosen = _select(gmsh, 2, selector_i, between, Space.SOLID) if geometric else set()
+        where = (*SOURCE, "interfaces", name)
+        chosen = _select(gmsh, 2, selector_i, between, Space.SOLID, where) if geometric else set()
         if not chosen:
             msg = (
                 f"interface {name}: no STL face between {first} and {second} matches "
@@ -911,7 +928,7 @@ def _map(
             )
             if not geometric:
                 msg += " (STL faces have no names: select them with plane or box)"
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
         gmsh.model.addPhysicalGroup(2, sorted(chosen), tag, name=name)
     outer = [t for t, o in faces.owners.items() if len(o) == 1]
     files = [
@@ -973,13 +990,13 @@ class GmshStlMesher:
         }
 
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
-            geometry = load(stl)
+            geometry = load(stl, source)
             gmsh.model.add(str(model.name))
             faces, volumes = _build(gmsh, geometry, stl.feature_angle)
             report = _map(
                 gmsh, stl, geometry, faces, volumes, region_tags, boundary_tags, restricted
             )
-            apply_mesh_settings(gmsh, model)
+            report.update(apply_mesh_settings(gmsh, model))
             try:
                 gmsh.model.mesh.generate(generate)
             except Exception as error:  # Gmsh raises a bare Exception
@@ -988,7 +1005,7 @@ class GmshStlMesher:
                     "intersect themselves or each other, or touch without sharing "
                     "identical facets; repair the STL file(s)"
                 )
-                raise SimulationError(msg) from error
+                raise SimulationError(msg, (*SOURCE, "cad")) from error
             return report
 
         selectors = {name: describe(s) for name, s in stl.spec.interfaces.items()}
@@ -1017,7 +1034,7 @@ def stl_inventory(
     if unit is None:
         msg = "an STL file carries no unit; give one (e.g. --unit mm)"
         raise SimulationError(msg)
-    scale = _meters(f"1 {unit}", "unit")
+    scale = meters(f"1 {unit}", "unit")
     geometry = assemble(read_stl(path), scale)
     try:
         import gmsh

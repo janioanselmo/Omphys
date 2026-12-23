@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from omphys.application.ports.documents import Location
 from omphys.domain.model import SimulationModel
 from omphys.domain.verification import ManufacturedSolution
 
@@ -18,7 +19,19 @@ class SimulationError(Exception):
     For example, a feature the engine does not support yet, a geometry source
     that cannot be built or a solver that does not converge. The message is
     shown to the user as is.
+
+    Parameters
+    ----------
+    message : str
+        What went wrong.
+    location : Location, optional
+        Path in the model description of the value that caused it, such as
+        ``("geometry", "source", "size")``; empty when no single value did.
     """
+
+    def __init__(self, message: str = "", location: Location = ()) -> None:
+        super().__init__(message)
+        self.location = location
 
 
 @dataclass(frozen=True, slots=True)
