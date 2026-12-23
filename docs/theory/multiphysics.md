@@ -119,6 +119,23 @@ level of every field kept. A quasi-static physics (electric currents, no
 stored quantity) is solved at each instant inside the heat step, including at
 the initial instant before the first step.
 
+**Members affine in their field.** When a member's residual is affine in its own
+field (constant properties, or properties of another field or of time; the Joule
+source of a potential), R(u) = J u + R(0), and Newton's method takes one
+iteration. The member then keeps J with its factorisation, and evaluates the
+residual as a product with it plus R(0), as long as nothing in them has changed:
+with a fixed Δt and constant coefficients each time step assembles one vector.
+This is detected from the forms, not asked for: any table, condition, power or
+absolute value of the field itself (k(T), σ(T) in the heat equation, radiation)
+keeps the full Newton's method, and the values of everything else in the forms
+(other fields, time, Δt, θ, Dirichlet data) are compared before each use, so a
+k(t) or a new Δt assembles again. The manifest's `coupling` entry counts the
+evaluations and assemblies per member (`affine`). In a flow chamber (100
+Crank-Nicolson steps, 66 000 unknowns) the residual assemblies fell from 408 to
+108, the Jacobians from 102 to 2 and the CPU time of the solves from 610 s to
+147 s, with the same temperatures to round-off. The block systems of the
+monolithic strategy are assembled in full.
+
 **Adaptive time steps.** With `adaptive:` on the transient step (ADR 0023)
 the cluster marches with the step-doubling controller: each attempt solves the
 whole cluster (segregated loop or monolithic Newton's method) with a step h
@@ -270,6 +287,7 @@ in `modules/multiphysics/tests/integration/`.
 
 | Case | Result |
 | --- | --- |
+| Heated bar, affine members against the full path: constant, source, wall temperature, k and h in time, k(T), σ(T), radiation, adaptive Δt | same temperatures to 1e-11 at every instant; matrices assembled only when they change |
 | Insulated bar in two regions, σ(T) linear, constant voltage, transient: `quantity_series` | Joule power = U²σ(T(t))/L at every output instant to 1e-9, per region and total, both strategies |
 | Wire, 2D axisymmetric, P2: T(r) = T_s + σ(U/L)²(R² − r²)/(4k) | exact to 1e-9 K at r = 0 and R/2; Joule power = U I to 1e-9 |
 | Wire, 3D, P2, Gmsh mesh of a cylinder (first-order, 64 edges around) | T(0) and T(R/2) − T_s within 1.7e-3 relative (the meshed section is 0.12 % short of πR², as the current shows); Joule power = U I to 1e-8 |
