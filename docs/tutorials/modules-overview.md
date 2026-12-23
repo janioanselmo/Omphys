@@ -15,6 +15,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-electric` | physics | `electric_currents`, `electrostatics` | `electric_potential` (V) | stationary; in transient steps quasi-static or electroquasistatic |
 | `omphys-solid` | physics | `solid_mechanics`, `solid_mechanics_plane_stress` | `displacement` (m, vector) | stationary, transient (quasi-static or dynamic), eigenfrequency |
 | `omphys-species` | physics | `species_transport` | `concentration` (mol/m³) | stationary, transient |
+| `omphys-flow` | physics | `laminar_flow` | `velocity` (m/s, vector), `pressure` (Pa) | stationary |
 | `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
@@ -22,9 +23,9 @@ of the model file is in the [model file reference](../reference/model-file.md).
 Common to the physics modules:
 
 - Geometry in `1d`, `2d`, `3d` and `2d_axisymmetric` (solid mechanics: `2d`
-  is plane strain or plane stress, `3d`, `2d_axisymmetric`).
+  is plane strain or plane stress, `3d`, `2d_axisymmetric`; laminar flow: not `1d`).
 - Lagrange elements P1 by default, P2 (and P3 for heat and electric currents)
-  with `discretization: {degree: 2}`.
+  with `discretization: {degree: 2}`; laminar flow starts at P2.
 - Values of conditions and sources as constants with a unit, expressions or
   tables in space and time; see
   [Values that vary](../reference/model-file.md#values-that-vary-expressions-and-tables).
@@ -117,6 +118,21 @@ by reactions written in `species_source` (example `examples/species/consecutive_
 
 Tutorial: [A reactive channel](species-reactive-channel.md).
 Theory: [Transport of a diluted species](../theory/species-transport.md).
+
+## Laminar flow (`omphys-flow`)
+
+Stationary incompressible flow of a Newtonian fluid: Navier-Stokes, or Stokes with
+`options: {inertia: false}`; example `examples/flow/lid_driven_cavity`. The velocity
+is of degree 2 by default, or 3 (the pressure takes one degree less). Not in 1D.
+
+| | |
+| --- | --- |
+| Material properties | `dynamic_viscosity` (Pa·s), `density` (kg/m³) |
+| Boundary conditions | `wall` (at rest or moving), `inlet_velocity` (by component or `normal_velocity`), `outlet`, `pressure`, `symmetry`, `slip`, `pressure_point`; no condition = free of stress |
+| Sources | `body_force` (N/m³), `gravity` (m/s²) |
+| Boundary quantities | `volumetric_flow` (m³/s, positive leaving), `force_x`, `force_y`, ... (N, by the fluid on the boundary) |
+
+Theory: [Laminar incompressible flow](../theory/laminar-flow.md).
 
 ## Your own equation (`omphys-pde`)
 

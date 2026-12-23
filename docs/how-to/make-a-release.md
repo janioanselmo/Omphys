@@ -11,9 +11,12 @@ release (ADR 0030, Decisions 1 and 2).
 ## What is released
 
 Every package listed in `PACKAGES` in `scripts/release.py`, all with **one version**
-(lockstep): one tag releases them together. Each module requires the core's release
-series, `omphys>=1.0,<2` for 1.x (`omphys>=0.1,<0.2` was the 0.1.x range: in 0.x a minor
-release may break compatibility), and its manifest declares the same range as `core_compatibility`.
+(lockstep): one tag releases them together. Each package requires the
+others from its own version on, up to the next release that may break compatibility:
+`omphys>=1.1,<2` in 1.1.0 and `omphys>=1.1.2,<2` in 1.1.2 (in 0.x a minor release may break it),
+since it may use what they gained in that very release. Its manifest declares the same range as
+`core_compatibility`. `bump` writes the ranges; `check --tag`, the first step of the release
+workflow, refuses a tag whose ranges are older.
 
 | Folder | PyPI name |
 | --- | --- |

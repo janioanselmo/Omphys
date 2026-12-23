@@ -30,7 +30,6 @@ EXTRA = ("short_steps", "full_rate", "state_variable")
 DIFFUSIVITY, SURFACE = 1.865510154659476e-08, 8.807247169203865e-3  # m^2/s, mol/m^3 (model.yaml)
 TRAPS, TRAPPING, DETRAPPING = 105.24828645653717, 1551318.9707168275, 91247312.54240178
 LENGTH = 1e-3  # m
-INSTANTS = (10, 15, 20, 30, 40, 60, 100)  # s, where the flows are compared (solve_festim.py)
 STEADY = DIFFUSIVITY * SURFACE / LENGTH  # mol/(m^2 s)
 
 
@@ -44,11 +43,9 @@ def omphys_from_runs() -> dict[str, Any]:
         data["runs"][name] = {
             "cells": manifest["mesh"]["cells"],
             "molar_flow": {
-                f"{time:g}": value
-                for item in manifest["boundary_series"]
+                f"{item['time']:g}": item["value"]
+                for item in manifest["boundary_quantities"]
                 if (item["physics"], item["boundary"]) == ("m", "downstream")
-                for time, value in zip(item["outputs_s"], item["values"], strict=True)
-                if round(time, 6) in INSTANTS
             },
         }
     data["versions"] = {"omphys": "main of 2026-12-23 (dolfinx 0.11.0, WSL2)"}

@@ -12,6 +12,7 @@ electric-currents
 electrostatics
 solid-mechanics
 species-transport
+laminar-flow
 pde
 multiphysics
 bioheat

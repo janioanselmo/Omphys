@@ -5,7 +5,8 @@ A :class:`CoSimulation` says which step of which study exchanges data, through w
 :class:`ExternalField` each interface reads. A boundary condition reads an external
 field by name, as an :class:`~omphys.domain.expressions.ExternalDatum` of its
 expression. Nothing here names a coupling library: the ``type`` selects the module
-that talks to the other program, and its ``settings`` are opaque to the core.
+that talks to the other program (a :class:`CoSimulationType`), and its ``settings`` are
+opaque to the core.
 """
 
 from omphys.domain.cosimulation.checks import co_simulation_problems
@@ -14,10 +15,12 @@ from omphys.domain.cosimulation.setup import (
     CoSimulationInterface,
     ExternalField,
 )
+from omphys.domain.cosimulation.types import CoSimulationType
 
 __all__ = [
     "CoSimulation",
     "CoSimulationInterface",
+    "CoSimulationType",
     "ExternalField",
     "co_simulation_problems",
 ]

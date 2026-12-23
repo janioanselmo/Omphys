@@ -22,20 +22,13 @@ MESHES = {"coarse": (99, 0.5), "middle": (198, 0.25), "fine": (396, 0.125)}
 """name -> (cells, time step in s); ``coarse`` is the mesh and step of the FESTIM V&V book."""
 
 
-OUTPUT_S = 5.0
-"""Interval between the instants where the flow is written, in s."""
-
-
-def variant(
-    base: dict[str, Any], name: str, cells: int, step: float, end: float = 100.0
-) -> dict[str, Any]:
-    """Return ``base`` renamed, on ``cells`` cells, up to ``end`` in steps of ``step`` (s)."""
+def variant(base: dict[str, Any], name: str, cells: int, step: float) -> dict[str, Any]:
+    """Return ``base`` renamed, on ``cells`` cells, with every time step set to ``step``."""
     model = copy.deepcopy(base)
     model["name"] = name
     model["mesh"]["max_size"] = f"{LENGTH_MM / cells * (1 + 1e-9):.12g} mm"
-    [entry] = model["studies"]["main"]["steps"]
-    entry["span"] = {"end": f"{end} s", "step": f"{step} s"}
-    entry["output_every"] = round(OUTPUT_S / step)
+    for entry in model["studies"]["main"]["steps"]:
+        entry["span"]["step"] = f"{step} s"
     return model
 
 
@@ -51,7 +44,8 @@ def main() -> None:
         free["parameters"] = {"c0": base["parameters"]["c0"]}
         models.append(free)
     for name in ("short_steps", "full_rate"):
-        model = variant(base, name, 99, 0.02, end=30.0)
+        model = variant(base, name, 99, 0.02)
+        del model["studies"]["main"]["steps"][4:]
         if name == "full_rate":
             for label, sign in (("m", "p*c_t - {}"), ("tr", "{} - p*c_t")):
                 rate = {"expression": sign.format("k*c_m*(n - c_t)")}

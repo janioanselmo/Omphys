@@ -3,6 +3,7 @@
 Uses in-memory fakes for the reader, the physics catalog and the material library.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from omphys.domain.physics import (
     FieldVariable,
     ParameterSpec,
     PhysicsInterface,
+    PhysicsOption,
     Placement,
     SourceType,
 )
@@ -548,6 +550,24 @@ def test_adaptive_problems_are_located(adaptive: Any, message: str) -> None:
     assert message in messages(run(_adaptive(adaptive)))
 
 
+@pytest.mark.parametrize("name", ["backtracking", "basic"])
+def test_line_search_reaches_the_step(name: str) -> None:
+    data = base()
+    data["studies"]["main"]["steps"][0]["solver"] = {"line_search": name}
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.studies[0].steps[0].solver.line_search.value == name
+
+
+def test_a_wrong_line_search_is_located() -> None:
+    data = base()
+    data["studies"]["main"]["steps"][0]["solver"] = {"line_search": "bt"}
+    text = messages(run(data))
+    assert "studies.main.steps[0]" in text and "solver.line_search" in text
+    assert "'backtracking' or 'basic'" in text
+
+
 def test_schema_rules() -> None:
     data = base()
     data["materials"]["copper"] = {"regions": ["slab"]}
@@ -767,6 +787,58 @@ def test_discretization_degree_is_read() -> None:
     assert report.ok, messages(report)
     assert report.model is not None
     assert report.model.physics[0].discretization.degree == 1
+
+
+@pytest.mark.parametrize(
+    ("offered", "default"), [((1, 2), 1), ((2, 1), 1), ((3, 2), 2), ((4,), 4)]
+)
+@pytest.mark.parametrize("block", [None, {}, {"quadrature_degree": 5}])
+def test_default_degree_is_the_lowest_where_1_is_not_offered(
+    offered: tuple[int, ...],
+    default: int,
+    block: dict[str, int] | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    toy = replace(TOY, degrees=offered)
+    assert toy.default_degree == default
+    monkeypatch.setattr(FakeCatalog, "get", lambda self, name: toy)
+    data = base()
+    if block is not None:
+        data["physics"]["heat"]["discretization"] = block
+    report = run(data)
+    assert report.model is not None, messages(report)
+    assert report.model.physics[0].discretization.degree == default
+
+
+def test_a_degree_1_asked_for_is_not_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(FakeCatalog, "get", lambda self, name: replace(TOY, degrees=(2, 3)))
+    data = base()
+    data["physics"]["heat"]["discretization"] = {"degree": 1}
+    assert "does not offer element degree 1; degrees: 2, 3" in messages(run(data))
+
+
+@pytest.mark.parametrize(
+    ("value", "choice"), [(True, "true"), (False, "false"), ("true", "true"), ("false", "false")]
+)
+def test_flag_options_with_and_without_quotes(
+    value: object, choice: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    toy = replace(
+        TOY,
+        options=(
+            PhysicsOption(i("inertia"), ("true", "false"), "true"),
+            PhysicsOption(i("model"), ("linear", "cubic"), "linear"),
+        ),
+    )
+    monkeypatch.setattr(FakeCatalog, "get", lambda self, name: toy)
+    data = base()
+    data["physics"]["heat"]["options"] = {"inertia": value}
+    report = run(data)
+    assert report.model is not None, messages(report)
+    assert report.model.physics[0].option("inertia") == choice
+    for bad in (value, 1, 0.5, None):  # a flag is not a choice of ``model``, a number of none
+        data["physics"]["heat"]["options"] = {"model": bad}
+        assert "physics.heat.options.model" in messages(run(data))
 
 
 def test_degree_the_physics_does_not_offer_points_to_its_line() -> None:

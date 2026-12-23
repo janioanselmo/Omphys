@@ -15,27 +15,31 @@ degree of :math:`v`):
 
 which tends to :math:`s h_e^2 / (12 \alpha)` where diffusion dominates.
 
-**Quadrature.** All the terms of the strong residual share one quadrature degree.
+**Quadrature.** All the volume terms of the equation share one quadrature degree,
+those tested with :math:`v` and those with :math:`\tau \, \mathbf{u} \cdot \nabla v`.
 The method is consistent because the residual vanishes for the exact solution, so
 its parts (transport, diffusion, storage, reactions, sources) must cancel at the
-same points: with a degree each, a source and the transport it balances leave a
-quadrature error that does not shrink with the residual, larger than the
-discretisation error at high Péclet numbers.
+same points; and a stiff reaction tested with :math:`v` needs as many of them as in
+the stabilisation. UFL by itself also gives one degree to the terms of a form.
 
 UFL estimates the degree of an integrand by adding up its factors, and counts
 every square root, quotient and hyperbolic tangent nested in :math:`\tau`: 14 for
 :math:`\tau` alone with a quadratic velocity. But :math:`\tau` is one smooth
 function of its data, so the common degree is the largest UFL estimates for the
-parts without :math:`\tau`, plus ``d + 2`` with ``d`` the largest degree of the data
-(what UFL counts for one function of such an argument), or plus 0 where the data
-are constant on each cell. Sources, tables and expressions count their full degree.
+parts times :math:`v` or :math:`\mathbf{u} \cdot \nabla v`, plus ``d + 2`` with ``d``
+the largest degree of the data (what UFL counts for one function of such an
+argument), or plus 0 where the data are constant on each cell. Sources, tables and
+expressions count their full degree.
+Curved cells add the degree of the Jacobian determinant, as UFL does. The field of
+another physics counts with the degree its own ``discretization`` chooses: a coupled
+group builds the forms on P1 placeholders and puts the fields in afterwards.
 
 The strong residual stays in the modules; ufl is imported inside the functions.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -57,8 +61,8 @@ class StreamlineTest:
     along : Any
         UFL expression of ``u . grad v``.
     degree : int or None
-        Quadrature degree of every term tested with it (see the module
-        docstring); ``None`` leaves each to UFL's estimate.
+        Quadrature degree of the physics' volume terms (see the module
+        docstring); ``None`` where the model fixes it.
     """
 
     tau: Any
@@ -86,6 +90,34 @@ class StreamlineTest:
         form = residual * self.expression * context.dx(regions)
         return form if self.degree is None else _with_quadrature(form, self.degree)
 
+    def shared(self, context: FenicsxContext, form: Any) -> Any:
+        """Give the shared degree to the volume terms of a form that have none yet.
+
+        They are the terms tested with ``v``. One that UFL estimates higher (a
+        source outside the regions of the advection) keeps UFL's degree.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The physics' context.
+        form : Any
+            A UFL form of the physics, with the terms of :meth:`tested` or without.
+        """
+        from ufl.form import Form
+
+        if self.degree is None:
+            return form
+        stand_ins, scaling = _stand_ins(context), _scaling_degree(context)
+        integrals = []
+        for integral in form.integrals():
+            metadata = integral.metadata()
+            if integral.integral_type() == "cell" and "quadrature_degree" not in metadata:
+                own = _estimated_degree(Form([integral]), stand_ins) + scaling
+                metadata = {**metadata, "quadrature_degree": max(own, self.degree)}
+                integral = integral.reconstruct(metadata=metadata)
+            integrals.append(integral)
+        return Form(integrals)
+
 
 def streamline_test(
     context: FenicsxContext,
@@ -99,11 +131,9 @@ def streamline_test(
 ) -> StreamlineTest:
     """Build the SUPG perturbation of a test function.
 
-    UFL's own estimate stands for every term when the model fixes the degree
-    (``discretization.quadrature_degree``), when the cells are curved, and when
-    ``tau`` or a part of the residual reads the field of another physics: a coupled
-    group builds the forms on P1 placeholders and then puts the fields, of any
-    degree, in their place, so a degree fixed here could be too low.
+    It carries the quadrature degree the volume terms share (see the module
+    docstring), unless the model fixes it (``discretization.quadrature_degree``).
+    Give the finished forms to :meth:`StreamlineTest.shared`.
 
     Parameters
     ----------
@@ -133,16 +163,16 @@ def streamline_test(
     large = h / (2 * speed) * (1 / ufl.tanh(peclet) - 1 / peclet)
     tau = factor * ufl.conditional(ufl.lt(peclet, SMALL_PECLET), small, large)
     along = ufl.dot(velocity, ufl.grad(v))
-    parts = tuple(residual)
-    if (
-        context.quadrature
-        or _geometric_degree(context) != 1
-        or _reads_other_physics(context, (tau, *parts))
-    ):
+    if context.quadrature:
         return StreamlineTest(tau, along, None)
-    smooth = max(_estimated_degree(value) for value in data)
-    rest = max(_estimated_degree(part * along * context.dx()) for part in parts)
-    return StreamlineTest(tau, along, rest + (smooth + 2 if smooth else 0))
+    stand_ins = _stand_ins(context)
+    dx = context.dx()
+    smooth = max(_estimated_degree(value, stand_ins) for value in data)
+    rest = max(
+        _estimated_degree(part * test * dx, stand_ins) for part in residual for test in (v, along)
+    )
+    degree = rest + (smooth + 2 if smooth else 0) + _scaling_degree(context)
+    return StreamlineTest(tau, along, degree)
 
 
 def _degree_of(v: Any) -> int:
@@ -150,29 +180,61 @@ def _degree_of(v: Any) -> int:
     return int(v.ufl_function_space().ufl_element().embedded_superdegree)
 
 
-def _reads_other_physics(context: FenicsxContext, expressions: Iterable[Any]) -> bool:
-    """Whether any expression contains the field of another physics (``context.fields``)."""
+def _stand_ins(context: FenicsxContext) -> dict[Any, Any]:
+    """Map the other physics' fields of too low a degree to coefficients of the model's.
+
+    Those are the P1 placeholders of a coupled group; a function already solved
+    has the degree of its own space and stays as it is.
+    """
+    import ufl
+    from basix.ufl import element
     from ufl.algorithms import extract_coefficients
 
-    others = {c for field in context.fields.values() for c in extract_coefficients(field)}
-    return any(not others.isdisjoint(extract_coefficients(e)) for e in expressions)
+    degrees = {
+        str(variable.name): setup.discretization.degree
+        for setup in context.model.physics
+        for variable in setup.interface.variables
+    }
+    stand_ins: dict[Any, Any] = {}
+    for name, field in context.fields.items():
+        degree = degrees.get(name, 0)
+        for coefficient in extract_coefficients(field):
+            space = coefficient.ufl_function_space()
+            if space.ufl_element().embedded_superdegree >= degree:
+                continue
+            domain = space.ufl_domain()
+            higher = element(
+                "Lagrange", domain.ufl_cell().cellname, degree, shape=coefficient.ufl_shape
+            )
+            stand_ins[coefficient] = ufl.Coefficient(ufl.FunctionSpace(domain, higher))
+    return stand_ins
 
 
-def _estimated_degree(expression: Any) -> int:
+def _estimated_degree(expression: Any, stand_ins: Mapping[Any, Any]) -> int:
     """UFL's estimate of the polynomial degree of an expression, or of a form's integrands."""
+    import ufl
     from ufl.algorithms import expand_derivatives
     from ufl.algorithms.estimate_degrees import estimate_total_polynomial_degree
     from ufl.form import Form
 
+    if stand_ins:
+        expression = ufl.replace(expression, dict(stand_ins))
     expanded = expand_derivatives(expression)
     if isinstance(expanded, Form) and not expanded.integrals():
         return 0  # a term that vanishes, e.g. a source of zero
     return int(estimate_total_polynomial_degree(expanded))
 
 
-def _geometric_degree(context: FenicsxContext) -> int:
-    """Polynomial degree of the cells' geometry (1: straight)."""
-    return int(context.mesh.ufl_domain().ufl_coordinate_element().embedded_superdegree)
+def _scaling_degree(context: FenicsxContext) -> int:
+    """Degree of the Jacobian determinant of the cells (0: straight simplices).
+
+    UFL adds it to its own estimates, not to a degree given in the measure.
+    """
+    import ufl
+    from ufl.algorithms.apply_geometry_lowering import apply_geometry_lowering
+
+    determinant = ufl.JacobianDeterminant(context.mesh.ufl_domain())
+    return _estimated_degree(apply_geometry_lowering(determinant), {})
 
 
 def _with_quadrature(form: Any, degree: int) -> Any:

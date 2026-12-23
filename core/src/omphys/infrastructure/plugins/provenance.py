@@ -19,11 +19,15 @@ import importlib.util
 import json
 import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from importlib.metadata import Distribution, EntryPoint, PackageNotFoundError, entry_points
+from importlib.metadata import Distribution, EntryPoint, PackageNotFoundError
 from pathlib import Path
 from typing import Any
 
-from omphys.infrastructure.plugins.coupling_catalog import COUPLING_ENTRY_POINT_GROUP
+from omphys.infrastructure.plugins.coupling_catalog import (
+    COSIMULATION_TYPE_ENTRY_POINT_GROUP,
+    COUPLING_ENTRY_POINT_GROUP,
+)
+from omphys.infrastructure.plugins.installed import entry_points
 from omphys.infrastructure.plugins.physics_catalog import PHYSICS_ENTRY_POINT_GROUP
 
 CORE_DISTRIBUTION = "omphys"
@@ -126,20 +130,23 @@ class PackageProvenance:
 
     Parameters
     ----------
-    physics_group, coupling_group : str, optional
-        Entry-point groups where modules publish physics and couplings (tests
-        use other ones).
+    physics_group, coupling_group, cosimulation_group : str, optional
+        Entry-point groups where modules publish physics, couplings and kinds of
+        co-simulation (tests use other ones).
     """
 
     def __init__(
         self,
         physics_group: str = PHYSICS_ENTRY_POINT_GROUP,
         coupling_group: str = COUPLING_ENTRY_POINT_GROUP,
+        cosimulation_group: str = COSIMULATION_TYPE_ENTRY_POINT_GROUP,
     ) -> None:
         """Store the entry-point groups."""
-        self._groups = (physics_group, coupling_group)
+        self._groups = (physics_group, coupling_group, cosimulation_group)
 
-    def describe(self, physics: Sequence[str], couplings: Sequence[str]) -> Mapping[str, Any]:
+    def describe(
+        self, physics: Sequence[str], couplings: Sequence[str], cosimulation: Sequence[str] = ()
+    ) -> Mapping[str, Any]:
         """Return ``{"core": ..., "modules": [...]}``; see :class:`ProvenanceSource`."""
         result: dict[str, Any] = {}
         try:
@@ -149,7 +156,7 @@ class PackageProvenance:
         if core is not None:
             result["core"] = package_entry(core, CORE_PACKAGE)
         modules: dict[str, dict[str, Any]] = {}
-        for group, names in zip(self._groups, (physics, couplings), strict=True):
+        for group, names in zip(self._groups, (physics, couplings, cosimulation), strict=True):
             for entry_point in _entry_points(group, names):
                 distribution = entry_point.dist
                 if distribution is None:

@@ -1,0 +1,64 @@
+# A hot steel plate quenched in a small tank of stirred water, whose temperature rises.
+# This model is the plate; the water is another program, tank.py in this folder, and the
+# two are coupled by preCICE. Start both together (see README.md).
+schema_version: 1
+name: stirred_tank_plate
+description: Steel plate quenched in a stirred tank that another program computes.
+
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [wet]
+  # Half of the plate's thickness: the left side is the middle plane (insulated).
+  source:
+    primitive: rectangle
+    size: [10 mm, 40 mm]
+    sides: {wet: xmax}
+
+mesh:
+  max_size: 1 mm
+
+materials:
+  steel:   # illustrative constants
+    regions: plate
+    properties:
+      thermal_conductivity: 15 W/(m*K)
+      density: 8000 kg/m^3
+      heat_capacity: 500 J/(kg*K)
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - type: convection
+        boundaries: wet
+        heat_transfer_coefficient: 2000 W/(m^2*K)
+        external_temperature: {expression: T_water}
+    initial: {temperature: 90 degC}
+
+studies:
+  quench:
+    steps:
+      - type: transient
+        span: {end: 60 s, step: 0.5 s}
+        output_every: 10
+        # The flow given is then the mean of the window, which is what tank.py takes.
+        scheme: crank_nicolson
+
+co_simulation:
+  type: precice
+  study: quench
+  participant: Plate
+  configuration: precice-config.xml
+  interfaces:
+    wet:
+      physics: heat
+      mesh: Plate-Mesh
+      read:
+        Water-Temperature: {name: T_water, unit: K}
+      write:
+        Heat-Flow: {flux: heat_flow, nodal: true}   # W leaving through each node
+
+probes:
+  middle: {point: [0 mm, 20 mm]}
+  face: {point: [10 mm, 20 mm]}

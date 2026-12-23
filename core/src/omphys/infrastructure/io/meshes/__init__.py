@@ -1,4 +1,4 @@
-"""Readers of meshes written by other programs (ADR 0060): Abaqus input files and VTK grids.
+"""Readers of meshes written by other programs (ADR 0060): Abaqus, Nastran and VTK files.
 
 Each reader returns an :class:`~omphys.infrastructure.io.meshes.imported.ImportedMesh`:
 points, simplices and named groups, in the file's own unit; the Gmsh adapter of mesh files
@@ -14,8 +14,9 @@ from pathlib import Path
 from omphys.infrastructure.io.meshes.imported import ImportedMesh, MeshFileError
 
 ABAQUS_SUFFIXES = (".inp",)
+NASTRAN_SUFFIXES = (".bdf", ".nas")
 VTK_SUFFIXES = (".vtk", ".vtu")
-IMPORTED_SUFFIXES = (*ABAQUS_SUFFIXES, *VTK_SUFFIXES)
+IMPORTED_SUFFIXES = (*ABAQUS_SUFFIXES, *NASTRAN_SUFFIXES, *VTK_SUFFIXES)
 """Files read here; Gmsh reads its own ``.msh``."""
 
 
@@ -38,13 +39,17 @@ def read_mesh(path: Path, cell_data: str | None = None) -> ImportedMesh:
         from omphys.infrastructure.io.meshes.vtk_grid import read_vtk
 
         return read_vtk(path, cell_data)
-    from omphys.infrastructure.io.meshes.abaqus import parse_abaqus
-
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as error:
         msg = f"cannot read {path.name}: {error}"
         raise MeshFileError(msg) from error
+    if path.suffix.lower() in NASTRAN_SUFFIXES:
+        from omphys.infrastructure.io.meshes.nastran import parse_nastran
+
+        return parse_nastran(text, path.name)
+    from omphys.infrastructure.io.meshes.abaqus import parse_abaqus
+
     return parse_abaqus(text, path.name)
 
 

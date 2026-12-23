@@ -7,7 +7,6 @@ import time
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext
 from functools import partial
-from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
@@ -82,10 +81,17 @@ from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
 from omphys.infrastructure.fenicsx.derived import DerivedOutput, write_derived_fields
 from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
 from omphys.infrastructure.fenicsx.events import EventRunner, GlobalValues, event_rows
+from omphys.infrastructure.fenicsx.fields import (
+    FIELD_KEY,
+    has_several_fields,
+    refuse_several_fields,
+    solve_fields,
+)
 from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, write_matrix
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
+    STATIONARY_ADVICE,
     NewtonSolver,
     NewtonStatistics,
     newton_options,
@@ -95,6 +101,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
     refuse_nonlocal,
     solve_lagged,
 )
+from omphys.infrastructure.fenicsx.options import options_restored
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import (
@@ -127,6 +134,7 @@ from omphys.infrastructure.fenicsx.user_state import (
     prepare_user_states,
     user_states,
 )
+from omphys.infrastructure.plugins.installed import entry_points
 
 FORMULATION_ENTRY_POINT_GROUP = "omphys.fenicsx"
 
@@ -306,6 +314,11 @@ class FenicsxSolverBackend:
     setups are mixed; coupled groups, eigenvalue steps, contact interfaces and
     inertia are refused for now).
 
+    A physics that declares several fields (the velocity and the pressure of a flow,
+    ADR 0033) is solved with one block per field, in stationary steps, on its own
+    (:func:`~omphys.infrastructure.fenicsx.fields.solve_fields`); each field has its
+    own files (the first ``<stem>``, the others ``<stem>_<name>``), probes and summary.
+
     With a ``progress`` reporter (ADR 0036 §5), the solve sends ``step_start``
     and ``step_end`` for every step of every study, ``time_step`` for every
     accepted time step, ``newton_iteration`` for every iteration of Newton's
@@ -329,7 +342,7 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
-        with events.reporting(self._progress):
+        with events.reporting(self._progress), options_restored():
             return self._solve_all(model, mesh, output_dir)
 
     def _solve_all(
@@ -421,6 +434,10 @@ class FenicsxSolverBackend:
                         modes.extend(found.modes)
                         if found.settings:
                             eigensolver.append(found.settings)
+                        if found.constraint is not None:
+                            periodic.append(
+                                {"study": str(study.name), "step": number, **found.constraint}
+                            )
                         notes.extend(note for note in found.notes if note not in notes)
                         unknowns += found.dofs
                         continue
@@ -519,6 +536,58 @@ class FenicsxSolverBackend:
                         continue
                     setup = model.physics_setup(labels[0])
                     stem = f"{where}_{setup.label}"
+                    if has_several_fields(setup):  # one block per field (ADR 0033)
+                        with single_threaded():
+                            found_fields = solve_fields(
+                                load_formulation(str(setup.interface.name)),
+                                model,
+                                meshed,
+                                setup,
+                                step,
+                                output_dir,
+                                stem,
+                                states,
+                                now,
+                                petsc_options(step.solver),
+                                frozen,
+                                sampled_on,
+                                notes,
+                                global_values,
+                            )
+                            subdomains.solved(setup, sum(f.dofs for f in found_fields))
+                            found_fields[0].derived.extend(
+                                write_derived_fields(
+                                    model,
+                                    meshed,
+                                    setup,
+                                    step,
+                                    states,
+                                    output_dir,
+                                    stem,
+                                    found_fields[0].summary,
+                                    now,
+                                    frozen,
+                                    entity_maps=subdomains.entity_maps,
+                                    points=sampled_on,
+                                    solved_aggregates=False,
+                                    global_values=global_values,
+                                )
+                            )
+                        solved.extend(
+                            (
+                                setup,
+                                f.output,
+                                f.summary,
+                                f.dofs,
+                                f.statistics,
+                                f.quantities,
+                                f.sampler,
+                                f.derived,
+                                f.departures,
+                            )
+                            for f in found_fields
+                        )
+                        continue
                     departures: list[TableDeparture] = []
                     reports: list[dict[str, Any]] = []
                     dynamics: list[dict[str, Any]] = []
@@ -726,6 +795,7 @@ class FenicsxSolverBackend:
         if newton.solves:
             info["newton_iterations"] = newton.iterations
             info["newton_strategy"] = newton.strategy
+            info["newton_line_search"] = newton.line_search
         if nonlinear_storage:
             info["nonlinear_storage"] = nonlinear_storage
         if couplings:
@@ -792,7 +862,6 @@ class FenicsxSolverBackend:
             raise SimulationError(msg)
         setup = model.physics_setup(labels[0])
         _refuse_mixed(model, labels, "in an eigenvalue step")
-        refuse_constraints(model, labels, "an eigenvalue step")
         if contact_interfaces(setup):
             msg = (
                 f"physics {setup.label}: a field broken on contact interfaces cannot be solved "
@@ -1070,6 +1139,7 @@ class FenicsxSolverBackend:
                         preconditioner=nearly_null,
                         constraint=constraint,
                     )
+                    newton.advice = STATIONARY_ADVICE
                     outer = None
                     try:
                         if lagged:
@@ -1639,6 +1709,7 @@ class FenicsxSolverBackend:
                         system.measures,
                         context.mesh,
                     )
+                    newton.advice = STATIONARY_ADVICE
                     newton.solve()
                     statistics = newton.statistics
                 else:
@@ -1976,7 +2047,12 @@ def known_fields(
             continue
         if label in exclude or label.endswith((VELOCITY_KEY, RATE_KEY)):
             continue
-        name = str(model.physics_setup(label).interface.variables[0].name)
+        if FIELD_KEY in label:  # a field of a physics after its first (ADR 0033)
+            solver, name = label.split(FIELD_KEY, 1)
+            if solver in exclude:
+                continue
+        else:
+            name = str(model.physics_setup(label).interface.variables[0].name)
         if name in found:
             repeated.add(name)
         found[name] = function
@@ -2315,6 +2391,7 @@ def _refuse_mixed(model: SimulationModel, labels: list[str], where: str) -> None
     """
     for label in labels:
         setup = model.physics_setup(label)
+        refuse_several_fields(setup, where)
         mixed = getattr(load_formulation(str(setup.interface.name)), "mixed", None)
         if mixed is not None and mixed(setup):
             msg = (

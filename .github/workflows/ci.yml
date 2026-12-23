@@ -149,7 +149,7 @@ jobs:
           environment-file: conda-lock.yml
           environment-name: omphys
           cache-environment: true
-      - run: pip install -e "./core[uq]" -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio
+      - run: pip install -e "./core[uq]" -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/flow -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio -e ./modules/cosim
       - name: Integration tests
         run: |
           if [ -n "$FOLDERS" ]; then

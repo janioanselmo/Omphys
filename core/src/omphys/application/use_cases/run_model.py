@@ -651,7 +651,9 @@ def _provenance_entry(source: ProvenanceSource, model: SimulationModel) -> dict[
     """Manifest entry ``provenance`` (RNF-02), for the physics and couplings the model uses."""
     physics = sorted({str(setup.interface.name) for setup in model.physics})
     couplings = sorted({str(coupling.interface.name) for coupling in model.couplings})
-    return dict(source.describe(physics, couplings))
+    if model.co_simulation is None:
+        return dict(source.describe(physics, couplings))
+    return dict(source.describe(physics, couplings, [model.co_simulation.type]))
 
 
 def anisotropic_entry(model: SimulationModel) -> dict[str, Any]:
