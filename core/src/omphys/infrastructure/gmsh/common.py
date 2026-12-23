@@ -23,6 +23,7 @@ from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.quality import safe_mesh_quality
+from omphys.infrastructure.gmsh.refinement import apply_refinements
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,8 +105,8 @@ def check_mesh_settings(model: SimulationModel) -> None:
         raise SimulationError(msg)
 
 
-def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> None:
-    """Pass ``mesh.max_size`` and ``mesh.min_size`` (in m) to Gmsh.
+def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> dict[str, Any]:
+    """Pass ``mesh.max_size``, ``mesh.min_size`` (in m) and ``mesh.refinements`` to Gmsh.
 
     OpenCASCADE points (primitives and imported CAD files) carry no mesh size,
     so Gmsh gives each one a default of a tenth of the model's bounding-box
@@ -115,12 +116,27 @@ def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> None:
     ``max_size`` everywhere. Without it Gmsh's default (a tenth of the
     diagonal) stays, and ``min_size`` raises any size below it. Meshes finer
     than the default are unchanged by this.
+
+    The refinements (:mod:`~omphys.infrastructure.gmsh.refinement`) need the
+    physical groups of the regions and boundaries.
+
+    Returns
+    -------
+    dict
+        What to add to the source's report: ``refinements``, or nothing.
+
+    Raises
+    ------
+    SimulationError
+        If a refinement does not fit the geometry.
     """
     if model.mesh.max_size is not None:
         gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 0)
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", model.mesh.max_size.meters)
     if model.mesh.min_size is not None:
         gmsh.option.setNumber("Mesh.CharacteristicLengthMin", model.mesh.min_size.meters)
+    refined = apply_refinements(gmsh, model)
+    return {"refinements": refined} if refined else {}
 
 
 def on_root[T](comm: Any, build: Callable[[], T]) -> T | None:

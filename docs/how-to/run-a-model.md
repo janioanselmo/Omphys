@@ -20,7 +20,7 @@ keys lists them all:
 
 ```text
 model.yaml:23: materails: Extra inputs are not permitted; did you mean materials?
-model.yaml:21: mesh.max_sise: Extra inputs are not permitted; did you mean max_size, min_size? Valid keys: max_size, min_size, geometric_order, cell_shape
+model.yaml:21: mesh.max_sise: Extra inputs are not permitted; did you mean max_size, min_size? Valid keys: max_size, min_size, geometric_order, cell_shape, refinements
 model.yaml:44: physics.heat.boundary_conditions[1].external_temprature: convection: unknown parameters external_temprature; accepted: heat_transfer_coefficient, external_temperature; did you mean external_temperature?
 ```
 
@@ -153,7 +153,7 @@ gradients and the stiffness matrix are badly conditioned, which costs accuracy
 and solver iterations. `omphys run` then prints (and sends as a `warning`
 progress event) `poor mesh: n of N cell(s) with SICN below 0.1`, with the worst
 cell's region and position. It is a warning, not an error: the run goes on.
-Refine there (`mesh.max_size`), or repair the geometry (sliver faces and very
+Refine there (`mesh.refinements`, or `mesh.max_size` everywhere), or repair the geometry (sliver faces and very
 short edges of a CAD file are the usual cause). For comparison, Gmsh meshes of clean
 geometries give a minimum SICN of about 0.3 in 3D (`examples/thermal/steel_wall`:
 0.30, median 0.84) and above 0.5 in 2D.

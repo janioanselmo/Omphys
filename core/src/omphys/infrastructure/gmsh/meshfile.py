@@ -176,6 +176,9 @@ class GmshMeshFileReader:
             raise SimulationError(msg)
         spec = parse_mesh_source(model, source, base_dir)
         check_mesh_settings(model)
+        if model.mesh.refinements:
+            msg = "mesh.refinements do not apply to a ready-made mesh, which is used as it is"
+            raise SimulationError(msg)
         dimension = model.geometry.space.dimension
         region_tags, boundary_tags, interface_tags = model_tags(model)
         restricted = {name: interface_tags[name] for name in spec.spec.interfaces}
