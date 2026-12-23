@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from importlib.metadata import EntryPoints, entry_points
+from importlib.metadata import EntryPoints
 
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.shared import UnknownEntityError
+from omphys.infrastructure.plugins.installed import entry_points
 
 COUPLING_ENTRY_POINT_GROUP = "omphys.couplings"
 """Entry-point group where coupling modules publish their :class:`CouplingInterface` objects."""
