@@ -7,7 +7,7 @@ thrown away. It is published through a temporary distribution, as a module would
 - Fed the values of a built-in time-dependent condition, the run is the one with that
   condition to round-off: Neumann, Dirichlet and Robin data, both schemes, fixed and
   adaptive steps, and a quasi-static physics (a stationary problem at each instant).
-- Repeated windows change nothing, bit for bit: the checkpoint is complete, for a linear
+- Repeated windows change nothing, bit for bit on one process: the checkpoint is complete, for a linear
   and a nonlinear physics, adaptive steps and state variables; the outputs see only the
   accepted iterations.
 
@@ -16,8 +16,10 @@ Also run under ``mpirun -n 2``.
 
 from __future__ import annotations
 
+import gc
 import math
 import sys
+import weakref
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -337,7 +339,8 @@ def test_same_as_the_built_in_condition(
     publish(Loopback(_named(reads), window=0.25, end=2.0))
     read = _solve(_co_simulated(model, reads), mesh, shared_dir / "b", monkeypatch)
     assert len(read.times) == 9
-    assert max(float(abs(v - 300).max(initial=0.0)) for v in read.values) > 1.0
+    start = Run(read.times, [read.values[0]] * len(read.times), read.info, read.result)
+    assert _difference(read, start) > 1.0 / 300  # the data heat the plate by over 1 K
     difference = _difference(read, built_in)
     print(f"{kind}, {scheme}, adaptive {adaptive}: relative difference {difference:.1e}")
     assert difference < ROUND_OFF
@@ -384,7 +387,15 @@ def test_repeated_windows_change_nothing(
     publish: Callable[[Loopback], None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Windows of 0.5 s (two output instants each), each solved three times."""
+    """Windows of 0.5 s (two output instants each), each solved three times.
+
+    Bit for bit on one process. In parallel MUMPS adds up in the order the messages
+    arrive: the plain model solved 8 times on 2 processes differed from itself by up to
+    7.5e-16 (23/12/2026).
+    """
+    from mpi4py import MPI
+
+    allowed = 0.0 if MPI.COMM_WORLD.size == 1 else ROUND_OFF
     condition, reads = CONDITIONS["neumann"]
     text = PLATE.format(
         name="repeats",
@@ -403,7 +414,7 @@ def test_repeated_windows_change_nothing(
     publish(again)
     repeated = _solve(shared, mesh, shared_dir / "b", monkeypatch)
     assert repeated.times == straight.times
-    assert _difference(repeated, straight) == 0.0
+    assert _difference(repeated, straight) <= allowed
     for key in ("time_steps", "time_steps_rejected", "newton_iterations"):
         assert repeated.info.get(key) == straight.info.get(key), key
     entry = repeated.info["co_simulation"]
@@ -412,7 +423,8 @@ def test_repeated_windows_change_nothing(
     if extra:
         [ours] = [f for f in repeated.result.fields if f.name == "cure"]
         [theirs] = [f for f in straight.result.fields if f.name == "cure"]
-        assert ours == theirs
+        assert ours.minimum == pytest.approx(theirs.minimum, rel=allowed, abs=allowed)
+        assert ours.maximum == pytest.approx(theirs.maximum, rel=allowed, abs=allowed)
 
 
 def test_steps_land_on_windows_that_do_not_divide_the_span_step(
@@ -541,3 +553,43 @@ events:
     other = replace(shared, co_simulation=replace(shared.co_simulation, type="nothing"))
     with pytest.raises(SimulationError, match=r"'nothing'; installed: .*loopback"):
         _solve(other, mesh, shared_dir / "c", monkeypatch)
+
+
+@pytest.mark.parametrize("adaptive", [False, True], ids=["fixed", "adaptive"])
+def test_the_newton_problem_is_freed_without_the_cycle_collector(
+    adaptive: bool,
+    shared_dir: Path,
+    publish: Callable[[Loopback], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its destruction is collective: left to the collector, ``mpirun -n 2`` hung (23/12/2026)."""
+    from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
+
+    condition, reads = CONDITIONS["robin"]
+    text = PLATE.format(
+        name="freed",
+        condition=condition,
+        other=RADIATES,
+        extra="",
+        scheme="crank_nicolson",
+        adaptive=", adaptive: {tolerance: 1e-3}" if adaptive else "",
+    )
+    model, mesh = _model(shared_dir, text)
+    publish(Loopback(_named(reads), window=0.25, end=2.0, repeats=1, implicit=True))
+    problems: list[Any] = []
+    plain = NewtonSolver.__init__
+
+    def init(self: Any, *args: Any, **kwargs: Any) -> None:
+        plain(self, *args, **kwargs)
+        problems.append(weakref.ref(self.problem))
+
+    monkeypatch.setattr(NewtonSolver, "__init__", init)
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        _solve(_co_simulated(model, reads), mesh, shared_dir / "out", monkeypatch)
+        assert problems
+        assert all(problem() is None for problem in problems), "a problem is in a cycle"
+    finally:
+        if collecting:
+            gc.enable()

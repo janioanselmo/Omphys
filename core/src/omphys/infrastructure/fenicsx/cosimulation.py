@@ -298,10 +298,25 @@ class WindowMarch:
         self._write = write
         self._observe = observe
         self._counters = list(counters)
-        self._stepper = _ReadingSteps(self, stepper, fixed_step)
         if self._watch is not None:
             self._watch(times[0], state)
-        return self._stepper
+        return _ReadingSteps(self, stepper, fixed_step)  # not kept: it refers to the march
+
+    def __enter__(self) -> WindowMarch:
+        """Enter the march of the step."""
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """Let go of what the march worked on; only the notes and the report remain.
+
+        The callbacks may refer to the march. In that cycle the Newton problem would wait
+        for the garbage collector, which runs at different moments on different processes;
+        its destruction is collective, so a parallel run would hang.
+        """
+        self._write = self._observe = self._watch = None
+        self._state = self._controller = None
+        self._counters = []
+        self._pending.clear()
 
     def follow(self, controller: StepController) -> None:
         """Keep the adaptive controller in the checkpoints."""
@@ -309,20 +324,21 @@ class WindowMarch:
 
     # ------------------------------------------------------------ marching
 
-    def march(self, theta: float, startup: int) -> None:
+    def march(self, stepper: Any, theta: float, startup: int) -> None:
         """March the span with fixed steps, cut at the ends of the windows.
 
-        ``startup`` steps are taken as two backward Euler halves (Crank-Nicolson).
+        ``stepper`` is the one :meth:`attach` returned. ``startup`` steps are taken as
+        two backward Euler halves (Crank-Nicolson).
         """
         now = self._times[0]
         while now < self._times[-1]:
             new = self.bound(now)
             dt = new - now
             if self._taken < startup:
-                self._stepper.advance(now + dt / 2, dt / 2, 1.0)
-                self._stepper.advance(new, dt / 2, 1.0)
+                stepper.advance(now + dt / 2, dt / 2, 1.0)
+                stepper.advance(new, dt / 2, 1.0)
             else:
-                self._stepper.advance(new, dt, theta)
+                stepper.advance(new, dt, theta)
             now = self.accept(new, dt)
 
     def bound(self, now: float) -> float:
