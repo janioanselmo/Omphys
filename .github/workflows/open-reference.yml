@@ -1,7 +1,7 @@
-# Open-source reference solvers (ADR 0054): scikit-fem redoes validation cases and is checked
-# against the committed Omphys numbers (benchmarks/validation/<case>/reference_open/). Needs
-# only the `reference` dependency group (no FEM stack), so it runs on a plain runner in about a
-# minute. Weekly, by hand and on pull requests that touch these files; not a required check (a
+# Open-source reference solvers (ADR 0054): scikit-fem and NGSolve redo validation cases and are
+# checked against the committed Omphys numbers (benchmarks/validation/<case>/reference_open/).
+# Needs only the `reference` and `reference-ngsolve` dependency groups (no FEM stack), so each
+# job runs on a plain runner in about a minute. Weekly, by hand and on pull requests that touch these files; not a required check (a
 # new release of the open tool must not turn unrelated pull requests red).
 name: Open reference
 
@@ -35,3 +35,17 @@ jobs:
       - run: uv sync --locked --group reference
       - name: Coarse runs against results_skfem.json and results_omphys.json
         run: uv run --group reference python benchmarks/validation/open_reference_check.py
+
+  ngsolve:
+    name: NGSolve against the committed results
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Capacitor and plate against results_ngsolve.json and results_omphys.json
+        run: >
+          uv run --locked --only-group reference-ngsolve
+          python benchmarks/validation/open_reference_check.py --tool ngsolve

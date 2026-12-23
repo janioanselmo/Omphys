@@ -2,12 +2,12 @@
 
 `omphys-gui` (import `omphys_gui`) is the desktop interface of Omphys planned in
 [ADR 0036](../adr/0036-own-graphical-interface.md): PySide6 (Qt) and PyVista. It is a
-**preview**: milestone M1 of that ADR (build, validate and run a model) is in, and it is
-published to try it and to collect problems; results in the GUI come with milestone M2,
-the first full release of the GUI. Until then the results open in ParaView. See
+**preview**: milestone M1 of that ADR (build, validate and run a model) and the first part of
+M2 (the fields of a run) are in, and it is published to try it and to collect problems; plots,
+probes, animations and sweeps come with the rest of M2, the first full release of the GUI. See
 [Known limitations](#known-limitations) and [Report a problem](#report-a-problem).
 
-What it does now (the steps of milestone M1: build, validate and run):
+What it does now:
 
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
   and its indentation; a model nobody edited is saved byte for byte;
@@ -34,6 +34,9 @@ What it does now (the steps of milestone M1: build, validate and run):
   or interface, and **picks** faces and regions by click or from a list into the form being
   edited; an unnamed CAD face gets a selector that takes exactly that face (see
   [The geometry and the 3D view](#the-geometry-and-the-3d-view));
+- **shows the results** when a run ends, or those of an earlier run: each field at each step,
+  clipped, sliced or deformed by the displacement, with its unit on the colour bar (see
+  [The results](#the-results));
 - keeps a **Log** of what it did.
 
 ## The geometry and the 3D view
@@ -88,6 +91,39 @@ says why (the OpenGL version and renderer found), and the list of names still pi
 same check from a terminal (exit code 0 when the view can draw). The environment variable
 `OMPHYS_GUI_3D` overrides it: `off` keeps the view off, `on` draws without checking.
 
+## The results
+
+When a run ends, the **Results** tab beside the geometry view opens its first field at its last
+instant. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
+`manifest.json` in its results folder (`results/<model>` beside the model). A folder copied from
+another machine opens too, and so does the folder of one point of a sweep.
+
+| Control | What it does |
+| --- | --- |
+| *Field* | the fields each physics wrote, derived ones included (a stress, a current density) |
+| magnitude, x, y, z | the component of a vector to colour by |
+| *Step* | the instant of a transient step, or the mode of an eigenvalue step, with its frequency |
+| *Section* | *Clip* keeps the part below a plane, *Slice* only what lies in it; the plane's normal is x, y or z and the slider moves it through the geometry (its position is written beside it) |
+| *Deformed, scale* | moves the geometry by the displacement times the scale, whatever the field shown: a temperature or a stress is drawn on the deformed body when a displacement of the same step was written. *Auto* chooses a round scale that makes it visible; 1 is the true size. The gray lines are the original geometry |
+| *Arrows* | a vector field's arrows, at 400 points at most |
+
+The colours span the whole field at that step, also when it is cut. The line under the view
+gives the range shown and the one in the run's manifest, which holds for the last instant and,
+for a vector, over all its components. The two are equal for elements of degree 1. The files
+hold the values at the mesh vertices, so a field of degree 2 may have a slightly larger range in
+the manifest, reached between them. A mode shape has no unit: only its shape means something.
+
+**The files it reads.** The view reads the VTK files (`.pvd`), not XDMF, the engine's default:
+the VTK library installed with the GUI has no reader for the XDMF files Omphys writes. So,
+before a run, the GUI adds `vtk` to the model's `output.formats`, keeps the formats already
+there, saves the model and says so in the log. *Run → Write VTK files for the results view*
+turns this off; the model is then left as it is. An empty list (`formats: []`, no field files)
+is always left alone, and so is a model with a `sweep:` block: write `output: {formats: [vtk]}`
+in it to look at its points.
+
+**Without OpenGL** the picture is missing, but the fields, the steps and the values under the
+view still work.
+
 ## The engine
 
 *Run → Engine settings...* says how to reach the engine: the engine file an installer
@@ -97,8 +133,7 @@ the `omphys` command, the WSL distribution and micromamba environment, or the Do
 and the number of MPI processes (`mpirun -n N`). *Check engine* runs `omphys --version` in
 the engine and warns when its version differs from the GUI's (the forms and the live
 validation follow the GUI's own modules). The settings are kept between sessions. The
-results are written by the engine next to the model, as `omphys run` does; opening them in
-the GUI comes with milestone M2 (until then, ParaView).
+results are written by the engine next to the model, as `omphys run` does.
 
 ## The forms
 
@@ -163,14 +198,14 @@ From the repository, with the development environment: `uv sync`, then
 
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
-- **Results:** not shown in the GUI. The engine writes them next to the model (XDMF,
-  `manifest.json`); open them in [ParaView](https://www.paraview.org) (reader *XDMF3*).
+- **Results:** the fields only. Plots over a line or in time, probes, boundary quantities and
+  animations are not there yet: their tables (`.csv`) and `manifest.json` are in the results
+  folder. XDMF files open in [ParaView](https://www.paraview.org) (reader *XDMF3*). Large
+  results take a while to appear: the files are text (some 15 s for 400 000 cells).
 - **Sweeps:** a model with a `sweep:` block runs (`omphys sweep`), but the sweep is set up
   in the YAML, not in a form, and its table is not shown.
 - **Picking:** one face or region per click; no selection by rectangle, and interfaces are
   not proposed for an unnamed face between two solids.
-- **The 3D view only previews a model that validates** (the preview of the geometry alone is
-  planned).
 - **Installer:** no Windows `.exe` with the GUI yet; it is installed with pip or uv.
 - **Tried on:** Windows 11 and Ubuntu 24.04 in CI (offscreen Qt, no real display). A machine
   without a dedicated GPU (Intel UHD) has OpenGL 4.5 or 4.6, enough for the 3D view; please
@@ -214,7 +249,10 @@ problem to report.
    output; it ends with the run's result. Run again and abort it (Shift+F5): it stops in a
    few seconds and nothing of the run is left in the Task Manager (`omphys`, `mpirun`,
    `python`).
-9. **Results:** open the `.xdmf` written next to the model in ParaView (*XDMF3* reader).
+9. **Results:** the *Results* tab opened by itself with the temperature and a colour bar in K.
+   Choose another field and another step; *Section → Clip* and move the slider. Then open and run
+   `examples/solid/cantilever/model.yaml` and tick *Deformed, scale*: the beam bends down. The
+   log says that `vtk` was added to the model's output formats.
 10. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).

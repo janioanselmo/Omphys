@@ -1,0 +1,31 @@
+# Disc capacitor with fringing field and two dielectrics in a grounded can (2d_axisymmetric).
+# Mesh: python make_mesh.py capacitor.msh (Gmsh). Reference: NGSolve, reference_open/ (ADR 0054).
+schema_version: 1
+name: capacitor_fringing_reference
+geometry:
+  space: 2d_axisymmetric        # x = r, y = z
+  regions: [slab, air]          # the electrodes are left out: their surfaces are boundaries
+  boundaries: [top, bottom, can]
+  source: {mesh: capacitor.msh, unit: mm}
+materials:
+  slab: {regions: slab, properties: {relative_permittivity: 4}}
+  air: {regions: air, properties: {relative_permittivity: 1}}
+physics:
+  es:
+    type: electrostatics
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: top, electric_potential: 100 V, terminal: top}
+      - {type: ground, boundaries: bottom, terminal: bottom}
+      - {type: ground, boundaries: can}       # a grounded shield, not a terminal
+studies:
+  main: {steps: [{type: stationary}]}
+probes:                          # away from the singular corners
+  slab_centre: {point: [0 mm, 16 mm]}
+  slab_mid: {point: [6 mm, 15.5 mm]}
+  slab_edge: {point: [11 mm, 16 mm]}
+  air_side: {point: [15 mm, 16 mm]}
+  air_above: {point: [5 mm, 25 mm]}
+  air_below: {point: [5 mm, 7 mm]}
+  air_far: {point: [25 mm, 20 mm]}
+output: {formats: []}

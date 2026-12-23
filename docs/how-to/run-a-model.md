@@ -24,7 +24,9 @@ model.yaml:21: mesh.max_sise: Extra inputs are not permitted; did you mean max_s
 model.yaml:44: physics.heat.boundary_conditions[1].external_temprature: convection: unknown parameters external_temprature; accepted: heat_transfer_coefficient, external_temperature; did you mean external_temperature?
 ```
 
-A name far from every valid one gets no guess.
+A name far from every valid one gets no guess. A misspelt required key is one
+problem, at the key written, ending in `Required key missing: regions`; a key that
+is really absent is reported on its own as `Field required`.
 
 ## 2. Run it
 
@@ -456,6 +458,10 @@ While solving, `omphys run` limits BLAS and OpenMP to one thread (with
 processes, and solver threads made each factorisation much slower. Set
 `OMP_NUM_THREADS` (or `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`) to choose
 otherwise.
+
+The first run on a machine writes the table of units, already parsed, to the user's
+cache folder (`~/.cache/omphys` on Linux), and the next ones start faster. The
+folder may be deleted at any time; `OMPHYS_UNIT_CACHE` sets another one, or `off`.
 
 Coupled physics are in [Choose a coupling strategy](choose-a-coupling-strategy.md)
 and the [Joule heating tutorial](../tutorials/joule-heating-wire.md); dynamic

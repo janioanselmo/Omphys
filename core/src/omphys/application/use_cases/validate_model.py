@@ -10,7 +10,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from omphys.application.dto.convert import Problem, to_geometry_model, to_model, to_verification
-from omphys.application.dto.keys import error_message, is_label
+from omphys.application.dto.keys import described_errors, is_label
 from omphys.application.dto.parameters import PARAMETERS_KEY, resolve_parameters
 from omphys.application.dto.schema import GEOMETRY_ONLY_KEYS, GeometryOnlyDoc, ModelDoc
 from omphys.application.ports.catalogs import (
@@ -85,18 +85,16 @@ def schema_problems(error: ValidationError, document: SourceDocument) -> tuple[P
     """Turn Pydantic errors into problems located in the document.
 
     An unknown key (``materails:``) also gets the close keys of its block
-    (``did you mean materials?``) and, for a small block, all of them (RNF-11).
+    (``did you mean materials?``) and, for a small block, all of them (RNF-11);
+    one mistake gives one problem (:func:`~omphys.application.dto.keys.described_errors`).
     """
     problems = []
-    for item in error.errors():
-        location = tuple(part for part in item["loc"] if isinstance(part, str | int))
+    for raw, message in described_errors(error.errors()):
         # Pydantic adds the union member name (e.g. 'transient') to the location; drop it.
-        location = tuple(p for p in location if p not in {"stationary", "transient"})
+        location = tuple(p for p in raw if p not in {"stationary", "transient"})
         # A validator's label (``function-after[_check(), PropertyDoc]``) is not a key either.
         location = tuple(p for p in location if not is_label(p))
-        problems.append(
-            Problem(error_message(item), location, document.line_of(location), document.origin)
-        )
+        problems.append(Problem(message, location, document.line_of(location), document.origin))
     return tuple(problems)
 
 

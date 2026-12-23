@@ -25,23 +25,31 @@ to ``<stem>_regions.csv`` (rank 0), in a long format::
 
 (an empty region is the total), and :meth:`RegionSeries.keep` returns the values
 of the last instant for the manifest. The forms are compiled once per field
-object. dolfinx is imported lazily.
+object.
+
+:class:`CouplingSeries` does the same for the quantities the couplings of a
+cluster report per region (the Joule power), which belong to a coupling and not
+to one physics: they go to the manifest's ``coupling`` entry. dolfinx is
+imported lazily.
 """
 
 from __future__ import annotations
 
 import csv
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self, TextIO
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.coupling import CouplingSetup
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.results import IntegralOperation, RegionIntegral
 from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx.context import FenicsxContext
+from omphys.infrastructure.fenicsx.coupling import CoupledGroup, RegionIntegrand, load_coupling
 
 RegionEntry = tuple[str, str | None, str, float, float | None]
 """A region quantity before it is labelled: name, region (``None``: total), unit, value, time."""
@@ -314,3 +322,113 @@ class RegionSeries:
                 value = value / size if size > 0 else float("nan")
             entries.append((name, label, self._units[name], value, at))
         return entries
+
+
+@dataclass(slots=True)
+class _CouplingQuantity:
+    """One quantity of a coupling: its compiled integral per region and its values so far."""
+
+    coupling: str
+    item: RegionIntegrand
+    context: FenicsxContext
+    forms: list[tuple[str, Any]]
+    values: list[list[float]] = field(default_factory=list)
+    """Per instant: the value of each region, in the order of ``forms``, then the total."""
+
+
+class CouplingSeries:
+    """The couplings' ``region_quantities`` over each of their regions, and the total.
+
+    A coupling whose FEniCSx terms define ``region_quantities`` (see
+    :class:`~omphys.infrastructure.fenicsx.coupling.FenicsxCoupling`) gives
+    integrands, such as the Joule power density; each is integrated with the
+    receiving physics' ``dx`` over every region of the coupling, at each call of
+    :meth:`evaluate` (the output instants of a transient step, the end of a
+    stationary one). The forms read the fields the group solves, so they are
+    compiled once. The sums are over every process: evaluate on all of them.
+
+    Parameters
+    ----------
+    model : SimulationModel
+        The model, for the regions of each coupling.
+    couplings : sequence of (CouplingSetup, CoupledGroup)
+        The couplings of the cluster, with the physics they bind.
+    """
+
+    def __init__(
+        self, model: SimulationModel, couplings: Sequence[tuple[CouplingSetup, CoupledGroup]]
+    ) -> None:
+        """Compile the integrals of every quantity."""
+        self.times: list[float] = []
+        """Instants evaluated, in s."""
+        self._quantities: list[_CouplingQuantity] = []
+        for coupling, group in couplings:
+            terms_of = load_coupling(str(coupling.interface.name))
+            report = getattr(terms_of, "region_quantities", None)
+            if report is None:
+                continue
+            context = group[str(coupling.interface.writes[0])].context
+            items: list[RegionIntegrand] = report(group, coupling)
+            for item in items:
+                forms = [
+                    (str(region), context.form(item.integrand * context.dx([region])))
+                    for region in model.coupling_regions(coupling)
+                ]
+                self._quantities.append(
+                    _CouplingQuantity(str(coupling.label), item, context, forms)
+                )
+
+    def __bool__(self) -> bool:
+        """Whether some coupling reports a quantity."""
+        return bool(self._quantities)
+
+    def evaluate(self, at: float) -> None:
+        """Integrate every quantity with the current fields, at time ``at`` (s)."""
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        if not self:
+            return
+        self.times.append(float(at))
+        for quantity in self._quantities:
+            clock = quantity.context.time
+            before = float(clock.value)
+            clock.value = at
+            try:
+                values = [
+                    float(
+                        quantity.context.mesh.comm.allreduce(
+                            float(fem.assemble_scalar(form)), op=MPI.SUM
+                        )
+                    )
+                    for _, form in quantity.forms
+                ]
+            finally:
+                clock.value = before
+            quantity.values.append([*values, sum(values)])
+
+    def _entries(self) -> list[tuple[dict[str, Any], list[float]]]:
+        """Labels of each quantity and region (``None``: the total), and its values in time."""
+        entries: list[tuple[dict[str, Any], list[float]]] = []
+        for quantity in self._quantities:
+            regions: list[str | None] = [*(region for region, _ in quantity.forms), None]
+            for column, region in enumerate(regions):
+                labels = {
+                    "coupling": quantity.coupling,
+                    "name": quantity.item.name,
+                    "region": region,
+                    "unit": quantity.item.unit,
+                }
+                entries.append((labels, [row[column] for row in quantity.values]))
+        return entries
+
+    def last(self) -> list[dict[str, Any]]:
+        """Return the manifest's ``quantities``: the values of the last instant evaluated."""
+        return [{**labels, "value": values[-1]} for labels, values in self._entries() if values]
+
+    def report(self) -> dict[str, Any]:
+        """Return the manifest's ``quantity_series``: every value, at ``times_s``."""
+        return {
+            "times_s": list(self.times),
+            "series": [{**labels, "values": values} for labels, values in self._entries()],
+        }
