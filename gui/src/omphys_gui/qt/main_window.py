@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QModelIndex, QSettings, Qt, QTimer
+from PySide6.QtCore import QModelIndex, QSettings, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -16,6 +17,7 @@ from PySide6.QtGui import (
     QKeySequence,
     QStandardItem,
     QStandardItemModel,
+    QTextCursor,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -45,14 +47,14 @@ from omphys_gui.model.geometry import (
     Preview,
     PreviewOutcome,
     Proposal,
+    add_boundaries,
     add_boundary,
     add_interfaces,
     declared,
     import_source,
     primitive_source,
     primitives_for,
-    propose_selector,
-    propose_side,
+    propose,
     set_source,
     unused_name,
 )
@@ -69,6 +71,7 @@ from omphys_gui.model.validation import (
     node_marks,
     with_preview,
 )
+from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.forms import FormWidget, NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.panels import (
@@ -189,6 +192,7 @@ class MainWindow(QMainWindow):
         self._preview_problems: PreviewOutcome | None = None
         self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
+        self._holding = False
 
         self.tree_model = QStandardItemModel(self)
         self.tree = QTreeView(self)
@@ -211,6 +215,7 @@ class MainWindow(QMainWindow):
         self.view.picked.connect(self._picked)
         self.view.area_picked.connect(self._area_picked)
         self.view.preview_requested.connect(self.update_preview)
+        self.view.names_requested.connect(self.name_faces)
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.addWidget(self.tabs)
@@ -660,20 +665,66 @@ class MainWindow(QMainWindow):
             self.refresh()
 
     def _show_document(self) -> None:
-        self._sync_text()
+        with QSignalBlocker(self.yaml_editor):
+            self.yaml_editor.setPlainText(self._document.text)  # another text: nothing to undo
         self._findings = ()
         self._result = None
         self.refresh()
         self.validate_now()
 
     def _sync_text(self) -> None:
-        """Show the document's text in the YAML tab, keeping the scroll position."""
+        """Show the document's text in the YAML tab, as one change that can be undone.
+
+        Only the part that differs is replaced, so the scroll and the cursor stay.
+        """
+        if self._holding:
+            return
+        old = self.yaml_editor.toPlainText()
+        new = self._document.text.replace("\r\n", "\n")
+        if old == new:
+            return
+        start = next(
+            (i for i, (a, b) in enumerate(zip(old, new, strict=False)) if a != b),
+            min(len(old), len(new)),
+        )
+        end = next(
+            (
+                i
+                for i in range(min(len(old), len(new)) - start)
+                if old[len(old) - 1 - i] != new[len(new) - 1 - i]
+            ),
+            min(len(old), len(new)) - start,
+        )
         bar = self.yaml_editor.verticalScrollBar()
         position = bar.value()
-        self.yaml_editor.blockSignals(True)
-        self.yaml_editor.setPlainText(self._document.text)
-        self.yaml_editor.blockSignals(False)
+        cursor = QTextCursor(self.yaml_editor.document())
+        with QSignalBlocker(self.yaml_editor):
+            cursor.beginEditBlock()
+            cursor.setPosition(_units(old[:start]))
+            cursor.setPosition(_units(old[: len(old) - end]), QTextCursor.MoveMode.KeepAnchor)
+            cursor.insertText(new[start : len(new) - end])
+            cursor.endEditBlock()
         bar.setValue(position)
+
+    @contextmanager
+    def _one_step(self) -> Iterator[None]:
+        """Make the edits inside a single change to undo."""
+        self._holding = True
+        try:
+            yield
+        finally:
+            self._holding = False
+            self._sync_text()
+
+    def undo(self) -> None:
+        """Take back the last change of the model, made in a form, the view or the YAML tab."""
+        self.yaml_editor.undo()
+        self._flush_text()
+
+    def redo(self) -> None:
+        """Make again the change undone last."""
+        self.yaml_editor.redo()
+        self._flush_text()
 
     # ------------------------------------------------------------------ window
     def _dock(self, title: str, widget: QWidget, area: Qt.DockWidgetArea) -> QDockWidget:
@@ -700,6 +751,23 @@ class MainWindow(QMainWindow):
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
+
+        edit_menu = self.menuBar().addMenu(self.tr("&Edit"))
+        edits = self.yaml_editor.document()
+        self.undo_action = QAction(self.tr("&Undo"), self)
+        self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
+        self.undo_action.setToolTip(self.tr("Take back the last change of the model"))
+        self.undo_action.triggered.connect(lambda _checked=False: self.undo())
+        self.redo_action = QAction(self.tr("&Redo"), self)
+        self.redo_action.setShortcut(QKeySequence.StandardKey.Redo)
+        self.redo_action.triggered.connect(lambda _checked=False: self.redo())
+        for action, available in (
+            (self.undo_action, edits.undoAvailable),
+            (self.redo_action, edits.redoAvailable),
+        ):
+            action.setEnabled(False)
+            available.connect(action.setEnabled)
+            edit_menu.addAction(action)
 
         geometry_menu = self.menuBar().addMenu(self.tr("&Geometry"))
         import_action = QAction(self.tr("&Import geometry file..."), self)
@@ -1028,6 +1096,10 @@ class MainWindow(QMainWindow):
 
     def _picked(self, pick: Pick) -> None:
         """Put a picked name into the form's field (or declare a boundary for an unnamed face)."""
+        with self._one_step():
+            self._take_pick(pick)
+
+    def _take_pick(self, pick: Pick) -> None:
         self.statusBar().showMessage(pick.text)
         editor = self._pick_target(pick)
         if editor is None:
@@ -1061,30 +1133,65 @@ class MainWindow(QMainWindow):
                 len(without), len(picks), kind, ", ".join(without)
             )
             if kind == "boundaries":
-                text += self.tr(". Click one to name it.")
+                text += self.tr(". Name faces... names them; a click names one.")
             self.log.write(text)
             self.statusBar().showMessage(text)
+
+    def name_faces(self, entities: Sequence[int]) -> bool:
+        """Name several faces of the preview at once, and add the names to the form's field.
+
+        It is one edit: a single undo takes it all back.
+
+        Parameters
+        ----------
+        entities : sequence of int
+            The faces' tags in the preview.
+
+        Returns
+        -------
+        bool
+            Whether any boundary was added.
+        """
+        outcome = self._last_preview
+        preview = outcome.preview if outcome is not None else None
+        if preview is None or not entities:
+            return False
+        each = [(entity, propose(preview, (entity,))) for entity in entities]
+        together = propose(preview, entities)
+        if not together.ok and not any(proposal.ok for _, proposal in each):
+            self.report_error(each[0][1].message)
+            return False
+        taken = (*declared(self._document, "boundaries"), *declared(self._document, "interfaces"))
+        wanted = self.ask_face_names(each, together, taken)
+        if not wanted:
+            return False
+        with self._one_step():
+            try:
+                add_boundaries(self._document, wanted)
+            except DocumentError as error:
+                self.report_error(str(error))
+                return False
+            for name, proposal in wanted:
+                self.log.write(self.tr("New boundary {0}: {1}").format(name, proposal.message))
+            self._document_changed()
+            editor = next((e for e in self._pick_editors() if e.spec.picks == "boundaries"), None)
+            if editor is not None:
+                editor.add([name for name, _ in wanted])
+        return True
+
+    def ask_face_names(
+        self, faces: Sequence[tuple[int, Proposal]], together: Proposal, taken: Sequence[str]
+    ) -> list[tuple[str, Proposal]]:
+        """Ask for the names of several faces (a dialog; tests replace it)."""
+        dialog = FacesDialog(faces, together, taken, self)
+        return dialog.boundaries() if dialog.exec() == QDialog.DialogCode.Accepted else []
 
     def _name_new_boundary(self, pick: Pick) -> str | None:
         outcome = self._last_preview
         preview = outcome.preview if outcome is not None else None
         if preview is None:
             return None
-        if preview.source_kind in ("cad", "stl"):
-            if not preview.inventory:
-                self.log.write(self.tr("No CAD inventory: the face cannot be selected."))
-                return None
-            proposal = propose_selector(preview.inventory, pick.entity, preview.space)
-        elif preview.source_kind == "primitive":
-            proposal = propose_side(preview, pick.entity)
-        else:
-            self.log.write(
-                self.tr(
-                    "Faces of a {0} source are named there (mesh: physical groups; shapes: "
-                    "their boundaries)."
-                ).format(preview.source_kind or "geometry")
-            )
-            return None
+        proposal = propose(preview, (pick.entity,))
         if not proposal.ok:
             self.log.write(proposal.message)
             self.statusBar().showMessage(proposal.message)
@@ -1347,6 +1454,11 @@ class MainWindow(QMainWindow):
             event.accept()
         else:
             event.ignore()
+
+
+def _units(text: str) -> int:
+    """Return the length of a text as Qt counts it (some characters take two places)."""
+    return len(text.encode("utf-16-le")) // 2
 
 
 def _item(node: OutlineNode) -> QStandardItem:

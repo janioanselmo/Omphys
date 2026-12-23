@@ -12,6 +12,7 @@ PyVista is missing or OpenGL is not enough, the view says why and the list still
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
@@ -68,6 +69,8 @@ class GeometryView(QWidget):
         A tuple of picks, one for each face seen wholly inside a rectangle drawn on the view.
     preview_requested()
         The user asked for the preview to be built again.
+    names_requested(object)
+        The user asked to name faces without a name: a tuple of their tags.
     interface_requested(int)
         A pair of regions that touch was activated: its place in ``preview.touching``.
     """
@@ -75,6 +78,7 @@ class GeometryView(QWidget):
     picked = Signal(object)
     area_picked = Signal(object)
     preview_requested = Signal()
+    names_requested = Signal(object)
     interface_requested = Signal(int)
 
     def __init__(
@@ -116,12 +120,26 @@ class GeometryView(QWidget):
             )
         )
         self.rectangle_button.toggled.connect(self._rectangle_mode)
+        self.name_button = QPushButton(self.tr("&Name faces..."), self)
+        self.name_button.setEnabled(False)  # until a rectangle takes faces without a name
+        self.name_button.setAccessibleName(self.tr("Name the selected faces"))
+        self.name_button.setToolTip(
+            self.tr(
+                "Name the faces of the last selection that have no name: one boundary for all, "
+                "or a numbered series. Select them with a rectangle, or several in the list of "
+                "names (Ctrl or Shift)."
+            )
+        )
+        self.name_button.clicked.connect(lambda _checked=False: self._ask_names())
+        self.unnamed: tuple[int, ...] = ()
+        """The faces without a name in the last selection."""
         self._turning: Any = None
         bar = QHBoxLayout()
         bar.addWidget(self.update_button)
         bar.addWidget(colour_label)
         bar.addWidget(self.color_box)
         bar.addWidget(self.rectangle_button)
+        bar.addWidget(self.name_button)
         bar.addStretch(1)
 
         self.canvas = Canvas(
@@ -139,7 +157,9 @@ class GeometryView(QWidget):
         self.names.setToolTip(
             self.tr("Select a name to see it; double-click or Enter to pick it for the form.")
         )
+        self.names.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self.names.currentItemChanged.connect(self._name_selected)
+        self.names.itemSelectionChanged.connect(self._names_selected)
         self.names.itemActivated.connect(self._name_activated)
 
         splitter = QSplitter(Qt.Orientation.Vertical, self)
@@ -191,6 +211,7 @@ class GeometryView(QWidget):
     def show_preview(self, preview: Preview) -> None:
         """Show a new preview: draw it, and list its names."""
         self.preview = preview
+        self._keep_unnamed(())
         self._fill_names()
         if self.scene is None:
             self._make_scene()
@@ -201,6 +222,7 @@ class GeometryView(QWidget):
     def clear(self) -> None:
         """Show no preview (the model has no geometry source)."""
         self.preview = None
+        self._keep_unnamed(())
         self.names.clear()
         self.highlighted = ()
         if self.plotter is not None:
@@ -251,6 +273,9 @@ class GeometryView(QWidget):
             self.tr("{0} faces in the rectangle").format(len(picks))
             if picks
             else self.tr("No face is wholly inside the rectangle.")
+        )
+        self._keep_unnamed(
+            [p.entity for p in picks if p.facet and not p.boundary and not p.interface]
         )
         if picks:
             self.area_picked.emit(picks)
@@ -376,6 +401,25 @@ class GeometryView(QWidget):
             self.highlight(self.preview.touching[int(name)].cells)
         else:
             self.highlight(self.preview.cells_named(kind, str(name)))
+
+    def _names_selected(self) -> None:
+        """Take the faces without a name selected in the list; outline them when several."""
+        if self.preview is None:
+            return
+        found = [self._item_cells(item) for item in self.names.selectedItems()]
+        entities = [int(f[1]) for f in found if f is not None and f[0] == "entity"]
+        self._keep_unnamed(entities)
+        if len(entities) > 1:
+            facet = self.preview.dimension - 1
+            self.highlight([c for e in entities for c in self.preview.cells_of_entity(e, facet)])
+
+    def _keep_unnamed(self, entities: Sequence[int]) -> None:
+        self.unnamed = tuple(entities)
+        self.name_button.setEnabled(bool(entities))
+
+    def _ask_names(self) -> None:
+        if self.unnamed:
+            self.names_requested.emit(self.unnamed)
 
     def _name_activated(self, item: QTreeWidgetItem, _column: int) -> None:
         found = self._item_cells(item)
