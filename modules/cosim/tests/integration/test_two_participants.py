@@ -717,3 +717,176 @@ def test_two_halves_of_a_bar(space: str, nodal: bool, processes: int, tmp_path: 
     assert entry["windows_at_max_iterations"] == 0
     [interface] = entry["interfaces"]
     assert interface["read"][0]["vector"] is True
+
+
+VIBRATION = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 2d
+  regions: [{regions}]
+  boundaries: [{boundaries}]
+  source:
+    shapes:
+{shapes}
+    regions: {{{sources}}}
+    boundaries: {{{sides}}}
+mesh: {{max_size: 0.1 m}}
+materials:
+{materials}
+physics:
+  solid:
+    type: solid_mechanics
+    dynamics: dynamic
+    options: {{material_model: {model}}}
+    damping: {{rayleigh: {{mass: 1 1/s, stiffness: 1e-4 s}}}}
+    boundary_conditions:
+{conditions}
+studies:
+  main:
+    steps:
+      - {{type: transient, span: {{end: 0.1 s, step: 5 ms}}, spectral_radius: {radius}}}
+probes:
+{probes}
+{block}
+"""
+
+HALVES = {
+    "soft": ("[0.6 m, 0.2 m], origin: [0 m, 0 m]", "1 MPa", "1000 kg/m^3"),
+    "stiff": ("[0.4 m, 0.2 m], origin: [0.6 m, 0 m]", "4 MPa", "3000 kg/m^3"),
+}
+PLACES = {"soft": "[0.3 m, 0.1 m]", "stiff": "[1 m, 0.1 m]"}
+
+
+def _vibration(
+    name: str,
+    sides: Mapping[str, str],
+    conditions: list[str],
+    radius: float,
+    model: str,
+    block: str = "",
+) -> str:
+    """Write the model of the whole bar or of one of its halves."""
+    parts = [name] if name in HALVES else list(HALVES)
+    shapes, materials = [], []
+    for part in parts:
+        size, young, density = HALVES[part]
+        shapes.append(f"      {part}_box: {{primitive: rectangle, size: {size}}}")
+        materials.append(
+            f"  m_{part}: {{regions: {part}, properties: {{youngs_modulus: {young}, "
+            f"poissons_ratio: 0.3, density: {density}}}}}"
+        )
+    return VIBRATION.format(
+        name=name,
+        regions=", ".join(parts),
+        boundaries=", ".join(sides),
+        shapes="\n".join(shapes),
+        sources=", ".join(f"{p}: {p}_box" for p in parts),
+        sides=", ".join(f"{k}: [{v}]" for k, v in sides.items()),
+        materials="\n".join(materials),
+        model=model,
+        conditions="\n".join(f"      - {c}" for c in conditions),
+        radius=radius,
+        probes="\n".join(f"  {p}: {{point: {PLACES[p]}}}" for p in parts),
+        block=block,
+    )
+
+
+def _displacements(results: Path) -> dict[tuple[str, float], tuple[float, float]]:
+    """Read the displacement (m) by probe and instant."""
+    [path] = results.rglob("main_solid_probes.csv")
+    with path.open(encoding="utf-8", newline="") as stream:
+        return {
+            (row["probe"], round(float(row["time [s]"]), 9)): (
+                float(row["displacement[0] [m]"]),
+                float(row["displacement[1] [m]"]),
+            )
+            for row in csv.DictReader(stream)
+        }
+
+
+@pytest.mark.parametrize(
+    ("model", "radius", "limit"),
+    [
+        ("linear_elastic", 1.0, 1e-9),
+        ("linear_elastic", 0.8, 3e-3),
+        ("saint_venant_kirchhoff", 1.0, 3e-3),
+    ],
+    ids=["newmark", "alpha", "newton"],
+)
+def test_two_halves_of_a_vibrating_bar(
+    model: str, radius: float, limit: float, tmp_path: Path
+) -> None:
+    """Solids with inertia: a bar of two materials pulled at one end by a varying traction.
+
+    The mesh of the whole is that of the halves, region by region. With ``rho_inf = 1`` a
+    linear bar cut in two solves the discrete problem of the whole; otherwise the force
+    of the end of the step is not exactly what the scheme balances.
+    """
+    fixed = "{type: fixed, boundaries: end}"
+    pulled = '{type: traction, boundaries: tip, traction_x: {expression: "4[kPa]*sin(60*t/1[s])"}}'
+    outer = {"end": "soft_box.xmin", "tip": "stiff_box.xmax"}
+    block = """\
+co_simulation:
+  type: precice
+  participant: {participant}
+  configuration: ../precice-config.xml
+  study: main
+  interfaces:
+    joint:
+      mesh: {participant}-Mesh
+      physics: solid
+      {exchange}
+"""
+    soft = block.format(
+        participant="Left",
+        exchange="read: {Displacement: {name: u, unit: m, vector: true}}\n"
+        "      write: {Force: {flux: reaction_force, nodal: true}}",
+    )
+    stiff = block.format(
+        participant="Right",
+        exchange="read: {Force: {name: f, unit: Pa, vector: true, nodal: true}}\n"
+        "      write: {Displacement: {field: displacement}}",
+    )
+    given = ", ".join(f"displacement_{a}: {{expression: u_{a}}}" for a in "xy")
+    taken = ", ".join(f'traction_{a}: {{expression: "-f_{a}"}}' for a in "xy")
+    text = _bar_configuration(2, nodal=True)
+    text = text.replace('<max-time value="1" />', '<max-time value="0.1" />')
+    text = text.replace('size value="0.25"', 'size value="0.005"')
+    (tmp_path / "precice-config.xml").write_text(text, encoding="utf-8")
+    whole = _run(tmp_path, {"whole": _vibration("whole", outer, [fixed, pulled], radius, model)})
+    halves = _run(
+        tmp_path,
+        {
+            "soft": _vibration(
+                "soft",
+                {"end": outer["end"], "joint": "soft_box.xmax"},
+                [fixed, f"{{type: prescribed_displacement, boundaries: joint, {given}}}"],
+                radius,
+                model,
+                soft,
+            ),
+            "stiff": _vibration(
+                "stiff",
+                {"joint": "stiff_box.xmin", "tip": outer["tip"]},
+                [pulled, f"{{type: traction, boundaries: joint, {taken}}}"],
+                radius,
+                model,
+                stiff,
+            ),
+        },
+    )
+    expected = _displacements(whole["whole"])
+    size = max(abs(x) for x, _ in expected.values())
+    found = {k: v for results in halves.values() for k, v in _displacements(results).items()}
+    assert found.keys() == expected.keys()
+    assert len(found) == 2 * 21
+    worst = max(abs(a - b) for k in found for a, b in zip(found[k], expected[k], strict=True))
+    entry = _entry(_manifest(halves["stiff"]))
+    print(
+        f"vibration, {model}, rho_inf {radius}: {worst / size:.1e} of {size * 1e3:.2f} mm, "
+        f"{entry['iterations_mean']} iterations"
+    )
+    assert entry["windows_at_max_iterations"] == 0
+    assert entry["windows"] == 20
+    assert worst < limit * size

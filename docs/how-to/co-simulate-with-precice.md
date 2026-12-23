@@ -34,6 +34,9 @@ whether the iterations converge:
 - **Mechanics:** the *softer* side takes the displacement and gives the force; the stiffer
   side takes the force. The other way round the iterations grow. With a fluid, the fluid
   takes the displacement.
+- **Solids with inertia** (`dynamics: dynamic`): the *lighter* side takes the displacement as
+  well. With short windows it is the masses at the interface that decide, more than the
+  stiffnesses.
 - **Heat:** the side that *conducts worse* takes the temperature and gives the heat flow. In
   `two_slabs`, steel takes the temperature and aluminium the flow.
 - **Between the two**, both sides can exchange both, with a Robin condition (see `Read` in the
@@ -233,6 +236,6 @@ an error of the fluid is hard to see once the two are coupled.
 
 ## Limits
 
-One physics, solved on its own in that step, and without inertia (a solid needs
-`dynamics: quasi_static`); no mixed displacement-pressure form, no axisymmetric model, no
-events with an implicit scheme, no sweep.
+One physics, solved on its own in that step; no contact interfaces, no mixed
+displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no
+sweep. The velocity and the acceleration of a solid are not written.
