@@ -1024,9 +1024,40 @@ Every run with eigenvalue steps also writes **`<name>_eigenvalues.csv`** (the
 model's `name`), one row per mode of every eigenvalue step, with the columns
 `study, step, physics, field, kind, mode, eigenvalue, eigenvalue_unit,
 frequency_Hz, decay_rate_1_s, time_constant_s, load_factor, residual, flag`
-(values in SI; empty cells where a column does not apply; `flag` is `rigid`
+and those of the modal mass, below (values in SI; empty cells where a column does not apply; `flag` is `rigid`
 for a zero natural frequency, `reversed` for a negative load factor). Each mode
 in the manifest also has `flag`, and a buckling mode `load_factor`.
+
+### Participation factors and effective modal mass
+
+Every mode of an `eigenfrequency` step of a displacement (`solid_mechanics`,
+`solid_mechanics_plane_stress`), prestressed or not, also has its participation
+factors and effective masses (ADR 0051), in the manifest's `modes` entries and
+in the last columns of the table:
+
+| Name | Unit | Meaning |
+| --- | --- | --- |
+| `participation_factor_<d>` | `participation_unit`: `kg^0.5` or `(kg/m)^0.5` | `Γ_d = φᵀ M r_d`, with `φᵀ M φ = 1` and `r_d` the unit rigid translation along `d` |
+| `effective_mass_<d>` | `mass_unit`: `kg`, or `kg/m` of depth on plane 2D models | `Γ_d²` |
+| `free_mass_<d>` | `mass_unit` | `r_dᵀ M r_d`, the mass the supports leave free to move along `d` |
+| `total_mass` | `mass_unit` | the mass of the physics' regions |
+
+`<d>` is `x`, `y`, `z` as the model has them; a `2d_axisymmetric` model has only `z`
+(a uniform radial displacement is not a rigid motion) and its masses are those of
+the full revolution. The columns are empty for `eigenvalue` and `buckling` steps.
+
+- Over **all** the modes of the mesh the effective masses along `d` sum to
+  `free_mass_<d>`, not to `total_mass`: the difference is the mass that the finite
+  element mass matrix assigns to the constrained degrees of freedom, and it vanishes
+  as the mesh is refined. The share `effective_mass_<d> / total_mass`, added over the
+  modes computed, tells how much of the body they represent; `omphys report` gives
+  that cumulative share.
+- The values do not depend on `normalization`. The sign of a participation factor
+  follows the sign of the mode as written, which is arbitrary.
+- Modes of **repeated** (or nearly equal) frequencies are any basis of their
+  eigenspace, so only the *sum* of their effective masses has a meaning.
+- An unsupported body has all its mass in the rigid modes (add them up) and none
+  in the elastic ones.
 
 The pure eigenproblem of an operator, `−∇·(c∇u) = λu`, is an `eigenvalue`
 step of a [`pde`](pde.md) with `damping: 1 s/m^2` (and the source unit
