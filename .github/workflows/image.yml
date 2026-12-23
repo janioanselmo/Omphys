@@ -46,6 +46,10 @@ jobs:
       RELEASE: ${{ inputs.release == true }}
       INPUT_VERSION: ${{ inputs.version }}
       UCX_TLS: self,sm,tcp # see ci.yml
+      # Modules of the repository that the image does not hold, because no release has them yet
+      # (`Private :: Do Not Upload`, not in PACKAGES of scripts/release.py): their tests are left
+      # out below. scripts/tests/test_module_lists.py keeps this list equal to those modules.
+      NOT_IN_IMAGE: modules/flow
     steps:
       - name: Free disk space (the build needs about 10 GB)
         run: |
@@ -105,17 +109,27 @@ jobs:
           test -f "$RUNNER_TEMP/work/ok"
       - name: Integration tests inside the image (1 process)
         run: |
+          ignored=()
+          for dir in $NOT_IN_IMAGE; do
+            test -d "$dir/tests" || { echo "::error::$dir/tests does not exist"; exit 1; }
+            echo "::notice::$dir is not in the image (not released): its tests do not run here"
+            ignored+=("--ignore=$dir/tests")
+          done
           docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
-            omphys:test python -m pytest -m integration -q -p no:cacheprovider
+            omphys:test python -m pytest -m integration -q -p no:cacheprovider "${ignored[@]}"
       - name: Integration tests inside the image (2 MPI processes)
         # One mpirun per test folder, as in ci.yml: a single run of the whole suite was ended
         # at ~75 % with exit code 15 and no failing test (PR #277, 12/12/2026), the abort seen
         # in ci.yml on 11/12/2026. Exit code 5 (nothing collected) is fine.
         run: |
-          docker run --rm -e UCX_TLS -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src \
-            omphys:test bash -c '
+          docker run --rm -e UCX_TLS -e NOT_IN_IMAGE -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD":/src:ro -w /src omphys:test bash -c '
               status=0
               for dir in core/tests modules/*/tests integrations/freecad_workbench/tests; do
+                if [[ " $NOT_IN_IMAGE " == *" ${dir%/tests} "* ]]; then
+                  echo "$dir: not in the image (see NOT_IN_IMAGE)"
+                  continue
+                fi
                 echo "::group::mpirun -n 2 pytest $dir"
                 mpirun -n 2 python -m pytest -m integration -q -p no:cacheprovider "$dir"
                 rc=$?
