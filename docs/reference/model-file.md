@@ -1496,6 +1496,7 @@ A physics may offer choices among named alternatives, made once per setup under
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
 | `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
+| `laminar_flow` | `inertia` | `"true"` (Navier-Stokes), `"false"` (Stokes flow); write the quotes, or YAML reads a boolean; see the [theory page](../theory/laminar-flow.md) |
 | `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
@@ -2112,6 +2113,11 @@ model's coordinates (`traction_x`, `displacement_r`, ...); see the
 [theory page](../theory/solid-mechanics.md). A `traction` or a `pressure` may
 share a boundary with a `prescribed_displacement` (a loaded roller): the load acts
 on the free components, and its part along the fixed ones goes to the reaction.
+
+For laminar flow (`laminar_flow`), the velocities, the pressures and the sources may
+vary in space; the coordinates of `pressure_point` are constants. The time is accepted by
+the format but only stationary steps are solved yet. See the
+[theory page](../theory/laminar-flow.md).
 
 For species transport (`species_transport`), the boundary values, the velocity, the
 rate constants and the production may vary in space and time; the diffusivity of the

@@ -158,7 +158,7 @@ def _errors(path: Path, case: str) -> tuple[list[float], int]:
         ("plane", "true", 2, (6, 12, 24)),
         ("plane", "true", 3, (4, 8, 16)),
         ("axisymmetric", "true", 2, (6, 12, 24)),
-        ("axisymmetric", "true", 3, (4, 8, 16)),
+        ("axisymmetric", "true", 3, (8, 16, 24)),
         ("3d", "true", 2, (3, 5, 8)),
     ],
 )

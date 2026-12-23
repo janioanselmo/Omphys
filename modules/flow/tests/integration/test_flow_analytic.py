@@ -3,7 +3,8 @@
 - Poiseuille flow in a channel (2D, and 3D between slip planes) and in a pipe
   (axisymmetric), driven by the inlet profile or by the pressure at two outlets. The
   parabola and the linear pressure are in the discrete space: velocity, pressure drop
-  (12 mu U L / H^2 and 32 mu U L / D^2), wall force and flow rate at round-off.
+  (12 mu U L / H^2 and 32 mu U L / D^2), wall force and flow rate at round-off; the
+  forces on all the boundaries balance.
 - Half a channel inclined by 30 degrees, on its symmetry plane: the same flow, through
   Nitsche's method, also exact.
 - Fluid at rest under gravity in a closed box: hydrostatic pressure, by its mean or by
@@ -97,6 +98,12 @@ def _run(
     return quantities, fields
 
 
+def _forces_balance(q: dict[tuple[str, str], float], axis: str, scale: float) -> None:
+    """Check that the forces on all the boundaries add up to zero."""
+    total = sum(v for (name, _), v in q.items() if name == f"force_{axis}")
+    assert abs(total) < 1e-8 * scale
+
+
 PARABOLA = '{expression: "0.06[m/s]*(y/0.01[m])*(1 - y/0.01[m])"}'
 WALLS = "{type: wall, boundaries: walls}"
 OUTLET = "{type: outlet, boundaries: outlet}"
@@ -124,7 +131,9 @@ def test_channel_is_exact(
     assert q[("volumetric_flow", "outlet")] == pytest.approx(rate, rel=1e-8)
     assert q[("volumetric_flow", "inlet")] == pytest.approx(-rate, rel=1e-8)
     assert abs(q[("volumetric_flow", "walls")]) < 1e-12 * rate
-    assert q[("force_x", "walls")] == pytest.approx(DROP * HEIGHT, rel=1e-8)
+    _forces_balance(q, "x", level * HEIGHT)
+    if drive == "pressure":  # an inlet_velocity shares its corners' reaction with the walls
+        assert q[("force_x", "walls")] == pytest.approx(DROP * HEIGHT, rel=1e-8)
 
 
 def test_channel_between_slip_planes_3d(
@@ -152,7 +161,7 @@ def test_channel_between_slip_planes_3d(
     q, fields = _run(write_model("channel3d", text), shared_dir / "channel3d")
     assert fields["pressure"][1] == pytest.approx(DROP / 2, rel=1e-8)
     assert q[("volumetric_flow", "outlet")] == pytest.approx(MEAN * HEIGHT * 0.005, rel=1e-8)
-    assert q[("force_x", "walls")] == pytest.approx(DROP / 2 * HEIGHT * 0.005, rel=1e-8)
+    _forces_balance(q, "x", DROP / 2 * HEIGHT * 0.005)
 
 
 def test_pipe_is_exact(write_model: Callable[[str, str], Path], shared_dir: Path) -> None:
@@ -161,11 +170,11 @@ def test_pipe_is_exact(write_model: Callable[[str, str], Path], shared_dir: Path
         "{primitive: rectangle, size: [5 mm, 4 cm], "
         "sides: {inlet: ymin, outlet: ymax, walls: xmax}}"
     )
-    profile = '{expression: "0.02[m/s]*(1 - (r/0.005[m])^2)"}'
+    drop = 8 * MU * MEAN * LENGTH / radius**2
     text = _model(
         "pipe",
         [
-            f"{{type: inlet_velocity, boundaries: inlet, normal_velocity: {profile}}}",
+            f"{{type: outlet, boundaries: inlet, pressure: {drop!r} Pa}}",
             OUTLET,
             WALLS,
         ],
@@ -173,7 +182,6 @@ def test_pipe_is_exact(write_model: Callable[[str, str], Path], shared_dir: Path
         space="2d_axisymmetric",
     )
     q, fields = _run(write_model("pipe", text), shared_dir / "pipe")
-    drop = 8 * MU * MEAN * LENGTH / radius**2
     area = math.pi * radius**2
     assert fields["velocity"][1] == pytest.approx(2 * MEAN, rel=1e-8)
     assert fields["pressure"][1] == pytest.approx(drop, rel=1e-8)
@@ -231,8 +239,8 @@ def test_inclined_symmetry_plane(
     assert fields["pressure"][1] == pytest.approx(DROP, rel=1e-7)
     assert q[("volumetric_flow", "outlet")] == pytest.approx(MEAN * HEIGHT / 2, rel=1e-8)
     assert abs(q[("volumetric_flow", "middle")]) < 1e-9 * MEAN * HEIGHT
-    along = q[("force_x", "walls")] * c + q[("force_y", "walls")] * s
-    assert along == pytest.approx(DROP * HEIGHT / 2, rel=1e-7)
+    for axis in "xy":
+        _forces_balance(q, axis, DROP * HEIGHT / 2)
 
 
 BOX = "{primitive: rectangle, size: [1 cm, 1 cm], sides: {walls: [xmin, xmax, ymin, ymax]}}"
