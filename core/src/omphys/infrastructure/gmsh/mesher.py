@@ -83,7 +83,7 @@ def builder_for(source: Mapping[str, Any] | None) -> GmshBuilder:
     msg = (
         "geometry.source is required to build the geometry: "
         "a primitive (primitive: box), shapes combined by booleans (shapes: ...), "
-        "a CAD file (cad: part.step or part.stl) or a Gmsh mesh (mesh: part.msh)"
+        "a CAD file (cad: part.step or part.stl) or a mesh file (mesh: part.msh)"
     )
     raise SimulationError(msg, SOURCE)
 

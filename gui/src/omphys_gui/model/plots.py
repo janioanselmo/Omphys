@@ -71,6 +71,8 @@ class Plot:
         More columns for the table: the coordinates of each point.
     note : str, optional
         What the reader should know about the values.
+    joined : bool, optional
+        Whether a line goes through the points; not for random samples.
     """
 
     title: str
@@ -82,6 +84,7 @@ class Plot:
     curves: tuple[Curve, ...]
     places: tuple[tuple[str, tuple[float, ...]], ...] = ()
     note: str = ""
+    joined: bool = True
 
     @property
     def x_label(self) -> str:

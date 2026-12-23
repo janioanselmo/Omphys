@@ -1,0 +1,625 @@
+{
+  "omphys_version": "1.0.0",
+  "model": {
+    "name": "wall_sweep",
+    "file": "/tmp/tmpknl83ljx/model.yaml",
+    "sha256": "8f04ed5bfe6d6cf69fc265c0c5e9d5b720a5f4bb411caa0d5dc0b8e0ed34dd5c",
+    "source_sha256": "2241a35825c72564e625230b46fccfee4348daca0f9fe6501cf44c811cffc949"
+  },
+  "started": "2026-12-23T19:22:08.870044+00:00",
+  "finished": "2026-12-23T19:22:59.675753+00:00",
+  "elapsed_s": 50.806,
+  "sweep": {
+    "combine": "zip",
+    "size": 16,
+    "parameters": {
+      "k": {
+        "unit": "W/(m*K)",
+        "values": [
+          13.333333333333334,
+          13.333333333333334,
+          20.0,
+          20.0,
+          16.666666666666664,
+          10.0,
+          10.0,
+          10.0,
+          16.666666666666664,
+          16.666666666666664,
+          16.666666666666664,
+          10.0,
+          16.666666666666664,
+          10.0,
+          10.0,
+          10.0
+        ]
+      },
+      "h": {
+        "unit": "W/(m^2*K)",
+        "values": [
+          80.0,
+          40.0,
+          40.0,
+          40.0,
+          20.0,
+          20.0,
+          60.0,
+          60.0,
+          80.0,
+          80.0,
+          40.0,
+          40.0,
+          60.0,
+          60.0,
+          60.0,
+          20.0
+        ]
+      },
+      "T_hot": {
+        "unit": "K",
+        "values": [
+          463.15,
+          463.15,
+          463.15,
+          475.19981273911685,
+          471.1001872608831,
+          471.1001872608831,
+          471.1001872608831,
+          483.15,
+          463.15,
+          475.19981273911685,
+          475.19981273911685,
+          475.19981273911685,
+          463.15,
+          463.15,
+          475.19981273911685,
+          475.19981273911685
+        ]
+      }
+    },
+    "results": [
+      "probe.*",
+      "boundary.heat.heat_flow.*"
+    ]
+  },
+  "counts": {
+    "done": 16,
+    "skipped": 0,
+    "failed": 0
+  },
+  "columns": {
+    "probe.cooled.heat.temperature": "K",
+    "boundary.heat.heat_flow.hot_face": "W/m^2",
+    "boundary.heat.heat_flow.cooled_face": "W/m^2"
+  },
+  "points": [
+    {
+      "index": 0,
+      "folder": "point_000",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 13.333333333333334,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 80.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 463.15,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 399.4000000000013,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -8499.999999999729,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 8500.000000000102,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 1,
+      "folder": "point_001",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 13.333333333333334,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 40.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 463.15,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 423.9192307692306,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -5230.769230769123,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 5230.769230769223,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 2,
+      "folder": "point_002",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 20.0,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 40.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 463.15,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 434.8166666666674,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -5666.666666666777,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 5666.666666666697,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 3,
+      "folder": "point_003",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 20.0,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 40.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 475.19981273911685,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 444.85817728259815,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -6068.327091303954,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 6068.327091303927,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 4,
+      "folder": "point_004",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 16.666666666666664,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 20.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 471.1001872608831,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 452.03409576864493,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -3177.681915373373,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 3177.6819153728993,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 5,
+      "folder": "point_005",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 10.0,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 20.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 471.1001872608831,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 441.4418227174043,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -2965.8364543477874,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 2965.8364543480857,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 6,
+      "folder": "point_006",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 10.0,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 60.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 471.1001872608831,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 404.3688670380524,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -6673.132022283006,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 6673.132022283142,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 7,
+      "folder": "point_007",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 10.0,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 60.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 483.15,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 411.90000000000043,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -7124.999999999804,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 7125.0000000000255,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 8,
+      "folder": "point_008",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 16.666666666666664,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 80.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 463.15,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 408.0148648648636,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -9189.18918918951,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 9189.189189189092,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 9,
+      "folder": "point_009",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 16.666666666666664,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 80.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 475.19981273911685,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 416.15663022913174,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -9840.530418331156,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 9840.530418330542,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 10,
+      "folder": "point_010",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 16.666666666666664,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 40.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 475.19981273911685,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 439.9643651121898,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -5872.574604488208,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 5872.574604487592,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 11,
+      "folder": "point_011",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 10.0,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 40.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 475.19981273911685,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 423.18558052794276,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -5201.42322111731,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 5201.423221117711,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 12,
+      "folder": "point_012",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 16.666666666666664,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 60.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 463.15,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 418.14999999999867,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -7500.00000000044,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 7499.99999999992,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 13,
+      "folder": "point_013",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 10.0,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 60.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 463.15,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 399.4000000000005,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -6374.99999999974,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 6375.000000000029,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 14,
+      "folder": "point_014",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 10.0,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 60.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 475.19981273911685,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 406.9311329619485,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -6826.867977716709,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 6826.867977716909,
+          "unit": "W/m^2"
+        }
+      }
+    },
+    {
+      "index": 15,
+      "folder": "point_015",
+      "status": "done",
+      "parameters": {
+        "k": {
+          "value": 10.0,
+          "unit": "W/(m*K)"
+        },
+        "h": {
+          "value": 20.0,
+          "unit": "W/(m^2*K)"
+        },
+        "T_hot": {
+          "value": 475.19981273911685,
+          "unit": "K"
+        }
+      },
+      "results": {
+        "probe.cooled.heat.temperature": {
+          "value": 444.85817728259923,
+          "unit": "K"
+        },
+        "boundary.heat.heat_flow.hot_face": {
+          "value": -3034.1635456515796,
+          "unit": "W/m^2"
+        },
+        "boundary.heat.heat_flow.cooled_face": {
+          "value": 3034.1635456519853,
+          "unit": "W/m^2"
+        }
+      }
+    }
+  ]
+}

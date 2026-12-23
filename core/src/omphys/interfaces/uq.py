@@ -8,13 +8,67 @@ from pathlib import Path
 from omphys import __version__
 from omphys.application.ports.progress import ProgressReporter
 from omphys.application.ports.sweep import PointOutcome
-from omphys.application.use_cases.sensitivity_study import SensitivityReport, sensitivity_study
+from omphys.application.use_cases import sensitivity_study as use_cases
+from omphys.application.use_cases.sensitivity_study import SensitivityReport, StudyCheck
 from omphys.application.use_cases.sweep_model import SweepReport
 from omphys.domain.sweep import Sweep
 from omphys.infrastructure.io.manifest import CsvTableWriter, JsonManifestWriter
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.uq.salib_engine import SalibSensitivityEngine
 from omphys.interfaces.api import sweep
+
+
+def check_study(path: str | Path) -> StudyCheck:
+    """Check a study file and its values against the model it names, without running it.
+
+    The same check :func:`sensitivity` and ``omphys uq`` make first. It needs neither the
+    FEM engine nor SALib. Of the model, only the parameters are read: check the rest with
+    :func:`omphys.interfaces.api.validate`.
+
+    Parameters
+    ----------
+    path : str or Path
+        The study file (YAML), which names the model file.
+
+    Returns
+    -------
+    StudyCheck
+        ``check.ok``, ``check.problems``, ``check.runs`` (how many times the model would
+        be solved) and ``check.study``.
+    """
+    return use_cases.check_study(Path(path), YamlDocumentReader())
+
+
+def check_study_text(
+    text: str,
+    base_folder: str | Path | None = None,
+    *,
+    origin: str = "<text>",
+    model_text: str | None = None,
+) -> StudyCheck:
+    """Check a study given as text, as an editor does (see :func:`check_study`).
+
+    Parameters
+    ----------
+    text : str
+        The study, in YAML.
+    base_folder : str or Path, optional
+        The folder the study belongs to: ``model`` is relative to it. The current
+        folder when omitted.
+    origin : str, optional
+        Name of the study in the problems; ``"<text>"`` by default.
+    model_text : str, optional
+        The model's text, when it has changes not saved; the model file when omitted.
+
+    Returns
+    -------
+    StudyCheck
+        As :func:`check_study`. A problem of the model has the model file as its
+        ``origin``.
+    """
+    reader = YamlDocumentReader()
+    folder = Path.cwd() if base_folder is None else Path(base_folder)
+    return use_cases.check_study_text(text, folder, origin, model_text, reader, reader)
 
 
 def sensitivity(
@@ -62,7 +116,7 @@ def sensitivity(
             design=design,
         )
 
-    return sensitivity_study(
+    return use_cases.sensitivity_study(
         Path(path),
         None if output_dir is None else Path(output_dir),
         reader=YamlDocumentReader(),

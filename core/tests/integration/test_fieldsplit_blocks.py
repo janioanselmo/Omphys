@@ -130,6 +130,29 @@ def test_the_displacement_block_gets_the_rigid_body_modes() -> None:
     assert displacement.getOperators()[1].getBlockSize() == 3
 
 
+@pytest.mark.parametrize("dim", [2, 3])
+def test_the_modes_do_not_depend_on_the_size_of_the_body(dim: int) -> None:
+    """A body of 1e-10 m: its rotations are as good as those of one of 1 m."""
+    import numpy as np
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx.fieldsplit import rigid_body_modes
+
+    square = dim == 2
+    domain = (
+        mesh.create_unit_square(MPI.COMM_WORLD, 4, 4)
+        if square
+        else mesh.create_unit_cube(MPI.COMM_WORLD, 3, 3, 3)
+    )
+    domain.geometry.x[:] *= 1e-10
+    space = fem.functionspace(domain, ("Lagrange", 1, (dim,)))
+    _, vectors = rigid_body_modes(space)
+    assert len(vectors) == (3 if square else 6)
+    gram = np.array([[a.dot(b) for b in vectors] for a in vectors])
+    assert np.allclose(gram, np.eye(len(vectors)), atol=1e-12)
+
+
 def test_linear_iterations_stay_bounded_under_refinement() -> None:
     per_newton = []
     for cells in (4, 8, 12):

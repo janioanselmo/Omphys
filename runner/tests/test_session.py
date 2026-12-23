@@ -102,6 +102,8 @@ def test_progress_arguments() -> None:
         "--progress",
         "jsonl",
     ]
+    study = ["uq", "uq.yaml", "--jobs", "2", "--progress", "jsonl"]
+    assert progress_arguments("uq", "uq.yaml", extra=["--jobs", "2"]) == study
     with pytest.raises(ValueError, match="not one of"):
         progress_arguments("mesh", "m.yaml")  # type: ignore[arg-type]
 

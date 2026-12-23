@@ -286,6 +286,7 @@ _SOLVER_KEYS = {
     "time_step_max_s": "largest time step [s]",
     "newton_iterations": "Newton iterations",
     "newton_strategy": "Newton strategy",
+    "newton_line_search": "Newton line search",
     "newton_continued": "Newton continuations",
     "newton_pseudo_steps": "Newton pseudo-time steps",
 }
