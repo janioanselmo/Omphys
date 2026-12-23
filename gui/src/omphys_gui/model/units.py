@@ -139,6 +139,36 @@ def spacing(start: str, stop: str, parts: int) -> str | None:
     return f"{step:.12g} {'K' if shifted else first.unit}".strip()
 
 
+def moved(value: str, difference: str, times: float) -> str | None:
+    """Return a value and ``times`` a difference added to it, in the value's unit.
+
+    ``None`` when one is not a value with a unit, or they do not fit.
+
+    Examples
+    --------
+    >>> moved("20 degC", "5 K", -2)
+    '10 degC'
+    >>> moved("$k", "1 m", 1) is None
+    True
+    """
+    first, step = split_quantity(value), split_quantity(difference)
+    if first is None or step is None:
+        return None
+    registry = _registry()
+    try:
+        unit, other = first.unit or "dimensionless", step.unit or "dimensionless"
+        size = registry.Quantity(float(step.number), other).to_base_units()
+        zero = registry.Quantity(0.0, other).to_base_units()  # 5 degC as a difference is 5 K
+        start = registry.Quantity(float(first.number), unit).to_base_units()
+        if size.units != start.units:
+            return None
+        end = start.magnitude + times * (size.magnitude - zero.magnitude)
+        number = registry.Quantity(end, start.units).to(unit).magnitude
+    except Exception:  # noqa: BLE001 (pint raises many kinds for an unknown or unfit unit)
+        return None
+    return f"{number:.12g} {first.unit}".strip()
+
+
 def unit_choices(unit: str) -> tuple[str, ...]:
     """Return the units offered for a field whose SI unit is ``unit``, that one first."""
     first = display_unit(unit)

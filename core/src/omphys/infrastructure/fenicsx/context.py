@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.expressions import Dependence, Expression
@@ -52,6 +52,9 @@ from omphys.infrastructure.fenicsx.expressions import (
     to_ufl,
 )
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
+
+if TYPE_CHECKING:
+    from omphys.infrastructure.fenicsx.cosimulation import ExternalFunction
 
 __all__ = [
     "BoundaryIntegrand",
@@ -911,6 +914,12 @@ class FenicsxContext:
 
         Set by the backend; events change their values during a transient step.
         """
+        self.external: dict[str, ExternalFunction] = {}
+        """The external fields of a co-simulated step (ADR 0053), by name.
+
+        Set by the backend before the forms are built; only an ``ExternalDatum`` of an
+        expression reads them, and the participant of the co-simulation fills them.
+        """
         self.notes: list[str] = []
         """Lines a formulation adds to the run's notes while building its forms.
 
@@ -1247,7 +1256,9 @@ class FenicsxContext:
         """
         if isinstance(value, Quantity):
             return self.constant(value)
-        scope = UflScope(self.coordinates, self.time, self._merged(fields), dict(tests or {}))
+        merged = self._merged(fields)
+        merged.update({name: e.value for name, e in self.external.items()})  # names are unique
+        scope = UflScope(self.coordinates, self.time, merged, dict(tests or {}))
         return to_ufl(value, scope)
 
     def _merged(self, fields: Mapping[str, Any] | None) -> dict[str, Any]:

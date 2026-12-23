@@ -60,10 +60,11 @@ time-marching", J. Comput. Finance 9 (2006) 89-112.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
+from contextlib import nullcontext
+from dataclasses import fields, replace
 from itertools import pairwise
 from types import TracebackType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import StepController, StepStatistics, TimeScheme, Transient
@@ -90,6 +91,9 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     snapshot,
 )
 from omphys.infrastructure.fenicsx.user_state import ImplicitStates
+
+if TYPE_CHECKING:
+    from omphys.infrastructure.fenicsx.cosimulation import WindowMarch
 
 THETA = {TimeScheme.BACKWARD_EULER: 1.0, TimeScheme.CRANK_NICOLSON: 0.5}
 """Weight of the new time level in each scheme."""
@@ -601,6 +605,7 @@ def integrate(
     instants: Sequence[float] = (),
     states: ImplicitStates | None = None,
     constraint: Any = None,
+    window: WindowMarch | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -674,6 +679,10 @@ def integrate(
         The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of the
         physics' periodic conditions (ADR 0052). ``state`` stays on the formulation's space;
         ``unknown``, when given, lives on the constrained space.
+    window : WindowMarch, optional
+        The co-simulation of the step (ADR 0053), already started: the steps end at
+        its time windows too, a window may be solved again from its start, and
+        ``write`` sees only accepted ones.
 
     Returns
     -------
@@ -760,17 +769,30 @@ def integrate(
     marcher: ThetaStepper | NewtonThetaStepper | _CoupledSteps = stepper
     if states:
         marcher = _CoupledSteps(stepper, state, states)
-    with stepper:
+    with stepper, window or nullcontext():
         if quasi_static:  # the first state solves the problem at the start of the span too
             marcher.advance(times[0], QUASI_STATIC_STEP)
             if observe is not None:
                 observe(times[0], state)
             if write is not None:
                 write(times[0], state)
+        if window is not None:
+            marcher = window.attach(
+                marcher,
+                state,
+                step,
+                write,
+                observe,
+                instants,
+                QUASI_STATIC_STEP if quasi_static else None,
+                _work_counters(stepper, states),
+            )
         if step.adaptive is not None and not quasi_static:
-            counts = _march_adaptive(marcher, step, state, theta, write, observe, instants)
+            counts = _march_adaptive(marcher, step, state, theta, write, observe, instants, window)
             if steps is not None:
                 steps.add(counts)
+        elif window is not None:
+            window.march(marcher, theta, startup)
         else:
             number = 0
             for taken, (old, new) in enumerate(pairwise(marched), start=1):
@@ -799,6 +821,20 @@ def integrate(
     if statistics is not None and isinstance(stepper, NewtonThetaStepper):
         statistics.add(stepper.newton.statistics)
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
+
+
+def _work_counters(
+    stepper: ThetaStepper | NewtonThetaStepper, states: ImplicitStates | None
+) -> list[tuple[Any, dict[str, str | None]]]:
+    """Return the counts of work a repeated time window takes back (ADR 0053)."""
+    found: list[tuple[Any, dict[str, str | None]]] = []
+    if isinstance(stepper, NewtonThetaStepper):
+        found.append((stepper, {"iterations": "newton_iterations_repeated"}))
+        counts = stepper.newton.statistics
+        found.append((counts, dict.fromkeys(f.name for f in fields(counts))))
+    if states:
+        found.append((states, dict.fromkeys(("solves", "steps", "most"))))
+    return found
 
 
 class _CoupledSteps:
@@ -873,6 +909,7 @@ def _march_adaptive(
     write: Callable[[float, Any], None] | None,
     observe: Callable[[float, Any], None] | None = None,
     instants: Sequence[float] = (),
+    window: WindowMarch | None = None,
 ) -> StepStatistics:
     r"""Integrate over ``step.span`` with adaptive steps chosen by step doubling.
 
@@ -898,7 +935,9 @@ def _march_adaptive(
     With Crank-Nicolson the first :data:`STARTUP_STEPS` accepted steps are
     backward Euler (order 1), as in the Rannacher start-up of the fixed step.
     The instants of the span are hit exactly and written as with a fixed step
-    (every ``output_every`` instants and the last).
+    (every ``output_every`` instants and the last). With a ``window`` (ADR 0053) it
+    sets the instants to land on, observes and writes, and may send the march back
+    to the start of a time window.
 
     Raises
     ------
@@ -931,9 +970,11 @@ def _march_adaptive(
     newton = getattr(stepper, "newton", None)  # NewtonSolver of a NewtonThetaStepper
     if newton is not None:
         newton.continuation = False
-    for target in _with_instants(times, instants)[1:]:
+    if window is not None:
+        window.follow(controller)
+    for target in _with_instants(times, instants)[1:] if window is None else [times[-1]]:
         while now < target:
-            new = controller.propose(now, target)
+            new = controller.propose(now, target if window is None else window.bound(now))
             dt = new - now
             weight = 1.0 if controller.statistics.accepted < startup else theta
             order = 1 if weight == 1 else 2
@@ -973,6 +1014,9 @@ def _march_adaptive(
             if newton is not None:
                 newton.continuation = False
             if controller.judge(dt, error_estimate, order):
+                if window is not None:
+                    now = window.accept(new, dt)
+                    continue
                 now = new
                 progress.time_step(controller.statistics.accepted, None, now, dt, times[-1])
                 if observe is not None:
@@ -986,7 +1030,7 @@ def _march_adaptive(
                     f"the tolerance {controller.tolerance:g}"
                 )
                 raise SimulationError(msg)
-        if target not in outputs:  # an instant of an event (ADR 0043)
+        if window is not None or target not in outputs:  # written by the window, or an event's
             continue
         number += 1
         if write is not None and (number % step.output_every == 0 or number == last):

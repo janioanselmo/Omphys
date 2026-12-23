@@ -321,6 +321,13 @@ def _solver_section(engine: Mapping[str, Any]) -> Section:
     return Section("Solver", tuple(lines), tuple(tables))
 
 
+_SKIPPED = {
+    "fields": ("study", "step", "files"),
+    "modes": ("file", *MODAL_MASS_COLUMNS),
+}
+"""Keys of the manifest's lists that the report's tables leave out (``file`` by default)."""
+
+
 def _results_section(manifest: Mapping[str, Any]) -> Section:
     tables: list[Table] = []
     for key, title in (
@@ -332,8 +339,7 @@ def _results_section(manifest: Mapping[str, Any]) -> Section:
     ):
         records = [r for r in manifest.get(key, ()) if isinstance(r, Mapping)]
         if records:
-            skip = ("file", *MODAL_MASS_COLUMNS) if key == "modes" else ("file",)
-            tables.append(records_table(records, skip=skip, title=title))
+            tables.append(records_table(records, skip=_SKIPPED.get(key, ("file",)), title=title))
         if key == "modes":
             tables.extend(_modal_mass_tables(records))
     tables.extend(_matrix_table(m) for m in manifest.get("engine", {}).get("matrices", ()))

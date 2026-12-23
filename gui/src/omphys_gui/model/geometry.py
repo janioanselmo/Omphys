@@ -684,35 +684,52 @@ def propose_selector(inventory: Sequence[CadFace], entity: int, space: str) -> P
     space : str
         The model's ``geometry.space`` (``3d``, ``2d``, ``2d_axisymmetric``).
     """
+    return propose_common(inventory, (entity,), space)
+
+
+def propose_common(inventory: Sequence[CadFace], entities: Sequence[int], space: str) -> Proposal:
+    """Propose one selector that takes exactly these outer faces, as :func:`propose_selector`.
+
+    A boundary of a CAD or STL source has one plane or box, so faces with others between them
+    cannot share a name.
+    """
+    wanted = tuple(sorted(set(entities)))
+    alone = len(wanted) == 1
+    what = f"face #{wanted[0]}" if alone else f"faces {_tags(wanted)}"
     top = max((e.dim for e in inventory), default=0)
-    face = next((e for e in inventory if e.dim == top - 1 and e.tag == entity), None)
-    if face is None:
-        return Proposal(None, message=f"face #{entity} is not in the CAD inventory")
-    if not face.outer:
-        between = " and ".join(face.between)
-        return Proposal(
-            None,
-            message=f"face #{entity} lies between {between}: an interface, not a boundary",
-        )
+    faces = [e for e in inventory if e.dim == top - 1 and e.tag in wanted]
+    if len(faces) != len(wanted):
+        missing = [tag for tag in wanted if tag not in {f.tag for f in faces}]
+        return Proposal(None, message=f"face {_tags(missing)} is not in the CAD inventory")
+    for face in faces:
+        if not face.outer:
+            between = " and ".join(face.between)
+            return Proposal(
+                None,
+                message=f"face #{face.tag} lies between {between}: an interface, not a boundary",
+            )
     planar = top == 2
     axes = (("r", "z") if space == "2d_axisymmetric" else ("x", "y")) if planar else _AXES
     count = 2 if planar else 3
     g_low, g_high = _extent(inventory)
     unit = "mm" if max(abs(v) for v in (*g_low, *g_high)) < 1.0 else "m"
     tol = tolerance(inventory)
+    f_low, f_high = _extent(faces)
     tried: list[str] = []
     for axis in range(count):
-        if face.high[axis] - face.low[axis] > 2 * tol:
+        if f_high[axis] - f_low[axis] > 2 * tol:
             continue
-        text, value = _length((face.low[axis] + face.high[axis]) / 2, unit)
+        text, value = _length((f_low[axis] + f_high[axis]) / 2, unit)
         low, high = list(g_low), list(g_high)
         low[axis] = high[axis] = value
         takes = selected(inventory, low, high)
         kind = "line" if planar else "plane"
-        if takes == (entity,):
+        if takes == wanted:
             return Proposal({kind: {axes[axis]: text}}, takes, f"{kind} {axes[axis]} = {text}")
         tried.append(f"{kind} {axes[axis]} = {text} takes faces {_tags(takes)}")
-    inner_low, inner_high = _unpadded(face)
+    corners_of = [_unpadded(face) for face in faces]
+    inner_low = [min(low[a] for low, _ in corners_of) for a in range(3)]
+    inner_high = [max(high[a] for _, high in corners_of) for a in range(3)]
     corners = (
         [_length(v, unit) for v in inner_low[:count]],
         [_length(v, unit) for v in inner_high[:count]],
@@ -723,15 +740,40 @@ def propose_selector(inventory: Sequence[CadFace], entity: int, space: str) -> P
         low[2], high[2] = g_low[2], g_high[2]
     takes = selected(inventory, low, high)
     box = [[text for text, _ in corners[0]], [text for text, _ in corners[1]]]
-    if takes == (entity,):
-        return Proposal({"box": box}, takes, "box around the face")
-    tried.append(f"a box around it takes faces {_tags(takes)}")
+    if takes == wanted:
+        return Proposal({"box": box}, takes, f"box around the {'face' if alone else 'faces'}")
+    tried.append(f"a box around {'it' if alone else 'them'} takes faces {_tags(takes)}")
     return Proposal(
         None,
         takes,
-        f"no plane or box takes only face #{entity} ({'; '.join(tried)}); "
-        "name it in the CAD file, or select it by hand",
+        f"no plane or box takes only {what} ({'; '.join(tried)}); "
+        "name it in the CAD file, or select it by hand"
+        if alone
+        else f"no plane or box takes only {what} ({'; '.join(tried)})",
     )
+
+
+def propose(preview: Preview, entities: Sequence[int]) -> Proposal:
+    """Propose how one boundary takes these unnamed faces, whatever the geometry's source.
+
+    A CAD or STL source gives a plane or a box, a primitive its sides.
+    """
+    if preview.source_kind in ("cad", "stl"):
+        if not preview.inventory:
+            return Proposal(None, message="No CAD inventory: the face cannot be selected.")
+        return propose_common(preview.inventory, entities, preview.space)
+    if preview.source_kind != "primitive":
+        return Proposal(
+            None,
+            message=f"Faces of a {preview.source_kind or 'geometry'} source are named there "
+            "(mesh: physical groups; shapes: their boundaries).",
+        )
+    sides = [propose_side(preview, entity) for entity in entities]
+    wrong = next((side for side in sides if not side.ok), None)
+    if wrong is not None or len(sides) == 1:
+        return wrong or sides[0]
+    names = [str(side.selector) for side in sides]
+    return Proposal(names, tuple(entities), f"sides {', '.join(names)}", "sides")
 
 
 def propose_side(preview: Preview, entity: int) -> Proposal:
@@ -833,6 +875,28 @@ def add_boundary(document: ModelDocument, name: str, proposal: Proposal) -> None
     if not isinstance(document.value(where), Mapping):
         document.set_value(where, CommentedMap())
     document.set_value((*where, name), _flow(proposal.selector))
+
+
+def add_boundaries(document: ModelDocument, wanted: Sequence[tuple[str, Proposal]]) -> None:
+    """Declare several boundaries, each a name and its selector.
+
+    Raises
+    ------
+    DocumentError
+        If a name is empty or taken (by an interface too) or a face has no selector, before
+        anything is written.
+    """
+    taken = {*declared(document, "boundaries"), *declared(document, "interfaces")}
+    for name, proposal in wanted:
+        if not name:
+            raise DocumentError("a boundary needs a name")
+        if name in taken:
+            raise DocumentError(f"there is a boundary or an interface {name!r} already")
+        if not proposal.ok:
+            raise DocumentError(proposal.message or "no selector to write")
+        taken.add(name)
+    for name, proposal in wanted:
+        add_boundary(document, name, proposal)
 
 
 def add_interfaces(

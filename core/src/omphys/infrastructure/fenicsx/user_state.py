@@ -128,6 +128,9 @@ HALVES = 0.75
 """Weight of the new level in a step taken as two backward Euler halves, with the rate at the
 middle taken as the mean of the ends: half of it at the middle, half at the end."""
 
+_MARCHED = ("_time", "fresh", "startup", "unbalanced", "worst", "largest")
+"""What a step changes in a variable besides its functions (:meth:`UserStateVariable.snapshot`)."""
+
 
 def phi1(z: Any) -> Any:
     r"""Return :math:`\varphi_1(z) = (e^z - 1)/z` elementwise (numpy), without cancellation."""
@@ -362,6 +365,31 @@ class UserStateVariable:
             self.function.x.array[self.dofs] = values
             self.function.x.scatter_forward()
         self._record(time)
+
+    def snapshot(self) -> tuple[list[Any], dict[str, Any]]:
+        """Copy what :meth:`advance` and the implicit coupling change (ADR 0053).
+
+        The balance of the exchange is part of it: :meth:`finish` must not count a time
+        window that was then solved again.
+        """
+        held = (self.function, self.last_a, self.last_b, self.slope)
+        arrays = [None if f is None else f.x.array.copy() for f in held]
+        values = {name: getattr(self, name) for name in _MARCHED}
+        values["unbalanced"] = None if self.unbalanced is None else self.unbalanced.copy()
+        return arrays, values
+
+    def restore(self, saved: tuple[list[Any], dict[str, Any]]) -> None:
+        """Put back a :meth:`snapshot`: the start of a time window solved again."""
+        arrays, values = saved
+        held = (self.function, self.last_a, self.last_b, self.slope)
+        for function, array in zip(held, arrays, strict=True):
+            if function is not None:
+                function.x.array[:] = array
+        for name, value in values.items():
+            setattr(self, name, value)
+        if self.unbalanced is not None:  # advanced in place; the snapshot may serve again
+            self.unbalanced = self.unbalanced.copy()
+        self.last_time.value = self._time
 
     def _balance(self, time: float, values: Any, theta: float) -> None:
         """Add a step to the balance of an exchange: ``values`` are the new ones, not yet stored.
