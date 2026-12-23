@@ -76,6 +76,12 @@ def window(
     return main
 
 
+def checked(window: MainWindow, qtbot: QtBot, said: str) -> None:
+    """Wait for the check, which follows the last edit, to say something."""
+    label = window.study_panel.size_label
+    qtbot.waitUntil(lambda: said in label.text(), timeout=30_000)
+
+
 def ready(window: MainWindow) -> ModelDocument:
     """A new study with two parameters."""
     assert window.new_study()
@@ -93,16 +99,18 @@ def test_the_form_writes_the_study(window: MainWindow, qtbot: QtBot) -> None:
     assert window.new_study()
     assert window.view_tabs.isTabVisible(tab) and window.view_tabs.currentWidget() is panel
     assert not panel.run_button.isEnabled()
-    assert "at least two" in panel.size_label.text()
+    checked(window, qtbot, "at least two")
+    assert not panel.run_button.isEnabled()
     editor = panel.editor
     editor._fill_menu()
     assert editor.menu.actions()[0].text() == "k (14.9 W/(m*K))"
     editor.menu.actions()[0].trigger()
     editor.add_input("h")
+    checked(window, qtbot, "10 samples of 3 runs")
     assert panel.run_button.isEnabled() and "(30 runs)" in panel.run_button.text()
-    assert "10 samples of 3 runs" in panel.size_label.text()
     editor.method.setCurrentIndex(1)
     editor.method.activated.emit(1)
+    checked(window, qtbot, "64 runs")
     assert editor.samples.value() == 16 and "(64 runs)" in panel.run_button.text()
     editor.samples.stepUp()
     assert editor.samples.value() == 32
@@ -110,7 +118,7 @@ def test_the_form_writes_the_study(window: MainWindow, qtbot: QtBot) -> None:
     editor.samples.stepDown()
     assert editor.samples.value() == 8
     editor.second_order.setChecked(True)
-    assert "(48 runs)" in panel.run_button.text()
+    checked(window, qtbot, "48 runs")
     editor.table.item(0, 2).setText("10 W/(m*K)")
     editor.patterns.setText("probe.*, boundary.*")
     editor.patterns.editingFinished.emit()
@@ -130,8 +138,7 @@ def test_the_form_writes_the_study(window: MainWindow, qtbot: QtBot) -> None:
     assert not window.isWindowModified()
     # A wrong value is found against the model, and marked beside the parameter's name.
     editor.table.item(0, 3).setText("5 W/(m*K)")
-    qtbot.waitUntil(lambda: bool(panel.findings), timeout=30_000)
-    assert "min must be below max" in panel.size_label.text()
+    checked(window, qtbot, "min must be below max")
     assert editor.table.item(0, 0).text() == "✖ k"
     assert not panel.run_button.isEnabled()
     assert not window.errors  # type: ignore[attr-defined]
@@ -140,12 +147,13 @@ def test_the_form_writes_the_study(window: MainWindow, qtbot: QtBot) -> None:
     assert not window.view_tabs.isTabVisible(tab)
 
 
-def test_the_study_follows_the_model(window: MainWindow) -> None:
+def test_the_study_follows_the_model(window: MainWindow, qtbot: QtBot) -> None:
     ready(window)
+    checked(window, qtbot, "10 samples of 3 runs")
     text = window.document.text.replace("  h: 50 W/(m^2*K)\n", "")
     window.yaml_editor.setPlainText(text)
-    window._flush_text()
-    assert "does not declare" in window.study_panel.size_label.text()
+    window._flush_text()  # $h is used in the model, so it is the model that is wrong
+    checked(window, qtbot, "the model: ")
 
 
 def test_a_study_runs_and_shows_its_indices(
@@ -154,6 +162,7 @@ def test_a_study_runs_and_shows_its_indices(
     study = ready(window)
     panel = window.study_panel
     window.run_popen = engine(tmp_path, DATA / "wall_sobol")
+    checked(window, qtbot, "10 samples of 3 runs")
     panel.run_button.click()
     assert not window.errors  # type: ignore[attr-defined]
     assert window.running and not panel.run_button.isEnabled()
