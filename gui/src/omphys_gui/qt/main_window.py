@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
-from omphys_gui.model.forms import apply_edit, form_at, known_names, names_of
+from omphys_gui.model.forms import SWEEP_PATH, apply_edit, form_at, known_names, names_of
 from omphys_gui.model.geometry import (
     IMPORT_FILTER,
     PICK_KINDS,
@@ -55,9 +55,10 @@ from omphys_gui.model.geometry import (
 )
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.outline import OutlineNode, find, outline
-from omphys_gui.model.results import ResultsError, request_vtk
+from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, RunProgress, runner_config
 from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.validation import Finding, Severity, ValidationResult, node_marks
 from omphys_gui.qt.forms import FormWidget, NamesEditor
 from omphys_gui.qt.panels import (
@@ -69,10 +70,13 @@ from omphys_gui.qt.panels import (
     monospace,
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
+from omphys_gui.qt.sweep import SweepPanel
+from omphys_gui.qt.sweep_form import SweepEditor
 from omphys_gui.qt.workers import PreviewWorker, SchemaLoader, ValidationWorker
 from omphys_gui.view3d.results_widget import ResultsView
 from omphys_gui.view3d.widget import GeometryView
 from omphys_runner import OutputLine, RunOutcome, engine_file
+from omphys_runner.engine import host_path
 from omphys_runner.progress import ProgressEvent, RunError, RunWarning
 
 PATH_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -95,7 +99,7 @@ PREVIEW_DEBOUNCE_MS = 800
 
 MODEL_FILTER = "Omphys model (*.yaml *.yml);;All files (*)"
 
-RESULTS_FILTER = "Run manifest (manifest.json);;All files (*)"
+RESULTS_FILTER = "Run or sweep (manifest.json sweep.json);;All files (*)"
 
 
 class MainWindow(QMainWindow):
@@ -196,6 +200,10 @@ class MainWindow(QMainWindow):
         self.view_tabs = QTabWidget(self)
         self.view_tabs.addTab(self.view, self.tr("Geometry vie&w"))
         self.view_tabs.addTab(self.results_view, self.tr("Resu&lts"))
+        self.sweep_panel = SweepPanel(self)
+        self.sweep_panel.point_requested.connect(self.open_results)
+        self.view_tabs.addTab(self.sweep_panel, self.tr("S&weep"))
+        self._show_sweep_tab(on=False)
         splitter.addWidget(self.view_tabs)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
@@ -317,6 +325,7 @@ class MainWindow(QMainWindow):
         if result.failure:
             self.log.write(self.tr("Validation failed: {0}").format(result.failure))
         self._show_findings(result.findings)
+        self._show_sweep_size()
         self.statusBar().showMessage(result.summary())
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
@@ -328,6 +337,14 @@ class MainWindow(QMainWindow):
         self._apply_marks()
         if self.form is not None:
             self.form.mark(findings)
+
+    def _show_sweep_size(self) -> None:
+        """Tell the sweep's editor what the latest check found: its size and values."""
+        editor = self.form.editor(SWEEP_PATH) if self.form is not None else None
+        result = self._result
+        current = result is not None and self._result_generation == self._generation
+        if isinstance(editor, SweepEditor) and result is not None and current:
+            editor.show_size(result.sweep, result.axes)
 
     def _apply_marks(self) -> None:
         pending = [self.tree_model.item(row) for row in range(self.tree_model.rowCount())]
@@ -410,7 +427,9 @@ class MainWindow(QMainWindow):
         """Show another model (and no longer the results of the one before)."""
         self._document = document
         self.results_view.clear()
+        self.sweep_panel.clear()
         self.view_tabs.setCurrentWidget(self.view)
+        self._show_sweep_tab(on=False)
         self._selected = ()
         self._preview_key = None
         self._show_document()
@@ -566,6 +585,7 @@ class MainWindow(QMainWindow):
             form.edited.connect(self._form_edited)
             form.mark(self._findings)
         self.settings.show_node(node, value, form, help_text)
+        self._show_sweep_size()
         self._highlight_form_names()
 
     def _form_edited(self, path: KeyPath, value: Any) -> None:
@@ -1022,6 +1042,11 @@ class MainWindow(QMainWindow):
         self._run_active = True
         self._run_document = self._document
         self.results_view.prepare_graphics()  # the OpenGL check runs beside the engine
+        if sweep:
+            folder = str(path.parent)
+            self.sweep_panel.begin(lambda name: Path(host_path(config, name, folder)))
+            self._show_sweep_tab(on=True)
+            self.view_tabs.setCurrentWidget(self.sweep_panel)
         self.log.write("$ " + " ".join(command))
         self.log_dock.raise_()
         self.run_action.setEnabled(False)
@@ -1069,6 +1094,8 @@ class MainWindow(QMainWindow):
         if not isinstance(item, ProgressEvent):
             return
         self.run_progress.update(item)
+        if self._run_document is self._document:
+            self.sweep_panel.update_run(item)
         if isinstance(item, RunWarning | RunError):
             self.log.write(f"{item.name}: {item.message}")
         self.progress_bar.setValue(round(self.run_progress.fraction * 1000))
@@ -1077,12 +1104,19 @@ class MainWindow(QMainWindow):
     def _run_finished(self, outcome: RunOutcome) -> None:
         self.last_outcome = outcome
         self._run_ended()
+        ours = self._run_document is self._document
+        failed_points = 0
+        if ours:
+            self.sweep_panel.end()
+            if outcome.manifest and Path(outcome.manifest).name == SWEEP_FILE:
+                self._show_results(Path(outcome.manifest))  # also when some points failed
+                failed_points = sum(p.status == FAILED for p in self.sweep_panel.points)
         if outcome.ok:
             self.progress_bar.setValue(1000)
             where = outcome.manifest or outcome.output_dir or ""
             self.log.write(self.tr("Finished: {0}").format(where))
             self.run_label.setText(self.tr("finished"))
-            if outcome.manifest and self._run_document is self._document:
+            if outcome.manifest and ours and Path(outcome.manifest).name != SWEEP_FILE:
                 self._show_results(Path(outcome.manifest))
         elif self._runner.cancelled or outcome.process.cancelled:
             self.log.write(self.tr("Run aborted."))
@@ -1090,6 +1124,12 @@ class MainWindow(QMainWindow):
         else:
             for error in outcome.errors:
                 self.log.write(f"error: {error.message}")
+            if failed_points:
+                self.log.write(
+                    self.tr("Sweep finished with {0} failed points.").format(failed_points)
+                )
+                self.run_label.setText(self.tr("finished, with failed points"))
+                return
             code = outcome.process.code
             self.log.write(self.tr("Run failed (exit code {0}).").format(code))
             self.run_label.setText(self.tr("failed"))
@@ -1118,6 +1158,9 @@ class MainWindow(QMainWindow):
 
     def _show_results(self, path: Path) -> str:
         """Show the results in ``path``; return why they cannot be shown, or ``""``."""
+        sweep = path.is_dir() and not (path / MANIFEST_FILE).is_file()
+        if path.name == SWEEP_FILE or (sweep and (path / SWEEP_FILE).is_file()):
+            return self._show_sweep(path)
         try:
             self.view_tabs.setCurrentWidget(self.results_view)
             results = self.results_view.open(path)
@@ -1128,6 +1171,23 @@ class MainWindow(QMainWindow):
         for note in results.notes:
             self.log.write(self.tr("Results: {0}").format(note))
         return ""
+
+    def _show_sweep(self, path: Path) -> str:
+        """Show a sweep's table and plot; return why they cannot be shown, or ``""``."""
+        try:
+            sweep = self.sweep_panel.open(path)
+        except ResultsError as error:
+            self.log.write(self.tr("Results: {0}").format(error))
+            return str(error)
+        self._show_sweep_tab(on=True)
+        self.view_tabs.setCurrentWidget(self.sweep_panel)
+        self.log.write(self.tr("Sweep of {0}: {1}").format(sweep.model, sweep.folder))
+        for note in sweep.notes:
+            self.log.write(self.tr("Sweep: {0}").format(note))
+        return ""
+
+    def _show_sweep_tab(self, *, on: bool) -> None:
+        self.view_tabs.setTabVisible(self.view_tabs.indexOf(self.sweep_panel), on)
 
     def _run_failed(self, message: str) -> None:
         self._run_ended()

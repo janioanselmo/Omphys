@@ -1,4 +1,4 @@
-"""Make the results the GUI's tests read: four examples solved on coarse meshes.
+"""Make the results the GUI's tests read: four examples solved on coarse meshes, two sweeps.
 
 Run it where the FEM engine is: ``python gui/tests/data/make_results.py [model ...]`` (all of
 them by default). It writes one folder per model here, with the manifest, the VTK files and
@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from omphys.interfaces.api import run
+from omphys.interfaces.api import progress_stream, run, sweep
 
 HERE = Path(__file__).resolve().parent
 EXAMPLES = HERE.parents[2] / "examples"
@@ -40,6 +40,52 @@ probes:
 }
 """What is added at the end of a model."""
 
+SWEEPS: dict[str, tuple[tuple[str, str], ...]] = {
+    "wall_sweep": (("name: wall_sweep", "name: wall_sweep\noutput: {formats: []}"),),
+    # A probe 15 cm deep: outside the wall of 10 cm, which only the mesh can tell.
+    "wall_sweep_failed": (
+        ("name: wall_sweep", "name: wall_sweep_failed\noutput: {formats: [vtk]}"),
+        ("k: [14.9 W/(m*K), 50 W/(m*K), 237 W/(m*K)]", "k: [14.9 W/(m*K), 50 W/(m*K)]"),
+        ("L: {start: 5 cm, stop: 20 cm, num: 4}", "L: [10 cm, 20 cm]"),
+        ("cooled: {point: [$L]}", "cooled: {point: [$L]}\n  deep: {point: [15 cm]}"),
+    ),
+}
+"""Sweeps of ``examples/thermal/wall_sweep``, with what is changed; their progress is kept too."""
+
+
+def keep(source: Path, target: Path) -> None:
+    """Copy what the GUI reads of a results folder."""
+    target.mkdir()
+    for file in sorted(source.iterdir()):
+        if file.is_dir():
+            keep(file, target / file.name)
+        elif (
+            file.name in {"manifest.json", "sweep.json", "sweep.csv"}
+            or file.suffix in {".pvd", ".pvtu", ".vtu"}
+            or file.name.endswith("_probes.csv")
+        ):
+            shutil.copyfile(file, target / file.name)
+
+
+def solve_sweep(name: str, changes: tuple[tuple[str, str], ...]) -> None:
+    """Solve a sweep and keep its tables, its points' results and its progress events."""
+    text = (EXAMPLES / "thermal" / "wall_sweep" / "model.yaml").read_text(encoding="utf-8")
+    for old, new in changes:
+        if old not in text:
+            raise SystemExit(f"{name}: {old!r} is not in the model any more")
+        text = text.replace(old, new)
+    with tempfile.TemporaryDirectory() as folder:
+        model = Path(folder) / "model.yaml"
+        model.write_text(text, encoding="utf-8")
+        events = Path(folder) / "progress.jsonl"
+        with events.open("w", encoding="utf-8") as stream:
+            report = sweep(model, progress=progress_stream(stream))
+        if report.output_dir is None or not report.points:
+            raise SystemExit(f"{name}: {report.problems}")
+        shutil.rmtree(HERE / name, ignore_errors=True)
+        keep(Path(report.output_dir), HERE / name)
+        shutil.copyfile(events, HERE / name / "progress.jsonl")
+
 
 def main(wanted: list[str]) -> None:
     """Solve the models (all of them if none is named) and keep what the GUI reads."""
@@ -59,16 +105,11 @@ def main(wanted: list[str]) -> None:
             report = run(model)
             if not report.ok or report.output_dir is None:
                 raise SystemExit(f"{example}: {report.problems}")
-            target = HERE / name
-            shutil.rmtree(target, ignore_errors=True)
-            target.mkdir()
-            for file in sorted(Path(report.output_dir).iterdir()):
-                if (
-                    file.name == "manifest.json"
-                    or file.suffix in {".pvd", ".pvtu", ".vtu"}
-                    or file.name.endswith("_probes.csv")
-                ):
-                    shutil.copyfile(file, target / file.name)
+            shutil.rmtree(HERE / name, ignore_errors=True)
+            keep(Path(report.output_dir), HERE / name)
+    for name, changes in SWEEPS.items():
+        if not wanted or name in wanted:
+            solve_sweep(name, changes)
 
 
 if __name__ == "__main__":
