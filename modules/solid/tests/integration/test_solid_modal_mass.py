@@ -320,3 +320,22 @@ def test_the_sign_of_a_mode_is_only_that_of_its_participation_factor() -> None:
     ]
     assert [f.participation[0] for f in found] == pytest.approx([8**0.5, -(8**0.5), 0.0])
     assert [f.effective[0] for f in found] == pytest.approx([8.0, 8.0, 0.0])
+
+
+def test_no_petsc_object_waits_for_the_cyclic_collector(solve: Callable[..., Any]) -> None:
+    """One left behind is freed at a different moment on each process, which can hang MPI."""
+    import gc
+
+    from petsc4py import PETSc
+
+    def alive() -> int:
+        return sum(isinstance(item, PETSc.Object) for item in gc.get_objects())
+
+    gc.collect()
+    before = alive()
+    gc.disable()
+    try:
+        solve("collected", (0.2, 0.1), 0.1, 2, degree=1)
+        assert alive() == before
+    finally:
+        gc.enable()

@@ -662,6 +662,9 @@ class ModalMasses:
         self.products: list[Any] = []
         self.free: list[float] = []
         rigid = fem.Function(space, name="rigid")
+        # not rigid.x.petsc_vec: the form below keeps rigid until Python's cyclic collector
+        # runs, at a different moment on each process, and PETSc objects must go together
+        translation = matrix.createVecRight()
         for index, name in enumerate(spatial.coordinates):
             if spatial is Space.AXISYMMETRIC and name == "r":
                 continue
@@ -675,11 +678,13 @@ class ModalMasses:
 
             rigid.interpolate(unit)
             rigid.x.scatter_forward()
+            translation.array[:] = rigid.x.array[: translation.getLocalSize()]
             product = matrix.createVecLeft()
-            matrix.mult(rigid.x.petsc_vec, product)
+            matrix.mult(translation, product)
             self.directions.append(name)
             self.products.append(product)
-            self.free.append(float(rigid.x.petsc_vec.dot(product)))
+            self.free.append(float(translation.dot(product)))
+        translation.destroy()
         # rigid holds the last translation; a scalar density gives the same mass along any
         mass = context.form(ufl.action(ufl.action(form, rigid), rigid))
         local = fem.assemble_scalar(mass)
