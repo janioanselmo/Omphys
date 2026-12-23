@@ -326,6 +326,8 @@ class HeatFenicsxFormulation:
                     rhs += test.tested(context, context.value(power), shared)
         if advection is not None:
             context.notes.append(_peclet_note(context, setup, advection))
+        if test is not None:
+            a, rhs = test.shared(context, a), test.shared(context, rhs)
         return LinearForms(FIELD, space, a, rhs, bcs)
 
     def contact(
@@ -387,6 +389,7 @@ class HeatFenicsxFormulation:
                 )
                 raise SimulationError(msg)
             form = form + test.tested(context, advection.capacity * t, advection.regions)
+            form = test.shared(context, form)
         return form
 
     def storage(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
@@ -483,6 +486,8 @@ class HeatFenicsxFormulation:
         form = terms[0]
         for term in terms[1:]:
             form = form + term
+        if test is not None:
+            form = test.shared(context, form)
         return NonlinearTerms(form, self._guess(context, setup, tables))
 
     def nonlocal_terms(
