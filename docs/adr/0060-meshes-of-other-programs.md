@@ -1,6 +1,6 @@
 # ADR 0060: Meshes of other programs are read by small readers of our own, not by meshio, and go through Gmsh
 
-- **Status:** Proposed (the ticket names meshio; waiting for the author's answer)
+- **Status:** Accepted (Jânio, 2026-12-23: meshes of other programs without meshio)
 - **Date:** 2026-12-23
 - **Ticket:** `MESH_IMPORT_MESHIO`
 - **Relates to:** ADR 0050 (third-party tools), ADR 0003 (geometry and mesh), ADR 0014
@@ -104,6 +104,15 @@ tests, on the files it reads right.
 
 **ANSYS** files are refused: we have no reader that we could check. The message says to save
 the mesh in one of the formats above.
+
+### Conservative choices that can change
+
+They are part of the implementation, were not put to the author one by one, and can change
+without a new ADR:
+
+1. a node set is not a boundary;
+2. of an Abaqus file, one part with one instance that is not moved is read;
+3. nodes at the same place are not merged, only counted in a note.
 
 ## Verification
 
