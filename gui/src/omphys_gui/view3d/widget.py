@@ -139,7 +139,6 @@ class GeometryView(QWidget):
         bar.addWidget(colour_label)
         bar.addWidget(self.color_box)
         bar.addWidget(self.rectangle_button)
-        bar.addWidget(self.name_button)
         bar.addStretch(1)
 
         self.canvas = Canvas(
@@ -172,7 +171,10 @@ class GeometryView(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(bar)
         layout.addWidget(splitter, 1)
-        layout.addWidget(self.status)
+        below = QHBoxLayout()  # beside the list it names from; the bar above is wide enough
+        below.addWidget(self.status, 1)
+        below.addWidget(self.name_button)
+        layout.addLayout(below)
 
     # ------------------------------------------------------------------ state
     @property
