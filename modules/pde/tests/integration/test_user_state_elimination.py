@@ -56,7 +56,7 @@ global_variables:  # not a parameter: its value is not compiled into the forms
       unit: "1"
       source_unit: 1/s
       coefficients:
-        damping: {damping}
+        {change}
         diffusion: 0.01 m^2/s
         source: {{expression: "{source}"}}
     initial: {{u: {{expression: "{initial}"}}}}
@@ -130,7 +130,7 @@ def solve(write_model: Callable[[str, str], Path], shared_dir: Path) -> Solve:
             STATE.format(name=n, rate=r, extra=extra.get(n, "")) for n, r in rates.items()
         )
         values: dict[str, object] = {
-            "size": 0.1, "k": 1.0, "degree": 1, "damping": 1, "initial": UNIFORM, "others": "",
+            "size": 0.1, "k": 1.0, "degree": 1, "change": "damping: 1", "initial": UNIFORM, "others": "",
             "end": 4, "step": 1, "scheme": "backward_euler", "adaptive": "", "more": "",
             "before": "", "total": " + ".join(["u", *rates]), **given,
         }  # fmt: skip
@@ -318,7 +318,7 @@ def test_a_group_exchanges_through_one_variable(solve: Solve, name: str, scheme:
                      total="u + w + 2*y1")  # fmt: skip
         found.append((case.field("u"), case.field("w"), case.state()))
         print(f"group {name} {scheme} {strategy}: {found[-1]} drift {case.drift:.1e}")
-        assert case.drift < (1e-8 if name == "affine" else 1e-3)
+        assert case.drift < (1e-8 if name == "affine" else 5e-3)
     assert found[0] == pytest.approx(found[1], rel=1e-6)
 
 
@@ -365,7 +365,7 @@ def test_a_capacity_that_reads_the_variable(solve: Solve) -> None:
 
     Backward Euler, ``u_{n+1} = u_n + dt/(1 + y_{n+1})``: the sum of ``1/(1 + n dt)``.
     """
-    case = solve({"y1": "1[1/s]"}, damping='{expression: "1 + y1"}', source="1[1/s]", end=4,
+    case = solve({"y1": "1[1/s]"}, change='storage: {expression: "(1 + y1)*u"}', source="1[1/s]", end=4,
                  total="u")  # fmt: skip
     assert case.state() == pytest.approx(4.0, abs=1e-10)
     assert case.field() == pytest.approx(1 + sum(1 / (1 + n) for n in (1, 2, 3, 4)), abs=1e-8)

@@ -1307,6 +1307,8 @@ class FenicsxSolverBackend:
                                     "co-simulation; use an explicit coupling scheme"
                                 )
                                 raise SimulationError(msg)
+                        if elimination is not None:
+                            elimination.show_stored()
                         integrate(
                             context,
                             forms,

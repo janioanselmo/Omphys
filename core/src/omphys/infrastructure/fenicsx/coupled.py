@@ -1145,6 +1145,8 @@ def solve_cluster(
     old = {m.u: m.previous for m in members.values()}
     for member in members.values():
         member.compile(old, rate, old_time, theta, _member_options(options), elimination)
+    if elimination is not None:
+        elimination.show_stored()
     statistics = CouplingStatistics()
     member_groups = [[members[label] for label in group] for group in groups]
     monolithic = strategy == CouplingStrategy.MONOLITHIC.value

@@ -261,6 +261,7 @@ class StateElimination:
     ) -> None:
         """Write the variables' values into the contexts' :attr:`FenicsxContext.state_fields`."""
         self.carriers = list(carriers)
+        self.contexts = list(contexts) or [c for c, _ in self.carriers]
         self.stand_ins = dict(stand_ins)
         self.mapping: dict[Any, Any] = {}
         """Each stand-in's field, filled by :meth:`bind`."""
@@ -296,6 +297,18 @@ class StateElimination:
             for v in variables:
                 value = self.values[v.name]
                 context.state_fields[v.name] = value if on_stand_ins else self.replace(value)
+
+    def show_stored(self) -> None:
+        """Let every context read the stored values from now on: the forms are written.
+
+        What is evaluated after a step (region integrals, fluxes) then reads the values of the
+        instant, also when a time window's steps are written later (ADR 0053).
+        """
+        for context in self.contexts:
+            for system in self.systems:
+                for variable in system.variables:
+                    if variable.name in context.state_fields:
+                        context.state_fields[variable.name] = variable.function
 
     def bind(self, fields: Mapping[str, Any]) -> None:
         """Give the solved fields by name: what each stand-in stands for."""
