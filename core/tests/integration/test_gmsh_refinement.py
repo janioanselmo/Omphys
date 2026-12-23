@@ -22,6 +22,7 @@ from omphys.interfaces.api import validate
 
 pytestmark = pytest.mark.integration
 
+pytest.importorskip("dolfinx")  # first: the unit runners have gmsh without its libraries
 pytest.importorskip("gmsh")
 
 Point = tuple[float, float, float]
@@ -353,7 +354,6 @@ def test_periodic_sides_refined_alike_keep_matching(zone: dict[str, Any], tmp_pa
 
 def test_the_distributed_mesh_and_the_preview_are_refined(tmp_path: Path) -> None:
     """The same cells reach dolfinx, on any number of processes; the preview is refined too."""
-    pytest.importorskip("dolfinx")
     from mpi4py import MPI
 
     from omphys.infrastructure.gmsh.preview import GmshPreviewer
