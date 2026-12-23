@@ -25,6 +25,7 @@ install-on-linux
 use-on-windows
 use-omphys-in-freecad
 run-a-parameter-sweep
+run-a-sensitivity-study
 run-the-engine-from-python
 use-the-gui
 compare-with-another-code

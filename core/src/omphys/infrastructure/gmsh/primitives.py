@@ -71,12 +71,11 @@ from pydantic import (
     model_validator,
 )
 
-from omphys.application.dto.convert import quantity
 from omphys.application.dto.schema import OneOrList
+from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
-from omphys.domain.shared import DomainError
 from omphys.infrastructure.gmsh.common import (
     GmshPlan,
     apply_mesh_settings,
@@ -94,6 +93,13 @@ from omphys.infrastructure.gmsh.csg import (
     ShapeSource,
     build_shape,
     csg_plan,
+)
+from omphys.infrastructure.gmsh.locations import (
+    SOURCE,
+    in_source,
+    malformed,
+    meters,
+    names_location,
 )
 from omphys.infrastructure.gmsh.periodic import set_periodic
 
@@ -158,60 +164,52 @@ class PrimitiveSource(BaseModel):
 
 
 def _lengths(values: list[str | float], what: str, dimension: int) -> list[float]:
+    where: Location = (*SOURCE, what)
     if len(values) != dimension:
         msg = f"geometry.source.{what} needs {dimension} value(s), got {len(values)}"
-        raise SimulationError(msg)
-    lengths = []
-    for value in values:
-        try:
-            q = quantity(value).require_dimension("m", name=f"geometry.source.{what}")
-        except DomainError as error:
-            raise SimulationError(str(error)) from error
-        lengths.append(q.si_value)
-    return lengths
+        raise SimulationError(msg, where)
+    return [meters(value, (*where, index)) for index, value in enumerate(values)]
 
 
 def _thicknesses(spec: PrimitiveSource) -> list[float]:
     """Thickness of each layer, in m, in order along x."""
     lengths = []
     for name, value in (spec.layers or {}).items():
-        where = f"geometry.source.layers.{name}"
-        try:
-            q = quantity(value).require_dimension("m", name=where)
-        except DomainError as error:
-            raise SimulationError(str(error)) from error
-        if q.si_value <= 0:
-            msg = f"{where} must be a positive length, got {value}"
-            raise SimulationError(msg)
-        lengths.append(q.si_value)
+        where = (*SOURCE, "layers", name)
+        length = meters(value, where)
+        if length <= 0:
+            msg = f"{dotted(where)} must be a positive length, got {value}"
+            raise SimulationError(msg, where)
+        lengths.append(length)
     return lengths
 
 
 def _check_layers(model: SimulationModel, spec: PrimitiveSource) -> None:
     """Raise unless ``layers`` names every declared region once, in declaration order."""
+    where: Location = (*SOURCE, "layers")
     if spec.primitive not in _LAYERED:
         msg = (
             "geometry.source.layers is only for the interval, disk and sphere primitives, "
             f"not {spec.primitive}"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, where)
     order = "along x" if spec.primitive == "interval" else "from the centre outward"
     declared = [str(name) for name in model.geometry.region_names]
     named = list(spec.layers or {})
     if set(declared) != set(named):
-        missing = ", ".join(sorted(set(declared) - set(named))) or "-"
-        extra = ", ".join(sorted(set(named) - set(declared))) or "-"
+        absent, unknown = sorted(set(declared) - set(named)), sorted(set(named) - set(declared))
+        missing, extra = ", ".join(absent) or "-", ", ".join(unknown) or "-"
         msg = (
             "geometry.source.layers must name every declared region and nothing else "
             f"(missing: {missing}; not declared: {extra})"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, names_location(where, absent, unknown))
     if declared != named:
         msg = (
             "geometry.source.layers must follow the order of geometry.regions "
             f"({', '.join(declared)}), which is their order {order}; got {', '.join(named)}"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, where)
     _thicknesses(spec)
 
 
@@ -225,24 +223,21 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
     """
     if source is None:
         msg = "geometry.source is required to build the geometry (e.g. primitive: box)"
-        raise SimulationError(msg)
+        raise SimulationError(msg, SOURCE)
     if "interfaces" in source:
         msg = (
             "geometry.source.interfaces is not supported for primitives: an interface "
             "takes every facet its two regions share (consecutive layers share one point)"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "interfaces"))
     try:
         spec = PrimitiveSource.model_validate(source)
     except ValidationError as error:
-        first = error.errors()[0]
-        where = "".join(f".{p}" for p in first["loc"])
-        msg = f"geometry.source{where}: {first['msg']}"
-        raise SimulationError(msg) from error
+        raise malformed(error, source) from error
     geometry = model.geometry
     if geometry.space not in _SPACES[spec.primitive]:
         msg = f"primitive {spec.primitive} does not fit space {geometry.space.value}"
-        raise SimulationError(msg)
+        raise SimulationError(msg, (*SOURCE, "primitive"))
     if spec.layers is not None:
         _check_layers(model, spec)
     elif len(geometry.regions) != 1:
@@ -250,25 +245,25 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
             f"a primitive is a single region, but the model declares {len(geometry.regions)}"
             " (an interval, a disk or a sphere takes several as layers)"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, ("geometry", "regions"))
     declared = set(outer_boundary_names(model))
     named = set(spec.sides)
     if declared != named:
-        missing = ", ".join(sorted(declared - named)) or "-"
-        extra = ", ".join(sorted(named - declared)) or "-"
+        absent, unknown = sorted(declared - named), sorted(named - declared)
+        missing, extra = ", ".join(absent) or "-", ", ".join(unknown) or "-"
         msg = (
             "geometry.source.sides must name every declared boundary and nothing else "
             f"(missing: {missing}; not declared: {extra})"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, names_location((*SOURCE, "sides"), absent, unknown))
     if spec.primitive in ROUND:
-        round_geometry(model, spec)
+        round_geometry(model, spec, source)
         return spec
     if spec.size is not None:
         sizes = _lengths(spec.size, "size", _DIMENSION[spec.primitive])
         if any(length <= 0 for length in sizes):
             msg = f"geometry.source.size must be positive, got {', '.join(map(str, spec.size))}"
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "size"))
     if geometry.space is Space.AXISYMMETRIC and spec.origin:
         radius = _lengths(spec.origin, "origin", 2)[0]
         if radius < 0:
@@ -276,18 +271,19 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
                 "a 2d_axisymmetric rectangle must lie at r >= 0 (x is the radius); "
                 f"its origin is at r = {radius:g} m"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "origin", 0))
     dimension = _DIMENSION[spec.primitive]
     allowed = ["xmin", "xmax", "ymin", "ymax", "zmin", "zmax"][: 2 * dimension]
     used: dict[str, str] = {}
     for name, sides in spec.sides.items():
-        for side in sides:
+        for index, side in enumerate(sides):
+            where = in_source(source, "sides", name, index)
             if side not in allowed:
                 msg = f"side {side} does not exist on a {spec.primitive}; use {', '.join(allowed)}"
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             if side in used:
                 msg = f"side {side} is given to both {used[side]} and {name}"
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             used[side] = name
     return spec
 
@@ -322,7 +318,7 @@ class GmshPrimitiveMesher:
         spec = parse_source(model, source)
         if spec.primitive in ROUND:
             check_mesh_settings(model)
-            return csg_plan(model, round_geometry(model, spec))
+            return csg_plan(model, round_geometry(model, spec, source))
         dimension = _DIMENSION[spec.primitive]
         origin = _lengths(spec.origin, "origin", dimension) if spec.origin else [0.0] * dimension
         check_mesh_settings(model)
@@ -449,12 +445,15 @@ _SHAPE_FIELDS = (
 )
 
 
-def round_geometry(model: SimulationModel, spec: PrimitiveSource) -> CsgModel:
+def round_geometry(
+    model: SimulationModel, spec: PrimitiveSource, source: Mapping[str, Any] | None = None
+) -> CsgModel:
     """Check a round primitive (disk, annulus, cylinder, sphere) and return it as a CSG model.
 
     One region takes the shape; with ``layers`` (disk and sphere), each region
     is a concentric shell, the first one from the centre (or from
-    ``inner_radius``) outward.
+    ``inner_radius``) outward. ``source`` is the block as written, to locate a
+    wrong side in it.
 
     Raises
     ------
@@ -472,27 +471,28 @@ def round_geometry(model: SimulationModel, spec: PrimitiveSource) -> CsgModel:
     if spec.layers is not None:
         if spec.radius is not None:
             msg = "geometry.source: give exactly one of radius and layers"
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*SOURCE, "radius"))
         _check_layers(model, spec)
         thicknesses = _thicknesses(spec)
         inner = 0.0
         if spec.inner_radius is not None:
-            inner = _lengths([spec.inner_radius], "inner_radius", 1)[0]
+            inner = meters(spec.inner_radius, (*SOURCE, "inner_radius"))
         fields["radius"] = f"{inner + sum(thicknesses)!r} m"
-    base = build_shape(ShapeSource.model_validate(fields), model.geometry.space, "geometry.source")
+    base = build_shape(ShapeSource.model_validate(fields), model.geometry.space, SOURCE)
     regions = [str(name) for name in model.geometry.region_names]
     used: dict[str, str] = {}
     for name, sides in spec.sides.items():
-        for side in sides:
+        for index, side in enumerate(sides):
+            where = in_source(source, "sides", name, index)
             if side not in base.sides:
                 msg = (
                     f"side {side} does not exist on this {spec.primitive}; "
                     f"use {', '.join(base.sides)}"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             if side in used:
                 msg = f"side {side} is given to both {used[side]} and {name}"
-                raise SimulationError(msg)
+                raise SimulationError(msg, where)
             used[side] = name
     if not thicknesses:
         shapes: dict[str, Shape] = {regions[0]: base}

@@ -68,6 +68,7 @@ def set_periodic(
         return
     dim = dimension - 1
     for constraint in model.constraints:
+        where = ("constraints", str(constraint.name))
         what = "translation" if isinstance(constraint.transform, Translation) else "rotation"
         sources = [tag for name in constraint.source for tag in entities.get(str(name), ())]
         targets = [tag for name in constraint.target for tag in entities.get(str(name), ())]
@@ -76,7 +77,7 @@ def set_periodic(
                 f"constraint {constraint.name}: the {'source' if not sources else 'target'} "
                 "boundaries have no faces in geometry.source.sides"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
         affine = constraint.transform.affine()
         images = {tag: _mapped(affine, _centre(gmsh, dim, tag)) for tag in sources}
         paired_targets: list[int] = []
@@ -97,5 +98,5 @@ def set_periodic(
                 f"{', '.join(map(str, constraint.source))} onto "
                 f"{', '.join(map(str, constraint.target))}; largest gap {largest:.6g} m"
             )
-            raise SimulationError(msg)
+            raise SimulationError(msg, where)
         gmsh.model.mesh.setPeriodic(dim, paired_targets, paired_sources, list(affine))

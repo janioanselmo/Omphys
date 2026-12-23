@@ -13,7 +13,13 @@ from omphys.application.ports.documents import (
     Location,
     SourceDocument,
 )
-from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenRequest, EigenSolver
+from omphys.application.ports.eigen import (
+    EigenPairs,
+    EigenProblem,
+    EigenRequest,
+    EigenSolver,
+    ModalMass,
+)
 from omphys.application.ports.module_source import DiscoveredModule, ModuleSource
 from omphys.application.ports.preview import GeometryPreview, GeometryPreviewer, PreviewWriter
 from omphys.application.ports.simulation import (
@@ -52,6 +58,7 @@ __all__ = [
     "ManufacturedSolver",
     "MaterialRepository",
     "MeshedGeometry",
+    "ModalMass",
     "ModeSummary",
     "ModuleSource",
     "PhysicsCatalog",

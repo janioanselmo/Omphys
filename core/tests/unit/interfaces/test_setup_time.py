@@ -18,7 +18,12 @@ HEAVY = (
     "mpi4py",
     "gmsh",
     "matplotlib",
-    "scipy",
+    "scipy.linalg",  # pint imports the bare scipy package (no submodule) when it is installed
+    "scipy.sparse",
+    "scipy.special",
+    "scipy.stats",
+    "SALib",
+    "pandas",
     "pyvista",
     "vtk",
     "PySide6",

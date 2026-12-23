@@ -23,13 +23,11 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
+from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.geometry import MeshBox, MeshRefinement
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import Affine
-
-GROWTH = 0.5
-"""Growth of the cell size per unit of length in the default transition."""
 
 MAX_CURVE_SAMPLES = 100_000
 MAX_SURFACE_SAMPLES = 1000
@@ -153,17 +151,15 @@ def _zone(
     far: float,
     bounds: Sequence[float],
 ) -> Zone:
+    where: Location = ("mesh", "refinements", str(refinement.name))
     size = refinement.size.meters
     if model.mesh.max_size is None and size > far:
         msg = (
             f"mesh refinement {refinement.name}: its size ({size:g} m) is above the default size "
             f"of this geometry ({far:.3g} m, a tenth of its diagonal); give mesh.max_size"
         )
-        raise SimulationError(msg)
-    if refinement.transition is not None:
-        transition = refinement.transition.si_value
-    else:  # a size equal to ``far`` refines nothing, but the length must be positive
-        transition = max((far - size) / GROWTH, size)
+        raise SimulationError(msg, (*where, "size"))
+    transition = refinement.transition_to(far)
     if refinement.box is not None:
         low, high = _corners(refinement.box, math.inf)
         if any(
@@ -171,7 +167,7 @@ def _zone(
             for lo, hi, b_lo, b_hi in zip(low, high, bounds[:3], bounds[3:], strict=True)
         ):
             msg = f"mesh refinement {refinement.name}: its box lies outside the geometry"
-            raise SimulationError(msg)
+            raise SimulationError(msg, (*where, "box"))
         return Zone(refinement, far, transition)
     dim = model.geometry.space.dimension
     if refinement.regions:
@@ -211,7 +207,7 @@ def _facets(gmsh: Any, model: SimulationModel, name: str) -> list[tuple[int, int
             f"interface {name}: no facet between {boundary.sides[0]} and {boundary.sides[1]}; "
             "they share no facet"
         )
-        raise SimulationError(msg)
+        raise SimulationError(msg, ("geometry", "interfaces", name))
     return found
 
 
@@ -329,7 +325,7 @@ def _check_periodic(gmsh: Any, model: SimulationModel, zones: Sequence[Zone]) ->
                     f"{', '.join(map(str, constraint.target))}. Periodic sides share one mesh: "
                     "refine both sides alike"
                 )
-                raise SimulationError(msg)
+                raise SimulationError(msg, ("mesh", "refinements"))
 
 
 def _moved(affine: Affine, point: Point) -> Point:

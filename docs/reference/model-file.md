@@ -264,7 +264,7 @@ physics:
   boundaries, some only on interfaces (`surface_heat_source` for heat, a power
   per unit area deposited on the interface; `thermal_contact`, a contact
   resistance; `electrical_contact` and `thin_resistive_layer` for electric
-  currents). An interface with no condition is perfect contact: the field and
+  currents; `thin_dielectric_layer` for electrostatics). An interface with no condition is perfect contact: the field and
   its flux are continuous.
 - **Report.** The mapping report (`manifest.json`, under `geometry`) has
   `interfaces`: for each, `between`, the `selector` if any, the number of
@@ -369,6 +369,23 @@ physics:
   `contact_power` on the interface is the Joule power dissipated in the contact,
   `∫ (V_first - V_second)² / R_c` (W in 3D and axisymmetric, W/m in plane 2D,
   W/m² in 1D).
+
+### Thin dielectric layer
+
+For `electrostatics`, `thin_dielectric_layer` is an unmeshed layer of thickness `d` and
+relative permittivity `eps_l` on an interface: the normal displacement is continuous and
+equals `eps_0 eps_l (V_first - V_second) / d`, and the potential jumps.
+
+```yaml
+      - {type: thin_dielectric_layer, boundaries: film, thickness: 100 nm,
+         relative_permittivity: 3.9}
+```
+
+`charge` through the interface is reported for each side, and `layer_energy` is the energy
+stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` does not
+include. Rules and output as for the contacts above; stationary steps only, and not yet with
+a `floating_potential` or a `terminal`. Theory:
+[Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
 - **Not yet** (refused with a message): a contact in a transient step (the
   physics is quasi-static), and a contact in a physics coupled to others (for
   example by `joule_heating`, which would also need the contact power as a surface
@@ -583,8 +600,10 @@ mesh:
   a tenth of the diagonal). Without them the mesh is the same as before.
 - Primitives, shapes, CAD and STL files take refinements, and so do the
   preview and the runs under `mpirun`. A mesh file (`source.mesh`) is refused:
-  refine it where it was made. `omphys verify` also refuses them, because it
-  halves only `max_size` at each level.
+  refine it where it was made.
+- `omphys verify` halves `size` at each level, as it does `max_size` and
+  `min_size`; `box`, `distance` and `transition` say where the zone is and stay,
+  so the cells are halved everywhere.
 - The two sides of a [periodic condition](#periodic-conditions) share one mesh:
   zones must reach both alike (name both boundaries, or let a box span them),
   otherwise the run stops with the two sizes found.
@@ -1024,9 +1043,40 @@ Every run with eigenvalue steps also writes **`<name>_eigenvalues.csv`** (the
 model's `name`), one row per mode of every eigenvalue step, with the columns
 `study, step, physics, field, kind, mode, eigenvalue, eigenvalue_unit,
 frequency_Hz, decay_rate_1_s, time_constant_s, load_factor, residual, flag`
-(values in SI; empty cells where a column does not apply; `flag` is `rigid`
+and those of the modal mass, below (values in SI; empty cells where a column does not apply; `flag` is `rigid`
 for a zero natural frequency, `reversed` for a negative load factor). Each mode
 in the manifest also has `flag`, and a buckling mode `load_factor`.
+
+### Participation factors and effective modal mass
+
+Every mode of an `eigenfrequency` step of a displacement (`solid_mechanics`,
+`solid_mechanics_plane_stress`), prestressed or not, also has its participation
+factors and effective masses (ADR 0051), in the manifest's `modes` entries and
+in the last columns of the table:
+
+| Name | Unit | Meaning |
+| --- | --- | --- |
+| `participation_factor_<d>` | `participation_unit`: `kg^0.5` or `(kg/m)^0.5` | `Γ_d = φᵀ M r_d`, with `φᵀ M φ = 1` and `r_d` the unit rigid translation along `d` |
+| `effective_mass_<d>` | `mass_unit`: `kg`, or `kg/m` of depth on plane 2D models | `Γ_d²` |
+| `free_mass_<d>` | `mass_unit` | `r_dᵀ M r_d`, the mass the supports leave free to move along `d` |
+| `total_mass` | `mass_unit` | the mass of the physics' regions |
+
+`<d>` is `x`, `y`, `z` as the model has them; a `2d_axisymmetric` model has only `z`
+(a uniform radial displacement is not a rigid motion) and its masses are those of
+the full revolution. The columns are empty for `eigenvalue` and `buckling` steps.
+
+- Over **all** the modes of the mesh the effective masses along `d` sum to
+  `free_mass_<d>`, not to `total_mass`: the difference is the mass that the finite
+  element mass matrix assigns to the constrained degrees of freedom, and it vanishes
+  as the mesh is refined. The share `effective_mass_<d> / total_mass`, added over the
+  modes computed, tells how much of the body they represent; `omphys report` gives
+  that cumulative share.
+- The values do not depend on `normalization`. The sign of a participation factor
+  follows the sign of the mode as written, which is arbitrary.
+- Modes of **repeated** (or nearly equal) frequencies are any basis of their
+  eigenspace, so only the *sum* of their effective masses has a meaning.
+- An unsupported body has all its mass in the rigid modes (add them up) and none
+  in the elastic ones.
 
 The pure eigenproblem of an operator, `−∇·(c∇u) = λu`, is an `eigenvalue`
 step of a [`pde`](pde.md) with `damping: 1 s/m^2` (and the source unit
@@ -1445,6 +1495,7 @@ A physics may offer choices among named alternatives, made once per setup under
 
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
+| `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
 | `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
@@ -2293,7 +2344,7 @@ verification:
   solution: "1[mol/m^3] + 0.5[mol/m^3]*sin(pi*y/1[m])*(x/1[m] + sin(2*x/1[m]))"
   physics: drug        # optional when the model has one physics
   field: concentration # optional when the physics solves one field
-  levels: 3            # meshes, mesh.max_size halved at each one; 3 to 6
+  levels: 3            # meshes, the mesh sizes halved at each one; 3 to 6
 ```
 
 `solution` is an expression (or `{expression: ...}`) in the field's unit that

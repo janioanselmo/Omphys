@@ -42,7 +42,7 @@ class ManufacturedSolution:
     solution : Expression
         The manufactured solution, in the field's unit; it may vary only in space.
     levels : int, optional
-        Number of meshes, the model's ``mesh.max_size`` halved at each one;
+        Number of meshes, the sizes of the model's ``mesh`` halved at each one;
         from :data:`MIN_LEVELS` to :data:`MAX_LEVELS`.
     fixed : tuple of Identifier, optional
         Boundaries also held at the manufactured solution, beside the

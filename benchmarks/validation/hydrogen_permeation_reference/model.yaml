@@ -1,0 +1,51 @@
+# Permeation of hydrogen through a slab with one trap (effective diffusivity regime).
+# Case Val-1da of TMAP7's V&V report as published in the FESTIM V&V book; the reference is
+# FESTIM itself, run by reference_open/solve_festim.py (ADR 0054).
+#   m: mobile hydrogen, diffuses; tr: trapped hydrogen, a second species that does not move.
+#   d(c_m)/dt = div(D grad c_m) - r,  d(c_t)/dt = r,  r = k c_m n - p c_t
+# FESTIM's rate is k c_m (n - c_t) - p c_t. At most 1.5e-4 of the traps fill here, and with the
+# full rate Newton's line search stalls at this time step (README.md, "What this case found").
+schema_version: 1
+name: hydrogen_permeation_reference
+geometry:
+  space: 1d
+  regions: [slab]
+  boundaries: [upstream, downstream]
+  source: {primitive: interval, size: [1 mm], sides: {upstream: xmin, downstream: xmax}}
+mesh: {max_size: 0.010101010101010102 mm}   # 99 cells, the mesh of the book
+parameters:                         # T = 1000 K, k_B = 8.6173303e-5 eV/K, N_A = 6.0221408e23 1/mol
+  c0: 8.807247169203865e-3 mol/m^3  # sqrt(1e5) * 2.9e-5 exp(-1 eV/kT) * 1.0525e5
+  n: 105.24828645653717 mol/m^3     # traps: 1e-3 of 6.3382e28 atoms/m^3
+  k: 1551318.9707168275 m^3/(mol*s) # trapping: 1.58e7 exp(-0.2 eV/kT)
+  p: 91247312.54240178 1/s          # detrapping: 1e13 exp(-1 eV/kT)
+materials:                          # 1.9e-7 exp(-0.2 eV/kT)
+  tungsten: {regions: slab, properties: {diffusivity: 1.865510154659476e-08 m^2/s}}
+physics:
+  m:
+    type: species_transport
+    field: c_m
+    boundary_conditions:
+      - {type: concentration, boundaries: upstream, concentration: {expression: "c0"}}
+      - {type: concentration, boundaries: downstream, concentration: 0 mol/m^3}
+    sources:
+      - {type: species_source, production_rate: {expression: "p*c_t - k*c_m*n"}}
+    initial: {c_m: 0 mol/m^3}
+  tr:
+    type: species_transport
+    field: c_t
+    sources:
+      - {type: diffusion, diffusivity: 1e-30 m^2/s}   # must be > 0; 1e-14 m in 100 s
+      - {type: species_source, production_rate: {expression: "k*c_m*n - p*c_t"}}
+    initial: {c_t: 0 mol/m^3}
+studies:
+  main:
+    coupling_strategy: monolithic
+    steps:                          # one step per instant where the flow is compared
+      - {type: transient, span: {start: 0 s, end: 10 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 10 s, end: 15 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 15 s, end: 20 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 20 s, end: 30 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 30 s, end: 40 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 40 s, end: 60 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 60 s, end: 100 s, step: 0.5 s}, scheme: backward_euler}
+output: {formats: []}

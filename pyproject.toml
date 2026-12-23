@@ -26,6 +26,7 @@ dev = [
     "pytest-cov>=6",
     "pytest-qt>=4.4",
     "ruff>=0.9",
+    "salib>=1.6",
     "types-pyyaml>=6",
 ]
 docs = [

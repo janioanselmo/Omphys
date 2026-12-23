@@ -164,7 +164,8 @@ def test_mapping_problems_are_reported(
     report = run(write_model("bad", _model("bad", source)), shared_dir / "out")
     assert not report.ok
     [problem] = report.problems
-    assert str(problem).startswith("meshing: ")
+    assert problem.location[:2] == ("geometry", "source")
+    assert problem.line is not None
     assert message in str(problem)
 
 

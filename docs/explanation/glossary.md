@@ -67,6 +67,7 @@ lists every one.
 | Eigenfrequency step | Solves $\mathbf{K}\phi = \omega^2 \mathbf{M}\phi$: natural frequencies (Hz) and mode shapes of a solid. | Etapa de frequências naturais |
 | Eigenvalue step | Solves the decay rates (1/s) and modes of a first-order field, such as temperature. | Etapa de autovalores |
 | Mode, normalization | An eigenvector; its scale is arbitrary, fixed by `normalization: mass` ($\phi^T \mathbf{M} \phi = 1$, the default) or `max` (largest value 1). | Modo, normalização |
+| Participation factor, effective modal mass | $\Gamma_d = \phi^T \mathbf{M} \mathbf{r}_d$ of a mass-normalised mode and the unit translation along $d$, and its square: the part of the mass that the mode moves along $d$. | Fator de participação, massa modal efetiva |
 | Newton's method | How nonlinear problems are solved (PETSc SNES with line search); if it fails, pseudo-transient continuation is tried. | Método de Newton |
 | Direct solver (MUMPS) | The default linear solver, a parallel LU factorisation; `solver: {linear_solver: iterative}` on a step chooses CG with GAMG instead. | Solver direto |
 | FEM engine | FEniCSx (dolfinx, UFL, basix, PETSc, SLEPc), MPI and Gmsh: what `omphys run` needs, from conda-forge, the Docker image or, on Windows, WSL2. | Motor de elementos finitos |

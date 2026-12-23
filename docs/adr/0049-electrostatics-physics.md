@@ -266,3 +266,37 @@ Implemented in the ticket `ELECTROSTATICS_EXTRAS` (pre-approved, 2026-12-09).
    `mpirun -n 2`.
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.
+
+## Addendum (2026-12-23): thin layers, force on conductors, EQS limit
+
+Implemented in the ticket `ELECTROSTATICS_EXTRAS`.
+
+1. **`thin_dielectric_layer`** as in decision 3, on the contact machinery of ADR 0020: the
+   formulation's `contact` with `c_l = ε₀ε_l/d`. Its energy is a boundary quantity,
+   `layer_energy`, not part of `electric_energy`.
+2. **Not with floating conductors or terminals.** The superposition of decision 4 solves one
+   continuous potential before the forms are returned; with a layer the backend calls
+   `stationary` once per continuity group, and no group sees the whole problem. Refused at
+   validation. Lifting it needs the superposition on the block system.
+3. **Stationary steps only**, checked at validation (the backend refuses a quasi-static
+   physics with a broken field in a transient step).
+4. **Tensor permittivity** (verification 1) was already done with ADR 0048: MMS with
+   principal values turned by 20°, 2D, P1 and P2, in `test_electric_anisotropic.py`, and
+   plates with the axes turned by 90°, in `test_electrostatics_analytic.py`.
+5. **Force on conductors** (decision 5, open question 5, without the solid coupling): option
+   `maxwell_force: conductors` of the physics, off by default. A volume integral of the
+   stress against a harmonic weight function, not the surface integral `∮T·n ds` of
+   decision 5: on a plate with sharp corners the surface integral is 18 % off on the mesh
+   where the volume one is 0.35 % off, and does not improve steadily with the mesh. The
+   stress is `T = E⊗D − ½(E·D)I` with the convention `F = ∮T·n`, which for a tensor
+   permittivity is not the `D⊗E` written above. Weights are zero on the interfaces between
+   regions, so the force on a dielectric is never counted as a conductor's. Not offered: the
+   force on a dielectric body.
+6. **How the force is reported.** A formulation can report boundary integrals and
+   consistent flows, not a number computed after the solve (`FenicsxContext.matrices` is
+   read when the forms are built). The force is returned as the uniform traction whose
+   integral over the boundary is the force. A small core hook for scalars computed after the
+   solve would remove this detour.
+7. **EQS consistency** (verification 8): one backward-Euler step of EQS from `V = 0` with
+   `σ = 0` equals electrostatics to round-off; the difference is linear in a small `σ`.
+8. **Example** `examples/electric/capacitor_fringing`.
