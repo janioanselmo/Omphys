@@ -445,3 +445,10 @@ def test_modal_mass_has_its_own_table_with_the_cumulative_share() -> None:
     assert "total mass 25 kg, free to move: y 24.5 kg" in masses.title
     decay = {"study": "s", "step": 1, "physics": "heat", "mode": 1, "decay_rate": 0.5}
     assert len(_results_section({"modes": [decay]}).tables) == 1
+
+    missing = {k: v for k, v in mode(1, 0.0).items() if "mass" not in k and "partic" not in k}
+    missing["modal_mass_note"] = "turned"
+    section = _results_section({"modes": [missing, {**missing, "mode": 2}]})
+    (modes,) = section.tables
+    assert modes.header == ("study", "step", "physics", "mode", "frequency")
+    assert section.lines == ("solid: modal mass (study modes, step 1) not available: turned",)
