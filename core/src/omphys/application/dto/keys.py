@@ -5,20 +5,24 @@ Pydantic reports a key that a block does not accept (``materails:``) as
 keys the block takes. :func:`accepted_keys` walks the schema classes along that
 location to find the block's class and its keys; :func:`unknown_key_message`
 adds the close ones (``did you mean materials?``) and, for a small block, the
-whole list.
+whole list. :func:`described_errors` does so for every error of a document and
+leaves one message per mistake: a misspelt required key is not also reported as
+missing, and a block with a wrong key is not also refused as the text or the
+number it could have been.
 """
 
 from __future__ import annotations
 
 import re
 import types
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel
 
 from omphys.application.dto.schema import ModelDoc
 from omphys.domain.shared import did_you_mean
+from omphys.domain.shared.suggest import close_names
 
 SMALL_BLOCK = 10
 """A block with at most this many keys has them all listed in the message."""
@@ -28,6 +32,21 @@ type LocPart = str | int
 VALIDATOR_LABEL = re.compile(r"^function-(?:after|before|wrap|plain)\[.*?(?:, (\w+))?\]$")
 """How Pydantic names, in a location, a class checked by a validator
 (``function-after[_check(), PropertyDoc]``); not a key of the file."""
+
+
+KIND_ERRORS = frozenset(
+    {
+        "bool_type",
+        "dict_type",
+        "float_type",
+        "int_type",
+        "list_type",
+        "literal_error",
+        "model_type",
+        "string_type",
+    }
+)
+"""Pydantic's errors on a value of another kind (a mapping where text is expected)."""
 
 
 def is_label(part: LocPart) -> bool:
@@ -66,6 +85,121 @@ def accepted_keys(
         for model in _models(annotation):
             keys.update(dict.fromkeys(_names(model)))
     return tuple(keys)
+
+
+def described_errors(
+    items: Iterable[Mapping[str, Any]], root: type[BaseModel] = ModelDoc
+) -> list[tuple[tuple[LocPart, ...], str]]:
+    """Return where each mistake of a document is and what to say, one message per mistake.
+
+    Pydantic reports some mistakes several times, and only the useful report is kept:
+
+    - a misspelt required key (``regoins:``) is an unknown key and a missing
+      one: the unknown key stays, completed with the key it stands for. This is
+      done only when the missing key is the closest valid one, and once per
+      missing key, so a key that is really absent is still reported;
+    - a value of several alternatives (text, number or block) is refused by each
+      of them: when one was entered (it reports its content), the others, which
+      only say the value is of another kind, are left out.
+
+    Parameters
+    ----------
+    items : iterable of mapping
+        ``ValidationError.errors()``.
+    root : type of BaseModel, optional
+        The class that was validated.
+
+    Returns
+    -------
+    list of tuple
+        Pydantic's location, raw, and the message (:func:`error_message`), in
+        Pydantic's order.
+    """
+    errors = _of_the_alternative_entered(
+        [(tuple(p for p in item["loc"] if isinstance(p, str | int)), item) for item in items],
+        root,
+    )
+    missing_for = _misspelt_required(errors, root)
+    renamed = {(*unknown[:-1], missing) for unknown, missing in missing_for.items()}
+    described = []
+    for location, item in errors:
+        if item["type"] == "missing" and location in renamed:
+            continue
+        message = error_message(item, root)
+        if item["type"] == "extra_forbidden" and location in missing_for:
+            link = " " if message.endswith("?") else ". "
+            message += f"{link}Required key missing: {missing_for[location]}"
+        described.append((location, message))
+    return described
+
+
+type _Error = tuple[tuple[LocPart, ...], Mapping[str, Any]]
+
+
+def _of_the_alternative_entered(errors: list[_Error], root: type[BaseModel]) -> list[_Error]:
+    """Leave out "of another kind" errors of a value for which one alternative was entered."""
+    entered: set[tuple[LocPart, ...]] = set()
+    refused: list[tuple[LocPart, ...] | None] = []
+    for location, item in errors:
+        outside = None
+        for end in _alternatives(location, root):
+            if item["type"] in KIND_ERRORS and _only_labels(location[end:]):
+                outside = location[:end] if outside is None else outside
+            else:
+                entered.add(location[:end])
+        refused.append(outside)
+    return [e for e, outside in zip(errors, refused, strict=True) if outside not in entered]
+
+
+def _alternatives(location: tuple[LocPart, ...], root: type[BaseModel]) -> list[int]:
+    """Return the lengths of the prefixes of ``location`` that hold a value of alternatives.
+
+    The part that follows such a prefix is the name of an alternative, not a key.
+    """
+    ends = []
+    current: list[Any] = [root]
+    for end, part in enumerate(location):
+        if any(_is_choice(annotation) for annotation in current):
+            ends.append(end)
+        current = [found for annotation in current for found in _step(annotation, part)]
+    return ends
+
+
+def _is_choice(annotation: Any) -> bool:
+    """Whether an annotation is a union of two or more alternatives, ``None`` left out."""
+    annotation = _unwrap(annotation)
+    if get_origin(annotation) not in (Union, types.UnionType):
+        return False
+    members = [a for a in get_args(annotation) if a is not type(None)]
+    return len(members) > 1 or _is_choice(members[0])
+
+
+def _only_labels(rest: tuple[LocPart, ...]) -> bool:
+    """Whether what follows a value of alternatives names one of them and nothing inside it.
+
+    A union nested in the alternatives takes two parts: ``union[str,int,float]``, ``str``.
+    """
+    return len(rest) == 1 or (len(rest) == 2 and str(rest[0]).startswith("union["))
+
+
+def _misspelt_required(
+    errors: list[_Error], root: type[BaseModel]
+) -> dict[tuple[LocPart, ...], str]:
+    """Return the required key each unknown key stands for, by the unknown key's location."""
+    missing = {location for location, item in errors if item["type"] == "missing"}
+    claims: dict[tuple[LocPart, ...], list[str]] = {}
+    for location, item in errors:
+        if item["type"] != "extra_forbidden" or not location:
+            continue
+        *block, key = location
+        closest = close_names(key, accepted_keys(block, root))[:1]
+        if closest and (*block, *closest) in missing:
+            claims.setdefault((*block, *closest), []).append(str(key))
+    found: dict[tuple[LocPart, ...], str] = {}
+    for (*block, wanted), keys in claims.items():
+        best = (*close_names(wanted, keys), *keys)[0]
+        found[(*block, best)] = str(wanted)
+    return found
 
 
 def error_message(item: Mapping[str, Any], root: type[BaseModel] = ModelDoc) -> str:
