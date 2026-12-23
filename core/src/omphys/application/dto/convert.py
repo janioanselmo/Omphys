@@ -6,7 +6,7 @@ sees all of them at once, each pointing to a field (RNF-11).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any, TypeVar
@@ -18,6 +18,7 @@ from omphys.application.dto.schema import (
     AdaptiveDoc,
     BoundaryConditionDoc,
     BucklingDoc,
+    CoSimulationInterfaceDoc,
     CouplingDoc,
     CouplingSettingsDoc,
     DiscretizationDoc,
@@ -61,6 +62,12 @@ from omphys.application.ports.catalogs import (
     PhysicsCatalog,
 )
 from omphys.application.ports.documents import DocumentError, Location, dotted
+from omphys.domain.cosimulation import (
+    CoSimulation,
+    CoSimulationInterface,
+    CoSimulationType,
+    ExternalField,
+)
 from omphys.domain.coupling import CouplingInterface, CouplingSetup
 from omphys.domain.expressions import (
     COORDINATES,
@@ -148,6 +155,7 @@ from omphys.domain.results import (
     RegionIntegral,
 )
 from omphys.domain.shared import (
+    Dimension,
     DomainError,
     Identifier,
     InvariantViolationError,
@@ -556,6 +564,8 @@ class _Converter:
         """What each configurable physics made of its ``equation`` block (ADR 0026)."""
         self.state_fields: dict[str, FieldVariable] = {}
         """The state variables (ADR 0042) as fields expressions may read, by name."""
+        self.external: dict[str, Dimension] = {}
+        """Dimension of each field another program gives (ADR 0053), by name."""
 
     def other_fields(self, label: str) -> tuple[FieldVariable, ...]:
         """Fields of the other physics of the model, which expressions may read (ADR 0018).
@@ -625,6 +635,7 @@ class _Converter:
             )
             if variable is not None:
                 self.state_fields.setdefault(key, variable)
+        shared = self.co_simulation(doc)  # its external fields, for the conditions
         for label, p in doc.physics.items():
             try:
                 found = self.catalog.get(p.type)
@@ -678,6 +689,7 @@ class _Converter:
                 global_variables=tuple(g for g in globals_ if g is not None),
                 events=tuple(e for e in events if e is not None),
                 constraints=tuple(c for c in constraints if c is not None),
+                co_simulation=shared,
             )
         except ModelValidationError as error:
             self.problems.extend(
@@ -692,7 +704,60 @@ class _Converter:
                 self.notes.append(Problem(finding.message, finding.path))
         self.notes.extend(subdomain_notes(model))
         self.notes.extend(solve_order_notes(model))
-        return model
+        return self.co_simulation_checked(model)
+
+    def co_simulation(self, doc: ModelDoc) -> CoSimulation | None:
+        """Read the ``co_simulation`` block (ADR 0053) and keep the fields its conditions read."""
+        block = doc.co_simulation
+        if block is None:
+            return None
+        where: Location = ("co_simulation",)
+        if doc.sweep is not None:
+            msg = "a sweep is not available with co_simulation: the other program runs once"
+            self.problems.append(Problem(msg, where))
+        kind = self.attempt((*where, "type"), self.co_simulation_type, block.type)
+        interfaces = [
+            self.attempt((*where, "interfaces", name), _co_simulation_interface, name, item)
+            for name, item in block.interfaces.items()
+        ]
+        for interface in interfaces:
+            if interface is not None:
+                self.external.update({str(f.name): f.dimension for f in interface.reads})
+        if kind is None or any(i is None for i in interfaces):
+            return None
+        raw = block.model_dump(exclude={"type", "study", "step"})
+        settings = self.attempt(where, kind.read, raw)
+        if settings is None:
+            return None
+        found = tuple(i for i in interfaces if i is not None)
+        return self.attempt(
+            where,
+            lambda: CoSimulation(block.type, Identifier(block.study), found, block.step, settings),
+        )
+
+    def co_simulation_type(self, name: str) -> CoSimulationType:
+        """Find a kind of co-simulation: the coupling modules publish them."""
+        get = getattr(self.couplings, "cosimulation", None)
+        if get is None:
+            msg = f"unknown co-simulation type {name!r}; installed: (none installed)"
+            raise UnknownEntityError(msg)
+        found: CoSimulationType = get(name)
+        return found
+
+    def co_simulation_checked(self, model: SimulationModel) -> SimulationModel | None:
+        """Run the checks of the co-simulation's type on a valid model."""
+        if model.co_simulation is None:
+            return model
+        lists = {
+            Severity.ERROR: self.problems,
+            Severity.WARNING: self.warnings,
+            Severity.NOTE: self.notes,
+        }
+        for finding in self.co_simulation_type(model.co_simulation.type).check(model):
+            lists[finding.severity].append(
+                Problem(finding.message, ("co_simulation", *finding.path))
+            )
+        return None if self.problems else model
 
     def geometry(self, doc: GeometryDoc) -> Geometry | None:
         """Build the geometry; interfaces are checked one by one, at their own entries."""
@@ -912,12 +977,13 @@ class _Converter:
         by_name = {str(spec.name): spec for spec in specs or ()}
         context = str(doc.type)
         scope = self.scope_of(interface, label)
+        build = partial(build, scope=scope, external=self.external)
         if specs is None and interface is not None:  # unknown type: say that, not more
-            return self.attempt((*where, "type"), partial(build, scope=scope), doc, interface)
+            return self.attempt((*where, "type"), build, doc, interface)
         good = True
         for name, value in (doc.model_extra or {}).items():
             checked = self.attempt(
-                (*where, name), _parameter, name, value, by_name, context, scope
+                (*where, name), _parameter, name, value, by_name, context, scope, self.external
             )
             good = good and checked is not None
             if checked is not None and name in by_name:
@@ -927,7 +993,7 @@ class _Converter:
         # The build reports unknown parameters first: point at the first of them.
         unknown = [name for name in doc.model_extra or {} if specs and name not in by_name]
         at = (*where, unknown[0]) if unknown and interface is not None else where
-        return self.attempt(at, partial(build, scope=scope), doc, interface)
+        return self.attempt(at, build, doc, interface)
 
     def configure(
         self, label: str, doc: PhysicsDoc, physics: ConfigurablePhysics
@@ -1438,26 +1504,48 @@ def _model_property(name: str, value: PropertyDoc | QuantityText) -> Property:
     return to_property(name, doc, default_reference=MODEL_REFERENCE_KEY)
 
 
+def _co_simulation_interface(name: str, doc: CoSimulationInterfaceDoc) -> CoSimulationInterface:
+    """Read what the core knows of an interface of a co-simulation (ADR 0053)."""
+    return CoSimulationInterface(
+        Identifier(name),
+        Identifier(doc.physics),
+        tuple(Identifier(b) for b in doc.boundaries or [name]),
+        tuple(ExternalField(Identifier(f.name), f.unit) for f in doc.read.values()),
+    )
+
+
 def _boundary_condition(
-    doc: BoundaryConditionDoc, interface: PhysicsInterface | None, *, scope: Scope
+    doc: BoundaryConditionDoc,
+    interface: PhysicsInterface | None,
+    *,
+    scope: Scope,
+    external: Mapping[str, Dimension],
 ) -> BoundaryCondition:
     kind = Identifier(doc.type)
     # Check the type first, so the error points to this condition (and its specs tell
     # which parameters are names).
     specs = interface.boundary_condition_type(kind).parameters if interface else ()
     condition = BoundaryCondition(
-        kind, tuple(Identifier(b) for b in doc.boundaries), _parameters(doc.model_extra, specs)
+        kind,
+        tuple(Identifier(b) for b in doc.boundaries),
+        _parameters(doc.model_extra, specs, external),
     )
     if interface is not None:
         check_parameters(condition.parameters, specs, context=f"{condition.type}", scope=scope)
     return condition
 
 
-def _source(doc: SourceDoc, interface: PhysicsInterface | None, *, scope: Scope) -> Source:
+def _source(
+    doc: SourceDoc,
+    interface: PhysicsInterface | None,
+    *,
+    scope: Scope,
+    external: Mapping[str, Dimension],
+) -> Source:
     kind = Identifier(doc.type)
     specs = interface.source_type(kind).parameters if interface else ()
     regions = tuple(Identifier(r) for r in doc.regions)
-    source = Source(kind, regions, _parameters(doc.model_extra, specs))
+    source = Source(kind, regions, _parameters(doc.model_extra, specs, external))
     if interface is not None:  # check here too, so the error points to this source
         check_parameters(source.parameters, specs, context=f"{source.type}", scope=scope)
     return source
@@ -1510,26 +1598,46 @@ def _coupling_location(
 
 
 def _parameter(
-    name: str, value: Any, specs: dict[str, ParameterSpec], context: str, scope: Scope
+    name: str,
+    value: Any,
+    specs: dict[str, ParameterSpec],
+    context: str,
+    scope: Scope,
+    external: Mapping[str, Dimension] | None = None,
 ) -> ParameterInput:
     """Read one parameter and check it against its specification, if one is known."""
     spec = specs.get(name)
     v = (
         identifier_value(name, value)
         if spec and spec.is_identifier
-        else parameter_value(name, value)
+        else _with_external(parameter_value(name, value), external)
     )
     if spec is not None:
         spec.check(v, context=context, scope=scope)
     return v
 
 
-def _parameters(extra: dict[str, Any] | None, specs: tuple[ParameterSpec, ...]) -> Parameters:
+def _with_external(
+    value: ParameterValue, external: Mapping[str, Dimension] | None
+) -> ParameterValue:
+    """Let an expression read the fields another program gives (ADR 0053)."""
+    if external and isinstance(value, Expression):
+        return value.with_external(external)
+    return value
+
+
+def _parameters(
+    extra: dict[str, Any] | None,
+    specs: tuple[ParameterSpec, ...],
+    external: Mapping[str, Dimension] | None = None,
+) -> Parameters:
     """Read the parameters of a condition or source; names for identifier parameters."""
     names = {str(spec.name) for spec in specs if spec.is_identifier}
     return Parameters.of(
         {
-            name: identifier_value(name, value) if name in names else parameter_value(name, value)
+            name: identifier_value(name, value)
+            if name in names
+            else _with_external(parameter_value(name, value), external)
             for name, value in (extra or {}).items()
         }
     )

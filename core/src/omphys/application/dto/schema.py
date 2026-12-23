@@ -848,6 +848,47 @@ class EventDoc(_Strict):
     aggregate: Literal["max", "min", "mean"] = "max"
 
 
+# --------------------------------------------------------------------------- co-simulation
+
+
+class ExternalFieldDoc(_Strict):
+    """A field another program gives (ADR 0053): its ``name`` for the conditions, its ``unit``."""
+
+    name: str
+    unit: str
+
+
+class CoSimulationInterfaceDoc(BaseModel):
+    """Boundaries through which a physics exchanges data with another program (ADR 0053).
+
+    ``boundaries`` is the name of the interface when omitted. ``read`` and ``write`` are
+    by the name the data have in the other program; what an entry of ``write`` holds, and
+    every other key, depend on the type of the co-simulation.
+    """
+
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    physics: str = Field(json_schema_extra=picks("physics"))
+    boundaries: NameList = Field(default_factory=list, json_schema_extra=picks("boundaries"))
+    read: dict[str, ExternalFieldDoc] = Field(default_factory=dict)
+    write: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
+class CoSimulationDoc(BaseModel):
+    """One transient step solved together with another program (ADR 0053).
+
+    ``type`` is offered by an installed module (``precice``); ``step`` counts from 1.
+    Every other key depends on the type.
+    """
+
+    model_config = ConfigDict(extra="allow", frozen=True)
+
+    type: str
+    study: str
+    step: int = 1
+    interfaces: dict[str, CoSimulationInterfaceDoc] = Field(min_length=1)
+
+
 # --------------------------------------------------------------------------- verification
 
 
@@ -932,9 +973,9 @@ PARAMETERS_JSON_SCHEMA: dict[str, Any] = {
 class ModelDoc(_Strict):
     """A model file.
 
-    ``parameters`` and ``sweep`` (ADR 0031) and ``constraints`` (ADR 0052) were
-    added to ``schema_version: 1`` as optional blocks: every file written before
-    them keeps its meaning.
+    ``parameters`` and ``sweep`` (ADR 0031), ``constraints`` (ADR 0052) and
+    ``co_simulation`` (ADR 0053) were added to ``schema_version: 1`` as optional
+    blocks: every file written before them keeps its meaning.
     """
 
     schema_version: Literal[1]
@@ -956,6 +997,7 @@ class ModelDoc(_Strict):
     state_variables: dict[str, StateVariableDoc] = Field(default_factory=dict)
     global_variables: dict[str, GlobalVariableDoc] = Field(default_factory=dict)
     events: dict[str, EventDoc] = Field(default_factory=dict)
+    co_simulation: CoSimulationDoc | None = None
     verification: VerificationDoc | None = None
 
 
