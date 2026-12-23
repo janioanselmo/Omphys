@@ -25,7 +25,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from omphys.application.dto.convert import Problem, quantity
-from omphys.application.dto.keys import error_message
+from omphys.application.dto.keys import described_errors
 from omphys.application.dto.schema import RangeDoc, SweepDoc
 from omphys.application.ports.documents import Location
 from omphys.domain.shared import DomainError, Quantity
@@ -195,11 +195,8 @@ def _read_sweep(raw: Any, declared: list[ModelParameter]) -> tuple[Sweep | None,
         doc = SweepDoc.model_validate(raw)
     except ValidationError as error:
         return None, [
-            Problem(
-                error_message(item, SweepDoc),
-                (SWEEP_KEY, *(p for p in item["loc"] if isinstance(p, str | int))),
-            )
-            for item in error.errors()
+            Problem(message, (SWEEP_KEY, *location))
+            for location, message in described_errors(error.errors(), SweepDoc)
         ]
     known = {p.name: p.value for p in declared}
     axes = []

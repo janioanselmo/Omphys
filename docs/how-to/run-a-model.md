@@ -24,7 +24,9 @@ model.yaml:21: mesh.max_sise: Extra inputs are not permitted; did you mean max_s
 model.yaml:44: physics.heat.boundary_conditions[1].external_temprature: convection: unknown parameters external_temprature; accepted: heat_transfer_coefficient, external_temperature; did you mean external_temperature?
 ```
 
-A name far from every valid one gets no guess.
+A name far from every valid one gets no guess. A misspelt required key is one
+problem, at the key written, ending in `Required key missing: regions`; a key that
+is really absent is reported on its own as `Field required`.
 
 ## 2. Run it
 
