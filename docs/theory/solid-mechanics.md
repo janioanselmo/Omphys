@@ -250,6 +250,13 @@ stress, P2, $L/h = 50$): fixed–free $-2.8 \times 10^{-4}$ from
 $\pi^2 EI / (4 L^2)$ (shear), pinned–pinned within $3.4 \times 10^{-3}$ of
 $\pi^2 EI / L^2$.
 
+Plates under uniaxial compression ($\nu = 0.3$, P2, `test_solid_plate_buckling.py`) approach
+the classical formula $N = k \pi^2 D / b^2$, $D = E h^3 / (12 (1 - \nu^2))$, from below as they
+get thinner: a wide strip supported on its loaded edges (plane strain, $k = 1$) $-1.3$, $-0.53$
+and $-0.23$ % at $L/h = 25$, 50 and 100; a square plate supported on its four edges (3D,
+$k = 4$) $-5.5$ and $-2.8$ % at $b/h = 25$ and 50, which extrapolates to $k = 3.998$ for a thin
+plate.
+
 ## Elastodynamics
 
 With `dynamics: dynamic`, a transient step solves
