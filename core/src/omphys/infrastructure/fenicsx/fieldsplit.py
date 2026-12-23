@@ -105,19 +105,18 @@ def rigid_body_modes(space: Any) -> tuple[Any, list[Any]]:
     Returns
     -------
     tuple
-        The ``PETSc.NullSpace`` and the dolfinx vectors it wraps (keep them
-        alive while the null space is used).
+        The ``PETSc.NullSpace`` and its vectors.
     """
-    from dolfinx import la
-    from dolfinx.la.petsc import create_vector_wrap
+    import numpy as np
     from petsc4py import PETSc
+
+    from omphys.infrastructure.fenicsx.near_nullspace import orthonormalised
 
     index_map, bs = space.dofmap.index_map, space.dofmap.index_map_bs
     owned = index_map.size_local
     x = space.tabulate_dof_coordinates()[:owned]
     count = {1: 1, 2: 3, 3: 6}[bs]
-    basis = [la.vector(index_map, bs=bs, dtype=PETSc.ScalarType) for _ in range(count)]
-    modes = [b.array.reshape(-1, bs)[:owned] for b in basis]
+    modes = np.zeros((count, owned, bs))
     for axis in range(bs):
         modes[axis][:, axis] = 1.0
     if bs == 2:
@@ -126,12 +125,16 @@ def rigid_body_modes(space: Any) -> tuple[Any, list[Any]]:
         modes[3][:, 0], modes[3][:, 1] = -x[:, 1], x[:, 0]
         modes[4][:, 1], modes[4][:, 2] = -x[:, 2], x[:, 1]
         modes[5][:, 0], modes[5][:, 2] = x[:, 2], -x[:, 0]
-    for b in basis:
-        b.array[owned * bs :] = 0.0
-    la.orthonormalize(basis)
-    vectors = [create_vector_wrap(b) for b in basis]
+    basis = []
+    for mode in modes:
+        vector = PETSc.Vec().create(space.mesh.comm)
+        vector.setSizes((owned * bs, None), bsize=bs)
+        vector.setType("standard")
+        vector.array[:] = mode.reshape(-1)
+        basis.append(vector)
+    vectors = orthonormalised(basis)
     nullspace = PETSc.NullSpace().create(vectors=vectors, comm=space.mesh.comm)
-    return nullspace, [*basis, *vectors]
+    return nullspace, vectors
 
 
 class FieldSplit:

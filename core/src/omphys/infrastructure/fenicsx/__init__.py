@@ -34,6 +34,7 @@ from omphys.infrastructure.fenicsx.context import (
     StoredEnergy,
 )
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
+from omphys.infrastructure.fenicsx.near_nullspace import NearNullspaceModes
 from omphys.infrastructure.fenicsx.transient import (
     THETA,
     NewtonAlphaStepper,
@@ -60,6 +61,7 @@ __all__ = [
     "LinearForms",
     "LowRankJacobian",
     "MatrixReport",
+    "NearNullspaceModes",
     "NewtonAlphaStepper",
     "NewtonThetaStepper",
     "NonlinearTerms",

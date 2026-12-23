@@ -80,6 +80,7 @@ from omphys.infrastructure.fenicsx.context import (
     NonlinearTerms,
     NonlocalTerm,
 )
+from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
     NewtonStatistics,
@@ -152,6 +153,7 @@ class ThetaStepper:
         update: Callable[[], None] | None = None,
         keep: int = 1,
         constraint: Any = None,
+        nearly_null: NearNullspace | None = None,
     ) -> None:
         """Compile the forms and set up the solver."""
         import ufl
@@ -159,6 +161,7 @@ class ThetaStepper:
 
         system = _System(forms, constraint)
         self.system = system
+        self.nearly_null = nearly_null
         mesh = system.mesh
         self.time = time
         self.state = state
@@ -275,6 +278,8 @@ class ThetaStepper:
         if len(self.operators) >= self.keep:
             self.operators.pop(0).destroy()
         matrix = self.system.assemble_matrix(self.lhs)
+        if self.nearly_null is not None:
+            self.nearly_null.attach(matrix)
         solver = PETSc.KSP().create(self.comm)
         solver.setOptionsPrefix(self.prefix)
         options = PETSc.Options()
@@ -400,6 +405,7 @@ class NewtonThetaStepper:
         nonlocal_terms: Sequence[NonlocalTerm] = (),
         entity_maps: Sequence[Any] = (),
         constraint: Any = None,
+        nearly_null: NearNullspace | None = None,
     ) -> None:
         """Build the residual of one step and the Newton solver."""
         import ufl
@@ -500,6 +506,7 @@ class NewtonThetaStepper:
             mesh,
             update=self._update_nonlocal if self.nonlocal_terms else None,
             jacobians=[scaled(j, theta_now) for j in jacobians] if exact else (),
+            preconditioner=nearly_null,
             constraint=constraint,
         )
         self._bcs = system.bcs_by_block()
@@ -601,6 +608,7 @@ def integrate(
     instants: Sequence[float] = (),
     states: ImplicitStates | None = None,
     constraint: Any = None,
+    nearly_null: NearNullspace | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -734,6 +742,7 @@ def integrate(
             update,
             keep,
             constraint,
+            nearly_null,
         )
     else:
         if unknown is None:
@@ -755,6 +764,7 @@ def integrate(
             nonlocal_terms,
             context.entity_maps,
             constraint,
+            nearly_null,
         )
     startup = STARTUP_STEPS if theta != 1 else 0
     marcher: ThetaStepper | NewtonThetaStepper | _CoupledSteps = stepper
@@ -1266,12 +1276,14 @@ class GeneralizedAlphaStepper:
         update: Callable[[], None] | None = None,
         rayleigh: tuple[float, float] = (0.0, 0.0),
         constraint: Any = None,
+        nearly_null: NearNullspace | None = None,
     ) -> None:
         """Compile the forms; :meth:`start` computes the initial acceleration."""
         import ufl
         from dolfinx import default_scalar_type, fem
 
         self.system = _System(forms, constraint)
+        self.nearly_null = nearly_null
         space = forms.space
         mesh = space.mesh
         self.comm = mesh.comm
@@ -1406,6 +1418,8 @@ class GeneralizedAlphaStepper:
         self.mass_weight.value = (1 - a_m) / (beta * dt**2) + damping * self.damping_mass
         self.stiffness_weight.value = (1 - a_f) + damping * self.damping_stiffness
         matrix = self.system.assemble_matrix(self.lhs)
+        if self.nearly_null is not None:
+            self.nearly_null.attach(matrix)
         self.operator = _Operator(dt, 0.0, matrix, self._ksp(matrix))
         return self.operator.solver, dt
 
@@ -1573,6 +1587,7 @@ class NewtonAlphaStepper:
         conserving: Callable[[Any], Any] | None = None,
         unknown: Any = None,
         constraint: Any = None,
+        nearly_null: NearNullspace | None = None,
     ) -> None:
         """Build the residual of a step, its Newton solver and the energy forms."""
         import ufl
@@ -1632,7 +1647,13 @@ class NewtonAlphaStepper:
         linear_part = ufl.action(forms.a, u) - forms.L
         residual += ufl.replace(linear_part, middle) + internal_step
         self.newton = NewtonSolver(
-            residual, u, self.bcs, self.options, prefix, constraint=constraint
+            residual,
+            u,
+            self.bcs,
+            self.options,
+            prefix,
+            preconditioner=nearly_null,
+            constraint=constraint,
         )
         if u is not state:
             copy_field(u, state)  # the energies at the start are those of the state
@@ -1824,6 +1845,7 @@ def integrate_second_order(
     conserving: Callable[[Any], Any] | None = None,
     unknown: Any = None,
     constraint: Any = None,
+    nearly_null: NearNullspace | None = None,
 ) -> SecondOrderStepper:
     """Integrate a second-order physics over a transient step (ADR 0028).
 
@@ -1894,6 +1916,7 @@ def integrate_second_order(
             conserving,
             unknown,
             constraint,
+            nearly_null,
         )
         stepper.newton.continuation = step.adaptive is None  # adaptive: shrink the step
     else:
@@ -1909,6 +1932,7 @@ def integrate_second_order(
             update,
             rayleigh,
             constraint,
+            nearly_null,
         )
     with stepper:
         stepper.start(times[0])
