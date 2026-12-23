@@ -767,7 +767,6 @@ class FenicsxSolverBackend:
             msg = f"physics {', '.join(labels)}: coupled physics in an eigenvalue step (ADR 0028)"
             raise SimulationError(msg)
         setup = model.physics_setup(labels[0])
-        _refuse_mixed(model, labels, "in an eigenvalue step")
         if contact_interfaces(setup):
             msg = (
                 f"physics {setup.label}: a field broken on contact interfaces cannot be solved "

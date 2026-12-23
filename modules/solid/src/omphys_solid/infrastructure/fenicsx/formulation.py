@@ -864,7 +864,8 @@ class SolidFenicsxFormulation:
 
         Used by eigenfrequency steps and by the generalized-alpha scheme of
         transient (elastodynamic) steps; on axisymmetric models the measure
-        carries ``2 pi r``.
+        carries ``2 pi r``. In the mixed form (eigenfrequency steps only) the
+        pressure has no inertia: its rows and columns are zero.
 
         Raises
         ------
@@ -873,13 +874,7 @@ class SolidFenicsxFormulation:
         """
         import ufl
 
-        if self.mixed(setup):
-            msg = (
-                f"physics {setup.label}: formulation mixed is not solved with inertia or for "
-                "natural modes yet (ADR 0037)"
-            )
-            raise SimulationError(msg)
-        u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        u, v = self._displacements(setup, space)
         rho = context.material_field("density")
         return rho * ufl.inner(u, v) * context.dx()
 
@@ -895,23 +890,18 @@ class SolidFenicsxFormulation:
         :math:`\sigma_{zz}` of plane strain, which meets no out-of-plane gradient)
         and the 3x3 gradients of :meth:`gradient_3d` (the hoop term
         :math:`\sigma_{\theta\theta} u_r v_r / r^2` and the ``2 pi r`` measure on
-        axisymmetric models).
+        axisymmetric models). In the mixed form ``state`` holds the pressure too,
+        the stress is :meth:`mixed_stress`, and the pressure's rows and columns are zero.
 
         Raises
         ------
         SimulationError
-            For formulation mixed (ADR 0051, PR 6) or a hyperelastic setup: its
-            tangent already holds this term, and the core's eigenvalue steps take
-            the tangent of :meth:`nonlinear` instead of calling this method.
+            For a hyperelastic setup: its tangent already holds this term, and
+            the core's eigenvalue steps take the tangent of :meth:`nonlinear`
+            instead of calling this method.
         """
         import ufl
 
-        if self.mixed(setup):
-            msg = (
-                f"physics {setup.label}: formulation mixed is not solved in a buckling step "
-                "yet (ADR 0051, PR 6)"
-            )
-            raise SimulationError(msg)
         if self.hyperelastic(setup):
             msg = (
                 f"physics {setup.label}: material_model {self.material_model(setup)} has no "
@@ -919,11 +909,30 @@ class SolidFenicsxFormulation:
                 "and buckling and prestressed steps use that tangent (ADR 0051)"
             )
             raise SimulationError(msg)
-        lam, mu = self.lame(context)
-        sigma = self.stress_3d(context, state, lam, mu)
-        u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        if self.mixed(setup):
+            sigma = self.mixed_stress(context, *ufl.split(state))
+        else:
+            lam, mu = self.lame(context)
+            sigma = self.stress_3d(context, state, lam, mu)
+        u, v = self._displacements(setup, space)
         gu, gv = self.gradient_3d(context, u), self.gradient_3d(context, v)
         return ufl.inner(sigma, gu.T * gv) * context.dx()
+
+    def _displacements(self, setup: PhysicsSetup, space: Any) -> tuple[Any, Any]:
+        """Trial and test displacements on ``space`` (their part of a mixed one)."""
+        import ufl
+
+        trial, test = ufl.TrialFunction(space), ufl.TestFunction(space)
+        if self.mixed(setup):
+            return ufl.split(trial)[0], ufl.split(test)[0]
+        return trial, test
+
+    def mixed_stress(self, context: FenicsxContext, u: Any, p: Any) -> Any:
+        """3x3 stress of the linear mixed form, ``2 mu dev(eps) - p I``, in Pa."""
+        import ufl
+
+        mu, _ = self.shear_and_compliance(context)
+        return 2 * mu * ufl.dev(self.strain_3d(context, u)) - p * ufl.Identity(3)
 
     def near_nullspace(
         self, context: FenicsxContext, setup: PhysicsSetup, space: Any
@@ -1169,14 +1178,13 @@ class SolidFenicsxFormulation:
         if self.mixed(setup):
             displacement, p = ufl.split(u)
             degree = u.function_space.sub(0).ufl_element().embedded_superdegree
-            mu, _ = self.shear_and_compliance(context)
             if hyperelastic:
+                mu, _ = self.shear_and_compliance(context)
                 F = self.deformation_gradient(context, displacement)  # noqa: N806
                 isochoric = self.isochoric_piola(F, mu) * F.T / ufl.det(F)
                 sigma = isochoric - p * ufl.Identity(3)
             else:
-                strain = self.strain_3d(context, displacement)
-                sigma = 2 * mu * ufl.dev(strain) - p * ufl.Identity(3)
+                sigma = self.mixed_stress(context, displacement, p)
             pressure = DerivedField(PRESSURE, "Pa", u.sub(1).collapse())
         else:
             lam, mu = self.lame(context, reduced=not hyperelastic)
