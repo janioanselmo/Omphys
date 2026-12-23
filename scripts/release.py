@@ -14,7 +14,8 @@ Usage (from the repository root)::
     uv run python scripts/release.py build <out-dir>   # sdist and wheel of every package
 
 All packages share one version (lockstep): one tag releases them together, and each module
-requires the core's release series (``omphys>=1.0,<2`` for 1.x). The FreeCAD add-on is not
+requires the others from its own version on (``omphys>=1.1,<2`` in 1.1.0, ``omphys>=1.1.2,<2``
+in 1.1.2): it may use what they gained in that very release. The FreeCAD add-on is not
 on PyPI but follows the same version (``ADDON_VERSION_FILES``): its *Check Omphys engine*
 warns when its major.minor differs from the engine's. Standard library only, so CI runs it
 with ``uv run --no-project``.
@@ -117,15 +118,38 @@ def packages() -> list[Package]:
 
 
 def compatible_range(version: str) -> str:
-    """Return the specifier of the release series of ``version``.
+    """Return the range a package of ``version`` requires of the others.
 
-    ``0.1.3`` gives ``>=0.1,<0.2`` (in 0.x a minor release may break compatibility, ADR 0016);
-    ``1.4.0`` gives ``>=1.4,<2``.
+    From its own version, the oldest one it was tested with, to the next release that may
+    break compatibility (ADR 0016; in 0.x a minor release may): ``0.1.3`` gives
+    ``>=0.1.3,<0.2``, ``1.4.0`` gives ``>=1.4,<2``.
     """
-    major, minor, _ = (int(part) for part in version.split("."))
-    if major == 0:
-        return f">=0.{minor},<0.{minor + 1}"
-    return f">={major}.{minor},<{major + 1}"
+    major, minor, patch = (int(part) for part in version.split("."))
+    oldest = f"{major}.{minor}.{patch}" if patch else f"{major}.{minor}"
+    return f">={oldest},<0.{minor + 1}" if major == 0 else f">={oldest},<{major + 1}"
+
+
+def accepted_ranges(version: str, *, releasing: bool) -> tuple[str, ...]:
+    """Return the ranges ``check`` accepts, the right one first.
+
+    Between releases also the one from the start of the series, which 1.0.1 was published
+    with: ``bump`` writes the right one, and a tag without it is refused.
+    """
+    expected = compatible_range(version)
+    start = compatible_range(".".join((*version.split(".")[:2], "0")))
+    return (expected,) if releasing else tuple(dict.fromkeys((expected, start)))
+
+
+def current_range() -> str:
+    """Return the range the published packages require of each other now."""
+    names = {package.name for package in packages()}
+    for package in packages():
+        for dependency in package.project.get("dependencies", []):
+            match = RE_INTERNAL_DEP.match(dependency.replace(" ", ""))
+            if match and match.group(1) in names:
+                return match.group(2)
+    msg = "no published package requires another"
+    raise ValueError(msg)
 
 
 def workspace_members() -> list[str]:
@@ -136,7 +160,7 @@ def workspace_members() -> list[str]:
 
 
 # ----------------------------------------------------------------------------------------- checks
-def check_package(package: Package, version: str) -> list[str]:
+def check_package(package: Package, version: str, *, releasing: bool = False) -> list[str]:
     """Problems with one package's metadata, files and pins; ``version`` is the shared one."""
     problems: list[str] = []
     where = package.folder
@@ -167,19 +191,21 @@ def check_package(package: Package, version: str) -> list[str]:
         for target in RE_RELATIVE_LINK.findall(readme.read_text(encoding="utf-8")):
             problems.append(f"{where}: README link {target!r} is relative (broken on PyPI)")
     names = {load(folder).name for folder in PACKAGES}
-    expected = compatible_range(version)
+    ranges = accepted_ranges(version, releasing=releasing)
     for dependency in project.get("dependencies", []):
         match = RE_INTERNAL_DEP.match(dependency.replace(" ", ""))
-        if match and match.group(1) in names and match.group(2) != expected:
-            wanted = f"{match.group(1)}{expected}"
-            problems.append(f"{where}: dependency {dependency!r} must be {wanted}")
+        if match and match.group(1) in names and match.group(2) not in ranges:
+            wanted = f"{match.group(1)}{ranges[0]}"
+            problems.append(f"{where}: dependency {dependency!r} must be {wanted} (run bump)")
     manifest = package.manifest
     if manifest is not None:
         text = manifest.read_text(encoding="utf-8")
         if f'version="{version}"' not in text:
             problems.append(f"{where}: manifest.py version differs from {version}")
-        if f'core_compatibility="{expected}"' not in text:
-            problems.append(f"{where}: manifest.py core_compatibility must be {expected!r}")
+        if not any(f'core_compatibility="{accepted}"' in text for accepted in ranges):
+            problems.append(
+                f"{where}: manifest.py core_compatibility must be {ranges[0]!r} (run bump)"
+            )
     return problems
 
 
@@ -212,7 +238,7 @@ def check(tag: str | None = None) -> list[str]:
         elif match.group(1) != version:
             problems.append(f"tag {tag} does not match the packages' version {version}")
     for package in found:
-        problems.extend(check_package(package, version))
+        problems.extend(check_package(package, version, releasing=tag is not None))
     members = workspace_members()
     for folder in PACKAGES:
         if folder not in members:
