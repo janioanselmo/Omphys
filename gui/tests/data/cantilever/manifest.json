@@ -1,0 +1,268 @@
+{
+  "omphys_version": "1.0.0",
+  "provenance": {
+    "core": {
+      "distribution": "omphys",
+      "version": "1.0.0"
+    },
+    "modules": [
+      {
+        "distribution": "omphys-solid",
+        "version": "1.0.0",
+        "provides": [
+          "solid_mechanics_plane_stress"
+        ]
+      }
+    ]
+  },
+  "model": {
+    "name": "cantilever",
+    "file": "/tmp/tmp_9mbj9qg/model.yaml",
+    "sha256": "c5b4026dde281b2a9ac0b214bf402bef3be2f94939e1d6b1ae1771272b90ca80"
+  },
+  "started": "2026-12-23T14:51:13.485029+00:00",
+  "finished": "2026-12-23T14:51:15.873033+00:00",
+  "elapsed_s": 2.388,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 166,
+    "vertices": 126,
+    "quality": {
+      "threshold": 0.1,
+      "elements": 166,
+      "sicn": {
+        "min": 0.8545637998965714,
+        "mean": 0.9829012864868051,
+        "p1": 0.9004096189592735,
+        "p5": 0.9256220823137307,
+        "p50": 0.9886621595309562
+      },
+      "gamma": {
+        "min": 0.8175153736977142,
+        "mean": 0.9809677136952392,
+        "p1": 0.8783247729489446,
+        "p5": 0.9205235218690466,
+        "p50": 0.9873840425685927
+      },
+      "below_threshold": 0,
+      "inverted": 0,
+      "regions": {
+        "beam": {
+          "elements": 166,
+          "sicn": {
+            "min": 0.8545637998965714,
+            "mean": 0.9829012864868051,
+            "p1": 0.9004096189592735,
+            "p5": 0.9256220823137307,
+            "p50": 0.9886621595309562
+          },
+          "gamma": {
+            "min": 0.8175153736977142,
+            "mean": 0.9809677136952392,
+            "p1": 0.8783247729489446,
+            "p5": 0.9205235218690466,
+            "p50": 0.9873840425685927
+          },
+          "below_threshold": 0,
+          "inverted": 0
+        }
+      },
+      "worst": [
+        {
+          "element": 110,
+          "region": "beam",
+          "sicn": 0.8545637998965714,
+          "gamma": 0.8175153736977142,
+          "centroid": [
+            1.9473758055640165,
+            0.06887238534368546,
+            0.0
+          ]
+        },
+        {
+          "element": 111,
+          "region": "beam",
+          "sicn": 0.8676113361066213,
+          "gamma": 0.8349903041736145,
+          "centroid": [
+            0.052599323753169856,
+            0.06951488856060983,
+            0.0
+          ]
+        },
+        {
+          "element": 168,
+          "region": "beam",
+          "sicn": 0.9180702328030093,
+          "gamma": 0.9016587176741224,
+          "centroid": [
+            1.9736697977712732,
+            0.00963303441344755,
+            0.0
+          ]
+        },
+        {
+          "element": 167,
+          "region": "beam",
+          "sicn": 0.9194340436453299,
+          "gamma": 0.9032314390268302,
+          "centroid": [
+            1.9903364644379398,
+            0.02629970108011423,
+            0.0
+          ]
+        },
+        {
+          "element": 158,
+          "region": "beam",
+          "sicn": 0.9206771998729864,
+          "gamma": 0.9182229422799326,
+          "centroid": [
+            1.9890424722306832,
+            0.0711052952806115,
+            0.0
+          ]
+        }
+      ]
+    }
+  },
+  "physics": {
+    "solid": {
+      "type": "solid_mechanics_plane_stress",
+      "discretization": {
+        "degree": 2
+      },
+      "options": {
+        "material_model": "linear_elastic",
+        "stress_field": "continuous"
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 834,
+    "solve_s": 2.061
+  },
+  "fields": [
+    {
+      "physics": "solid",
+      "name": "displacement",
+      "unit": "m",
+      "min": -0.0001601023045996726,
+      "max": 5.996534775844955e-06
+    },
+    {
+      "physics": "solid",
+      "name": "von_mises_stress",
+      "unit": "Pa",
+      "min": 6124.051359420554,
+      "max": 1194902.3892387704
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_x",
+      "boundary": "clamped",
+      "unit": "N/m",
+      "value": 9.607902029529214e-09
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_x",
+      "boundary": "tip",
+      "unit": "N/m",
+      "value": 0.0
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_y",
+      "boundary": "clamped",
+      "unit": "N/m",
+      "value": 1000.0000000317812
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_y",
+      "boundary": "tip",
+      "unit": "N/m",
+      "value": -1000.0000000000002
+    }
+  ],
+  "probes": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "field": "displacement",
+      "probe": "axis",
+      "kind": "line",
+      "unit": "m",
+      "from": [
+        0.0,
+        0.05
+      ],
+      "to": [
+        2.0,
+        0.05
+      ],
+      "components": [
+        "x",
+        "y"
+      ],
+      "points": 11,
+      "min": [
+        -5.357497988597368e-11,
+        -0.00016010034978414332
+      ],
+      "max": [
+        6.547744734560562e-12,
+        -1.0767162207249695e-24
+      ],
+      "file": "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_probes.csv"
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "field": "von_mises_stress",
+      "probe": "axis",
+      "kind": "line",
+      "unit": "Pa",
+      "from": [
+        0.0,
+        0.05
+      ],
+      "to": [
+        2.0,
+        0.05
+      ],
+      "points": 11,
+      "min": 7314.693593618327,
+      "max": 80272.38354772078,
+      "file": "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress_probes.csv"
+    }
+  ],
+  "files": [
+    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_probes.csv",
+    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid.pvd",
+    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid000000.pvtu",
+    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_p0_000000.vtu",
+    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress.pvd",
+    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress000000.pvtu",
+    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress_p0_000000.vtu",
+    "/tmp/tmp_9mbj9qg/results/cantilever/steady_solid_von_mises_stress_probes.csv"
+  ]
+}

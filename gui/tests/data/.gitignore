@@ -1,0 +1,3 @@
+# Small results of real runs, made by make_results.py: kept, unlike other simulation outputs.
+!*.vtu
+!*.pvd

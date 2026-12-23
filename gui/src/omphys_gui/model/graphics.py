@@ -76,15 +76,21 @@ class GraphicsCheck:
             parts.append(self.renderer)
         return ", ".join(parts) or "OpenGL not reported"
 
-    def message(self) -> str:
-        """Return the text shown in place of the 3D view (or, when ok, the OpenGL found)."""
+    def message(self, without: str = "The list of names below still picks.") -> str:
+        """Return the text shown in place of the 3D view (or, when ok, the OpenGL found).
+
+        Parameters
+        ----------
+        without : str, optional
+            What the user can still do without the view.
+        """
         if self.ok:
             return f"3D view: {self.summary}."
         need = f"{MINIMUM_OPENGL[0]}.{MINIMUM_OPENGL[1]}"
         return (
             f"No 3D view: {self.reason}. The 3D view needs OpenGL {need} or later "
             "(update the graphics driver; a remote desktop or a virtual machine may offer "
-            f"less). The list of names below still picks. To skip this check, set "
+            f"less). {without} To skip this check, set "
             f"{ENVIRONMENT_VARIABLE}=on."
         )
 

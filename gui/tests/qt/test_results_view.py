@@ -1,0 +1,246 @@
+"""The results view in the main window: opened after a run or from the menu, and its controls."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from pytestqt.qtbot import QtBot
+
+from omphys_gui.model.graphics import GraphicsCheck, check_graphics
+from omphys_gui.model.results import ResultsError
+from omphys_gui.model.run import EngineSettings
+from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.view3d.results_widget import ResultsView
+
+DATA = Path(__file__).resolve().parents[1] / "data"
+
+
+def wait(qtbot: QtBot, view: ResultsView) -> None:
+    """Wait for the frame asked for."""
+    qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
+
+
+@pytest.fixture
+def view(qtbot: QtBot) -> ResultsView:
+    widget = ResultsView(render=False)
+    qtbot.addWidget(widget)
+    return widget
+
+
+def test_the_last_instant_first_then_each_one(view: ResultsView, qtbot: QtBot) -> None:
+    view.open(DATA / "ramped_wall" / "manifest.json")
+    wait(qtbot, view)
+    assert view.field_box.currentText() == "heat: temperature"
+    assert view.frame_box.currentText() == "t = 600 s"
+    assert "338.706 to 343.15 K" in view.status.text()
+    assert "Run manifest, last instant, the field: 338.706 to 343.15 K" in view.status.text()
+    view.frame_box.setCurrentIndex(0)
+    wait(qtbot, view)
+    assert "t = 0 s" in view.status.text()
+    assert "293.15 to 293.15 K" in view.status.text()
+    assert view.component_box.isHidden()
+    assert not view.warp_box.isEnabled() and not view.arrows_box.isEnabled()
+    assert view.axis_box.count() == 1  # a 1D model: only x can be cut
+    assert view.scene is None
+
+
+def test_vectors_sections_and_warp(view: ResultsView, qtbot: QtBot) -> None:
+    view.open(DATA / "cantilever")
+    wait(qtbot, view)
+    assert not view.component_box.isHidden()
+    assert "displacement magnitude (m)" in view.status.text()
+    view.component_box.setCurrentIndex(2)
+    assert "displacement y (m)" in view.status.text()
+    assert "-0.000160102 to" in view.status.text()
+    assert view.display.warp is None and not view.scale_box.isEnabled()
+    view.warp_box.setChecked(True)
+    wait(qtbot, view)
+    assert view.display.warp == 1000.0  # chosen to be visible
+    view.scale_box.setValue(1.0)
+    assert view.display.warp == 1.0
+    view.auto_button.click()
+    wait(qtbot, view)
+    assert view.display.warp == 1000.0
+    view.field_box.setCurrentIndex(1)  # the stress, deformed by the same displacement
+    wait(qtbot, view)
+    assert "von mises stress (Pa)" in view.status.text()
+    assert view.display.warp == 1000.0
+    assert not view.position_slider.isEnabled()
+    view.section_box.setCurrentIndex(1)
+    assert view.position_slider.isEnabled()
+    view.position_slider.setValue(25)
+    assert view.position_label.text() == "x = 0.5 m"
+    assert view.display.section.kind == "clip"
+    assert view.axis_box.count() == 2
+
+
+def test_modes_start_at_the_first(view: ResultsView, qtbot: QtBot) -> None:
+    view.open(DATA / "cantilever_modes")
+    wait(qtbot, view)
+    assert view.frame_box.currentText() == "mode 1: 40.86 Hz"
+    assert "Run manifest" not in view.status.text()  # it gives no range for a mode shape
+
+
+def test_a_run_again_keeps_the_field_and_a_bad_file_what_is_shown(
+    view: ResultsView, qtbot: QtBot, tmp_path: Path
+) -> None:
+    view.open(DATA / "cantilever")
+    wait(qtbot, view)
+    view.field_box.setCurrentIndex(1)
+    wait(qtbot, view)
+    view.open(DATA / "cantilever")
+    wait(qtbot, view)
+    assert view.field_box.currentIndex() == 1
+    with pytest.raises(ResultsError):
+        view.open(tmp_path)
+    assert view.field is not None and view.field.name == "von_mises_stress"
+    folder = tmp_path / "broken"
+    shutil.copytree(DATA / "ramped_wall", folder)
+    (folder / "heating_heat000003.pvtu").unlink()
+    view.open(folder)
+    wait(qtbot, view)
+    view.frame_box.setCurrentIndex(3)
+    wait(qtbot, view)
+    assert "heating_heat000003.pvtu is missing" in view.status.text()
+    assert not view.section_box.isEnabled()
+    view.frame_box.setCurrentIndex(4)  # the others still show
+    wait(qtbot, view)
+    assert "t = 240 s" in view.status.text()
+    assert view.section_box.isEnabled()
+
+
+def test_too_old_an_opengl_leaves_the_values(qtbot: QtBot) -> None:
+    old = GraphicsCheck(ok=False, reason="the driver offers OpenGL 1.1")
+    view = ResultsView(render=True, graphics=old)
+    qtbot.addWidget(view)
+    view.open(DATA / "heated_plate")
+    wait(qtbot, view)
+    assert view.scene is None
+    assert "OpenGL 1.1" in view.canvas.placeholder.text()
+    assert "values below" in view.canvas.placeholder.text()
+    assert "293.15 to 322.003 K" in view.status.text()
+
+
+@pytest.fixture
+def window(
+    qtbot: QtBot,
+    complete_schema: dict[str, Any],
+    examples: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> MainWindow:
+    folder = tmp_path / "model"
+    shutil.copytree(examples / "thermal" / "heated_plate", folder)
+    main = MainWindow(
+        schema=complete_schema,
+        engine_settings=EngineSettings(use_engine_file=False, mode="native"),
+        render_3d=False,
+    )
+    qtbot.addWidget(main)
+    monkeypatch.setattr(main, "confirm_discard", lambda: True)
+    errors: list[str] = []
+    monkeypatch.setattr(main, "report_error", errors.append)
+    main.errors = errors  # type: ignore[attr-defined]
+    main.vtk_action.blockSignals(True)  # do not touch the user's settings
+    main.vtk_action.setChecked(True)
+    assert main.open_file(folder / "model.yaml")
+    qtbot.waitUntil(lambda: main.last_result is not None, timeout=30_000)
+    return main
+
+
+def _engine_that_solved(manifest: str) -> Any:
+    """A process factory: an engine that says at once it wrote ``manifest``."""
+    done = {
+        "progress": 1,
+        "event": "done",
+        "elapsed_s": 0.1,
+        "ok": True,
+        "output_dir": str(Path(manifest).parent),
+        "manifest": manifest,
+    }
+    code = f"import sys; sys.stderr.write({json.dumps(done)!r} + chr(10))"
+
+    def popen(_command: list[str], **options: Any) -> Any:
+        return subprocess.Popen([sys.executable, "-c", code], **options)
+
+    return popen
+
+
+def test_a_run_ends_with_its_results(window: MainWindow, qtbot: QtBot) -> None:
+    folder = window.document.base_folder
+    shutil.copytree(DATA / "heated_plate", folder / "results" / "heated_plate")
+    window.run_popen = _engine_that_solved("results/heated_plate/manifest.json")
+    assert window.view_tabs.currentWidget() is window.view
+    assert window.run_model()
+    # The files the view reads were asked for, in the model and where the user sees it.
+    assert list(window.document.value(("output", "formats"))) == ["xdmf", "vtk"]
+    assert "formats: [xdmf, vtk]" in (folder / "model.yaml").read_text(encoding="utf-8")
+    assert "Added vtk" in window.log.toPlainText()
+    qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
+    assert window.view_tabs.currentWidget() is window.results_view
+    wait(qtbot, window.results_view)
+    assert "293.15 to 322.003 K" in window.results_view.status.text()
+    assert "Results of heated_plate" in window.log.toPlainText()
+    window.new_model()  # another model: these are not its results
+    assert window.results_view.results is None
+    assert window.view_tabs.currentWidget() is window.view
+
+
+def test_the_model_is_left_alone_when_vtk_is_turned_off(window: MainWindow, qtbot: QtBot) -> None:
+    before = window.document.text
+    window.vtk_action.setChecked(False)
+    window.run_popen = _engine_that_solved("results/nowhere/manifest.json")
+    assert window.run_model()
+    assert window.document.text == before
+    qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
+    # There is no such manifest: the log says so, without a dialog.
+    assert "Results: no run manifest" in window.log.toPlainText()
+    assert window.errors == []  # type: ignore[attr-defined]
+
+
+def test_open_results_from_the_menu(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(window, "ask_results_path", lambda: DATA / "cantilever" / "manifest.json")
+    window.results_action.trigger()
+    assert window.results_view.field_box.count() == 2
+    assert window.view_tabs.currentWidget() is window.results_view
+    assert not window.open_results(tmp_path / "manifest.json")
+    assert "no run manifest" in window.errors[-1]  # type: ignore[attr-defined]
+
+
+def test_the_view_draws_in_the_window(qtbot: QtBot) -> None:
+    graphics = check_graphics()
+    if not graphics.ok:
+        pytest.skip(graphics.reason)
+    view = ResultsView(graphics=graphics)
+    qtbot.addWidget(view)
+    view.resize(900, 600)
+    view.show()
+    view.open(DATA / "cantilever")
+    wait(qtbot, view)
+    if view.scene is None:
+        pytest.skip(view.canvas.placeholder.text())
+    assert view.scene.title == "displacement magnitude (m)"
+    view.warp_box.setChecked(True)
+    wait(qtbot, view)
+    view.arrows_box.setChecked(True)
+    view.section_box.setCurrentIndex(2)
+    assert view.scene.drawn.n_points > 0
+    # A cut across the beam: 0.1 m high, and tilted by the bending, not flat, once deformed.
+    drawn = view.scene.drawn.points
+    assert np.ptp(drawn[:, 1]) == pytest.approx(0.1, rel=0.01)
+    assert 0.0 < np.ptp(drawn[:, 0]) < 0.02
+    view.field_box.setCurrentIndex(1)
+    wait(qtbot, view)
+    assert view.scene.title == "von mises stress (Pa)"
+    view.clear()
+    assert list(view.canvas.plotter.scalar_bars.keys()) == []
+    view.close_view()
