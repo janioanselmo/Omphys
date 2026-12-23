@@ -281,6 +281,25 @@ spectra with **observed convergence rates** (eigenvalue error `O(h^{2p})` for sm
    `A = K_T(u₀)` as §2 says. A tangent must be symmetric for `GHEP`: a follower pressure
    makes it non-symmetric and is refused with a message.
 
+**2026-12-23, modal mass (PR 5).** How §6 was read where it leaves a choice:
+
+1. *`M` and the total.* `M` is the matrix of the eigenproblem, 0 on the rows and columns
+   of the constrained degrees of freedom, so `Σ Γ_d² = r_dᵀ M r_d` holds exactly over all
+   the modes. That sum (`free_mass_<d>`) is the mass of the body less the share assembled
+   on the constrained degrees of freedom; the mass of the body itself (`total_mass`, the
+   form `m(r, r)` without conditions) is reported too, and is the denominator of the
+   61.3 % of test 7. The coupling block of `M` between free and constrained degrees of
+   freedom (what a moving support would add to the load) is left out, as the sum rule
+   requires; on the axial bar `Γ_1²/m` still converges to `8/π²` at the rates of the
+   eigenvalues, 2.0 (P1) and 4.0 (P2).
+2. *Normalisation.* `Γ_d` is always that of the mode scaled to `φᵀMφ = 1`, also with
+   `normalization: max`; its sign is that of the mode written.
+3. *Which fields.* Vector fields of time order 2 **in a unit of length**: for another
+   unit `φᵀ M r` would not be a mass. The core still knows no concrete physics.
+4. *Outputs.* Flat keys in each entry of the manifest's `modes` (`omphys bench` can check
+   them), the same names as columns after `flag` in the CSV, with `mass_unit` and
+   `participation_unit`; a table with the cumulative share in `omphys report`.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):

@@ -1589,10 +1589,10 @@ class SimulationModel:
         space (no constraint in ``1d`` other than a translation, only a
         translation along ``z`` in ``2d_axisymmetric``); each listed physics
         exists. For every physics the constraint applies to: no boundary
-        condition on a source or target boundary, no rotation of a vector
-        field (not yet supported), and, if a stationary step solves it, at least
-        one Dirichlet or Robin condition elsewhere (a field with only natural
-        conditions and periodic sides is known up to a constant).
+        condition on a source or target boundary, and, if a stationary step
+        solves it, at least one Dirichlet or Robin condition elsewhere (a field
+        with only natural conditions and periodic sides is known up to a
+        constant), unless an antiperiodic constraint already rules that out.
         """
         problems: list[Located] = []
         space = self.geometry.space
@@ -1642,14 +1642,14 @@ class SimulationModel:
                     )
             for setup in self.physics:
                 if constraint.applies_to(setup.label):
-                    problems.extend(self._constrained_setup(constraint, setup, path))
+                    problems.extend(self._constrained_setup(constraint, setup))
         problems.extend(self._check_constrained_definiteness())
         return problems
 
     def _constrained_setup(
-        self, constraint: PeriodicConstraint, setup: PhysicsSetup, path: ProblemPath
+        self, constraint: PeriodicConstraint, setup: PhysicsSetup
     ) -> list[Located]:
-        """Check one physics a constraint applies to: free sides, no rotated vector field."""
+        """Check one physics a constraint applies to: no condition on its two sides."""
         problems: list[Located] = []
         where = f"constraint {constraint.name}"
         sides = set(constraint.boundaries)
@@ -1664,15 +1664,6 @@ class SimulationModel:
                             ("physics", str(setup.label), "boundary_conditions", index),
                         )
                     )
-        vector = any(v.rank is FieldRank.VECTOR for v in setup.interface.variables)
-        if vector and isinstance(constraint.transform, Rotation):
-            problems.append(
-                (
-                    f"{where}: a rotational periodic condition on a vector field (physics "
-                    f"{setup.label}) needs rotated components; not yet supported (ADR 0052)",
-                    path,
-                )
-            )
         return problems
 
     def _check_constrained_definiteness(self) -> list[Located]:
@@ -1684,6 +1675,9 @@ class SimulationModel:
         for setup in self.physics:
             constrained = self.constraints_of(setup.label)
             if not constrained:
+                continue
+            vector = any(v.rank is FieldRank.VECTOR for v in setup.interface.variables)
+            if any(c.fixes_constants(vector=vector) for c in constrained):
                 continue
             if not any(not step.physics or setup.label in step.physics for step in stationary):
                 continue
