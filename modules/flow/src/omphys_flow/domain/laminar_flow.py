@@ -12,7 +12,7 @@ Strong form, for the velocity :math:`\mathbf{u}` (m/s) and the pressure :math:`p
 
 The option ``inertia: false`` drops the convective term (Stokes flow). Spaces:
 plane 2D, 3D and 2D axisymmetric without swirl. Taylor-Hood elements: ``degree``
-is that of the velocity (2 or 3), the pressure has one less. Stationary studies.
+is that of the velocity (2 or 3), the pressure has one less. Stationary and transient steps.
 
 Conditions: ``wall`` (no slip, or a moving wall), ``inlet_velocity`` (by component,
 or ``normal_velocity`` into the domain), ``outlet`` (undisturbed outflow at a given
@@ -306,7 +306,11 @@ VELOCITY = FieldVariable(
     initial_varies_in=SPACE,
 )
 PRESSURE = FieldVariable(
-    Identifier("pressure"), "Pa", description="Pressure.", initial_varies_in=SPACE
+    Identifier("pressure"),
+    "Pa",
+    description="Pressure.",
+    initial_varies_in=SPACE,
+    time_order=0,  # a Lagrange multiplier: it follows from the velocity at each instant
 )
 
 INERTIA = PhysicsOption(
@@ -322,7 +326,7 @@ INERTIA = PhysicsOption(
 LAMINAR_FLOW = PhysicsInterface(
     name=Identifier("laminar_flow"),
     description=(
-        "Laminar incompressible flow of a Newtonian fluid, stationary: Navier-Stokes, or "
+        "Laminar incompressible flow of a Newtonian fluid: Navier-Stokes, or "
         "Stokes with inertia false; plane 2D, 3D and 2D axisymmetric without swirl."
     ),
     variables=(VELOCITY, PRESSURE),

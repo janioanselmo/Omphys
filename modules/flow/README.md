@@ -3,7 +3,7 @@
 Physics module: **laminar incompressible flow** of a Newtonian fluid. Type `PHYSICS`;
 depends on no module. Decision: ADR 0033.
 
-Status: `laminar_flow`, fields `velocity` (m/s) and `pressure` (Pa), stationary, plane 2D,
+Status: `laminar_flow`, fields `velocity` (m/s) and `pressure` (Pa), stationary and transient (backward Euler, BDF2), plane 2D,
 3D and `2d_axisymmetric` without swirl. Navier-Stokes by default; `options: {inertia:
 false}` for Stokes flow. Taylor-Hood elements: `discretization: {degree: 2}` (velocity P2,
 pressure P1; the default) or 3.
@@ -14,7 +14,7 @@ pressure P1; the default) or 3.
 - Sources: `body_force`, `gravity`.
 - Boundary quantities: `volumetric_flow` and `force_<axis>`.
 
-Not yet (each refused with a message): transient flow, coupling with heat or species,
+Not yet (each refused with a message): coupling with heat or species,
 iterative solvers, periodic conditions.
 
 The module is not published on PyPI yet: install it from the repository (`uv sync`, or

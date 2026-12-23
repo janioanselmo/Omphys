@@ -1,4 +1,4 @@
-r"""Laminar incompressible flow for FEniCSx: Stokes and Navier-Stokes, stationary (ADR 0033).
+r"""Laminar incompressible flow for FEniCSx: Stokes and Navier-Stokes (ADR 0033).
 
 Weak form, on Taylor-Hood elements (velocity :math:`\mathbf{u}` of degree :math:`k \ge
 2`, pressure :math:`p` of degree :math:`k - 1`, inf-sup stable), for every
@@ -26,6 +26,12 @@ starts from the Stokes flow, with the Jacobian UFL derives.
 On ``2d_axisymmetric`` models (no swirl) the velocity is :math:`(u_r, u_z)`, the strain
 gains :math:`\varepsilon_{\theta\theta} = u_r / r`, the divergence :math:`u_r / r`, and
 :math:`u_r = 0` is imposed on the axis, which a regular field requires.
+
+**Transient steps** add :math:`\int_\Omega \rho \, \partial_t \mathbf{u} \cdot \mathbf{v}
+\, dx` (also without the convective term: unsteady Stokes flow), with the schemes of
+:mod:`~omphys.infrastructure.fenicsx.fields_transient`; the pressure is always taken at
+the new instant. The prescribed velocities follow the time, and so does the balance of
+their net flow below.
 
 **Essential conditions** share degrees of freedom at edges and corners. They are
 applied in the order symmetry and slip, inlets, moving walls, walls at rest, and the
@@ -67,11 +73,14 @@ dolfinx and ufl are imported inside the methods.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import BoundaryCondition, PhysicsSetup
 from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -163,7 +172,7 @@ class FlowFenicsxFormulation:
                 force = context.material_field("density") * force
             load += ufl.dot(force, v) * context.dx(source.regions)
 
-        bcs, weak = self._essential(context, setup, V)
+        bcs, weak, parts = self._essential(context, setup, V)
         if weak:
             self._note_straight_cells(context, setup, weak)
             ds = context.ds(weak)
@@ -197,9 +206,25 @@ class FlowFenicsxFormulation:
 
             forms.nonlinear = convection
             forms.advice = ADVICE
-        self._pressure_level(context, setup, forms)
+        balance = self._pressure_level(context, setup, forms)
         self._describe_free_boundaries(context, setup)
-        if setup.initial_conditions:
+        if isinstance(context.step, Transient):
+            forms.mass = [context.material_field("density") * ufl.dot(u, v) * dx, None]
+
+            def update() -> None:
+                for part in parts:
+                    part.fill()
+                if balance is not None:
+                    balance()
+
+            if context.time_dependent_conditions:
+                forms.update = update
+            if any(str(c.variable) == PRESSURE for c in setup.initial_conditions):
+                context.notes.append(
+                    f"physics {setup.label}: the initial pressure is not used: that of the "
+                    "start follows from the initial velocity, the loads and the conditions"
+                )
+        elif setup.initial_conditions:
             context.notes.append(
                 f"physics {setup.label}: a stationary step starts from the Stokes flow; the "
                 "initial values are not used"
@@ -211,7 +236,7 @@ class FlowFenicsxFormulation:
         raise SimulationError(self._only_fields(setup))
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
-        """Refuse: the flow is solved in stationary steps for now."""
+        """Refuse: the mass of the velocity is in the blocks of :meth:`fields`."""
         raise SimulationError(self._only_fields(setup))
 
     def nonlinear(
@@ -223,8 +248,8 @@ class FlowFenicsxFormulation:
     @staticmethod
     def _only_fields(setup: PhysicsSetup) -> str:
         return (
-            f"physics {setup.label}: velocity and pressure are solved together, on their own "
-            "and in a stationary step (ADR 0033)"
+            f"physics {setup.label}: velocity and pressure are solved together, on their own, "
+            "in a stationary or transient step (ADR 0033)"
         )
 
     def boundary_quantities(
@@ -297,8 +322,12 @@ class FlowFenicsxFormulation:
 
     def _essential(
         self, context: FenicsxContext, setup: PhysicsSetup, space: Any
-    ) -> tuple[list[Any], list[Identifier]]:
-        """Dirichlet conditions, in the order they hold, and the boundaries with weak slip."""
+    ) -> tuple[list[Any], list[Identifier], list[_Part]]:
+        """Dirichlet conditions in the order they hold, boundaries with weak slip, parts in time.
+
+        The parts are what the conditions are filled from again when the time changes.
+        """
+        parts: list[_Part] = []
         planes: list[Any] = []
         inlets: list[Any] = []
         moving: list[Any] = []
@@ -318,20 +347,25 @@ class FlowFenicsxFormulation:
                     )
             elif kind == "inlet_velocity" and "normal_velocity" in condition.parameters:
                 inlets.extend(
-                    self._normal_inlet(context, setup, space, condition, name)
+                    self._normal_inlet(context, setup, space, condition, name, parts)
                     for name in condition.boundaries
                 )
             elif kind == "inlet_velocity":
-                inlets.append(self._prescribed(context, space, condition, "velocity"))
+                inlets.append(self._prescribed(context, space, condition, "velocity", parts))
             elif kind == "wall":
-                bc = self._prescribed(context, space, condition, "wall_velocity")
+                bc = self._prescribed(context, space, condition, "wall_velocity", parts)
                 (moving if condition.parameters.names else still).append(bc)
         if context.axisymmetric:
             planes.append(_axis_condition(context, space))
-        return [*planes, *inlets, *moving, *still], weak
+        return [*planes, *inlets, *moving, *still], weak, parts
 
     def _prescribed(
-        self, context: FenicsxContext, space: Any, condition: BoundaryCondition, prefix: str
+        self,
+        context: FenicsxContext,
+        space: Any,
+        condition: BoundaryCondition,
+        prefix: str,
+        parts: list[_Part],
     ) -> Any:
         """Fix the whole velocity on some boundaries; components left out are zero."""
         from dolfinx import fem
@@ -340,11 +374,12 @@ class FlowFenicsxFormulation:
         p = condition.parameters
         for index, axis in enumerate(self.axes(context)):
             if f"{prefix}_{axis}" in p:
-                part, dofs = _component(space, index)
-                context.interpolate(
-                    part, p.value(f"{prefix}_{axis}"), f"{condition.type} {prefix}_{axis}"
-                )
-                prescribed.x.array[dofs] = part.x.array
+                part = _Part(prescribed, *_component(space, index))
+                what = f"{condition.type} {prefix}_{axis}"
+                value = p.value(f"{prefix}_{axis}")
+                context.interpolate(part.source, value, what, follow_time=True)
+                part.fill()
+                parts.append(part)
         dofs = context.boundary_dofs(space, condition.boundaries)
         return fem.dirichletbc(prescribed, dofs)
 
@@ -355,6 +390,7 @@ class FlowFenicsxFormulation:
         space: Any,
         condition: BoundaryCondition,
         name: Identifier,
+        parts: list[_Part],
     ) -> Any:
         """Fix the velocity ``-U n`` on a flat boundary."""
         from dolfinx import fem
@@ -368,10 +404,13 @@ class FlowFenicsxFormulation:
             raise SimulationError(msg)
         prescribed = fem.Function(space)
         for index, component in enumerate(normal):
-            part, dofs = _component(space, index)
+            part = _Part(prescribed, *_component(space, index), -component)
             speed = condition.parameters.value("normal_velocity")
-            context.interpolate(part, speed, "inlet_velocity normal_velocity")
-            prescribed.x.array[dofs] = -component * part.x.array
+            context.interpolate(
+                part.source, speed, "inlet_velocity normal_velocity", follow_time=True
+            )
+            part.fill()
+            parts.append(part)
         return fem.dirichletbc(prescribed, context.boundary_dofs(space, [name]))
 
     @staticmethod
@@ -399,8 +438,10 @@ class FlowFenicsxFormulation:
 
     def _pressure_level(
         self, context: FenicsxContext, setup: PhysicsSetup, forms: FieldForms
-    ) -> None:
+    ) -> Callable[[], None] | None:
         """Mark a pressure known up to a constant, balance the data and choose the level.
+
+        Returns what balances the data again when the time changes, if anything.
 
         Raises
         ------
@@ -419,8 +460,8 @@ class FlowFenicsxFormulation:
                     "outlet, a pressure, or one without a condition) already fixes it"
                 )
                 raise SimulationError(msg)
-            return
-        self._balance(context, setup, forms)
+            return None
+        balance = self._balance(context, setup, forms)
         forms.constant = 1
         if point is None:
             forms.settle = lambda u: _shift(u[1], -_mean(context, u[1]))
@@ -429,42 +470,58 @@ class FlowFenicsxFormulation:
                 "pressure is known up to a constant: it is given with zero mean (set its "
                 "level with pressure_point)"
             )
-            return
+            return balance
         axes = self.axes(context)
         p = point.parameters
         where = tuple(p.value(f"point_{a}") for a in axes)
         level = p.value(PRESSURE).si_value if PRESSURE in p else 0.0  # type: ignore[union-attr]
         located = _locate(context, setup, where)
         forms.settle = lambda u: _shift(u[1], level - float(located.evaluate(u[1])[0, 0]))
+        return balance
 
     @staticmethod
-    def _balance(context: FenicsxContext, setup: PhysicsSetup, forms: FieldForms) -> None:
-        """Spread the round-off and interpolation net flow of the data over the domain."""
+    def _balance(
+        context: FenicsxContext, setup: PhysicsSetup, forms: FieldForms
+    ) -> Callable[[], None]:
+        """Spread the round-off and interpolation net flow of the data over the domain.
+
+        Returns the function that does it again for the data of another time.
+        """
         import ufl
         from dolfinx import default_scalar_type, fem
 
         V, Q = forms.spaces  # noqa: N806
         lift, one = fem.Function(V), fem.Function(Q)
-        for bc in forms.bcs:
-            bc.set(lift.x.array)
-        lift.x.scatter_forward()
         one.x.array[:] = 1.0
-        net = _integral(context, ufl.action(ufl.action(forms.a[1][0], lift), one))
         n = ufl.FacetNormal(context.mesh)
         ds = context.ds(context.outer_faces())
-        through = _integral(context, abs(ufl.dot(lift, n)) * ds)
-        along = _integral(context, ufl.sqrt(ufl.dot(lift, lift)) * ds)  # tangential walls
-        if abs(net) > NET_FLOW_TOLERANCE * through + KERNEL * along:
-            unit = FLOW_UNITS[context.boundary_measure_unit]
-            msg = (
-                f"physics {setup.label}: every boundary prescribes the velocity, and together "
-                f"they leave a net flow of {net:.6g} {unit} out of an incompressible fluid; "
-                "make them balance or give an outlet"
-            )
-            raise SimulationError(msg)
+        integrands = (
+            ufl.action(ufl.action(forms.a[1][0], lift), one),
+            abs(ufl.dot(lift, n)) * ds,
+            ufl.sqrt(ufl.dot(lift, lift)) * ds,  # with the tangential walls
+        )
+        flows = [context.form(f) for f in integrands]
         volume = _integral(context, one * context.dx())
-        source = fem.Constant(context.mesh, default_scalar_type(net / volume))
+        source = fem.Constant(context.mesh, default_scalar_type(0.0))
         forms.L[1] = source * ufl.TestFunction(Q) * context.dx()
+
+        def balance() -> None:
+            for bc in forms.bcs:
+                bc.set(lift.x.array)
+            lift.x.scatter_forward()
+            net, through, along = (_total(context, form) for form in flows)
+            if abs(net) > NET_FLOW_TOLERANCE * through + KERNEL * along:
+                unit = FLOW_UNITS[context.boundary_measure_unit]
+                msg = (
+                    f"physics {setup.label}: every boundary prescribes the velocity, and "
+                    f"together they leave a net flow of {net:.6g} {unit} out of an "
+                    "incompressible fluid; make them balance or give an outlet"
+                )
+                raise SimulationError(msg)
+            source.value = net / volume
+
+        balance()
+        return balance
 
     @staticmethod
     def _note_straight_cells(
@@ -496,6 +553,20 @@ class FlowFenicsxFormulation:
                 f"physics {setup.label}: no condition on {', '.join(free)}: free of stress, so "
                 "the fluid may cross there (a solid wall needs the condition wall)"
             )
+
+
+@dataclass(frozen=True, slots=True)
+class _Part:
+    """One component of a prescribed velocity: ``factor`` times ``source`` on ``dofs``."""
+
+    target: Any
+    source: Any
+    dofs: Any
+    factor: float = 1.0
+
+    def fill(self) -> None:
+        """Copy the current values of the source."""
+        self.target.x.array[self.dofs] = self.factor * self.source.x.array
 
 
 def _component(space: Any, index: int) -> tuple[Any, Any]:
@@ -532,11 +603,16 @@ def _axis_condition(context: FenicsxContext, space: Any) -> Any:
 
 
 def _integral(context: FenicsxContext, form: Any) -> float:
-    """Assemble a scalar form, summed over the processes."""
+    """Assemble a scalar UFL form, summed over the processes."""
+    return _total(context, context.form(form))
+
+
+def _total(context: FenicsxContext, compiled: Any) -> float:
+    """Assemble a compiled scalar form, summed over the processes."""
     from dolfinx import fem
     from mpi4py import MPI
 
-    local = float(fem.assemble_scalar(context.form(form)))
+    local = float(fem.assemble_scalar(compiled))
     return float(context.mesh.comm.allreduce(local, op=MPI.SUM))
 
 

@@ -377,13 +377,13 @@ REFUSED = {
         },
         "linear_solver",
     ),
-    "transient": (
+    "crank_nicolson": (
         {
             "conditions": [INLET, WALLS, OUTLET],
-            "extra": "    initial: {velocity: 0 m/s, pressure: 0 Pa}",
-            "step": "{type: transient, span: {end: 1 s, step: 0.5 s}}",
+            "extra": "    initial: {velocity: 0 m/s}",
+            "step": "{type: transient, scheme: crank_nicolson, span: {end: 1 s, step: 0.5 s}}",
         },
-        "in a transient step",
+        "choose backward_euler or bdf2",
     ),
 }
 
