@@ -864,7 +864,8 @@ def cad(
     path: Annotated[
         Path,
         typer.Argument(
-            help="CAD file (STEP, IGES, BREP, STL) or mesh file (.msh, .inp, .vtk, .vtu)."
+            help="CAD file (STEP, IGES, BREP, STL) or mesh file (.msh, .inp, .bdf, .nas, "
+            ".vtk, .vtu)."
         ),
     ],
     unit: Annotated[

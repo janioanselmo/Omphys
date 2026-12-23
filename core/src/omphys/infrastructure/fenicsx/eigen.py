@@ -18,6 +18,11 @@ zero (the lowest modes, the default) the shift is a small negative number,
 free body (singular ``K``, rigid-body modes at zero) factorises without relying
 on MUMPS' handling of null pivots; the modes found are the same.
 
+A Krylov method can pass over copies of a repeated eigenvalue, which any symmetric
+body has, and return the next ones instead. So the modes found are deflated and
+the solver looks again, with the same factorisation, until what is left holds nothing nearer
+(:meth:`SlepcEigenSolver.solve`).
+
 For a second-order field (``eigenfrequency``) ``lambda = omega^2`` and the natural
 frequency is ``omega / (2 pi)``; for a first-order field (``eigenvalue``) ``lambda``
 is a decay rate in 1/s.
@@ -44,12 +49,18 @@ The modes of an ``eigenfrequency`` step of a displacement field (a vector of
 time order 2 in a unit of length) carry their participation factors and effective
 masses (:class:`ModalMasses`; ADR 0051, section 6), with the same ``M``.
 
+With periodic constraints (ADR 0052) both matrices are assembled on the constrained
+space, ``C^T K C`` and ``C^T M C`` for ``u = C w``. The target degrees of freedom
+are left with the diagonals of the Dirichlet rows, so they too give eigenvalues at
+infinity (``mu = 0`` when buckling); the modes written have them set from the source.
+
 ``slepc4py``, ``petsc4py`` and dolfinx are imported inside the functions.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -58,10 +69,11 @@ from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenReques
 from omphys.application.ports.simulation import MeshedGeometry, ModeSummary, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import FieldRank, FieldVariable, PhysicsSetup
+from omphys.domain.physics import FieldRank, FieldVariable, PhysicsSetup, Translation
 from omphys.domain.shared import Quantity
 from omphys.domain.study import Buckling, Eigenfrequency, EigenStep, Normalization, Prestress
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
+from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
 
@@ -85,6 +97,12 @@ RELATIVE_ZERO = 1e-8
 SYMMETRY_TOLERANCE = 1e-10
 """A tangent is symmetric when ``||A - A^T||_F <= SYMMETRY_TOLERANCE ||A||_F``."""
 
+NEARER = 1e-8
+"""A mode was missed if it is nearer than the last one found by this relative margin."""
+
+NOTHING_LEFT = 77
+"""PETSc's code (inconsistent data) when a search's start vector lies in the deflated space."""
+
 BUCKLING_SEARCH = 2
 """A buckling step asks SLEPc for this many times its ``modes`` (both signs of ``mu``)."""
 
@@ -99,6 +117,10 @@ class SlepcEigenSolver:
     eigenvalues of largest magnitude. The request's options are set under its
     prefix before ``setFromOptions`` and removed after the solve; the command
     line can still override any of them (``-<prefix>eps_...``).
+
+    When all the pairs asked for converge, the search is repeated in the complement of
+    their vectors for the one pair that comes next, as long as that one is nearer than
+    the last kept: it is then a missed copy of a repeated eigenvalue.
     """
 
     def solve(self, a: Any, b: Any, request: EigenRequest) -> EigenPairs:
@@ -146,16 +168,13 @@ class SlepcEigenSolver:
             try:
                 eps.setFromOptions()
                 eps.solve()
+                converged = int(eps.getConverged())
+                pairs = [_pair(eps, a, index) for index in range(min(converged, request.count))]
+                if converged >= request.count:
+                    _add_missed(eps, a, pairs)
             except (PETSc.Error, SystemError) as error:  # SystemError: raised in a callback
-                cause = getattr(error, "ierr", None) or getattr(error.__cause__, "ierr", None)
-                msg = f"the eigensolver failed (PETSc error {cause})"
+                msg = f"the eigensolver failed (PETSc error {_petsc_code(error)})"
                 raise SimulationError(msg) from error
-            converged = int(eps.getConverged())
-            pairs: list[tuple[float, Any]] = []
-            for index in range(min(converged, request.count)):
-                vector = a.createVecRight()
-                value = eps.getEigenpair(index, vector)
-                pairs.append((float(complex(value).real), vector))
         finally:
             eps.destroy()
             for name in given:
@@ -168,6 +187,73 @@ class SlepcEigenSolver:
             residuals,
             converged,
         )
+
+
+def _petsc_code(error: BaseException) -> int | None:
+    """PETSc's code of an error raised by a call or, as its cause, inside a callback."""
+    return getattr(error, "ierr", None) or getattr(error.__cause__, "ierr", None)
+
+
+def _pair(eps: Any, a: Any, index: int) -> tuple[float, Any]:
+    """Return an eigenvalue of ``eps`` and a new vector with its eigenvector."""
+    vector = a.createVecRight()
+    value = eps.getEigenpair(index, vector)
+    return float(complex(value).real), vector
+
+
+def _distance(eps: Any) -> Callable[[float], float] | None:
+    """How far an eigenvalue is, as ``eps`` ranks them after its options; ``None`` if unknown.
+
+    ``None`` too for a method other than Krylov-Schur (``-eps_type``), which may not
+    take a deflation space.
+    """
+    from slepc4py import SLEPc
+
+    if eps.getType() != SLEPc.EPS.Type.KRYLOVSCHUR:
+        return None
+    which, target = SLEPc.EPS.Which, float(complex(eps.getTarget()).real)
+    ranks: dict[Any, Callable[[float], float]] = {
+        which.TARGET_REAL: lambda value: abs(value - target),
+        which.TARGET_MAGNITUDE: lambda value: abs(value - target),
+        which.LARGEST_MAGNITUDE: lambda value: -abs(value),
+        which.SMALLEST_MAGNITUDE: abs,
+        which.LARGEST_REAL: lambda value: -value,
+        which.SMALLEST_REAL: lambda value: value,
+    }
+    return ranks.get(eps.getWhichEigenpairs())
+
+
+def _add_missed(eps: Any, a: Any, pairs: list[tuple[float, Any]]) -> None:
+    """Put in ``pairs`` the copies of repeated eigenvalues the solve passed over. Collective.
+
+    Each replaces the farthest pair. A search that finds nothing ends it.
+    """
+    from petsc4py import PETSc
+
+    distance = _distance(eps)
+    if distance is None:
+        return
+    pairs.sort(key=lambda pair: distance(pair[0]))
+    known = [vector for _, vector in pairs]
+    eps.setDimensions(1, PETSc.DECIDE, PETSc.DECIDE)
+    for _ in range(len(pairs)):
+        eps.setDeflationSpace(known)
+        try:
+            eps.solve()
+        except (PETSc.Error, SystemError) as error:
+            if _petsc_code(error) == NOTHING_LEFT:
+                return
+            raise
+        if eps.getConverged() < 1:
+            return
+        value, vector = _pair(eps, a, 0)
+        last = distance(pairs[-1][0])
+        if distance(value) >= last - NEARER * abs(last):
+            vector.destroy()
+            return
+        known.append(vector)
+        pairs[-1] = (value, vector)
+        pairs.sort(key=lambda pair: distance(pair[0]))
 
 
 def _residual(a: Any, b: Any, value: float, x: Any) -> float:
@@ -220,6 +306,8 @@ class ModeResult:
         The eigensolver settings used, for the manifest's ``engine.eigensolver``
         list (ADR 0051, section 5): problem, tolerance, iteration limit,
         options and the number of converged pairs.
+    constraint : dict, optional
+        The physics' periodic constraints, for the manifest's ``engine.constraints``.
     """
 
     files: list[Path] = field(default_factory=list)
@@ -227,6 +315,7 @@ class ModeResult:
     dofs: int = 0
     notes: list[str] = field(default_factory=list)
     settings: dict[str, Any] = field(default_factory=dict)
+    constraint: dict[str, Any] | None = None
 
 
 def solve_modes(
@@ -284,8 +373,8 @@ def solve_modes(
         For a physics with non-local terms or a nonlinear stored quantity, with
         nonlinear terms outside a buckling or prestressed step, or whose tangent
         is not symmetric; a buckling or prestressed step of a linear physics
-        without a geometric stiffness, without a previous solution, or (buckling)
-        of an unsupported body; or if the solver fails.
+        without a geometric stiffness, without a previous solution, with an
+        antiperiodic constraint, or (buckling) of an unsupported body; or if the solver fails.
     """
     import ufl
     from dolfinx import fem
@@ -317,6 +406,15 @@ def solve_modes(
         msg = (
             f"physics {label}: {_with_prestress(kind, prestressed)} needs a geometric "
             "stiffness, which its formulation does not offer"
+        )
+        raise SimulationError(msg)
+    reversing = [str(c.name) for c in model.constraints_of(label) if c.antiperiodic]
+    if about_state and reversing:
+        msg = (
+            f"physics {label}: {_with_prestress(kind, prestressed)} is not possible with the "
+            f"antiperiodic constraint {', '.join(reversing)}: the stress of the previous step "
+            "changes sign from one side to the other, and with it the geometric stiffness, so "
+            "the modes of the body do not follow the constraint; model the whole period"
         )
         raise SimulationError(msg)
     terms_of = getattr(formulation, "nonlocal_terms", None)
@@ -355,21 +453,31 @@ def solve_modes(
                 raise SimulationError(msg)
             if prestressed:
                 stiffness = forms.a + geometric
+    periodic = periodic_space(model, context, setup, forms, homogeneous=True)  # ADR 0052
+
+    def assembled(form: Any, diagonal: float) -> Any:
+        """Assemble a form; ``diagonal`` on the prescribed rows and those of the targets."""
+        if periodic is not None:
+            assembly = ConstrainedAssembly(periodic)
+            return assembly.assemble_matrix(context.form(form), forms.bcs, diagonal)
+        matrix = assemble_matrix(context.form(form), bcs=forms.bcs, diag=diagonal)
+        matrix.assemble()
+        return matrix
+
     if buckling:
-        a = assemble_matrix(context.form(geometric), bcs=forms.bcs, diag=0.0)  # K_sigma
-        a.assemble()
-        b = assemble_matrix(context.form(stiffness), bcs=forms.bcs, diag=1.0)  # K
-        b.assemble()
+        a = assembled(geometric, 0.0)  # K_sigma
+        b = assembled(stiffness, 1.0)  # K
     else:
-        a = assemble_matrix(context.form(stiffness), bcs=forms.bcs, diag=1.0)  # K
-        a.assemble()
+        a = assembled(stiffness, 1.0)  # K
         m = formulation.mass(context, setup, forms.space)
-        b = assemble_matrix(context.form(m), bcs=forms.bcs, diag=0.0)  # M
-        b.assemble()
+        b = assembled(m, 0.0)  # M
     if nonlinear:  # the tangents: K_sigma and K of a buckling step, K otherwise
         for matrix in (a, b) if buckling else (a,):
             _require_symmetric(matrix, label, kind)
     result = ModeResult()
+    if periodic is not None:
+        result.constraint = periodic.entry
+        result.notes.extend(periodic.notes)
     try:
         settings = step.eigensolver
         if buckling:
@@ -424,13 +532,32 @@ def solve_modes(
         mode = fem.Function(forms.space, name=forms.field_name)
         modal = None
         if isinstance(step, Eigenfrequency) and has_modal_mass(variable):
-            modal = ModalMasses(context, forms.space, m, b)
+            if all(
+                isinstance(c.transform, Translation) and not c.antiperiodic
+                for c in model.constraints_of(label)
+            ):
+                modal = ModalMasses(context, forms.space, m, b)
+            else:
+                result.notes.append(
+                    f"physics {label}: no participation factors nor effective masses with a "
+                    "rotated or antiperiodic constraint (a rigid translation does not satisfy it, "
+                    "and the mass of the part modelled is not that of the whole body)"
+                )
         with FieldOutput(
             output_dir, stem, forms.space, forms.field_name, model.output.formats
         ) as output:
             for number, (value, vector, residual) in enumerate(found, start=1):
-                normalise_mode(vector, b, step.normalization)
-                vector.copy(mode.x.petsc_vec)
+                if periodic is None:
+                    normalise_mode(vector, b, step.normalization)
+                    vector.copy(mode.x.petsc_vec)
+                else:
+                    whole = fem.Function(periodic.space)
+                    owned = vector.getLocalSize()
+                    whole.x.array[:owned] = vector.array_r
+                    whole.x.scatter_forward()
+                    periodic.complete(whole, offset=False)  # the targets, from the source
+                    mode.x.array[:owned] = whole.x.array[:owned]
+                    normalise_mode(vector, b, step.normalization, mode.x.array[:owned])
                 mode.x.scatter_forward()
                 output.write(mode, float(number))
                 result.modes.append(
@@ -581,13 +708,22 @@ def _load_factors(pairs: EigenPairs, modes: int) -> list[tuple[float, Any, float
     return positive + reversed_[:modes]
 
 
-def normalise_mode(vector: Any, matrix: Any, normalization: Normalization) -> None:
+def normalise_mode(
+    vector: Any, matrix: Any, normalization: Normalization, whole: Any = None
+) -> None:
     """Scale a mode: ``phi^T B phi = 1`` or largest value 1; largest value positive.
 
     ``matrix`` is ``B`` of the problem: the mass ``M`` (``normalization`` mass)
     or the stiffness ``K`` of a buckling step (``normalization`` stiffness).
+    With periodic constraints ``whole`` is the array of the mode with its target values
+    (zero in ``vector``), whose largest value counts; it is scaled alike.
     """
     from mpi4py import MPI
+
+    def scale(factor: float) -> None:
+        vector.scale(factor)
+        if whole is not None:
+            whole[:] *= factor
 
     comm = vector.getComm().tompi4py()
     if normalization in (Normalization.MASS, Normalization.STIFFNESS):
@@ -596,14 +732,15 @@ def normalise_mode(vector: Any, matrix: Any, normalization: Normalization) -> No
         size = math.sqrt(max(float(vector.dot(product)), 0.0))
         product.destroy()
     else:
-        size = float(vector.norm(_infinity()))
+        values = vector.array_r if whole is None else whole
+        size = comm.allreduce(float(abs(values).max(initial=0.0)), op=MPI.MAX)
     if size > 0:
-        vector.scale(1 / size)
-    local = vector.array_r
+        scale(1 / size)
+    local = vector.array_r if whole is None else whole
     high = comm.allreduce(float(local.max(initial=-math.inf)), op=MPI.MAX)
     low = comm.allreduce(float(local.min(initial=math.inf)), op=MPI.MIN)
     if -low > high:
-        vector.scale(-1.0)
+        scale(-1.0)
 
 
 MASS_UNITS = {
@@ -713,10 +850,3 @@ class ModalMasses:
         for product in self.products:
             product.destroy()
         self.products.clear()
-
-
-def _infinity() -> Any:
-    """PETSc's maximum norm type."""
-    from petsc4py import PETSc
-
-    return PETSc.NormType.NORM_INFINITY

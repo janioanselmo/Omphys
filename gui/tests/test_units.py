@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 from omphys_gui.model.units import (
     SplitQuantity,
     convert,
@@ -38,3 +44,21 @@ def test_unit_choices() -> None:
     assert unit_choices("") == ("",)
     assert unit_choices("not_a_unit") == ("not_a_unit",)
     assert display_unit("kg/m**3") == "kg/m^3"
+
+
+def test_the_units_come_from_the_cache_without_the_rest_of_omphys(tmp_path: Path) -> None:
+    """Building pint's registry takes about a second; the API's import, more."""
+    code = (
+        "import json, sys; from omphys_gui.model import units; "
+        "print(json.dumps([units.convert('25', 'degC', 'K'), str(units._registry().cache_folder), "
+        "'omphys.interfaces.api' in sys.modules]))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "OMPHYS_UNIT_CACHE": str(tmp_path)},
+    )
+    converted, folder, api = json.loads(done.stdout)
+    assert converted == "298.15" and Path(folder).parent == tmp_path and not api
