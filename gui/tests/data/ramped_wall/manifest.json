@@ -1,0 +1,106 @@
+{
+  "omphys_version": "1.0.0",
+  "provenance": {
+    "core": {
+      "distribution": "omphys",
+      "version": "1.0.0"
+    },
+    "modules": [
+      {
+        "distribution": "omphys-heat",
+        "version": "1.0.0",
+        "provides": [
+          "heat_transfer"
+        ]
+      }
+    ]
+  },
+  "model": {
+    "name": "ramped_wall",
+    "file": "/tmp/tmp4qi53s8k/model.yaml",
+    "sha256": "cf6ee157fe3d11500ccadf24addde1e17d6d814f0226cf8b9ffae54901355470"
+  },
+  "started": "2026-12-23T14:50:56.057082+00:00",
+  "finished": "2026-12-23T14:50:58.861315+00:00",
+  "elapsed_s": 2.804,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 20,
+    "vertices": 21
+  },
+  "physics": {
+    "heat": {
+      "type": "heat_transfer",
+      "discretization": {
+        "degree": 1
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 21,
+    "solve_s": 2.791,
+    "time_steps": 20
+  },
+  "fields": [
+    {
+      "physics": "heat",
+      "name": "temperature",
+      "unit": "K",
+      "min": 338.7055586301911,
+      "max": 343.15,
+      "time": 600.0
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "heating",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "front_face",
+      "unit": "W/m^2",
+      "value": -6666.661270177362,
+      "time": 585.0
+    },
+    {
+      "study": "heating",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "back_face",
+      "unit": "W/m^2",
+      "value": 0.0,
+      "time": 585.0
+    }
+  ],
+  "files": [
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat.pvd",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000000.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000000.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000001.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000001.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000002.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000002.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000003.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000003.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000004.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000004.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000005.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000005.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000006.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000006.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000007.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000007.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000008.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000008.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000009.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000009.vtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat000010.pvtu",
+    "/tmp/tmp4qi53s8k/results/ramped_wall/heating_heat_p0_000010.vtu"
+  ]
+}

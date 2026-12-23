@@ -831,7 +831,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
+| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which in stationary steps gets the rigid-body motions of a solid's displacement as near-null space; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
@@ -2081,7 +2081,7 @@ couplings:
 
 | Coupling | Roles (field) | Reads | Writes | Reports |
 | --- | --- | --- | --- | --- |
-| `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total |
+| `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total, at every output instant of a transient step |
 | `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
 
 `joule_heating` takes the optional `duty_factor` D (dimensionless, in [0, 1], 1 by

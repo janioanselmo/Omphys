@@ -673,6 +673,29 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   rectangle with a physics and no material or study is previewed with its region and
   boundary; a box primitive in a model with only `geometry` shows in the 3D view. Not done:
   locating the adapter's problems (a later change, for every preview).
+- **M2 PR 11 (2026-12-23):** the results reader and field view, in a *Results* tab beside the
+  geometry view: opened by itself when a run ends, or from *Run → Open results*. The index of a
+  run (`omphys_gui.model.results`, standard library only) comes from `manifest.json` and the
+  headers of the `.pvd` and `.pvtu` files; `omphys_gui.view3d.results` (PyVista, no Qt) loads one
+  frame, cuts, deforms and draws it. **Format:** the VTK collections of §7. XDMF cannot be read
+  here: the `vtk` 9.7 wheel of PyPI has `vtkIOXdmf2` and no Xdmf3 module, and the Xdmf2 reader
+  crashes on dolfinx's files; so the "later addition" of §7 needs another build of VTK, or a
+  reader of the HDF5 file. Chosen here: `vtk` is added to `output.formats` **in the
+  model itself**, visibly (log, YAML tab, saved), and not in a hidden copy, so the manifest's
+  file name and fingerprint are those of the user's model; a menu switch turns it off, and
+  `formats: []` and sweeps are left alone. The manifest does not say which study step an entry of
+  `fields` belongs to: the n-th entry of a field is matched to its n-th collection, and no range
+  is shown when the counts differ. A field is deformed by the displacement of its own step,
+  sampled at its points when they differ (a field that jumps). The section goes through the
+  original geometry, before the deformation; the colours span the whole frame. Frames are read
+  in a worker thread, the last 8 kept: the engine writes VTK as text, and 426 000 tetrahedra took
+  15 s to read (on a loaded machine) while the main thread never stopped for more than 0.2 s. **Tests:** four small
+  results of real runs (`gui/tests/data`, made by `make_results.py`), whose values are checked
+  against their manifests, and an image of `heated_plate` compared with a reference after
+  averaging blocks of 8 x 8 pixels (drivers and fonts differ), with a clipped and a mirrored plate
+  that must fail. For PR 12 and 13: `RunResults.manifest` keeps the probe, boundary and mode
+  tables, and `load_frame` works without a plotter. **Not yet:** a colour range fixed over all the
+  instants (with the animation), other units than SI on the colour bar.
 
 ## References
 

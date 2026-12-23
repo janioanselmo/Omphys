@@ -1,0 +1,449 @@
+"""Read the results folder of a finished run (ADR 0036 §7): what there is to show, not the arrays.
+
+:func:`open_results` reads ``manifest.json`` and the VTK collections (``.pvd``, ``.pvtu``) the
+engine wrote and returns a :class:`RunResults`: one :class:`ResultField` per study step, physics
+and field, with its unit and range from the manifest and its instants (or eigenmodes) as
+:class:`Frame` objects. Only the small XML headers are read; ``omphys_gui.view3d.results``
+loads the arrays of one frame when it is shown.
+
+The fields come from the VTK files and not from XDMF, although XDMF is the engine's default:
+the ``vtk`` wheels of PyPI carry no Xdmf3 reader, and their Xdmf2 reader fails on the files
+dolfinx writes. :func:`request_vtk` adds ``vtk`` to a model's ``output.formats`` before a run.
+
+No toolkit and no VTK here. The manifest's other tables (probes, boundary quantities, modes)
+stay reachable through :attr:`RunResults.manifest`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import xml.etree.ElementTree as ET
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.units import display_unit
+
+MANIFEST_FILE = "manifest.json"
+SWEEP_FILE = "sweep.json"
+
+_STEP = re.compile(r"^(?P<study>.+)_step(?P<step>\d+)$")
+_RATES = {"velocity": "/s", "acceleration": "/s^2"}
+"""Fields a dynamic step writes without a manifest entry: the solved field's unit, over time."""
+
+
+class ResultsError(ValueError):
+    """Results that cannot be read, with the reason for the user."""
+
+
+@dataclass(frozen=True, slots=True)
+class Frame:
+    """One instant (or eigenmode) of a field.
+
+    Parameters
+    ----------
+    value : float
+        The time in s; the mode's number for an eigenvalue step.
+    file : Path
+        The ``.pvtu`` (or ``.vtu``) file.
+    label : str
+        What to call it (``t = 60 s``, ``mode 1: 40.8 Hz``, ``steady``).
+    """
+
+    value: float
+    file: Path
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResultField:
+    """A field of one physics in one study step.
+
+    Parameters
+    ----------
+    stem : str
+        Name of its files without suffix (``steady_heat``); unique in a run.
+    study : str
+        The study's name.
+    step : int
+        The step in the study, from 1.
+    physics : str
+        The physics' label.
+    name : str
+        The field's name, also the name of the array in the files.
+    unit : str
+        SI unit (``""`` for none, or for an unknown one).
+    components : int
+        1 for a scalar; the components in the file for a vector (VTK pads 2D vectors to 3).
+    frames : tuple of Frame
+        The instants or modes, in order.
+    modes : bool, optional
+        Whether the frames are mode shapes, whose size has no meaning.
+    minimum, maximum : float or None, optional
+        The manifest's range over all components, at the step's last instant.
+    """
+
+    stem: str
+    study: str
+    step: int
+    physics: str
+    name: str
+    unit: str
+    components: int
+    frames: tuple[Frame, ...]
+    modes: bool = False
+    minimum: float | None = None
+    maximum: float | None = None
+
+    @property
+    def vector(self) -> bool:
+        """Whether the field has components."""
+        return self.components > 1
+
+    @property
+    def warps(self) -> bool:
+        """Whether the field can deform the geometry: a displacement in m, or its mode."""
+        return self.vector and (self.unit == "m" or (self.modes and self.name == "displacement"))
+
+    def title(self, component: int | None = None) -> str:
+        """Return the title of the colour bar: the field, the component and the unit."""
+        text = self.name.replace("_", " ")
+        if self.vector:
+            text = f"{text} magnitude" if component is None else f"{text} {'xyz'[component]}"
+        if self.modes:
+            return f"{text} (mode shape, any scale)"
+        return f"{text} ({display_unit(self.unit)})" if self.unit else text
+
+
+@dataclass(frozen=True, slots=True)
+class RunResults:
+    """What a run wrote.
+
+    Parameters
+    ----------
+    folder : Path
+        The results folder.
+    manifest : dict
+        ``manifest.json``.
+    fields : tuple of ResultField
+        The fields that can be shown, in the order the run wrote them.
+    notes : tuple of str
+        What could not be read, and why there is nothing to show.
+    """
+
+    folder: Path
+    manifest: dict[str, Any]
+    fields: tuple[ResultField, ...]
+    notes: tuple[str, ...] = ()
+
+    @property
+    def model(self) -> str:
+        """The model's name."""
+        return str(_mapping(self.manifest.get("model")).get("name") or self.folder.name)
+
+    def label(self, field: ResultField) -> str:
+        """Return a field's name for a list, with only what tells it from the others."""
+        text = f"{field.physics}: {field.name}"
+        studies = {f.study for f in self.fields}
+        steps = {f.step for f in self.fields if f.study == field.study}
+        where = [field.study] if len(studies) > 1 else []
+        if len(steps) > 1:
+            where.append(f"step {field.step}")
+        return f"{text} ({', '.join(where)})" if where else text
+
+    def displacement_for(self, field: ResultField) -> ResultField | None:
+        """Return the displacement that can deform the geometry a field is shown on.
+
+        The field itself when it is one, else the first of the same study step with the same
+        instants; ``None`` when there is none.
+        """
+        if field.warps:
+            return field
+        values = [f.value for f in field.frames]
+        for other in self.fields:
+            if (
+                other.warps
+                and (other.study, other.step) == (field.study, field.step)
+                and [f.value for f in other.frames] == values
+            ):
+                return other
+        return None
+
+
+def open_results(path: str | Path) -> RunResults:
+    """Read what a run wrote.
+
+    Parameters
+    ----------
+    path : str or Path
+        The run's ``manifest.json`` or its results folder. The files are looked up in that
+        folder, so results moved or copied from another machine open too.
+
+    Raises
+    ------
+    ResultsError
+        If there is no readable manifest there.
+    """
+    file = Path(path)
+    if file.is_dir():
+        file = file / MANIFEST_FILE
+        if not file.is_file() and (file.parent / SWEEP_FILE).is_file():
+            file = file.parent / SWEEP_FILE
+    if file.name == SWEEP_FILE:
+        raise ResultsError(
+            f"{file} is a sweep's summary: open the {MANIFEST_FILE} of one of its points"
+        )
+    try:
+        manifest = json.loads(file.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise ResultsError(f"no run manifest at {file}: {error.strerror or error}") from error
+    except ValueError as error:
+        raise ResultsError(f"{file} is not valid JSON: {error}") from error
+    if not isinstance(manifest, dict):
+        raise ResultsError(f"{file} does not hold a run manifest")
+    fields, notes = _fields(file.parent, manifest)
+    if not fields and not notes:
+        notes.append(_nothing(manifest))
+    return RunResults(file.parent, manifest, tuple(fields), tuple(notes))
+
+
+def request_vtk(document: ModelDocument) -> bool:
+    """Add ``vtk`` to the model's ``output.formats`` if a run would not write it.
+
+    The formats already there stay (XDMF, the default, when the model names none). An empty
+    list is left alone: it says that no field files are wanted.
+
+    Returns
+    -------
+    bool
+        Whether the document changed.
+
+    Raises
+    ------
+    DocumentError
+        If ``output`` is not a section.
+    """
+    output = document.value(("output",))
+    formats = document.value(("output", "formats"))
+    if formats is None:
+        wanted = _flow(["xdmf", "vtk"])
+        if output is None:  # no section, or an empty one
+            section = CommentedMap({"formats": wanted})
+            section.fa.set_flow_style()
+            document.set_value(("output",), section)
+        else:
+            document.set_value(("output", "formats"), wanted)
+        return True
+    if isinstance(formats, str):
+        if formats == "vtk":
+            return False
+        document.set_value(("output", "formats"), _flow([formats, "vtk"]))
+        return True
+    if not isinstance(formats, Sequence) or not formats or "vtk" in formats:
+        return False
+    document.set_value(("output", "formats", len(formats)), "vtk")
+    return True
+
+
+def _flow(items: list[str]) -> CommentedSeq:
+    sequence = CommentedSeq(items)
+    sequence.fa.set_flow_style()
+    return sequence
+
+
+def _nothing(manifest: Mapping[str, Any]) -> str:
+    if any(_stem(name).suffix == ".xdmf" for name in manifest.get("files") or ()):
+        return (
+            "The run wrote its fields as XDMF only, which the GUI does not read: add vtk to "
+            "output.formats and run again (Run, Write VTK files for the results view, does it), "
+            "or open them in ParaView."
+        )
+    return "The run wrote no field files."
+
+
+def _mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _stem(name: Any) -> Path:
+    """Return the file name of a path the engine wrote, whatever system it ran on."""
+    return Path(str(name).replace("\\", "/").rsplit("/", 1)[-1])
+
+
+def _fields(folder: Path, manifest: Mapping[str, Any]) -> tuple[list[ResultField], list[str]]:
+    names = [_stem(n).name for n in manifest.get("files") or () if _stem(n).suffix == ".pvd"]
+    entries = [_mapping(e) for e in manifest.get("fields") or ()]
+    modes: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for mode in manifest.get("modes") or ():
+        modes[_stem(_mapping(mode).get("file", "")).stem].append(_mapping(mode))
+    known = {(str(e.get("physics")), str(e.get("name"))) for e in entries}
+    known |= {(str(m.get("physics")), str(m.get("field"))) for ms in modes.values() for m in ms}
+    labels = [str(label) for label in _mapping(manifest.get("physics"))]
+
+    found: list[ResultField] = []
+    notes: list[str] = []
+    for name in dict.fromkeys(names):
+        pvd = folder / name
+        try:
+            frames = _frames(pvd, modes.get(pvd.stem, []))
+            if not frames:
+                raise ResultsError(f"{name} lists no instant")
+            array, components = _array(frames[0].file)
+        except ResultsError as error:
+            notes.append(str(error))
+            continue
+        where, physics = _place(pvd.stem, array, labels, known)
+        match = _STEP.match(where)
+        found.append(
+            ResultField(
+                stem=pvd.stem,
+                study=match["study"] if match else where,
+                step=int(match["step"]) if match else 1,
+                physics=physics,
+                name=array,
+                unit="",
+                components=components,
+                frames=frames,
+                modes=pvd.stem in modes,
+            )
+        )
+    return _with_manifest(found, entries), notes
+
+
+def _with_manifest(
+    fields: list[ResultField], entries: Sequence[Mapping[str, Any]]
+) -> list[ResultField]:
+    """Give the fields their units and ranges.
+
+    The manifest's entries name the physics and the field but not the step; both lists follow
+    the order of the steps, so the n-th entry of a field is its n-th collection.
+    """
+    by_field: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
+    for entry in entries:
+        by_field[str(entry.get("physics")), str(entry.get("name"))].append(entry)
+    count: dict[tuple[str, str], int] = defaultdict(int)
+    for field in fields:
+        if not field.modes:
+            count[field.physics, field.name] += 1
+    seen: dict[tuple[str, str], int] = defaultdict(int)
+    done: list[ResultField] = []
+    for field in fields:
+        key = field.physics, field.name
+        own = by_field.get(key, [])
+        if field.modes or not own:
+            done.append(field)
+            continue
+        unit = str(own[0].get("unit") or "")
+        if len(own) != count[key]:  # some step's files are missing: no telling which
+            done.append(replace(field, unit=unit))
+            continue
+        entry = own[seen[key]]
+        seen[key] += 1
+        done.append(
+            replace(
+                field,
+                unit=unit,
+                minimum=_float(entry.get("min")),
+                maximum=_float(entry.get("max")),
+            )
+        )
+    return [_rate_unit(field, done) for field in done]
+
+
+def _rate_unit(field: ResultField, fields: Sequence[ResultField]) -> ResultField:
+    if field.unit or field.modes or field.name not in _RATES:
+        return field
+    stem = field.stem.removesuffix(f"_{field.name}")
+    solved = next((f for f in fields if f.stem == stem and f.unit), None)
+    return replace(field, unit=solved.unit + _RATES[field.name]) if solved else field
+
+
+def _float(value: Any) -> float | None:
+    return float(value) if isinstance(value, int | float) else None
+
+
+def _place(
+    stem: str, array: str, labels: Sequence[str], known: set[tuple[str, str]]
+) -> tuple[str, str]:
+    """Split a stem ``<study>[_step<n>]_<physics>[_<field>]`` into its start and the physics."""
+    options = [
+        (stem.removesuffix(end), label)
+        for label in labels
+        for end in (f"_{label}_{array}", f"_{label}")
+        if stem.endswith(end) and stem != end
+    ]
+    if not options:
+        return stem, ""
+    # A label may end like another one: take one the manifest knows with this field, the
+    # longest label first.
+    return max(options, key=lambda o: ((o[1], array) in known, len(o[1])))
+
+
+def _parse(path: Path) -> ET.Element:
+    try:
+        return ET.parse(path).getroot()
+    except FileNotFoundError as error:
+        raise ResultsError(f"{path.name} is missing from {path.parent}") from error
+    except (OSError, ET.ParseError) as error:
+        raise ResultsError(f"cannot read {path.name}: {error}") from error
+
+
+def _frames(pvd: Path, modes: Sequence[Mapping[str, Any]]) -> tuple[Frame, ...]:
+    root = _parse(pvd)
+    if root.get("type") != "Collection":
+        raise ResultsError(f"{pvd.name} is not a VTK collection")
+    items = sorted(
+        (float(item.get("timestep") or 0.0), str(item.get("file")))
+        for item in root.iter("DataSet")
+        if item.get("file")
+    )
+    by_number = {m.get("mode"): m for m in modes}
+    frames = []
+    for value, name in items:
+        if modes:
+            label = _mode_label(int(value), by_number.get(int(value), {}))
+        elif len(items) == 1 and value == 0.0:
+            label = "steady"
+        else:
+            label = f"t = {value:.6g} s"
+        frames.append(Frame(value, pvd.parent / name, label))
+    return tuple(frames)
+
+
+def _mode_label(number: int, mode: Mapping[str, Any]) -> str:
+    text = f"mode {number}"
+    for key, unit in (("frequency", " Hz"), ("load_factor", ""), ("decay_rate", " 1/s")):
+        value = _float(mode.get(key))
+        if value is not None:
+            what = "load factor " if key == "load_factor" else ""
+            text += f": {what}{value:.4g}{unit}"
+            break
+    return f"{text} ({mode['flag']})" if mode.get("flag") else text
+
+
+def missing_files(frame: Frame) -> tuple[Path, ...]:
+    """Return the files of a frame that are not there: its own, or the pieces it lists."""
+    if not frame.file.is_file():
+        return (frame.file,)
+    if frame.file.suffix != ".pvtu":
+        return ()
+    pieces = (frame.file.parent / str(p.get("Source")) for p in _parse(frame.file).iter("Piece"))
+    return tuple(piece for piece in pieces if not piece.is_file())
+
+
+def _array(file: Path) -> tuple[str, int]:
+    """Return the name and the components of the field in a ``.pvtu`` or ``.vtu`` file."""
+    root = _parse(file)
+    for tag in ("PPointData", "PointData", "PCellData", "CellData"):
+        for data in root.iter(tag):
+            for array in (*data.iter("PDataArray"), *data.iter("DataArray")):
+                name = array.get("Name", "")
+                if name and not name.startswith("vtk"):
+                    return name, int(array.get("NumberOfComponents") or 1)
+    raise ResultsError(f"{file.name} holds no field")

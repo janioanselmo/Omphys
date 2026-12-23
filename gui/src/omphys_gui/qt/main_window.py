@@ -55,6 +55,7 @@ from omphys_gui.model.geometry import (
 )
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.outline import OutlineNode, find, outline
+from omphys_gui.model.results import ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, RunProgress, runner_config
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.validation import Finding, Severity, ValidationResult, node_marks
@@ -69,6 +70,7 @@ from omphys_gui.qt.panels import (
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.workers import PreviewWorker, SchemaLoader, ValidationWorker
+from omphys_gui.view3d.results_widget import ResultsView
 from omphys_gui.view3d.widget import GeometryView
 from omphys_runner import OutputLine, RunOutcome, engine_file
 from omphys_runner.progress import ProgressEvent, RunError, RunWarning
@@ -92,6 +94,8 @@ PREVIEW_DEBOUNCE_MS = 800
 """Wait after the last change of the geometry, mesh or parameters before a new preview."""
 
 MODEL_FILTER = "Omphys model (*.yaml *.yml);;All files (*)"
+
+RESULTS_FILTER = "Run manifest (manifest.json);;All files (*)"
 
 
 class MainWindow(QMainWindow):
@@ -152,6 +156,7 @@ class MainWindow(QMainWindow):
         self.run_progress = RunProgress()
         self.last_outcome: RunOutcome | None = None
         self._run_active = False
+        self._run_document: ModelDocument | None = None
         self._runner = RunWorker(self)
         self._runner.item.connect(self._run_item)
         self._runner.finished.connect(self._run_finished)
@@ -186,7 +191,12 @@ class MainWindow(QMainWindow):
         self.view.preview_requested.connect(self.update_preview)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         splitter.addWidget(self.tabs)
-        splitter.addWidget(self.view)
+        self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
+        self.results_view.open_requested.connect(self.open_results)
+        self.view_tabs = QTabWidget(self)
+        self.view_tabs.addTab(self.view, self.tr("Geometry vie&w"))
+        self.view_tabs.addTab(self.results_view, self.tr("Resu&lts"))
+        splitter.addWidget(self.view_tabs)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
         self.setCentralWidget(splitter)
@@ -397,8 +407,10 @@ class MainWindow(QMainWindow):
         return True
 
     def set_document(self, document: ModelDocument) -> None:
-        """Show another model."""
+        """Show another model (and no longer the results of the one before)."""
         self._document = document
+        self.results_view.clear()
+        self.view_tabs.setCurrentWidget(self.view)
         self._selected = ()
         self._preview_key = None
         self._show_document()
@@ -658,6 +670,19 @@ class MainWindow(QMainWindow):
         engine_action.triggered.connect(self.edit_engine_settings)
         for action in (self.run_action, self.abort_action):
             run_menu.addAction(action)
+        run_menu.addSeparator()
+        self.results_action = QAction(self.tr("&Open results..."), self)
+        self.results_action.setShortcut(QKeySequence("Ctrl+R"))
+        self.results_action.triggered.connect(lambda _checked=False: self.open_results())
+        run_menu.addAction(self.results_action)
+        self.vtk_action = QAction(self.tr("Write &VTK files for the results view"), self)
+        self.vtk_action.setCheckable(True)
+        self.vtk_action.setChecked(_setting_on(VTK_KEY))
+        self.vtk_action.setToolTip(
+            self.tr("Before a run, add vtk to the model's output.formats if it is not there")
+        )
+        self.vtk_action.toggled.connect(lambda on: QSettings().setValue(VTK_KEY, on))
+        run_menu.addAction(self.vtk_action)
         run_menu.addSeparator()
         run_menu.addAction(engine_action)
         toolbar = self.addToolBar(self.tr("Run"))
@@ -967,6 +992,9 @@ class MainWindow(QMainWindow):
             self.problems_dock.raise_()
             self.report_error(self.tr("The model has errors: fix them before running it."))
             return False
+        sweep = self._document.value(("sweep",)) is not None
+        if not sweep and self.vtk_action.isChecked():
+            self._request_vtk()
         if (self._document.path is None or self._document.modified) and not self.save():
             return False
         self.run_progress = RunProgress()
@@ -979,7 +1007,7 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Engine file ignored: {0}").format(error))
             engine = None
         config = runner_config(self.engine_settings, engine)
-        arguments = model_arguments(path, sweep=self._document.value(("sweep",)) is not None)
+        arguments = model_arguments(path, sweep=sweep)
         try:
             command = self._runner.start(
                 config,
@@ -992,6 +1020,8 @@ class MainWindow(QMainWindow):
             self.report_error(self.tr("Cannot start the engine: {0}").format(error))
             return False
         self._run_active = True
+        self._run_document = self._document
+        self.results_view.prepare_graphics()  # the OpenGL check runs beside the engine
         self.log.write("$ " + " ".join(command))
         self.log_dock.raise_()
         self.run_action.setEnabled(False)
@@ -1000,6 +1030,19 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(True)
         self.run_label.setText(self.tr("starting the engine..."))
         return True
+
+    def _request_vtk(self) -> None:
+        """Make the run write the files the results view reads (ADR 0036 §7)."""
+        try:
+            changed = request_vtk(self._document)
+        except DocumentError as error:
+            self.log.write(str(error))
+            return
+        if changed:
+            self.log.write(
+                self.tr("Added vtk to the model's output.formats, for the results view.")
+            )
+            self._document_changed()
 
     def abort_run(self) -> None:
         """Stop the run and the whole process tree."""
@@ -1039,6 +1082,8 @@ class MainWindow(QMainWindow):
             where = outcome.manifest or outcome.output_dir or ""
             self.log.write(self.tr("Finished: {0}").format(where))
             self.run_label.setText(self.tr("finished"))
+            if outcome.manifest and self._run_document is self._document:
+                self._show_results(Path(outcome.manifest))
         elif self._runner.cancelled or outcome.process.cancelled:
             self.log.write(self.tr("Run aborted."))
             self.run_label.setText(self.tr("aborted"))
@@ -1048,6 +1093,41 @@ class MainWindow(QMainWindow):
             code = outcome.process.code
             self.log.write(self.tr("Run failed (exit code {0}).").format(code))
             self.run_label.setText(self.tr("failed"))
+
+    # ------------------------------------------------------------------ results
+    def open_results(self, path: str | Path | None = None) -> bool:
+        """Show the results of a run, asking for its manifest when ``path`` is ``None``."""
+        if path is None:
+            path = self.ask_results_path()
+            if path is None:
+                return False
+        problem = self._show_results(Path(path))
+        if problem:
+            self.report_error(problem)
+        return not problem
+
+    def ask_results_path(self) -> Path | None:
+        """Ask for the manifest of a run (a dialog; tests replace it)."""
+        base = self._document.base_folder
+        folders = (base / "results" / self._document.title, base / "results", base)
+        start = next((f for f in folders if f.is_dir()), base)
+        name, _ = QFileDialog.getOpenFileName(
+            self, self.tr("Open results"), str(start), self.tr(RESULTS_FILTER)
+        )
+        return Path(name) if name else None
+
+    def _show_results(self, path: Path) -> str:
+        """Show the results in ``path``; return why they cannot be shown, or ``""``."""
+        try:
+            self.view_tabs.setCurrentWidget(self.results_view)
+            results = self.results_view.open(path)
+        except ResultsError as error:
+            self.log.write(self.tr("Results: {0}").format(error))
+            return str(error)
+        self.log.write(self.tr("Results of {0}: {1}").format(results.model, results.folder))
+        for note in results.notes:
+            self.log.write(self.tr("Results: {0}").format(note))
+        return ""
 
     def _run_failed(self, message: str) -> None:
         self._run_ended()
@@ -1073,6 +1153,7 @@ class MainWindow(QMainWindow):
                 self._validator.shutdown()
             self._previewer.shutdown()
             self.view.close_view()
+            self.results_view.close_view()
             event.accept()
         else:
             event.ignore()
@@ -1093,6 +1174,14 @@ def _item(node: OutlineNode) -> QStandardItem:
 
 SETTINGS_KEY = "engine"
 """Key of the engine settings in the GUI's settings store (QSettings)."""
+
+
+VTK_KEY = "results/write_vtk"
+"""Key of the choice to add ``vtk`` to a model's output formats before a run (on by default)."""
+
+
+def _setting_on(key: str) -> bool:
+    return str(QSettings().value(key, "true")).lower() == "true"
 
 
 def _load_engine_settings() -> EngineSettings:
