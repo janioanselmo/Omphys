@@ -639,7 +639,7 @@ state_variables:
     physics: heat
     rate: "20[1/s]*((temperature - 300[K])/1[K] - cure)"
     initial: 0
-    coupling: {coupling}
+    coupling: {coupling}{degree}
 """
 
 
@@ -660,18 +660,32 @@ def test_a_repeated_window_does_not_count_in_the_balance_of_an_exchange(
     publish: Callable[[Loopback], None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The warning of an exchange that is not conserved (ADR 0042) sees accepted windows only."""
+    """The warning of an exchange that is not conserved (ADR 0042) sees accepted windows only.
+
+    Explicit: the balance of the last steps. Implicit: the part lost because the variable is
+    kept at nodes, here one per cell under a P2 temperature and a rate that is not linear, so
+    that there is something to count twice.
+    """
     from mpi4py import MPI
 
     from omphys.infrastructure.fenicsx.user_state import UserStateVariable
 
     allowed = 0.0 if MPI.COMM_WORLD.size == 1 else 1e-9
     condition, reads = CONDITIONS["neumann"]
+    eliminated = coupling == "implicit"
+    extra = EXCHANGE.format(coupling=coupling, degree="\n    degree: 0" if eliminated else "")
+    if eliminated:
+        linear, squared = (
+            "((temperature - 300[K])/1[K] - cure)",
+            "(((temperature - 300[K])/10[K])^2 - cure)",
+        )
+        assert linear in extra
+        extra = extra.replace(linear, squared)
     text = PLATE.format(
         name="exchange",
         condition=condition,
         other=COOLED,
-        extra=EXCHANGE.format(coupling=coupling),
+        extra=extra,
         scheme=scheme,
         adaptive=", adaptive: {tolerance: 1e-3}" if adaptive else "",
     )
@@ -681,7 +695,9 @@ def test_a_repeated_window_does_not_count_in_the_balance_of_an_exchange(
     plain = UserStateVariable.finish
 
     def finish(self: Any) -> None:
-        balances.append((self.unbalanced.copy(), self.worst, self.largest, self.startup))
+        assert self.eliminated is eliminated
+        gained = self.defect if eliminated else self.unbalanced.copy()
+        balances.append((gained, self.worst, self.largest, self.startup))
         plain(self)
 
     monkeypatch.setattr(UserStateVariable, "finish", finish)
@@ -692,7 +708,8 @@ def test_a_repeated_window_does_not_count_in_the_balance_of_an_exchange(
         warned.append([n for n in run.info.get("notes", ()) if "not conserved" in n])
     assert len(warned[0]) == 1
     assert warned[1] == warned[0]
+    assert all(worst > 1e-6 * largest for _, worst, largest, _ in balances)
     (gained, *straight), (gained_again, *repeated) = balances
     assert gained_again == pytest.approx(gained, rel=allowed, abs=allowed)
     assert repeated == pytest.approx(straight, rel=allowed, abs=allowed)
-    assert straight[-1] == 0  # the start-up steps were taken once
+    assert eliminated or straight[-1] == 0  # the start-up steps were taken once

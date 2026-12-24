@@ -359,6 +359,82 @@ def test_a_coupled_group_with_contacts(scheme: str, write_model: Write, shared_d
         assert 0.5 * (given - left[3] - right[3]) == pytest.approx(change, abs=1e-6 * stored[20.0])
 
 
+EXCHANGE = """\
+schema_version: 1
+name: exchange
+geometry:
+  space: 1d
+  regions: [plate]
+  boundaries: [start, end]
+  source: {primitive: interval, layers: {plate: 1 m}, sides: {start: xmin, end: xmax}}
+mesh: {max_size: 0.05 m}
+materials: {}
+global_variables:
+  k: {unit: 1/s, initial: 50 1/s}
+physics:
+  u:
+    type: pde
+    discretization: {degree: 2}
+    equation:
+      form: coefficient
+      field: u
+      unit: "1"
+      source_unit: 1/s
+      coefficients: {damping: 1, diffusion: 0.05 m^2/s, source: {expression: "-k*(u - y)"}}
+    boundary_conditions:
+      - {type: dirichlet, boundaries: start, u: 1}
+      - {type: dirichlet, boundaries: end, u: 0}
+    initial: {u: 0}
+state_variables:
+  y: {physics: u, rate: "k*(u - y)", initial: 0, coupling: implicit}
+studies:
+  main:
+    steps: [{type: transient, span: {end: 2 s, step: 0.1 s}, scheme: SCHEME}]
+output:
+  formats: []
+  boundary_series: true
+  region_integrals:
+    total: {expression: "u + y", physics: u}
+"""
+
+
+@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+def test_a_stiff_exchange_solved_with_the_field(
+    scheme: str, write_model: Write, shared_dir: Path
+) -> None:
+    """What enters is what the field and the variable gain, 5 times faster than the step."""
+    out = shared_dir / "exchange"
+    _, series = _solve(write_model, out, EXCHANGE.replace("SCHEME", scheme), "u")
+    rows = _csv(out / "main_u_regions.csv")
+    total = {float(r["time [s]"]): float(r["value"]) for r in rows if not r["region"]}
+    skip = 2 if scheme == "crank_nicolson" else 0
+    faces = [("flow", side, "") for side in ("start", "end")]
+    assert _balance(series, total, faces, skip) < 1e-9
+
+
+def test_a_quantity_that_reads_an_implicit_state(write_model: Write, shared_dir: Path) -> None:
+    """The power of a contact whose resistance is a state: of the end of each step."""
+    out = shared_dir / "aged_contact"
+    joint = (
+        "{type: electrical_contact, boundaries: middle, "
+        'contact_resistance: {expression: "1e-6[ohm*m^2]*(1 + p)"}}'
+    )
+    joule = JOULE.replace("couplings:\n", f"      - {joint}\ncouplings:\n")
+    state = """\
+state_variables:
+  p: {physics: heat, initial: 0, rate: "0.002[1/(K*s)]*(temperature - 250[K])", coupling: implicit}
+"""
+    text = _slab(more=joule + state)
+    _solve(write_model, out, text)
+    _, currents = _solve(write_model, out, text, "electric")
+    [power] = [rows for (name, _, _), rows in currents.items() if name == "contact_power"]
+    leaving = {r[1]: r[3] for r in currents["current", "right", ""]}
+    for _, output, _, value in power[1:]:  # what the contact takes of U J is J^2 R
+        current = leaving[output]
+        expected = current * (0.02 * output - current * LENGTH / 1e4)
+        assert value == pytest.approx(expected, rel=1e-6)
+
+
 BAR = """\
 schema_version: 1
 name: bar

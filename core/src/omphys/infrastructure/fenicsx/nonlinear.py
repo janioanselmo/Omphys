@@ -412,6 +412,11 @@ class NewtonSolver:
         ``u`` lives on its constrained space, the problems assemble the
         constrained system, and the slave values are set back after every
         solve and every pseudo-time step.
+    pointwise : callable, optional
+        ``pointwise(u)``, called with the iterate before every residual evaluation, and
+        before ``update``: values at the points that the forms hold frozen and whose
+        dependence on ``u`` they write themselves (the eliminated state variables, ADR
+        0042). Allowed with a constraint, for which ``u`` is then complete.
     """
 
     def __init__(
@@ -428,6 +433,7 @@ class NewtonSolver:
         jacobians: Sequence[Callable[[], Any]] = (),
         preconditioner: ProblemPreconditioner | None = None,
         constraint: Any = None,
+        pointwise: Callable[[Any], None] | None = None,
     ) -> None:
         """Compile the residual and its Jacobian; the continuation is compiled on first need."""
         from omphys.infrastructure.fenicsx.nonlocal_terms import (
@@ -465,6 +471,9 @@ class NewtonSolver:
         self.update = update
         if update is not None:
             install_update(self.problem, u, update)
+        self.pointwise = pointwise
+        if pointwise is not None:  # last installed, first called
+            install_update(self.problem, u, pointwise, constraint)
         if self.jacobians:
             install_jacobian(self.problem, self.jacobians, self.bcs)
         self.rtol = float(self.problem.solver.getTolerances()[0])
@@ -725,6 +734,10 @@ class _PseudoTransient:
             from omphys.infrastructure.fenicsx.nonlocal_terms import install_update
 
             install_update(self.problem, newton.u, newton.update)
+        if newton.pointwise is not None:
+            from omphys.infrastructure.fenicsx.nonlocal_terms import install_update
+
+            install_update(self.problem, newton.u, newton.pointwise, newton.constraint)
         if newton.jacobians:
             from omphys.infrastructure.fenicsx.nonlocal_terms import install_jacobian
 

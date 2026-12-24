@@ -62,6 +62,14 @@ Omphys, 99 cells, steps of 0.02 s (`short_steps` and `full_rate`):
 
 ## Trapped hydrogen as a state variable
 
-`state_variable`, 99 cells, steps of 0.5 s: the flow at 100 s is 1.8e-59 mol/(m² s),
-where the two-species model gives 1.6e-07 on
-the same mesh and step. See the README, "What this case found".
+`state_variable`, 99 cells, steps of 0.5 s, against the two-species model on the same mesh and
+step (`trap_coarse`), and `state_full_rate` with the rate FESTIM uses, k c_m (n - c_t) - p c_t.
+See the README, "What this case found".
+
+| Trapped hydrogen | 10 s | 15 s | 20 s | 30 s | 40 s | 60 s | 100 s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Second species (mol/(m² s)) | 1.841748e-08 | 4.806979e-08 | 7.693553e-08 | 1.176632e-07 | 1.398561e-07 | 1.576270e-07 | 1.638034e-07 |
+| State variable (mol/(m² s)) | 1.841748e-08 | 4.806979e-08 | 7.693553e-08 | 1.176632e-07 | 1.398561e-07 | 1.576270e-07 | 1.638034e-07 |
+| Difference over the steady flow | +4.2e-10 | +1.2e-09 | +8.7e-10 | +1.4e-09 | -4.5e-10 | +4.8e-10 | -1.3e-09 |
+| State variable, full rate (mol/(m² s)) | 1.841848e-08 | 4.807232e-08 | 7.693920e-08 | 1.176674e-07 | 1.398597e-07 | 1.576287e-07 | 1.638036e-07 |
+| Full rate minus FESTIM (coarse) over the steady flow | -7.9e-05 | -9.5e-05 | -8.2e-05 | -4.7e-05 | -2.5e-05 | -7.1e-06 | -7.5e-07 |

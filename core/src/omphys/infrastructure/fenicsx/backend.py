@@ -26,7 +26,7 @@ from omphys.application.ports.simulation import (
 from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import PhysicsSetup
+from omphys.domain.physics import FieldRank, PhysicsSetup
 from omphys.domain.shared import Quantity
 from omphys.domain.study import (
     EigenStep,
@@ -118,6 +118,7 @@ from omphys.infrastructure.fenicsx.state import (
     refuse_state_variables,
     state_variables_of,
 )
+from omphys.infrastructure.fenicsx.state_elimination import eliminate_states, stand_in
 from omphys.infrastructure.fenicsx.submesh import (
     FACE_COUNT_UNIT,
     SubMeshView,
@@ -1025,6 +1026,11 @@ class FenicsxSolverBackend:
         prepare_user_states(
             model, context, setup, states, step if isinstance(step, Transient) else None
         )  # ADR 0042: before the forms, which may read them
+        solved = setup.interface.variables[0]
+        elimination = eliminate_states(
+            [context],
+            lambda: {str(solved.name): stand_in(context.mesh, solved.rank is FieldRank.VECTOR)},
+        )
         forms = formulation.stationary(context, setup)
         if notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
@@ -1035,6 +1041,10 @@ class FenicsxSolverBackend:
         unknown = fem.Function(
             forms.space if periodic is None else periodic.space, name=forms.field_name
         )
+        if elimination is not None:
+            field = unknown if forms.primary is None else ufl.split(unknown)[forms.primary]
+            elimination.bind({str(solved.name): field})
+            forms.L = elimination.replace(forms.L)
         terms = formulation.nonlinear(context, setup, unknown)
         if periodic is not None and terms is not None:  # one test function (ADR 0052)
             terms = dataclasses.replace(terms, form=tested_on(terms.form, forms.space))
@@ -1306,7 +1316,11 @@ class FenicsxSolverBackend:
                     storage_of = getattr(formulation, "storage", None)
                     storage = None
                     if storage_of is not None and not quasi_static:
+                        if elimination is not None:  # one value of them at both levels
+                            elimination.show(on_stand_ins=True)
                         storage = storage_of(context, setup, unknown)
+                        if elimination is not None:
+                            elimination.show(on_stand_ins=False)
                     if storage is not None and periodic is not None:  # ADR 0052
                         storage = tested_on(storage, forms.space)
                     mass = None
@@ -1368,6 +1382,11 @@ class FenicsxSolverBackend:
                         if runner:
                             runner.apply(at, shown, span.step.si_value, user_states(context))
 
+                    def measure(at: float, form: Any, flow_at: float, dt: float | None) -> None:
+                        assert history is not None
+                        with nullcontext() if elimination is None else elimination.ended():
+                            history.measure(at, form, flow_at, dt)
+
                     def last_step(form: Any, at: float) -> None:
                         nonlocal residual, flow_instant
                         residual, flow_instant = form, at
@@ -1385,6 +1404,8 @@ class FenicsxSolverBackend:
                                     "co-simulation; use an explicit coupling scheme"
                                 )
                                 raise SimulationError(msg)
+                        if elimination is not None:
+                            elimination.show_stored()
                         integrate(
                             context,
                             forms,
@@ -1408,7 +1429,8 @@ class FenicsxSolverBackend:
                             constraint,
                             window=window,
                             nearly_null=nearly_null,
-                            solved=None if history is None else history.measure,
+                            solved=None if history is None else measure,
+                            elimination=elimination,
                         )
                         instant = step.span.end.si_value
                         if window is not None and model.co_simulation is not None:
@@ -1426,6 +1448,8 @@ class FenicsxSolverBackend:
                                 )
                         if coupled_states and notes is not None:
                             notes.append(coupled_states.note((span.times[0], span.times[-1])))
+                        if elimination is not None and notes is not None:
+                            notes.extend(elimination.notes((span.times[0], span.times[-1])))
                         if rate is not None:
                             states[label + RATE_KEY] = rate
                         kept = tracked.keep(instant)

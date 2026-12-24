@@ -178,18 +178,19 @@ What the existing machinery covers, measured in `hydrogen_permeation_reference`:
 | Way to write a trap today | Outcome |
 | --- | --- |
 | A second species with a tiny diffusivity, solved together (`monolithic`) | Right with the linear rate k c n − p c_t (few traps filled). With the full rate, Newton's line search stalls at 0.5 s steps; it converges at 0.02 s. One more global unknown per trap, and a diffusivity that is not zero only because zero is refused |
-| A state variable (ADR 0042), `coupling: implicit` | The natural description (an ODE per point), but **the flow is wrong, without a warning, when p Δt ≫ 1**: 1.6e-16 instead of 7.7e-8 mol/(m²·s) at p Δt = 46. Within 2 % at 20 s for p Δt = 0.46. Real traps are far stiffer (4.6e7 here) |
+| A state variable (ADR 0042), `coupling: implicit` | The natural description (an ODE per point). First measured **wrong, without a warning, when p Δt ≫ 1** (1.6e-16 instead of 7.7e-8 mol/(m²·s) at p Δt = 46). Corrected on 23/12/2026 (ADR 0042): the two-species flow to 1.4e-9 of the steady one at p Δt = 4.6e7, no global unknown per trap, and the full rate runs at 0.5 s steps |
 
-So a trap source needs its own time integration. A candidate, not tried: backward Euler solved at
-each point, c_t = (c_t,old + Δt k c n) / (1 + Δt (k c + p)), with (c_t − c_t,old) / Δt in the
-species' equation. The exchange then balances exactly, no global unknown is added, and very fast
-traps tend to local equilibrium.
+So a trap source can stand on the state variables: solved at each point with the species, its
+exchange balances exactly and very fast traps tend to local equilibrium. What it would add is
+the vocabulary (trap density, trapping and detrapping rates) and a check of the two sides of
+the exchange, which today the user writes twice, in the source and in the rate.
 
 Capabilities the FESTIM cases use and Omphys lacks, found on the way:
 
 1. A choice of line search in `solver:` (or an automatic retry without it) for stiff products of
    two unknowns.
-2. A warning, or a corrected scheme, for `coupling: implicit` with a stiff exchange.
+2. A warning, or a corrected scheme, for `coupling: implicit` with a stiff exchange. Done
+   (ADR 0042, 23/12/2026).
 3. Species: a solubility jump at an interface between materials (Sieverts or Henry, continuous
    chemical potential). `species_transport` has no interface condition with a jump, so the book's
    multi-material case cannot be written.

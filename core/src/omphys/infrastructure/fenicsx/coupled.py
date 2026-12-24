@@ -118,7 +118,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 from itertools import pairwise
@@ -172,6 +172,11 @@ from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.region_series import CouplingSeries, RegionSeries
 from omphys.infrastructure.fenicsx.state import StateVariableOutput, state_variables_of
+from omphys.infrastructure.fenicsx.state_elimination import (
+    StateElimination,
+    eliminate_states,
+    stand_in,
+)
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
 from omphys.infrastructure.fenicsx.user_state import implicit_states, prepare_user_states
@@ -431,6 +436,7 @@ class _Member:
         old_time: Any,
         theta: Any,
         options: Mapping[str, Any],
+        elimination: StateElimination | None = None,
     ) -> None:
         """Build the residual of the step (see the module docstring) and its Newton solver.
 
@@ -473,6 +479,8 @@ class _Member:
                 residual = change + spatial
             else:
                 residual = change + theta * spatial + (1 - theta) * ufl.replace(spatial, to_old)
+        if elimination is not None:  # a storage that reads an eliminated state variable
+            residual = elimination.replace(residual)
         self.residual = residual
         self.newton = NewtonSolver(
             residual,
@@ -484,6 +492,7 @@ class _Member:
             preconditioner=near_nullspace(
                 self.formulation, self.context, self.setup, self.forms.space, options
             ),
+            pointwise=_pointwise(elimination),
         )
         self.affine = keep_affine(self.newton)
         self._diff = None
@@ -843,7 +852,11 @@ class _Block:
     """
 
     def __init__(
-        self, members: Sequence[_Member], options: Mapping[str, Any], solver: SolverSettings
+        self,
+        members: Sequence[_Member],
+        options: Mapping[str, Any],
+        solver: SolverSettings,
+        elimination: StateElimination | None = None,
     ) -> None:
         """Compile the block residual and its Jacobian (every block derived by UFL).
 
@@ -871,6 +884,7 @@ class _Block:
             f"omphys_{stems}_monolithic_",
             self.members[0].context.entity_maps,
             preconditioner=self.split,
+            pointwise=_pointwise(elimination),
         )
 
     @property
@@ -998,6 +1012,11 @@ def _placeholder(context: FenicsxContext, rank: FieldRank) -> Any:
     return fem.Function(fem.functionspace(mesh, ("Lagrange", 1)))
 
 
+def _pointwise(elimination: StateElimination | None) -> Callable[[Any], None] | None:
+    """Return what a member's Newton solver calls before every residual evaluation (ADR 0042)."""
+    return None if elimination is None or elimination.affine else elimination.settle
+
+
 def _others(
     names: Mapping[str, Any], own: str, extra: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -1118,6 +1137,14 @@ def solve_cluster(
             member.context.global_fields = global_values.fields_for(member.context.mesh)
         marched = step if isinstance(step, Transient) else None
         prepare_user_states(model, member.context, member.setup, states, marched)
+        member.context.fields = _others({}, member.field_name, frozen)
+    elimination = eliminate_states(
+        [m.context for m in members.values()],
+        lambda: {
+            m.field_name: stand_in(m.context.mesh, m.variable.rank is FieldRank.VECTOR)
+            for m in members.values()
+        },
+    )
     for member in members.values():  # members on the same mesh read each other's (ADR 0042)
         for other in members.values():
             if other is not member and other.context.mesh is member.context.mesh:
@@ -1132,11 +1159,23 @@ def solve_cluster(
             raise SimulationError(f"physics {member.label}: {error}") from error
     real = {m.field_name: m.u for m in members.values()}
     mapping = {m.placeholder: m.u for m in members.values()}
+    if elimination is not None:
+        elimination.bind(real)
     for member in members.values():
         member.replace(mapping)
+        if elimination is not None:
+            assert member.forms is not None
+            member.forms.L = elimination.replace(member.forms.L)
+            if member.terms is not None:
+                member.terms.form = elimination.replace(member.terms.form)
         member.context.fields = _others(real, member.field_name, frozen)
         if member.storage is not None and member.label not in nonlinear_storage:
             nonlinear_storage.append(member.label)
+    if elimination is not None:  # from here on, of the members' own functions
+        for member in members.values():
+            state_fields = member.context.state_fields
+            for name, value in state_fields.items():
+                state_fields[name] = elimination.replace(value)
     couplings = _add_coupling_terms(model, meshes, step, members, states, frozen, entity_maps)
     # Residuals and solvers.
     options = newton_options(step.solver, petsc_options(step.solver))
@@ -1146,7 +1185,9 @@ def solve_cluster(
     theta = fem.Constant(base, default_scalar_type(scheme)) if scheme != 1 else None
     old = {m.u: m.previous for m in members.values()}
     for member in members.values():
-        member.compile(old, rate, old_time, theta, _member_options(options))
+        member.compile(old, rate, old_time, theta, _member_options(options), elimination)
+    if elimination is not None:
+        elimination.show_stored()
     statistics = CouplingStatistics()
     member_groups = [[members[label] for label in group] for group in groups]
     monolithic = strategy == CouplingStrategy.MONOLITHIC.value
@@ -1173,7 +1214,7 @@ def solve_cluster(
             if monolithic:
                 key = tuple(m.label for m in active)
                 if key not in blocks:
-                    blocks[key] = _Block(active, options, step.solver)
+                    blocks[key] = _Block(active, options, step.solver, elimination)
                     blocks[key].newton.continuation = continued[0]
                 blocks[key].solve(
                     step.solver.relative_tolerance, step.solver.absolute_floor, statistics
@@ -1345,7 +1386,9 @@ def solve_cluster(
                 history.measure(at, member.residual, flow_at, length)
 
         def observe() -> None:
-            measure(float(clock.value))
+            if histories:
+                with nullcontext() if elimination is None else elimination.ended():
+                    measure(float(clock.value))
             for label, member in members.items():
                 monitors[label].observe(member.u)
                 if label in tracked:
@@ -1417,6 +1460,8 @@ def solve_cluster(
                     last_step[0] = dt
                     for member in members.values():
                         member.previous.x.array[:] = member.u.x.array
+                    if elimination is not None:  # the members hold their old values
+                        elimination.begin(new, dt, weight)
                     rate.value = 1.0 / dt
                     old_time.value = new - dt
                     if theta is not None:
@@ -1455,7 +1500,15 @@ def solve_cluster(
 
                     implicit.solve(new, lambda: advance(new, dt, weight), again)
 
+                def together_with_eliminated(new: float, dt: float, weight: float) -> None:
+                    """Solve the step with the eliminated states, and the iterated ones."""
+                    assert elimination is not None
+                    (together_with_states if implicit else advance)(new, dt, weight)
+                    elimination.finish(new)
+
                 march = together_with_states if implicit else advance
+                if elimination is not None:
+                    march = together_with_eliminated
 
                 if step.adaptive is not None:
                     stepping = _march_adaptive(
@@ -1483,6 +1536,9 @@ def solve_cluster(
                 if implicit:
                     leader = next(iter(members.values()))
                     leader.context.notes.append(implicit.note((times[0], times[-1])))
+                if elimination is not None:
+                    leader = next(iter(members.values()))
+                    leader.context.notes.extend(elimination.notes((times[0], times[-1])))
                 for label in labels:
                     instants[label] = step.span.end.si_value
                 for label, tracker in tracked.items():
