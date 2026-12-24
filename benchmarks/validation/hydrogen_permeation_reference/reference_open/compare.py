@@ -105,6 +105,18 @@ def comparison(festim: dict[str, Any], omphys: dict[str, Any]) -> str:
             ],
         ],
     )
+    two = omphys["runs"]["trap_coarse"]["molar_flow"]
+    variable = tools.table(
+        ["Trapped hydrogen", *(f"{t} s" for t in two)],
+        [
+            ["Second species (mol/(m² s))", *(f"{v:.6e}" for v in two.values())],
+            ["State variable (mol/(m² s))", *(f"{state[t]:.6e}" for t in two)],
+            [
+                "Difference over the steady flow",
+                *(f"{(state[t] - two[t]) / STEADY:+.1e}" for t in two),
+            ],
+        ],
+    )
     stack = ", ".join(f"{k} {v}" for k, v in festim["versions"].items())
     body = "\n\n".join(sections)
     return f"""# Permeation through a slab: Omphys, FESTIM and the series (ADR 0054)
@@ -125,9 +137,10 @@ Omphys, 99 cells, steps of 0.02 s (`short_steps` and `full_rate`):
 
 ## Trapped hydrogen as a state variable
 
-`state_variable`, 99 cells, steps of 0.5 s: the flow at 100 s is {state["100"]:.1e} mol/(m² s),
-where the two-species model gives {omphys["runs"]["trap_coarse"]["molar_flow"]["100"]:.1e} on
-the same mesh and step. See the README, "What this case found".
+`state_variable`, 99 cells, steps of 0.5 s, against the two-species model on the same mesh and
+step (`trap_coarse`). See the README, "What this case found".
+
+{variable}
 """
 
 

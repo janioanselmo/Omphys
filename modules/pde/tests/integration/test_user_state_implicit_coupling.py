@@ -186,7 +186,7 @@ def _mms(coupling: str, k: float) -> str:
     ("scheme", "k", "steps", "order"),
     [
         ("backward_euler", 1.0, (0.1, 0.05, 0.025), 1.0),
-        ("crank_nicolson", 20.0, (0.05, 0.025, 0.0125), 2.0),
+        ("crank_nicolson", 20.0, (0.0125, 0.00625, 0.003125), 2.0),
     ],
 )
 def test_mms_in_time_with_a_state_coupled_to_the_field(

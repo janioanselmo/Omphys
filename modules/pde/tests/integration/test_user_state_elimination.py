@@ -57,7 +57,7 @@ global_variables:  # not a parameter: its value is not compiled into the forms
       unit: "1"
       source_unit: 1/s
       coefficients:
-        {change}
+        damping: 1
         diffusion: 0.01 m^2/s
         source: {{expression: "{source}"}}
     initial: {{u: {{expression: "{initial}"}}}}
@@ -134,7 +134,7 @@ def solve(write_model: Callable[[str, str], Path], shared_dir: Path) -> Solve:
             STATE.format(name=n, rate=r, extra=extra.get(n, "")) for n, r in rates.items()
         )
         values: dict[str, object] = {
-            "size": 0.1, "k": 1.0, "degree": 1, "change": "damping: 1", "initial": UNIFORM,
+            "size": 0.1, "k": 1.0, "degree": 1,  "initial": UNIFORM,
             "end": 4, "step": 1, "scheme": "backward_euler", "adaptive": "", "more": "",
             "before": "", "others": "", "total": " + ".join(["u", *rates]), **given,
         }  # fmt: skip
@@ -233,9 +233,12 @@ def test_a_nonlinear_exchange_is_conserved_to_the_interpolation(solve: Solve) ->
 
 
 def test_a_loss_by_interpolation_is_warned(solve: Solve) -> None:
-    """One value per cell for a variable that follows a steep field, on two cells."""
-    rate = RATES["squares"][0]
-    case = solve({"y1": rate}, source=f"-({rate})", k=46.0, initial="1 + 20*(x/1[m])^3", size=0.5,
+    """One value per cell for a variable that follows a steep field, on two cells.
+
+    The rate grows with the field: ``u^2`` would feed a negative ``u``, which then blows up.
+    """
+    rate = "0.01*k*u^3 - k*y1"
+    case = solve({"y1": rate}, source=f"-({rate})", k=5.0, initial="1 + 20*(x/1[m])^3", size=0.5,
                  degree=2, extra={"y1": ", degree: 0"}, warned=True,
                  adaptive=", adaptive: {tolerance: 1e-3}")  # fmt: skip
     [note] = [n for n in case.notes if "not conserved" in n]
@@ -379,15 +382,50 @@ def test_a_quasi_static_carrier_in_the_same_group(solve: Solve) -> None:
     assert found[0] == pytest.approx(found[1], rel=1e-6)
 
 
-def test_a_capacity_that_reads_the_variable(solve: Solve) -> None:
-    """``(1 + y) u' = 1`` with ``y' = 1`` and no exchange: the new ``y`` weighs the whole change.
+CAPACITY = """\
+schema_version: 1
+name: capacity
+geometry:
+  space: 1d
+  regions: [bar]
+  boundaries: [start, end]
+  source: {primitive: interval, layers: {bar: 1 m}, sides: {start: xmin, end: xmax}}
+mesh: {max_size: 0.5 m}
+materials:
+  m:
+    regions: bar
+    properties:
+      thermal_conductivity: 1 W/(m*K)
+      density: 1 kg/m^3
+      heat_capacity: {expression: "1[J/(kg*K)]*(1 + y1)"}
+physics:
+  heat:
+    type: heat_transfer
+    sources: [{type: heat_source, regions: bar, power_density: 1 W/m^3}]
+    initial: {temperature: 300 K}
+state_variables:
+  y1: {physics: heat, rate: "1[1/s]", initial: 0, coupling: implicit}
+studies:
+  main:
+    steps: [{type: transient, span: {end: 4 s, step: 1 s}, scheme: backward_euler}]
+probes: {at: {point: [0.3 m]}}
+output: {formats: []}
+"""
 
-    Backward Euler, ``u_{n+1} = u_n + dt/(1 + y_{n+1})``: the sum of ``1/(1 + n dt)``.
+
+def test_a_capacity_that_reads_the_variable(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """``(1 + y) T' = 1`` with ``y' = 1`` and no exchange: the new ``y`` weighs the whole change.
+
+    Backward Euler, ``T_{n+1} = T_n + dt/(1 + y_{n+1})``: the sum of ``1/(1 + n dt)``.
     """
-    case = solve({"y1": "1[1/s]"}, change='storage: {expression: "(1 + y1)*u"}',
-                 source="1[1/s]", total="u")  # fmt: skip
-    assert case.state() == pytest.approx(4.0, abs=1e-10)
-    assert case.field() == pytest.approx(1 + sum(1 / (1 + n) for n in (1, 2, 3, 4)), abs=1e-8)
+    out = shared_dir / "capacity"
+    report = run(write_model("capacity", CAPACITY), out)
+    assert report.ok, [str(p) for p in report.problems]
+    assert _last(out / "main_heat_y1_probes.csv", "y1 [") == pytest.approx(4.0, abs=1e-10)
+    rise = _last(out / "main_heat_probes.csv", "temperature [") - 300
+    assert rise == pytest.approx(sum(1 / (1 + n) for n in (1, 2, 3, 4)), abs=1e-8)
 
 
 def test_a_rate_that_reads_the_gradient(solve: Solve) -> None:
