@@ -40,9 +40,12 @@ physics:
 studies:
   main:
     coupling_strategy: monolithic
-    steps:
-      - type: transient
-        span: {end: 100 s, step: 0.5 s}
-        scheme: backward_euler
-        output_every: 10            # every 5 s: the instants where the flow is compared
-output: {formats: [], boundary_series: true}   # the flow at each of them
+    steps:                          # one step per instant where the flow is compared
+      - {type: transient, span: {start: 0 s, end: 10 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 10 s, end: 15 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 15 s, end: 20 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 20 s, end: 30 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 30 s, end: 40 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 40 s, end: 60 s, step: 0.5 s}, scheme: backward_euler}
+      - {type: transient, span: {start: 60 s, end: 100 s, step: 0.5 s}, scheme: backward_euler}
+output: {formats: []}

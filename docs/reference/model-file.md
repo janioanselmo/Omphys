@@ -1302,10 +1302,13 @@ values in SI, `from` and `to` only on an interface.
   electrostatic forces).
 - The start of the step has no row, since no time step ends there; only a
   quasi-static physics, solved at that instant too, has one.
-- An event at the instant changes the flow only from the next step on, and so does
-  a state variable with staggered coupling. The value at the end of the step in
-  `boundary_quantities` is evaluated after both, so there it may differ from the
-  last row; otherwise the two are identical.
+- An event at the instant changes the flow only from the next step on. A state
+  variable with `coupling: explicit` (the default) enters the step as a prediction,
+  corrected once the step is solved. The value at the end of the step in
+  `boundary_quantities` is evaluated after both. With an event at the end of the
+  step, or coefficients that read such a state variable whose rate depends on the
+  solved fields, it therefore differs from the last row, and **the row is the flow
+  that balances the step**; otherwise the two are identical.
 - It costs one evaluation per output instant: measured on a 3D heat model with 747
   to 72 000 cells, about 0.7 of a linear time step and 2 % to 6 % of a nonlinear
   one. Hence off by default; `output_every` spaces the instants out.
@@ -2411,7 +2414,8 @@ by `monolithic`, which ignores them.
 ## Co-simulation with another program
 
 `co_simulation` solves one transient step together with another program, which exchanges
-data with this one at the end of each time window (ADR 0053). The type `precice` comes
+data with this one at the end of each time window (ADR 0053); see
+[how to do it](../how-to/co-simulate-with-precice.md). The type `precice` comes
 from the package `omphys-cosim` and uses the [preCICE](https://precice.org) library, which
 is not installed with Omphys:
 

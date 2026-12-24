@@ -11,8 +11,10 @@ r"""Boundary quantities at every output instant (``output.boundary_series``; CLA
   interface; across a contact; with Joule heat in a coupled group, both strategies).
   With adaptive steps the rows are the last half-steps: the integral of the series is
   that change to the accuracy of the scheme.
-- The last row is the manifest's end value, bit for bit; nothing is written at t = 0
-  except for a quasi-static physics, which is solved there.
+- The last row is the manifest's end value, bit for bit, unless an event or a lagged
+  state variable changes the coefficients at the end of the step: the row is then the one
+  that balances the step. Nothing is written at t = 0 except for a quasi-static physics,
+  which is solved there.
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -111,11 +113,14 @@ Key = tuple[str, str, str]
 """Quantity, boundary and, on an interface, the region the flow leaves."""
 
 
-def _solve(write_model: Write, out: Path, text: str, label: str = "heat") -> tuple[Any, Any]:
+def _solve(
+    write_model: Write, out: Path, text: str, label: str = "heat", *, same_end: bool = True
+) -> tuple[Any, Any]:
     """Run a model; return the report and the series of ``label``, checked against each other.
 
     Each series is a list of (time, output, interval or None, value). The manifest holds the
-    numbers of the file, and the last of each is the end value of ``boundary_quantities``.
+    numbers of the file, and the last of each is the end value of ``boundary_quantities``
+    (not checked with ``same_end=False``).
     """
     report = run(write_model(out.name, text), out)
     assert report.ok, [str(p) for p in report.problems]
@@ -143,7 +148,8 @@ def _solve(write_model: Write, out: Path, text: str, label: str = "heat") -> tup
         assert entry["outputs_s"] == [r[1] for r in rows]
         assert entry["values"] == [r[3] for r in rows]
         assert entry.get("intervals_s", [None] * len(rows)) == [r[2] for r in rows]
-        assert (rows[-1][0], rows[-1][3]) == ends[key], key
+        if same_end:
+            assert (rows[-1][0], rows[-1][3]) == ends[key], key
     return report, series
 
 
@@ -397,3 +403,46 @@ def test_an_event_changes_the_flow_only_after_its_instant(
         assert value == pytest.approx(-1000.0 if output <= 5.0 else 0.0, rel=1e-9, abs=1e-9)
     faces = [("heat_flow", side, "") for side in ("left", "right")]
     assert _balance(series, _stored(out), faces) < 1e-9
+
+
+STATE = """\
+state_variables:
+  p:
+    physics: heat
+    initial: 1
+    rate: "-0.02[1/(K*s)]*(temperature - 295[K])*p"
+    coupling: explicit
+"""
+
+
+@pytest.mark.parametrize("change", ["event", "lagged state"])
+def test_a_change_at_the_end_reaches_only_the_end_value(
+    change: str, write_model: Write, shared_dir: Path
+) -> None:
+    """The last row balances the last step; ``boundary_quantities`` has the new coefficients.
+
+    The rate of the state reads the temperature: the step is solved with a prediction of the
+    state from the old temperature, corrected afterwards with the new one.
+    """
+    out = shared_dir / "late"
+    more = EVENT.replace("5 s", "20 s") if change == "event" else STATE
+    flux = "supplied" if change == "event" else "1000[W/m^2]*p"
+    text = _slab(more=more).replace(
+        "{type: temperature, boundaries: left, temperature: 400 K}",
+        '{type: heat_flux, boundaries: left, heat_flux: {expression: "FLUX"}}',
+    )
+    report, series = _solve(write_model, out, text.replace("FLUX", flux), same_end=False)
+    last = series["heat_flow", "left", ""][-1][3]
+    [end] = [
+        q["value"]
+        for q in report.manifest["boundary_quantities"]
+        if (q["name"], q["boundary"]) == ("heat_flow", "left")
+    ]
+    print(f"{change}: last row {last}, end value {end}")
+    faces = [("heat_flow", side, "") for side in ("left", "right")]
+    assert _balance(series, _stored(out), faces) < 1e-9
+    if change == "event":
+        assert last == pytest.approx(-1000.0, rel=1e-9)
+        assert end == pytest.approx(0.0, abs=1e-6)
+    else:
+        assert last < 0 and 1e-6 < abs(end / last - 1) < 0.05
