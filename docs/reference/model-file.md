@@ -637,19 +637,25 @@ mesh:
 | `marking` | Fraction of the squared error held by the cells split in each round (default 0.5). Less gives more rounds. |
 
 - The error is in the energy norm, a measure of the whole field: for heat conduction,
-  the error of the temperature gradient weighted by the conductivity. It is relative to
-  the solution minus its mean. The error at one point may be larger.
-- It is an estimate, not a bound. The true error is usually larger, by up to 1.7 times in
-  the cases measured, so leave a margin in the target.
+  the error of the temperature gradient weighted by the conductivity; for a solid, that of
+  the strain weighted by the stiffness. It is relative to the solution, minus its mean for a
+  scalar field. The error at one point may be larger.
+- It is an estimate, not a bound. The true error was up to 1.7 times larger in the cases
+  measured, and for solids sometimes smaller, so leave a margin in the target.
 - `manifest.json` lists the cells, unknowns and estimated error of each round under
   `engine.adaptive`. The results, and `mesh`, are those of the last mesh. If a limit
   stops the run before the target, the run is valid, with a warning, and the manifest has
   `target_reached: false`.
 - It works with one physics (`heat_transfer`, `bioheat`, `electric_currents`,
-  `electrostatics`, `species_transport` or `pde` with one field), on every region, in one
-  stationary step, in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under
-  `mpirun`. Curved cells, contacts, periodic conditions, state variables, co-simulation
-  and radiation between surfaces are refused.
+  `electrostatics`, `species_transport`, `pde` with one field, `solid_mechanics` or
+  `solid_mechanics_plane_stress`), on every region or on part of them, in one stationary
+  step, in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under `mpirun`. Curved cells,
+  contacts, periodic conditions, state variables, co-simulation and radiation between
+  surfaces are refused.
+- Solids: `linear_elastic` only, without `formulation: mixed`, and with a Poisson's ratio of at
+  most 0.45 except in plane stress. Closer to 0.5 the estimate falls well below the error.
+- With a physics on part of the regions, only cells with the physics are marked, but
+  `max_cells` counts the whole mesh.
 - Regions, boundaries and interfaces keep their names and sizes. A curved boundary keeps
   the polygon of the first mesh, and the estimate does not see that difference, so give it
   a small enough cell size from the start. A note reminds you of it, except with STL
