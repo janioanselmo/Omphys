@@ -85,26 +85,20 @@ the unit tests and in CI, which also builds every package and runs `twine check`
 
 Both are previews. The repository side is done for both: `PACKAGES`, their lines in the `pypi`
 matrix, and conda-forge recipes (to submit after the first PyPI upload). `omphys-gui` also has
-its GitHub environment and its pending publisher (2026-12-14). For `omphys-flow`, **before the
-next tag** the author:
+its GitHub environment and its pending publisher (2026-12-14). `omphys-flow` has its GitHub
+environment, `pypi-omphys-flow`, with the same rules as the others, and its pending publisher,
+registered by the author (2026-12-24; pypi.org → *Your account* → *Publishing* → *Add a new
+pending publisher* → GitHub) with these fields:
 
-1. creates the GitHub environment `pypi-omphys-flow` (*Settings → Environments → New
-   environment*; *Required reviewers*: `janioanselmo`; *Deployment branches and tags*: only
-   tags matching `v*.*.*`), as for the others;
-2. registers its PyPI pending trusted publisher (pypi.org → *Your account* → *Publishing* →
-   *Add a new pending publisher* → GitHub):
+| Field | Value |
+| --- | --- |
+| PyPI Project Name | `omphys-flow` |
+| Owner | `janioanselmo` |
+| Repository name | `Omphys` |
+| Workflow name | `release.yml` |
+| Environment name | `pypi-omphys-flow` |
 
-   | Field | Value |
-   | --- | --- |
-   | PyPI Project Name | `omphys-flow` |
-   | Owner | `janioanselmo` |
-   | Repository name | `Omphys` |
-   | Workflow name | `release.yml` |
-   | Environment name | `pypi-omphys-flow` |
-
-Without them the `Publish omphys-flow to PyPI` job fails (a missing environment is created
-without protection by the first run, so create it first; a missing publisher fails with
-`invalid-publisher`) and the GitHub release, which waits for every PyPI job, is not created.
+If a field differs, the `Publish omphys-flow to PyPI` job fails with `invalid-publisher` and the GitHub release, which waits for every PyPI job, is not created.
 A pending publisher does not reserve the name (`omphys-flow` and `omphys-gui` were free on
 2026-12-24): tag soon after. Remove this section once both are on PyPI.
 

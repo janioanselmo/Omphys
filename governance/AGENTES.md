@@ -32,7 +32,7 @@ escopo**; o resto está aqui: "Siga `governance/AGENTES.md`".
 
 ## 2. Ambiente
 
-- **Windows:** `uv run ...`; se voltar `invalid peer certificate: UnknownIssuer`, `UV_NATIVE_TLS=1`.
+- **Windows:** `uv run ...` com `UV_SYSTEM_CERTS=1` (sem ela, `invalid peer certificate: UnknownIssuer`).
 - **FEniCSx no WSL2:** `wsl -d Ubuntu-26.04 -- bash -lc '~/.local/bin/micromamba run -n omphys <cmd>'`.
   O ambiente tem o checkout principal instalado em modo editável: num worktree, pôr no
   `PYTHONPATH` o `core/src` e todos os `modules/*/src` **do worktree**.
