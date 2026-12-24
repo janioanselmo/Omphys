@@ -298,7 +298,8 @@ Ticket `STATE_IMPLICIT_STIFF`. With `coupling: implicit` on a carrier with a tim
      same mesh, are one small system per point, with `G` factorised symbolically.
 3. **Where.** Single physics (a linear one is then solved by Newton's method), coupled groups
    with both strategies, periodic conditions, events, repeated windows of a co-simulation.
-   Inertia and fields broken on interfaces stay refused, as before.
+   Inertia and a carrier broken on contact interfaces stay refused, as before; a broken field
+   of the same group (ADR 0020) may read the variable.
 4. **What it replaces.** The addendum of 12/12/2026 (fixed point, the variable's own scheme)
    holds from now on only for a **quasi-static** carrier, which stores nothing to conserve.
    Its decision 3 is withdrawn for the others.
@@ -365,4 +366,16 @@ processes):
   4.6e7, where it was 1e-59. The full trapping rate, on which the two-species model stalls,
   runs too.
 
-(cost to come)
+**Cost.** Median CPU time of a step on a unit square, `k = 1/s`, steps of 0.1 s, one process, on a
+machine in use: only the ratio to `explicit` of the same series is given. The exchange is written in the field's
+source, so every case uses Newton's method:
+
+| Rate, mesh size | `implicit` now / `explicit` | `implicit` before / `explicit` |
+| --- | --- | --- |
+| affine, 0.05 m | 0.91 (33 ms) | 1.8 (71 ms) |
+| Langmuir, 0.05 m | 1.11 (29 ms) | 2.2 (50 ms) |
+| affine, 0.0125 m | 0.88 (382 ms) | 2.4 (550 ms) |
+
+One solve of the field per step instead of the two or more of the fixed point: the step costs
+about what `explicit`'s does. Where `explicit` leaves the field's equation linear, `implicit`
+costs more, by item 5.

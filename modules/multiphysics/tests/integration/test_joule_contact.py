@@ -246,7 +246,7 @@ def test_insulated_bars_store_the_electric_energy(
 
 @pytest.mark.parametrize(
     ("rate", "allowed"),
-    [("5[1/s]*(RISE - y1)", 1e-8), ("5[1/s]*(RISE - y1 - y1^2)", 1e-4)],
+    [("5[1/s]*(RISE - y1)", 1e-9), ("5[1/s]*(RISE - y1 - y1^2)", 1e-4)],
     ids=["affine", "quadratic"],
 )
 def test_the_broken_potential_reads_an_implicit_state_variable(
@@ -255,7 +255,8 @@ def test_the_broken_potential_reads_an_implicit_state_variable(
     """One stiff step: heat and variable together store ``U J dt``, with J at the new y.
 
     The variable takes heat (500 kJ/m^3 per unit) and raises the conductivity of the first
-    bar; it is eliminated in the heat equation and read by the potential's sub-meshes.
+    bar; it is eliminated in the heat equation and read by the potential's sub-meshes. The
+    affine balance holds to the tolerance of the group (1e-11), the other to the interpolation's error.
     """
     rate = rate.replace("RISE", "(temperature - 300[K])/1[K]")
     text = _bars(thermal="").replace(
@@ -277,7 +278,8 @@ def test_the_broken_potential_reads_an_implicit_state_variable(
     )
     text = text.replace(
         "{type: stationary}",
-        "{type: transient, scheme: backward_euler, span: {end: 10 s, step: 10 s}}",
+        "{type: transient, scheme: backward_euler, span: {end: 10 s, step: 10 s}, "
+        "coupling: {tolerance: 1e-11, max_iterations: 60}}",
     )
     text += (
         "output:\n  region_integrals:\n    stored:\n"
