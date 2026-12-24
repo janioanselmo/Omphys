@@ -604,6 +604,19 @@ physics:
   tangential stiffness (`k_n [u·n][v·n] + k_t [u_t]·[v_t]`, a linear spring layer; real
   contact with separation is a nonlinear complementarity problem, out of scope), reactions
   per component through the interface and the stress output per group.
+- **PR 8, second part: the contact's heat in `joule_heating` (2026-12-23).** `coupled.py`
+  takes a broken field: `broken_member.BrokenMember` is a `_Member` whose state is the DG
+  field on the parent mesh (what the others read, what relaxation, acceleration and the
+  adaptive steps combine) and whose Newton's method solves the block system of its groups,
+  restricted before each solve and gathered after it, both exactly. A coupling declares
+  `supports_contact`; one that writes into a broken field is asked for its terms once per
+  group. `joule_heating` adds `-½ D g_c (V_a - V_b)² (v_a + v_b) dS`, with `g_c (V_a - V_b)²`
+  from the electric formulation's new `contact_heat`. **Half to each side** is the
+  default, an assumption: it changes the temperatures only when a thermal resistance is
+  on the same interface; a parameter for another partition was left out until a model
+  needs it. Refused with a message: a monolithic group with a broken member, other
+  couplings on one, vector fields, state variables. **Left:** a quasi-static contact in a
+  transient step solved alone (`_solve_broken`), and mechanical contact (above).
 
 ## Verification plan
 

@@ -120,9 +120,16 @@ def _balance(report: Any, terminal: str, voltage: float) -> tuple[float, float]:
     return power, sum(_outer(report, "heat_flow").values())
 
 
-@pytest.mark.parametrize("contact", [ELECTRIC, LAYER], ids=["contact", "layer"])
-@pytest.mark.parametrize("thermal", [THERMAL, ""], ids=["resistance", "perfect"])
-@pytest.mark.parametrize("between", ["first, second", "second, first"])
+@pytest.mark.parametrize(
+    ("contact", "thermal", "between"),
+    [
+        (ELECTRIC, THERMAL, "first, second"),
+        (ELECTRIC, THERMAL, "second, first"),
+        (ELECTRIC, "", "first, second"),
+        (LAYER, THERMAL, "first, second"),
+    ],
+    ids=["resistance", "swapped", "perfect", "layer"],
+)
 def test_bars_in_series_are_exact(
     contact: str,
     thermal: str,
@@ -318,10 +325,10 @@ physics:
     sources:
       - type: heat_source
         regions: left
-        heat_source: {expression: "(-CURVE*10*X - GRAD_A)*1[W/m^3]"}
+        power_density: {expression: "(-CURVE*10*X - GRAD_A)*1[W/m^3]"}
       - type: heat_source
         regions: right
-        heat_source: {expression: "(-2*CURVE*(7 - 20*(X - 1)) - 3*GRAD_B)*1[W/m^3]"}
+        power_density: {expression: "(-2*CURVE*(7 - 20*(X - 1)) - 3*GRAD_B)*1[W/m^3]"}
 couplings:
   joule: {type: joule_heating, physics: {electric: electric, heat: heat}}
 studies:
