@@ -278,7 +278,8 @@ def _co_simulated(
         parameter: Expression.parse(name).with_external(shared.external)
         for parameter, name in names.items()
     }
-    condition = replace(first, parameters=Parameters.of(values))
+    kept = {str(name): value for name, value in first.parameters.given}
+    condition = replace(first, parameters=Parameters.of({**kept, **values}))
     changed = replace(setup, boundary_conditions=(condition, *others))
     return replace(model, physics=(changed,), co_simulation=shared)
 
@@ -553,8 +554,8 @@ output: {{acceleration: true}}
 MOVES: dict[str, tuple[str, dict[str, tuple[str, History]]]] = {
     "traction": (
         "{type: traction, boundaries: left, "
-        'traction_x: {expression: "20[Pa]*sin(150*t/1[s])*(1 + y/10[mm])"}}',
-        {"traction_x": ("Pa", lambda t, y: 20 * math.sin(150 * t) * (1 + y / 0.01))},
+        'traction_x: {expression: "800[Pa/s]*t*(1 + y/10[mm])"}}',
+        {"traction_x": ("Pa", lambda t, y: 800 * t * (1 + y / 0.01))},
     ),
     "displacement": (
         "{type: prescribed_displacement, boundaries: left, displacement_y: 0 mm, "
@@ -570,9 +571,9 @@ MOVES: dict[str, tuple[str, dict[str, tuple[str, History]]]] = {
     [
         ("linear_elastic", ""),
         ("linear_elastic", ", spectral_radius: 1"),
-        ("linear_elastic", ", adaptive: {tolerance: 1e-3}"),
+        ("linear_elastic", ", adaptive: {tolerance: 1e-3, absolute_tolerance: 1 um}"),
         ("neo_hookean", ""),
-        ("neo_hookean", ", adaptive: {tolerance: 1e-3}"),
+        ("neo_hookean", ", adaptive: {tolerance: 1e-3, absolute_tolerance: 1 um}"),
     ],
     ids=["linear", "linear-newmark", "linear-adaptive", "newton", "newton-adaptive"],
 )
@@ -586,6 +587,9 @@ def test_solid_with_inertia(
 ) -> None:
     """Generalized-alpha in windows: the built-in condition, and repeats bit for bit.
 
+    Generalized-alpha takes the loads inside the step, where an external field is the line
+    between its two ends: the traction is linear in time, so that both agree. A
+    prescribed displacement is taken at the end of the step and may vary in any way.
     The displacement, the velocity, the acceleration and the energies of every instant are
     compared; the windows hold two steps.
     """

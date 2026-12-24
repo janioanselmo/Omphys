@@ -1269,6 +1269,16 @@ def alpha_parameters(spectral_radius: float) -> tuple[float, float, float, float
     return alpha_m, alpha_f, beta, gamma
 
 
+def _at_the_end(new: Any, old: Any, alpha_m: float, alpha_f: float) -> Any:
+    r"""Acceleration at :math:`t_{n+1}`, of second order, from two of generalized-alpha's.
+
+    The scheme's :math:`a_{n+1}` follows the acceleration of the instant
+    :math:`t_{n+1} - (\alpha_f - \alpha_m) \Delta t`, so it is of first order at
+    :math:`t_{n+1}` unless :math:`\alpha_m = \alpha_f` (:math:`\rho_\infty = 1`).
+    """
+    return new + (alpha_f - alpha_m) * (new - old)
+
+
 class GeneralizedAlphaStepper:
     r"""Advance a linear second-order physics in time by generalized-alpha (ADR 0028).
 
@@ -1340,6 +1350,7 @@ class GeneralizedAlphaStepper:
         self.state = state
         self.velocity = velocity
         self.acceleration = fem.Function(space, name="acceleration")
+        self.end_acceleration = fem.Function(space)  # see _at_the_end
         self.update = update
         self.options = dict(petsc_options)
         self.prefix = prefix
@@ -1385,7 +1396,7 @@ class GeneralizedAlphaStepper:
         """Energy taken out by the Rayleigh damping since the start, in J (J/m in plane 2D)."""
         self.residual = ufl.action(forms.a, state) - forms.L
         """UFL residual ``a(u) - L`` at the state, for the boundary reactions (no inertia)."""
-        self.balance = self.residual + ufl.action(mass, self.acceleration)
+        self.balance = self.residual + ufl.action(mass, self.end_acceleration)
         """The same with inertia and damping: what the instant of :attr:`time` lacks."""
         if self.damping_mass:
             self.balance += self.damping_mass * ufl.action(mass, velocity)
@@ -1514,6 +1525,7 @@ class GeneralizedAlphaStepper:
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
+        self.end_acceleration.x.array[:] = _at_the_end(a, a0, a_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         self.increment.x.array[:] = u - u0
@@ -1660,6 +1672,7 @@ class NewtonAlphaStepper:
         self.state = state
         self.velocity = velocity
         self.acceleration = fem.Function(space, name="acceleration")
+        self.end_acceleration = fem.Function(space)  # see _at_the_end
         self.update = update
         self.options = dict(options)
         self.prefix = prefix
@@ -1729,7 +1742,7 @@ class NewtonAlphaStepper:
         """Energy taken out by the Rayleigh damping since the start, in J (J/m in plane 2D)."""
         self.residual = spatial
         """UFL residual ``a(u) - L + N(u)`` at the state, for the boundary reactions."""
-        self.balance = ufl.action(mass, self.acceleration) - start
+        self.balance = ufl.action(mass, self.end_acceleration) - start
         """The same with inertia and damping: what the instant of :attr:`time` lacks."""
 
     def __enter__(self) -> NewtonAlphaStepper:
@@ -1846,6 +1859,7 @@ class NewtonAlphaStepper:
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
+        self.end_acceleration.x.array[:] = _at_the_end(a, a0, a_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         self.increment.x.array[:] = u - u0

@@ -496,7 +496,9 @@ fixed and adaptive steps.
    totals of the energy balance. Velocity, acceleration and totals become one more state
    variable of the march, so the outputs of a step also see its own.
 2. **Data read.** Nothing new: the loads are evaluated at $t_{n+1-\alpha_f}$ and the prescribed
-   values at $t_{n+1}$, by the time constant that the external fields already follow.
+   values at $t_{n+1}$, by the time constant that the external fields already follow. Inside
+   a step an external field is the line between its two ends, so a load read from outside is of
+   second order in the step.
 3. **Force written:** the balance of the interface nodes at the end of the step,
    $r_{n+1} = M a_{n+1} + C v_{n+1} + K u_{n+1} - F(t_{n+1})$, and not that of
    $t_{n+1-\alpha_f}$: a partner with another time scheme expects the force of the end of the

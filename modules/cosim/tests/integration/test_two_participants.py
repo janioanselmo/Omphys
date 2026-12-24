@@ -15,11 +15,13 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
 import textwrap
 from collections.abc import Mapping
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -745,7 +747,7 @@ physics:
 studies:
   main:
     steps:
-      - {{type: transient, span: {{end: 0.1 s, step: 5 ms}}, spectral_radius: {radius}}}
+      - {{type: transient, span: {{end: 0.1 s, step: {step} s}}, spectral_radius: {radius}}}
 probes:
 {probes}
 {block}
@@ -764,6 +766,7 @@ def _vibration(
     conditions: list[str],
     radius: float,
     model: str,
+    step: float,
     block: str = "",
 ) -> str:
     """Write the model of the whole bar or of one of its halves."""
@@ -787,6 +790,7 @@ def _vibration(
         model=model,
         conditions="\n".join(f"      - {c}" for c in conditions),
         radius=radius,
+        step=step,
         probes="\n".join(f"  {p}: {{point: {PLACES[p]}}}" for p in parts),
         block=block,
     )
@@ -805,25 +809,14 @@ def _displacements(results: Path) -> dict[tuple[str, float], tuple[float, float]
         }
 
 
-@pytest.mark.parametrize(
-    ("model", "radius", "processes", "limit"),
-    [
-        ("linear_elastic", 1.0, 1, 1e-9),
-        ("linear_elastic", 1.0, 2, 1e-9),
-        ("linear_elastic", 0.8, 1, 3e-3),
-        ("saint_venant_kirchhoff", 1.0, 1, 1e-4),
-    ],
-    ids=["newmark", "newmark-2", "alpha", "newton"],
-)
-def test_two_halves_of_a_vibrating_bar(
-    model: str, radius: float, processes: int, limit: float, tmp_path: Path
-) -> None:
-    """Solids with inertia: a bar of two materials pulled at one end by a varying traction.
+def _cut_in_two(folder: Path, model: str, radius: float, step: float, processes: int = 1) -> float:
+    """Solve the vibrating bar whole and in two halves; return their largest difference.
 
-    The mesh of the whole is that of the halves, region by region. With ``rho_inf = 1`` a
-    linear bar cut in two solves the discrete problem of the whole; otherwise the force
-    of the end of the step is not exactly what the scheme balances.
+    A bar of two materials pulled at one end by a varying traction. The mesh of the whole is
+    that of the halves, region by region. The difference is relative to the largest
+    displacement, over the instants and the probes.
     """
+    folder.mkdir(exist_ok=True)
     fixed = "{type: fixed, boundaries: end}"
     pulled = '{type: traction, boundaries: tip, traction_x: {expression: "4[kPa]*sin(60*t/1[s])"}}'
     outer = {"end": "soft_box.xmin", "tip": "stiff_box.xmax"}
@@ -853,11 +846,13 @@ co_simulation:
     taken = ", ".join(f'traction_{a}: {{expression: "-f_{a}"}}' for a in "xy")
     text = _bar_configuration(2, nodal=True)
     text = text.replace('<max-time value="1" />', '<max-time value="0.1" />')
-    text = text.replace('size value="0.25"', 'size value="0.005"')
-    (tmp_path / "precice-config.xml").write_text(text, encoding="utf-8")
-    whole = _run(tmp_path, {"whole": _vibration("whole", outer, [fixed, pulled], radius, model)})
+    text = text.replace('size value="0.25"', f'size value="{step}"')
+    (folder / "precice-config.xml").write_text(text, encoding="utf-8")
+    whole = _run(
+        folder, {"whole": _vibration("whole", outer, [fixed, pulled], radius, model, step)}
+    )
     halves = _run(
-        tmp_path,
+        folder,
         {
             "soft": _vibration(
                 "soft",
@@ -865,6 +860,7 @@ co_simulation:
                 [fixed, f"{{type: prescribed_displacement, boundaries: joint, {given}}}"],
                 radius,
                 model,
+                step,
                 soft,
             ),
             "stiff": _vibration(
@@ -873,6 +869,7 @@ co_simulation:
                 [pulled, f"{{type: traction, boundaries: joint, {taken}}}"],
                 radius,
                 model,
+                step,
                 stiff,
             ),
         },
@@ -882,13 +879,34 @@ co_simulation:
     size = max(abs(x) for x, _ in expected.values())
     found = {k: v for results in halves.values() for k, v in _displacements(results).items()}
     assert found.keys() == expected.keys()
-    assert len(found) == 2 * 21
+    assert len(found) == 2 * (round(0.1 / step) + 1)
     worst = max(abs(a - b) for k in found for a, b in zip(found[k], expected[k], strict=True))
     entry = _entry(_manifest(halves["stiff"]))
     print(
-        f"vibration, {model}, rho_inf {radius}, {processes} each: "
+        f"vibration, {model}, rho_inf {radius}, step {step * 1e3} ms, {processes} each: "
         f"{worst / size:.1e} of {size * 1e3:.2f} mm, {entry['iterations_mean']} iterations"
     )
     assert entry["windows_at_max_iterations"] == 0
-    assert entry["windows"] == 20
-    assert worst < limit * size
+    assert entry["windows"] == round(0.1 / step)
+    return worst / size
+
+
+@pytest.mark.parametrize("processes", [1, 2])
+def test_two_halves_of_a_vibrating_bar(processes: int, tmp_path: Path) -> None:
+    """With ``rho_inf = 1`` a linear bar cut in two solves the discrete problem of the whole."""
+    assert _cut_in_two(tmp_path, "linear_elastic", 1.0, 5e-3, processes) < 1e-9
+
+
+@pytest.mark.parametrize(
+    ("model", "radius"), [("linear_elastic", 0.8), ("saint_venant_kirchhoff", 1.0)]
+)
+def test_the_halves_tend_to_the_whole_with_the_step(
+    model: str, radius: float, tmp_path: Path
+) -> None:
+    """Otherwise the force of the end of the step is what the scheme balances to second order."""
+    steps = (5e-3, 2.5e-3, 1.25e-3)
+    found = [_cut_in_two(tmp_path / f"{s}", model, radius, s) for s in steps]
+    orders = [math.log2(a / b) for a, b in pairwise(found)]
+    print(f"{model}, rho_inf {radius}: orders {', '.join(f'{o:.2f}' for o in orders)}")
+    assert found[0] < 1e-3
+    assert min(orders) > 1.7
