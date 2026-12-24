@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
 
 - `electrostatics`: `maxwell_force` was wrong, without a warning, next to a dielectric with constant principal values and an `orientation` that varies in space (4.9 % in the test case; 1.1.0 included) (#416).
 
+### Added
+
+- `immobile_exchange`, a source of `species_transport` that holds part of a species in traps or sorption sites: capacity, capture and release constants, optional initial concentration and regions, several per species. It adds no global unknown, takes the equilibrium in a stationary step, and reports the mobile, immobile and total amounts per region. The exchange is integrated at the nodes, so that what leaves the species is what the sites gain (ADR 0061) (#410).
+
 ## [1.1.0] - 2026-12-24
 
 ### Added

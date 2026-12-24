@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_runner-${{ version }}.tar.gz
-  sha256: 7fed65fede21dbe981ba403070afb5563408243ff2773056c848b2c585640d6c
+  sha256: 764cf82a3db944db42332392da89322033a3a93a0de3bf7e7409f59caa4e6641
 
 build:
   noarch: python

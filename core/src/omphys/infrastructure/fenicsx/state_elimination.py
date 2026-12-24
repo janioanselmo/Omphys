@@ -180,7 +180,7 @@ class _PointSystem:
             if not v.exchanges:
                 self._defects.append(None)
                 continue
-            dx = v.context.dx(v.regions)
+            dx = v.context.dx(v.regions) if v.nodal is None else v.nodal(v.regions)
             read = replace(v.base + self.step * slope)
             self._defects.append((v.context.form((kept - read) * dx), v.context.form(kept * dx)))
 

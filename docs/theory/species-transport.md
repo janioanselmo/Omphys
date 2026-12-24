@@ -84,6 +84,43 @@ Jacobian derived by UFL; with SUPG, $r(c)$ is part of the strong residual. These
 kinetics are of one species; reactions between species come with several
 species (`SPECIES_MULTIPLE`).
 
+### Exchange with an immobile form
+
+The source `immobile_exchange` (ADR 0061) holds part of the species at every point, in traps or
+sorption sites of capacity $n$ (mol/m³). With $c_t$ the immobile concentration, per m³ of medium
+like $c$,
+
+$$
+\frac{\partial c}{\partial t} + \nabla \cdot \mathbf{N} = -r, \qquad
+\frac{\partial c_t}{\partial t} = r = k \, c^+ (n - c_t) - p \, c_t,
+$$
+
+$k$ the capture constant (m³/(mol·s)) and $p$ the release constant (1/s). $c_t$ is a state
+variable (ADR 0042): in each step it is eliminated at every quadrature point by the time scheme of
+the step, so the species' equation reads, for the θ scheme,
+
+$$
+c_t^{n+1} = \frac{c_t^n + \Delta t \, [(1 - \theta) \, r^n + \theta \, k c^+ n]}
+{1 + \Delta t \, \theta \, (k c^+ + p)}
+$$
+
+and the only global unknown is $c$. Several sources are several such $c_t$.
+
+- **Steady state:** $r = 0$ and $c_t = k c^+ n / (k c^+ + p)$, Langmuir's isotherm with
+  $K = k / p$. The source has no term in a stationary step.
+- **Fast exchange:** $c_t$ follows $c$ and the storage becomes
+  $\left(1 + \dfrac{k p n}{(k c + p)^2}\right) \partial_t c$. Where few places are taken
+  ($k c \ll p$) this is diffusion with $D_{\mathrm{eff}} = D / (1 + k n / p)$.
+- **Conservation:** $\int (c + c_t)$ changes only by the flow through the boundaries, to the
+  solver's tolerance. $c_t$ is kept at the nodes $\mathbf{x}_i$ of its element, so the exchange is
+  integrated there, $\int r v \, dx \approx \sum_K \sum_i m_i^K r(\mathbf{x}_i) v(\mathbf{x}_i)$ with
+  $m_i^K = \int_K \phi_i \, dx$ ($2 \pi r \, dx$ if axisymmetric): with P1, a lumped mass matrix.
+  With other points each step would take (exact − interpolated) $c_t / \Delta t$ from the
+  species, also at a steady state. On tetrahedra with P2 some $m_i$ are negative and the usual
+  points are used: prefer P1 there.
+
+How to use it: [Hold a species in traps or sorption sites](../how-to/hold-a-species-in-traps-or-sorption-sites.md).
+
 ### Variable diffusivity
 
 The diffusivity may depend on the position, the concentration and the fields of
@@ -344,6 +381,14 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
   - radial diffusion through a cylindrical shell (axisymmetric),
     $\dot n = 2 \pi D H c_1 / \ln(r_2 / r_1)$: relative error $1.8 \times 10^{-4}$
     (P1) and $4 \times 10^{-8}$ (P2).
+- **Exchange with an immobile form** (`test_species_immobile_exchange.py`): closed box against
+  the closed form of $c_t(t)$, orders 0.99 (backward Euler) and 1.94 (Crank-Nicolson), with
+  $c + c_t$ constant to $10^{-9}$, and to $10^{-8}$ (round-off) at $k \Delta t = 4 \times 10^{7}$ m³/mol; manufactured
+  solution with $k(x, t)$, orders 2.00 (P1), 3.00 (P2), 0.98 and 1.91 in time; a box with a
+  gradient on ten cells keeps its matter to $10^{-9}$ over 50 steps; the steady flow through full
+  sites is $D c_0 / L$ to $10^{-12}$; with fast exchange a cosine decays at
+  $D \pi^2 / (1 + k n / p)$ to $3.3 \times 10^{-6}$. Comparison with an open reference code:
+  `benchmarks/validation/hydrogen_permeation_reference`.
 - **Variable diffusivity** (`test_species_variable_diffusivity.py`):
   - Kirchhoff transform in 1D, $D = D_0 (1 + b c)$ between $c_0 = 2$ and
     $c_L = 0.5$ mol/m³, as an expression and as a material table: P1 nodal

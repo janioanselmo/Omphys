@@ -6,7 +6,10 @@ differ only in the trapping rate, k c_m (n - c_t) or k c_m n: they measure what 
 simplification of ``model.yaml`` costs, up to 30 s, at a step short enough for the full rate to
 converge. ``state_variable`` holds the trapped hydrogen in a state variable (ADR 0042) with
 ``coupling: implicit``, solved inside the species' equation; ``state_full_rate`` is the same
-with the full rate, which the two-species model does not solve at this step.
+with the full rate, which the two-species model does not solve at this step. ``exchange_*`` give
+the species the source ``immobile_exchange`` (ADR 0061), the full rate written once, on the three
+meshes; ``filled_*`` are the same with few sites that release slowly, so that nearly all of them
+fill and the flow waits for it.
 """
 
 from __future__ import annotations
@@ -21,6 +24,8 @@ HERE = Path(__file__).resolve().parent
 LENGTH_MM = 1.0
 MESHES = {"coarse": (99, 0.5), "middle": (198, 0.25), "fine": (396, 0.125)}
 """name -> (cells, time step in s); ``coarse`` is the mesh and step of the FESTIM V&V book."""
+FILLED = {"n": "0.02 mol/m^3", "p": "1000 1/s"}
+"""Sites that nearly all fill: k c0 / p = 13.7 instead of 1.5e-4."""
 
 
 def variant(base: dict[str, Any], name: str, cells: int, step: float) -> dict[str, Any]:
@@ -30,6 +35,25 @@ def variant(base: dict[str, Any], name: str, cells: int, step: float) -> dict[st
     model["mesh"]["max_size"] = f"{LENGTH_MM / cells * (1 + 1e-9):.12g} mm"
     for entry in model["studies"]["main"]["steps"]:
         entry["span"]["step"] = f"{step} s"
+    return model
+
+
+def with_exchange(
+    base: dict[str, Any], name: str, cells: int, step: float, sites: dict[str, str]
+) -> dict[str, Any]:
+    """Return the case with one species and ``immobile_exchange``, some parameters changed."""
+    model = variant(base, name, cells, step)
+    del model["physics"]["tr"], model["studies"]["main"]["coupling_strategy"]
+    model["parameters"].update(sites)
+    model["physics"]["m"]["sources"] = [
+        {
+            "type": "immobile_exchange",
+            "field": "c_t",
+            "capacity": "$n",
+            "capture_constant": "$k",
+            "release_constant": "$p",
+        }
+    ]
     return model
 
 
@@ -76,6 +100,9 @@ def main() -> None:
         ("state_full_rate", "k*c_m*(n - c_t) - p*c_t"),
     ):
         models.append(with_state_variable(base, name, rate))
+    for mesh, (cells, step) in MESHES.items():
+        models.append(with_exchange(base, f"exchange_{mesh}", cells, step, {}))
+        models.append(with_exchange(base, f"filled_{mesh}", cells, step, FILLED))
     runs = HERE / "runs"
     runs.mkdir(exist_ok=True)
     for model in models:
