@@ -269,3 +269,10 @@ something open the smallest consistent option was taken; each is **for the autho
 - The time of a PyBaMM step against that of a heat step: not measured.
 - Whether a heat averaged over the window is better taken from PyBaMM's own integration or from
   sampled values: PR 2 decides.
+
+## Answers for PR 2 (Jânio, 2026-12-24)
+
+- The short `read: {q_cell: W/m^3}` is accepted too, for interfaces of regions only.
+- The battery module refuses plane 2D models: the heat of a cell is in W, and theirs is per metre
+  of depth.
+- It requires backward Euler: Crank-Nicolson would mix the heat of two windows.
