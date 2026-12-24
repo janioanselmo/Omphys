@@ -1641,35 +1641,21 @@ class FenicsxSolverBackend:
             residuals: Any, flow_at: float | None, at: float | None
         ) -> list[_Integral]:
             """Return the boundary quantities of ``field``; flows from the groups' residuals."""
-            report = getattr(formulation, "boundary_quantities", None)
-            items: list[BoundaryIntegrand | BoundaryReaction] = (
-                [] if report is None else report(context, setup, field)
-            )
-            quantities: list[_Integral] = []
-            for item in items:
-                if not isinstance(item, BoundaryReaction):
-                    flows = integrate_over_boundaries(context, item.integrand)
-                    quantities.extend((item.name, b, item.unit, v, at, None) for b, v in flows)
-                    quantities.extend(
-                        (item.name, b, item.unit, v, at, sides)
-                        for b, sides, v in integrate_over_interfaces(context, item.integrand)
-                    )
-                    continue
-                try:
-                    quantities.extend(
-                        _broken_reactions(
-                            model,
-                            broken,
-                            residuals,
-                            [part.bcs for part in forms],
-                            tests,
-                            item,
-                            flow_at,
-                        )
-                    )
-                except SimulationError as error:
-                    raise SimulationError(f"physics {label}: {error}") from error
-            return quantities
+            try:
+                return broken_quantities(
+                    context,
+                    setup,
+                    formulation,
+                    broken,
+                    residuals,
+                    [part.bcs for part in forms],
+                    tests,
+                    field,
+                    at,
+                    flow_at,
+                )
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
 
         history = _boundary_series(
             model, step, output_dir, stem, boundary_values, context.mesh.comm.rank
@@ -2164,6 +2150,45 @@ def _broken_summary(
     low = comm.allreduce(min(float(o.min(initial=float("inf"))) for o in owned), op=MPI.MIN)
     high = comm.allreduce(max(float(o.max(initial=float("-inf"))) for o in owned), op=MPI.MAX)
     return FieldSummary(label, name, unit, low, high, instant)
+
+
+def broken_quantities(
+    context: FenicsxContext,
+    setup: PhysicsSetup,
+    formulation: Any,
+    broken: BrokenField,
+    residuals: list[Any],
+    bcs: list[list[Any]],
+    tests: list[Any],
+    field: Any,
+    instant: float | None,
+    flow_instant: float | None,
+) -> list[_Integral]:
+    """Return the boundary and interface quantities of a field broken on contact interfaces.
+
+    ``field`` is the broken field on the whole mesh; ``residuals``, ``bcs`` and
+    ``tests`` are the groups' (see :func:`_broken_reactions`). ``instant`` is the time of
+    the solution and ``flow_instant`` that of the consistent flows (``None`` in a
+    stationary step).
+    """
+    report = getattr(formulation, "boundary_quantities", None)
+    items: list[BoundaryIntegrand | BoundaryReaction] = (
+        [] if report is None else report(context, setup, field)
+    )
+    quantities: list[_Integral] = []
+    for item in items:
+        if isinstance(item, BoundaryReaction):
+            quantities.extend(
+                _broken_reactions(context.model, broken, residuals, bcs, tests, item, flow_instant)
+            )
+            continue
+        flows = integrate_over_boundaries(context, item.integrand)
+        quantities.extend((item.name, b, item.unit, v, instant, None) for b, v in flows)
+        quantities.extend(
+            (item.name, b, item.unit, v, instant, sides)
+            for b, sides, v in integrate_over_interfaces(context, item.integrand)
+        )
+    return quantities
 
 
 def _broken_reactions(

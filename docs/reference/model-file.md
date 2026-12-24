@@ -369,7 +369,8 @@ physics:
   `∫ (V_first - V_second) / R_c`, for each side (`from`/`to`, opposite values).
   `contact_power` on the interface is the Joule power dissipated in the contact,
   `∫ (V_first - V_second)² / R_c` (W in 3D and axisymmetric, W/m in plane 2D,
-  W/m² in 1D).
+  W/m² in 1D). A [`joule_heating` coupling](#couplings-between-physics) puts it into the
+  heat physics, half on each side of the interface.
 
 ### Thin dielectric layer
 
@@ -387,10 +388,10 @@ stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` d
 include. Rules and output as for the contacts above; stationary steps only, and not yet with
 a `floating_potential` or a `terminal`. Theory:
 [Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
-- **Not yet** (refused with a message): a contact in a transient step (the
-  physics is quasi-static), and a contact in a physics coupled to others (for
-  example by `joule_heating`, which would also need the contact power as a surface
-  heat source).
+- **Not yet** (refused with a message): an electrical contact in a transient step
+  in which the physics is not coupled to others (it is quasi-static), and a
+  physics with a contact in a monolithic group or in a coupling other than
+  `joule_heating`.
 
 Example: `examples/electric/busbar_joint`. Theory:
 [electric currents](../theory/electric-currents.md#contact-resistance).
@@ -2386,6 +2387,15 @@ couplings:
 default; ADR 0040): the source is the mean over a pulse cycle, D σ|∇V|², with V the
 potential during a pulse. Write it as a fraction, as the pulse width times the
 repetition rate (`duty_factor: 100 us * 1 kHz`), or as an expression in x and t.
+
+Where the electric physics has an `electrical_contact` or a `thin_resistive_layer`,
+`joule_heating` also deposits the power of the contact, D (V_first − V_second)²/R_c
+(W/m²), on the interface: half on each side. The partition matters only with a
+`thermal_contact` on the same interface; otherwise the temperature is continuous. A
+side left out of the coupling's `regions` gets nothing; the heat physics must apply on
+both sides. That power is reported as the electric physics' `contact_power` (without D),
+not in `joule_power`. Such a model is solved with `coupling_strategy: segregated` (the
+default).
 
 `thermal_expansion` takes the parameter `reference_temperature` (K or °C, required):
 the temperature at which the body is free of thermal strain.

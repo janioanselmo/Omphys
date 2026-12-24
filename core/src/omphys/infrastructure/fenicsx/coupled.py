@@ -157,6 +157,7 @@ from omphys.infrastructure.fenicsx.context import (
 )
 from omphys.infrastructure.fenicsx.coupling import (
     CoupledGroup,
+    CouplingTerm,
     RolePart,
     load_coupling,
 )
@@ -167,7 +168,7 @@ from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
-from omphys.infrastructure.fenicsx.output import FieldOutput
+from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.region_series import CouplingSeries, RegionSeries
 from omphys.infrastructure.fenicsx.state import StateVariableOutput, state_variables_of
@@ -256,7 +257,7 @@ class MemberResult:
     """What the backend records of one member of a cluster: as ``_solve_one`` returns it."""
 
     setup: PhysicsSetup
-    output: FieldOutput
+    output: FieldOutput | BrokenFieldOutput
     summary: FieldSummary
     dofs: int
     statistics: NewtonStatistics
@@ -384,6 +385,44 @@ class _Member:
             self.mass = ufl.replace(self.mass, dict(mapping))
         if self.storage is not None:
             self.storage = ufl.replace(self.storage, dict(mapping))
+
+    def written_parts(self) -> list[tuple[int | None, RolePart]]:
+        """Return what a coupling writing into the physics sees, with the row its terms go to.
+
+        One part, and no row to choose (``None``); one per continuity group for a field
+        broken on contact interfaces (:class:`~.broken_member.BrokenMember`).
+        """
+        import ufl
+
+        assert self.forms is not None
+        space = self.forms.space
+        return [(None, RolePart(self.label, self.context, self.u, ufl.TestFunction(space), space))]
+
+    def add_coupling(self, form: Any, row: int | None) -> None:
+        """Add a coupling term to the residual (``row`` as :meth:`written_parts` gave it)."""
+        del row
+        self.couplings.append(form)
+
+    @property
+    def dofs(self) -> int:
+        """Unknowns of the member, over the processes."""
+        dofmap = self.u.function_space.dofmap
+        return int(dofmap.index_map.size_global * dofmap.index_map_bs)
+
+    def output(self, directory: Path) -> FieldOutput | BrokenFieldOutput:
+        """Files of the field."""
+        return FieldOutput(
+            directory,
+            self.stem,
+            self.u.function_space,
+            self.field_name,
+            self.context.model.output.formats,
+        )
+
+    @property
+    def written(self) -> Any:
+        """What :meth:`output` writes: the field."""
+        return self.u
 
     def compile(
         self,
@@ -1041,24 +1080,21 @@ def solve_cluster(
         load_formulation,
         petsc_options,
     )
+    from omphys.infrastructure.fenicsx.broken_member import BrokenMember
     from omphys.infrastructure.fenicsx.reaction import Reactions
 
     labels = [label for group in groups for label in group]
     setups = {label: model.physics_setup(label) for label in labels}
     for label, setup in setups.items():
         if contact_interfaces(setup):
-            msg = (
-                f"physics {label}: a physics with a condition that breaks its field on an "
-                "interface cannot be coupled to other physics yet (ADR 0018, ADR 0020)"
-            )
-            raise SimulationError(msg)
+            _check_broken(model, label, groups, strategy)
     transient = isinstance(step, Transient)
     start_time = step.span.start.si_value if isinstance(step, Transient) else now
     # Constants may sit on any mesh of the family when the forms carry the entity maps.
     base = meshes[labels[0]].handle.mesh
     clock = fem.Constant(base, default_scalar_type(start_time))
     members = {
-        label: _Member(
+        label: (BrokenMember if contact_interfaces(setups[label]) else _Member)(
             model,
             meshes[label],
             setups[label],
@@ -1153,7 +1189,7 @@ def solve_cluster(
             if not start or member.quasi_static or member.dynamic:
                 member.fix()  # a member integrated with theta keeps its start (see start)
 
-    outputs: dict[str, FieldOutput] = {}
+    outputs: dict[str, FieldOutput | BrokenFieldOutput] = {}
     rates: dict[str, list[tuple[FieldOutput, str]]] = {}  # velocity, acceleration
     energies: dict[str, list[dict[str, float]]] = {}
     samplers: dict[str, ProbeOutput] = {}
@@ -1178,6 +1214,11 @@ def solve_cluster(
         """Return a member's boundary quantities; its flows from ``residual``."""
         member = members[label]
         assert member.forms is not None
+        if isinstance(member, BrokenMember):
+            try:
+                return member.quantities(at, flow_at)
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
         report = getattr(member.formulation, "boundary_quantities", None)
         items: list[BoundaryIntegrand | BoundaryReaction] = (
             [] if report is None else report(member.context, member.setup, member.u)
@@ -1207,15 +1248,9 @@ def solve_cluster(
     with ExitStack() as stack:
         for label, member in members.items():
             assert member.forms is not None
-            outputs[label] = stack.enter_context(
-                FieldOutput(
-                    output_dir,
-                    stems[label],
-                    member.forms.space,
-                    member.field_name,
-                    model.output.formats,
-                )
-            )
+            written: FieldOutput | BrokenFieldOutput = member.output(output_dir)
+            outputs[label] = written
+            stack.enter_context(written)
             if member.inertia is not None:
                 kinds = ["velocity", *(["acceleration"] if model.output.acceleration else [])]
                 rates[label] = [
@@ -1273,7 +1308,7 @@ def solve_cluster(
 
         def write(at: float) -> None:
             for label, member in members.items():
-                outputs[label].write(member.u, at)
+                outputs[label].write(member.written, at)
                 if label in samplers:
                     samplers[label].write(member.u, at)
                 series[label].write(at, member.u, together())
@@ -1323,7 +1358,7 @@ def solve_cluster(
                 solve_instant()
                 observe()
                 for label, member in members.items():
-                    outputs[label].write(member.u)
+                    outputs[label].write(member.written)
                     if label in samplers:
                         samplers[label].write(member.u, now)
                     series[label].write(now, member.u, together())
@@ -1505,7 +1540,7 @@ def solve_cluster(
                 member.setup,
                 outputs[label],
                 summary,
-                space.dofmap.index_map.size_global * space.dofmap.index_map_bs,
+                member.dofs,
                 _with_block(member.newton.statistics, block_statistics.get(label)),
                 quantities,
                 samplers.get(label),
@@ -2051,6 +2086,58 @@ def _march_adaptive(
     return controller.statistics
 
 
+def _check_broken(
+    model: SimulationModel, label: str, groups: Sequence[tuple[str, ...]], strategy: str
+) -> None:
+    """Refuse a field broken on contact interfaces where the cluster cannot solve it.
+
+    Raises
+    ------
+    SimulationError
+        In a monolithic group, or bound to a coupling whose terms do not say they take
+        such a field (``supports_contact``, :class:`~.coupling.FenicsxCoupling`).
+    """
+    broken = f"physics {label}: a physics with a condition that breaks its field on an interface"
+    if strategy == CouplingStrategy.MONOLITHIC.value and any(
+        label in group and len(group) > 1 for group in groups
+    ):
+        msg = (
+            f"{broken} is not solved in a monolithic group yet; use coupling_strategy: "
+            "segregated (ADR 0018, ADR 0020)"
+        )
+        raise SimulationError(msg)
+    for coupling in model.couplings:
+        if label in {str(bound) for _, bound in coupling.bindings} and not getattr(
+            load_coupling(str(coupling.interface.name)), "supports_contact", False
+        ):
+            msg = (
+                f"{broken} cannot be bound to a {coupling.interface.name} coupling "
+                f"({coupling.label}) yet (ADR 0018, ADR 0020)"
+            )
+            raise SimulationError(msg)
+
+
+def _terms_by_row(
+    terms_of: Any, group: CoupledGroup, coupling: Any, members: Mapping[str, _Member]
+) -> list[tuple[CouplingTerm, int | None]]:
+    """Return a coupling's terms, each with the row of its physics' residual it goes to.
+
+    A physics with a broken field has one row per continuity group: the coupling is
+    asked for its terms once per group, seeing that group's part (``written_parts``).
+    """
+    placed: list[tuple[CouplingTerm, int | None]] = []
+    several: dict[str, list[tuple[int | None, RolePart]]] = {}
+    for role, part in group.roles.items():
+        if part.label in members and contact_interfaces(members[part.label].setup):
+            several[role] = members[part.label].written_parts()
+    placed += [(t, None) for t in terms_of.terms(group, coupling) if t.role not in several]
+    for role in (str(r) for r in coupling.interface.writes):
+        for row, part in several.get(role, []):
+            seen = CoupledGroup({**group.roles, role: part}, group.fields)
+            placed += [(t, row) for t in terms_of.terms(seen, coupling) if t.role == role]
+    return placed
+
+
 def _add_coupling_terms(
     model: SimulationModel,
     meshes: Mapping[str, MeshedGeometry],
@@ -2081,12 +2168,9 @@ def _add_coupling_terms(
                 if label in members:
                     part = members[label]
                     assert part.forms is not None
+                    space = part.forms.space
                     roles[str(role)] = RolePart(
-                        label,
-                        part.context,
-                        part.u,
-                        ufl.TestFunction(part.forms.space),
-                        part.forms.space,
+                        label, part.context, part.u, ufl.TestFunction(space), space
                     )
                     continue
                 result = states.get(label)
@@ -2109,10 +2193,11 @@ def _add_coupling_terms(
             group = CoupledGroup(roles, dict(fields))
             terms_of = load_coupling(str(coupling.interface.name))
             try:
-                terms = terms_of.terms(group, coupling)
+                placed = _terms_by_row(terms_of, group, coupling, members)
             except SimulationError as error:
                 raise SimulationError(f"coupling {coupling.label}: {error}") from error
-            for term in terms:
+            terms = [term for term, _ in placed]
+            for term, row in placed:
                 label = str(coupling.physics_of(term.role))
                 if label not in members:
                     msg = (
@@ -2120,7 +2205,7 @@ def _add_coupling_terms(
                         f"physics {label}, which is not solved in this step"
                     )
                     raise SimulationError(msg)
-                members[label].couplings.append(term.form)
+                members[label].add_coupling(term.form, row)
             energy_of = getattr(terms_of, "zero_field_energy", None)
             dynamic = {t.role for t in terms if members[str(coupling.physics_of(t.role))].dynamic}
             if energy_of is not None and dynamic:
