@@ -128,6 +128,10 @@ class LinearForms:
         For a mixed space whose auxiliary field may be known only up to a constant: the
         backend then looks for the bodies where it is and settles its level there.
         ``None``: it does not look.
+    held : list of (boundaries, components), optional
+        For a vector field, what each essential condition holds: its boundaries and the
+        indices of the components it prescribes there. ``mesh.adaptive`` (ADR 0062) reads
+        it, and refuses a vector field whose conditions are not all in it.
     """
 
     field_name: str
@@ -137,6 +141,7 @@ class LinearForms:
     bcs: list[Any] = field(default_factory=list)
     primary: int | None = None
     level: LevelReport | None = None
+    held: list[tuple[tuple[Identifier, ...], tuple[int, ...]]] = field(default_factory=list)
 
 
 @dataclass(slots=True)

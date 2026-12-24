@@ -364,6 +364,7 @@ MATERIAL_MODEL = PhysicsOption(
         "and incompressible_neo_hookean (uncoupled, nearly incompressible to incompressible "
         "rubber; needs formulation: mixed)."
     ),
+    not_adaptive=("saint_venant_kirchhoff", "neo_hookean", "incompressible_neo_hookean"),
 )
 """The ``material_model`` option of ``solid_mechanics`` (ADR 0034, ADR 0037)."""
 
@@ -376,6 +377,7 @@ PLANE_STRESS_MATERIAL_MODEL = PhysicsOption(
         "hyperelastic saint_venant_kirchhoff and neo_hookean (compressible), for large "
         "deformations, with the out-of-plane stretch from S33 = 0."
     ),
+    not_adaptive=("saint_venant_kirchhoff", "neo_hookean"),
 )
 """The ``material_model`` option of ``solid_mechanics_plane_stress`` (ADR 0034)."""
 
@@ -388,6 +390,7 @@ FORMULATION = PhysicsOption(
         "discretization degree 2) for nearly incompressible and incompressible materials "
         "(poissons_ratio up to 0.5), with linear_elastic or incompressible_neo_hookean."
     ),
+    not_adaptive=("mixed",),
 )
 """The ``formulation`` option of ``solid_mechanics`` (ADR 0037)."""
 
@@ -459,6 +462,7 @@ SOLID_MECHANICS = PhysicsInterface(
     quasi_static=True,
     rules=(solid_rules, mixed_rules),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
+    adaptive_mesh=True,
 )
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
@@ -475,4 +479,5 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     quasi_static=True,
     rules=(solid_rules,),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
+    adaptive_mesh=True,
 )

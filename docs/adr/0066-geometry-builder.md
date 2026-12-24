@@ -1,0 +1,170 @@
+# ADR 0066: Geometry is built in the graphical interface as a list of operations kept in the model file
+
+- **Status:** Accepted (Jânio, 2026-12-24): stages 1 to 3 now, 4 and 5 decided after using them
+- **Date:** 2026-12-24
+- **Ticket:** `GUI_GEOMETRY_BUILDER`
+- **Amends:** ADR 0036 ("Out of scope: drawing CAD, a parametric geometry kernel") and
+  ADR 0009 ("Building our own CAD or GUI is out of scope")
+- **Relates to:** ADR 0046 (shapes and booleans), ADR 0014 (CAD files), ADR 0020 (interfaces),
+  ADR 0015 (expressions), ADR 0056 (versions of the schema)
+
+## Context
+
+Jânio, 2026-12-24: the interface needs a place to create the geometry (circles, lines, union,
+intersection and the other parts).
+
+What exists, read in the code on 2026-12-24:
+
+| | Model file | Interface |
+| --- | --- | --- |
+| One primitive: interval, rectangle, disk, annulus, box, cylinder, sphere | yes | yes, *Geometry → Primitive* |
+| CAD files, STL, meshes | yes | yes |
+| Union, difference, intersection of shapes, nested (ADR 0046) | yes | no: written in the YAML tab |
+| Picking a face of such a geometry to name it | – | no: the interface says that the faces "are named there" |
+| Move, rotate, mirror, repeat | position of each shape only | no |
+| Polygon, line, arc, curve | no | no |
+| Extrusion, revolution | no | no |
+| Fillet, chamfer | no | no |
+
+So the first gap is in the interface and the second in the core. ADR 0036 left drawing to other
+programs for cost. That still holds for a constrained sketcher, but not for the parts most models
+are made of: a plate with holes, layers, a tube, an axisymmetric section.
+
+ADR 0046 names a boundary by the *side of a shape* it lies on (`hole.outer`), tested on the
+geometry, not on the history of the booleans. This is what makes a builder possible without the
+usual problem of names that change when the model changes, and every new shape must keep it.
+
+## Decision
+
+1. **The model file stays the only source.** The builder writes `geometry.source.shapes`,
+   `regions` and `boundaries`. No project format of the interface, no hidden history: what is
+   built can be read, compared, swept and run without the interface.
+
+2. **A list of operations.** The outline shows the shapes and the operations in order; each has a
+   form (generated from the schema, ADR 0036) and can be edited, renamed, disabled in the view and
+   removed. Lengths accept parameters, so a sweep changes the geometry. The 3D view follows
+   through the geometry-only preview that exists.
+
+3. **Names by picking.** A click on a face of the result gives the side it lies on
+   (`plate.xmax`), and the interface adds it to a boundary. The core gives this, since it knows the
+   shapes: the preview lists, for each outer face, the sides that hold it.
+
+4. **Transformations** as fields of a shape in the core: `move`, `rotate` (axis, angle, centre), `mirror`
+   and `repeat` (in a line, a grid or around an axis). Sides are tested in the shape's own axes, by
+   the inverse transformation, so the names stay: `hole.outer` takes every copy, and
+   `hole[2].outer` one of them.
+
+5. **Profiles** as a new shape in 2D: `polygon` (points) and `profile` (segments, each a line or an
+   arc, with an optional name). Each segment is a side. `extrude` and `revolve` make a 3D shape from
+   a profile: its sides are those of the segments plus `start` and `end`.
+
+6. **The kernel stays OpenCASCADE through Gmsh.** No other geometry library and no kernel of our own.
+
+7. **Not here:** a sketcher with constraints (tangent, parallel, driving dimensions),
+   assemblies, free surfaces. FreeCAD does them, and its geometry is read today (STEP, and the
+   add-on of ADR 0021).
+
+### Stages
+
+Each is useful alone, and the first three need no decision about the later ones.
+
+| Stage | Core | Interface |
+| --- | --- | --- |
+| 1. Shapes and booleans | preview gives the sides of each outer face | list of shapes and regions, union, difference, intersection from the selection, naming by click |
+| 2. Transformations | `move`, `rotate`, `mirror`, `repeat` | forms; the copies in the view |
+| 3. Profiles | `polygon`, `profile`, `extrude`, `revolve` | table of points with a live drawing |
+| 4. Drawing with the mouse | none expected | lines, circles, arcs and rectangles on a plane, snapping to the grid and to points; writes stage 3's shapes |
+| 5. Finishing | cone, torus, helix; `fillet` and `chamfer` | forms; edges chosen by picking |
+
+Stage 5 has the open problem: a fillet makes faces that lie on no side of a shape, and it is applied
+to edges, which have no name today. It needs its own design, so it comes last.
+
+### In the file (stages 2 and 3; the keys are settled in their PRs)
+
+```yaml
+geometry:
+  space: 3d
+  regions: [plate]
+  boundaries: [holes, base]
+  source:
+    shapes:
+      block: {primitive: box, size: [L, 5 cm, 1 cm]}
+      hole:
+        primitive: cylinder
+        radius: 3 mm
+        height: 1 cm
+        origin: [1 cm, 2.5 cm, 0 cm]
+        repeat: {count: 4, step: [2 cm, 0 cm, 0 cm]}
+    regions:
+      plate: {difference: [block, hole]}
+    boundaries:
+      holes: hole.outer
+      base: block.zmin
+parameters: {L: 10 cm}
+```
+
+The keys are additions to `schema_version: 1`: no existing file changes its meaning (ADR 0056).
+
+### Verification
+
+1. **Round trip:** a geometry built in the interface and the same written by hand give the same
+   file; opening and saving one that was not edited gives it back byte by byte, as today.
+2. **Exact sizes:** areas and volumes from OpenCASCADE against formulas: plate with four holes,
+   solid of revolution against Pappus's theorem, mirrored and rotated bodies.
+3. **Names:** each side of each shape after every operation, in 2D, axisymmetric and 3D; with aligned
+   and coplanar sides; the outer faces listed by the preview add up to the outer surface. A listed
+   side that takes no face is an error, never silence.
+4. **A solution:** heat conduction in a body built with a rotation and with a profile, equal to the
+   same body without them.
+5. **Interface:** offscreen tests as the others (ADR 0036): build, pick, rename, undo, and the time
+   from an edit to the new view.
+
+### Effort
+
+Assumed, to be revised after stage 1: stages 1 and 2, two PRs each; stage 3, three; stage 4, three;
+stage 5, a design note and two or three. The interface is the larger part of 1 and 4.
+
+## Alternatives considered
+
+- **Leave it to FreeCAD** (today's rule). No work and a complete CAD, but another program to install
+  and learn for a plate with a hole, and the parameters of the geometry are then outside the model.
+- **A complete CAD in the interface,** with a constrained sketcher. Years of work, for something that
+  exists and is free.
+- **Embed FreeCAD's sketcher.** It is not a package that can be installed with `pip`, brings its own
+  Qt, and would make the interface depend on FreeCAD (ADR 0009 keeps it optional).
+- **Another library over OpenCASCADE** (CadQuery, build123d). Good languages for scripts, but a second
+  copy of the kernel next to Gmsh's, with its own version, and names by selectors, not by sides. The
+  result can already come in as STEP.
+- **A file of the interface's own** with the history. The model would no longer be one file that
+  runs anywhere.
+
+## Consequences
+
+- Common parts are made without leaving Omphys, and their dimensions can be swept.
+- The core's shapes grow, with tests of names for each one: that is where the cost is.
+- The interface has a second way to edit the same text; the form, the YAML tab and the view must
+  always say the same.
+- Users will ask for constraints. The answer stays FreeCAD, and the documentation says so.
+- Defects of the boolean shapes reach more people. One was reported on 2026-12-24 (listed sides that
+  may be lost, without a warning, when a union joins aligned ones) and must be closed before stage 1.
+
+## Open questions (for the author)
+
+**Decision (Jânio, 2026-12-24: "aprovo a ADR 0066 com a sua sugestão"):** the suggestions below are
+accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
+
+1. **How far to go now?** Suggestion: approve stages 1 to 3, and decide 4 and 5 after using them.
+2. **Which comes first, 2D or 3D?** Suggestion: both in stages 1 and 2, since the core treats them
+   alike; in stage 3, 2D and axisymmetric profiles before extrusion and revolution.
+3. **How are lengths typed in the drawing of stage 4:** snapping to a grid, or a box for the exact
+   value after each click? Suggestion: both; the value typed wins.
+4. **Undo:** the interface undoes edits of the text. Suggestion: each operation is one edit, so the
+   same undo serves.
+
+## Not confirmed
+
+- That the preview is fast enough to follow a drag in stage 4. Measured so far: 0.1 to 1.4 s per
+  example to build the preview (ADR 0036's record), good for forms and not for dragging, which would
+  have to draw the shape itself and rebuild at the end.
+- That OpenCASCADE through Gmsh gives reliable fillets on the results of booleans.
+- That the helix of stage 5 meshes well.

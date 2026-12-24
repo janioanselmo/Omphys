@@ -1519,9 +1519,8 @@ class SimulationModel:
     def _check_adaptive(self) -> list[Located]:
         """Check that the mesh can be refined for this model (ADR 0062).
 
-        One physics with a scalar field, on every region, in one stationary
-        step, in 2D or 3D, with no contact, periodic condition, state variable
-        or co-simulation.
+        One physics with one field, scalar or vector, in one stationary step, in 2D
+        or 3D, with no contact, periodic condition, state variable or co-simulation.
         """
         if self.mesh.adaptive is None or not self.physics:
             return []
@@ -1530,23 +1529,27 @@ class SimulationModel:
         kinds = [
             setup.interface.boundary_condition_type(c.type).kind for c in setup.boundary_conditions
         ]
+        unverified = [
+            f"{option.name} {setup.option(option.name)}"
+            for option in setup.interface.options
+            if setup.option(option.name) in option.not_adaptive
+        ]
         refused = [
             reason
             for present, reason in (
                 (self.geometry.space.dimension < 2, "a 1d model"),
                 (len(self.physics) > 1 or bool(self.couplings), "several physics"),
-                (
-                    len(setup.interface.variables) > 1
-                    or setup.interface.variables[0].rank is not FieldRank.SCALAR,
-                    "a physics that does not solve one scalar field",
-                ),
+                (len(setup.interface.variables) > 1, "a physics that solves several fields"),
                 (
                     not setup.interface.adaptive_mesh,
                     f"the physics type {setup.interface.name}, whose error estimate was not "
                     "verified,",
                 ),
+                (
+                    setup.interface.adaptive_mesh and bool(unverified),
+                    f"{' and '.join(unverified)}, whose error estimate was not verified,",
+                ),
                 (any(kind.breaks_field for kind in kinds), "a contact condition"),
-                (bool(setup.regions) and not self.is_whole_domain(setup), "part of the regions"),
                 (
                     len(steps) != 1 or not isinstance(steps[0], Stationary),
                     "anything but one stationary step",

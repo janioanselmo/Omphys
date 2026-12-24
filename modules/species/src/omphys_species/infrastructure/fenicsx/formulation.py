@@ -134,7 +134,7 @@ from omphys.infrastructure.fenicsx import (
     streamline_test,
 )
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
-from omphys.infrastructure.fenicsx.user_state import exchange_measure
+from omphys.infrastructure.fenicsx.user_state import exchange_measure, reaction_measure
 from omphys_species.domain.species_transport import (
     ARRHENIUS,
     DEFAULT_STREAMLINE_STABILIZATION,
@@ -251,7 +251,7 @@ class SpeciesFenicsxFormulation:
             if str(source.type) != "species_source" or _self_produced(setup, source):
                 continue  # a production R(c) of the species' own concentration: nonlinear
             production = context.value(source.parameters.value("production_rate"))
-            rhs += production * v * context.dx(source.regions)
+            rhs += production * v * _reaction_dx(context, setup, source)
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
                 rhs += test.tested(context, production, shared)
@@ -312,7 +312,7 @@ class SpeciesFenicsxFormulation:
             if str(source.type) not in NONLINEAR_REACTIONS:
                 continue
             rate = self.reaction_rate(context, source, u)
-            terms.append(rate * v * context.dx(source.regions))
+            terms.append(rate * v * _reaction_dx(context, setup, source, on_field=True))
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
                 terms.append(test.tested(context, rate, shared))
@@ -321,7 +321,7 @@ class SpeciesFenicsxFormulation:
             if str(source.type) != "species_source" or not _self_produced(setup, source):
                 continue
             production = context.value(source.parameters.value("production_rate"), own)
-            terms.append(-production * v * context.dx(source.regions))
+            terms.append(-production * v * _reaction_dx(context, setup, source))
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
                 terms.append(test.tested(context, -production, shared))
@@ -605,7 +605,8 @@ class SpeciesFenicsxFormulation:
         for source in reactions:
             rate = source.parameters.value("rate_constant")
             if _timed(rate) == timed:
-                terms.append(context.value(rate) * c * v * context.dx(source.regions))
+                dx = _reaction_dx(context, setup, source, on_field=True)
+                terms.append(context.value(rate) * c * v * dx)
         for condition in setup.boundary_conditions:
             kind = str(condition.type)
             ds = context.ds(condition.boundaries)
@@ -704,6 +705,18 @@ class SpeciesFenicsxFormulation:
 def field_name(setup: PhysicsSetup) -> str:
     """Name of the concentration a setup solves: its own (``field``, ADR 0035) or the default."""
     return str(setup.interface.variables[0].name)
+
+
+def _reaction_dx(
+    context: FenicsxContext, setup: PhysicsSetup, source: Source, *, on_field: bool = False
+) -> Any:
+    """Volume measure of a source: at the nodes of a state variable it exchanges with."""
+    sources = [
+        s
+        for s in setup.sources
+        if str(s.type) in ("reaction", "species_source", *NONLINEAR_REACTIONS)
+    ]
+    return reaction_measure(context, source, sources, source.regions, on_field=on_field)
 
 
 def _exchange_rates(

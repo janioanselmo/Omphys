@@ -274,7 +274,9 @@ class PhysicsInterface:
     adaptive_mesh : bool, optional
         Whether the error estimate of ``mesh.adaptive`` (ADR 0062) was verified for
         this physics against an exact solution; without it a model that asks for
-        an adaptive mesh is refused.
+        an adaptive mesh is refused. An option may leave out some of its choices
+        (:attr:`PhysicsOption.not_adaptive
+        <omphys.domain.physics.PhysicsOption.not_adaptive>`).
     bodies : str, optional
         What the physics reports for each body, a named group of its regions that a model
         lists under the physics' ``bodies`` block (ADR 0049), in one line. Empty (the

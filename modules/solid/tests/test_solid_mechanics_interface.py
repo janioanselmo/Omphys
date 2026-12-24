@@ -517,3 +517,50 @@ def test_a_load_on_a_clamped_boundary_is_accepted_with_a_warning(
     assert report.ok, [str(p) for p in report.problems]
     warnings = [str(w) for w in report.warnings]
     assert any(ABSORBED in w for w in warnings) is warned, warnings
+
+
+ADAPTIVE_MODEL = """\
+schema_version: 1
+name: adaptive
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [low]
+  source: {{primitive: rectangle, size: [1 m, 1 m], sides: {{low: ymin}}}}
+mesh: {{max_size: 0.5 m, adaptive: {{target_energy_error: 0.1}}}}
+materials: {{m: {{regions: body, properties: {{youngs_modulus: 1 Pa, poissons_ratio: 0.3}}}}}}
+physics:
+  solid:
+    type: {type}
+    discretization: {{degree: 2}}
+    options: {{{options}}}
+    boundary_conditions: [{{type: fixed, boundaries: low}}]
+studies: {{main: {{steps: [{{type: stationary}}]}}}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("physics", "options", "refused"),
+    [
+        ("solid_mechanics", "", None),
+        ("solid_mechanics_plane_stress", "", None),
+        ("solid_mechanics", "material_model: neo_hookean", "material_model neo_hookean"),
+        (
+            "solid_mechanics_plane_stress",
+            "material_model: saint_venant_kirchhoff",
+            "material_model saint_venant_kirchhoff",
+        ),
+        ("solid_mechanics", "formulation: mixed", "formulation mixed"),
+    ],
+)
+def test_the_adaptive_mesh_takes_linear_elasticity_only(
+    physics: str, options: str, refused: str | None, tmp_path: Path
+) -> None:
+    path = tmp_path / "model.yaml"
+    path.write_text(ADAPTIVE_MODEL.format(type=physics, options=options), encoding="utf-8")
+    report = validate(path)
+    messages = [str(p) for p in report.problems]
+    if refused is None:
+        assert report.ok, messages
+    else:
+        assert any(f"{refused}, whose error estimate was not verified" in m for m in messages)

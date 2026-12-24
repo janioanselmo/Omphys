@@ -322,6 +322,10 @@ tolerance. Otherwise they differ by the interpolation's error, whatever the step
 up that difference and writes the same `WARNING` when it passes 5 % of the variable's largest
 integral: measured, not foreseen, so a model that conserves says nothing.
 
+*Note (2026-12-24, `STATE_NODAL_EXCHANGE`):* the exchanges written in the sources of the fields are now
+integrated at the nodes of the variable, so they are conserved for any rate; the cases left out
+are warned from 1 % instead of 5 %. See the note in ADR 0061, item 6.
+
 **What changes for models that already use `coupling: implicit`** on a carrier with a time
 derivative. Closed box, `u' = −k(u − y)`, `y' = k(u − y)`, six steps from `u = 1, y = 0`
 (`u + y` must stay 1; `y` tends to 0.5):
