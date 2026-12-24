@@ -850,6 +850,17 @@ co_simulation:
     text = _bar_configuration(2, nodal=True)
     text = text.replace('<max-time value="1" />', '<max-time value="0.1" />')
     text = text.replace('size value="0.25"', f'size value="{step}"')
+    # From rest, the first windows move the interface by some 1e-11 m: a relative measure
+    # alone would ask there for less than Newton's absolute tolerance leaves. These limits
+    # are some 1e-11 of the largest force (800 N/m) and displacement (2.3 mm).
+    for data, limit in (("Force", 1e-8), ("Displacement", 1e-14)):
+        relative = f'<relative-convergence-measure limit="1e-9" data="{data}"'
+        assert relative in text
+        either = (
+            f'<absolute-or-relative-convergence-measure abs-limit="{limit}" rel-limit="1e-9" '
+            f'data="{data}"'
+        )
+        text = text.replace(relative, either)
     (folder / "precice-config.xml").write_text(text, encoding="utf-8")
     whole = _run(
         folder, {"whole": _vibration("whole", outer, [fixed, pulled], radius, model, step)}

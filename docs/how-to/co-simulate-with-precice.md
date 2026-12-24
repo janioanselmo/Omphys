@@ -117,6 +117,15 @@ Use an implicit scheme (`coupling-scheme:serial-implicit`) with a convergence me
 each data. An explicit scheme solves each window once; it costs less, but the two sides
 agree only to the first order in the window, and it may diverge.
 
+Starting from rest, the first windows exchange values close to zero, and a relative measure
+then asks for differences below round-off: the residual stops falling and the window uses all
+its iterations. Give an absolute limit too, small beside the largest value you expect:
+
+```xml
+<absolute-or-relative-convergence-measure abs-limit="1e-10" rel-limit="1e-6"
+    data="Displacement" mesh="Solid-Mesh" />
+```
+
 ## Start the two programs
 
 Each program is started on its own, in any order, and waits for the other:
@@ -158,7 +167,9 @@ this order:
    or less. `acceleration:IQN-ILS` needs fewer iterations, but may diverge when the model takes
    several steps in a window;
 3. the length of the window;
-4. `max-iterations`, if the residual was still falling.
+4. `max-iterations`, if the residual was still falling;
+5. an absolute limit in the measure, if the residual stopped falling in the first windows (see
+   above).
 
 ## Read the manifest
 

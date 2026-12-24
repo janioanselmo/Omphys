@@ -517,8 +517,12 @@ fixed and adaptive steps.
    displacement: 1.4e-11 for the linear bar with $\rho_\infty = 1$, with one and two
    processes each; with $\rho_\infty = 0.8$, 1.5e-4, 4.7e-5 and 1.3e-5 for steps of 5, 2.5
    and 1.25 ms (orders 1.69 and 1.83, tending to 2; without the correction of item 3 it was
-   1.2e-3 at 5 ms); for a Saint Venant-Kirchhoff bar with $\rho_\infty = 1$, 1.8e-5 and
-   4.4e-6 for 5 and 2.5 ms (order 2).
+   1.2e-3 at 5 ms); for a Saint Venant-Kirchhoff bar with $\rho_\infty = 1$, 1.8e-5,
+   4.4e-6 and 1.1e-6 for the three steps (order 2). With 1.25 ms the first window moves the
+   interface by some 1e-11 m, close to round-off: Newton's method there needs an absolute
+   tolerance, and the coupling an absolute limit beside the relative one (with the relative
+   one alone, windows 1 and 3 stopped at relative residuals of 1.4e-7 and 1.02e-9 against
+   1e-9 and used all 60 iterations).
 5. **Adaptive steps.** A prescribed displacement that is one line per window has a jump of
    velocity where windows meet. The estimate falls with the step there too, and the march
    goes on with short steps: 295 accepted and 65 rejected in the 8 windows of the loopback

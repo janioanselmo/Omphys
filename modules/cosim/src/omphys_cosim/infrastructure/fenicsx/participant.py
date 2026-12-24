@@ -288,9 +288,10 @@ class PreciceParticipant:
             self._context.notes.append(
                 f"WARNING: co-simulation: {self._exhausted} time window(s) used all the "
                 f"{self._limit} iterations that the preCICE configuration allows, so the two "
-                "sides may not agree there and the results may be wrong; see "
-                f"precice-{self._settings.participant}-convergence.log (the second participant "
-                "writes it) and change the acceleration, the window or max-iterations"
+                "sides may not agree there and the results may be wrong; see the "
+                "precice-...-convergence.log that the second participant of the scheme writes, "
+                "and change the acceleration, the convergence measures, the window or "
+                "max-iterations"
             )
         self._move_logs()
 
