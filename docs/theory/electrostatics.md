@@ -236,11 +236,25 @@ between (one P1 solve per boundary, one factorisation), the divergence theorem g
 $$
 F_i = - \int_\Omega T_{ij} \, \partial_j \gamma \, dx
       - \int_\Omega \gamma \, \rho_v E_i \, dx
+      + \int_\Omega \tfrac12 \gamma \, \mathbf{E} \cdot (\partial_i \varepsilon) \mathbf{E} \, dx
       - \int_{\Gamma_n} \tfrac12 (\mathbf{E} \cdot \mathbf{D}) \, \gamma \, n_i \, ds ,
 $$
 
 $\Gamma_n$ the boundaries without charge. This is the derivative of the energy when the
 conductor moves (virtual work).
+
+**Permittivity that varies.** The term in $\partial_i \varepsilon$ takes away the force that
+the field exerts *inside* a graded dielectric, so the result is the force on the conductor
+alone, $D^2 / (2 \varepsilon)$ per unit area with $\varepsilon$ at its surface. The
+permittivity may be an expression of the coordinates or the time, a table or an expression in
+the field of another physics (a temperature), and a tensor, also with local axes that
+turn in space. It is refused, with a message, when it
+
+- reads the potential or its gradient: a nonlinear dielectric has another stress, with
+  $\int \mathbf{D} \cdot d\mathbf{E}$ in place of $\tfrac12 \mathbf{E} \cdot \mathbf{D}$;
+- reads a state variable or the gradient of a field;
+- has an `if` decided by a coordinate or a field, which may jump inside a region: write a
+  continuous change with `min` and `max`, and a jump as two regions.
 
 **Accuracy.** Measured on a plate with four sharp corners in a grounded box, against the
 derivative of the energy with respect to its position (P1 meshes of 0.8, 0.4 and 0.2 mm, a
@@ -257,9 +271,7 @@ is slower: refine there.
 
 **What it does not include.** The force on a dielectric body (only conductors are reported);
 a conductor given by several boundaries is the sum of theirs (nodes they share are split
-equally); a conductor cut by a symmetry plane gets the force on the half that is modelled. A
-permittivity that is a table or an expression is refused: its gradient puts a force inside
-the dielectric.
+equally); a conductor cut by a symmetry plane gets the force on the half that is modelled.
 
 ## Relation to electric currents and electroquasistatics
 
@@ -287,6 +299,9 @@ renames one (`field`, ADR 0035).
   2.95; axisymmetric P1 2.00, P2 2.98. `electric_field`
   against $-\nabla V$: rates p (2D 0.99, 2.01, 2.99; 3D 0.94, 1.93;
   axisymmetric 1.00, 1.99).
+- **MMS with a full permittivity tensor** in 3D, every off-diagonal entry
+  (`test_electric_anisotropic.py`), rates between the two finest of three meshes: $V$ in L2
+  P1 2.43, P2 3.28; in H1 1.09, 2.13; `electric_displacement` 1.10, 2.15.
 - **Parallel plates** in 1D, 2D and 3D, P1 and P2: the charge
   $\varepsilon_0 \varepsilon_r A U / d$, the energy $\tfrac12 Q U$, $|\mathbf{E}|$
   and $w$ to round-off (relative errors below 1e-10).
@@ -325,6 +340,15 @@ renames one (`field`, ADR 0035).
   circles are polygons; the surface integral gives 1.1e-1, 4.3e-2, 1.7e-2), with opposite
   forces on the two; the half of a coaxial line, normal to the symmetry plane, 4.8e-4; and
   the plate with sharp corners above.
+
+- **Force next to a varying permittivity** (`test_electrostatics_force_graded.py`): plates
+  with $\varepsilon_r = 1 + 3x/d$ across the gap (1D), the two different forces with rates
+  1.94 (P1) and 3.86 (P2), and the same through a table in the temperature; graded along the
+  plates (2D, 3D) to 1e-9; half of a coaxial line with $\varepsilon_r = c/r$, 3.7e-4, and of a
+  spherical capacitor with $\varepsilon_r = c/r^2$ (axisymmetric), 1.1e-3 (0.1 mm, P2); a wire
+  off the centre of a shell with a permittivity tensor that varies, against the derivative of
+  the energy: 1.5e-2, 2.9e-3, 2.4e-4 on 0.4, 0.2, 0.1 mm (constant principal values on
+  turning axes: 1.7e-2, 3.2e-3, 3.2e-4).
 
 - **Electroquasistatics without conduction** (`test_electrostatics_eqs_limit.py`): a coated
   wire off the centre of a shell (plane 2D, P2), one backward-Euler step with
