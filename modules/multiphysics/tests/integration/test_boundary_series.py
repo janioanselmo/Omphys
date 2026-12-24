@@ -407,7 +407,11 @@ def test_an_event_changes_the_flow_only_after_its_instant(
 
 STATE = """\
 state_variables:
-  p: {physics: heat, initial: 1, rate: "-0.1[1/s]*p", coupling: explicit}
+  p:
+    physics: heat
+    initial: 1
+    rate: "-0.02[1/(K*s)]*(temperature - 295[K])*p"
+    coupling: explicit
 """
 
 
@@ -415,7 +419,11 @@ state_variables:
 def test_a_change_at_the_end_reaches_only_the_end_value(
     change: str, write_model: Write, shared_dir: Path
 ) -> None:
-    """The last row balances the last step; ``boundary_quantities`` has the new coefficients."""
+    """The last row balances the last step; ``boundary_quantities`` has the new coefficients.
+
+    The rate of the state reads the temperature: the step is solved with a prediction of the
+    state from the old temperature, corrected afterwards with the new one.
+    """
     out = shared_dir / "late"
     more = EVENT.replace("5 s", "20 s") if change == "event" else STATE
     flux = "supplied" if change == "event" else "1000[W/m^2]*p"
@@ -436,5 +444,5 @@ def test_a_change_at_the_end_reaches_only_the_end_value(
     if change == "event":
         assert last == pytest.approx(-1000.0, rel=1e-9)
         assert end == pytest.approx(0.0, abs=1e-6)
-    else:  # one step of the state later
-        assert end / last == pytest.approx(math.exp(-0.05), rel=2e-3)
+    else:
+        assert last < 0 and 1e-6 < abs(end / last - 1) < 0.05

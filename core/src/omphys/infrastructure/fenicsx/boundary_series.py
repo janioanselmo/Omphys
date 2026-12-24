@@ -27,7 +27,7 @@ a physics with inertia, and quantities integrated from the solution (``time`` is
 **Coefficients.** The values are taken before the state variables and the events of the
 instant change the coefficients, so a flow is that of the step as it was solved. The
 manifest's ``boundary_quantities`` are evaluated after them: with an event at the end
-of the step, or a state variable advanced after each step (``coupling: explicit``),
+of the step, or a state variable corrected after each step (``coupling: explicit``),
 the two may differ there.
 
 **The initial instant** is left out: no step ends there, and the coefficients some
