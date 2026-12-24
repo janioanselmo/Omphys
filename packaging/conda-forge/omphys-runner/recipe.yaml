@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys-runner
-  version: "1.0.1"
+  version: "1.1.0"
   # requires-python >=3.11 (pyproject.toml): FreeCAD's own Python can run it.
   python_min: "3.11"
 

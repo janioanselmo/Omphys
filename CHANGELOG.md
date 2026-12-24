@@ -6,8 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-24
+
 ### Added
 
+- `omphys-flow` on PyPI as a preview, released in lockstep with the other packages (`Development Status :: 3 - Alpha`); the engine image and the installers hold it (#405).
+- The engine image, the WSL distribution and the Linux installer include SALib and CoolProp, so `omphys uq` and `omphys fluid` work there without further installation (#405).
 - The `options` of a physics take `true` and `false` without quotes; without `degree`, a physics takes the lowest degree it offers (2 for `laminar_flow`, 1 for all others); a stationary solve that does not converge gives advice for a stationary solve (#388).
 - Effective modal mass where results are read: `omphys run` prints each natural mode's share of the total mass per direction, a sweep's table has `mode.<physics>.<n>.effective_mass_<d>`, and the GUI has an *Effective modal mass* table with the cumulative share. With a rotated or antiperiodic constraint the masses are reported as not available, never as zero, with the reason in `modal_mass_note` (manifest) and `notes` (`sweep.json`) (#390).
 - How-to and two examples of co-simulation through preCICE: two halves of a wall (`examples/cosim/two_slabs`) and a plate quenched in a tank of water that a small Python program computes (`examples/cosim/stirred_tank`), checked against the exact solution (#389).
@@ -31,7 +35,7 @@ All notable changes to this project are documented here. The format follows
 - `omphys-gui`: name several faces at once, with one name for all or a numbered series (#374).
 - `omphys-gui`: *Edit > Undo* and *Redo* for any change of the model, one step each (#374).
 - Meshes of other programs in `geometry.source.mesh`: Abaqus input files (`.inp`) and VTK unstructured grids (`.vtk`, `.vtu`), of first and second order, with regions and boundaries from element sets, surfaces or an integer cell array (`cell_data`). `unit` is required for them. What could change the mesh and is not known is refused with its line. `omphys cad` lists their groups (ADR 0060, #375).
-- Laminar flow (`omphys-flow`, ADR 0033): new physics `laminar_flow`, stationary incompressible Navier-Stokes or Stokes in 2D, 3D and axisymmetric models, with Taylor-Hood elements. Conditions `wall`, `inlet_velocity`, `outlet`, `pressure`, `symmetry`, `slip` and `pressure_point`; sources `body_force` and `gravity`; volumetric flow and force on every boundary. Example `examples/flow/lid_driven_cavity`. Not on PyPI yet; transient and coupled flows are refused for now (#372).
+- Laminar flow (`omphys-flow`, ADR 0033): new physics `laminar_flow`, stationary incompressible Navier-Stokes or Stokes in 2D, 3D and axisymmetric models, with Taylor-Hood elements. Conditions `wall`, `inlet_velocity`, `outlet`, `pressure`, `symmetry`, `slip` and `pressure_point`; sources `body_force` and `gravity`; volumetric flow and force on every boundary. Example `examples/flow/lid_driven_cavity`. Coupled flows are refused for now (#372).
 - A physics may solve several fields, one block per field, each with its own files, probes and summary (#372).
 - Nastran bulk data (`.bdf`, `.nas`) in `geometry.source.mesh`: free, small and large fields, elements of first and second order; regions and boundaries are the property numbers (PID). Grid points in another coordinate system, `INCLUDE` and any card that is not known are refused with their line. Our own reader, since Gmsh's changes nodes and properties in silence in some files (ADR 0060, #379).
 - The GUI imports `.inp`, `.bdf`, `.nas`, `.vtk` and `.vtu` meshes; it writes `unit: mm`, to be checked, and has `unit` and `cell_data` in the form (#379).
@@ -78,6 +82,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The engine image and the WSL distribution do not hold the desktop GUI (`omphys-gui`) and Qt; the Linux installer does (#408).
+- Building the documentation needs Python 3.13 or later (Sphinx 9.2); the packages still support 3.12 (#408).
 - A `pde` whose `mass` is a constant zero is treated as first order, and its transient steps are accepted (#397).
 - When Newton's method stops because the backtracking line search is stuck, or runs out of iterations with it, the error suggests `solver.line_search: basic` (#373).
 - With `linear_solver: iterative`, transient steps and the members of coupled groups also give GAMG the rigid-body motions of a solid: about half the CG iterations or fewer in the tests (18 against 41 in a quasi-static Saint Venant-Kirchhoff step), same results (#370).
@@ -98,11 +104,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Solid mechanics, `formulation: mixed` with `poissons_ratio: 0.5`: where the displacement is prescribed on the whole boundary of a body, its pressure, normal stresses and reactions came out with an arbitrary, mesh-dependent constant and no warning. This also affected 1.0.1. The pressure now has zero mean over each such body, with a note in the run and the manifest; prescribed displacements that change its volume are refused; eigenvalue steps fix one constant per separate body (#407).
+- With several processes, meshes are split by SCOTCH instead of ParMETIS, which loses one MPI communicator per mesh on process 0: after about 2000 meshes in one Python process dolfinx aborted, or raised `cannot create std::vector larger than max_size()`. SCOTCH runs with one thread per process, so that the same model gets the same split at every run (`SCOTCH_PTHREAD_NUMBER` changes it). The split differs from earlier versions; results agree to rounding (#406).
+- Licence inventory: a section names every copy of Gmsh (GPL-2.0-or-later) with its source, and the Linux installer's inventory lists every wheel it carries. Gmsh is no longer bundled a second time as a PyPI wheel (#405).
+- The help of `omphys fluid` and `omphys uq` shows the extra to install, `"omphys[fluids]"` and `"omphys[uq]"`; without CoolProp, `omphys fluid` suggests only `pip`, as conda finds no solution next to dolfinx 0.11 (#408).
 - Several runs in one Python process (sweeps, notebooks) no longer hold the meshes of the earlier ones, each with 7 to 28 MPI communicators, of which MPICH has 2048 (#369).
 - A sweep (and a sensitivity study) no longer loses results when several steps give the same one: the names of modes, when more than one step gives modes, and of a field's range, when more than one step solves it, end in `@<study>.<step>`, as those of probes do; otherwise they stay as they were. This also affected 1.0.1. A pattern that does not say the step gets a note with the names it leaves out. Buckling load factors are now results: `mode.<physics>.<n>.load_factor` (#393).
 - An eigenvalue step of an equation with convection (a non-symmetric matrix) is refused with a message; it used to return wrong rates with no warning (14.46 instead of 16.12 in a 1D case). This also affected 1.0.1 (#397).
 - State variables with `coupling: implicit` on a physics with a time derivative conserve an exchange with the field, however fast. In 1.0.1 the exchange was off by the order of the rate constant times the step (3 % at 0.1, 73 % at 2 in a closed box), with no warning. The variable now takes the time scheme of the step: with backward Euler and nothing exchanged it is of order 1, where it was of order 2. Results of such models change (table in ADR 0042) (#394).
-- The heat of an electrical contact was left out, with no warning, when the electric physics was solved in an earlier step than the heat transfer (#402).
+- The heat of an electrical contact was left out, with no warning, when the electric physics was solved in an earlier step than the heat transfer. This also affected 1.0.1: in two bars in series the heat that left was 31 % below the electric power, exactly the power of the contact (#402).
 - Periodic conditions: target nodes that follow a source node with a prescribed value (sides whose meshes do not match, or a condition on the source only) now receive its exact share in linear stationary, θ and generalized-alpha steps, also when the value changes with time. Before, the solution near such a corner was wrong by up to 6 % of the prescribed value, whatever the mesh. The run note about these nodes is gone (ADR 0052) (#358).
 - GUI: the window opens inside the screen and the forms fit narrow panes on small and scaled screens (at 150 % on 1366x768 the widest still scroll); sweep points are numbered from 0 everywhere, as their folders (#362).
 - A transient run now warns when an exchange between a field that stores and a state variable is not conserved (above 5 % of the variable's largest value), which can still happen with `coupling: explicit`. With backward Euler and a rate constant times step above about 1, the field could stop changing and the run ended without a message. The results themselves are unchanged; see the note of 23/12/2026 in ADR 0042 (#365).
@@ -117,6 +127,10 @@ All notable changes to this project are documented here. The format follows
 - `omphys verify` halves `mesh.min_size` together with `mesh.max_size`, instead of stopping when the latter falls below it (#355).
 - `omphys-runner`: stopping a run (abort or timeout) ends that run's own process tree and nothing else. The stop went to the process group of any `Popen`, also of one started by an injected `popen` factory without a group of its own, so the signal reached nobody and the run went on; the group is now signalled only when the process really leads one (checked at the start), and otherwise the process is stopped alone. On Windows the tree is ended from the process down (`taskkill /T /F`), so the children of a run stop with it; before, only the program started was ended. Tests reproduce both (Linux and Windows) and check that another process survives; the runner's unit tests now also run in the *GUI* job on Windows. The FreeCAD add-on's vendored copy is updated.
 - Tests under `mpirun`: each MPI process now gets its own pytest temporary root, `<tmp>/pytest-mpi-rank<rank>/` (a repository `conftest.py` sets `PYTEST_DEBUG_TEMPROOT` from `PMI_RANK`, `OMPI_COMM_WORLD_RANK` or `PMIX_RANK`; nothing changes outside MPI or with `--basetemp`). Before, the processes shared `pytest-of-<user>/` and each pruned the other's numbered folders (`rm_rf` warnings). Applies to the CI's MPI step and to local `mpirun -n 2` runs alike (ticket `FLAKY_MPI_SOLID_INCOMPRESSIBLE`). The flaky CI failures themselves were aborts inside dolfinx's MPI exchanges, not temporary folders.
+
+### Security
+
+- docutils 0.23.1 for every Python version of the development lock (GHSA-c3cf-rq9c-2hg9, GHSA-v94f-35v7-v735); it only builds the documentation (#408).
 
 ## [1.0.1] - 2026-12-13
 
@@ -1484,7 +1498,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/janioanselmo/Omphys/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/janioanselmo/Omphys/releases/tag/v0.1.0

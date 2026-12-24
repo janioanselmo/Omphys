@@ -4,9 +4,9 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="bio",
-    version="1.0.1",
+    version="1.1.0",
     kind=ModuleKind.APPLICATION,
-    core_compatibility=">=1.0,<2",
+    core_compatibility=">=1.1,<2",
     summary=(
         "Biomedical engineering: Pennes bioheat transfer (perfusion, metabolic heat), "
         "Arrhenius thermal damage, specific absorption rate"

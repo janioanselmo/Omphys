@@ -3,6 +3,11 @@
 - **Status:** Accepted (pre-approved until the first version, Jânio, 2026-12-09)
 - **Date:** 2026-12-10
 - **Ticket:** `SOLID_MECHANICS_MODULE` (item "incompressível (forma mista u–p)")
+- **Note (2026-12-24):** where the displacement is prescribed around an incompressible body,
+  the pressure is known up to a constant. The core detects it from the assembled operator, for
+  each separate body, and gives the pressure zero mean over the body, with a note; a physics
+  opts in with `LinearForms.level`. Prescribed displacements that change the volume are an
+  error above 0.1 % of the volume moved (#407).
 
 ## Context
 

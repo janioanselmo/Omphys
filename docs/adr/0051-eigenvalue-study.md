@@ -3,6 +3,8 @@
 - **Status:** Accepted (Jânio, 2026-12-13: *"concordo com as sete recomendações, pode aceitar a ADR 0051"*)
 - **Date:** 2026-12-13
 - **Ticket:** `EIGEN_SLEPC` (ADR 0050, class 1 tool, "generic eigenvalue study, own ADR")
+- **Note (2026-12-24):** the undetermined constant is now fixed for each separate body, by one
+  auxiliary unknown each, not only when the whole mesh is enclosed (#407).
 
 ## Context
 
