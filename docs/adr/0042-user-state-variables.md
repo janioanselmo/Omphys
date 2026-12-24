@@ -317,6 +317,52 @@ Ticket `STATE_IMPLICIT_STIFF`. With `coupling: implicit` on a carrier with a tim
 **What is conserved.** The field integrates the exchange at the quadrature points and the
 variable keeps nodal values. With a rate linear in the field and the variable of the
 field's degree they are the same function and the exchange is conserved to the solver's
-tolerance. Otherwise they differ by the interpolation's error, whatever the step.
+tolerance. Otherwise they differ by the interpolation's error, whatever the step. The run adds
+up that difference and writes the same `WARNING` when it passes 5 % of the variable's largest
+integral: measured, not foreseen, so a model that conserves says nothing.
 
-(measurements to come)
+**What changes for models that already use `coupling: implicit`** on a carrier with a time
+derivative. Closed box, `u' = −k(u − y)`, `y' = k(u − y)`, six steps from `u = 1, y = 0`
+(`u + y` must stay 1; `y` tends to 0.5):
+
+| `kΔt` | Scheme | `y` before | `y` now | `u + y` before | `u + y` now |
+| --- | --- | --- | --- | --- | --- |
+| 0.01 | backward Euler | 0.0566 | 0.0560 | 1.0006 | 1 |
+| 0.1 | backward Euler | 0.358 | 0.333 | 1.034 | 1 |
+| 0.7 | backward Euler | 0.661 | 0.497 | 1.32 | 1 |
+| 2 | backward Euler | 0.865 | 0.500 | 1.73 | 1 |
+| 0.1 | Crank-Nicolson | 0.352 | 0.347 | 1.008 | 1 |
+| 0.7 | Crank-Nicolson | 0.590 | 0.500 | 1.18 | 1 |
+| 2 | Crank-Nicolson | 0.773 | 0.500 | 1.55 | 1 |
+
+An exchange was therefore off by the order of `kΔt`, and is now right. Where nothing is
+exchanged and the scheme is backward Euler the variable *loses* accuracy, from order 2 to order
+1: in the manufactured solution at a rate of 2/s and steps of 0.05 s its error goes from 0.2 % to
+2 %. Use Crank-Nicolson, or shorter steps, there. Quasi-static carriers, `explicit` and models
+without state variables are bit for bit the same (19 models: explicit with every `scheme`,
+fixed and adaptive steps, a group, a quasi-static carrier with both couplings, no variable).
+
+**Verification** (`modules/pde/tests/integration/test_user_state_elimination.py`,
+`test_user_state_exchange_balance.py`, `test_user_state_implicit_coupling.py`; serial and 2
+processes):
+
+- **The rule**: against scalar arithmetic, rates affine, Langmuir and quadratic, both schemes,
+  `kΔt` 0.3, 46 and 10⁴: equal to 1e-8. Box at `kΔt` 0.1, 1, 46 and 1000: `u + y` constant to
+  1e-13 (the four cases that were expected failures).
+- **In space**: affine rate with gradients, P1 and P2, constant to 1e-9; Langmuir 2.6e-3,
+  6.5e-4 and 1.6e-4 on three meshes (order 2). A cell-wise variable under a steep field: 73 %
+  lost, 74 % in the warning.
+- **Marching**: adaptive steps, an event that switches the exchange on, repeated windows of a
+  co-simulation (counted once), a capacity that reads the variable.
+- **Groups**: two fields that feed one variable, affine and quadratic, and a group with a
+  quasi-static member: segregated and monolithic agree to 1e-9 or better and conserve.
+  Periodic sides: 1e-9 when affine, the interpolation's error when not.
+- **Order in time** of the manufactured solution: backward Euler 1.00 and 1.00;
+  Crank-Nicolson at a rate of 20/s 1.96 and 1.98 (steps 0.0125 to 0.003 s), with errors
+  about 1700 times smaller than with `explicit`.
+- **Hydrogen permeation** (`hydrogen_permeation_reference`, 0.5 s steps): the two-species flow
+  to all ten printed digits at `pΔt` 0.046, 0.46 and 46, and to 1.4e-9 of the steady flow at
+  4.6e7, where it was 1e-59. The full trapping rate, on which the two-species model stalls,
+  runs too.
+
+(cost to come)

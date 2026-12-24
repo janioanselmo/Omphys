@@ -1368,7 +1368,9 @@ state_variables:
   is linear in the field and the variable has the field's `degree`. Otherwise what the field
   gives is integrated at the quadrature points and what the variable keeps is interpolated
   at its nodes: they differ by the interpolation's error, which falls with the mesh and does
-  not depend on the step.
+  not depend on the step; the run measures it and notes the same warning above 5 %.
+  Until version 1.0.1 `implicit` did not conserve an exchange: results of such models change
+  (table in ADR 0042).
   :::
 - `scheme`: `exponential` for a rate affine in the variable (`a - b*y`, with `a`
   and `b` free of it; checked on the expression): exact for constant
