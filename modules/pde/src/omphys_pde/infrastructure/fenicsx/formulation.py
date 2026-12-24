@@ -86,6 +86,7 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
+from omphys.infrastructure.fenicsx.user_state import reaction_measure
 from omphys_pde.domain import (
     CoefficientForm,
     Coefficients,
@@ -96,6 +97,9 @@ from omphys_pde.domain import (
 
 BILINEAR = ("diffusion", "conservative_convection", "convection", "absorption")
 """Coefficients of terms that multiply the field (those of ``a``)."""
+
+REACTION = ("absorption", "source")
+"""Coefficients of terms without a derivative: those an exchange is written with."""
 
 
 def _scalars(value: CoefficientValue) -> list[ParameterValue]:
@@ -429,8 +433,12 @@ class PdeFenicsxFormulation:
         grad_u, grad_v = ufl.grad(u), ufl.grad(v)
         for regions, coefficients in _pieces(context, form):
             dx = context.dx(regions)
+            reaction = [coefficients.get(name) for name in REACTION]
             for name, coefficient in coefficients.entries:
                 c = coefficient
+                if name in REACTION:  # an exchange with a state variable: ADR 0061, item 6
+                    on_field = name == "absorption"
+                    dx_r = reaction_measure(context, c, reaction, regions, on_field=on_field)
                 if name == "diffusion":
                     add(c, True, lambda c=c, dx=dx: ufl.inner(tensor(c) * grad_u, grad_v) * dx)
                 elif name == "conservative_convection":
@@ -438,11 +446,11 @@ class PdeFenicsxFormulation:
                 elif name == "convection":
                     add(c, True, lambda c=c, dx=dx: ufl.dot(vector(c), grad_u) * v * dx)
                 elif name == "absorption":
-                    add(c, True, lambda c=c, dx=dx: tensor(c) * u * v * dx)
+                    add(c, True, lambda c=c, dx=dx_r: tensor(c) * u * v * dx)
                 elif name in ("conservative_source", "flux"):  # +gamma, or the whole Gamma
                     add(c, False, lambda c=c, dx=dx: ufl.dot(vector(c), grad_v) * dx)
                 elif name == "source":
-                    add(c, False, lambda c=c, dx=dx: tensor(c) * v * dx)
+                    add(c, False, lambda c=c, dx=dx_r: tensor(c) * v * dx)
         tests = {own: v}
 
         def weak(contribution: ParameterValue, measure: Any) -> None:
@@ -457,7 +465,10 @@ class PdeFenicsxFormulation:
                 terms.L.append(term)
 
         for contribution in form.weak:
-            weak(contribution, context.dx())
+            weak(
+                contribution,
+                reaction_measure(context, contribution, contribution, pointwise=False),
+            )
         for bc in setup.boundary_conditions:
             if str(bc.type) == "weak_contribution":
                 weak(bc.parameters.value("contribution"), context.ds(bc.boundaries))

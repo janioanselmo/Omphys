@@ -33,11 +33,14 @@ and variable is left. Variables that read each other are one small system, whose
 matrix :math:`G` is factorised symbolically.
 
 **Stored values.** :math:`y^{n+1}` is kept at the degrees of freedom of the variable, by
-interpolation of the same expression. If :math:`f` is linear in the field and the variable
-has the field's degree, that is the function the forms read and the exchange is conserved
-to the solver's tolerance; otherwise to the interpolation's error, whose integral is
-followed and warned about like the explicit coupling's
-(:meth:`UserStateVariable.finish`).
+interpolation of the same expression. The terms of the field that exchange with it are
+integrated at those nodes where that is possible
+(:func:`~omphys.infrastructure.fenicsx.user_state.reaction_measure`; ADR 0061, item 6): they
+then read the stored values and the exchange is conserved to the solver's tolerance. Where it
+is not, the forms read the variable between its nodes, and unless :math:`f` is linear in the
+field and the variable has the field's degree the exchange is conserved to the
+interpolation's error only, whose integral is followed and warned about like the explicit
+coupling's (:meth:`UserStateVariable.finish`).
 
 **Levels.** The march calls :meth:`StateElimination.begin` before and
 :meth:`StateElimination.finish` after each solve, half-steps and rejected attempts
@@ -152,7 +155,21 @@ class _PointSystem:
         """The values stored at the end of a solve, to be compared with what the forms read."""
         self._rates: list[Any] = []
         self._ends: list[Any] = []
+        self._read: list[Any] = []
         self._defects: list[Any] = []
+
+    def _defect_forms(self, index: int) -> Any:
+        """Forms of :meth:`_defect`, with the measure the equations took for the variable.
+
+        Written at the first solve, when all the equations are.
+        """
+        if self._defects[index] is None:
+            v, kept = self.variables[index], self.kept[index]
+            at_nodes = v.at_nodes and not v.between
+            dx = v.nodal(v.regions) if at_nodes else v.context.dx(v.regions)
+            lost = (kept - self._read[index]) * dx
+            self._defects[index] = (v.context.form(lost), v.context.form(kept * dx))
+        return self._defects[index]
 
     def value(self, index: int, time: Any) -> Any:
         """UFL of variable ``index`` at the forms' time ``time`` (see the module)."""
@@ -175,14 +192,8 @@ class _PointSystem:
         pairs = list(zip(self.variables, self.rates, self.slopes, strict=True))
         self._rates = [compiled(rate, v) for v, rate, _ in pairs]
         self._ends = [compiled(v.base + self.step * slope, v) for v, _, slope in pairs]
-        self._defects = []
-        for (v, _, slope), kept in zip(pairs, self.kept, strict=True):
-            if not v.exchanges:
-                self._defects.append(None)
-                continue
-            dx = v.context.dx(v.regions) if v.nodal is None else v.nodal(v.regions)
-            read = replace(v.base + self.step * slope)
-            self._defects.append((v.context.form((kept - read) * dx), v.context.form(kept * dx)))
+        self._read = [replace(v.base + self.step * slope) for v, _, slope in pairs]
+        self._defects = [None] * len(pairs)
 
     def _evaluate(self, pieces: Sequence[Any]) -> list[Any]:
         return [v.sample(piece) for v, piece in zip(self.variables, pieces, strict=True)]
@@ -257,10 +268,10 @@ class _PointSystem:
         from dolfinx import fem
         from mpi4py import MPI
 
-        if self._defects[index] is None:
+        if not self.variables[index].exchanges:
             return 0.0, 0.0
         self.kept[index].x.array[self.variables[index].dofs] = values
-        local = np.array([fem.assemble_scalar(form) for form in self._defects[index]])
+        local = np.array([fem.assemble_scalar(form) for form in self._defect_forms(index)])
         found = np.empty_like(local)
         self.mesh.comm.Allreduce(local, found, op=MPI.SUM)
         return float(found[0]), abs(float(found[1]))

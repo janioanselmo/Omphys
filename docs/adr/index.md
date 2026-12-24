@@ -70,5 +70,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0062-adaptive-mesh-refinement
 0064-reaction-mechanisms-from-cantera
 0065-battery-cells-with-pybamm
+0066-geometry-builder
 template
 ```

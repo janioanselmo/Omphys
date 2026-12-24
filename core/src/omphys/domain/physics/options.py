@@ -49,13 +49,16 @@ class PhysicsOption:
         <omphys.domain.physics.PhysicsInterface.quasi_static>`) has a
         first-order time derivative (ADR 0044); each one of ``choices``. Empty
         by default: the option does not change how time is treated.
+    not_adaptive : tuple of str, optional
+        Choices for which the error estimate of ``mesh.adaptive`` (ADR 0062) was not
+        verified, in a physics that says ``adaptive_mesh=True``; each one of ``choices``.
 
     Raises
     ------
     InvariantViolationError
         If there is no choice, one repeats or is not a lowercase name, the
-        default is not among them, or a ``time_dependent`` choice is not one
-        of them.
+        default is not among them, or a ``time_dependent`` or ``not_adaptive``
+        choice is not one of them.
     """
 
     name: Identifier
@@ -63,17 +66,20 @@ class PhysicsOption:
     default: str
     description: str = ""
     time_dependent: tuple[str, ...] = ()
+    not_adaptive: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Check the choices and the default."""
         object.__setattr__(self, "choices", tuple(self.choices))
         object.__setattr__(self, "time_dependent", tuple(self.time_dependent))
-        if unknown := [c for c in self.time_dependent if c not in self.choices]:
-            msg = (
-                f"option {self.name}: time_dependent choices {', '.join(unknown)} are not "
-                f"among {', '.join(self.choices)}"
-            )
-            raise InvariantViolationError(msg)
+        object.__setattr__(self, "not_adaptive", tuple(self.not_adaptive))
+        for key in ("time_dependent", "not_adaptive"):
+            if unknown := [c for c in getattr(self, key) if c not in self.choices]:
+                msg = (
+                    f"option {self.name}: {key} choices {', '.join(unknown)} are not "
+                    f"among {', '.join(self.choices)}"
+                )
+                raise InvariantViolationError(msg)
         if not self.choices:
             msg = f"option {self.name} needs at least one choice"
             raise InvariantViolationError(msg)

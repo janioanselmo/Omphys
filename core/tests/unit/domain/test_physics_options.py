@@ -73,6 +73,11 @@ def test_a_time_dependent_choice_must_be_a_choice() -> None:
         PhysicsOption(i("law"), ("plain", "fancy"), "plain", time_dependent=("odd",))
 
 
+def test_a_not_adaptive_choice_must_be_a_choice() -> None:
+    with pytest.raises(InvariantViolationError, match="not_adaptive choices odd are not"):
+        PhysicsOption(i("law"), ("plain", "fancy"), "plain", not_adaptive=("odd",))
+
+
 def test_a_time_dependent_choice_gives_a_quasi_static_physics_a_time_derivative() -> None:
     stored = ParameterSpec(i("capacity"), "J/K", required=False, needed_by_transient=True)
     field = (FieldVariable(i("temperature"), "K"),)

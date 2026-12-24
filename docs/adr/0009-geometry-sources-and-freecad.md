@@ -23,6 +23,10 @@ Define a `GeometrySource` port with three adapters:
 workbench (phase 2, heat first); the own workbench of item 3 comes later and only if users
 miss something; the `.FCStd` reader drops to low priority.
 
+**Amended by ADR 0066 (Jânio, 2026-12-24):** the interface builds geometry from shapes, booleans,
+transformations and profiles. A sketcher with constraints, assemblies and free surfaces stay out of
+scope.
+
 ## Alternatives considered
 
 - Gmsh only: loses parametric CAD and a ready-made GUI.

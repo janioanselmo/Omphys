@@ -1,7 +1,7 @@
 # Permeation through a slab: Omphys, FESTIM and the series (ADR 0054)
 
 Written by `reference_open/compare.py` from `results_festim.json` (computed by FESTIM 1.4.2, fenics-dolfin 2019.1.0, numpy 1.24.4) and
-`results_omphys.json` (main of 2026-12-23 (dolfinx 0.11.0, WSL2); immobile_exchange of 2026-12-24). Downstream flow of mobile hydrogen;
+`results_omphys.json` (main of 2026-12-23 (dolfinx 0.11.0, WSL2); immobile_exchange, state_variable and state_full_rate of 2026-12-24). Downstream flow of mobile hydrogen;
 steady value D c0 / L = 1.643001e-07 mol/(m² s). Meshes: coarse 99 cells and 0.5 s (those of
 the FESTIM V&V book), middle 198 and 0.25 s, fine 396 and 0.125 s; P1, backward Euler.
 The effective diffusivity is D / (1 + k n / p) = 6.687967e-09 m²/s.
@@ -69,10 +69,10 @@ See the README, "What this case found".
 | Trapped hydrogen | 10 s | 15 s | 20 s | 30 s | 40 s | 60 s | 100 s |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Second species (mol/(m² s)) | 1.841748e-08 | 4.806979e-08 | 7.693553e-08 | 1.176632e-07 | 1.398561e-07 | 1.576270e-07 | 1.638034e-07 |
-| State variable (mol/(m² s)) | 1.841748e-08 | 4.806979e-08 | 7.693553e-08 | 1.176632e-07 | 1.398561e-07 | 1.576270e-07 | 1.638034e-07 |
-| Difference over the steady flow | +4.2e-10 | +1.2e-09 | +8.7e-10 | +1.4e-09 | -4.5e-10 | +4.8e-10 | -1.3e-09 |
-| State variable, full rate (mol/(m² s)) | 1.841848e-08 | 4.807232e-08 | 7.693920e-08 | 1.176674e-07 | 1.398597e-07 | 1.576287e-07 | 1.638036e-07 |
-| Full rate minus FESTIM (coarse) over the steady flow | -7.9e-05 | -9.5e-05 | -8.2e-05 | -4.7e-05 | -2.5e-05 | -7.1e-06 | -7.5e-07 |
+| State variable (mol/(m² s)) | 1.844259e-08 | 4.808822e-08 | 7.694508e-08 | 1.176640e-07 | 1.398547e-07 | 1.576257e-07 | 1.638032e-07 |
+| Difference over the steady flow | +1.5e-04 | +1.1e-04 | +5.8e-05 | +5.1e-06 | -8.6e-06 | -8.0e-06 | -1.4e-06 |
+| State variable, full rate (mol/(m² s)) | 1.844359e-08 | 4.809076e-08 | 7.694876e-08 | 1.176682e-07 | 1.398583e-07 | 1.576274e-07 | 1.638034e-07 |
+| Full rate minus FESTIM (coarse) over the steady flow | +7.4e-05 | +1.7e-05 | -2.4e-05 | -4.2e-05 | -3.4e-05 | -1.5e-05 | -1.9e-06 |
 
 ## The source `immobile_exchange`, full rate
 

@@ -1,4 +1,4 @@
-r"""Adaptive mesh refinement of a stationary scalar physics (ADR 0062).
+r"""Adaptive mesh refinement of a stationary physics with one field (ADR 0062).
 
 Solve, estimate, mark, refine, until the target is reached or a limit stops it.
 
@@ -18,6 +18,10 @@ gives :math:`\eta_S^2 = J(e_S, e_S)`, shared equally by the cells around
 of the weak form is in the estimate and no physics has to describe its flux.
 It is an estimate, not a bound: the true error may be larger, by about a third
 in the 3D cases measured.
+
+A vector field has all its components in each local problem, without those that are
+prescribed there (a roller). A physics on part of the regions (ADR 0025) is estimated on
+the sub-mesh of its regions; the refined mesh is always the whole one.
 
 **Tags.** A child cell takes the region of its parent, and a facet that lies on
 a facet of the parent takes its boundary or interface. The measures of every
@@ -57,9 +61,10 @@ class ErrorEstimate:
         Estimated error :math:`(\sum_S \eta_S^2)^{1/2}`, in the square root of
         the unit of the energy of the weak form.
     relative : float
-        The same over the energy norm of the solution minus its mean.
+        The same over the energy norm of the solution (minus its mean, for a scalar).
     cells : numpy.ndarray
-        Share of the squared error of each cell this process owns.
+        Share of the squared error of each cell of the whole mesh this process owns;
+        zero outside the regions of the physics.
     unknowns : int
         Unknowns of the solution (all processes).
     """
@@ -201,7 +206,7 @@ def estimate_error(
     Raises
     ------
     SimulationError
-        If the field is not a scalar of Lagrange elements, a value is
+        If the field is not one scalar or vector of Lagrange elements, a value is
         prescribed away from the boundaries of the physics' conditions, or the
         linearised equation is not positive on some edge, face or cell (the
         energy norm does not exist).
@@ -213,15 +218,16 @@ def estimate_error(
 
     space = forms.space
     element = space.ufl_element()
-    if forms.primary is not None or element.reference_value_shape != ():
-        msg = "mesh.adaptive needs a physics that solves one scalar field"
+    shape = element.reference_value_shape
+    if forms.primary is not None or len(shape) > 1:
+        msg = "mesh.adaptive needs a physics that solves one scalar or vector field"
         raise SimulationError(msg, ("mesh", "adaptive"))
     if element.family_name != "P" or element.discontinuous:
         msg = "mesh.adaptive needs continuous Lagrange elements"
         raise SimulationError(msg, ("mesh", "adaptive"))
     mesh = context.mesh
     comm = mesh.comm
-    richer = fem.functionspace(mesh, ("Lagrange", element.degree + 1))
+    richer = fem.functionspace(mesh, ("Lagrange", element.degree + 1, shape))
     test, trial = ufl.TestFunction(richer), ufl.TrialFunction(richer)
     expand = ufl.algorithms.expand_derivatives
     (own_test,) = residual.arguments()
@@ -232,12 +238,15 @@ def estimate_error(
     shares, energy_squared = _local_problems(richer, tangent, loads, fixed, context)
 
     deviation = fem.Function(space)
-    volume = ufl.Measure("dx", domain=mesh)
-    one = fem.Constant(mesh, 1.0)
-    integral, size = (
-        comm.allreduce(fem.assemble_scalar(fem.form(f * volume)), op=MPI.SUM) for f in (uh, one)
-    )
-    deviation.x.array[:] = uh.x.array - integral / size
+    deviation.x.array[:] = uh.x.array
+    if not shape:  # the zero of a scale is arbitrary; u_r of an axisymmetric solid is not
+        volume = ufl.Measure("dx", domain=mesh)
+        one = fem.Constant(mesh, 1.0)
+        integral, size = (
+            comm.allreduce(fem.assemble_scalar(fem.form(f * volume)), op=MPI.SUM)
+            for f in (uh, one)
+        )
+        deviation.x.array[:] -= integral / size
     quadratic = ufl.replace(
         expand(ufl.derivative(expand(residual), uh, deviation)), {own_test: deviation}
     )
@@ -251,7 +260,21 @@ def estimate_error(
         relative = energy / float(np.sqrt(norm_squared))
     else:
         relative = float("inf")
-    return ErrorEstimate(energy, relative, shares, space.dofmap.index_map.size_global)
+    unknowns = space.dofmap.index_map.size_global * space.dofmap.index_map_bs
+    return ErrorEstimate(energy, relative, _on_whole_mesh(shares, context), unknowns)
+
+
+def _on_whole_mesh(shares: Any, context: Any) -> Any:
+    """Give the shares of the cells of a sub-mesh (ADR 0025) to their parent cells."""
+    import numpy as np
+
+    view = context.view
+    if view is None:
+        return shares
+    topology = view.parent.handle.mesh.topology
+    whole = np.zeros(topology.index_map(topology.dim).size_local)
+    whole[view.parent_cells[: len(shares)]] = shares  # a cell keeps its owner in the sub-mesh
+    return whole
 
 
 def _raised(form: Any) -> Any:
@@ -273,45 +296,42 @@ def _assembled_vector(form: Any, space: Any, context: Any) -> Any:
 
     vector = fem.assemble_vector(fem.form(form, entity_maps=context.entity_maps))
     vector.scatter_reverse(la.InsertMode.add)
-    return vector.array[: space.dofmap.index_map.size_local].copy()
+    return vector.array[: space.dofmap.index_map.size_local * space.dofmap.index_map_bs].copy()
 
 
 def _prescribed(context: Any, forms: Any, setup: PhysicsSetup, richer: Any) -> Any:
     """Flag the owned degrees of freedom of ``richer`` where the field is prescribed.
 
-    They lie on the boundaries of the physics' Dirichlet conditions. The
-    essential conditions of ``forms`` must be there too: one that is elsewhere
-    would leave the reaction that holds it in the residual, as if it were an error.
+    They lie on the boundaries of the physics' Dirichlet conditions; for a vector field
+    ``forms.held`` says which components. The essential conditions of ``forms`` must be
+    there too: one that is elsewhere would leave the reaction that holds it in the
+    residual, as if it were an error.
     """
     import numpy as np
-    from dolfinx import fem, la
+    from dolfinx import la
     from mpi4py import MPI
 
     mesh = context.mesh
-    dim = mesh.topology.dim - 1
-    names = [
-        name
-        for condition in setup.boundary_conditions
-        if setup.interface.boundary_condition_type(condition.type).kind
-        is BoundaryConditionKind.DIRICHLET
-        for name in condition.boundaries
-    ]
-    facets = np.unique(
-        np.concatenate(
-            [
-                np.zeros(0, np.int32),
-                *(context.facet_tags.find(context.facet_tag(n)) for n in names),
-            ]
-        )
-    ).astype(np.int32)
+    size = forms.space.dofmap.index_map_bs
+    held_on = forms.held
+    if not forms.space.ufl_element().reference_value_shape:
+        held_on = [
+            (condition.boundaries, (0,))
+            for condition in setup.boundary_conditions
+            if setup.interface.boundary_condition_type(condition.type).kind
+            is BoundaryConditionKind.DIRICHLET
+        ]
 
     def flags(space: Any) -> Any:
-        flagged = fem.Function(space)
-        flagged.x.array[fem.locate_dofs_topological(space, dim, facets)] = 1.0
-        return flagged.x.array[: space.dofmap.index_map.size_local] > 0
+        flagged = np.zeros((space.dofmap.index_map.size_local, size), dtype=bool)
+        for boundaries, components in held_on:
+            nodes = context.boundary_dofs(space, boundaries)
+            nodes = nodes[nodes < len(flagged)]
+            flagged[np.ix_(nodes, components)] = True
+        return flagged.ravel()
 
     on_boundaries = flags(forms.space)
-    held = la.vector(forms.space.dofmap.index_map)
+    held = la.vector(forms.space.dofmap.index_map, size)
     for condition in forms.bcs:
         dofs, _ = condition.dof_indices()
         held.array[dofs] = 1.0
@@ -336,7 +356,7 @@ def _local_problems(
 
     index_map = space.dofmap.index_map
     comm = space.mesh.comm
-    owned = index_map.size_local
+    owned, components = index_map.size_local, space.dofmap.index_map_bs
     layout, cells = space.dofmap.dof_layout, space.dofmap.list
     tdim = space.mesh.topology.dim
     counts = {2: (3, 1), 3: (6, 4, 1)}[tdim]  # edges, faces and cells of a cell
@@ -351,9 +371,9 @@ def _local_problems(
     matrix.assemble()
     offsets, columns, values = matrix.getValuesCSR()
     matrix.destroy()
-    start = index_map.local_range[0]
-    width = index_map.size_global
-    rows = np.repeat(np.arange(owned, dtype=np.int64), np.diff(offsets))
+    start = index_map.local_range[0] * components
+    width = index_map.size_global * components
+    rows = np.repeat(np.arange(owned * components, dtype=np.int64), np.diff(offsets))
     keys = rows * width + columns
     order = np.argsort(keys, kind="stable")
     keys, values = keys[order], values[order]
@@ -364,17 +384,29 @@ def _local_problems(
         blocks = np.concatenate([cells[:, dofs] for dofs in inside if dofs.size == size])
         blocks = np.unique(np.sort(blocks, axis=1), axis=0)
         blocks = blocks[np.all(blocks < owned, axis=1)]
-        blocks = blocks[~fixed[blocks].any(axis=1)]
+        unknowns = (blocks[:, :, None] * components + np.arange(components)).reshape(
+            len(blocks), -1
+        )
+        some = ~fixed[unknowns].all(axis=1)
+        blocks, unknowns = blocks[some], unknowns[some]
         if not len(blocks):
             continue
-        wanted = blocks[:, :, None].astype(np.int64) * width + (blocks[:, None, :] + start)
+        wanted = unknowns[:, :, None].astype(np.int64) * width + (unknowns[:, None, :] + start)
         places = np.minimum(np.searchsorted(keys, wanted), len(keys) - 1)
         local = np.where(keys[places] == wanted, values[places], 0.0)
+        load = loads[unknowns]
+        held = fixed[unknowns]
+        if held.any():  # some components only: each gives the equation e = 0, of a like size
+            load[held] = 0.0
+            local[held[:, :, None] | held[:, None, :]] = 0.0
+            scale = np.abs(local).max(axis=(1, 2))
+            entry, place = np.nonzero(held)
+            local[entry, place, place] = np.where(scale > 0, scale, 1.0)[entry]
         symmetric = 0.5 * (local + local.transpose(0, 2, 1))
         if np.linalg.eigvalsh(symmetric).min() <= 0.0:
             positive = False
             continue
-        correction = np.linalg.solve(local, loads[blocks][:, :, None])[:, :, 0]
+        correction = np.linalg.solve(local, load[:, :, None])[:, :, 0]
         squared = np.einsum("ni,nij,nj->n", correction, symmetric, correction)
         errors.array[blocks] = squared[:, None] / size
     if not comm.allreduce(positive, op=MPI.LAND):
