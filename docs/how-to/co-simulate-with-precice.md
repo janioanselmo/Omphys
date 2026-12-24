@@ -119,7 +119,8 @@ agree only to the first order in the window, and it may diverge.
 
 Starting from rest, the first windows exchange values close to zero, and a relative measure
 then asks for differences below round-off: the residual stops falling and the window uses all
-its iterations. Give an absolute limit too, small beside the largest value you expect:
+its iterations. Give an absolute limit too, small beside the largest value you expect
+(in the unit of the data, and more than 1e-14, which preCICE takes for zero):
 
 ```xml
 <absolute-or-relative-convergence-measure abs-limit="1e-10" rel-limit="1e-6"

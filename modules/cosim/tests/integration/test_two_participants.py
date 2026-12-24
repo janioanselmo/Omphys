@@ -852,8 +852,9 @@ co_simulation:
     text = text.replace('size value="0.25"', f'size value="{step}"')
     # From rest, the first windows move the interface by some 1e-11 m: a relative measure
     # alone would ask there for less than Newton's absolute tolerance leaves. These limits
-    # are some 1e-11 of the largest force (800 N/m) and displacement (2.3 mm).
-    for data, limit in (("Force", 1e-8), ("Displacement", 1e-14)):
+    # are some 1e-11 of the largest force (800 N/m) and displacement (2.3 mm); preCICE
+    # takes 1e-14 or less for zero and refuses it.
+    for data, limit in (("Force", 1e-8), ("Displacement", 1e-13)):
         relative = f'<relative-convergence-measure limit="1e-9" data="{data}"'
         assert relative in text
         either = (
