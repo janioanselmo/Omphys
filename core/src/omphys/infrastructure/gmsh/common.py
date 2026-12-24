@@ -274,10 +274,12 @@ SCOTCH_THREADS = "SCOTCH_PTHREAD_NUMBER"
 def cell_partitioner() -> Any:
     """Partitioner of the cells of every distributed mesh: SCOTCH, with shared-facet ghosts.
 
-    dolfinx takes ParMETIS first, and each mesh that ParMETIS partitions loses one MPI
-    communicator on process 0 (measured with dolfinx 0.11, ParMETIS 4.0.3 and MPICH 5):
-    after about 2000 meshes in one Python process none is left, and dolfinx aborts.
-    SCOTCH loses none. A dolfinx built without SCOTCH keeps its own default.
+    dolfinx takes ParMETIS first. On that path dolfinx 0.11 never completes the sends of
+    ``compute_graph_edges_pcx``, and each mesh loses one MPI communicator on process 0
+    (measured with MPICH 5): after about 2000 meshes in one Python process none is left, and
+    dolfinx aborts. ParMETIS itself loses none; dolfinx 0.12 completes the sends
+    (FEniCS/dolfinx#4328). SCOTCH does not take that path. A dolfinx built without SCOTCH
+    keeps its own default.
     """
     from dolfinx import graph
     from dolfinx.mesh import GhostMode, create_cell_partitioner
