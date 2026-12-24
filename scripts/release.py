@@ -45,6 +45,8 @@ PACKAGES: tuple[str, ...] = (
     "modules/pde",
     "modules/multiphysics",
     "modules/bio",
+    # Laminar flow (ADR 0033), a preview: "Development Status :: 3 - Alpha", no coupling yet.
+    "modules/flow",
     # The engine runner of the FreeCAD add-on and the GUI (ADR 0036, section 5): standard
     # library only, it depends on no other package.
     "runner",

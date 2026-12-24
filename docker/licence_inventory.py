@@ -1,4 +1,4 @@
-"""Licence inventory of the Omphys engine image and WSL distribution (ADR 0030, section 5).
+r"""Licence inventory of the Omphys engine image and WSL distribution (ADR 0030, section 5).
 
 Run inside the image (standard library only); writes Markdown to standard output::
 
@@ -11,9 +11,13 @@ build, licence and the exact package file), the Python packages installed there 
 
 For the Linux and macOS installers (``installer/constructor``, ADR 0030, Decision 4): the
 same inventory of an environment that holds what the installer holds, without a base
-system (any Python ≥ 3.10 can run it)::
+system (any Python ≥ 3.10 can run it), with ``--wheels`` for the wheel files it carries, also
+those pip leaves alone because conda installed the same version::
 
-    python docker/licence_inventory.py --version X.Y.Z --prefix <environment> --installer
+    python docker/licence_inventory.py --version X.Y.Z --prefix <environment> \
+        --installer linux-64 --wheels <wheels>
+
+Both name every copy of Gmsh (GPL-2.0-or-later) with its source, and fail without one.
 """
 
 from __future__ import annotations
@@ -22,13 +26,18 @@ import argparse
 import json
 import re
 import subprocess
+import zipfile
 from collections.abc import Sequence
+from email.message import Message
+from email.parser import Parser
 from importlib import metadata
 from pathlib import Path
 
 PREFIX = Path("/opt/omphys")
 DOC = Path("/usr/share/doc")
 LICENSE_FIELD = re.compile(r"^License:\s*(\S.*?)\s*$", re.MULTILINE)
+GMSH_NAMES = ("gmsh", "python-gmsh")
+GMSH_SOURCE = "https://gmsh.info/src/gmsh-{version}-source.tgz"
 
 HEADER = """\
 # Licence inventory: Omphys {version} engine image and WSL distribution
@@ -44,7 +53,8 @@ packages in their `*.dist-info` folders, Debian packages in
 
 **Sources:** every conda-forge package file (column *Package file*) carries its recipe,
 with the upstream source URL and checksum, under `info/recipe/`; the recipes are on
-<https://github.com/conda-forge> (`<name>-feedstock`). Debian sources:
+<https://github.com/conda-forge> (`<name>-feedstock`). Python packages: the page
+`https://pypi.org/project/<name>/<version>/` links the source. Debian sources:
 <https://snapshot.debian.org/package/<source>/<version>/>. Omphys:
 <https://github.com/janioanselmo/Omphys> at tag `v{version}`. For the GPL-licensed
 components, the corresponding source is also available on request through
@@ -65,7 +75,8 @@ bundles third-party software under its own licences, listed below; among them Gm
 
 **Sources:** every conda-forge package file (column *Package file*) carries its recipe,
 with the upstream source URL and checksum, under `info/recipe/`; the recipes are on
-<https://github.com/conda-forge> (`<name>-feedstock`). Omphys:
+<https://github.com/conda-forge> (`<name>-feedstock`). Python packages: the page
+`https://pypi.org/project/<name>/<version>/` links the source. Omphys:
 <https://github.com/janioanselmo/Omphys> at tag `v{version}`. For the GPL-licensed
 components, the corresponding source is also available on request through
 <https://github.com/janioanselmo/Omphys/issues> for at least three years after this
@@ -102,20 +113,46 @@ def pip_rows(prefix: Path = PREFIX) -> list[tuple[str, str, str]]:
     for dist in metadata.distributions(path=site_packages):
         if (dist.read_text("INSTALLER") or "").strip() != "pip":
             continue
-        meta = dist.metadata
-        classifiers = [
-            c.removeprefix("License :: ").removeprefix("OSI Approved :: ")
-            for c in meta.get_all("Classifier") or []
-            if c.startswith("License ::")
-        ]
-        free_text = (meta.get("License") or "").strip().splitlines()
-        licence = (
-            meta.get("License-Expression")
-            or "; ".join(classifiers)
-            or (free_text[0] if free_text else "")
-        )
-        rows.append((meta["Name"], dist.version, licence))
+        rows.append(_python_row(dist.read_text("METADATA") or ""))
     return sorted(rows, key=lambda row: row[0].lower())
+
+
+def _python_row(text: str) -> tuple[str, str, str]:
+    """Name, version and licence in the ``METADATA`` of a Python package."""
+    meta: Message = Parser().parsestr(text, headersonly=True)
+    classifiers = [
+        c.removeprefix("License :: ").removeprefix("OSI Approved :: ")
+        for c in meta.get_all("Classifier") or []
+        if c.startswith("License ::")
+    ]
+    free_text = (meta.get("License") or "").strip().splitlines()
+    licence = (
+        meta.get("License-Expression")
+        or "; ".join(classifiers)
+        or (free_text[0] if free_text else "")
+    )
+    return meta["Name"], meta["Version"], licence
+
+
+def wheel_rows(folder: Path) -> list[tuple[str, str, str]]:
+    """Name, version and licence of each wheel file in ``folder``."""
+    rows = []
+    for path in folder.glob("*.whl"):
+        with zipfile.ZipFile(path) as wheel:
+            (name,) = (
+                n for n in wheel.namelist() if re.fullmatch(r"[^/]+\.dist-info/METADATA", n)
+            )
+            rows.append(_python_row(wheel.read(name).decode("utf-8")))
+    return sorted(rows, key=lambda row: row[0].lower())
+
+
+def gmsh_rows(
+    conda: Sequence[tuple[str, ...]], python: Sequence[tuple[str, ...]]
+) -> list[tuple[str, str, str, str, str]]:
+    """Every copy of Gmsh: package, version, where it comes from, licence and source."""
+    copies = [(row[0], row[1], "conda", row[3]) for row in conda if row[0] in GMSH_NAMES]
+    copies += [(row[0], row[1], "PyPI", row[2]) for row in python if row[0] in GMSH_NAMES]
+    return [(*copy, GMSH_SOURCE.format(version=copy[1])) for copy in copies]
 
 
 def debian_rows() -> list[tuple[str, str, str, str]]:
@@ -153,18 +190,28 @@ def main() -> None:
         metavar="PLATFORM",
         help="Inventory of a constructor installer for PLATFORM (linux-64): no base system",
     )
+    parser.add_argument(
+        "--wheels", type=Path, help="With --installer: folder of the wheels it carries"
+    )
     args = parser.parse_args()
     conda = conda_rows(args.prefix)
-    pip = pip_rows(args.prefix)
+    pip = wheel_rows(args.wheels) if args.wheels else pip_rows(args.prefix)
+    gmsh = gmsh_rows(conda, pip)
+    if not gmsh:
+        parser.error(f"no Gmsh in {args.prefix}: the header says that it is there")
     if args.installer:
         print(INSTALLER_HEADER.format(version=args.version, platform=args.installer))
         where = "`<prefix>`"
     else:
         print(HEADER.format(version=args.version))
         where = "`/opt/omphys`"
-    print(f"## Conda packages ({len(conda)}, {where}, from `conda-lock.yml`)\n")
+    print("## Gmsh (GPL-2.0-or-later)\n")
+    print("Bundled unmodified by Omphys; conda-forge's patches are in its recipe.\n")
+    print(table(("Package", "Version", "From", "Licence", "Upstream source"), gmsh))
+    print(f"\n## Conda packages ({len(conda)}, {where}, from `conda-lock.yml`)\n")
     print(table(("Package", "Version", "Build", "Licence", "Package file"), conda))
-    print(f"\n## Python packages installed with pip ({len(pip)}, from `uv.lock`)\n")
+    how = "bundled as wheels" if args.wheels else "installed with pip"
+    print(f"\n## Python packages {how} ({len(pip)}, from `uv.lock`)\n")
     print(table(("Package", "Version", "Licence"), pip))
     if not args.installer:
         debian = debian_rows()

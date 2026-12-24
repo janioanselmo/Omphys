@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "omphys-flow"
 version = "1.0.1"
-description = "Omphys physics module: laminar incompressible flow (Stokes and Navier-Stokes)."
+description = "Omphys physics module (preview): laminar incompressible flow (Stokes and Navier-Stokes)."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
@@ -19,8 +19,8 @@ authors = [
 ]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "fluid dynamics", "laminar flow", "navier-stokes", "stokes"]
 classifiers = [
-    "Private :: Do Not Upload",  # not in the release yet (scripts/release.py)
-    "Development Status :: 4 - Beta",
+    # A preview: released in lockstep with the engine (scripts/release.py), no coupling yet.
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",

@@ -49,7 +49,7 @@ RUN micromamba create -y -p /opt/omphys -f /tmp/conda-lock.yml \
  && rm -rf /tmp/licence-dirs /tmp/conda-lock.yml "$MAMBA_ROOT_PREFIX/pkgs" /root/.cache
 COPY --from=wheels /requirements.txt /tmp/requirements.txt
 COPY --from=wheels /*.whl /tmp/wheels/
-# numpy is not in requirements.txt: the conda one stays. --no-deps everywhere: every
+# numpy and Gmsh are not in requirements.txt: the conda ones stay. --no-deps everywhere: every
 # dependency is either in the lock or pinned with its hash in requirements.txt.
 RUN /opt/omphys/bin/python -m pip install --no-cache-dir --no-deps --require-hashes \
       -r /tmp/requirements.txt \
