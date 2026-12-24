@@ -76,6 +76,7 @@ from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
+from omphys.infrastructure.fenicsx.quadrature import nonlinear_terms
 
 TOLERANCE = DEFAULT_EIGEN_TOLERANCE
 """Relative tolerance of each eigenpair by default (SLEPc's ``eps_tol``); ``solver.tolerance``."""
@@ -658,7 +659,7 @@ def _tangent(
     """``dN/du`` of the formulation's nonlinear terms at the function ``at`` (bilinear)."""
     import ufl
 
-    terms = formulation.nonlinear(context, setup, at)
+    terms = nonlinear_terms(formulation, context, setup, at)
     assert terms is not None  # the caller checked
     return ufl.derivative(terms.form, at, trial)
 

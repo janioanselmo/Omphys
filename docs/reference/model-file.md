@@ -1563,6 +1563,9 @@ physics:
   exponentials can reach a thousand quadrature points per cell. Fixing it (for
   instance `2 * degree`, or one more on axisymmetric models, whose weight `r`
   adds one) bounds that cost; check the result against a higher value.
+  A quotient by the unknown, `c / (K + c)`, gets 2 degrees more than that estimate:
+  UFL counts it as a polynomial. If the constant `K` is under about a fiftieth of the
+  largest value of the field, check the result against a `quadrature_degree` of 12 or more.
   `manifest.json` records it next to the degree.
 - On the same mesh, a higher degree is more accurate for smooth solutions and
   costs more unknowns: about 4 times those of P1 for P2 and 9 times for P3 in

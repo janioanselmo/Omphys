@@ -98,6 +98,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
 from omphys.infrastructure.fenicsx.options import options_restored
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
+from omphys.infrastructure.fenicsx.quadrature import nonlinear_terms
 from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
 from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.state import (
@@ -990,7 +991,7 @@ class FenicsxSolverBackend:
         unknown = fem.Function(
             forms.space if periodic is None else periodic.space, name=forms.field_name
         )
-        terms = formulation.nonlinear(context, setup, unknown)
+        terms = nonlinear_terms(formulation, context, setup, unknown)
         if periodic is not None and terms is not None:  # one test function (ADR 0052)
             terms = dataclasses.replace(terms, form=tested_on(terms.form, forms.space))
         try:
@@ -1487,7 +1488,7 @@ class FenicsxSolverBackend:
             _refuse_time_in_bilinear_form(context, part)
         unknowns = [fem.Function(part.space, name=field_name) for part in forms]
         terms = [
-            formulation.nonlinear(group, setup, u)
+            nonlinear_terms(formulation, group, setup, u)
             for group, u in zip(groups, unknowns, strict=True)
         ]
         for group, u in zip(groups, unknowns, strict=True):

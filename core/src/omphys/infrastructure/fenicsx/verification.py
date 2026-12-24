@@ -40,6 +40,7 @@ from omphys.domain.study import SolverSettings, Stationary
 from omphys.domain.verification import ManufacturedSolution
 from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx.context import FenicsxContext
+from omphys.infrastructure.fenicsx.quadrature import nonlinear_terms
 
 _SOLVES = itertools.count()
 """Numbers the PETSc option prefixes of the solves."""
@@ -123,7 +124,7 @@ class FenicsxManufacturedSolver:
             forms = formulation.stationary(context, setup)
             space = forms.space
             u = fem.Function(space)
-            terms = formulation.nonlinear(context, setup, u)
+            terms = nonlinear_terms(formulation, context, setup, u)
             exact = context.value(verification.solution)
             v = ufl.TestFunction(space)
             residual = ufl.action(forms.a, u) - forms.L
