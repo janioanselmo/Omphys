@@ -10,6 +10,7 @@ copies of a repeat.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -56,10 +57,10 @@ MOVES = {
 
 
 @pytest.mark.parametrize("moves", list(MOVES))
-def test_a_wall_conducts_the_same_wherever_it_is_put(moves: str, tmp_path: Path) -> None:
-    path = tmp_path / "model.yaml"
-    path.write_text(MODEL.format(moves=MOVES[moves]), encoding="utf-8")
-    report = run(path, tmp_path / "out")
+def test_a_wall_conducts_the_same_wherever_it_is_put(
+    moves: str, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    report = run(write_model("wall", MODEL.format(moves=MOVES[moves])), shared_dir / "out")
     assert report.ok, [str(p) for p in report.problems]
     assert report.result is not None
     copies = 2 if moves == "repeated" else 1
