@@ -24,7 +24,7 @@ from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
-from omphys.infrastructure.gmsh.curved import raise_order
+from omphys.infrastructure.gmsh.curved import curved_sides, raise_order
 from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.quality import safe_mesh_quality
 from omphys.infrastructure.gmsh.refinement import apply_refinements
@@ -87,6 +87,8 @@ def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, A
         If the plan cannot be built or the curved cells are folded over.
     """
     report = plan.build(gmsh, plan.dimension)
+    if model.mesh.adaptive is not None and (curved := curved_sides(gmsh, plan.dimension)):
+        report = {**report, "curved_sides": curved}  # ADR 0062
     if plan.ready_made or model.mesh.geometric_order == 1:
         return report
     region_tags, _, _ = model_tags(model)

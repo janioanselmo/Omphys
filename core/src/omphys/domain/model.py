@@ -407,6 +407,7 @@ class SimulationModel:
             *self._check_placements(),
             *self._check_reads(),
             *self._check_constraints(),
+            *self._check_adaptive(),
             *co_simulation_problems(
                 self, (str(n) for n in (*self._field_units(), *self._global_units()))
             ),
@@ -1475,6 +1476,52 @@ class SimulationModel:
         return [
             (message, ("mesh", *path))
             for message, path in self.mesh.reference_problems(self.geometry)
+        ]
+
+    def _check_adaptive(self) -> list[Located]:
+        """Check that the mesh can be refined for this model (ADR 0062).
+
+        One physics with a scalar field, on every region, in one stationary
+        step, in 2D or 3D, with no contact, periodic condition, state variable
+        or co-simulation.
+        """
+        if self.mesh.adaptive is None or not self.physics:
+            return []
+        setup = self.physics[0]
+        steps = [step for study in self.studies for step in study.steps]
+        kinds = [
+            setup.interface.boundary_condition_type(c.type).kind for c in setup.boundary_conditions
+        ]
+        refused = [
+            reason
+            for present, reason in (
+                (self.geometry.space.dimension < 2, "a 1d model"),
+                (len(self.physics) > 1 or bool(self.couplings), "several physics"),
+                (
+                    len(setup.interface.variables) > 1
+                    or setup.interface.variables[0].rank is not FieldRank.SCALAR,
+                    "a physics that does not solve one scalar field",
+                ),
+                (
+                    not setup.interface.adaptive_mesh,
+                    f"the physics type {setup.interface.name}, whose error estimate was not "
+                    "verified,",
+                ),
+                (any(kind.breaks_field for kind in kinds), "a contact condition"),
+                (bool(setup.regions) and not self.is_whole_domain(setup), "part of the regions"),
+                (
+                    len(steps) != 1 or not isinstance(steps[0], Stationary),
+                    "anything but one stationary step",
+                ),
+                (bool(self.constraints), "periodic constraints"),
+                (bool(self.state_variables or self.global_variables), "state variables"),
+                (self.co_simulation is not None, "co-simulation"),
+            )
+            if present
+        ]
+        return [
+            (f"mesh adaptive does not support {reason} yet (ADR 0062)", ("mesh", "adaptive"))
+            for reason in refused
         ]
 
     def _check_probes(self) -> list[Located]:

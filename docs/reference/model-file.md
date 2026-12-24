@@ -41,6 +41,7 @@ mesh:                             # optional
   geometric_order: 1              # 1 | 2; 2: curved cells, see "Curved cells"
   cell_shape: simplex             # simplex | hypercube
   refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
+  # adaptive: {target_energy_error: 0.02}   # stationary only; see "Adaptive refinement"
 
 constraints: {}                   # optional; periodic sides, see "Periodic conditions"
 
@@ -613,6 +614,48 @@ mesh:
 
 `examples/thermal/reentrant_corner` refines the corner of an L-shaped plate,
 where the temperature gradient is unbounded.
+
+### Adaptive refinement
+
+`mesh.adaptive` refines the mesh where the error of the solution is: the model is
+solved, its error estimated, the cells with most of it split, and so on (ADR 0062).
+
+```yaml
+mesh:
+  max_size: 5 mm                  # the first mesh
+  adaptive:
+    target_energy_error: 0.02
+    max_cells: 50000
+```
+
+| Key | Meaning |
+| --- | --- |
+| `target_energy_error` | Estimated relative error at which to stop, between 0 and 1; required. |
+| `max_cells` | A mesh with more cells than this is not solved (default 200000). |
+| `max_rounds` | Most times the mesh is refined (default 20). |
+| `marking` | Fraction of the squared error held by the cells split in each round (default 0.5). Less gives more rounds. |
+
+- The error is in the energy norm, a measure of the whole field: for heat conduction,
+  the error of the temperature gradient weighted by the conductivity. It is relative to
+  the solution minus its mean. The error at one point may be larger.
+- It is an estimate, not a bound. The true error is usually larger, by up to 1.7 times in
+  the cases measured, so leave a margin in the target.
+- `manifest.json` lists the cells, unknowns and estimated error of each round under
+  `engine.adaptive`. The results, and `mesh`, are those of the last mesh. If a limit
+  stops the run before the target, the run is valid, with a warning, and the manifest has
+  `target_reached: false`.
+- It works with one physics (`heat_transfer`, `bioheat`, `electric_currents`,
+  `electrostatics`, `species_transport` or `pde` with one field), on every region, in one
+  stationary step, in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under
+  `mpirun`. Curved cells, contacts, periodic conditions, state variables, co-simulation
+  and radiation between surfaces are refused.
+- Regions, boundaries and interfaces keep their names and sizes. A curved boundary keeps
+  the polygon of the first mesh, and the estimate does not see that difference, so give it
+  a small enough cell size from the start. A note reminds you of it, except with STL
+  surfaces and mesh files, where the curved sides cannot be told from flat ones.
+- With `refinements`, the first mesh has them. A mesh file can be refined too, if its
+  cells are straight.
+- `omphys verify` ignores it.
 
 ### Curved cells
 
@@ -1578,6 +1621,10 @@ physics:
   exponentials can reach a thousand quadrature points per cell. Fixing it (for
   instance `2 * degree`, or one more on axisymmetric models, whose weight `r`
   adds one) bounds that cost; check the result against a higher value.
+  The estimate counts a quotient by the unknown, such as `c / (K + c)`, as a
+  polynomial. In the cases measured, with `K` down to a fiftieth of the largest `c`, this
+  changed the solution by at most 17 % of its discretisation error; for a smaller `K`,
+  compare with a `quadrature_degree` of 12 or more.
   `manifest.json` records it next to the degree.
 - On the same mesh, a higher degree is more accurate for smooth solutions and
   costs more unknowns: about 4 times those of P1 for P2 and 9 times for P3 in

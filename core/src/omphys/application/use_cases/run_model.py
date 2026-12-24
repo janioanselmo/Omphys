@@ -559,6 +559,10 @@ def _run_model(
         problem = validation.failure(error, "solving")
         return RunReport(validation, output_dir, mesh, problems=(problem,))
     finished = clock()
+    if result.mesh is not None:  # refined by the solver (ADR 0062)
+        mesh = result.mesh
+        if poor := quality_warning(mesh.quality):
+            events.emit("warning", {"message": poor})
     for warning in result.warnings:
         events.emit("warning", {"message": range_warning_text(warning)})
     probes = {str(p.name): p for p in model.probes}
