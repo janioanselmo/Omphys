@@ -96,6 +96,16 @@ def test_flow_form_shows_its_flag_once_and_its_default_degree(index: SchemaIndex
     assert (fields["degree"].choices, fields["degree"].default) == ((2, 3), 2)
 
 
+def test_bodies_are_a_block_of_the_physics_that_reports_them(index: SchemaIndex) -> None:
+    """Named groups of regions, not one list of names (ADR 0049)."""
+    fields = {
+        kind: {s.key: s for s in form_at(index, model_with(kind), ("physics", "p")).fields}
+        for kind in ("electrostatics", "heat_transfer")
+    }
+    assert fields["electrostatics"]["bodies"].kind is FieldKind.YAML
+    assert "bodies" not in fields["heat_transfer"]
+
+
 def test_pde_example_equation_is_a_yaml_block(index: SchemaIndex, examples: Path) -> None:
     """Acceptance: the equation written in the model is edited as YAML (ADR 0036 §3)."""
     data = ModelDocument.open(examples / "pde" / "manufactured" / "model.yaml").data

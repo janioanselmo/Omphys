@@ -198,6 +198,10 @@ def test_bodies_only_where_the_physics_reports_them(schema: dict[str, Any]) -> N
     assert _errors(out, _model(bodies={"particle": 3}))
     then = out["$defs"]["PhysicsDoc"]["allOf"][0]["then"]["properties"]
     assert then["bodies"] == {"description": "The pull on each body."}
+    # a mapping of groups: the names to pick are in each one, not in the mapping
+    bodies = out["$defs"]["PhysicsDoc"]["properties"]["bodies"]
+    assert "x-omphys-picks" not in bodies
+    assert bodies["additionalProperties"]["x-omphys-picks"] == ["regions"]
 
 
 def test_physics_types_and_details(schema: dict[str, Any]) -> None:
