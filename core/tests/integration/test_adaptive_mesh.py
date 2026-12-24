@@ -191,3 +191,28 @@ def test_uniform_when_every_cell_is_marked() -> None:
     last = refine_mesh(first, np.arange(owned, dtype=np.int32))
     assert last.cells == 4 * first.cells
     assert replace(last, handle=None).region_tags == first.region_tags
+
+
+def test_curved_sides_are_counted() -> None:
+    """A spline that is a straight line is not curved."""
+    import gmsh
+
+    from omphys.infrastructure.gmsh.curved import curved_sides
+
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        occ = gmsh.model.occ
+        occ.addRectangle(0, 0, 0, 1, 2)
+        occ.addDisk(5, 0, 0, 1, 1)
+        occ.addBSpline([occ.addPoint(x, 9, 0) for x in range(5)])
+        occ.addBSpline([occ.addPoint(x, 12 + x % 2, 0) for x in range(5)])
+        occ.synchronize()
+        assert curved_sides(gmsh, 2) == 2  # the circle and the wavy spline
+        gmsh.clear()
+        gmsh.model.occ.addBox(0, 0, 0, 1, 1, 1)
+        gmsh.model.occ.addCylinder(5, 0, 0, 0, 0, 1, 1)
+        gmsh.model.occ.synchronize()
+        assert curved_sides(gmsh, 3) == 1
+    finally:
+        gmsh.finalize()
