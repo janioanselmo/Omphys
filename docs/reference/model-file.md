@@ -1689,7 +1689,7 @@ A physics may offer choices among named alternatives, made once per setup under
 
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
-| `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
+| `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`; the permittivity may vary in space, in time and with the fields of other physics, but may not read the potential, a state variable or the gradient of a field, nor use an `if` decided by a coordinate or a field); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
 | `laminar_flow` | `inertia` | `true` (Navier-Stokes), `false` (Stokes flow), with or without quotes; see the [theory page](../theory/laminar-flow.md) |
 | `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
