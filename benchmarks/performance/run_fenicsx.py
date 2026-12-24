@@ -18,6 +18,7 @@ Run under MPI by ``run_series.py``, for example::
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ def petsc_options(solver: str) -> dict[str, Any]:
 def build_mesh(case: Any, comm: Any) -> Any:
     """Mesh the unit square or cube with Gmsh as Omphys does (OCC, sides tagged, max size)."""
     import gmsh
+    from dolfinx import graph
     from dolfinx.io import gmsh as gmshio
     from dolfinx.mesh import GhostMode, create_cell_partitioner
 
@@ -58,7 +60,17 @@ def build_mesh(case: Any, comm: Any) -> Any:
         gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 0)
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", case.size)
         gmsh.model.mesh.generate(dim)
-    partitioner = create_cell_partitioner(GhostMode.shared_facet, 2) if comm.size > 1 else None
+    # The partition Omphys uses: SCOTCH with one thread per process, where dolfinx has it.
+    os.environ.setdefault("SCOTCH_PTHREAD_NUMBER", "1")
+    scotch = getattr(graph, "partitioner_scotch", None)
+    ghosts = GhostMode.shared_facet
+    partitioner = None
+    if comm.size > 1:
+        partitioner = (
+            create_cell_partitioner(scotch(), ghosts, 2)
+            if scotch
+            else create_cell_partitioner(ghosts, 2)
+        )
     data = gmshio.model_to_mesh(gmsh.model, comm, 0, gdim=dim, partitioner=partitioner)
     if comm.rank == 0:
         gmsh.finalize()

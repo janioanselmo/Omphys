@@ -15,7 +15,9 @@ Gmsh, dolfinx, numpy and mpi4py are imported inside the functions
 from __future__ import annotations
 
 import gc
-from collections.abc import Callable, Mapping
+import os
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -265,6 +267,45 @@ def _free_earlier_meshes() -> None:
     _meshed = True
 
 
+SCOTCH_THREADS = "SCOTCH_PTHREAD_NUMBER"
+"""Variable that tells SCOTCH how many threads to use in each process."""
+
+
+def cell_partitioner() -> Any:
+    """Partitioner of the cells of every distributed mesh: SCOTCH, with shared-facet ghosts.
+
+    dolfinx takes ParMETIS first, and each mesh that ParMETIS partitions loses one MPI
+    communicator on process 0 (measured with dolfinx 0.11, ParMETIS 4.0.3 and MPICH 5):
+    after about 2000 meshes in one Python process none is left, and dolfinx aborts.
+    SCOTCH loses none. A dolfinx built without SCOTCH keeps its own default.
+    """
+    from dolfinx import graph
+    from dolfinx.mesh import GhostMode, create_cell_partitioner
+
+    scotch = getattr(graph, "partitioner_scotch", None)
+    if scotch is None:
+        return create_cell_partitioner(GhostMode.shared_facet, 2)
+    return create_cell_partitioner(scotch(), GhostMode.shared_facet, 2)
+
+
+@contextmanager
+def single_threaded_scotch() -> Iterator[None]:
+    """Partition with one SCOTCH thread per process, unless the user set :data:`SCOTCH_THREADS`.
+
+    By default SCOTCH 7 starts one thread per processor in every MPI process: the partition
+    then changes from one run to the next, and small meshes take many times longer. SCOTCH
+    reads the variable at each partition; ``threadpoolctl`` does not reach its threads.
+    """
+    if SCOTCH_THREADS in os.environ:
+        yield
+        return
+    os.environ[SCOTCH_THREADS] = "1"
+    try:
+        yield
+    finally:
+        os.environ.pop(SCOTCH_THREADS, None)
+
+
 def to_dolfinx(
     gmsh: Any,
     comm: Any,
@@ -278,14 +319,15 @@ def to_dolfinx(
     Cells are ghosted across shared facets (``GhostMode.shared_facet``, for
     every model: ADR 0020, answer 8), so that each facet between two
     processes has both of its cells on each of them; integrals over internal
-    faces need it, and without it they lose those facets silently.
+    faces need it, and without it they lose those facets silently. The
+    partitioner is :func:`cell_partitioner`.
     """
     _free_earlier_meshes()
     from dolfinx.io import gmsh as gmshio
-    from dolfinx.mesh import GhostMode, create_cell_partitioner
 
-    partitioner = create_cell_partitioner(GhostMode.shared_facet, 2) if comm.size > 1 else None
-    data = gmshio.model_to_mesh(gmsh.model, comm, 0, gdim=dimension, partitioner=partitioner)
+    partitioner = cell_partitioner() if comm.size > 1 else None
+    with single_threaded_scotch():
+        data = gmshio.model_to_mesh(gmsh.model, comm, 0, gdim=dimension, partitioner=partitioner)
     topology = data.mesh.topology
     topology.create_entities(0)
     return MeshedGeometry(
