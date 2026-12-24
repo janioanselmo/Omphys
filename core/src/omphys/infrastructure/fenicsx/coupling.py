@@ -159,6 +159,13 @@ class FenicsxCoupling(Protocol):
     check ``P = V I``; and ``zero_field_energy(group, setup)``, returning a list of
     :class:`CouplingEnergy`, asked only when a physics it writes into is solved
     with inertia (the energy balance of ADR 0028).
+
+    ``supports_contact = True`` says that the terms take a physics whose field jumps
+    across contact interfaces (ADR 0020). As a role that is read, its ``u`` is then the
+    broken field on the whole mesh, with ``u('+')`` and ``u('-')`` on an interface; as a
+    role that is written, ``terms`` is called once per continuity group, with that
+    group's context and test function (its ``regions()`` tell which side of an interface
+    it has). Without it such a physics is refused.
     """
 
     def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:

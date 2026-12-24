@@ -24,19 +24,36 @@ pulsed field averaged over its cycle, :math:`D \sigma |\nabla V|^2`, with
 :math:`V` the potential during a pulse. It may depend on space and time
 (evaluated by the heat context).
 
+A contact of the electric physics (``electrical_contact``, ``thin_resistive_layer``;
+ADR 0020) dissipates :math:`q_c = g_c (V_a - V_b)^2` (W/m²) on its interface
+:math:`\Gamma` between the regions :math:`a` and :math:`b`. Half of it is deposited on
+each side (on a side left out of the coupling's regions, nothing):
+
+.. math::
+
+    -\int_\Gamma D \, q_c \, \tfrac12 (v_a + v_b) \, dS .
+
+With a continuous temperature :math:`v_a = v_b` and the partition does not matter; with a
+thermal resistance on the same interface it does: the two sides then differ by
+:math:`R_{th}` times the heat that crosses.
+
 After the solve the coupling reports, per region and in total, the Joule
 power :math:`P = \int D \sigma |\nabla V|^2 dx` (``joule_power``: W, or W per
 metre of depth on plane 2D models): with insulated sides and :math:`D = 1` it equals the
 electric power :math:`\sum V I` of the terminals (with :math:`D < 1`, :math:`D` times
-it, the mean power over the cycle). dolfinx and ufl are imported inside the methods.
+it, the mean power over the cycle). The power of the contacts is not in it: the electric
+physics reports it, per interface, as ``contact_power`` (without :math:`D`).
+dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from omphys.application.ports.simulation import SimulationError
 from omphys.domain.coupling import CouplingSetup
-from omphys.domain.shared import Quantity
+from omphys.domain.shared import Identifier, Quantity
+from omphys.infrastructure.fenicsx.backend import load_formulation
 from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingTerm, RegionIntegrand
 
 POWER_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
@@ -45,6 +62,9 @@ POWER_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
 
 class JouleHeatingFenicsx:
     """FEniCSx terms of ``joule_heating``, published in ``omphys.fenicsx.couplings``."""
+
+    supports_contact = True
+    """Either field may jump across contact interfaces (ADR 0020)."""
 
     @staticmethod
     def power_density(group: CoupledGroup) -> Any:
@@ -75,7 +95,44 @@ class JouleHeatingFenicsx:
         heat = group["heat"]
         regions = heat.context.model.coupling_regions(setup)
         source = self.duty_factor(group, setup) * self.power_density(group)
-        return [CouplingTerm("heat", -source * heat.test * heat.context.dx(regions))]
+        terms = [CouplingTerm("heat", -source * heat.test * heat.context.dx(regions))]
+        return terms + self.contact_terms(group, setup)
+
+    def contact_terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:
+        """Return the heat of the electric contacts, half on each side in the coupling.
+
+        Only the sides the heat role has: one continuity group of a broken temperature
+        may have one side alone, and gets that side's half.
+        """
+        electric, heat = group["electric"], group["heat"]
+        formulation = load_formulation(str(electric.context.setup.interface.name))
+        heat_of = getattr(formulation, "contact_heat", None)
+        if heat_of is None:
+            return []
+        context = heat.context
+        regions = context.model.coupling_regions(setup)
+        terms = []
+        for name, power in heat_of(context, electric.context.setup, electric.u).items():
+            interface = Identifier(name)
+            sides = context.interface_sides(interface)
+            missing = [s for s in sides if s not in context.model.regions_of(context.setup)]
+            if missing and any(side in regions for side in sides):
+                msg = (
+                    f"the heat of the contact on interface {name} needs physics {heat.label} on "
+                    f"both sides, and it does not apply in {', '.join(map(str, missing))}"
+                )
+                raise SimulationError(msg)
+            tests = [
+                heat.test(sign)
+                for sign, side in zip("+-", sides, strict=True)
+                if side in context.regions() and side in regions
+            ]
+            source = self.duty_factor(group, setup) * power
+            terms += [
+                CouplingTerm("heat", -0.5 * source * test * context.dS([interface]))
+                for test in tests
+            ]
+        return terms
 
     def region_quantities(
         self, group: CoupledGroup, setup: CouplingSetup

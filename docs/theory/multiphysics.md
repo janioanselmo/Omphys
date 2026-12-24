@@ -280,6 +280,25 @@ on later). `joule_power` is then the cycle-mean power, $D$ times $\sum V I$.
 $T(r) = T_s + D \sigma (U/L)^2 (R^2 - r^2)/(4k)$, to 1e-9 K, and the power to
 1e-9, for $D$ = 0.1 (as `100 us * 1 kHz`), 0.25 (an expression in $t$) and 1.
 
+**Contacts** (ADR 0020). An electrical contact between the regions $a$ and $b$ dissipates
+$q_c = g_c (V_a - V_b)^2 = J_n^2 R_c$ (W/m²) on its interface $\Gamma$. The coupling adds
+half of it to each side,
+
+```{math}
+-\int_\Gamma D \, q_c \, \tfrac{1}{2} (v_a + v_b) \, \mathrm{d}S .
+```
+
+With a continuous temperature $v_a = v_b$, and how the heat is split does not matter. With
+a thermal contact resistance $R_{th}$ on the same interface it does: the heat balances of
+the two sides are $q_a + q_c/2 = (T_a - T_b)/R_{th} = q_b - q_c/2$, with $q_a$ the flux
+reaching the interface in $a$ and $q_b$ the flux leaving it in $b$. Half and half is an
+assumption: it is what a uniform thin film heated through its thickness gives, and what
+two like materials give by symmetry; a joint of unlike materials may differ.
+
+A field broken by a contact is solved, inside the segregated iteration, as its own block
+system of continuity groups; the state iterated is the broken field on the whole mesh.
+A monolithic group with such a field is refused.
+
 ## Verification
 
 All checks run serial and with `mpirun -n 2` (same numbers and iterations),
