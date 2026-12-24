@@ -90,6 +90,11 @@ class GeometryPreview:
         For shapes combined by booleans (``geometry.source.shapes``), the sides that hold each
         face, by entity: every outer face, named by a boundary or not, and those between two
         regions. Empty for the other sources.
+    unused : Mapping of str to tuple of int, optional
+        For the same source, the shapes that no region uses, by name, each with the entities
+        of its cells (3D: its faces; 2D: the face; 1D: the segment). These cells have
+        no region, no boundary and no interface, are not in ``faces``, and a run has none of
+        them; in 1D and 2D the shape's own edges and end points are not listed.
     """
 
     dimension: int
@@ -105,6 +110,7 @@ class GeometryPreview:
     interface_tags: Mapping[str, int] = field(default_factory=dict)
     report: Mapping[str, Any] = field(default_factory=dict)
     faces: tuple[FaceSides, ...] = ()
+    unused: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
 
     def names(self, kind: str) -> dict[str, int]:
         """Count the cells of each region, boundary or interface, by name.

@@ -800,6 +800,7 @@ class _Converter:
                 tuple(Boundary(Identifier(b)) for b in doc.boundaries),
             )
 
+        self.warnings.extend(_unused_shapes(doc.source))
         base = self.attempt(("geometry",), outer)
         selected = self.selected_interfaces(doc)
         if base is None or not doc.interfaces:
@@ -1997,7 +1998,35 @@ class _NoMaterials:
         raise UnknownEntityError(msg)
 
 
-def to_geometry_model(doc: GeometryOnlyDoc) -> tuple[SimulationModel | None, tuple[Problem, ...]]:
+def _unused_shapes(source: Mapping[str, Any] | None) -> list[Problem]:
+    """Warn of each shape of ``geometry.source`` that no region uses (ADR 0066).
+
+    A run goes on without it. The rest of the source is checked by the geometry adapters.
+    """
+    shapes, regions = (source or {}).get("shapes"), (source or {}).get("regions")
+    if not isinstance(shapes, Mapping) or not isinstance(regions, Mapping) or not regions:
+        return []
+    used: set[str] = set()
+    waiting: list[Any] = list(regions.values())
+    while waiting:
+        part = waiting.pop()
+        if isinstance(part, str):
+            used.add(part)
+        elif isinstance(part, Mapping):
+            waiting.extend(part.values())
+        elif isinstance(part, list):
+            waiting.extend(part)
+    message = "not used by any region: a run leaves this shape out, and only the preview shows it"
+    return [
+        Problem(message, ("geometry", "source", "shapes", str(name)))
+        for name in shapes
+        if name not in used
+    ]
+
+
+def to_geometry_model(
+    doc: GeometryOnlyDoc, warnings: list[Problem] | None = None
+) -> tuple[SimulationModel | None, tuple[Problem, ...]]:
     """Convert the geometry part of a model file into a geometry-only model (ADR 0036).
 
     Only ``geometry`` and ``mesh`` are converted, with the same checks and locations as
@@ -2009,6 +2038,8 @@ def to_geometry_model(doc: GeometryOnlyDoc) -> tuple[SimulationModel | None, tup
     ----------
     doc : GeometryOnlyDoc
         The shape-checked geometry part.
+    warnings : list of Problem, optional
+        Receives the warnings found, as in :func:`to_model`, when given.
 
     Returns
     -------
@@ -2020,6 +2051,8 @@ def to_geometry_model(doc: GeometryOnlyDoc) -> tuple[SimulationModel | None, tup
     converter.coordinates = converter.space.coordinates
     geometry = converter.geometry(doc.geometry)
     mesh = converter.mesh(doc.mesh, doc.geometry)
+    if warnings is not None:
+        warnings.extend(converter.warnings)
     if converter.problems or geometry is None or mesh is None:
         return None, tuple(converter.problems)
     try:

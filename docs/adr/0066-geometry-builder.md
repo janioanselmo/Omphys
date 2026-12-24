@@ -179,3 +179,21 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   faces (`sides.py`, addendum of ADR 0046), and took 0.02 to 0.3 s in the five examples with
   shapes. The schema of a shape says which primitives take each field (`x-omphys-primitives`), for
   its form.
+- **2026-12-24, a shape in no region.** It is a warning at `geometry.source.shapes.<name>`, no
+  longer an error (see the author's answers below). A run goes on without it and lists it in the
+  report (`unused_shapes`). The preview builds it in a Gmsh model of its own, so the regions, their
+  mesh and `faces` are the same with and without it; its cells come with no region, in entities of
+  their own, and `GeometryPreview.unused` says which are whose. A boundary that lists one of its
+  sides is still an error.
+
+### Answers of the author on stage 1 (2026-12-24)
+
+Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":
+
+1. The first shape added is also the first region.
+2. A shape in no region yet is a warning, and the preview shows it.
+3. A region taken away by a difference stays (an inclusion).
+4. Removing a shape also removes the regions and boundaries it leaves empty.
+5. The rest stays as made: the panel does not work on CAD sources, and of the sides that hold a face
+   it writes the one that takes the fewest other faces.
+6. Disabling a shape in the view comes with stage 2.

@@ -326,12 +326,14 @@ def validate_geometry(
         doc = GeometryOnlyDoc.model_validate(resolution.data)
     except ValidationError as error:
         return ValidationReport(origin, None, schema_problems(error, document)), None
-    model, problems = to_geometry_model(doc)
+    warnings: list[Problem] = []
+    model, problems = to_geometry_model(doc, warnings)
     report = ValidationReport(
         origin,
         model,
         tuple(locate(p) for p in problems),
         data=resolution.data,
+        warnings=tuple(locate(w) for w in warnings),
         parameters=resolution.parameters,
         source=data,
         lines=document.lines,

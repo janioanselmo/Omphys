@@ -12,7 +12,8 @@ A mesh file (``source.mesh``) is already meshed: its outer facets and the
 facets between regions are found from the cells, as the solver finds them.
 
 For shapes combined by booleans the preview also lists the sides that hold each face
-(ADR 0066), those that no boundary names included.
+(ADR 0066), those that no boundary names included. A shape that no region uses is shown too,
+without a region: it is built in a Gmsh model of its own, so it changes nothing in the others.
 
 Gmsh is imported inside the functions (infrastructure rule); neither MPI nor
 dolfinx is needed.
@@ -188,6 +189,49 @@ def _mesh_cells(gmsh: Any, model: SimulationModel, plan: GmshPlan) -> list[_Cell
     return cells
 
 
+def _vertices(gmsh: Any, scale: float) -> dict[int, tuple[float, float, float]]:
+    """Coordinates of the nodes of the current model, in m, by tag."""
+    tags, coordinates, _ = gmsh.model.mesh.getNodes()
+    flat = [float(c) * scale for c in coordinates]
+    return {int(t): (flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]) for i, t in enumerate(tags)}
+
+
+def _add_unused(
+    gmsh: Any,
+    plan: GmshPlan,
+    cells: list[_Cell],
+    vertices: dict[int, tuple[float, float, float]],
+) -> dict[str, tuple[int, ...]]:
+    """Append to ``cells`` and ``vertices`` each shape that no region uses; return its entities.
+
+    Each one is built and meshed in a model of its own. Its nodes and its entities are
+    numbered after those already there.
+    """
+    top = min(plan.dimension, 2)
+    current = str(gmsh.model.getCurrent())
+    entities: dict[str, tuple[int, ...]] = {}
+    last = max((c[2] for c in cells if c[1] == top), default=0)
+    for name, add in plan.unused.items():
+        gmsh.model.add(f"{current} (unused {name})")
+        add(gmsh)
+        gmsh.model.occ.synchronize()
+        gmsh.model.mesh.generate(top)
+        after = max(vertices, default=0)
+        own = _vertices(gmsh, plan.scale)
+        vertices.update({after + tag: point for tag, point in own.items()})
+        tags = []
+        for _, tag in gmsh.model.getEntities(top):
+            last += 1
+            tags.append(last)
+            for nodes in _elements(gmsh, top, tag):
+                moved = tuple(after + n for n in nodes)
+                cells.append((moved, top, last, NO_TAG, NO_TAG, NO_TAG))
+        entities[name] = tuple(tags)
+        gmsh.model.remove()
+        gmsh.model.setCurrent(current)
+    return entities
+
+
 def _preview(
     gmsh: Any,
     model: SimulationModel,
@@ -196,9 +240,9 @@ def _preview(
     report: Mapping[str, Any],
 ) -> GeometryPreview:
     """Gather the points of the cells, numbered from 0, and the cell data."""
-    tags, coordinates, _ = gmsh.model.mesh.getNodes()
-    flat = [float(c) * plan.scale for c in coordinates]
-    where = {int(t): i for i, t in enumerate(tags)}
+    faces = plan.faces(gmsh) if plan.faces is not None else ()
+    vertices = _vertices(gmsh, plan.scale)
+    unused = _add_unused(gmsh, plan, cells, vertices)
     index: dict[int, int] = {}
     points: list[tuple[float, float, float]] = []
     connectivity: list[tuple[int, ...]] = []
@@ -206,9 +250,8 @@ def _preview(
         local = []
         for node in nodes:
             if node not in index:
-                i = 3 * where[node]
                 index[node] = len(points)
-                points.append((flat[i], flat[i + 1], flat[i + 2]))
+                points.append(vertices[node])
             local.append(index[node])
         connectivity.append(tuple(local))
     region_tags, boundary_tags, interface_tags = model_tags(model)
@@ -225,5 +268,6 @@ def _preview(
         boundary_tags=boundary_tags,
         interface_tags=interface_tags,
         report=dict(report),
-        faces=plan.faces(gmsh) if plan.faces is not None else (),
+        faces=faces,
+        unused=unused,
     )

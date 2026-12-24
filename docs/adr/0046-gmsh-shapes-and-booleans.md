@@ -153,3 +153,10 @@ Models without such a partial overlap are built once, as before, and get the sam
 Limits: a side that covers less than about 1 % of an edge, or a twentieth of the extent of a
 face, may go unnoticed; a side of a shape that another shape cut away still counts if it lies
 along an outer face (it is a test by geometry).
+
+## Addendum (2026-12-24): a shape in no region is a warning
+
+Points 2 and 7 made an unused shape an error. With the geometry builder (ADR 0066) shapes are
+added one at a time, so a shape that no region uses is now a warning of the validation. The run
+leaves it out (`unused_shapes` in the report) and the preview shows it without a region. A boundary
+that lists one of its sides is an error.

@@ -1014,6 +1014,7 @@ def mesh_command(
         f"ok  {model}: {len(shown.cells)} cell(s), {len(shown.points)} point(s) "
         f"written to {report.output}"
     )
+    _echo_warnings(report.validation.warnings, err=True)
     sections = (
         ("region", "Regions", shown.region_tags),
         ("boundary", "Boundaries", shown.boundary_tags),
