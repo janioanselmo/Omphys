@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from omphys.domain.physics.parameters import Parameters, ParameterSpec
+from omphys.domain.physics.state import SourceState
 from omphys.domain.shared import Identifier, InvariantViolationError
 
 
@@ -153,22 +154,35 @@ class SourceType:
         Parameters it takes; unique names.
     description : str, optional
         One line.
+    state : SourceState or None, optional
+        The state variable each source of the type brings (ADR 0061); none by default.
 
     Raises
     ------
     InvariantViolationError
-        If a parameter name repeats.
+        If a parameter name repeats, or ``state`` is named by a parameter that is not an
+        optional identifier parameter of the type.
     """
 
     name: Identifier
     parameters: tuple[ParameterSpec, ...]
     description: str = ""
+    state: SourceState | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "parameters", tuple(self.parameters))
         names = tuple(p.name for p in self.parameters)
         _check_unique(names, "parameter", f"source type {self.name}")
+        if self.state is not None and not any(
+            p.name == self.state.parameter and p.is_identifier and not p.required
+            for p in self.parameters
+        ):
+            msg = (
+                f"source type {self.name}: {self.state.parameter}, which names its state "
+                "variable, must be an optional identifier parameter"
+            )
+            raise InvariantViolationError(msg)
 
 
 @dataclass(frozen=True, slots=True)

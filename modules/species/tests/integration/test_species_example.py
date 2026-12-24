@@ -82,3 +82,30 @@ def test_consecutive_reactions_match_the_slab_solution(
     assert b == pytest.approx([exact(x)[1] for x in xs], rel=1e-5, abs=1e-9)
     assert flows[("a", "surface")] == pytest.approx(-inflow_a, rel=1e-6)
     assert flows[("b", "surface")] == pytest.approx(outflow_b, rel=1e-5)
+
+
+SORPTION = EXAMPLE.parents[1] / "sorption_in_a_slab" / "model.yaml"
+
+
+def test_sorption_in_a_slab_follows_the_effective_diffusivity(shared_dir: Path) -> None:
+    from mpi4py import MPI
+
+    path = shared_dir / "model.yaml"
+    if MPI.COMM_WORLD.rank == 0:
+        shutil.copy(SORPTION, path)
+    MPI.COMM_WORLD.barrier()
+    report = run(path, shared_dir / "out")
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None
+    found = {
+        (q.step, q.name): q.value for q in report.result.region_quantities if q.region is None
+    }
+    print(f"sorption in a slab: {found}")
+    slow, length, end = 1e-9 / 5, 1e-3, 1000.0
+    left = math.fsum(
+        8 / (odd * math.pi) ** 2 * math.exp(-slow * (odd * math.pi / (2 * length)) ** 2 * end)
+        for odd in range(1, 99, 2)
+    )
+    assert found[1, "c_total_amount"] == pytest.approx(5e-3 * (1 - left), rel=5e-3)
+    assert found[2, "c_amount"] == pytest.approx(1e-3, rel=1e-9)
+    assert found[2, "sorbed_amount"] == pytest.approx(4e-3 / 1.004, rel=1e-9)

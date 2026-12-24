@@ -14,6 +14,7 @@ model-an-anisotropic-material
 use-real-fluid-properties
 compute-a-capacitance-matrix
 add-an-ode-at-every-point
+hold-a-species-in-traps-or-sorption-sites
 set-a-value-with-events
 write-your-own-equation
 verify-your-own-equation

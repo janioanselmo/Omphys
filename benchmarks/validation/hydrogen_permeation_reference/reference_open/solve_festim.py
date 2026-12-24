@@ -4,7 +4,8 @@ FESTIM itself (Apache-2.0, https://github.com/festim-dev/FESTIM) computes these 
 the parameters of the page "Effective diffusivity regime" of the FESTIM V&V book (R.
 Delaporte-Mathurin, J. Santana, V. Kulagin, 2024, https://hdl.handle.net/1721.1/156690.3; case
 Val-1da of TMAP7's V&V report). The page prints no numbers, only a figure, so its run is
-repeated here; ``trap_coarse`` is its mesh and time step. ``free_*`` leaves the trap out. In
+repeated here; ``trap_coarse`` is its mesh and time step. ``free_*`` leaves the trap out;
+``filled_*`` (not in the book) has few traps that release slowly, so that nearly all fill. In
 the environment of ``environment-festim.yml`` (seconds)::
 
     python solve_festim.py
@@ -31,7 +32,14 @@ MESHES = {"coarse": (99, 0.5), "middle": (198, 0.25), "fine": (396, 0.125)}  # c
 SURFACE = math.sqrt(1e5) * 2.9e-5 * math.exp(-1 / (F.k_B * TEMPERATURE)) * 1.0525e5  # mol/m^3
 
 
-def solve(cells: int, step: float, *, trap: bool) -> dict[str, Any]:
+TRAPS = {
+    "trap": {"p_0": 1e13, "E_p": 1, "density": 1e-3 * TUNGSTEN},
+    "filled": {"p_0": 1000.0, "E_p": 0, "density": 0.02 * AVOGADRO},
+}
+"""Release constant (1/s, eV) and density (1/m^3) of the trap; ``free`` has none."""
+
+
+def solve(cells: int, step: float, *, trap: dict[str, float] | None) -> dict[str, Any]:
     """Return the downstream flow (mol/(m^2 s)) at ``TIMES``."""
     model = F.Simulation(log_level=40)
     model.mesh = F.MeshFromVertices(vertices=np.linspace(0, LENGTH, num=cells + 1))
@@ -41,15 +49,13 @@ def solve(cells: int, step: float, *, trap: bool) -> dict[str, Any]:
         F.DirichletBC(surfaces=1, value=SURFACE * AVOGADRO, field=0),
         F.DirichletBC(surfaces=2, value=0, field=0),
     ]
-    if trap:
+    if trap is not None:
         model.traps = [
             F.Trap(
                 k_0=1.58e7 / AVOGADRO,
                 E_k=0.2,
-                p_0=1e13,
-                E_p=1,
-                density=1e-3 * TUNGSTEN,
                 materials=model.materials[0],
+                **trap,
             )
         ]
     model.settings = F.Settings(
@@ -72,10 +78,10 @@ def solve(cells: int, step: float, *, trap: bool) -> dict[str, Any]:
 
 
 def main() -> None:
-    """Run every mesh, with and without the trap."""
+    """Run every mesh, with each trap and without."""
     runs = {
-        f"{kind}_{mesh}": solve(cells, step, trap=kind == "trap")
-        for kind in ("trap", "free")
+        f"{kind}_{mesh}": solve(cells, step, trap=TRAPS.get(kind))
+        for kind in ("trap", "free", "filled")
         for mesh, (cells, step) in MESHES.items()
     }
     stack = ("FESTIM", "fenics-dolfin", "numpy")
