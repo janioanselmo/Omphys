@@ -15,10 +15,17 @@ All notable changes to this project are documented here. The format follows
 - `electrostatics`: the force on dielectric bodies (ADR 0049). The new key `bodies` of a physics names groups of its regions, `bodies: {particle: [core, coat], rod: rod}`, and the run reports `maxwell_force_x`, `_y`, `_z` of each one among the region quantities, without a total. In an incompressible liquid the force includes the pressure the field sets up around the body. Where a body touches an electrode, the component across the contact is not reported, with a note (#421).
 - For module authors: `PhysicsInterface.bodies` says what a physics reports per body, and a formulation may define `scalar_quantities`, numbers computed after the solve and recorded with the region quantities (#421).
 
+### Changed
+
+- Geometry from shapes: a listed side with no face left on the result, or that covers only part of an outer face, is an error that names it; the first was ignored if the boundary had other faces. A side that lies only between two regions is still skipped (#425).
+
 ### Fixed
 
 - `electrostatics`: `maxwell_force` was wrong, without a warning, next to a dielectric with constant principal values and an `orientation` that varies in space (4.9 % in the test case; 1.1.0 included) (#416).
 - State variables with `coupling: implicit` and a rate that is not linear in the field: an exchange written by hand in the sources of `heat_transfer`, `species_transport` or `pde` lost or created matter in every step, also at a steady state, and could do so without a warning (1.1.0 included; 6.7 % of the steady flow through a slab with full traps on ten cells). These terms are now integrated at the nodes that keep the variable, and the exchange is conserved. Results of such models change; with a linear rate, which was conserved already, only by an error that falls with the mesh. Where the rule cannot be used (degree 2 on tetrahedra, weak contributions, a variable of lower degree or on fewer regions than its source), the run warns from 1 % of the variable instead of 5 % (ADR 0061) (#420).
+- Geometry from shapes: a boundary could lose, without a word, the sides of a `union` that are aligned (coplanar or coaxial in 3D), or be given more than its side; the lost part got the natural condition. Every listed side now gets its faces, also when the aligned sides belong to different boundaries. **Check models with a `union` whose boundaries list aligned sides**: the run manifest gives the size of each boundary. Affects 1.0.0 to 1.1.0 (#425).
+- A boundary load given by an expression that is zero everywhere (`0*x*1[Pa/m]`) no longer fails with `IndexError` (#425).
+- CAD and STL selectors: a name in a list that matches nothing is refused; it was ignored (#425).
 
 ## [1.1.0] - 2026-12-24
 
