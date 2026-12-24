@@ -106,6 +106,8 @@ physics. PR #166 (field-split preconditioner) is changing the block machinery.
   the prescribed end values, and a P2 cell next to a boundary moved by more than
   about a third of its size starts inverted (J < 0).
 
+**2026-12-23.** Eigenvalue steps now take the mixed form (ADR 0051, PR 6).
+
 ## References
 
 - C. Taylor, P. Hood, "A numerical solution of the Navier-Stokes equations using

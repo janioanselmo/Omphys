@@ -281,9 +281,34 @@ def test_diff_is_not_offered_in_boundary_conditions(tmp_path: Path) -> None:
 def test_a_transient_step_refuses_mass_where_it_is_written(tmp_path: Path) -> None:
     report = check(tmp_path, GOOD.replace("damping: 1", "mass: 1 s"))
     [problem] = report.problems
-    assert problem.message.startswith("physics drug: study s, step 1: a transient step needs")
+    assert problem.message.startswith("physics drug: study s, step 1: a transient step does")
     assert problem.location == ("physics", "drug", "equation", "coefficients", "mass")
     assert problem.line is not None
+
+
+def test_mass_makes_the_field_second_order(tmp_path: Path) -> None:
+    modes = "eigenfrequency, modes: 2"
+    linear = GOOD.replace(
+        '{expression: "1e-4[1/s] + 2e-5[1/s]*(concentration/1[mol/m^3])"}', "2e-4 1/s"
+    ).replace(FLUX_T, "0 mol/(m^2*s)")
+    report = check(tmp_path, linear.replace("damping: 1", "mass: 1 s"), modes)
+    assert report.ok, messages(report)
+    setup = report.model.physics[0]
+    assert setup.interface.variables[0].time_order == 2
+    assert setup.specification.record(setup)["coefficients"]["mass"]["term"] == "m"
+
+    zero = check(tmp_path, linear.replace("damping: 1", "damping: 1\n        mass: 0 s"))
+    assert zero.ok, messages(zero)  # a zero mass leaves the equation first order
+    assert zero.model.physics[0].interface.variables[0].time_order == 1
+
+    report = check(tmp_path, linear, modes)  # damping only
+    [problem] = report.problems
+    assert "use an eigenvalue step" in problem.message
+
+    report = check(tmp_path, linear.replace("damping: 1", "damping: 1\n        mass: 1 s"), modes)
+    [problem] = report.problems
+    assert "undamped modes" in problem.message
+    assert problem.location == ("physics", "drug", "equation", "coefficients", "damping")
 
 
 def test_the_record_gives_each_term_as_written_with_its_unit_and_form(tmp_path: Path) -> None:

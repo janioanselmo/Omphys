@@ -122,6 +122,8 @@ class PreciceParticipant:
         self._precice: Any = None
         self._exchanges: list[_Exchange] = []
         self._signs: dict[str, float] = {}
+        self._averages = False
+        self._solved: list[tuple[float, list[Any]]] = []
         self._finished = False
         self._iterations = 1
         self._limit: int | None = None
@@ -164,7 +166,7 @@ class PreciceParticipant:
             self._register(exchange)
         with self._calling("initialize"):
             if self._precice.requires_initial_data():
-                self._write(initial=True)
+                self._write()
             self._precice.initialize()
             self.implicit = bool(self._precice.requires_writing_checkpoint())
             length = float(self._precice.get_max_time_step_size())
@@ -178,20 +180,16 @@ class PreciceParticipant:
         [conditions] = fixed.values()
         step = self._context.step
         assert isinstance(step, Transient)
-        if self._signs and step.scheme is not TimeScheme.BACKWARD_EULER:
+        self._averages = bool(self._signs) and step.scheme is not TimeScheme.BACKWARD_EULER
+        if self._averages:
             self._context.notes.append(
-                "co-simulation: with the Crank-Nicolson scheme the flow written is that of the "
-                "middle of the step; backward Euler gives that of its end"
+                "co-simulation: with the Crank-Nicolson scheme the flow written is the mean of "
+                "the step; backward Euler gives that of its end"
             )
         for exchange in self._exchanges:
             if any(w.flow for w in exchange.settings.writes):
-                assert exchange.mass is not None
                 exchange.flow = BoundaryFlow(
-                    self._context,
-                    residual,
-                    exchange.interface.boundaries,
-                    exchange.dofs,
-                    exchange.mass,
+                    self._context, residual, exchange.interface.boundaries, exchange.dofs
                 )
                 self._note_shared_nodes(exchange, conditions)
 
@@ -225,9 +223,34 @@ class PreciceParticipant:
         """Read the data of ``now + dt``: preCICE counts from the last step it was told of."""
         self._read(now + dt - self._time)
 
+    def after_solve(self, now: float, dt: float) -> None:
+        """Keep the flows of a solve when the step's mean is written (Crank-Nicolson)."""
+        if self._averages:
+            flows = [None if e.flow is None else e.flow.nodal() for e in self._exchanges]
+            self._solved.append((dt, flows))
+
+    def _flow(self, number: int, dt: float) -> Any:
+        """Flow through each node of an interface to write for the step of ``dt`` just solved.
+
+        With backward Euler, that of the end of the step. With Crank-Nicolson, the mean
+        of the step: its solves may be two halves, each with a flow of its own.
+        """
+        flow = self._exchanges[number].flow
+        assert flow is not None
+        if not self._averages:
+            return flow.nodal()
+        length, total = self._solved[-1][0], self._solved[-1][0] * self._solved[-1][1][number]
+        for part, flows in reversed(self._solved[:-1]):
+            if length >= dt * (1 - SAME):
+                break
+            length += part
+            total = total + part * flows[number]
+        return total / length
+
     def after_step(self, now: float, dt: float) -> WindowOutcome:
         """Write the data of the step, advance the coupling and say what comes next."""
-        self._write()
+        self._write(dt)
+        self._solved.clear()
         with self._calling("advance"):
             left = float(self._precice.get_max_time_step_size())
             self._precice.advance(left if abs(left - dt) <= SAME * left else dt)
@@ -415,28 +438,32 @@ class PreciceParticipant:
                         external = self._context.external[name].function
                         external.x.array[exchange.dofs] = values[:, column]
 
-    def _write(self, initial: bool = False) -> None:
-        """Write every field and flow; at the start of the run a flow is not known yet."""
+    def _write(self, dt: float | None = None) -> None:
+        """Write every field and flow of a step of ``dt``.
+
+        Without ``dt``, at the start of the run, a flow is not known yet.
+        """
         import numpy as np
 
         space = self._state.function_space
-        for exchange in self._exchanges:
+        for number, exchange in enumerate(self._exchanges):
             count = len(exchange.dofs)
             shape = (count, space.dofmap.index_map_bs) if space.value_shape else (count,)
             for written in exchange.settings.writes:
                 if not written.flow:
                     rows = self._state.x.array.reshape(-1, space.dofmap.index_map_bs)
                     values = rows[exchange.dofs].reshape(shape)
-                elif initial:
+                elif dt is None:
                     values = np.zeros(shape)
                     self._context.notes.append(
                         f"co-simulation: the initial value of {written.data} is written as zero, "
                         "which is right only for a uniform initial field"
                     )
                 else:
-                    assert exchange.flow is not None
-                    flow = exchange.flow
-                    outward = flow.nodal() if written.nodal else flow.density()
+                    outward = self._flow(number, dt)
+                    if not written.nodal:
+                        assert exchange.mass is not None
+                        outward = exchange.mass.density(outward)
                     values = self._signs[written.source] * outward
                 if len(exchange.dofs) == 0:
                     continue

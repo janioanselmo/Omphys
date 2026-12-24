@@ -140,6 +140,7 @@ class Loopback:
     """Never say that the last window is over."""
     label: str = "heat"
     steps: list[tuple[float, float]] = field(default_factory=list)
+    solves: list[tuple[float, float]] = field(default_factory=list)
     closed: int = 0
 
     def start(self, contexts: Mapping[str, Any], states: Mapping[str, Any], t0: float) -> float:
@@ -173,9 +174,19 @@ class Loopback:
     def before_step(self, now: float, dt: float) -> None:
         self._fill(now + dt)
 
+    def after_solve(self, now: float, dt: float) -> None:
+        self.solves.append((now, dt))
+
     def after_step(self, now: float, dt: float) -> Any:
         from omphys.infrastructure.fenicsx import WindowOutcome
 
+        end = now  # the last solves, one after the other, make the step
+        while end > now - dt + 1e-9:
+            at, length = self.solves.pop()
+            assert at == pytest.approx(end)
+            end -= length
+        assert end == pytest.approx(now - dt)
+        self.solves.clear()
         self.steps.append((now, dt))
         if now < self.begin + self.window - 1e-9:
             return WindowOutcome.ACCEPT

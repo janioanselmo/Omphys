@@ -521,6 +521,20 @@ pressure, or no condition.
   $\nu = 0.5$; the pressure adds about 12 % to the unknowns of P2 displacement in
   2D (4 % in 3D), and the matrix is a saddle point (direct solver by default). `incompressible_neo_hookean` for rubber at large strains; the compressible
   `neo_hookean` stays for moderate $\nu$.
+- **Natural modes and buckling** (ADR 0051). The pressure has neither inertia nor
+  geometric stiffness: the matrices are
+  $\begin{pmatrix} \mathbf{K}_{uu} & \mathbf{B}^T \\ \mathbf{B} & -\mathbf{C} \end{pmatrix}$
+  against $\mathbf{M}$ or $\mathbf{K}_\sigma$ in the displacement block and zero elsewhere.
+  The pressure unknowns (and, at $\nu = 0.5$, the volume-changing displacements) give
+  eigenvalues at infinity, which the shift-and-invert of the solver sends to zero, away
+  from the modes sought. The geometric stiffness uses
+  $\boldsymbol\sigma = 2\mu\,\mathrm{dev}\,\boldsymbol\varepsilon - p\mathbf{I}$. In a
+  buckling step the indefinite $\mathbf{K}$ is still positive on the vectors
+  $\mathbf{K}^{-1}\mathbf{K}_\sigma\mathbf{x}$ the solver works with. The tangent of
+  `incompressible_neo_hookean` also changes in its pressure terms, so its buckling step is
+  refused; its prestressed modes are solved. Modes hold the displacement only. Where the
+  constant pressure is undetermined (above), these steps set it to zero at one node; the
+  modes do not depend on it.
 - **Load increments.** Newton starts from the prescribed values on the boundary,
   with the interior still at the previous state; a P2 cell next to a boundary moved
   by more than about a third of its size starts inverted ($J < 0$, where
@@ -528,8 +542,9 @@ pressure, or no condition.
   step with a load growing with `t`).
 - **Not available yet** (refused with a message): `formulation: mixed` with
   `saint_venant_kirchhoff` or `neo_hookean`, with degree 1 (P1-P1 is not stable),
-  with inertia (`dynamics: dynamic`), in eigenfrequency steps, with couplings
-  (`thermal_expansion`) and contact interfaces; plane stress (no locking there:
+  with inertia (`dynamics: dynamic`), with couplings
+  (`thermal_expansion`), periodic constraints and contact interfaces, and buckling of
+  `incompressible_neo_hookean`; plane stress (no locking there:
   $\sigma_{zz} = 0$ frees the thickness).
 
 ## Verification
@@ -653,6 +668,14 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
   - small strains (steel cantilever, P2): both models give the linear plane stress
     displacements and von Mises stress (deflection within 3e-6 relative, von Mises peak within 1.3e-5; the small axial displacement differs by 1e-10 m, the shortening of the rotation), $\lambda_3 = 1$ within 1e-5.
 
+- **Modes of the mixed form** (`test_solid_mixed_modes.py`, ADR 0051), serial and
+  `mpirun -n 2`: incompressible square with sliding sides, shear waves
+  $\omega^2 = \pi^2 (m^2 + n^2) \mu / \rho$, eight modes with their copies and none
+  spurious, within 0.12 % at $h = 0.1$, first one at rate 3.8 (the same at
+  $\nu = 0.4999$, where P1 displacement gives 1.49 times the first $\omega^2$); the cube
+  likewise; the square held on every side against the published first Stokes eigenvalue
+  52.344691168 (2.9e-4 high at $h = 0.1$); at $\nu = 0.3$ the modes and load factors of the
+  displacement form; a fixed-free column at $\nu = 0.5$ within 0.3 % of Euler's load.
 - **Mixed u-p form** (`test_solid_incompressible.py`, ADR 0037), serial and
   `mpirun -n 2`:
   - manufactured solutions (Taylor-Hood P2-P1, a divergence-free displacement and a

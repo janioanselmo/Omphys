@@ -91,6 +91,15 @@ class FieldView:
             return
         state.x.array[self._map] = field.x.array
 
+    def owned(self, size: int) -> Any:
+        """Return which of the ``size`` unknowns this process owns are the field's (booleans)."""
+        import numpy as np
+
+        primary = np.full(size, not self.mixed)
+        if self.mixed:
+            primary[self._map[self._map < size]] = True
+        return primary
+
     def residual(self, residual: Any) -> Any:
         """Return the residual tested with the field's shape functions only (module docstring)."""
         if not self.mixed:
