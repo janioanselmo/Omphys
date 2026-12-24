@@ -766,6 +766,7 @@ class FenicsxSolverBackend:
                         notes.append(written.note)
                     fields.append(placed(written.files, summary))
                     files.extend(derived.files)
+                    notes.extend(note for note in derived.notes if note not in notes)
                     fields.extend(placed(derived.files, s, s.name) for s in derived.summaries)
                     probes.extend(
                         ProbeSummary(

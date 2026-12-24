@@ -14,6 +14,7 @@ from omphys.application.dto.convert import quantity
 from omphys.application.dto.schema import MaterialFileDoc
 from omphys.application.ports import DocumentError, SourceDocument
 from omphys.application.use_cases import validate_model
+from omphys.application.use_cases.run_model import _physics_entry
 from omphys.domain.geometry import CellShape, Space
 from omphys.domain.materials import (
     ConstantModel,
@@ -1329,3 +1330,56 @@ def test_output_problems_point_to_the_formats() -> None:
     assert "output.formats[0]: Input should be 'xdmf' or 'vtk'" in messages(run(data))
     data["output"] = {"format": "vtk"}
     assert "output.format: Extra inputs are not permitted" in messages(run(data))
+
+
+# ------------------------------------------------------------------- bodies (ADR 0049)
+
+
+@pytest.fixture
+def with_bodies(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    toy = replace(TOY, bodies="The pull on each body.")
+    monkeypatch.setattr(FakeCatalog, "get", lambda self, name: toy)
+    return base()
+
+
+def test_bodies_are_read_and_recorded(with_bodies: dict[str, Any]) -> None:
+    region = with_bodies["geometry"]["regions"][0]
+    with_bodies["physics"]["heat"]["bodies"] = {"lump": [region], region: region}
+    report = run(with_bodies)
+    assert report.model is not None, messages(report)
+    setup = report.model.physics[0]
+    assert [str(b.name) for b in setup.bodies] == ["lump", region]
+    assert setup.bodies[1].regions == (Identifier(region),)  # one name without a list
+    assert _physics_entry(setup)["bodies"] == {"lump": [region], region: [region]}
+
+
+@pytest.mark.parametrize(
+    ("bodies", "message"),
+    [
+        ({"lump": ["nowhere"]}, "physics.heat.bodies.lump: physics heat: unknown region nowhere"),
+        ({"lump": []}, "physics.heat.bodies.lump: body lump needs at least one region"),
+        ({"a b": ["x"]}, "physics.heat.bodies.a b"),
+    ],
+)
+def test_errors_point_to_the_body(
+    with_bodies: dict[str, Any], bodies: dict[str, Any], message: str
+) -> None:
+    with_bodies["physics"]["heat"]["bodies"] = bodies
+    report = run(with_bodies)
+    assert report.model is None
+    assert message in messages(report)
+
+
+def test_a_body_may_not_take_the_name_of_another_region(with_bodies: dict[str, Any]) -> None:
+    first = with_bodies["geometry"]["regions"][0]
+    with_bodies["geometry"]["regions"] = [*with_bodies["geometry"]["regions"], "extra"]
+    with_bodies["physics"]["heat"]["bodies"] = {"extra": [first]}
+    assert "body extra has the name of a region but is not that region alone" in messages(
+        run(with_bodies)
+    )
+
+
+def test_a_physics_without_bodies_refuses_the_block() -> None:
+    data = base()
+    data["physics"]["heat"]["bodies"] = {"lump": data["geometry"]["regions"][0]}
+    assert "toy_heat reports nothing per body" in messages(run(data))

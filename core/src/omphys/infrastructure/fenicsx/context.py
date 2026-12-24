@@ -461,14 +461,17 @@ class StateVariable(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class StateQuantity:
-    """A quantity a state variable reports for one region, or in total (ADR 0038).
+    """A number reported for one region, or in total (ADR 0038), or for a body (ADR 0049).
+
+    State variables report them, and so does a formulation that defines
+    ``scalar_quantities`` (see :mod:`~omphys.infrastructure.fenicsx.derived`).
 
     Parameters
     ----------
     name : str
         Quantity name, e.g. ``lesion_volume``.
     region : str or None
-        Region name; ``None`` for the total.
+        Name of the region or of the body; ``None`` for the total.
     unit : str
         SI unit of ``value`` (see :attr:`FenicsxContext.volume_measure_unit` for volumes).
     value : float

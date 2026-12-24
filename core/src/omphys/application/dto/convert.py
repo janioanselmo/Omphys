@@ -115,6 +115,7 @@ from omphys.domain.materials import (
 from omphys.domain.model import MaterialAssignment, ModelValidationError, SimulationModel
 from omphys.domain.physics import (
     Aggregate,
+    Body,
     BoundaryCondition,
     ConfigurablePhysics,
     ConfiguredPhysics,
@@ -270,6 +271,11 @@ def _option(
     choice = _option_text(value)
     interface.option(key).check(choice, context=f"physics {label}")
     return key, choice
+
+
+def _body(name: str, regions: list[str]) -> Body:
+    """Read one entry of a physics' ``bodies`` block (ADR 0049)."""
+    return Body(Identifier(name), tuple(Identifier(r) for r in regions))
 
 
 def _rayleigh(doc: RayleighDoc) -> RayleighDamping:
@@ -1140,6 +1146,10 @@ class _Converter:
             for name, choice in doc.options.items()
         ]
         parameters = self.physics_parameters(where, doc, interface, label)
+        bodies = [
+            self.attempt((*where, "bodies", name), _body, name, regions_)
+            for name, regions_ in doc.bodies.items()
+        ]
         parts = [
             interface,
             regions,
@@ -1149,6 +1159,7 @@ class _Converter:
             *sources,
             *initial,
             *options,
+            *bodies,
         ]
         if any(part is None for part in parts):
             return None
@@ -1171,6 +1182,7 @@ class _Converter:
                 damping=None if doc.damping is None else _rayleigh(doc.damping.rayleigh),
                 options=tuple(o for o in options if o is not None),
                 parameters=parameters,
+                bodies=tuple(b for b in bodies if b is not None),
             ),
         )
 

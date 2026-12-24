@@ -28,7 +28,15 @@ Region quantities of a formulation (ADR 0049): a formulation that defines
 :class:`~omphys.infrastructure.fenicsx.coupling.RegionIntegrand`, gets each
 integrand integrated over every region of the physics and over all of them
 (``region: None``), with the context's measure, at the final time of the step
-(e.g. the electric energy of electrostatics). dolfinx is imported lazily.
+(e.g. the electric energy of electrostatics).
+
+Scalars of a formulation (ADR 0049): a formulation that defines
+``scalar_quantities(context, setup, u)``, returning a list of
+:class:`~omphys.infrastructure.fenicsx.context.StateQuantity`, computes numbers from the
+solution that are not one integral over one region (the force on a body, from an auxiliary
+solve). They are recorded with the region quantities, at the final time of the step, as
+given: no total is added. The lines it appends to ``FenicsxContext.notes`` go to the run's
+notes. dolfinx is imported lazily.
 """
 
 from __future__ import annotations
@@ -71,6 +79,8 @@ class DerivedOutput:
     probes: list[ProbeEntry] = field(default_factory=list)
     histories: list[tuple[Path, BoundaryHistory]] = field(default_factory=list)
     """Boundary quantities at every output instant, each with its file."""
+    notes: list[str] = field(default_factory=list)
+    """Lines for the run's notes, from ``scalar_quantities``."""
 
     def extend(self, other: DerivedOutput) -> None:
         """Add everything another output holds."""
@@ -79,6 +89,7 @@ class DerivedOutput:
         self.quantities.extend(other.quantities)
         self.probes.extend(other.probes)
         self.histories.extend(other.histories)
+        self.notes.extend(other.notes)
 
 
 def write_derived_fields(
@@ -151,9 +162,10 @@ def write_derived_fields(
     formulation = load_formulation(str(setup.interface.name))
     derive = getattr(formulation, "derived_fields", None)
     integrands_of = getattr(formulation, "region_quantities", None)  # ADR 0049
+    scalars_of = getattr(formulation, "scalar_quantities", None)  # ADR 0049
     result = DerivedOutput()
     wanted = model.output.region_aggregates
-    if derive is None and integrands_of is None and not wanted:
+    if derive is None and integrands_of is None and scalars_of is None and not wanted:
         return result
     context = FenicsxContext(model, mesh, setup, step)
     context.fields = dict(fields or {})
@@ -178,6 +190,14 @@ def write_derived_fields(
         result.quantities.extend(
             region_integrals(context, integrands_of(context, setup, solution), summary.time)
         )
+    if scalars_of is not None:
+        before = len(context.notes)
+        try:
+            found = scalars_of(context, setup, solution)
+        except SimulationError as error:
+            raise SimulationError(f"physics {setup.label}: {error}") from error
+        result.quantities.extend((q.name, q.region, q.unit, q.value, summary.time) for q in found)
+        result.notes.extend(context.notes[before:])
     at = summary.time if summary.time is not None else 0.0
     for item in items:
         function = item.function

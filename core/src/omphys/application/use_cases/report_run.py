@@ -268,6 +268,8 @@ def _physics_section(physics: Mapping[str, Any]) -> Section:
                 "; ".join(f"{k} = {_value_unit(v)}" for k, v in parameters.items()) or "-",
             )
         )
+        for body, regions in entry.get("bodies", {}).items():
+            lines.append(f"{label}: body {body}, regions {', '.join(regions)}")
         if "equation" in entry:
             text = json.dumps(entry["equation"], sort_keys=True, default=str)
             lines.append(f"{label}: equation {text}")
