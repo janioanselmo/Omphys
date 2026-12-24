@@ -298,7 +298,7 @@ STRESS_FIELD = "stress_field"
 """Option of the setup that picks the elements of the written stresses."""
 DISCONTINUOUS = "discontinuous"
 ADAPTIVE_POISSON = 0.45
-"""Largest Poisson's ratio for which the error estimate of ``mesh.adaptive`` was verified."""
+"""Largest Poisson's ratio of ``mesh.adaptive``, except in plane stress (ADR 0062)."""
 
 
 class SolidFenicsxFormulation:
@@ -806,7 +806,8 @@ class SolidFenicsxFormulation:
                 - compliance * p * q
             ) * dx
         else:
-            _check_adaptive_mesh(context)
+            if not self.plane_stress:  # lambda* stays finite as nu goes to 0.5
+                _check_adaptive_mesh(context)
             lam, mu = self.lame(context)
             a = ufl.inner(self.stress(context, u, lam, mu), self.strain(context, v)) * dx
         rhs: Any = zero * v[0] * dx

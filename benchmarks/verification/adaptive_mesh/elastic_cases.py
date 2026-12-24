@@ -24,6 +24,9 @@ from typing import Any
 
 from adaptive_cases import CORNER_ANGLE, L_SHAPE, PART_REGIONS, PARTS, Rounds, measure, to_ufl
 
+TYPES = ("solid_mechanics", "solid_mechanics_plane_stress")
+"""The physics these cases are for."""
+
 EXPONENT = 0.5444837367824622
 """Root of ``a sin(2 w) + sin(2 w a) = 0`` with ``w = 3 pi/4``, half the angle of the body."""
 
@@ -241,7 +244,7 @@ def solve_elastic(
         ),
         "physics:",
         "  solid:",
-        f"    type: solid_mechanics{'_plane_stress' if plane_stress else ''}",
+        f"    type: {TYPES[plane_stress]}",
         f"    regions: [{', '.join(materials)}]",
         f"    discretization: {{degree: {degree}}}",
         "    boundary_conditions:",

@@ -204,7 +204,7 @@ in an axisymmetric solid, where it is not arbitrary.
 **Which solids.** `solid_mechanics` and `solid_mechanics_plane_stress` with `linear_elastic`
 and the displacement form. The hyperelastic models and `formulation: mixed` are refused
 (`PhysicsOption.not_adaptive`): they were not verified. A Poisson's ratio above 0.45 is
-refused at the solve. The estimate splits the error into local parts, and as the material
+refused at the solve, except in plane stress. The estimate splits the error into local parts, and as the material
 becomes incompressible that split misses more of it. On `corner`, plane strain:
 
 | Poisson's ratio | Efficiency, P1 | Efficiency, P2 |
@@ -213,6 +213,10 @@ becomes incompressible that split misses more of it. On `corner`, plane strain:
 | 0.45 | 0.84 to 0.92 | 0.74 to 0.81 |
 | 0.49 | 0.83 to 1.05 | 0.51 to 0.57 |
 | 0.499 | 0.34 to 1.22 | not measured |
+
+In plane stress it is 0.86 to 0.91 at 0.499 too, since the thickness is free to change. The
+other cases at 0.45 give 1.11 to 1.18 (`smooth`), 0.73 to 1.00 (`corner` in 3D) and 1.19 to
+1.25 (`smooth` in 3D, two meshes).
 
 **Measured** by `run_study.py`, as in the table above. `filled` is `corner` with a region
 without the physics in the notch, and `cut` the same with an insulated notch. The elastic
@@ -241,7 +245,7 @@ displacement goes with `r^0.544`; `smooth` has rollers, shear tractions and a bo
 
 The 3D runs have three or four meshes, too few for a rate to be final. Cells of one shape
 along an edge limit the rate to the exponent of its singularity, hence 0.54 for P2. The estimate may now
-be above the true error, by up to 13 % here, as well as below it.
+be above the true error, by up to 13 % at a Poisson's ratio of 0.3 and 25 % at 0.45, as well as below it.
 
 ## References
 

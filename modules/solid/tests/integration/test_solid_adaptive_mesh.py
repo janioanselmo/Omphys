@@ -86,7 +86,10 @@ def test_3d(write_model: Write, shared_dir: Path) -> None:
 
 
 def test_the_largest_poissons_ratio_that_is_taken(write_model: Write, shared_dir: Path) -> None:
-    """At 0.49 the estimate would be half of the error (P2), so it is refused."""
+    """At 0.49 the estimate would be half of the error (P2), so it is refused.
+
+    Plane stress has no such limit: the thickness is free to change.
+    """
     settings = SMALL.format(500)
     rounds, _ = solve_elastic(
         write_model, shared_dir / "out", "corner", 2, settings=settings, poisson=0.45
@@ -96,6 +99,16 @@ def test_the_largest_poissons_ratio_that_is_taken(write_model: Write, shared_dir
         solve_elastic(
             write_model, shared_dir / "over", "corner", 2, settings=settings, poisson=0.46
         )
+    rounds, _ = solve_elastic(
+        write_model,
+        shared_dir / "thin",
+        "corner",
+        2,
+        settings=settings,
+        poisson=0.49,
+        plane_stress=True,
+    )
+    assert all(0.8 < value < 1.1 for value in rounds.efficiency)
 
 
 def test_a_condition_that_is_not_declared_is_refused(

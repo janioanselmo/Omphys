@@ -21,6 +21,7 @@ sys.path.insert(
 )
 
 from adaptive_cases import PHYSICS, solve
+from elastic_cases import TYPES
 
 pytestmark = pytest.mark.integration
 
@@ -69,7 +70,10 @@ def test_a_reaction_and_a_velocity(
 
 
 def test_every_physics_that_takes_it_has_a_case_here() -> None:
-    """Refused unless verified: the flag and the cases go together."""
+    """Refused unless verified: the flag and the cases go together.
+
+    Those of elasticity are run by ``test_solid_adaptive_mesh.py``, in its module.
+    """
     from omphys.domain.physics import ConfigurablePhysics
     from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 
@@ -81,4 +85,4 @@ def test_every_physics_that_takes_it_has_a_case_here() -> None:
         for name, physics in found.items()
         if isinstance(physics, ConfigurablePhysics) or physics.adaptive_mesh
     }
-    assert flagged == {of.type for of in PHYSICS.values()}
+    assert flagged == {of.type for of in PHYSICS.values()} | set(TYPES)
