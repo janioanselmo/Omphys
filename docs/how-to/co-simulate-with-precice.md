@@ -34,6 +34,13 @@ whether the iterations converge:
 - **Mechanics:** the *softer* side takes the displacement and gives the force; the stiffer
   side takes the force. The other way round the iterations grow. With a fluid, the fluid
   takes the displacement.
+- **Solids with inertia** (`dynamics: dynamic`): the *lighter* side takes the displacement as
+  well. With short windows it is the masses at the interface that decide, more than the
+  stiffnesses.
+  Give an adaptive step an `absolute_tolerance` when the solid starts from zero
+  displacement, or its first step is refused down to `min_step`. A hyperelastic solid that
+  has hardly moved yet (some 1e-11 of its size) may need a `solver: {absolute_tolerance: ...}`
+  too, because its residual is then all round-off.
 - **Heat:** the side that *conducts worse* takes the temperature and gives the heat flow. In
   `two_slabs`, steel takes the temperature and aluminium the flow.
 - **Between the two**, both sides can exchange both, with a Robin condition (see `Read` in the
@@ -103,10 +110,22 @@ element. What matters with Omphys:
   step. With `crank_nicolson` it is the mean of the step, right for a partner that adds it up
   over the window, as `tank.py` does. Use `backward_euler` in both when the partner is another
   Omphys.
+- **Inside a step** Omphys reads a field as the line between its values at the two ends: second
+  order in the step. Shorten the window if what the partner gives varies fast.
 
 Use an implicit scheme (`coupling-scheme:serial-implicit`) with a convergence measure for
 each data. An explicit scheme solves each window once; it costs less, but the two sides
 agree only to the first order in the window, and it may diverge.
+
+Starting from rest, the first windows exchange values close to zero, and a relative measure
+then asks for differences below round-off: the residual stops falling and the window uses all
+its iterations. Give an absolute limit too, small beside the largest value you expect
+(in the unit of the data, and more than 1e-14, which preCICE takes for zero):
+
+```xml
+<absolute-or-relative-convergence-measure abs-limit="1e-10" rel-limit="1e-6"
+    data="Displacement" mesh="Solid-Mesh" />
+```
 
 ## Start the two programs
 
@@ -149,7 +168,9 @@ this order:
    or less. `acceleration:IQN-ILS` needs fewer iterations, but may diverge when the model takes
    several steps in a window;
 3. the length of the window;
-4. `max-iterations`, if the residual was still falling.
+4. `max-iterations`, if the residual was still falling;
+5. an absolute limit in the measure, if the residual stopped falling in the first windows (see
+   above).
 
 ## Read the manifest
 
@@ -233,6 +254,6 @@ an error of the fluid is hard to see once the two are coupled.
 
 ## Limits
 
-One physics, solved on its own in that step, and without inertia (a solid needs
-`dynamics: quasi_static`); no mixed displacement-pressure form, no axisymmetric model, no
-events with an implicit scheme, no sweep.
+One physics, solved on its own in that step; no contact interfaces, no mixed
+displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no
+sweep. The velocity and the acceleration of a solid are not written.

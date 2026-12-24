@@ -2548,14 +2548,26 @@ physics:
   if it did not converge: the run then ends with a warning that counts those windows. With
   several steps per window the quasi-Newton acceleration may diverge; a constant or Aitken
   relaxation is safer there.
+- **Inside a step** an external field is the line between its values at the two ends, so a load
+  read from outside is of second order in the step (Crank-Nicolson, or a solid with
+  inertia; backward Euler takes only the end).
 - **Meshes.** A 2D or 3D model uses a preCICE mesh of its own dimension, a 1D model one of
   dimension 2 (`y = 0`). The nodes are those of the field, so elements of degree 2 also
   give the middle of the edges. Edges and faces are not given to preCICE yet: a
   `nearest-projection` mapping works as `nearest-neighbor`.
   With several processes, preCICE takes only *read-consistent* and *write-conservative*
   mappings.
-- **Limits.** One physics solved on its own in that step and without inertia (a solid needs
-  `dynamics: quasi_static`), no mixed displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no sweep.
+- **Solids with inertia** (`dynamics: dynamic`). `reaction_force` is then the force of the end
+  of the step, inertia and damping included; with another Omphys on the other side,
+  `spectral_radius: 1` in both agrees best with a single model. Start from rest with no
+  load on the interface, or from a state in balance: a prescribed displacement starts with
+  zero acceleration. An adaptive step that starts from zero displacement needs an
+  `absolute_tolerance`, with or without co-simulation: there is no displacement yet to
+  measure the relative error by. A displacement read as one line per window changes its
+  velocity at every window, and an adaptive step gets short there: prefer fixed steps.
+- **Limits.** One physics solved on its own in that step, no contact interfaces, no mixed
+  displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no
+  sweep.
 - The manifest records the version of preCICE, the SHA-256 of its configuration, the
   meshes, the data and the number of windows and iterations.
 

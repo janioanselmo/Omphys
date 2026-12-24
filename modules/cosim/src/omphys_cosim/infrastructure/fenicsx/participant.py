@@ -180,7 +180,10 @@ class PreciceParticipant:
         [conditions] = fixed.values()
         step = self._context.step
         assert isinstance(step, Transient)
-        self._averages = bool(self._signs) and step.scheme is not TimeScheme.BACKWARD_EULER
+        theta = all(v.time_order == 1 for v in self._context.setup.interface.variables)
+        self._averages = (
+            bool(self._signs) and theta and step.scheme is not TimeScheme.BACKWARD_EULER
+        )
         if self._averages:
             self._context.notes.append(
                 "co-simulation: with the Crank-Nicolson scheme the flow written is the mean of "
@@ -285,9 +288,10 @@ class PreciceParticipant:
             self._context.notes.append(
                 f"WARNING: co-simulation: {self._exhausted} time window(s) used all the "
                 f"{self._limit} iterations that the preCICE configuration allows, so the two "
-                "sides may not agree there and the results may be wrong; see "
-                f"precice-{self._settings.participant}-convergence.log (the second participant "
-                "writes it) and change the acceleration, the window or max-iterations"
+                "sides may not agree there and the results may be wrong; see the "
+                "precice-...-convergence.log that the second participant of the scheme writes, "
+                "and change the acceleration, the convergence measures, the window or "
+                "max-iterations"
             )
         self._move_logs()
 

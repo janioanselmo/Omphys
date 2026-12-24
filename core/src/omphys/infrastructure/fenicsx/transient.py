@@ -874,7 +874,8 @@ def _after(
 
 
 def _work_counters(
-    stepper: ThetaStepper | NewtonThetaStepper, states: ImplicitStates | None
+    stepper: ThetaStepper | NewtonThetaStepper | SecondOrderStepper,
+    states: ImplicitStates | None,
 ) -> list[tuple[Any, dict[str, str | None]]]:
     """Return the counts of work a repeated time window takes back (ADR 0053)."""
     found: list[tuple[Any, dict[str, str | None]]] = []
@@ -882,6 +883,10 @@ def _work_counters(
         found.append((stepper, {"iterations": "newton_iterations_repeated"}))
         counts = stepper.newton.statistics
         found.append((counts, dict.fromkeys(f.name for f in fields(counts))))
+    elif isinstance(stepper, NewtonAlphaStepper):
+        counts = stepper.newton.statistics
+        names: dict[str, str | None] = dict.fromkeys(f.name for f in fields(counts))
+        found.append((counts, names | {"iterations": "newton_iterations_repeated"}))
     if states:
         found.append((states, dict.fromkeys(("solves", "steps", "most"))))
     return found
@@ -1341,6 +1346,16 @@ def alpha_parameters(spectral_radius: float) -> tuple[float, float, float, float
     return alpha_m, alpha_f, beta, gamma
 
 
+def _at_the_end(new: Any, old: Any, alpha_m: float, alpha_f: float) -> Any:
+    r"""Acceleration at :math:`t_{n+1}`, of second order, from two of generalized-alpha's.
+
+    The scheme's :math:`a_{n+1}` follows the acceleration of the instant
+    :math:`t_{n+1} - (\alpha_f - \alpha_m) \Delta t`, so it is of first order at
+    :math:`t_{n+1}` unless :math:`\alpha_m = \alpha_f` (:math:`\rho_\infty = 1`).
+    """
+    return new + (alpha_f - alpha_m) * (new - old)
+
+
 class GeneralizedAlphaStepper:
     r"""Advance a linear second-order physics in time by generalized-alpha (ADR 0028).
 
@@ -1412,6 +1427,7 @@ class GeneralizedAlphaStepper:
         self.state = state
         self.velocity = velocity
         self.acceleration = fem.Function(space, name="acceleration")
+        self.end_acceleration = fem.Function(space)  # see _at_the_end
         self.update = update
         self.options = dict(petsc_options)
         self.prefix = prefix
@@ -1457,6 +1473,12 @@ class GeneralizedAlphaStepper:
         """Energy taken out by the Rayleigh damping since the start, in J (J/m in plane 2D)."""
         self.residual = ufl.action(forms.a, state) - forms.L
         """UFL residual ``a(u) - L`` at the state, for the boundary reactions (no inertia)."""
+        self.balance = self.residual + ufl.action(mass, self.end_acceleration)
+        """The same with inertia and damping: what the instant of :attr:`time` lacks."""
+        if self.damping_mass:
+            self.balance += self.damping_mass * ufl.action(mass, velocity)
+        if self.damping_stiffness:
+            self.balance += self.damping_stiffness * ufl.action(forms.a, velocity)
         self.vector = self.system.create_vector()
         self.solution = self.system.create_vector()
         self.operator: _Operator | None = None
@@ -1580,6 +1602,7 @@ class GeneralizedAlphaStepper:
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
+        self.end_acceleration.x.array[:] = _at_the_end(a, a0, a_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         self.increment.x.array[:] = u - u0
@@ -1726,6 +1749,7 @@ class NewtonAlphaStepper:
         self.state = state
         self.velocity = velocity
         self.acceleration = fem.Function(space, name="acceleration")
+        self.end_acceleration = fem.Function(space)  # see _at_the_end
         self.update = update
         self.options = dict(options)
         self.prefix = prefix
@@ -1795,6 +1819,8 @@ class NewtonAlphaStepper:
         """Energy taken out by the Rayleigh damping since the start, in J (J/m in plane 2D)."""
         self.residual = spatial
         """UFL residual ``a(u) - L + N(u)`` at the state, for the boundary reactions."""
+        self.balance = ufl.action(mass, self.end_acceleration) - start
+        """The same with inertia and damping: what the instant of :attr:`time` lacks."""
 
     def __enter__(self) -> NewtonAlphaStepper:
         """Return the stepper."""
@@ -1910,6 +1936,7 @@ class NewtonAlphaStepper:
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
+        self.end_acceleration.x.array[:] = _at_the_end(a, a0, a_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         self.increment.x.array[:] = u - u0
@@ -1967,6 +1994,7 @@ def integrate_second_order(
     unknown: Any = None,
     constraint: Any = None,
     nearly_null: NearNullspace | None = None,
+    window: WindowMarch | None = None,
 ) -> SecondOrderStepper:
     """Integrate a second-order physics over a transient step (ADR 0028).
 
@@ -2003,6 +2031,9 @@ def integrate_second_order(
         its space that the nonlinear terms are built on (see
         :class:`NewtonAlphaStepper`); ``state`` and ``velocity`` stay on the
         formulation's space.
+    window : WindowMarch, optional
+        The time windows of a co-simulation (ADR 0053), started: it bounds the steps,
+        repeats those of a window that has not converged and writes the accepted ones.
 
     Returns
     -------
@@ -2055,16 +2086,32 @@ def integrate_second_order(
             constraint,
             nearly_null=nearly_null,
         )
-    with stepper:
+    with stepper, window or nullcontext():
         stepper.start(times[0])
         if observe is not None:
             observe(times[0], state)
         if write is not None:
             write(times[0], stepper)
+        marcher: Any = stepper
+        if window is not None:
+            marcher = window.attach(
+                stepper,
+                state,
+                step,
+                None if write is None else lambda at, _: write(at, stepper),
+                observe,
+                (),
+                None,
+                _work_counters(stepper, None),
+                _Motion(stepper),
+            )
         if step.adaptive is not None:
-            counts = _march_second_order(stepper, step, write, observe)
+            counts = _march_second_order(marcher, step, write, observe, window)
             if steps is not None:
                 steps.add(counts)
+            return stepper
+        if window is not None:
+            window.march(marcher)
             return stepper
         for number, (old, new) in enumerate(pairwise(times), start=1):
             stepper.advance(new, new - old)
@@ -2081,6 +2128,7 @@ def _march_second_order(
     step: Transient,
     write: Callable[[float, SecondOrderStepper], None] | None,
     observe: Callable[[float, Any], None] | None,
+    window: WindowMarch | None = None,
 ) -> StepStatistics:
     r"""Integrate over ``step.span`` with adaptive steps and the Zienkiewicz-Xie estimate.
 
@@ -2091,7 +2139,8 @@ def _march_second_order(
     the controller of ADR 0023 (order 2, so the step follows the local error to the
     power 1/3). A rejected attempt, or one whose solve failed, restores the
     displacement, velocity and acceleration and retries smaller. The instants of
-    the span are hit exactly and written as with a fixed step.
+    the span are hit exactly and written as with a fixed step; for ``window`` (ADR 0053)
+    see :func:`_march_adaptive`.
 
     Raises
     ------
@@ -2104,6 +2153,8 @@ def _march_second_order(
     assert step.adaptive is not None
     span = step.span
     controller = StepController(step.adaptive, span.step.si_value, span.duration)
+    if window is not None:
+        window.follow(controller)
     functions = (stepper.state, stepper.velocity, stepper.acceleration)
     space = stepper.state.function_space
     owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
@@ -2111,9 +2162,9 @@ def _march_second_order(
     times = span.times
     last = len(times) - 1
     now = times[0]
-    for number, target in enumerate(times[1:], start=1):
+    for number, target in enumerate(times[1:] if window is None else times[-1:], start=1):
         while now < target:
-            new = controller.propose(now, target)
+            new = controller.propose(now, target if window is None else window.bound(now))
             dt = new - now
             start = [f.x.array.copy() for f in functions]
             totals = _totals(stepper)
@@ -2146,6 +2197,9 @@ def _march_second_order(
             difference, size = (float(v) for v in norms)
             estimate = controller.relative_error(dt**2 * factor * difference, size)
             if controller.judge(dt, estimate, 2):
+                if window is not None:
+                    now = window.accept(new, dt)
+                    continue
                 now = new
                 progress.time_step(controller.statistics.accepted, None, now, dt, times[-1])
                 if observe is not None:
@@ -2161,9 +2215,32 @@ def _march_second_order(
                     f"the tolerance {controller.tolerance:g}"
                 )
                 raise SimulationError(msg)
+        if window is not None:  # it has written the instants
+            continue
         if write is not None and (number % step.output_every == 0 or number == last):
             write(target, stepper)
     return controller.statistics
+
+
+class _Motion:
+    """What a second-order stepper carries besides its state, for a window's checkpoint."""
+
+    name = "motion"
+
+    def __init__(self, stepper: SecondOrderStepper) -> None:
+        self._stepper = stepper
+        self._functions = (stepper.velocity, stepper.acceleration)
+
+    def snapshot(self) -> Any:
+        """Copy the velocity, the acceleration and the running totals."""
+        return [f.x.array.copy() for f in self._functions], _totals(self._stepper)
+
+    def restore(self, saved: Any) -> None:
+        """Put them back."""
+        arrays, totals = saved
+        for function, values in zip(self._functions, arrays, strict=True):
+            function.x.array[:] = values
+        _restore_totals(self._stepper, totals)
 
 
 def _totals(stepper: SecondOrderStepper) -> tuple[float, float, float]:
