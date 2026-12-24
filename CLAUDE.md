@@ -11,10 +11,10 @@ de acoplamento e de aplicação. O usuário descreve o problema em YAML; o proje
 monta e resolve as formas fracas.
 
 Documento de projeto completo: `docs/explanation/architecture.md`.
-Decisões: `docs/adr/` (0001–0056, 0058–0060 e 0062 aceitas, sem 0057; 0061 reservada para `SPECIES_TRAPS`; em 13/12/2026: 0050, ferramentas open source de terceiros por
+Decisões: `docs/adr/` (0001–0056 e 0058–0062 aceitas, sem 0057; em 13/12/2026: 0050, ferramentas open source de terceiros por
 classe de licença; 0051, extensões do estudo de autovalores; 0052, condições periódicas;
 0053, co-simulação com o preCICE; 0054, referências abertas; 0055, estudo de desempenho;
-0056, versões do schema e migração; em 23/12/2026: 0058, estudos de sensibilidade; 0059, propriedades de fluidos reais com o CoolProp; 0060, malhas de outros programas; 0062, refinamento adaptativo da malha).
+0056, versões do schema e migração; em 23/12/2026: 0058, estudos de sensibilidade; 0059, propriedades de fluidos reais com o CoolProp; 0060, malhas de outros programas; 0061, troca de uma espécie com uma forma imóvel; 0062, refinamento adaptativo da malha).
 **Pré-aprovação (Jânio, 09/12/2026; mantida depois da v1.0 em 13/12/2026: *"pode mesclar os PRs com CI verde"*, *"Libero a edição do CLAUDE.md"*):** *"até chegar a primeira versão, fica TUDO pré-aprovado!"*:
 aceitar as sugestões, merge com CI verde e seguir em paralelo sem parar para perguntar.
 

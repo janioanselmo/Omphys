@@ -26,6 +26,7 @@ FESTIM = HERE / "results_festim.json"
 OMPHYS = HERE / "results_omphys.json"
 OUTPUT = HERE / "comparison_open.md"
 MESHES = ("coarse", "middle", "fine")
+EXCHANGE = ("exchange", "filled")
 EXTRA = ("short_steps", "full_rate", "state_variable", "state_full_rate")
 DIFFUSIVITY, SURFACE = 1.865510154659476e-08, 8.807247169203865e-3  # m^2/s, mol/m^3 (model.yaml)
 TRAPS, TRAPPING, DETRAPPING = 105.24828645653717, 1551318.9707168275, 91247312.54240178
@@ -37,6 +38,7 @@ def omphys_from_runs() -> dict[str, Any]:
     """Rebuild the Omphys summary from ``../results/``: the mobile species' downstream flow."""
     data: dict[str, Any] = {"code": "Omphys", "runs": {}}
     names = [f"{kind}_{mesh}" for kind in ("trap", "free") for mesh in MESHES]
+    names += [f"{kind}_{mesh}" for kind in EXCHANGE for mesh in MESHES]
     for name in (*names, *EXTRA):
         path = HERE.parent / "results" / name / "manifest.json"
         manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -48,7 +50,9 @@ def omphys_from_runs() -> dict[str, Any]:
                 if (item["physics"], item["boundary"]) == ("m", "downstream")
             },
         }
-    data["versions"] = {"omphys": "main of 2026-12-23 (dolfinx 0.11.0, WSL2)"}
+    data["versions"] = {
+        "omphys": "main of 2026-12-23 (dolfinx 0.11.0, WSL2); immobile_exchange of 2026-12-24"
+    }
     return data
 
 
@@ -122,6 +126,17 @@ def comparison(festim: dict[str, Any], omphys: dict[str, Any]) -> str:
             ],
         ],
     )
+    against = []
+    for kind, reference in (("exchange", "trap"), ("filled", "filled")):
+        rows = []
+        for mesh in MESHES:
+            ours = omphys["runs"][f"{kind}_{mesh}"]["molar_flow"]
+            code = festim["runs"][f"{reference}_{mesh}"]["molar_flow"]
+            rows.append([f"FESTIM, {mesh} (mol/(m² s))", *(f"{code[t]:.6e}" for t in two)])
+            difference = (f"{(ours[t] - code[t]) / STEADY:+.1e}" for t in two)
+            rows.append([f"Omphys minus FESTIM, {mesh}, over the steady flow", *difference])
+        against.append(tools.table(["Run", *(f"{t} s" for t in two)], rows))
+    book, filled = against
     stack = ", ".join(f"{k} {v}" for k, v in festim["versions"].items())
     body = "\n\n".join(sections)
     return f"""# Permeation through a slab: Omphys, FESTIM and the series (ADR 0054)
@@ -147,6 +162,18 @@ step (`trap_coarse`), and `state_full_rate` with the rate FESTIM uses, k c_m (n 
 See the README, "What this case found".
 
 {variable}
+
+## The source `immobile_exchange`, full rate
+
+One species with the source `immobile_exchange` (ADR 0061), k c_m (n - c_t) - p c_t, the rate
+FESTIM solves. The case of the book (`exchange_*`), where at most 1.5e-4 of the traps fill:
+
+{book}
+
+Few traps that release slowly (`filled_*`; n = 0.02 mol/m³, p = 1000 1/s, not in the book): 93 %
+of them fill at the upstream face, and the flow comes through only once they have.
+
+{filled}
 """
 
 

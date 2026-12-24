@@ -19,7 +19,8 @@ expressions), stabilised by SUPG by default (`streamline_stabilization`, 1; 0
 switches it off); `reaction`, first
 order (`rate_constant`, 1/s); nonlinear consumption `power_law_reaction`
 (order n) and `michaelis_menten`, optionally with Arrhenius' law; `species_source` (`production_rate`, mol/(m³·s),
-which may read other species' concentrations or the species' own).
+which may read other species' concentrations or the species' own); `immobile_exchange`, a reversible
+exchange with traps or sorption sites of finite capacity (ADR 0061).
 Conditions: `concentration` (also on interfaces), `molar_flux` (inward,
 mol/(m²·s)), `mass_transfer` (`mass_transfer_coefficient` m/s and
 `external_concentration`), `outflow`, and natural impermeability. Boundary

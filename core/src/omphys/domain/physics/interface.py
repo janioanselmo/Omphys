@@ -39,6 +39,7 @@ from omphys.domain.physics.parameters import (
     ParameterValue,
     check_parameters,
 )
+from omphys.domain.physics.state import StateCoupling, StateVariableSpec
 from omphys.domain.physics.variables import (
     FieldVariable,
     InitialCondition,
@@ -863,6 +864,34 @@ class PhysicsSetup:
             check_initial_value(
                 target, ic.value, context=f"physics {self.label}", scope=self.scope()
             )
+
+    def source_states(self) -> tuple[StateVariableSpec, ...]:
+        """State variables the sources bring (:attr:`SourceType.state`, ADR 0061), in order."""
+        field = str(self.interface.variables[0].name)
+        found = []
+        for index, source in enumerate(self.sources):
+            state = self.interface.source_type(source.type).state
+            if state is None:
+                continue
+            given = None
+            if state.parameter in source.parameters:
+                given = str(source.parameters.identifier(state.parameter))
+            name = state.name(given, field)
+            law = state.law(source, field, str(name))
+            found.append(
+                StateVariableSpec(
+                    name,
+                    self.label,
+                    state.unit,
+                    law.rate,
+                    law.initial,
+                    source.regions,
+                    coupling=StateCoupling.IMPLICIT,
+                    steady=law.steady,
+                    origin=("physics", str(self.label), "sources", index),
+                )
+            )
+        return tuple(found)
 
     def values(self) -> Iterator[SetupValue]:
         """Every physics parameter, parameter of the conditions and sources, then initial value."""
