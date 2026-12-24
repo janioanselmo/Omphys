@@ -1,7 +1,7 @@
 """How a mesh is split between the processes: SCOTCH, one thread, shared-facet ghosts.
 
-ParMETIS, which dolfinx takes first, loses one MPI communicator of process 0 per mesh, and
-SCOTCH with its default threads gives another partition each time. Both show only with
+With ParMETIS, which it takes first, dolfinx 0.11 loses one MPI communicator of process 0 per
+mesh, and SCOTCH with its default threads gives another partition each time. Both show only with
 ``mpirun -n 2``; in one process there is nothing to split.
 """
 
