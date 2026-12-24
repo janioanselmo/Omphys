@@ -108,17 +108,20 @@ Both differences fall four times per mesh, and `mpirun -n 2` gives the same flow
    step's time scheme and is solved with the species at every point. Scaling k and p together,
    which keeps their ratio (flow at 20 s, 0.5 s steps, mol/(m²·s)):
 
-   | p Δt | Two species | State variable, before | State variable, now |
+   | p Δt | Two species | State variable, before | State variable, 2026-12-23 |
    | --- | --- | --- | --- |
    | 0.046 | 9.142129e-8 | 9.12e-8 | 9.142129e-8 |
    | 0.46 | 7.772749e-8 | 7.64e-8 | 7.772749e-8 |
    | 46 | 7.693931e-8 | 1.6e-16 | 7.693931e-8 |
    | 4.6e7 (this case) | 7.693553e-8 | 2.2e-59 | 7.693553e-8 |
 
-   (Before: p Δt 1 % smaller.) Over the whole run the two agree to 1.4e-9 of the steady flow (`state_variable`), with one
-   global unknown per node instead of two. The full rate, which stalls the two-species model at
-   this step (item 1), runs too (`state_full_rate`) and is closer to FESTIM than the linear rate
-   (at most 9.5e-5 of the steady flow instead of 1.1e-4).
+   (Before: p Δt 1 % smaller.) Over the whole run the two agreed to 1.4e-9 of the steady flow, with one
+   global unknown per node instead of two. Since 2026-12-24 the exchange is integrated at the
+   nodes (item 4), another rule than the second species': on the coarse mesh they differ by up
+   to 1.5e-4 of the steady flow (`state_variable`), an error of the mesh and not of the balance.
+   The full rate, which stalls the two-species model at this step (item 1), runs too
+   (`state_full_rate`) and is closer to FESTIM than the two-species model with the linear rate
+   (at most 7.4e-5 of the steady flow instead of 1.1e-4).
 3. **A species cannot have zero diffusivity**, so the trapped one gets 1e-30 m²/s. The source
    `immobile_exchange` needs neither that nor the rate written twice.
 4. **Traps that fill showed a sink in the state variable** (2026-12-24). A variable kept at the
@@ -126,8 +129,9 @@ Both differences fall four times per mesh, and `mpirun -n 2` gives the same flow
    in every step, also at the steady state. With the traps that fill, the first
    `immobile_exchange` was 2.9e-2 of the steady flow below FESTIM on the coarse mesh, 1.5e-2 and
    7.4e-3 on the others. It now integrates the exchange at the nodes, and the sink is gone. An
-   exchange written by hand with `state_variables` still has it: 0.969 of the steady flow at 100 s
-   on the coarse mesh, where FESTIM gives 0.995. In the book's case the variable is almost linear
+   exchange written by hand with `state_variables` had it too: 0.969 of the steady flow at 100 s
+   on the coarse mesh, where FESTIM gives 0.995. Since 2026-12-24 it takes the same rule, and
+   gives the numbers of `immobile_exchange` to the last digit. In the book's case the variable is almost linear
    in c_m, so it does not show there.
 
 ## Regenerate

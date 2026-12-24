@@ -19,6 +19,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
+| `omphys-chemistry` | coupling | none yet: a command that writes sources of `species_transport` and `heat_transfer` | none of its own | as the physics it writes for |
 
 Common to the physics modules:
 
@@ -172,3 +173,18 @@ fields); see [Choose a coupling strategy](../how-to/choose-a-coupling-strategy.m
 Tutorial: [Joule heating of a wire](joule-heating-wire.md). How-to:
 [Compute thermal stress](../how-to/compute-thermal-stress.md).
 Theory: [Coupled physics and Joule heating](../theory/multiphysics.md).
+
+## Reaction mechanisms (`omphys-chemistry`)
+
+Not on PyPI yet. The command `python -m omphys_chemistry` reads a mechanism file with
+[Cantera](https://cantera.org), once and outside any run, and writes the reactions among the
+species you name as a fragment of a model file: the `species_source` of each species and, with
+`--heat`, the `heat_source`, as expressions with units. Irreversible and reversible Arrhenius
+reactions only; any other rate law is refused by the name of the reaction. Running the model does
+not need Cantera.
+
+```bash
+python -m omphys_chemistry mechanism.yaml --species A --species B --heat -o fragment.yaml
+```
+
+Reasons and limits: [ADR 0064](../adr/0064-reaction-mechanisms-from-cantera.md).

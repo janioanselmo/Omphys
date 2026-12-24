@@ -7,6 +7,11 @@
 - ``smooth``: ``sin(pi x) exp(y)``, with its source (heat transfer only).
 - ``decay``: ``exp(2.5 y)``, from diffusion against a reaction and, where the physics
   has one, a velocity.
+- ``filled``: ``corner``, with the notch of the L a region without the physics (ADR 0025)
+  and the field given on the interfaces with it.
+- ``cut``: the same with ``r^(2/3) cos(2 phi/3)``, whose flux into the notch is zero;
+  no condition, and no name, there.
+- ``filled-edge``: ``filled``, extruded.
 
 Used by ``run_study.py`` and by the integration tests of the core.
 """
@@ -21,6 +26,8 @@ from typing import Any
 from unittest import mock
 
 ANGLE = "(atan2(y, x) + if(y < 0[m], 2*pi, 0))"
+CORNER_ANGLE = "(3*pi/4 + atan2(-x - y, y - x))"
+"""The same angle outside the notch of the L, with its jump in the middle of the notch."""
 GAMMA = 0.5
 RATIO = 1 / math.tan(math.pi * GAMMA / 4) ** 2
 RHO, SIGMA = math.pi / 4, math.pi / 4 - math.pi / (2 * GAMMA)
@@ -42,9 +49,12 @@ def _quadrants() -> str:
     return f"(sqrt(x^2 + y^2)/1[m])^{GAMMA}*if(y >= 0[m], {upper}, {lower})"
 
 
-CORNER = f"(sqrt(x^2 + y^2)/1[m])^(2/3)*sin(2/3*{ANGLE})"
+CORNER = f"(sqrt(x^2 + y^2)/1[m])^(2/3)*sin(2/3*{CORNER_ANGLE})"
 EXACT = {
     "corner": CORNER,
+    "filled": CORNER,
+    "filled-edge": CORNER,
+    "cut": CORNER.replace("sin", "cos"),
     "edge": CORNER,
     "quadrants": _quadrants(),
     "smooth": "sin(pi*x/1[m])*exp(y/1[m])",
@@ -161,6 +171,20 @@ QUADRANTS = """\
     boundaries:
       outer: [a.xmax, a.ymax, b.xmin, b.ymax, c.xmin, c.ymin, d.xmax, d.ymin]
 """
+PART_REGIONS = "first, second, third"
+"""The three squares of an L; the fourth fills its notch and has no physics."""
+CUT = QUADRANTS.replace(", d.xmax, d.ymin", "")
+WALLS = "\n  interfaces: {right: {between: [third, fourth]}, top: {between: [first, fourth]}}"
+FILLED = CUT.replace("[outer]", "[outer]" + WALLS)
+FILLED_SOLID = (
+    FILLED.replace("2d", "3d")
+    .replace("rectangle", "box")
+    .replace("1 m]", "1 m, 1 m]")
+    .replace("0 m]}", "0 m, 0 m]}")
+    .replace("-1 m, 1 m]}", "-1 m, 0 m]}")
+    .replace("c.ymin]", "c.ymin, a.zmin, a.zmax, b.zmin, b.zmax, c.zmin, c.zmax]")
+)
+PARTS = {"cut": CUT, "filled": FILLED, "filled-edge": FILLED_SOLID}
 PDE = """\
     equation:
       form: coefficient
@@ -180,12 +204,12 @@ def model_text(case: str, physics: str, degree: int, size: float, settings: str)
     of = PHYSICS[physics]
     regions = {"first, third": RATIO, "second, fourth": 1.0}
     if case != "quadrants":
-        regions = {"plate": 1.0}
+        regions = {PART_REGIONS if case in PARTS else "plate": 1.0}
     lines = [
         "schema_version: 1",
         f"name: {case}_{physics}_{degree}",
         "geometry:",
-        {"quadrants": QUADRANTS, "edge": SOLID}.get(case, FLAT).rstrip(),
+        {"quadrants": QUADRANTS, "edge": SOLID, **PARTS}.get(case, FLAT).rstrip(),
         f"mesh: {{max_size: {size} m, adaptive: {{{settings}}}}}",
     ]
     if of.coefficient:
@@ -197,6 +221,8 @@ def model_text(case: str, physics: str, degree: int, size: float, settings: str)
             for number, (names, value) in enumerate(regions.items())
         ]
     lines += ["physics:", "  one:", f"    type: {of.type}"]
+    if case in PARTS:
+        lines.append(f"    regions: [{PART_REGIONS}]")
     if physics == "pde":
         terms = f", convection: [0 m/s, {SPEED} m/s], absorption: {REACTION} 1/s"
         lines.append(PDE.format(more=terms if case == "decay" else "").rstrip())
@@ -215,7 +241,7 @@ def model_text(case: str, physics: str, degree: int, size: float, settings: str)
         f"    discretization: {{degree: {degree}}}",
         "    boundary_conditions:",
         f"      - type: {of.condition}",
-        "        boundaries: outer",
+        f"        boundaries: {'[outer, right, top]' if case.startswith('filled') else 'outer'}",
         f'        {of.key}: {{expression: "{value}"}}',
         "studies: {main: {steps: [{type: stationary}]}}",
         "output: {formats: []}",
@@ -225,11 +251,17 @@ def model_text(case: str, physics: str, degree: int, size: float, settings: str)
 
 def exact(case: str, x: Any) -> Any:
     """Return the exact field in UFL, without its offset, from the text the model gets."""
+    return to_ufl(EXACT[case], x)
+
+
+def to_ufl(expression: str, x: Any) -> Any:
+    """Read an expression of a model file, with lengths in m, at the coordinates ``x``."""
     import ufl
 
-    text = EXACT[case].replace("^", "**").replace("[m]", "").replace("if(", "choose(")
+    text = expression.replace("^", "**").replace("[m]", "").replace("if(", "choose(")
     names = {
         "x": x[0],
+        "r": x[0],
         "y": x[1],
         "pi": math.pi,
         "sqrt": ufl.sqrt,
@@ -271,6 +303,59 @@ class Rounds:
         return [a / b for a, b in zip(self.estimates, self.errors, strict=True)]
 
 
+def measure(
+    write: Callable[[str, str], Path],
+    output: Path,
+    name: str,
+    text: str,
+    density: Callable[[Any, Any], Any],
+) -> tuple[Rounds, dict[str, Any]]:
+    """Run a model and measure its true error at each round.
+
+    Parameters
+    ----------
+    write : callable
+        ``write(name, text)`` writes a model file and returns its path.
+    output : Path
+        Folder of the results.
+    name, text : str
+        The model file.
+    density : callable
+        ``density(context, uh)``: twice the energy of the error per unit volume, in UFL.
+
+    Returns
+    -------
+    Rounds, dict
+        The rounds and the run manifest.
+    """
+    from omphys.infrastructure.fenicsx import adaptive
+    from omphys.interfaces.api import run
+
+    estimate, rounds = adaptive.estimate_error, Rounds()
+
+    def measured(context: Any, forms: Any, residual: Any, setup: Any, uh: Any) -> Any:
+        import ufl
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        found = estimate(context, forms, residual, setup, uh)
+        dx = ufl.dx(domain=context.mesh, metadata={"quadrature_degree": 8})
+        squared = context.mesh.comm.allreduce(
+            fem.assemble_scalar(fem.form(density(context, uh) * dx)), op=MPI.SUM
+        )
+        rounds.errors.append(math.sqrt(squared))
+        rounds.estimates.append(found.energy)
+        rounds.unknowns.append(found.unknowns)
+        return found
+
+    path = write(name, text)
+    with mock.patch.object(adaptive, "estimate_error", measured):
+        report = run(path, output)
+    if not report.ok:
+        raise RuntimeError("; ".join(str(p) for p in report.problems))
+    return rounds, report.manifest
+
+
 def solve(
     write: Callable[[str, str], Path],
     output: Path,
@@ -296,39 +381,18 @@ def solve(
     Rounds, dict
         The rounds and the run manifest.
     """
-    from omphys.infrastructure.fenicsx import adaptive
-    from omphys.interfaces.api import run
+    of = PHYSICS[physics]
 
-    estimate = adaptive.estimate_error
-    of, rounds = PHYSICS[physics], Rounds()
-
-    def measured(context: Any, forms: Any, residual: Any, setup: Any, uh: Any) -> Any:
+    def density(context: Any, uh: Any) -> Any:
         import ufl
-        from dolfinx import fem
-        from mpi4py import MPI
 
-        found = estimate(context, forms, residual, setup, uh)
         x = ufl.SpatialCoordinate(context.mesh)
         coefficient = of.scale
         if case == "quadrants":
             coefficient *= ufl.conditional(ufl.gt(x[0] * x[1], 0), RATIO, 1.0)
         error = of.offset + exact(case, x) - uh
-        density = coefficient * ufl.inner(ufl.grad(error), ufl.grad(error))
-        if case == "decay":
-            density += of.decay_reaction * error**2
-        dx = ufl.dx(domain=context.mesh, metadata={"quadrature_degree": 8})
-        squared = context.mesh.comm.allreduce(
-            fem.assemble_scalar(fem.form(density * dx)), op=MPI.SUM
-        )
-        rounds.errors.append(math.sqrt(squared))
-        rounds.estimates.append(found.energy)
-        rounds.unknowns.append(found.unknowns)
-        return found
+        found = coefficient * ufl.inner(ufl.grad(error), ufl.grad(error))
+        return found + of.decay_reaction * error**2 if case == "decay" else found
 
-    name = f"{case}_{physics}_{degree}"
-    path = write(name, model_text(case, physics, degree, size, settings))
-    with mock.patch.object(adaptive, "estimate_error", measured):
-        report = run(path, output)
-    if not report.ok:
-        raise RuntimeError("; ".join(str(p) for p in report.problems))
-    return rounds, report.manifest
+    text = model_text(case, physics, degree, size, settings)
+    return measure(write, output, f"{case}_{physics}_{degree}", text, density)

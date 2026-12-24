@@ -87,6 +87,7 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
     StateVariable,
 )
+from omphys.infrastructure.fenicsx.user_state import reaction_measure
 from omphys_bio.domain.damage import EXPONENTIAL, NO_FEEDBACK, STASIS
 from omphys_bio.infrastructure.fenicsx.damage import (
     ArrheniusDamageField,
@@ -147,7 +148,8 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
             rhs = rhs + h_v * t_a * v * dx
         for source in sar_sources(setup):
             if not _on_temperature(source):
-                rhs += power_density(context, source) * v * context.dx(source.regions)
+                dx_s = reaction_measure(context, source, setup.sources, source.regions)
+                rhs += power_density(context, source) * v * dx_s
         if setup.option(THERMAL_DAMAGE) == ARRHENIUS:
             check_damage(context, setup)  # fail before the solve, note undamaged regions
         elif _feedback(setup):
@@ -174,7 +176,9 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         terms = super().nonlinear(context, _heat_only(setup), u)
         v = ufl.TestFunction(u.function_space)
         extra = [
-            -power_density(context, source, {FIELD: u}) * v * context.dx(source.regions)
+            -power_density(context, source, {FIELD: u})
+            * v
+            * reaction_measure(context, source, setup.sources, source.regions)
             for source in sar_sources(setup)
             if _on_temperature(source)
         ]

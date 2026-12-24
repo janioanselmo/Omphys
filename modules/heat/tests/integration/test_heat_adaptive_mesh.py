@@ -213,3 +213,60 @@ output: {formats: []}
     assert report.ok, report.problems
     notes = report.manifest["engine"]["notes"]
     assert any("1 side(s) of the geometry are curved" in note for note in notes)
+
+
+@pytest.mark.parametrize(
+    ("case", "degree", "cells"), [("filled", 1, 1500), ("cut", 1, 1500), ("filled", 2, 800)]
+)
+def test_a_physics_on_part_of_the_regions(
+    write_model: Write, shared_dir: Path, case: str, degree: int, cells: int
+) -> None:
+    """The corner is where the physics ends: on named interfaces, or on an insulated cut."""
+    settings = f"target_energy_error: 1e-5, max_cells: {cells}"
+    rounds, manifest = solve(
+        write_model, shared_dir / "out", case, degree=degree, settings=settings
+    )
+    assert rounds.rate > 0.94 * degree / 2
+    assert all(0.7 < value < 1.15 for value in rounds.efficiency)
+    assert set(manifest["mesh"]["quality"]["regions"]) == {"first", "second", "third", "fourth"}
+
+
+def test_a_uniform_mesh_is_slower_on_part_of_the_regions(
+    write_model: Write, shared_dir: Path
+) -> None:
+    settings = "target_energy_error: 1e-4, max_cells: 3000, marking: 1"
+    rounds, _ = solve(write_model, shared_dir / "out", "filled", settings=settings)
+    assert 0.30 < rounds.rate < 0.37
+
+
+def test_a_physics_on_part_of_the_regions_in_3d(write_model: Write, shared_dir: Path) -> None:
+    settings = "target_energy_error: 1e-4, max_cells: 4000"
+    rounds, _ = solve(write_model, shared_dir / "out", "filled-edge", settings=settings)
+    assert rounds.errors[-1] < 0.75 * rounds.errors[0]
+    assert all(0.65 < value < 1.1 for value in rounds.efficiency)
+
+
+def test_only_cells_with_the_physics_are_marked(
+    write_model: Write, shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Shares are given to the parent cells: none outside the regions, all of the error inside."""
+    import numpy as np
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx import adaptive
+
+    refine, seen = adaptive.refine_mesh, []
+
+    def spied(meshed: object, marked: object) -> object:
+        data = meshed.handle  # type: ignore[attr-defined]
+        tags = data.cell_tags.values[np.searchsorted(data.cell_tags.indices, marked)]
+        off = int(np.count_nonzero(tags == meshed.region_tags["fourth"]))  # type: ignore[attr-defined]
+        comm = MPI.COMM_WORLD
+        seen.append((comm.allreduce(len(tags), MPI.SUM), comm.allreduce(off, MPI.SUM)))
+        return refine(meshed, marked)
+
+    monkeypatch.setattr(adaptive, "refine_mesh", spied)
+    settings = "target_energy_error: 1e-4, max_rounds: 3"
+    solve(write_model, shared_dir / "out", "filled", settings=settings)
+    assert seen
+    assert all(marked > 0 and off == 0 for marked, off in seen)
