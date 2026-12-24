@@ -1,7 +1,10 @@
-# omphys-flow
+# omphys-flow (preview)
 
-Physics module: **laminar incompressible flow** of a Newtonian fluid. Type `PHYSICS`;
-depends on no module. Decision: ADR 0033.
+Physics module of [Omphys](https://github.com/janioanselmo/Omphys): **laminar incompressible
+flow** of a Newtonian fluid. Type `PHYSICS`; depends on no module. Decision: ADR 0033.
+
+**This is a preview:** the physics below is verified, but it does not couple with other physics
+yet, and options and defaults may still change between minor versions.
 
 Status: `laminar_flow`, fields `velocity` (m/s) and `pressure` (Pa), stationary and transient (backward Euler, BDF2), plane 2D,
 3D and `2d_axisymmetric` without swirl. Navier-Stokes by default; `options: {inertia:
@@ -17,8 +20,17 @@ pressure P1; the default) or 3.
 Not yet (each refused with a message): coupling with heat or species,
 iterative solvers, periodic conditions.
 
-The module is not published on PyPI yet: install it from the repository (`uv sync`, or
-`pip install -e modules/flow`).
+## Install
+
+```console
+$ pip install omphys-flow
+$ omphys modules
+```
+
+Solving needs the FEM engine (FEniCSx): on Linux from conda-forge, on Windows in WSL or Docker
+([Use Omphys on Windows](https://janioanselmo.github.io/Omphys/how-to/use-on-windows.html)). The
+engine image and the installers of the same version hold this module. Problems:
+<https://github.com/janioanselmo/Omphys/issues>.
 
 ## Layout (ADR 0008)
 
