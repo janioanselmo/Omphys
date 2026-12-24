@@ -41,6 +41,7 @@ mesh:                             # optional
   geometric_order: 1              # 1 | 2; 2: curved cells, see "Curved cells"
   cell_shape: simplex             # simplex | hypercube
   refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
+  # adaptive: {target_energy_error: 0.02}   # stationary only; see "Adaptive refinement"
 
 constraints: {}                   # optional; periodic sides, see "Periodic conditions"
 
@@ -369,7 +370,8 @@ physics:
   `∫ (V_first - V_second) / R_c`, for each side (`from`/`to`, opposite values).
   `contact_power` on the interface is the Joule power dissipated in the contact,
   `∫ (V_first - V_second)² / R_c` (W in 3D and axisymmetric, W/m in plane 2D,
-  W/m² in 1D).
+  W/m² in 1D). A [`joule_heating` coupling](#couplings-between-physics) puts it into the
+  heat physics, half on each side of the interface.
 
 ### Thin dielectric layer
 
@@ -387,10 +389,10 @@ stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` d
 include. Rules and output as for the contacts above; stationary steps only, and not yet with
 a `floating_potential` or a `terminal`. Theory:
 [Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
-- **Not yet** (refused with a message): a contact in a transient step (the
-  physics is quasi-static), and a contact in a physics coupled to others (for
-  example by `joule_heating`, which would also need the contact power as a surface
-  heat source).
+- **Not yet** (refused with a message): an electrical contact in a transient step
+  in which the physics is not coupled to others (it is quasi-static), and a
+  physics with a contact in a monolithic group or in a coupling other than
+  `joule_heating`.
 
 Example: `examples/electric/busbar_joint`. Theory:
 [electric currents](../theory/electric-currents.md#contact-resistance).
@@ -613,6 +615,48 @@ mesh:
 
 `examples/thermal/reentrant_corner` refines the corner of an L-shaped plate,
 where the temperature gradient is unbounded.
+
+### Adaptive refinement
+
+`mesh.adaptive` refines the mesh where the error of the solution is: the model is
+solved, its error estimated, the cells with most of it split, and so on (ADR 0062).
+
+```yaml
+mesh:
+  max_size: 5 mm                  # the first mesh
+  adaptive:
+    target_energy_error: 0.02
+    max_cells: 50000
+```
+
+| Key | Meaning |
+| --- | --- |
+| `target_energy_error` | Estimated relative error at which to stop, between 0 and 1; required. |
+| `max_cells` | A mesh with more cells than this is not solved (default 200000). |
+| `max_rounds` | Most times the mesh is refined (default 20). |
+| `marking` | Fraction of the squared error held by the cells split in each round (default 0.5). Less gives more rounds. |
+
+- The error is in the energy norm, a measure of the whole field: for heat conduction,
+  the error of the temperature gradient weighted by the conductivity. It is relative to
+  the solution minus its mean. The error at one point may be larger.
+- It is an estimate, not a bound. The true error is usually larger, by up to 1.7 times in
+  the cases measured, so leave a margin in the target.
+- `manifest.json` lists the cells, unknowns and estimated error of each round under
+  `engine.adaptive`. The results, and `mesh`, are those of the last mesh. If a limit
+  stops the run before the target, the run is valid, with a warning, and the manifest has
+  `target_reached: false`.
+- It works with one physics (`heat_transfer`, `bioheat`, `electric_currents`,
+  `electrostatics`, `species_transport` or `pde` with one field), on every region, in one
+  stationary step, in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under
+  `mpirun`. Curved cells, contacts, periodic conditions, state variables, co-simulation
+  and radiation between surfaces are refused.
+- Regions, boundaries and interfaces keep their names and sizes. A curved boundary keeps
+  the polygon of the first mesh, and the estimate does not see that difference, so give it
+  a small enough cell size from the start. A note reminds you of it, except with STL
+  surfaces and mesh files, where the curved sides cannot be told from flat ones.
+- With `refinements`, the first mesh has them. A mesh file can be refined too, if its
+  cells are straight.
+- `omphys verify` ignores it.
 
 ### Curved cells
 
@@ -2348,6 +2392,15 @@ couplings:
 default; ADR 0040): the source is the mean over a pulse cycle, D σ|∇V|², with V the
 potential during a pulse. Write it as a fraction, as the pulse width times the
 repetition rate (`duty_factor: 100 us * 1 kHz`), or as an expression in x and t.
+
+Where the electric physics has an `electrical_contact` or a `thin_resistive_layer`,
+`joule_heating` also deposits the power of the contact, D (V_first − V_second)²/R_c
+(W/m²), on the interface: half on each side. The partition matters only with a
+`thermal_contact` on the same interface; otherwise the temperature is continuous. A
+side left out of the coupling's `regions` gets nothing; the heat physics must apply on
+both sides. That power is reported as the electric physics' `contact_power` (without D),
+not in `joule_power`. Such a model is solved with `coupling_strategy: segregated` (the
+default).
 
 `thermal_expansion` takes the parameter `reference_temperature` (K or °C, required):
 the temperature at which the body is free of thermal strain.

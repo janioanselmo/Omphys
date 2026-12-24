@@ -319,13 +319,24 @@ class ElectricFenicsxFormulation:
         items: list[BoundaryIntegrand | BoundaryReaction] = [
             BoundaryReaction("current", CURRENT_UNITS[unit])
         ]
-        power: dict[str, Any] = {}
-        for condition, g_c in _conductances(context, setup):
-            for name in condition.boundaries:
-                power[str(name)] = g_c * (u("+") - u("-")) ** 2
+        power = self.contact_heat(context, setup, u)
         if power:
             items.append(BoundaryIntegrand("contact_power", POWER_UNITS[unit], power))
         return items
+
+    def contact_heat(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> dict[str, Any]:
+        """Joule power per unit area of each contact interface, ``g_c (V_a - V_b)^2`` in W/m^2.
+
+        What a coupling such as ``joule_heating`` deposits on the interface. ``u`` is
+        the broken potential on the whole mesh; the integrands are for
+        :meth:`FenicsxContext.dS`. ``context`` evaluates the contact's parameters: that of
+        the physics on whose mesh the form is integrated.
+        """
+        return {
+            str(name): g_c * (u("+") - u("-")) ** 2
+            for condition, g_c in _conductances(context, setup)
+            for name in condition.boundaries
+        }
 
     def derived_fields(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any

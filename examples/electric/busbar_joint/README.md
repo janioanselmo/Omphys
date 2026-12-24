@@ -47,5 +47,6 @@ power dissipated in the joint = I² R_c / A = 0.6973 W
   discontinuous field: the jump shows in ParaView. With `xdmf` in
   `output.formats`, each bar is written to its own file instead.
 
-The Joule heat of the joint is not passed to a heat transfer physics yet: a
-`joule_heating` coupling with a contact interface is refused for now.
+To heat the bars with it, add a `heat_transfer` physics and a `joule_heating`
+coupling: the Joule heat of the joint enters the heat equation on the same
+interface, half on each side.

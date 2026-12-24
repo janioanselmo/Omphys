@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 
 from omphys.domain.geometry import (
+    AdaptiveRefinement,
     Boundary,
     CellShape,
     Geometry,
@@ -180,3 +181,40 @@ def test_scaling_keeps_the_default_transition_of_the_first_mesh() -> None:
 
 def test_scaling_without_sizes_changes_nothing() -> None:
     assert MeshSpec().scaled(0.5) == MeshSpec()
+
+
+# ------------------------------------------------------------- adaptive (ADR 0062)
+
+
+def test_adaptive_defaults() -> None:
+    adaptive = AdaptiveRefinement(0.05)
+    assert (adaptive.max_cells, adaptive.max_rounds, adaptive.marking) == (200_000, 20, 0.5)
+    assert MeshSpec().adaptive is None
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"target_energy_error": 0.0}, "target_energy_error must be between 0 and 1"),
+        ({"target_energy_error": 1.0}, "target_energy_error must be between 0 and 1"),
+        ({"marking": 0.0}, "marking must be above 0 and at most 1"),
+        ({"marking": 1.5}, "marking must be above 0 and at most 1"),
+        ({"max_cells": 0}, "max_cells must be at least 1"),
+        ({"max_rounds": 0}, "max_rounds must be at least 1"),
+    ],
+)
+def test_adaptive_ranges(values: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        AdaptiveRefinement(**{"target_energy_error": 0.05, **values})
+
+
+@pytest.mark.parametrize(
+    ("other", "message"),
+    [
+        ({"geometric_order": 2}, "geometric_order: 1"),
+        ({"cell_shape": CellShape.HYPERCUBE}, "simp"),
+    ],
+)
+def test_adaptive_refines_straight_simplices_only(other: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        MeshSpec(adaptive=AdaptiveRefinement(0.05), **other)

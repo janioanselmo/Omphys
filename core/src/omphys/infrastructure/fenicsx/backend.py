@@ -39,6 +39,7 @@ from omphys.domain.study import (
 )
 from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx import progress as events
+from omphys.infrastructure.fenicsx.adaptive import Estimator, solve_adaptively
 from omphys.infrastructure.fenicsx.blocks import (
     BlockForms,
     BrokenField,
@@ -343,12 +344,23 @@ class FenicsxSolverBackend:
             If a feature is not supported yet, or PETSc fails.
         """
         with events.reporting(self._progress), options_restored():
+            if model.mesh.adaptive is not None:  # ADR 0062
+                return solve_adaptively(
+                    self._solve_all, model, mesh, output_dir, model.mesh.adaptive
+                )
             return self._solve_all(model, mesh, output_dir)
 
     def _solve_all(
-        self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path
+        self,
+        model: SimulationModel,
+        mesh: MeshedGeometry,
+        output_dir: Path,
+        estimator: Estimator | None = None,
     ) -> SolveResult:
-        """Body of :meth:`solve`, with the progress reporter current."""
+        """Body of :meth:`solve`, with the progress reporter current.
+
+        ``estimator`` is called after the solve of a stationary step (ADR 0062).
+        """
         require_constraints_support(model)  # ADR 0052
         if model.geometry.space is Space.AXISYMMETRIC:
             for setup in model.physics:
@@ -621,6 +633,7 @@ class FenicsxSolverBackend:
                             constrained,
                             participant if exchanging else None,
                             co_simulated,
+                            estimator,
                         )
                         subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
@@ -919,6 +932,7 @@ class FenicsxSolverBackend:
         constrained: list[dict[str, Any]] | None = None,
         participant: TimeWindowParticipant | None = None,
         co_simulated: list[dict[str, Any]] | None = None,
+        estimator: Estimator | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -953,7 +967,8 @@ class FenicsxSolverBackend:
         receives the matrices the formulation leaves in :attr:`FenicsxContext.matrices`.
         ``constrained`` receives the record of the physics' periodic constraints
         (ADR 0052). ``participant`` is the other side of a co-simulated step (ADR 0053),
-        whose record goes to ``co_simulated``.
+        whose record goes to ``co_simulated``. ``estimator`` is given the residual at
+        the solution (ADR 0062).
         """
         import ufl
         from dolfinx import fem
@@ -1428,6 +1443,11 @@ class FenicsxSolverBackend:
                         )
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
+            if estimator is not None:
+                if extra:
+                    msg = f"physics {label}: mesh.adaptive does not support non-local terms yet"
+                    raise SimulationError(msg, ("mesh", "adaptive"))
+                estimator(context, forms, residual, setup, uh)
             if instant is None:
                 shown = view.of(uh)
                 monitor.observe(shown)
@@ -1624,35 +1644,21 @@ class FenicsxSolverBackend:
             residuals: Any, flow_at: float | None, at: float | None
         ) -> list[_Integral]:
             """Return the boundary quantities of ``field``; flows from the groups' residuals."""
-            report = getattr(formulation, "boundary_quantities", None)
-            items: list[BoundaryIntegrand | BoundaryReaction] = (
-                [] if report is None else report(context, setup, field)
-            )
-            quantities: list[_Integral] = []
-            for item in items:
-                if not isinstance(item, BoundaryReaction):
-                    flows = integrate_over_boundaries(context, item.integrand)
-                    quantities.extend((item.name, b, item.unit, v, at, None) for b, v in flows)
-                    quantities.extend(
-                        (item.name, b, item.unit, v, at, sides)
-                        for b, sides, v in integrate_over_interfaces(context, item.integrand)
-                    )
-                    continue
-                try:
-                    quantities.extend(
-                        _broken_reactions(
-                            model,
-                            broken,
-                            residuals,
-                            [part.bcs for part in forms],
-                            tests,
-                            item,
-                            flow_at,
-                        )
-                    )
-                except SimulationError as error:
-                    raise SimulationError(f"physics {label}: {error}") from error
-            return quantities
+            try:
+                return broken_quantities(
+                    context,
+                    setup,
+                    formulation,
+                    broken,
+                    residuals,
+                    [part.bcs for part in forms],
+                    tests,
+                    field,
+                    at,
+                    flow_at,
+                )
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
 
         history = _boundary_series(
             model, step, output_dir, stem, boundary_values, context.mesh.comm.rank
@@ -2147,6 +2153,45 @@ def _broken_summary(
     low = comm.allreduce(min(float(o.min(initial=float("inf"))) for o in owned), op=MPI.MIN)
     high = comm.allreduce(max(float(o.max(initial=float("-inf"))) for o in owned), op=MPI.MAX)
     return FieldSummary(label, name, unit, low, high, instant)
+
+
+def broken_quantities(
+    context: FenicsxContext,
+    setup: PhysicsSetup,
+    formulation: Any,
+    broken: BrokenField,
+    residuals: list[Any],
+    bcs: list[list[Any]],
+    tests: list[Any],
+    field: Any,
+    instant: float | None,
+    flow_instant: float | None,
+) -> list[_Integral]:
+    """Return the boundary and interface quantities of a field broken on contact interfaces.
+
+    ``field`` is the broken field on the whole mesh; ``residuals``, ``bcs`` and
+    ``tests`` are the groups' (see :func:`_broken_reactions`). ``instant`` is the time of
+    the solution and ``flow_instant`` that of the consistent flows (``None`` in a
+    stationary step).
+    """
+    report = getattr(formulation, "boundary_quantities", None)
+    items: list[BoundaryIntegrand | BoundaryReaction] = (
+        [] if report is None else report(context, setup, field)
+    )
+    quantities: list[_Integral] = []
+    for item in items:
+        if isinstance(item, BoundaryReaction):
+            quantities.extend(
+                _broken_reactions(context.model, broken, residuals, bcs, tests, item, flow_instant)
+            )
+            continue
+        flows = integrate_over_boundaries(context, item.integrand)
+        quantities.extend((item.name, b, item.unit, v, instant, None) for b, v in flows)
+        quantities.extend(
+            (item.name, b, item.unit, v, instant, sides)
+            for b, sides, v in integrate_over_interfaces(context, item.integrand)
+        )
+    return quantities
 
 
 def _broken_reactions(

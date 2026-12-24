@@ -19,6 +19,8 @@ Gmsh and numpy are imported by the caller or inside the functions
 
 from __future__ import annotations
 
+import itertools
+import math
 from collections.abc import Iterable
 from typing import Any
 
@@ -116,3 +118,36 @@ def refuse_folded(
         f"changes sign), near {', '.join(places)}{more}{advice}"
     )
     raise SimulationError(msg, location)
+
+
+CURVED_TOLERANCE = 1e-6
+"""Curvature times the size of the side above which a side counts as curved."""
+
+
+def curved_sides(gmsh: Any, dimension: int) -> int:
+    """Count the curves (2D) or surfaces (3D) of the geometry that are not straight or flat.
+
+    From the curvature at points of each one, so a spline that is a straight
+    line does not count. A mesh file or an STL surface has only its facets
+    ("discrete" entities), which say nothing about the shape they stand for:
+    they are not counted.
+    """
+    if dimension < 2:
+        return 0
+    fractions = (0.13, 0.37, 0.5, 0.71, 0.93)
+    found = 0
+    for dim, tag in gmsh.model.getEntities(dimension - 1):
+        kind = gmsh.model.getType(dim, tag)
+        if kind in ("Line", "Plane") or kind.startswith("Discrete"):
+            continue
+        low, high = gmsh.model.getParametrizationBounds(dim, tag)
+        points = [
+            low[axis] + part * (high[axis] - low[axis])
+            for place in itertools.product(fractions, repeat=dim)
+            for axis, part in enumerate(place)
+        ]
+        box = gmsh.model.getBoundingBox(dim, tag)
+        curvature = max(map(abs, gmsh.model.getCurvature(dim, tag, points)))
+        if curvature * math.dist(box[:3], box[3:]) > CURVED_TOLERANCE:
+            found += 1
+    return found

@@ -118,6 +118,7 @@ def electroquasistatic_rules(setup: PhysicsSetup, space: Space) -> Iterator[Find
 
 ELECTRIC_CURRENTS = PhysicsInterface(
     name=Identifier("electric_currents"),
+    adaptive_mesh=True,
     description=(
         "Electric currents in conductors: stationary, quasi-static or electroquasistatic "
         "(with displacement current) in time."

@@ -331,6 +331,34 @@ def test_a_coupled_group(
         assert 0.5 * (power - left[3] - right[3]) == pytest.approx(change, abs=1e-6 * stored[20.0])
 
 
+@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+def test_a_coupled_group_with_contacts(scheme: str, write_model: Write, shared_dir: Path) -> None:
+    """Both fields jump at the interface: each step is balanced, the heat of the contact too."""
+    out = shared_dir / "coupled_contact"
+    joint = "{type: electrical_contact, boundaries: middle, contact_resistance: 1e-6 ohm*m^2}"
+    joule = JOULE.replace("couplings:\n", f"      - {joint}\ncouplings:\n")
+    text = _slab(more=joule, conditions=CONTACT, scheme=scheme)
+    _, series = _solve(write_model, out, text)
+    _, currents = _solve(write_model, out, text, "electric")
+    entering, leaving = (currents["current", side, ""] for side in ("left", "right"))
+    assert len(entering) == 41  # t = 0 is solved
+    for one, other in zip(entering, leaving, strict=True):
+        current = 0.02 * one[1] / (LENGTH / 1e4 + 1e-6)
+        assert other[3] == pytest.approx(current, rel=1e-9, abs=1e-9)
+        assert one[3] == pytest.approx(-other[3], rel=1e-9, abs=1e-9)
+    stored = _stored(out)
+    power = {row[1]: 0.02 * row[1] * row[3] for row in leaving}
+    for index in range(2 if scheme == "crank_nicolson" else 0, 40):  # the first are two halves
+        left, right = (series["heat_flow", side, ""][index] for side in ("left", "right"))
+        end = left[1]
+        assert left[2] == pytest.approx(0.5)
+        given = power[end]
+        if scheme == "crank_nicolson":
+            given = (given + power[end - 0.5]) / 2
+        change = stored[end] - stored[end - 0.5]
+        assert 0.5 * (given - left[3] - right[3]) == pytest.approx(change, abs=1e-6 * stored[20.0])
+
+
 BAR = """\
 schema_version: 1
 name: bar

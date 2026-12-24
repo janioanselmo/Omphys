@@ -510,6 +510,9 @@ class SolveResult:
         Quantities integrated over regions (e.g. a lesion volume), per region and in total.
     boundary_series : tuple of BoundarySeries, optional
         The boundary quantities at every output instant, if the model asks for them.
+    mesh : MeshedGeometry or None, optional
+        The mesh of the results when it is not the one given: refined by the
+        solver (ADR 0062).
     """
 
     files: tuple[Path, ...]
@@ -521,6 +524,7 @@ class SolveResult:
     modes: tuple[ModeSummary, ...] = ()
     region_quantities: tuple[RegionQuantity, ...] = ()
     boundary_series: tuple[BoundarySeries, ...] = ()
+    mesh: MeshedGeometry | None = None
 
 
 class SolverBackend(Protocol):

@@ -18,7 +18,7 @@ report. Gmsh and numpy are imported by the caller or inside the functions
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from omphys.application.ports.simulation import MESH_QUALITY_WARNING
@@ -114,7 +114,45 @@ def mesh_quality(
         key: np.asarray(gmsh.model.mesh.getElementQualities(every.tolist(), gmsh_name))
         for key, gmsh_name in MEASURES.items()
     }
-    sicn, gamma = values["sicn"], values["gamma"]
+    return quality_report(
+        values["sicn"],
+        values["gamma"],
+        owner,
+        region_names,
+        every,
+        lambda i: cell_centroid(gmsh, int(every[i]), scale),
+        threshold,
+    )
+
+
+def quality_report(
+    sicn: Any,
+    gamma: Any,
+    owner: Any,
+    region_names: Sequence[str],
+    numbers: Any,
+    centroid: Callable[[int], Any],
+    threshold: float = MESH_QUALITY_WARNING,
+) -> dict[str, Any]:
+    """Report of :func:`mesh_quality` from the measures of each cell.
+
+    Parameters
+    ----------
+    sicn, gamma : numpy.ndarray
+        The measures of the cells.
+    owner : numpy.ndarray
+        Index in ``region_names`` of the region of each cell.
+    region_names : sequence of str
+        Names of the regions.
+    numbers : numpy.ndarray
+        Number of each cell, for ``worst``.
+    centroid : callable
+        Centroid (m) of the cell at an index.
+    threshold : float, optional
+        As in :func:`mesh_quality`.
+    """
+    import numpy as np
+
     report: dict[str, Any] = {"threshold": threshold, **_summary(sicn, gamma, threshold)}
     report["regions"] = {
         region_names[index]: _summary(sicn[owner == index], gamma[owner == index], threshold)
@@ -123,11 +161,11 @@ def mesh_quality(
     worst = np.argsort(sicn, kind="stable")[:WORST]
     report["worst"] = [
         {
-            "element": int(every[i]),
+            "element": int(numbers[i]),
             "region": region_names[int(owner[i])],
             "sicn": float(sicn[i]),
             "gamma": float(gamma[i]),
-            "centroid": cell_centroid(gmsh, int(every[i]), scale),
+            "centroid": centroid(int(i)),
         }
         for i in worst
     ]
