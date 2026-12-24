@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format follows
 - New module `omphys-chemistry` (ADR 0064, first part; not on PyPI yet): `python -m omphys_chemistry` reads a reaction mechanism with Cantera, once and outside any run, and writes the production rate of each species and, with `--heat`, the heat of reaction as a fragment of a model file. Irreversible and reversible Arrhenius reactions; other rate laws are refused by the name of the reaction. Rates, heat and derivatives agree with Cantera 3.2.0 within 4e-14. Running a model does not need Cantera (#418).
 - `electrostatics`: the force on dielectric bodies (ADR 0049). The new key `bodies` of a physics names groups of its regions, `bodies: {particle: [core, coat], rod: rod}`, and the run reports `maxwell_force_x`, `_y`, `_z` of each one among the region quantities, without a total. In an incompressible liquid the force includes the pressure the field sets up around the body. Where a body touches an electrode, the component across the contact is not reported, with a note (#421).
 - For module authors: `PhysicsInterface.bodies` says what a physics reports per body, and a formulation may define `scalar_quantities`, numbers computed after the solve and recorded with the region quantities (#421).
+- Heat and species carried by a flow, one way: the `advection` of `heat_transfer` and `species_transport` reads the velocity that `laminar_flow` solves, `velocity_x: {expression: velocity_x}`, in the same stationary step or in a later step, also with the flow on part of the regions (ADR 0063, #424).
+- Expressions read the components of another physics' vector fields as `<field>_<coordinate>`; a field, a global variable or a state variable with that very name keeps it (#424).
+- Example `examples/flow/heated_pipe` (#424).
 
 ### Changed
 
@@ -26,6 +29,7 @@ All notable changes to this project are documented here. The format follows
 - Geometry from shapes: a boundary could lose, without a word, the sides of a `union` that are aligned (coplanar or coaxial in 3D), or be given more than its side; the lost part got the natural condition. Every listed side now gets its faces, also when the aligned sides belong to different boundaries. **Check models with a `union` whose boundaries list aligned sides**: the run manifest gives the size of each boundary. Affects 1.0.0 to 1.1.0 (#425).
 - A boundary load given by an expression that is zero everywhere (`0*x*1[Pa/m]`) no longer fails with `IndexError` (#425).
 - CAD and STL selectors: a name in a list that matches nothing is refused; it was ignored (#425).
+- The `advection` of `heat_transfer` accepted a velocity that reads a field of another physics in the validation and refused it in the run (#424).
 
 ## [1.1.0] - 2026-12-24
 

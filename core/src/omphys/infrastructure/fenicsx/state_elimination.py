@@ -109,7 +109,7 @@ class _PointSystem:
         values = {v.name: g for v, g in zip(self.variables, guesses, strict=True)}
         self.rates: list[Any] = []
         for context, variables in carriers:
-            seen = {**context.global_fields, **context.fields, **fields}
+            seen = {**context.fields, **fields, **context.global_fields}
             for neighbour in neighbours:  # those the forms read by a predictor
                 for other in user_states(neighbour):
                     if not other.eliminated:

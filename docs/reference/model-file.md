@@ -2404,12 +2404,13 @@ share a boundary with a `prescribed_displacement` (a loaded roller): the load ac
 on the free components, and its part along the fixed ones goes to the reaction.
 
 For laminar flow (`laminar_flow`), the velocities, the pressures and the sources may
-vary in space; the coordinates of `pressure_point` are constants. The time is accepted by
-the format but only stationary steps are solved yet. See the
+vary in space and time; the coordinates and the pressure of `pressure_point` are constants. Other physics read its velocity by
+component (`velocity_x`, or `velocity_r` and `velocity_z` in axisymmetric models), one way. See the
 [theory page](../theory/laminar-flow.md).
 
-For species transport (`species_transport`), the boundary values, the velocity, the
-rate constants and the production may vary in space and time; the diffusivity of the
+For species transport (`species_transport`), the boundary values, the
+rate constants and the production may vary in space and time; the velocity also in the fields of
+other physics, not in the species' own concentration; the diffusivity of the
 `diffusion` source may vary in space and in solved fields (the `concentration`, which
 makes the problem nonlinear, or a field of another physics such as `temperature`), not
 in time. The material `diffusivity` is a constant, a table in one of those fields or an expression (ADR 0045).
@@ -2545,6 +2546,17 @@ earlier one (then held at that result); an adaptive `absolute_tolerance` must
 have the unit of at least one field of the step (it bounds the fields of its
 unit, the others are measured relative to their size). A warning, not an error: `coupling:` settings in a step solved
 by `monolithic`, which ignores them.
+
+A vector field of another physics is read by component, `<field>_<coordinate>`:
+`velocity_x`, `displacement_r`. A field with that very name comes first. The whole vector
+where a number is needed is refused. Conditions, sources and parameters that may read a
+field may read components; material properties, state variables, events and region integrals
+may not yet. When a stationary step has a flow and physics that read it, the flow is solved
+first; in a transient step, solve the flow in an earlier step. Give every component of an
+`advection`: one left out is zero, and `omphys validate` warns about it. With a flow of
+degree k, use a temperature or concentration of degree up to k - 1 (the defaults do): above
+it, the energy balance or a uniform concentration holds only to the discretisation error, and
+the run says so in a note.
 
 ## Co-simulation with another program
 

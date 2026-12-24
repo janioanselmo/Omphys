@@ -58,6 +58,7 @@ from omphys.domain.physics import (
     Severity,
     StateVariableSpec,
     ValuedSpecification,
+    vector_components,
 )
 from omphys.domain.results import (
     IntegralOperation,
@@ -653,14 +654,27 @@ class SimulationModel:
         return si_symbol(unit) or "1"
 
     def solvers_of(self, name: Identifier | str) -> tuple[Identifier, ...]:
-        """Labels of the physics that solve a field, in model order."""
+        """Labels of the physics that solve a field, in model order.
+
+        A name that no physics solves may be a component of a vector field
+        (``velocity_x``, ADR 0063): its solvers are those of the vector.
+        """
         wanted = str(name)
-        return tuple(
+        solvers = tuple(
             p.label
             for p in self.physics
             if any(str(v.name) == wanted for v in p.interface.variables)
             or any(str(s.name) == wanted and s.physics == p.label for s in self.state_variables)
         )
+        return solvers or tuple(
+            p.label
+            for p in self.physics
+            if any(str(c.name) == wanted for c in self._components_of(p))
+        )
+
+    def _components_of(self, setup: PhysicsSetup) -> tuple[FieldVariable, ...]:
+        """Components of the vector fields of a physics, along the model's coordinates."""
+        return vector_components(setup.interface.variables, self.geometry.space.coordinates)
 
     def own_fields(self, setup: PhysicsSetup) -> set[Identifier]:
         """Names a physics holds itself, never needs from another physics.
@@ -1348,6 +1362,9 @@ class SimulationModel:
         """Each field read from another physics is solved by exactly one (ADR 0018, rule 4)."""
         problems: list[Located] = []
         units = self._field_units()
+        for setup in self.physics:  # ADR 0063
+            for component in self._components_of(setup):
+                units.setdefault(component.name, component)
         reported: set[tuple[Identifier, Identifier, str]] = set()
         for need in self.field_needs():
             key = (need.physics, need.field, need.via)

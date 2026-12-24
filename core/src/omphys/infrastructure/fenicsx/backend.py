@@ -25,7 +25,7 @@ from omphys.application.ports.simulation import (
 )
 from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
-from omphys.domain.model import SimulationModel
+from omphys.domain.model import SimulationModel, SolvePlan
 from omphys.domain.physics import FieldRank, PhysicsSetup
 from omphys.domain.shared import Quantity
 from omphys.domain.study import (
@@ -55,6 +55,7 @@ from omphys.infrastructure.fenicsx.boundary_series import (
     Evaluate,
     output_instants,
 )
+from omphys.infrastructure.fenicsx.components import with_components
 from omphys.infrastructure.fenicsx.constraints import (
     PeriodicSpace,
     constrained_linear_problem,
@@ -431,7 +432,7 @@ class FenicsxSolverBackend:
                 first_file = len(files)
                 _step_started(study.name, number, len(study.steps), step, plan.groups)
                 solved: list[tuple[PhysicsSetup, Any, Any, int, Any, Any, Any, Any, Any]] = []
-                for cluster in clusters(plan):
+                for cluster in _in_solve_order(model, step, plan):
                     labels = [label for group in cluster for label in group]
                     events.update(physics=labels)
                     frozen = known_fields(model, states, labels)
@@ -2104,7 +2105,8 @@ def known_fields(
 
     What a physics solved now may read of the others (``FenicsxContext.fields``):
     results of earlier groups of the step and of earlier steps, held fixed. A
-    name solved by two physics is left out (the model refuses to read it).
+    name solved by two physics is left out (the model refuses to read it). The
+    components of a vector field are there too (``velocity_x``, ADR 0063).
     """
     found: dict[str, Any] = {}
     repeated: set[str] = set()
@@ -2129,6 +2131,28 @@ def known_fields(
         found[name] = function
     for name in repeated:
         del found[name]
+    return with_components(found, model.geometry.space.coordinates)
+
+
+def _in_solve_order(
+    model: SimulationModel, step: Step, plan: SolvePlan
+) -> list[list[tuple[str, ...]]]:
+    """Clusters of a step (:func:`clusters`), a physics with several fields on its own.
+
+    In a stationary step, groups that only depend one way give the same result
+    solved one after the other, each reading the results before it (ADR 0063); so
+    a cluster with a physics of several fields (a flow), which the coupled path
+    does not solve, is split into its groups. A transient step keeps the cluster:
+    the readers would see only the last instant.
+    """
+    found: list[list[tuple[str, ...]]] = []
+    for cluster in clusters(plan):
+        alone = any(
+            len(group) == 1 and has_several_fields(model.physics_setup(group[0]))
+            for group in cluster
+        )
+        split = alone and isinstance(step, Stationary)
+        found.extend([[group] for group in cluster] if split else [cluster])
     return found
 
 

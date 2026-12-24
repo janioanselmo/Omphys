@@ -548,7 +548,8 @@ def refuse_several_fields(setup: PhysicsSetup, where: str) -> None:
         names = ", ".join(str(v.name) for v in setup.interface.variables)
         msg = (
             f"physics {setup.label}: a physics with several fields ({names}) is not solved "
-            f"{where} yet; solve it on its own, in a stationary or transient step (ADR 0033)"
+            f"{where} yet; solve it on its own, in a stationary or transient step (ADR 0033): "
+            "a later step may read its fields (ADR 0063)"
         )
         raise SimulationError(msg)
 

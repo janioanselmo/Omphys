@@ -943,7 +943,7 @@ def bind_user_states(context: FenicsxContext, u: Any) -> list[UserStateVariable]
                 if key not in others and key != variable.name
             }
         )
-        variable.bind(u, {**context.global_fields, **context.fields, **others})
+        variable.bind(u, {**context.fields, **context.global_fields, **others})
     return variables
 
 

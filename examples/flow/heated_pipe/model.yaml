@@ -1,0 +1,41 @@
+# Water heated in a pipe, carried by a velocity that is solved: see README.md
+schema_version: 1
+name: heated_pipe
+geometry:
+  space: 2d_axisymmetric
+  regions: [water]
+  boundaries: [inlet, outlet, wall]
+  source:
+    primitive: rectangle
+    size: [5 mm, 100 mm]          # radius, length
+    sides: {inlet: ymin, outlet: ymax, wall: xmax}
+mesh: {max_size: 0.7 mm}
+materials:
+  water:
+    regions: water
+    properties:
+      density: 1000 kg/m^3
+      dynamic_viscosity: 1 mPa*s
+      thermal_conductivity: 0.6 W/(m*K)
+      heat_capacity: 4180 J/(kg*K)
+physics:
+  flow:
+    type: laminar_flow
+    boundary_conditions:
+      - {type: outlet, boundaries: inlet, pressure: 0.016 Pa}   # 8 mu U L / R^2: U = 0.5 mm/s
+      - {type: outlet, boundaries: outlet}
+      - {type: wall, boundaries: wall}
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: inlet, temperature: 20 degC}
+      - {type: heat_flux, boundaries: wall, heat_flux: 100 W/m^2}
+    sources:
+      - type: advection           # the velocity of the flow, one component each
+        velocity_r: {expression: velocity_r}
+        velocity_z: {expression: velocity_z}
+studies:
+  main: {steps: [{type: stationary}]}       # the flow first, then the temperature
+probes:
+  axis: {point: [0 mm, 80 mm]}
+  at_wall: {point: [5 mm, 80 mm]}

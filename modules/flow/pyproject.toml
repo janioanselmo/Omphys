@@ -19,7 +19,7 @@ authors = [
 ]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "fluid dynamics", "laminar flow", "navier-stokes", "stokes"]
 classifiers = [
-    # A preview: released in lockstep with the engine (scripts/release.py), no coupling yet.
+    # A preview: released in lockstep with the engine (scripts/release.py), coupling one way only.
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",

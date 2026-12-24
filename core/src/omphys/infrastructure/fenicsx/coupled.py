@@ -147,6 +147,7 @@ from omphys.infrastructure.fenicsx.boundary_series import (
     BoundarySeries,
     output_instants,
 )
+from omphys.infrastructure.fenicsx.components import with_components
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -1160,7 +1161,9 @@ def solve_cluster(
                 shared.extend(user_states(other.context))
     placeholders = {m.field_name: m.placeholder for m in members.values()}
     for member in members.values():
-        member.context.fields = _others(placeholders, member.field_name, frozen)
+        member.context.fields = _others(
+            with_components(placeholders, member.context.coordinates), member.field_name, frozen
+        )
         try:
             member.build()
         except SimulationError as error:
@@ -1176,7 +1179,9 @@ def solve_cluster(
             member.forms.L = elimination.replace(member.forms.L)
             if member.terms is not None:
                 member.terms.form = elimination.replace(member.terms.form)
-        member.context.fields = _others(real, member.field_name, frozen)
+        member.context.fields = _others(
+            with_components(real, member.context.coordinates), member.field_name, frozen
+        )
         if member.storage is not None and member.label not in nonlinear_storage:
             nonlinear_storage.append(member.label)
     if elimination is not None:  # from here on, of the members' own functions

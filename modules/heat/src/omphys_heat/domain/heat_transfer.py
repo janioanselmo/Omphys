@@ -31,7 +31,8 @@ The ``advection`` source (ADR 0040) carries the heat with a prescribed velocity,
 whose components are named after the coordinates of the model's space
 (``velocity_x``, ``velocity_y``, ``velocity_z``; ``velocity_r`` and ``velocity_z`` on
 ``2d_axisymmetric`` models); components not given are zero. A component may be an
-expression in space and time or read another physics' field, never the temperature.
+expression in space and time or read another physics' field, never the temperature;
+the velocity of a flow is read by component, ``{expression: velocity_x}`` (ADR 0063).
 It is stabilised by the streamline-upwind Petrov-Galerkin method (SUPG), on by
 default (``streamline_stabilization`` :data:`DEFAULT_STREAMLINE_STABILIZATION`, as
 in ``species_transport``), and off by default in a transient step whose velocity
@@ -56,7 +57,9 @@ from omphys.domain.physics import (
     PhysicsInterface,
     PhysicsSetup,
     Placement,
+    Severity,
     SourceType,
+    components_read,
 )
 from omphys.domain.shared import Identifier, Quantity
 from omphys_heat.domain.surface_to_surface import (
@@ -128,6 +131,30 @@ def advection_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
                     f"advection: {name} may not depend on the temperature it carries",
                     ("sources", index, name),
                 )
+
+
+def _partly_read(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Warn when the advection reads some components of a vector field and leaves others out."""
+    for index, source in enumerate(setup.sources):
+        if str(source.type) != "advection":
+            continue
+        given = {c: f"velocity_{c}" for c in space.coordinates}
+        given = {c: name for c, name in given.items() if name in source.parameters}
+        read = components_read(
+            {c: source.parameters.value(name) for c, name in given.items()}, setup.other_fields
+        )
+        missing = [c for c in space.coordinates if c not in given]
+        if read is None or not missing:
+            continue
+        field = read[0].name
+        yield Finding(
+            f"advection reads {field} along {', '.join(read[1])} only: "
+            f"{', '.join(f'velocity_{c}' for c in missing)} not given, taken as zero; "
+            f"give {', '.join(f'velocity_{c}: {{expression: {field}_{c}}}' for c in missing)}, "
+            "or 0 m/s if that is meant",
+            ("sources", index),
+            Severity.WARNING,
+        )
 
 
 HEAT_TRANSFER = PhysicsInterface(
@@ -352,5 +379,5 @@ HEAT_TRANSFER = PhysicsInterface(
             "Patches, view factors and cache of surface-to-surface radiation (ADR 0022).",
         ),
     ),
-    rules=(surface_to_surface_rules, advection_rules),
+    rules=(surface_to_surface_rules, advection_rules, _partly_read),
 )

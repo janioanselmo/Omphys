@@ -60,6 +60,15 @@ value per cell): :math:`\tau` only scales the stabilisation, the method stays
 consistent, and the mass matrix of a transient step stays constant. The SUPG terms
 share one quadrature degree (:mod:`omphys.infrastructure.fenicsx.streamline`).
 
+**A velocity solved by a flow** (ADR 0063) is divergence-free only against the
+polynomials of its pressure, of degree :math:`k - 1` for a velocity of degree
+:math:`k`. The conservative form keeps the molar balance exact at any degree, and a
+uniform concentration exactly up to degree :math:`k - 1` (the defaults, P1 on
+P2-P1); above it the discrete divergence acts as a small source and sink, and the run
+says so in a note. For the same reason the strong residual of SUPG leaves out
+:math:`(\nabla \cdot \mathbf{u}) c` when the velocity is read whole from a
+divergence-free field: it is zero for the exact velocity.
+
 **Nonlinear kinetics.** A ``power_law_reaction`` or ``michaelis_menten``
 source adds :math:`\int_\Omega r(c) \, v \, dx` to
 :meth:`SpeciesFenicsxFormulation.nonlinear`, with
@@ -131,7 +140,9 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
     StreamlineTest,
+    divergence_note,
     streamline_test,
+    velocity_read,
 )
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
 from omphys.infrastructure.fenicsx.user_state import exchange_measure, reaction_measure
@@ -159,13 +170,19 @@ def _timed(*values: ParameterValue) -> bool:
 
 @dataclass(slots=True)
 class _Advection:
-    """The advection source of a setup, in UFL: velocity, divergence, regions and SUPG factor."""
+    """The advection source of a setup, in UFL: velocity, divergence, regions and SUPG factor.
+
+    ``divergence`` is ``None`` for a velocity read whole from a field whose equations
+    make it divergence-free (ADR 0063); ``given`` holds the components as the model
+    gives them, by coordinate.
+    """
 
     velocity: Any
     divergence: Any
     regions: tuple[Identifier, ...]
     factor: float
     timed: bool
+    given: dict[str, ParameterValue]
 
 
 class SpeciesFenicsxFormulation:
@@ -255,6 +272,11 @@ class SpeciesFenicsxFormulation:
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
                 rhs += test.tested(context, production, shared)
+        if advection is not None:
+            kept = "a uniform concentration is kept only to the discretisation error"
+            degree = self.element_degree(context)
+            if note := divergence_note(context, setup, advection.given, degree, kept):
+                context.notes.append(note)
         if test is not None:
             a, rhs = test.shared(context, a), test.shared(context, rhs)
         return LinearForms(field_name(setup), space, a, rhs, bcs)
@@ -565,7 +587,7 @@ class SpeciesFenicsxFormulation:
         diffusivity = self.diffusivity(context, setup, c if dependent else None)
         parts = [
             c,
-            ufl.dot(advection.velocity, ufl.grad(c)) + advection.divergence * c,
+            _transport_residual(advection, c),
             _diffusive_residual(context, diffusivity, c),
         ]
         for source in setup.sources:
@@ -621,8 +643,7 @@ class SpeciesFenicsxFormulation:
         if advection is None or test is None:
             return terms
         if advection.timed == timed:  # the transport part of the strong residual
-            u = advection.velocity
-            residual = ufl.dot(u, ufl.grad(c)) + advection.divergence * c
+            residual = _transport_residual(advection, c)
             if not self.concentration_dependent(context, setup):  # else in :meth:`nonlinear`
                 diffusivity = self.diffusivity(context, setup, None)
                 residual = residual + _diffusive_residual(context, diffusivity, c)
@@ -682,8 +703,13 @@ class SpeciesFenicsxFormulation:
             for value in values
         ]
         velocity = ufl.as_vector(components)
-        divergence = ufl.div(velocity)
-        if context.axisymmetric:  # div u = (1/r) d(r u_r)/dr + du_z/dz
+        divergence: Any = None
+        components_given = {c: v for c, v in zip(names, values, strict=True) if v is not None}
+        read = velocity_read(context, setup, components_given)
+        solenoidal = read is not None and read[0].divergence_free and len(read[1]) == len(names)
+        if not solenoidal:
+            divergence = ufl.div(velocity)
+        if not solenoidal and context.axisymmetric:  # div u = (1/r) d(r u_r)/dr + du_z/dz
             divergence = divergence + components[0] / context.radius
         timed = _timed(*(value for value in values if value is not None))
         if "streamline_stabilization" in p:
@@ -699,6 +725,7 @@ class SpeciesFenicsxFormulation:
             tuple(source.regions) or context.regions(),
             factor,
             timed,
+            components_given,
         )
 
 
@@ -736,6 +763,18 @@ def _self_produced(setup: PhysicsSetup, source: Source) -> bool:
     """Whether a ``species_source``'s production reads the species' own concentration."""
     value = source.parameters.value("production_rate")
     return isinstance(value, Expression) and field_name(setup) in value.fields
+
+
+def _transport_residual(advection: _Advection, c: Any) -> Any:
+    """Advective part of the strong residual, ``u . grad c + (div u) c``, in mol/(m^3*s).
+
+    Without the divergence of a velocity that is divergence-free: the one of its finite
+    elements is a discretisation error, which SUPG would turn into a source (ADR 0063).
+    """
+    import ufl
+
+    residual = ufl.dot(advection.velocity, ufl.grad(c))
+    return residual if advection.divergence is None else residual + advection.divergence * c
 
 
 def _diffusive_residual(context: FenicsxContext, diffusivity: Any, c: Any) -> Any:
