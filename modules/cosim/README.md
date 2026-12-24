@@ -36,7 +36,7 @@ The conditions read `T_fluid` like any other field, for example
 Written: the solved field (`field: temperature`) or a boundary flow, outward positive, per
 unit of area (`density: true`, for a consistent mapping) or per node (`nodal: true`, for a
 conservative one). Vectors (displacement, traction, force) are exchanged with `vector: true`.
-Only one physics is solved in the co-simulated step, without inertia.
+Only one physics is solved in the co-simulated step; a solid may have inertia.
 
 How to use it, step by step: `docs/how-to/co-simulate-with-precice.md`. Examples:
 `examples/cosim/two_slabs` and `examples/cosim/stirred_tank`, the latter with a small Python

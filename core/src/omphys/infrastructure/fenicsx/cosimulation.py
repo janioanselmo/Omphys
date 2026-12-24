@@ -99,7 +99,8 @@ class TimeWindowParticipant(Protocol):
         conditions of the solve. The residual's functions and constants are those of the
         last solve, so after a step it gives the consistent flow through a boundary (see
         :mod:`~omphys.infrastructure.fenicsx.reaction`): with the theta scheme, that of
-        the instant ``now - (1 - theta) dt``.
+        the instant ``now - (1 - theta) dt``. With inertia it is the balance of ``now``,
+        inertia and damping included.
         """
         ...
 
@@ -301,6 +302,7 @@ class WindowMarch:
         instants: Sequence[float],
         fixed_step: float | None,
         counters: Sequence[tuple[Any, Mapping[str, str | None]]],
+        motion: Any = None,
     ) -> Any:
         """Take what the march works on; return the stepper it must use.
 
@@ -313,6 +315,9 @@ class WindowMarch:
         counters : sequence
             ``(object, {attribute: name})`` of the counts of work done, put back when a
             window is repeated; what is taken off adds up under ``name`` in the report.
+        motion : optional
+            For a physics with inertia, what the march carries besides ``state``, with the
+            ``snapshot`` and ``restore`` of a state variable.
         """
         times = step.span.times
         self._times = times
@@ -325,10 +330,13 @@ class WindowMarch:
         self._write = write
         self._observe = observe
         self._counters = list(counters)
+        if motion is not None:
+            self._variables.append(motion)
         if self._watch is not None:
             self._watch(times[0], state)
         label = str(self._context.setup.label)
-        self.participant.bind({label: stepper.residual}, {label: stepper.bcs})
+        residual = stepper.residual if motion is None else stepper.balance
+        self.participant.bind({label: residual}, {label: stepper.bcs})
         return _ReadingSteps(self, stepper, fixed_step)  # not kept: it refers to the march
 
     def __enter__(self) -> WindowMarch:
@@ -348,6 +356,7 @@ class WindowMarch:
         self._write = self._observe = self._watch = None
         self._state = self._controller = None
         self._counters = []
+        self._variables = []
         self._pending.clear()
 
     def follow(self, controller: StepController) -> None:
@@ -356,11 +365,11 @@ class WindowMarch:
 
     # ------------------------------------------------------------ marching
 
-    def march(self, stepper: Any, theta: float, startup: int) -> None:
+    def march(self, stepper: Any, theta: float | None = None, startup: int = 0) -> None:
         """March the span with fixed steps, cut at the ends of the windows.
 
         ``stepper`` is the one :meth:`attach` returned. ``startup`` steps are taken as
-        two backward Euler halves (Crank-Nicolson).
+        two backward Euler halves (Crank-Nicolson). ``theta`` is ``None`` with inertia.
         """
         now = self._times[0]
         while now < self._times[-1]:
@@ -571,6 +580,8 @@ class _ReadingSteps:
         self._march.read(new_time, dt)
         if self._fixed_step is not None:
             solved = self._stepper.advance(new_time, self._fixed_step)
+        elif theta is None:
+            solved = self._stepper.advance(new_time, dt)
         else:
             solved = self._stepper.advance(new_time, dt, theta)
         self._march.participant.after_solve(new_time, dt)
