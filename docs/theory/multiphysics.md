@@ -280,6 +280,25 @@ on later). `joule_power` is then the cycle-mean power, $D$ times $\sum V I$.
 $T(r) = T_s + D \sigma (U/L)^2 (R^2 - r^2)/(4k)$, to 1e-9 K, and the power to
 1e-9, for $D$ = 0.1 (as `100 us * 1 kHz`), 0.25 (an expression in $t$) and 1.
 
+**Contacts** (ADR 0020). An electrical contact between the regions $a$ and $b$ dissipates
+$q_c = g_c (V_a - V_b)^2 = J_n^2 R_c$ (W/m²) on its interface $\Gamma$. The coupling adds
+half of it to each side,
+
+```{math}
+-\int_\Gamma D \, q_c \, \tfrac{1}{2} (v_a + v_b) \, \mathrm{d}S .
+```
+
+With a continuous temperature $v_a = v_b$, and how the heat is split does not matter. With
+a thermal contact resistance $R_{th}$ on the same interface it does: the heat balances of
+the two sides are $q_a + q_c/2 = (T_a - T_b)/R_{th} = q_b - q_c/2$, with $q_a$ the flux
+reaching the interface in $a$ and $q_b$ the flux leaving it in $b$. Half and half is an
+assumption: it is what a uniform thin film heated through its thickness gives, and what
+two like materials give by symmetry; a joint of unlike materials may differ.
+
+A field broken by a contact is solved, inside the segregated iteration, as its own block
+system of continuity groups; the state iterated is the broken field on the whole mesh.
+A monolithic group with such a field is refused.
+
 ## Verification
 
 All checks run serial and with `mpirun -n 2` (same numbers and iterations),
@@ -297,6 +316,9 @@ in `modules/multiphysics/tests/integration/`.
 | Coupled MMS in space (2D, σ(T) and Joule, sources as expressions), both strategies | P1 rate 1.99, P2 rate 3.11 (pointwise); 5 sweeps or 4 Newton iterations per solve |
 | Coupled MMS in time (1D, P2, quasi-static electric in each heat step), both strategies | backward Euler 0.98, Crank-Nicolson 2.08; 4 to 5 sweeps or 2 Newton iterations per step |
 | Energy balance at every time step (1D, P1, σ(T), convection at both ends, no fixed temperature): ρc_p ∫∂T/∂t = Joule input − losses, each term integrated from the nodal fields | closes to 3e-13 of the Joule power at every step, backward Euler and Crank-Nicolson, both strategies |
+| Bar, contact, bar (1D, P2), R_c = 1e-5 Ω·m², R_th = 2e-3 m²·K/W or none on the same interface: temperatures of the two sides from each side's heat balance (rises 0.0721 K and 0.2434 K; 0.0911 K without R_th) | exact (probes 1 nm from the joint to 1e-4 K, inside a bar to 1e-9 K); heat that leaves = U I to 1e-10 |
+| The same bars, insulated, transient: heat stored = U I t | to 1e-9, backward Euler and Crank-Nicolson |
+| MMS, 2D, both fields with a jump, the contact's heat on the interface (h = 0.2 to 0.05 m), L2 | T: P1 rates 1.48, 1.95; P2 3.65, 3.40. V: P1 1.87, 1.96; P2 2.89, 2.84 |
 | σ(T) without coupling, one step and two steps (field held) | series conductance closed form to 1e-6 |
 
 Example: [`examples/multiphysics/joule_wire`](https://github.com/janioanselmo/Omphys/tree/main/examples/multiphysics/joule_wire)
