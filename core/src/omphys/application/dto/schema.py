@@ -44,7 +44,8 @@ class OneOrList:
     The Pydantic schema already reads a lone string as a one-item list (a
     ``BeforeValidator``); this marker makes the JSON Schema say so too, so that
     editors accept ``regions: plate`` as the validation does. Constraints of
-    the list (``minItems``) are kept on the list branch.
+    the list (``minItems``) are kept on the list branch; what the names are
+    (:func:`picks`) holds for both.
     """
 
     @classmethod
@@ -52,7 +53,9 @@ class OneOrList:
         cls, schema: CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
         """Return ``anyOf`` a string and the list's own schema."""
-        return {"anyOf": [{"type": "string"}, handler(schema)]}
+        listed = handler(schema)
+        said = {key: listed.pop(key) for key in ("x-omphys-picks",) if key in listed}
+        return {"anyOf": [{"type": "string"}, listed], **said}
 
 
 NameList = Annotated[list[str], BeforeValidator(_as_list), OneOrList]
@@ -546,7 +549,9 @@ class PhysicsDoc(_Strict):
     damping: DampingDoc | None = None
     options: dict[str, StrictBool | StrictStr] = Field(default_factory=dict)
     parameters: dict[str, ParameterValueDoc] = Field(default_factory=dict)
-    bodies: dict[str, NameList] = Field(default_factory=dict, json_schema_extra=picks("regions"))
+    bodies: dict[str, Annotated[NameList, Field(json_schema_extra=picks("regions"))]] = Field(
+        default_factory=dict
+    )
 
 
 # --------------------------------------------------------------------------- couplings
