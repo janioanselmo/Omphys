@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "omphys-chemistry"
+version = "1.1.0"
+description = "Omphys coupling module: reaction mechanisms written as species and heat sources."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Jânio Anselmo" },
+  { name = "Afrânio de Castro Antônio Júnior" },
+  { name = "Thiago Anselmo" },
+  { name = "Guilherme Brasil Pintarelli" },
+  { name = "Daniela Ota Hisayasu Suzuki" },
+]
+keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "chemistry", "chemical kinetics", "reaction mechanism"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    # Not on PyPI yet: the author registers the name first (docs/how-to/make-a-release.md).
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Typing :: Typed",
+]
+dependencies = ["omphys>=1.1,<2", "typer>=0.15"]
+
+# Only the command that reads a mechanism needs Cantera (BSD-3-Clause); a run never does
+# (ADR 0064).
+[project.optional-dependencies]
+cantera = ["cantera>=3.2"]
+
+# This line is what makes the module visible to the core (ADR 0008). There is no coupling to
+# publish yet: the command writes sources that the species and heat modules already have.
+[project.entry-points."omphys.modules"]
+chemistry = "omphys_chemistry.manifest:MANIFEST"
+
+[project.urls]
+Homepage = "https://github.com/janioanselmo/Omphys"
+Documentation = "https://janioanselmo.github.io/Omphys/"
+Source = "https://github.com/janioanselmo/Omphys"
+Issues = "https://github.com/janioanselmo/Omphys/issues"
+Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/omphys_chemistry"]
