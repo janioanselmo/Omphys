@@ -103,6 +103,10 @@ def _coefficient(t: float, y: Any) -> Any:
 
 History = Callable[[float, Any], Any]
 
+RECORDED = (
+    "temperature", "electric_potential", "cure", "displacement", "velocity", "acceleration",
+)  # fmt: skip
+
 CONDITIONS: dict[str, tuple[str, dict[str, tuple[str, History]]]] = {
     "neumann": (
         "{type: heat_flux, boundaries: left, heat_flux: "
@@ -165,7 +169,10 @@ class Loopback:
         for name, external in self.external.items():
             dofs = self.dofs[name]
             y = external.function.function_space.tabulate_dof_coordinates()[dofs, 1]
-            wrong = 1.0 + 0.1 * (self.repeats - self.iteration)  # right in the last iteration
+            # Right in the last iteration; before it, wrong by an error that grows from the
+            # start of the window: what was accepted there does not jump.
+            passed = (t - self.begin) / self.window if self.window else 0.0
+            wrong = 1.0 + 0.1 * (self.repeats - self.iteration) * passed
             external.function.x.array[dofs] = self.histories[name](t, y) * wrong
 
     def max_step(self, now: float) -> float:
@@ -274,7 +281,8 @@ def _co_simulated(
         parameter: Expression.parse(name).with_external(shared.external)
         for parameter, name in names.items()
     }
-    condition = replace(first, parameters=Parameters.of(values))
+    kept = {str(name): value for name, value in first.parameters.given}
+    condition = replace(first, parameters=Parameters.of({**kept, **values}))
     changed = replace(setup, boundary_conditions=(condition, *others))
     return replace(model, physics=(changed,), co_simulation=shared)
 
@@ -298,8 +306,9 @@ def _solve(model: SimulationModel, mesh: Any, out: Path, monkeypatch: pytest.Mon
     plain = backend.FieldOutput.write
 
     def write(self: Any, function: Any, time: float = 0.0) -> None:
-        if function.name in ("temperature", "electric_potential", "cure"):
-            owned = function.function_space.dofmap.index_map.size_local
+        if function.name in RECORDED:
+            space = function.function_space
+            owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
             times.append(time)
             values.append(function.x.array[:owned].copy())
         plain(self, function, time)
@@ -528,6 +537,152 @@ studies:
         assert _difference(read, built_in) < ROUND_OFF
 
 
+BLOCK = """\
+schema_version: 1
+name: block
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [10 mm, 10 mm]
+    sides: {{left: xmin, right: xmax, bottom: ymin, top: ymax}}
+mesh: {{max_size: 2.5 mm}}
+materials:
+  m:
+    regions: plate
+    properties: {{youngs_modulus: 1 kPa, poissons_ratio: 0.3, density: 1000 kg/m^3}}
+physics:
+  solid:
+    type: solid_mechanics
+    dynamics: dynamic
+    options: {{material_model: {material}}}
+    damping: {{rayleigh: {{mass: 2 1/s, stiffness: 1e-4 s}}}}
+    boundary_conditions:
+      - {condition}
+      - {{type: fixed, boundaries: right}}
+studies:
+  main:
+    steps:
+      - {{type: transient, span: {{end: 40 ms, step: 2.5 ms}}{options}}}
+output: {{acceleration: true}}
+"""
+
+MOVES: dict[str, tuple[str, dict[str, tuple[str, History]]]] = {
+    "traction": (
+        "{type: traction, boundaries: left, "
+        'traction_x: {expression: "800[Pa/s]*t*(1 + y/10[mm])"}}',
+        {"traction_x": ("Pa", lambda t, y: 800 * t * (1 + y / 0.01))},
+    ),
+    "displacement": (
+        "{type: prescribed_displacement, boundaries: left, displacement_y: 0 mm, "
+        'displacement_x: {expression: "0.2[mm]*sin(150*t/1[s])*(1 + y/10[mm])"}}',
+        {"displacement_x": ("m", lambda t, y: 2e-4 * math.sin(150 * t) * (1 + y / 0.01))},
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", list(MOVES))
+@pytest.mark.parametrize(
+    ("material", "options"),
+    [
+        ("linear_elastic", ""),
+        ("linear_elastic", ", spectral_radius: 1"),
+        ("linear_elastic", ", adaptive: {tolerance: 1e-3, absolute_tolerance: 1 um}"),
+        ("neo_hookean", ""),
+        ("neo_hookean", ", adaptive: {tolerance: 1e-3, absolute_tolerance: 1 um}"),
+    ],
+    ids=["linear", "linear-newmark", "linear-adaptive", "newton", "newton-adaptive"],
+)
+def test_solid_with_inertia(
+    kind: str,
+    material: str,
+    options: str,
+    shared_dir: Path,
+    publish: Callable[[Loopback], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Generalized-alpha in windows: the built-in condition, and repeats bit for bit.
+
+    Generalized-alpha takes the loads inside the step, where an external field is the line
+    between its two ends: the traction is linear in time, so that both agree. A
+    prescribed displacement is taken at the end of the step and may vary in any way.
+    The displacement, the velocity, the acceleration and the energies of every instant are
+    compared, and the reactions; the windows hold two steps, so that half of the instants
+    are written with the loads already at the next one.
+    """
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx import transient
+
+    pytest.importorskip("omphys_solid")
+    if material == "linear_elastic" and "adaptive" in options:
+        # The linear stepper keeps the matrix of a step that differs from the new one by
+        # rounding only; a repeated window may keep another, and differ by rounding too.
+        monkeypatch.setattr(transient, "_SAME_STEP", 0.0)
+    condition, reads = MOVES[kind]
+    text = BLOCK.format(condition=condition, material=material, options=options)
+    model, mesh = _model(shared_dir, text)
+    model = replace(model, output=replace(model.output, boundary_series=True))
+    built_in = _solve(model, mesh, shared_dir / "a", monkeypatch)
+    shared = _co_simulated(model, reads, "solid")
+    runs = []
+    for name, repeats in (("b", 0), ("c", 2)):
+        publish(Loopback(_named(reads), 5e-3, 0.04, repeats, implicit=repeats > 0, label="solid"))
+        runs.append(_solve(shared, mesh, shared_dir / name, monkeypatch))
+    straight, repeated = runs
+    assert len(built_in.times) == 3 * 17
+    difference = _difference(straight, built_in)
+    print(f"{kind}, {material}{options}: relative difference {difference:.1e}")
+    assert difference < 1e-9
+    for key in ("time_steps", "time_steps_rejected", "newton_iterations"):
+        assert straight.info.get(key) == repeated.info.get(key), key
+        if "adaptive" not in options:
+            assert straight.info.get(key) == built_in.info.get(key), key
+    assert _difference(repeated, straight) <= (0.0 if MPI.COMM_WORLD.size == 1 else 1e-9)
+    allowed = 0.0 if MPI.COMM_WORLD.size == 1 else 1e-9
+    for run, limit in ((straight, 1e-7), (repeated, allowed)):
+        others = (built_in if run is straight else straight).result.boundary_series
+        assert len(run.result.boundary_series) == len(others) > 0
+        largest = max(abs(v) for s in others for v in s.values)
+        for one, other in zip(run.result.boundary_series, others, strict=True):
+            assert (one.name, one.boundary) == (other.name, other.boundary)
+            assert len(one.values) == 16
+            assert one.values == pytest.approx(other.values, rel=0, abs=limit * largest)
+    [ours], [theirs] = (r.info["dynamics"] for r in (repeated, straight))
+    if MPI.COMM_WORLD.size == 1:
+        assert ours["energies"] == theirs["energies"]
+    entry = repeated.info["co_simulation"]
+    assert (entry["windows"], entry["iterations"], entry["iterations_max"]) == (8, 24, 3)
+
+
+def test_adaptive_solid_whose_boundary_changes_velocity_at_every_window(
+    shared_dir: Path, publish: Callable[[Loopback], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A displacement that is one line per window: its velocity jumps where windows meet.
+
+    The error estimate falls with the step there too, so the march goes on, with short
+    steps after each jump. (A jump of the displacement itself would stop it.)
+    """
+    pytest.importorskip("omphys_solid")
+    condition, reads = MOVES["displacement"]
+    options = ", adaptive: {tolerance: 1e-3, absolute_tolerance: 1 um}"
+    text = BLOCK.format(condition=condition, material="linear_elastic", options=options)
+    model, mesh = _model(shared_dir, text)
+
+    def line(t: float, y: Any) -> Any:
+        number = math.floor(t / 5e-3 + 1e-9)
+        part = t / 5e-3 - number
+        first, second = (2e-4 * math.sin(150 * n * 5e-3) for n in (number, number + 1))
+        return ((1 - part) * first + part * second) * (1 + y / 0.01)
+
+    publish(Loopback({"displacement_x_in": line}, 5e-3, 0.04, 2, implicit=True, label="solid"))
+    run = _solve(_co_simulated(model, reads, "solid"), mesh, shared_dir / "a", monkeypatch)
+    assert run.info["co_simulation"]["windows"] == 8
+    assert 0 < run.info["time_steps_rejected"] < run.info["time_steps"] < 1000
+
+
 @pytest.mark.parametrize(
     ("participant", "message"),
     [
@@ -639,7 +794,7 @@ state_variables:
     physics: heat
     rate: "20[1/s]*((temperature - 300[K])/1[K] - cure)"
     initial: 0
-    coupling: {coupling}
+    coupling: {coupling}{degree}
 """
 
 
@@ -660,18 +815,32 @@ def test_a_repeated_window_does_not_count_in_the_balance_of_an_exchange(
     publish: Callable[[Loopback], None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The warning of an exchange that is not conserved (ADR 0042) sees accepted windows only."""
+    """The warning of an exchange that is not conserved (ADR 0042) sees accepted windows only.
+
+    Explicit: the balance of the last steps. Implicit: the part lost because the variable is
+    kept at nodes, here one per cell under a P2 temperature and a rate that is not linear, so
+    that there is something to count twice.
+    """
     from mpi4py import MPI
 
     from omphys.infrastructure.fenicsx.user_state import UserStateVariable
 
     allowed = 0.0 if MPI.COMM_WORLD.size == 1 else 1e-9
     condition, reads = CONDITIONS["neumann"]
+    eliminated = coupling == "implicit"
+    extra = EXCHANGE.format(coupling=coupling, degree="\n    degree: 0" if eliminated else "")
+    if eliminated:
+        linear, squared = (
+            "((temperature - 300[K])/1[K] - cure)",
+            "(((temperature - 300[K])/10[K])^2 - cure)",
+        )
+        assert linear in extra
+        extra = extra.replace(linear, squared)
     text = PLATE.format(
         name="exchange",
         condition=condition,
         other=COOLED,
-        extra=EXCHANGE.format(coupling=coupling),
+        extra=extra,
         scheme=scheme,
         adaptive=", adaptive: {tolerance: 1e-3}" if adaptive else "",
     )
@@ -681,7 +850,9 @@ def test_a_repeated_window_does_not_count_in_the_balance_of_an_exchange(
     plain = UserStateVariable.finish
 
     def finish(self: Any) -> None:
-        balances.append((self.unbalanced.copy(), self.worst, self.largest, self.startup))
+        assert self.eliminated is eliminated
+        gained = self.defect if eliminated else self.unbalanced.copy()
+        balances.append((gained, self.worst, self.largest, self.startup))
         plain(self)
 
     monkeypatch.setattr(UserStateVariable, "finish", finish)
@@ -692,7 +863,8 @@ def test_a_repeated_window_does_not_count_in_the_balance_of_an_exchange(
         warned.append([n for n in run.info.get("notes", ()) if "not conserved" in n])
     assert len(warned[0]) == 1
     assert warned[1] == warned[0]
+    assert all(worst > 1e-6 * largest for _, worst, largest, _ in balances)
     (gained, *straight), (gained_again, *repeated) = balances
     assert gained_again == pytest.approx(gained, rel=allowed, abs=allowed)
     assert repeated == pytest.approx(straight, rel=allowed, abs=allowed)
-    assert straight[-1] == 0  # the start-up steps were taken once
+    assert eliminated or straight[-1] == 0  # the start-up steps were taken once

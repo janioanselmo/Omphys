@@ -487,6 +487,49 @@ The package `modules/cosim` gives the type `precice`, and the model file the blo
   second half alone, as at first, left the water of `stirred_tank` 0.056 K from the exact
   solution instead of 0.019 K.
 
+### PR 5, 2026-12-23: solids with inertia
+
+`WindowMarch` also drives the generalized-alpha marches (ADR 0028), linear and Newton, with
+fixed and adaptive steps.
+
+1. **Checkpoint.** A window that is solved again needs $u$, $\dot u$, $\ddot u$ and the running
+   totals of the energy balance. Velocity, acceleration and totals become one more state
+   variable of the march, so the outputs of a step also see its own.
+2. **Data read.** Nothing new: the loads are evaluated at $t_{n+1-\alpha_f}$ and the prescribed
+   values at $t_{n+1}$, by the time constant that the external fields already follow. Inside
+   a step an external field is the line between its two ends, so a load read from outside is of
+   second order in the step.
+3. **Force written:** the balance of the interface nodes at the end of the step,
+   $r_{n+1} = M \tilde a_{n+1} + C v_{n+1} + K u_{n+1} - F(t_{n+1})$, and not that of
+   $t_{n+1-\alpha_f}$: a partner with another time scheme expects the force of the end of the
+   window. The acceleration of generalized-alpha follows that of the instant
+   $t_{n+1} - (\alpha_f - \alpha_m) \Delta t$, so the force takes
+   $\tilde a_{n+1} = a_{n+1} + (\alpha_f - \alpha_m)(a_{n+1} - a_n)$, of second order at
+   $t_{n+1}$. For a linear solid with $\rho_\infty = 1$ ($\alpha_m = \alpha_f$) the mean of two
+   such balances is the balance the scheme solves, so two halves give the discrete problem of
+   the whole. Otherwise they differ by terms of second order in the step, like the scheme's
+   own error.
+4. **Tests:** the loopback participant against the built-in condition, with repeated windows
+   bit for bit; two halves of a bar of two materials, pulled by a varying traction, against
+   one run of the whole on the same mesh.
+   Results: the loopback agrees with the built-in condition to 3e-12 (fixed and adaptive
+   steps, linear and neo-Hookean). Two halves against the whole, relative to the largest
+   displacement: 1.4e-11 for the linear bar with $\rho_\infty = 1$, with one and two
+   processes each; with $\rho_\infty = 0.8$, 1.5e-4, 4.7e-5 and 1.3e-5 for steps of 5, 2.5
+   and 1.25 ms (orders 1.69 and 1.83, tending to 2; without the correction of item 3 it was
+   1.2e-3 at 5 ms); for a Saint Venant-Kirchhoff bar with $\rho_\infty = 1$, 1.8e-5,
+   4.4e-6 and 1.1e-6 for the three steps (order 2). With 1.25 ms the first window moves the
+   interface by some 1e-11 m, close to round-off: Newton's method there needs an absolute
+   tolerance, and the coupling an absolute limit beside the relative one (with the relative
+   one alone, windows 1 and 3 stopped at relative residuals of 1.4e-7 and 1.02e-9 against
+   1e-9 and used all 60 iterations).
+5. **Adaptive steps.** A prescribed displacement that is one line per window has a jump of
+   velocity where windows meet. The estimate falls with the step there too, and the march
+   goes on with short steps: 295 accepted and 65 rejected in the 8 windows of the loopback
+   test. A jump of the displacement itself stops it at `min_step`. Adaptive steps were
+   tested with the loopback participant only, not through preCICE.
+6. **Out of it:** writing the velocity or the acceleration; contact interfaces; events.
+
 ## Open questions (for the author)
 
 Answered by the author on 2026-12-13: all seven recommendations accepted, and they are now

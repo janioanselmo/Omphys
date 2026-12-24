@@ -91,24 +91,26 @@ Measured 2026-12-23; all differences over the steady flow, 1.643001e-7 mol/(m²�
    scratch copy of the core with the line search off (`snes_linesearch_type: basic`) the same
    model ran in 422 iterations for 201 solves. There is no such setting in a model file. With the
    line search, steps of 0.1, 0.05 and 0.02 s converge (tried up to 10 s), the longer ones slowly (up to 292 iterations
-   in one solve at 0.1 s, 20 at 0.02 s).
-2. **A state variable gives a wrong flow, without a warning.** Trapped hydrogen is an ODE at every
-   point, which `state_variables` (ADR 0042) is made for. With `coupling: implicit` the run
-   finishes, but almost nothing comes through the slab (`state_variable`; about 1e-59 instead of
-   1.6e-7 mol/(m²·s)). Scaling k and p together, which keeps their ratio, shows when
-   (flow at 20 s, 0.5 s steps, mol/(m²·s)):
+   in one solve at 0.1 s, 20 at 0.02 s). A state variable avoids it: see item 2.
+2. **A state variable gave a wrong flow, without a warning; corrected on 2026-12-23** (ADR 0042).
+   Trapped hydrogen is an ODE at every point, which `state_variables` is made for. The first
+   `coupling: implicit` let almost nothing through the slab (about 1e-59 instead of
+   1.6e-7 mol/(m²·s)): the species' equation read the rate at the end of the step while the
+   variable advanced with the mean of its coefficients over it. Now the variable takes the
+   step's time scheme and is solved with the species at every point. Scaling k and p together,
+   which keeps their ratio (flow at 20 s, 0.5 s steps, mol/(m²·s)):
 
-   | p Δt | Two species | State variable |
-   | --- | --- | --- |
-   | 0.046 | 9.15e-8 | 9.12e-8 |
-   | 0.46 | 7.77e-8 | 7.64e-8 |
-   | 46 | 7.69e-8 | 1.6e-16 |
-   | 4.6e7 (this case) | 7.69e-8 | 2.2e-59 |
+   | p Δt | Two species | State variable, before | State variable, now |
+   | --- | --- | --- | --- |
+   | 0.046 | 9.142129e-8 | 9.12e-8 | 9.142129e-8 |
+   | 0.46 | 7.772749e-8 | 7.64e-8 | 7.772749e-8 |
+   | 46 | 7.693931e-8 | 1.6e-16 | 7.693931e-8 |
+   | 4.6e7 (this case) | 7.693553e-8 | 2.2e-59 | 7.693553e-8 |
 
-   Likely cause, from reading ADR 0042, not yet traced in the code: the species' equation reads
-   the rate at the end of the step, while the variable advances with the mean of its coefficients
-   over the step. For p Δt ≫ 1 the two are far apart, and the only field on which the iteration
-   settles is one that barely changes.
+   (Before: p Δt 1 % smaller.) Over the whole run the two agree to 1.4e-9 of the steady flow (`state_variable`), with one
+   global unknown per node instead of two. The full rate, which stalls the two-species model at
+   this step (item 1), runs too (`state_full_rate`) and is closer to FESTIM than the linear rate
+   (at most 9.5e-5 of the steady flow instead of 1.1e-4).
 3. **A species cannot have zero diffusivity**, so the trapped one gets 1e-30 m²/s.
 
 ## Regenerate

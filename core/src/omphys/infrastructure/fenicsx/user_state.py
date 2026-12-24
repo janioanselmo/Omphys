@@ -54,9 +54,13 @@ which equals :math:`y^n` at :math:`t_n` and is wrong by :math:`O(\Delta t^2)` at
 depends on time, so it belongs in Newton's residual (the backend refuses it in
 ``a``). Other physics, solved later, read the stored values.
 
-**Implicit coupling** (``coupling: implicit``, addendum of 12/12/2026 to ADR
-0042). The forms read the line from :math:`y^n` to an estimate :math:`\hat y` of
-:math:`y^{n+1}`,
+**Implicit coupling** (``coupling: implicit``, ADR 0042). On a carrier with a time
+derivative the variable takes the carrier's θ rule and is eliminated inside its forms
+(:mod:`~omphys.infrastructure.fenicsx.state_elimination`, decision of 23/12/2026); it
+is then :attr:`UserStateVariable.eliminated` and nothing below applies to it.
+
+On a quasi-static carrier (addendum of 12/12/2026) the forms read the line from
+:math:`y^n` to an estimate :math:`\hat y` of :math:`y^{n+1}`,
 
 .. math::
 
@@ -71,7 +75,7 @@ Tuck), over all the implicit variables of the solve together. Converged, the
 step is the field's θ scheme and the variable's scheme solved together, both at
 :math:`t_{n+1}`, with no lag.
 
-**An exchange is not conserved in general** (ADR 0042, note of 23/12/2026). When
+**An exchange is not conserved by the explicit coupling** (ADR 0042, note of 23/12/2026). When
 the field's equation balances the rate (a species that binds: the source is
 :math:`-f`), the field loses :math:`\Delta t\,[(1-\theta) f^n + \theta f(y^*,
 u^{n+1})]` while the variable gains :math:`y^{n+1} - y^n` by a scheme of its own.
@@ -81,7 +85,7 @@ Euler and :math:`b \Delta t \gg 1`, the variable goes to equilibrium with the
 :math:`a'(u^{n+1} - u^n)/2`, which vanishes only if the field does not change: it
 locks. No scheme is refused, since a field may read a state without an exchange
 (a conductivity): :meth:`UserStateVariable.finish` notes the measured difference
-when it passes :data:`BALANCE_LIMIT`.
+when it passes :data:`BALANCE_LIMIT`. The eliminated variables conserve it.
 dolfinx, ufl and numpy are imported inside the functions.
 """
 
@@ -124,12 +128,38 @@ BALANCE_LIMIT = 0.05
 before the run notes it. In a closed box with backward Euler it is reached at a rate
 constant times step of about 0.05."""
 
+SAME_INSTANT = 1e-6
+"""Two instants closer than this part of a step are the same."""
+
 HALVES = 0.75
 """Weight of the new level in a step taken as two backward Euler halves, with the rate at the
 middle taken as the mean of the ends: half of it at the middle, half at the end."""
 
-_MARCHED = ("_time", "fresh", "startup", "unbalanced", "worst", "largest")
+_MARCHED = (
+    "_time",
+    "fresh",
+    "startup",
+    "unbalanced",
+    "worst",
+    "largest",
+    "ended",
+    "defect",
+    "base_defect",
+)
 """What a step changes in a variable besides its functions (:meth:`UserStateVariable.snapshot`)."""
+
+
+ADVICE_IMPLICIT = (
+    "Give the variable coupling: implicit, which conserves it on a physics with a time "
+    "derivative, or take smaller steps"
+)
+"""What to do about an exchange that was not conserved, with the explicit coupling."""
+
+ADVICE_QUASI_STATIC = (
+    "Carry the variable on the physics it exchanges with, which has a time derivative, or "
+    "take smaller steps"
+)
+"""The same for a variable carried by a quasi-static physics, already ``coupling: implicit``."""
 
 
 def phi1(z: Any) -> Any:
@@ -225,6 +255,22 @@ class UserStateVariable:
     """Largest magnitude of :attr:`unbalanced` so far, on this process."""
     largest: float = 0.0
     """Largest magnitude of the variable so far, on this process."""
+    eliminated: bool = False
+    """Whether it takes the carrier's θ rule and is solved inside its forms (see the module)."""
+    base: Any = None
+    r"""Function holding the :math:`y^n` of the last solve (eliminated only)."""
+    anchor: Any = None
+    """dolfinx constant holding the time of :attr:`base`, in s (eliminated only)."""
+    ended: tuple[float, Any, float] | None = None
+    """End of the last solve, in s, the values there at the dofs and the :attr:`defect` there
+    (eliminated only)."""
+    exchanges: bool = False
+    """Whether an eliminated variable may exchange with a field (:func:`_may_exchange`)."""
+    defect: float = 0.0
+    """Integral of what is stored minus that of what the forms read, so far: the error of the
+    interpolation (eliminated only)."""
+    base_defect: float = 0.0
+    """:attr:`defect` at :attr:`base`."""
     begun: float = 0.0
     """Start of the span, in s."""
     _time: float = 0.0
@@ -273,6 +319,8 @@ class UserStateVariable:
         from dolfinx import default_scalar_type, fem
         from ufl.algorithms import expand_derivatives
 
+        if self.eliminated:  # its rate is compiled with the forms' own functions
+            return
         context = self.context
         mesh = context.mesh
         self.driver = fem.Function(u.function_space, name=f"omphys_{self.name}_driver")
@@ -319,8 +367,8 @@ class UserStateVariable:
             self.driver.interpolate(u)
         self.driver.x.scatter_forward()
 
-    def _evaluate(self, compiled: Any) -> Any:
-        """Values of a compiled rate piece at the variable's degrees of freedom (local)."""
+    def sample(self, compiled: Any) -> Any:
+        """Values of a compiled expression at the variable's degrees of freedom (local)."""
         self.scratch.x.array[:] = 0.0
         self.scratch.interpolate(compiled, cells0=self.cells)
         return self.scratch.x.array[self.dofs].copy()
@@ -328,13 +376,13 @@ class UserStateVariable:
     def _rate_at(self, y: Any) -> Any:
         """``f(y)`` at the dofs, for the values ``y`` there (explicit, implicit)."""
         self.trial.x.array[self.dofs] = y
-        return self._evaluate(self.rate.value)
+        return self.sample(self.rate.value)
 
     def _record(self, time: float) -> None:
         """Store the coefficients at ``time`` (the forms' predictor reads them)."""
         if self.scheme is StateScheme.EXPONENTIAL:
-            self.last_a.x.array[self.dofs] = self._evaluate(self.rate.a)
-            self.last_b.x.array[self.dofs] = self._evaluate(self.rate.b)
+            self.last_a.x.array[self.dofs] = self.sample(self.rate.a)
+            self.last_b.x.array[self.dofs] = self.sample(self.rate.b)
         else:
             self.last_a.x.array[self.dofs] = self._rate_at(self.function.x.array[self.dofs])
         self._time = time
@@ -343,6 +391,10 @@ class UserStateVariable:
 
     def start(self, time: float, u: Any) -> None:
         """Record the coefficients at the start of the span (``u`` the solution there)."""
+        if self.eliminated:
+            self._keep(time)
+            self.begun = time
+            return
         self._sample(time, u)
         self._record(time)
         self.begun = time
@@ -355,6 +407,9 @@ class UserStateVariable:
         SimulationError
             If the implicit scheme's Newton iterations do not converge.
         """
+        if self.eliminated:
+            self._take(time)
+            return
         dt = time - self._time
         self._sample(time, u)
         if dt != 0.0:
@@ -366,27 +421,77 @@ class UserStateVariable:
             self.function.x.scatter_forward()
         self._record(time)
 
+    def _keep(self, time: float) -> None:
+        """Make the stored values the start :math:`y^n` the forms read, at ``time`` (s)."""
+        self.base.x.array[:] = self.function.x.array
+        self.base_defect = self.defect
+        self.anchor.value = time
+        self._time = time
+
+    def _take(self, time: float) -> None:
+        """Store the values the last solve ended with, at ``time`` (s).
+
+        The forms go on reading them as the end of that solve, so its residual stays that
+        of the step. Called again at the same instant (an event changed something the rate
+        reads), they read the stored values.
+        """
+        if time == self._time:
+            self._keep(time)
+            return
+        if self.ended is None or abs(self.ended[0] - time) > SAME_INSTANT * abs(time - self._time):
+            msg = f"state variable {self.name}: no solve ended at t = {time:g} s"
+            raise SimulationError(msg)
+        self.function.x.array[self.dofs] = self.ended[1]
+        self.function.x.scatter_forward()
+        self.defect = self.ended[2]
+        self.worst = max(self.worst, abs(self.defect))
+        self._time = time
+
+    def rebase(self, time: float, dt: float) -> None:
+        """Set :attr:`base` for a solve of length ``dt`` (s) from ``time`` (s).
+
+        From the stored values, or from the end of the last solve (the second half of a
+        step), or from the start it had (the same solve again).
+        """
+
+        def at(instant: float) -> bool:
+            return abs(instant - time) <= SAME_INSTANT * dt + 1e-14 * abs(time)
+
+        if at(self._time):
+            self.base.x.array[:] = self.function.x.array
+            self.base_defect = self.defect
+        elif self.ended is not None and at(self.ended[0]):
+            self.base.x.array[self.dofs] = self.ended[1]
+            self.base_defect = self.ended[2]
+        elif not at(float(self.anchor.value)):
+            msg = f"state variable {self.name}: its value at t = {time:g} s is not known"
+            raise SimulationError(msg)
+
     def snapshot(self) -> tuple[list[Any], dict[str, Any]]:
         """Copy what :meth:`advance` and the implicit coupling change (ADR 0053).
 
         The balance of the exchange is part of it: :meth:`finish` must not count a time
         window that was then solved again.
         """
-        held = (self.function, self.last_a, self.last_b, self.slope)
+        held = (self.function, self.last_a, self.last_b, self.slope, self.base)
         arrays = [None if f is None else f.x.array.copy() for f in held]
         values = {name: getattr(self, name) for name in _MARCHED}
         values["unbalanced"] = None if self.unbalanced is None else self.unbalanced.copy()
+        if self.eliminated:
+            values["base_time"] = float(self.anchor.value)
         return arrays, values
 
     def restore(self, saved: tuple[list[Any], dict[str, Any]]) -> None:
         """Put back a :meth:`snapshot`: the start of a time window solved again."""
         arrays, values = saved
-        held = (self.function, self.last_a, self.last_b, self.slope)
+        held = (self.function, self.last_a, self.last_b, self.slope, self.base)
         for function, array in zip(held, arrays, strict=True):
             if function is not None:
                 function.x.array[:] = array
-        for name, value in values.items():
-            setattr(self, name, value)
+        for name in _MARCHED:
+            setattr(self, name, values[name])
+        if self.eliminated:
+            self.anchor.value = values["base_time"]
         if self.unbalanced is not None:  # advanced in place; the snapshot may serve again
             self.unbalanced = self.unbalanced.copy()
         self.last_time.value = self._time
@@ -412,7 +517,7 @@ class UserStateVariable:
         if self.implicit:
             seen = self.used(time)
         if self.scheme is StateScheme.EXPONENTIAL:
-            after = self._evaluate(self.rate.a) - self._evaluate(self.rate.b) * seen
+            after = self.sample(self.rate.a) - self.sample(self.rate.b) * seen
         else:
             after = self._rate_at(seen)
         read = dt * ((1.0 - theta) * before + theta * after)
@@ -426,6 +531,9 @@ class UserStateVariable:
         """Note in the context's notes an exchange that was not conserved (every process)."""
         import numpy as np
 
+        if self.eliminated:
+            self._finish_eliminated()
+            return
         if self.theta is None:
             return
         comm = self.function.function_space.mesh.comm
@@ -438,17 +546,33 @@ class UserStateVariable:
             "that reads it balances its rate (an exchange between a field and the variable), "
             f"the exchange was not conserved from {self.begun:g} s to {self._time:g} s: up to "
             f"{100 * found[0] / found[1]:.3g} % of the variable's largest value appeared or was "
-            "lost at a point, and a fast exchange can stop the field from changing. Take "
-            "smaller steps, or the trapezoidal rule on both sides (the step's scheme: "
-            "crank_nicolson; the variable's scheme: implicit, coupling: implicit) (ADR 0042)"
+            "lost at a point, and a fast exchange can stop the field from changing. "
+            f"{ADVICE_IMPLICIT if not self.implicit else ADVICE_QUASI_STATIC} (ADR 0042)"
+        )
+
+    def _finish_eliminated(self) -> None:
+        """Note an exchange whose stored values are not what the forms read (every process).
+
+        The rule conserves it at every point; the nodes the variable is kept at do not carry
+        the integral of a rate that is not linear, or of a richer field, on a coarse mesh.
+        """
+        if self.worst <= BALANCE_LIMIT * self.largest or not self.largest:
+            return
+        self.context.notes.append(
+            f"WARNING: state variable {self.name} (physics {self.spec.physics}): if an equation "
+            "that reads it balances its rate (an exchange between a field and the variable), "
+            f"the exchange was not conserved from {self.begun:g} s to {self._time:g} s: up to "
+            f"{100 * self.worst / self.largest:.3g} % of the variable's integral appeared or was "
+            "lost because it is kept at the nodes of its elements. Refine the mesh, or give the "
+            "variable at least the field's degree (ADR 0042)"
         )
 
     def _integrate(self, dt: float) -> Any:
         """Return :math:`y` at the dofs a step ``dt`` after the stored values (clock set)."""
         y0 = self.function.x.array[self.dofs].copy()
         if self.scheme is StateScheme.EXPONENTIAL:
-            a = 0.5 * (self.last_a.x.array[self.dofs] + self._evaluate(self.rate.a))
-            b = 0.5 * (self.last_b.x.array[self.dofs] + self._evaluate(self.rate.b))
+            a = 0.5 * (self.last_a.x.array[self.dofs] + self.sample(self.rate.a))
+            b = 0.5 * (self.last_b.x.array[self.dofs] + self.sample(self.rate.b))
             return y0 + (a - b * y0) * dt * phi1(-b * dt)
         if self.scheme is StateScheme.EXPLICIT:
             k0 = self.last_a.x.array[self.dofs].copy()
@@ -513,7 +637,7 @@ class UserStateVariable:
         for _ in range(NEWTON_ITERATIONS):
             f = self._rate_at(y)
             self.trial.x.array[self.dofs] = y
-            slope = self._evaluate(self.rate.derivative)
+            slope = self.sample(self.rate.derivative)
             residual = y - base - 0.5 * dt * f
             jacobian = 1.0 - 0.5 * dt * slope
             jacobian = np.where(jacobian == 0.0, 1.0, jacobian)
@@ -552,7 +676,9 @@ def prepare_user_states(
     Each variable starts from its entry in ``states`` (``<label>:<name>``, left
     by an earlier step of the study) or else from its initial value; the
     context's :attr:`FenicsxContext.state_fields` get the predictor in a
-    transient step (``step`` given) and the values in a stationary one.
+    transient step (``step`` given) and the values in a stationary one. The variables to
+    eliminate get theirs from
+    :func:`~omphys.infrastructure.fenicsx.state_elimination.eliminate_states`.
 
     Raises
     ------
@@ -570,7 +696,9 @@ def prepare_user_states(
     created: list[UserStateVariable] = []
     mesh = context.mesh
     theta, startup = (None, 0) if step is None else _weights(step)
+    storing = step is not None and not setup.quasi_static
     for spec in specs:
+        eliminated = storing and spec.coupling is StateCoupling.IMPLICIT
         degree = context.degree if spec.degree is None else spec.degree
         space = fem.functionspace(mesh, ("DG", degree))
         name = str(spec.name)
@@ -595,8 +723,11 @@ def prepare_user_states(
             slope=fem.Function(space),
             owned=dofs < space.dofmap.index_map.size_local * space.dofmap.index_map_bs,
             clock=fem.Constant(mesh, default_scalar_type(float(context.time.value))),
-            theta=theta if _may_exchange(model, spec) else None,
+            theta=theta if not eliminated and _may_exchange(model, spec) else None,
             startup=startup,
+            eliminated=eliminated,
+            base=fem.Function(space) if eliminated else None,
+            exchanges=eliminated and _may_exchange(model, spec),
         )
         previous = (states or {}).get(state_key(str(setup.label), name))
         if previous is not None:
@@ -604,6 +735,8 @@ def prepare_user_states(
         else:
             _initial(variable, spec.initial)
         function.x.scatter_forward()
+        if eliminated:
+            variable.base.x.array[:] = function.x.array
         context.state_fields[name] = (
             variable.function if step is None else variable.predicted(context.time)
         )
@@ -826,7 +959,7 @@ def _sum() -> Any:
 def implicit_states(
     pairs: Sequence[tuple[FenicsxContext, Callable[[], Any]]],
 ) -> ImplicitStates:
-    """Collect the implicitly coupled user state variables of some contexts.
+    """Collect the user state variables of some contexts whose coupling is iterated.
 
     Parameters
     ----------
@@ -834,5 +967,10 @@ def implicit_states(
         Each carrier's context and a function returning its current solution.
     """
     return ImplicitStates(
-        [(v, field) for context, field in pairs for v in user_states(context) if v.implicit]
+        [
+            (v, field)
+            for context, field in pairs
+            for v in user_states(context)
+            if v.implicit and not v.eliminated
+        ]
     )

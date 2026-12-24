@@ -26,7 +26,7 @@ from omphys.application.ports.simulation import (
 from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import PhysicsSetup
+from omphys.domain.physics import FieldRank, PhysicsSetup
 from omphys.domain.shared import Quantity
 from omphys.domain.study import (
     EigenStep,
@@ -118,6 +118,7 @@ from omphys.infrastructure.fenicsx.state import (
     refuse_state_variables,
     state_variables_of,
 )
+from omphys.infrastructure.fenicsx.state_elimination import eliminate_states, stand_in
 from omphys.infrastructure.fenicsx.submesh import (
     FACE_COUNT_UNIT,
     SubMeshView,
@@ -976,9 +977,11 @@ class FenicsxSolverBackend:
 
         own = str(setup.interface.variables[0].name)
         reads = {name: f for name, f in (fields or {}).items() if name != own}
-        if participant is not None and (contact_interfaces(setup) or _dynamic(setup)):
-            what = "with contact interfaces" if contact_interfaces(setup) else "with inertia"
-            msg = f"physics {setup.label}: co-simulation {what} is not available yet (ADR 0053)"
+        if participant is not None and contact_interfaces(setup):
+            msg = (
+                f"physics {setup.label}: co-simulation with contact interfaces is not available "
+                "yet (ADR 0053)"
+            )
             raise SimulationError(msg)
         if contact_interfaces(setup):
             refuse_constraints(model, [str(setup.label)], "a field broken on contact interfaces")
@@ -1028,6 +1031,11 @@ class FenicsxSolverBackend:
         prepare_user_states(
             model, context, setup, states, step if isinstance(step, Transient) else None
         )  # ADR 0042: before the forms, which may read them
+        solved = setup.interface.variables[0]
+        elimination = eliminate_states(
+            [context],
+            lambda: {str(solved.name): stand_in(context.mesh, solved.rank is FieldRank.VECTOR)},
+        )
         forms = formulation.stationary(context, setup)
         if notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
@@ -1038,6 +1046,10 @@ class FenicsxSolverBackend:
         unknown = fem.Function(
             forms.space if periodic is None else periodic.space, name=forms.field_name
         )
+        if elimination is not None:
+            field = unknown if forms.primary is None else ufl.split(unknown)[forms.primary]
+            elimination.bind({str(solved.name): field})
+            forms.L = elimination.replace(forms.L)
         terms = formulation.nonlinear(context, setup, unknown)
         if periodic is not None and terms is not None:  # one test function (ADR 0052)
             terms = dataclasses.replace(terms, form=tested_on(terms.form, forms.space))
@@ -1218,6 +1230,12 @@ class FenicsxSolverBackend:
                         _apply_initial(velocity, context, forms.field_name, rate=True)
                     energies: list[dict[str, float]] = []
                     rayleigh = (0.0, 0.0) if setup.damping is None else setup.damping.coefficients
+                    windows = None
+                    if participant is not None:  # ADR 0053: it sees only the accepted windows
+                        windows = WindowMarch(
+                            participant, context, lambda _, state: monitor.observe(state)
+                        )
+                        windows.start(uh, step.span.start.si_value)
 
                     static = ufl.action(forms.a, uh) - forms.L  # reactions without inertia
                     if terms is not None:
@@ -1242,8 +1260,7 @@ class FenicsxSolverBackend:
                             if sampler is not None:
                                 sampler.write(stepper.state, at)
                             series.write(at, stepper.state)
-                            if history is not None and at > step.span.start.si_value:
-                                history.measure(at, static, at, None)
+                            if history is not None:
                                 history.record(at)
                             kinetic, strain = stepper.energies()
                             energies.append(
@@ -1256,6 +1273,12 @@ class FenicsxSolverBackend:
                                 }
                             )
 
+                        def observe_dynamic(at: float, state: Any) -> None:
+                            if history is not None and at > step.span.start.si_value:
+                                history.measure(at, static, at, None)  # the loads are of ``at``
+                            if windows is None:
+                                monitor.observe(state)
+
                         stepper = integrate_second_order(
                             context,
                             forms,
@@ -1267,7 +1290,7 @@ class FenicsxSolverBackend:
                             prefix,
                             write_dynamic,
                             rayleigh,
-                            observe=lambda _, state: monitor.observe(state),
+                            observe=observe_dynamic,
                             steps=stepping,
                             nonlinear=terms,
                             energy=energy,
@@ -1277,7 +1300,10 @@ class FenicsxSolverBackend:
                             else None,
                             constraint=constraint,
                             nearly_null=nearly_null,
+                            window=windows,
                         )
+                    if windows is not None:
+                        _report_windows(windows, context, model, label, notes, co_simulated)
                     conserved = step.spectral_radius == 1  # linear: exact with rho_inf = 1
                     if isinstance(stepper, NewtonAlphaStepper):
                         statistics = stepper.statistics
@@ -1309,7 +1335,11 @@ class FenicsxSolverBackend:
                     storage_of = getattr(formulation, "storage", None)
                     storage = None
                     if storage_of is not None and not quasi_static:
+                        if elimination is not None:  # one value of them at both levels
+                            elimination.show(on_stand_ins=True)
                         storage = storage_of(context, setup, unknown)
+                        if elimination is not None:
+                            elimination.show(on_stand_ins=False)
                     if storage is not None and periodic is not None:  # ADR 0052
                         storage = tested_on(storage, forms.space)
                     mass = None
@@ -1371,6 +1401,11 @@ class FenicsxSolverBackend:
                         if runner:
                             runner.apply(at, shown, span.step.si_value, user_states(context))
 
+                    def measure(at: float, form: Any, flow_at: float, dt: float | None) -> None:
+                        assert history is not None
+                        with nullcontext() if elimination is None else elimination.ended():
+                            history.measure(at, form, flow_at, dt)
+
                     def last_step(form: Any, at: float) -> None:
                         nonlocal residual, flow_instant
                         residual, flow_instant = form, at
@@ -1388,6 +1423,8 @@ class FenicsxSolverBackend:
                                     "co-simulation; use an explicit coupling scheme"
                                 )
                                 raise SimulationError(msg)
+                        if elimination is not None:
+                            elimination.show_stored()
                         integrate(
                             context,
                             forms,
@@ -1411,24 +1448,16 @@ class FenicsxSolverBackend:
                             constraint,
                             window=window,
                             nearly_null=nearly_null,
-                            solved=None if history is None else history.measure,
+                            solved=None if history is None else measure,
+                            elimination=elimination,
                         )
                         instant = step.span.end.si_value
-                        if window is not None and model.co_simulation is not None:
-                            if notes is not None:
-                                notes.extend(window.notes)
-                            if co_simulated is not None:
-                                co_simulated.append(
-                                    {
-                                        "type": model.co_simulation.type,
-                                        "study": str(model.co_simulation.study),
-                                        "step": model.co_simulation.step,
-                                        "physics": label,
-                                        **window.report(),
-                                    }
-                                )
+                        if window is not None:
+                            _report_windows(window, context, model, label, notes, co_simulated)
                         if coupled_states and notes is not None:
                             notes.append(coupled_states.note((span.times[0], span.times[-1])))
+                        if elimination is not None and notes is not None:
+                            notes.extend(elimination.notes((span.times[0], span.times[-1])))
                         if rate is not None:
                             states[label + RATE_KEY] = rate
                         kept = tracked.keep(instant)
@@ -2447,6 +2476,31 @@ def _refuse_mixed(model: SimulationModel, labels: list[str], where: str) -> None
                 "solve it on its own, without couplings"
             )
             raise SimulationError(msg)
+
+
+def _report_windows(
+    window: WindowMarch,
+    context: FenicsxContext,
+    model: SimulationModel,
+    label: str,
+    notes: list[str] | None,
+    entries: list[dict[str, Any]] | None,
+) -> None:
+    """Keep the notes and the manifest entry of a co-simulated step (ADR 0053)."""
+    assert model.co_simulation is not None
+    if notes is not None:
+        found = [*window.notes, *context.notes]  # the participant's own are in the context
+        notes.extend(note for note in found if note not in notes)
+    if entries is not None:
+        entries.append(
+            {
+                "type": model.co_simulation.type,
+                "study": str(model.co_simulation.study),
+                "step": model.co_simulation.step,
+                "physics": label,
+                **window.report(),
+            }
+        )
 
 
 def _dynamic(setup: PhysicsSetup) -> bool:

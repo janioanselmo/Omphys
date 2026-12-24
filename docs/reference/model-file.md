@@ -1394,7 +1394,7 @@ state_variables:
     scheme: exponential         # exponential | explicit | implicit; see below
     degree: 2                   # discontinuous elements of the values; default: the carrier's
     coupling: explicit          # explicit (default) | implicit; see below
-    coupling_tolerance: 1e-8    # implicit only: relative change at which a step stops
+    coupling_tolerance: 1e-8    # implicit on a quasi-static carrier: where a step stops
 ```
 
 - `rate` is an expression in the unit of the variable per second. It may read
@@ -1408,43 +1408,53 @@ state_variables:
   it is the explicit predictor over the step (ADR 0042), or with
   `coupling: implicit` the value solved with the field (below); later steps read
   the values at the end of the step. Its gradient is not available.
-- `coupling` (addendum of 12/12/2026 to ADR 0042): how the carrier's forms see
+- `coupling` (ADR 0042, addendum of 12/12/2026 and decision of 23/12/2026): how the carrier's forms see
   the variable within a step.
   - `explicit` (default): a predictor built at the start of the step (exponential
     or forward Euler). One solve per step; the field lags the state by a step,
     which is harmless when the state changes little over a step and costly when
     the field and the state drive each other fast (a relaxation `k·Δt` above 1,
     pores opening within a pulse's rise).
-  - `implicit`: the step is solved again until the state agrees with the field:
-    the field is solved with the line from `yⁿ` to an estimate of `yⁿ⁺¹`, the ODE
-    is integrated with that solution (by its `scheme`, nothing stored) and the
-    field is solved again with the new end value, relaxed by Aitken's factor,
-    until the end value changes by less than `coupling_tolerance` (relative to the
-    variable's largest value; default 1e-8). Converged, the step is the carrier's
-    θ scheme and the variable's scheme solved together at `tₙ₊₁`: backward Euler
-    order 1, Crank-Nicolson and a quasi-static carrier order 2, with no lag. That does
-    **not** make a fast exchange safe: see the warning below. Costs 2 to 8 solves of
-    the field per step
-    (Newton starts each one from the last), recorded in `manifest.json` under
-    `engine.notes` (`implicit coupling of the state variables ...: N steps, M solves`).
-    It applies in every transient step of the carrier, adaptive steps and
-    coupled groups included (the group is solved again as a whole); if a step
-    does not settle in 50 solves the run stops (an adaptive step is retried
-    smaller).
+  - `implicit`: the field and the variable are solved together at the end of the step, with
+    no lag. How depends on the carrier:
+    - **with a time derivative** (decision of 23/12/2026 in ADR 0042): the variable takes the
+      `scheme` of the *step* and is solved at every point inside the field's Newton's
+      method, for any rate. An exchange with the field is conserved however stiff (see
+      below). One solve of the field per step, by Newton's method also when the physics is
+      linear. The variable's own `scheme` and `coupling_tolerance` are not used (a `scheme`
+      that is given is noted in `engine.notes`): backward Euler is order 1 also for the
+      variable; Crank-Nicolson is order 2, and oscillates, conserving, where the rate
+      constant times the step is much larger than 1.
+    - **quasi-static** (no time derivative): the step is solved again until the variable
+      agrees with the field: the field is solved with the line from `yⁿ` to an estimate of
+      `yⁿ⁺¹`, the ODE is integrated with that solution by the variable's `scheme`, and the
+      field is solved again, relaxed by Aitken's factor, until the end value changes by less
+      than `coupling_tolerance` (relative to the variable's largest value; default 1e-8).
+      Order 2. Costs 2 to 8 solves of the field per step, recorded in `manifest.json` under
+      `engine.notes` (`implicit coupling of the state variables ...: N steps, M solves`); if
+      a step does not settle in 50 solves the run stops.
+
+    Both apply in every transient step of the carrier, adaptive steps and coupled groups
+    included (an adaptive step that fails is retried smaller).
 
   :::{warning}
-  **An exchange between a field that stores and a variable is not conserved in general**,
-  with either `coupling` (note of 23/12/2026 in ADR 0042). When the field's equation
-  gives what the variable takes (`source: "kb*y - kf*u"`, `rate: "kf*u - kb*y"`), the
-  field counts the rate by the step's scheme and the variable by its own. With backward
-  Euler the difference grows with `kb·Δt`: small when it is well below 1, and above it the
-  field stops changing at all (a flow of zero where there is one). The run measures the
-  difference and notes `WARNING: state variable ... the exchange was not conserved` when
-  it passes 5 % of the variable's largest value. Take smaller steps, or the trapezoidal
-  rule on both sides (`scheme: crank_nicolson` in the step; `scheme: implicit` and
-  `coupling: implicit` in the variable), which conserves except in its two start-up steps
-  (12 % lost at `kb·Δt = 0.5`; the warning counts them) and oscillates when `kb·Δt` is much larger than 1. For a stiff exchange solve the
-  second quantity as a field of its own (two species in a `species` physics).
+  **With `coupling: explicit` an exchange between a field that stores and a variable is not
+  conserved.** When the field's equation gives what the variable takes
+  (`source: "kb*y - kf*u"`, `rate: "kf*u - kb*y"`), the field counts the rate by the step's
+  scheme and the variable by its own. With backward Euler the difference grows with
+  `kb·Δt`: small when it is well below 1, and above it the field stops changing at all (a
+  flow of zero where there is one). The run measures the difference and notes
+  `WARNING: state variable ... the exchange was not conserved` when it passes 5 % of the
+  variable's largest value. Use `coupling: implicit`, on the physics that has the time
+  derivative.
+
+  With `coupling: implicit` the exchange is conserved to the solver's tolerance when the rate
+  is linear in the field and the variable has the field's `degree`. Otherwise what the field
+  gives is integrated at the quadrature points and what the variable keeps is interpolated
+  at its nodes: they differ by the interpolation's error, which falls with the mesh and does
+  not depend on the step; the run measures it and notes the same warning above 5 %.
+  Until version 1.0.1 `implicit` did not conserve an exchange: results of such models change
+  (table in ADR 0042).
   :::
 - `scheme`: `exponential` for a rate affine in the variable (`a - b*y`, with `a`
   and `b` free of it; checked on the expression): exact for constant
@@ -1651,6 +1661,10 @@ physics:
   exponentials can reach a thousand quadrature points per cell. Fixing it (for
   instance `2 * degree`, or one more on axisymmetric models, whose weight `r`
   adds one) bounds that cost; check the result against a higher value.
+  The estimate counts a quotient by the unknown, such as `c / (K + c)`, as a
+  polynomial. In the cases measured, with `K` down to a fiftieth of the largest `c`, this
+  changed the solution by at most 17 % of its discretisation error; for a smaller `K`,
+  compare with a `quadrature_degree` of 12 or more.
   `manifest.json` records it next to the degree.
 - On the same mesh, a higher degree is more accurate for smooth solutions and
   costs more unknowns: about 4 times those of P1 for P2 and 9 times for P3 in
@@ -2539,14 +2553,26 @@ physics:
   if it did not converge: the run then ends with a warning that counts those windows. With
   several steps per window the quasi-Newton acceleration may diverge; a constant or Aitken
   relaxation is safer there.
+- **Inside a step** an external field is the line between its values at the two ends, so a load
+  read from outside is of second order in the step (Crank-Nicolson, or a solid with
+  inertia; backward Euler takes only the end).
 - **Meshes.** A 2D or 3D model uses a preCICE mesh of its own dimension, a 1D model one of
   dimension 2 (`y = 0`). The nodes are those of the field, so elements of degree 2 also
   give the middle of the edges. Edges and faces are not given to preCICE yet: a
   `nearest-projection` mapping works as `nearest-neighbor`.
   With several processes, preCICE takes only *read-consistent* and *write-conservative*
   mappings.
-- **Limits.** One physics solved on its own in that step and without inertia (a solid needs
-  `dynamics: quasi_static`), no mixed displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no sweep.
+- **Solids with inertia** (`dynamics: dynamic`). `reaction_force` is then the force of the end
+  of the step, inertia and damping included; with another Omphys on the other side,
+  `spectral_radius: 1` in both agrees best with a single model. Start from rest with no
+  load on the interface, or from a state in balance: a prescribed displacement starts with
+  zero acceleration. An adaptive step that starts from zero displacement needs an
+  `absolute_tolerance`, with or without co-simulation: there is no displacement yet to
+  measure the relative error by. A displacement read as one line per window changes its
+  velocity at every window, and an adaptive step gets short there: prefer fixed steps.
+- **Limits.** One physics solved on its own in that step, no contact interfaces, no mixed
+  displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no
+  sweep.
 - The manifest records the version of preCICE, the SHA-256 of its configuration, the
   meshes, the data and the number of windows and iterations.
 
