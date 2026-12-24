@@ -113,7 +113,10 @@ from omphys_electric.infrastructure.fenicsx.formulation import (
     _guess,
     project,
 )
-from omphys_electric.infrastructure.fenicsx.maxwell_force import conductor_forces
+from omphys_electric.infrastructure.fenicsx.maxwell_force import (
+    check_permittivity,
+    conductor_forces,
+)
 
 CHARGE_UNITS = {"m^2": "C", "m": "C/m", "1": "C/m^2"}
 """Unit of the boundary charge, by the unit of the boundary measure."""
@@ -177,7 +180,8 @@ class ElectrostaticsFenicsxFormulation:
         Raises
         ------
         SimulationError
-            For an unknown condition, or a floating conductor that cannot be solved.
+            For an unknown condition, a floating conductor that cannot be solved, or a
+            permittivity for which ``maxwell_force`` does not hold.
         """
         import ufl
         from dolfinx import default_scalar_type, fem
@@ -197,13 +201,8 @@ class ElectrostaticsFenicsxFormulation:
         bcs: list[Any] = []
         fixed: list[BoundaryCondition] = []
         floating: list[BoundaryCondition] = []
-        if reports_forces(setup) and context.material_varies(PERMITTIVITY):
-            msg = (
-                f"physics {setup.label}: maxwell_force needs a relative_permittivity that is "
-                "constant in each region (ADR 0049); a table or an expression puts a force "
-                "inside the dielectric"
-            )
-            raise SimulationError(msg)
+        if reports_forces(setup):
+            check_permittivity(context, setup, PERMITTIVITY)
         outer = {str(name) for name in context.outer_faces()}
         for condition in setup.boundary_conditions:
             kind = str(condition.type)

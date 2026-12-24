@@ -300,3 +300,53 @@ Implemented in the ticket `ELECTROSTATICS_EXTRAS`.
 7. **EQS consistency** (verification 8): one backward-Euler step of EQS from `V = 0` with
    `σ = 0` equals electrostatics to round-off; the difference is linear in a small `σ`.
 8. **Example** `examples/electric/capacitor_fringing`.
+
+## Addendum (2026-12-24): force next to a permittivity that varies
+
+Implemented in the ticket `ELECTROSTATICS_EXTRAS`.
+
+1. **Force on conductors with ε a function of position.** Where ε varies inside a region,
+   `∂_j T_ij = ρ_v E_i − ½ E·(∂_i ε)E`, so the volume integral of the addendum of 2026-12-23
+   gains `+∫ ½ γ E·(∂_i ε)E dx`: it takes away the force the field exerts inside the graded
+   dielectric, and the force on the conductor alone is left. `∂_i ε` is the UFL derivative, so
+   it covers expressions of the coordinates, tables and expressions in the field of
+   another physics (a temperature), tensors, and local axes that turn in space.
+2. **A correction.** Constant principal values with an orientation that varies in space were
+   accepted before without this term, and the force was wrong: 4.9 % off on the finest mesh
+   of the virtual-work test, without converging; now 0.03 %.
+3. **Refused, with a message:** a permittivity that reads the potential or its gradient (the
+   stress of a nonlinear dielectric needs the coenergy `∫D·dE` in place of `½E·D`, open
+   question 3, and an ε that depends on the potential itself has no such energy); one that
+   reads a state variable or the gradient of a field; an `if` decided
+   by anything but the time or a global variable (its jump would be left out of `∂_i ε`
+   silently: use `min`/`max`, or two regions).
+4. **Tensor permittivity, 3D MMS** (verification 1): a full tensor with every off-diagonal
+   entry, P1 and P2, in `test_electric_anisotropic.py`.
+
+### Force on a dielectric body: options (not implemented)
+
+The formula follows from the same volume form: `γ = 1` on the whole closed body, 0 on the
+conductors and outer boundaries that do not touch it, harmonic in the regions around it, and
+the same integrals (stress, charge, `∂ε`, uncharged walls). A prototype on P2 meshes gave, for
+a rod (ε_r = 4) near a wire in a grounded shell, 9 %, 2 % and 0.02 % against the derivative of
+the energy with its position (meshes of 0.6, 0.3 and 0.15 mm), and for a slab partly inserted
+between two plates, which it touches, `½ε₀(ε_r − 1)U²/d` to round-off. What it does not settle:
+
+- **Which regions are bodies.** (a) Every region: with a slab in air, the air is a "body"
+  too, and the traction on a shared interface is counted in both. (b) A list of region names
+  given by the user. (c) A list of groups, so that a coated particle is one body.
+- **Where to write it.** Options of a physics are a fixed set of words (`none`,
+  `conductors`), so region names need a new key in the core schema, or a new kind of option.
+- **A body that touches an electrode.** The force along the electrode is well defined; the
+  force normal to it depends on how the traction is shared at the contact. Report the
+  component only when no touching electrode faces that way, or report it with a stated
+  convention (the charge on the electrode belongs to the electrode).
+- **How to report it.** Region quantities are integrals with a total over the regions, which
+  has no meaning here; the scalar hook of the addendum of 2026-12-23, item 6, would fit both
+  forces.
+- **A liquid around the body.** The Maxwell stress gives the force together with the
+  pressure the field sets up in an incompressible liquid; the documentation must say so.
+
+**Recommendation:** (c), as an option that takes region names (a small core change, generic),
+with the scalar hook, and the normal component on a touching electrode refused with a
+message. A decision for the author.

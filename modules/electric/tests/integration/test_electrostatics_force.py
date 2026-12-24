@@ -440,19 +440,3 @@ def test_sharp_corners_against_the_derivative_of_the_energy(
     assert abs(fine) < 5e-3
     assert abs(volume[-1]) < abs(volume[0]) / 3
     assert abs(volume[-1]) < abs(surface[-1]) / 3
-
-
-def test_a_permittivity_that_varies_is_refused(
-    write_model: Callable[[str, str], Path], shared_dir: Path
-) -> None:
-    text = _model(
-        "force_varies",
-        "1d",
-        INTERVAL,
-        "left, right",
-        [_held("left"), "{type: ground, boundaries: right}"],
-        "2 mm",
-    ).replace("relative_permittivity: 1.0", 'relative_permittivity: {expression: "2 + x/1[m]"}')
-    report = run(write_model("force_varies", text), shared_dir / "force_varies")
-    assert not report.ok
-    assert "constant in each region" in " ".join(str(p) for p in report.problems)
