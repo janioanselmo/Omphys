@@ -2461,7 +2461,8 @@ physics:
   load on the interface, or from a state in balance: a prescribed displacement starts with
   zero acceleration. An adaptive step that starts from zero displacement needs an
   `absolute_tolerance`, with or without co-simulation: there is no displacement yet to
-  measure the relative error by.
+  measure the relative error by. A displacement read as one line per window changes its
+  velocity at every window, and an adaptive step gets short there: prefer fixed steps.
 - **Limits.** One physics solved on its own in that step, no contact interfaces, no mixed
   displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no
   sweep.

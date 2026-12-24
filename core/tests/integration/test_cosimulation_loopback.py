@@ -171,7 +171,7 @@ class Loopback:
             y = external.function.function_space.tabulate_dof_coordinates()[dofs, 1]
             # Right in the last iteration; before it, wrong by an error that grows from the
             # start of the window: what was accepted there does not jump.
-            passed = (t - self.begin) / self.window
+            passed = (t - self.begin) / self.window if self.window else 0.0
             wrong = 1.0 + 0.1 * (self.repeats - self.iteration) * passed
             external.function.x.array[dofs] = self.histories[name](t, y) * wrong
 
@@ -629,6 +629,32 @@ def test_solid_with_inertia(
         assert ours["energies"] == theirs["energies"]
     entry = repeated.info["co_simulation"]
     assert (entry["windows"], entry["iterations"], entry["iterations_max"]) == (8, 24, 3)
+
+
+def test_adaptive_solid_whose_boundary_changes_velocity_at_every_window(
+    shared_dir: Path, publish: Callable[[Loopback], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A displacement that is one line per window: its velocity jumps where windows meet.
+
+    The error estimate falls with the step there too, so the march goes on, with short
+    steps after each jump. (A jump of the displacement itself would stop it.)
+    """
+    pytest.importorskip("omphys_solid")
+    condition, reads = MOVES["displacement"]
+    options = ", adaptive: {tolerance: 1e-3, absolute_tolerance: 1 um}"
+    text = BLOCK.format(condition=condition, material="linear_elastic", options=options)
+    model, mesh = _model(shared_dir, text)
+
+    def line(t: float, y: Any) -> Any:
+        number = math.floor(t / 5e-3 + 1e-9)
+        part = t / 5e-3 - number
+        first, second = (2e-4 * math.sin(150 * n * 5e-3) for n in (number, number + 1))
+        return ((1 - part) * first + part * second) * (1 + y / 0.01)
+
+    publish(Loopback({"displacement_x_in": line}, 5e-3, 0.04, 2, implicit=True, label="solid"))
+    run = _solve(_co_simulated(model, reads, "solid"), mesh, shared_dir / "a", monkeypatch)
+    assert run.info["co_simulation"]["windows"] == 8
+    assert 0 < run.info["time_steps_rejected"] < run.info["time_steps"] < 1000
 
 
 @pytest.mark.parametrize(

@@ -512,7 +512,19 @@ fixed and adaptive steps.
 4. **Tests:** the loopback participant against the built-in condition, with repeated windows
    bit for bit; two halves of a bar of two materials, pulled by a varying traction, against
    one run of the whole on the same mesh.
-RESULTS5. **Out of it:** writing the velocity or the acceleration; contact interfaces; events.
+   Results: the loopback agrees with the built-in condition to 3e-12 (fixed and adaptive
+   steps, linear and neo-Hookean). Two halves against the whole, relative to the largest
+   displacement: 1.4e-11 for the linear bar with $\rho_\infty = 1$, with one and two
+   processes each; with $\rho_\infty = 0.8$, 1.5e-4, 4.7e-5 and 1.3e-5 for steps of 5, 2.5
+   and 1.25 ms (orders 1.69 and 1.83, tending to 2; without the correction of item 3 it was
+   1.2e-3 at 5 ms); for a Saint Venant-Kirchhoff bar with $\rho_\infty = 1$, 1.8e-5 and
+   4.4e-6 for 5 and 2.5 ms (order 2).
+5. **Adaptive steps.** A prescribed displacement that is one line per window has a jump of
+   velocity where windows meet. The estimate falls with the step there too, and the march
+   goes on with short steps: 295 accepted and 65 rejected in the 8 windows of the loopback
+   test. A jump of the displacement itself stops it at `min_step`. Adaptive steps were
+   tested with the loopback participant only, not through preCICE.
+6. **Out of it:** writing the velocity or the acceleration; contact interfaces; events.
 
 ## Open questions (for the author)
 

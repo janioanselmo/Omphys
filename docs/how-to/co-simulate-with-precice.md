@@ -38,7 +38,9 @@ whether the iterations converge:
   well. With short windows it is the masses at the interface that decide, more than the
   stiffnesses.
   Give an adaptive step an `absolute_tolerance` when the solid starts from zero
-  displacement, or its first step is refused down to `min_step`.
+  displacement, or its first step is refused down to `min_step`. A hyperelastic solid that
+  has hardly moved yet (some 1e-11 of its size) may need a `solver: {absolute_tolerance: ...}`
+  too, because its residual is then all round-off.
 - **Heat:** the side that *conducts worse* takes the temperature and gives the heat flow. In
   `two_slabs`, steel takes the temperature and aluminium the flow.
 - **Between the two**, both sides can exchange both, with a Robin condition (see `Read` in the
