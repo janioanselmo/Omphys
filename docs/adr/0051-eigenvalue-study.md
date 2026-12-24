@@ -330,6 +330,13 @@ Deflating or projecting the vector out was not chosen: the matrix to factorise s
 singular and needs MUMPS' null-pivot threshold as well. Not covered: a model of several
 separate bodies, some of them enclosed.
 
+**2026-12-23, PR 2 (second-order `pde`).** As decided in section 4, for `eigenfrequency`
+steps. The transient side (generalized-α, with `d_a` as its damping form) is left for a
+later PR and stays refused by `omphys validate`. Every eigenvalue step now checks the
+symmetry of its matrix, not only those that take a tangent: a linear operator with
+convection was given to the symmetric solver, which returned wrong rates (10 % off on a 1D
+case with a cell Péclet number of 0.025) with large residuals and no warning.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):

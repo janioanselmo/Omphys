@@ -11,6 +11,7 @@
 - No spurious rate where the Dirichlet rows are (diag 1 in K, 0 in M).
 - The manifest lists each mode, the XDMF file has one instant per mode with
   the mode number as time, and the mass normalisation gives ``phi^T M phi = 1``.
+- Advection is refused: its operator is not symmetric, which the eigensolver assumes.
 
 Each check also holds under ``mpirun -n 2``.
 """
@@ -192,3 +193,12 @@ def test_modes_without_field_files(
     assert all(m.file is None for m in modes)  # output.formats: [] writes no mode shapes
     assert all("file" not in e for e in manifest["modes"])  # type: ignore[attr-defined]
     assert not list((shared_dir / name).glob("decay_heat.*"))
+
+
+def test_advection_is_refused(write_model: Callable[[str, str], Path], shared_dir: Path) -> None:
+    text = _slab("moving", 2, L / 20, 2).replace(
+        "studies:\n", "    sources:\n      - {type: advection, velocity_x: 1e-5 m/s}\nstudies:\n"
+    )
+    report = run(write_model("moving", text), shared_dir / "moving")
+    assert not report.ok
+    assert "not symmetric" in report.problems[0].message

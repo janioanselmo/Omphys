@@ -986,9 +986,10 @@ Two step types solve `K φ = λ M φ` with the stiffness of the stationary probl
 and the formulation's mass (ADR 0028), instead of marching:
 
 - `eigenfrequency`, for physics whose field has a second time derivative (the
-  displacement of `solid_mechanics`): `λ = ω²`, reported as natural frequencies
+  displacement of `solid_mechanics`, a `pde` with `mass`): `λ = ω²`, reported as natural frequencies
   `f = ω / (2π)` in Hz; `around` is a frequency (default 0 Hz).
-- `eigenvalue`, for physics with a first time derivative (`heat_transfer`): the
+- `eigenvalue`, for physics with a first time derivative (`heat_transfer`, a `pde` with
+  `damping`): the
   field decays as `φ e^(−λt)`; `λ` is a decay rate in 1/s, reported with the time
   constant `1/λ`; `around` is a rate (default 0 1/s).
 
@@ -996,7 +997,8 @@ A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
 Krylov–Schur, shift-and-invert, MUMPS LU; only the direct solver). The problem is homogeneous:
 loads, sources and the values of fixed conditions are ignored; Robin terms
-(convection) stay. A zero eigenvalue (a rigid-body motion of an unsupported
+(convection) stay. The operator must be symmetric: transport by a velocity is
+refused. A zero eigenvalue (a rigid-body motion of an unsupported
 body, the uniform temperature of an insulated one) is reported as 0 and
 flagged (`rigid` for frequencies, `time_constant: null` for rates).
 

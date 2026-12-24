@@ -375,10 +375,11 @@ def solve_modes(
     ------
     SimulationError
         For a physics with non-local terms or a nonlinear stored quantity, with
-        nonlinear terms outside a buckling or prestressed step, or whose tangent
-        is not symmetric; a buckling or prestressed step of a linear physics
-        without a geometric stiffness, without a previous solution, with an
-        antiperiodic constraint, or (buckling) of an unsupported body; or if the solver fails.
+        nonlinear terms outside a buckling or prestressed step, or whose
+        stiffness or tangent is not symmetric (e.g. convection); a buckling or
+        prestressed step of a linear physics without a geometric stiffness,
+        without a previous solution, with an antiperiodic constraint, or
+        (buckling) of an unsupported body; or if the solver fails.
     """
     import ufl
     from dolfinx import fem
@@ -491,9 +492,8 @@ def solve_modes(
         a = assembled(stiffness, 1.0)  # K
         m = formulation.mass(context, setup, forms.space)
         b = assembled(m, 0.0)  # M
-    if nonlinear:  # the tangents: K_sigma and K of a buckling step, K otherwise
-        for matrix in (a, b) if buckling else (a,):
-            _require_symmetric(matrix, label, kind)
+    for matrix in (a, b) if buckling else (a,):  # K_sigma and K of a buckling step, else K
+        _require_symmetric(matrix, label, kind)
     view = FieldView(forms.space, forms.primary, forms.field_name)
     if view.mixed:  # K and M (or K_sigma) may share a null vector: no shift would help
         fix_free_constant(b if buckling else a, view)
@@ -752,7 +752,7 @@ def fix_free_constant(matrix: Any, view: FieldView) -> bool:
 
 
 def _require_symmetric(matrix: Any, label: str, kind: str) -> None:
-    """Refuse a non-symmetric assembled tangent (follower loads): ``GHEP`` needs symmetry.
+    """Refuse a non-symmetric matrix (follower loads, convection): ``GHEP`` needs symmetry.
 
     Raises
     ------
@@ -769,8 +769,8 @@ def _require_symmetric(matrix: Any, label: str, kind: str) -> None:
     if skew > SYMMETRY_TOLERANCE * size:
         msg = (
             f"physics {label}: its tangent is not symmetric (relative {skew / size:.2g}; "
-            f"follower loads such as a pressure on the deformed surface); {kind} steps need "
-            "a symmetric one"
+            "follower loads such as a pressure on the deformed surface, or transport by a "
+            f"velocity); {kind} steps need a symmetric one"
         )
         raise SimulationError(msg)
 
