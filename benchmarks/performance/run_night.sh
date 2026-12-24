@@ -21,10 +21,13 @@
 # Run it again with the same --out to go on: runs already recorded are not repeated.
 set -euo pipefail
 
-# name | series | patterns of the cases
+# name | series | patterns of the cases. The finest mesh of each direct series takes more than
+# half of its time: apart, so that a short night has every physics in 2D and 3D
 BLOCKS=(
-  "2d-p1-direct|final|*-2d-p1-*-direct"
-  "3d-p1-direct|final|*-3d-p1-*-direct"
+  "2d-p1-direct|final|*-2d-p1-h0.03-direct *-2d-p1-h0.015-direct *-2d-p1-h0.0075-direct *-2d-p1-h0.005-direct"
+  "3d-p1-direct|final|*-3d-p1-h0.1-direct *-3d-p1-h0.07-direct *-3d-p1-h0.05-direct *-3d-p1-h0.035-direct"
+  "2d-p1-direct-fine|final|*-2d-p1-h0.003-direct"
+  "3d-p1-direct-fine|final|*-3d-p1-h0.025-direct"
   "weak|weak|*"
   "3d-p1-iterative|final|*-3d-p1-*-iterative"
   "2d-p1-iterative|final|*-2d-p1-*-iterative"
@@ -74,12 +77,13 @@ folder() { # results folder of a series
 }
 
 series() { # block name, further options of run_series.py
-  local wanted="$1" name set patterns
+  local wanted="$1" name set list patterns
   shift
   for block in "${BLOCKS[@]}"; do
-    IFS='|' read -r name set patterns <<<"$block"
+    IFS='|' read -r name set list <<<"$block"
     [[ "$name" == "$wanted" ]] || continue
-    fem run_series.py --series "$set" --out "$(folder "$set")" --only "$patterns" "$@"
+    read -ra patterns <<<"$list"
+    fem run_series.py --series "$set" --out "$(folder "$set")" --only "${patterns[@]}" "$@"
   done
 }
 

@@ -68,7 +68,8 @@ bash run_night.sh --out results/2026-12-XX-i7-8565U --deadline 08:00
 
 | Block | Cases |
 | --- | --- |
-| `2d-p1-direct`, `3d-p1-direct` | P1, direct solver, all physics and sizes |
+| `2d-p1-direct`, `3d-p1-direct` | P1, direct solver, all physics, all sizes but the finest |
+| `2d-p1-direct-fine`, `3d-p1-direct-fine` | The same on the finest mesh, more than half of the time |
 | `weak` | The `weak` series, written to `<out>-weak` |
 | `3d-p1-iterative`, `2d-p1-iterative` | P1, CG + GAMG |
 | `2d-p2`, `3d-p2` | P2, both solvers |

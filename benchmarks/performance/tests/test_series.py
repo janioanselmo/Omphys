@@ -117,7 +117,7 @@ def test_the_blocks_of_the_night_cover_the_final_series_once() -> None:
         line.strip().strip('"').split("|") for line in text.splitlines() if "|final|" in line
     ]
     for case in expand(load_series(HERE / "series.yaml", "final")["cases"]):
-        assert sum(selected(case, [pattern]) for _, _, pattern in blocks) == 1, case.key
+        assert sum(selected(case, patterns.split()) for _, _, patterns in blocks) == 1, case.key
 
 
 def test_the_environment_is_compared_with_the_lock(tmp_path: Path) -> None:
