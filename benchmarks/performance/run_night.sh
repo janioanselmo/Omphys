@@ -11,6 +11,7 @@
 # Options:
 #   --out DIR          results folder, relative to benchmarks/performance (required)
 #   --deadline TIME    any time `date -d` reads; an hour already past means tomorrow (08:00)
+#   --env NAME         conda environment, equal to conda-lock.yml (default omphys)
 #   --blocks "A B"     only these blocks, in this order (default: all of them, as listed below)
 #   --accept "C D"     checks of preflight.py that may fail
 #   --wait MIN         minutes to wait for the load to come down (default 15)
@@ -34,11 +35,12 @@ BLOCKS=(
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 MM="${MICROMAMBA:-$HOME/.local/bin/micromamba}"
-OUT="" DEADLINE="08:00" WANTED="" ACCEPT="" WAIT=15 MODE=run
+ENVIRONMENT=omphys OUT="" DEADLINE="08:00" WANTED="" ACCEPT="" WAIT=15 MODE=run
 while (($#)); do
   case "$1" in
     --out) OUT="$2"; shift 2 ;;
     --deadline) DEADLINE="$2"; shift 2 ;;
+    --env) ENVIRONMENT="$2"; shift 2 ;;
     --blocks) WANTED="$2"; shift 2 ;;
     --accept) ACCEPT="$2"; shift 2 ;;
     --wait) WAIT="$2"; shift 2 ;;
@@ -65,7 +67,7 @@ for source in "$ROOT"/modules/*/src; do PYTHONPATH+=":$source"; done
 export PYTHONPATH UCX_TLS="${UCX_TLS:-self,sm,tcp}"
 cd "$HERE"
 
-fem() { "$MM" run -n omphys python "$@"; }
+fem() { "$MM" run -n "$ENVIRONMENT" python "$@"; }
 
 folder() { # results folder of a series
   if [[ "$1" == final ]]; then echo "$OUT"; else echo "$OUT-$1"; fi

@@ -27,6 +27,15 @@ The numbers depend on the machine more than on anything else, so:
   `run_night.sh` (below) points `PYTHONPATH` to its `src` folders; without it, do the same or
   install the clone (`pip install -e` of `core` and the modules).
 
+An environment in daily use drifts from the lock. One of its own, for the study, leaves it alone:
+
+```bash
+MM=~/.local/bin/micromamba
+$MM create -y -n omphys-performance -f ~/Omphys/conda-lock.yml
+cd ~/Omphys && $MM run -n omphys-performance pip install \
+  -e core -e modules/heat -e modules/electric -e modules/solid -e modules/multiphysics
+```
+
 `preflight.py` checks all this without changing anything, and says what is wrong:
 
 ```bash
@@ -64,7 +73,7 @@ bash run_night.sh --out results/2026-12-XX-i7-8565U --deadline 08:00
 | `3d-p1-iterative`, `2d-p1-iterative` | P1, CG + GAMG |
 | `2d-p2`, `3d-p2` | P2, both solvers |
 
-- It starts the FEM environment itself, makes the checks above (`--accept load` lets one fail)
+- It starts the FEM environment itself (`omphys`, or the one of `--env`), makes the checks above (`--accept load` lets one fail)
   and stops if one fails; the load has 15 minutes to come down (`--wait`).
 - After the deadline it starts no run; the one running is left to finish. It never turns the
   machine off nor changes its settings.
