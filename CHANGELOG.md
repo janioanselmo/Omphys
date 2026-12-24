@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 - `immobile_exchange`, a source of `species_transport` that holds part of a species in traps or sorption sites: capacity, capture and release constants, optional initial concentration and regions, several per species. It adds no global unknown, takes the equilibrium in a stationary step, and reports the mobile, immobile and total amounts per region. The exchange is integrated at the nodes, so that what leaves the species is what the sites gain (ADR 0061) (#410).
 
+### Fixed
+
+- State variables with `coupling: implicit` and a rate that is not linear in the field: an exchange written by hand in the sources of `heat_transfer`, `species_transport` or `pde` lost or created matter in every step, also at a steady state, and could do so without a warning (1.1.0 included; 6.7 % of the steady flow through a slab with full traps on ten cells). These terms are now integrated at the nodes that keep the variable, and the exchange is conserved. Results of such models change. Where the rule cannot be used (degree 2 on tetrahedra, weak contributions, a variable of lower degree or on fewer regions than its source), the run warns from 1 % of the variable instead of 5 % (ADR 0061).
+
 ## [1.1.0] - 2026-12-24
 
 ### Added

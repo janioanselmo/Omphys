@@ -1448,14 +1448,18 @@ state_variables:
   variable's largest value. Use `coupling: implicit`, on the physics that has the time
   derivative.
 
-  With `coupling: implicit` the exchange is conserved to the solver's tolerance when the rate
-  is linear in the field and the variable has the field's `degree`. Otherwise what the field
-  gives is integrated at the quadrature points and what the variable keeps is interpolated
-  at its nodes: they differ by the interpolation's error in every step, which adds up over a
-  long run, also at a steady state, and falls with the mesh and not with the step. The run
-  measures it and notes the same warning above 5 % of the variable, but a flow through the
-  model can be off by some per cent with no warning (ADR 0061, item 6). For a species held in
-  traps or sorption sites use the source `immobile_exchange`, which has no such error.
+  With `coupling: implicit` the exchange is conserved to the solver's tolerance when it is
+  written in the sources of `heat_transfer` and `species_transport` or in `source` and
+  `absorption` of a `pde`: these terms are integrated at the nodes that keep the variable
+  (ADR 0061, item 6). That needs a variable with the field's `degree` or more, defined in all the
+  regions of the source that reads it, and an exchange written whole: a part of the rate that
+  depends on space or time alone goes in the same source as the rest. It does not hold for degree 2 on tetrahedra nor for a
+  `weak` contribution. There the equation reads the variable between its nodes, and what the
+  field gives and the variable keeps differ by the interpolation's error in every step, which
+  adds up over a long run, also at a steady state, and falls with the mesh and not with the
+  step. The run measures it and notes the same warning above 1 % of the variable. For a species
+  held in traps or sorption sites the source `immobile_exchange` writes the rate once.
+  In version 1.1.0 every exchange with a rate not linear in the field had this error.
   Until version 1.0.1 `implicit` did not conserve an exchange: results of such models change
   (table in ADR 0042).
   :::
