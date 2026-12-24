@@ -17,8 +17,10 @@ scheme needs) is decided on the expression tree by :func:`affine_in`.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from omphys.domain.expressions import (
     Binary,
@@ -35,6 +37,9 @@ from omphys.domain.expressions import (
 from omphys.domain.expressions.nodes import walk
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Dimension, Identifier, InvariantViolationError, Quantity
+
+if TYPE_CHECKING:
+    from omphys.domain.physics.conditions import Source
 
 
 class StateScheme(Enum):
@@ -180,6 +185,14 @@ class StateVariableSpec:
         Relative tolerance of the implicit coupling: the largest change of the
         variable at the end of the step, over its largest value (1e-8 by default); on a
         quasi-static physics only.
+    steady : Expression or None, optional
+        The value in a stationary step (ADR 0061), where ``f = 0``: an expression of
+        the fields the carrier sees, and of the variable itself for the value it had.
+        ``None`` (default): a stationary step leaves the variable as it is.
+    origin : tuple of (str or int), optional
+        Where in the model file the source that brings the variable is
+        (:class:`SourceState`, ADR 0061), e.g. ``("physics", "m", "sources", 0)``; empty
+        for a variable the user declares.
 
     Raises
     ------
@@ -200,10 +213,13 @@ class StateVariableSpec:
     degree: int | None = None
     coupling: StateCoupling = StateCoupling.EXPLICIT
     coupling_tolerance: float = DEFAULT_COUPLING_TOLERANCE
+    steady: Expression | None = None
+    origin: tuple[str | int, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate what does not need the rest of the model."""
         object.__setattr__(self, "regions", tuple(self.regions))
+        object.__setattr__(self, "origin", tuple(self.origin))
         dimension = self.dimension
         if isinstance(self.initial, Quantity) and self.initial.dimension != dimension:
             msg = (
@@ -250,3 +266,54 @@ class StateVariableSpec:
         if self.scheme is not None:
             return self.scheme
         return StateScheme.EXPONENTIAL if self.affine else StateScheme.IMPLICIT
+
+
+@dataclass(frozen=True, slots=True)
+class StateLaw:
+    """The equation of the state variable a source brings (:class:`SourceState`, ADR 0061).
+
+    Parameters
+    ----------
+    rate : Expression
+        ``dy/dt``, in the unit of the variable per second.
+    initial : Quantity or Expression
+        ``y(x, 0)``.
+    steady : Expression or None, optional
+        The value in a stationary step (:attr:`StateVariableSpec.steady`).
+    """
+
+    rate: Expression
+    initial: ParameterValue
+    steady: Expression | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SourceState:
+    """The state variable every source of a type brings to its physics (ADR 0061).
+
+    A source with memory (an amount held at every point) declares it, and the model
+    adds to its own one :class:`StateVariableSpec` per source, carried by the source's
+    physics in the source's regions with the implicit coupling: the variable is solved
+    with the field, written, carried between steps and read by name like the user's.
+
+    Parameters
+    ----------
+    parameter : Identifier
+        The source's (optional) identifier parameter that names the variable.
+    suffix : str
+        Default name: the physics' first field, ``_`` and this.
+    unit : str
+        Unit of the variable.
+    law : callable
+        ``law(source, field, name)`` returns the :class:`StateLaw` for a source, the name
+        of the physics' first field and that of the variable.
+    """
+
+    parameter: Identifier
+    suffix: str
+    unit: str
+    law: Callable[[Source, str, str], StateLaw]
+
+    def name(self, given: str | None, field: str) -> Identifier:
+        """Name of the variable of a source: the one ``given``, or else the default."""
+        return Identifier(given if given is not None else f"{field}_{self.suffix}")

@@ -136,6 +136,7 @@ from omphys.infrastructure.fenicsx.transient import (
 from omphys.infrastructure.fenicsx.user_state import (
     implicit_states,
     prepare_user_states,
+    settle_steady,
     user_states,
 )
 from omphys.infrastructure.plugins.installed import entry_points
@@ -1496,6 +1497,25 @@ class FenicsxSolverBackend:
                 output.write(shown)
                 if sampler is not None:
                     sampler.write(shown, now)
+                try:
+                    settled = settle_steady(context, shown, [residual])  # ADR 0061
+                except SimulationError as error:
+                    raise SimulationError(f"physics {label}: {error}") from error
+                if accumulated is not None:
+                    accumulated.extend(
+                        StateVariableOutput(
+                            settled,
+                            label,
+                            output_dir,
+                            stem,
+                            model.output.formats,
+                            states,
+                            points,
+                            partial(_state_series, model, context, setup, output_dir),
+                        ).once(now)
+                    )
+                if notes is not None:
+                    notes.extend(note for note in context.notes if note not in notes)
                 series.write(now, shown)
         if accumulated is not None and series:
             accumulated.files.extend(series.files)

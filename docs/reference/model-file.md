@@ -1452,10 +1452,10 @@ state_variables:
   is linear in the field and the variable has the field's `degree`. Otherwise what the field
   gives is integrated at the quadrature points and what the variable keeps is interpolated
   at its nodes: they differ by the interpolation's error in every step, which adds up over a
-  long run, also at a steady state, and falls with the mesh. The run measures it and notes
-  the same warning above 5 % of the variable, but a flow through the model can be off by some
-  per cent with no warning: in a slab of 99 cells whose traps fill, 2.6 % at 100 s. Compare
-  two meshes.
+  long run, also at a steady state, and falls with the mesh and not with the step. The run
+  measures it and notes the same warning above 5 % of the variable, but a flow through the
+  model can be off by some per cent with no warning (ADR 0061, item 6). For a species held in
+  traps or sorption sites use the source `immobile_exchange`, which has no such error.
   Until version 1.0.1 `implicit` did not conserve an exchange: results of such models change
   (table in ADR 0042).
   :::
@@ -1474,6 +1474,10 @@ state_variables:
   every output instant (`<stem>_<name>_regions.csv`).
 
 A worked example: [Add an ODE at every point](../how-to/add-an-ode-at-every-point.md).
+
+A source may bring a state variable of its own (`immobile_exchange` of `species_transport`,
+ADR 0061). It is written, probed and read by name like those of this block, and a stationary
+step gives it its steady value instead of keeping the old one.
 
 ## Material properties as expressions
 
@@ -1689,7 +1693,7 @@ A physics may offer choices among named alternatives, made once per setup under
 
 | Physics | Option | Choices (default first) |
 | --- | --- | --- |
-| `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
+| `electrostatics` | `maxwell_force` | `none`, `conductors` (reports the electrostatic force on every boundary with a fixed or floating potential, `maxwell_force_x`, `_y`, `_z`; the permittivity may vary in space, in time and with the fields of other physics, but may not read the potential, a state variable or the gradient of a field, nor use an `if` decided by a coordinate or a field); see the [electrostatics theory page](../theory/electrostatics.md#force-on-conductors) |
 | `laminar_flow` | `inertia` | `true` (Navier-Stokes), `false` (Stokes flow), with or without quotes; see the [theory page](../theory/laminar-flow.md) |
 | `solid_mechanics` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (hyperelastic, large deformations), `incompressible_neo_hookean` (uncoupled, for rubber; needs `formulation: mixed`); see the [solid mechanics theory page](../theory/solid-mechanics.md) |
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
@@ -2370,7 +2374,11 @@ The `temperature` of Arrhenius' law (sources `power_law_reaction` and
 `michaelis_menten`) may vary in space, time and solved fields, such as the
 `temperature` of a heat transfer physics; the reaction `order`,
 `reference_concentration`, `michaelis_constant`, `activation_energy` and
-`reference_temperature` are constants. See the
+`reference_temperature` are constants. The `capacity`, `capture_constant` and
+`release_constant` of an `immobile_exchange` may vary in space, time and solved fields; its
+`initial_concentration` in space
+([Hold a species in traps or sorption sites](../how-to/hold-a-species-in-traps-or-sorption-sites.md)).
+See the
 [theory page](../theory/species-transport.md).
 
 ### Errors

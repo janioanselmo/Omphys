@@ -91,6 +91,16 @@ A production that reads the species' own concentration goes to
 :meth:`SpeciesFenicsxFormulation.nonlinear` as :math:`-\int_\Omega R(c) v \, dx`
 (Newton's method, exact UFL Jacobian), with SUPG as the other sources.
 
+**Exchange with an immobile form** (ADR 0061). In a transient step each
+``immobile_exchange`` source adds :math:`\int_\Omega r(c, c_t) \, v \, dx` to
+:meth:`SpeciesFenicsxFormulation.nonlinear` (and :math:`r` to the stabilised residual),
+with the rate of the state variable :math:`c_t` it brings
+(:mod:`omphys_species.domain.immobile_exchange`). The backend solves :math:`c_t` with
+:math:`c` at every point by the scheme of the step (ADR 0042), so what leaves the
+species is what :math:`c_t` gains, with no unknown more. In a stationary step the rate
+is zero and there is no term. The amounts in each region at the end of a step are
+reported: ``<c_t>_amount``, ``<c>_amount`` and their sum, ``<c>_total_amount``.
+
 Values that depend on time (velocity, rate constant, mass transfer coefficient)
 multiply the unknown, so their terms go to :meth:`SpeciesFenicsxFormulation.nonlinear`
 (the backend assembles the bilinear form once): the problem stays linear and
@@ -119,7 +129,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Dependence, Expression, constant_value
-from omphys.domain.physics import PhysicsSetup, Source, components_read
+from omphys.domain.physics import PhysicsSetup, Source, StateVariableSpec, components_read
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Stationary
@@ -133,6 +143,8 @@ from omphys.infrastructure.fenicsx import (
     divergence_note,
     streamline_test,
 )
+from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
+from omphys.infrastructure.fenicsx.user_state import exchange_measure
 from omphys_species.domain.species_transport import (
     ARRHENIUS,
     DEFAULT_STREAMLINE_STABILIZATION,
@@ -142,6 +154,8 @@ from omphys_species.domain.species_transport import (
 FIELD = "concentration"
 """Default name of the field, and the parameter of the ``concentration`` condition."""
 DIFFUSIVITY = "diffusivity"
+AMOUNT_UNITS = {1: "mol/m^2", 2: "mol/m", 3: "mol"}
+"""Unit of an amount, by the dimension of the model (axisymmetric models: 3)."""
 MOLAR_FLOW_UNITS = {"m^2": "mol/s", "m": "mol/(m*s)", "1": "mol/(m^2*s)"}
 """Unit of the boundary molar flow, by the unit of the boundary measure."""
 GAS_CONSTANT = 8.314462618
@@ -305,7 +319,8 @@ class SpeciesFenicsxFormulation:
         ``michaelis_menten``) adds ``r(c) v dx`` (see :meth:`reaction_rate`), and with
         SUPG ``r(c)`` in the stabilised residual. A ``species_source`` whose production
         reads the species' own concentration adds ``-R(c) v dx`` (and ``-R(c)`` in the
-        stabilised residual). Newton's method starts from the mean of the
+        stabilised residual). An ``immobile_exchange`` adds its rate in a transient step
+        (ADR 0061). Newton's method starts from the mean of the
         constant concentrations given in the conditions, or else from 0.
         """
         import ufl
@@ -331,6 +346,12 @@ class SpeciesFenicsxFormulation:
             shared = self._shared(context, advection, source)
             if test is not None and shared is not None:
                 terms.append(test.tested(context, -production, shared))
+        for state, rate in _exchange_rates(context, setup, u):
+            name = str(state.name)
+            terms.append(rate * v * exchange_measure(context, name))
+            shared = self._shared(context, advection, state.regions)
+            if test is not None and shared is not None:
+                terms.append(rate * test.expression * exchange_measure(context, name, shared))
         if self.concentration_dependent(context, setup):
             diffusivity = self.diffusivity(context, setup, u)
             terms.append(ufl.inner(diffusivity * ufl.grad(u), ufl.grad(v)) * context.dx())
@@ -358,6 +379,27 @@ class SpeciesFenicsxFormulation:
         over the boundary.
         """
         return [BoundaryReaction("molar_flow", MOLAR_FLOW_UNITS[context.boundary_measure_unit])]
+
+    def region_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[RegionIntegrand]:
+        """Return the amounts of a species with an ``immobile_exchange``, mobile and immobile.
+
+        ``<c>_amount``, ``<c_t>_amount`` for each source and ``<c>_total_amount``, their
+        sum; nothing for a species without such a source.
+        """
+        states = setup.source_states()
+        if not states:
+            return []
+        dimension = 3 if context.axisymmetric else len(context.coordinates)
+        unit = AMOUNT_UNITS[dimension]
+        name = field_name(setup)
+        held = [(str(s.name), context.state_fields[str(s.name)]) for s in states]
+        total = u
+        for _, value in held:
+            total = total + value
+        amounts = [(name, u), *held, (f"{name}_total", total)]
+        return [RegionIntegrand(f"{key}_amount", unit, value) for key, value in amounts]
 
     # ------------------------------------------------------------- diffusivity
 
@@ -557,6 +599,9 @@ class SpeciesFenicsxFormulation:
                 parts.append(context.value(source.parameters.value("production_rate"), own))
             elif kind in NONLINEAR_REACTIONS:
                 parts.append(self.reaction_rate(context, source, c))
+        for state, rate in _exchange_rates(context, setup, c):
+            if self._shared(context, advection, state.regions) is not None:
+                parts.append(rate)
         return parts
 
     # ------------------------------------------------------------------ helpers
@@ -610,12 +655,14 @@ class SpeciesFenicsxFormulation:
 
     @staticmethod
     def _shared(
-        context: FenicsxContext, advection: _Advection | None, source: Source
+        context: FenicsxContext,
+        advection: _Advection | None,
+        source: Source | tuple[Identifier, ...],
     ) -> tuple[Identifier, ...] | None:
-        """Regions of a source that the advection also covers (``None`` if none)."""
+        """Regions of a source (or the given ones) the advection also covers, or ``None``."""
         if advection is None:
             return None
-        mine = source.regions or context.regions()
+        mine = (source.regions if isinstance(source, Source) else source) or context.regions()
         shared = tuple(r for r in advection.regions if r in mine)
         return shared or None
 
@@ -683,6 +730,19 @@ class SpeciesFenicsxFormulation:
 def field_name(setup: PhysicsSetup) -> str:
     """Name of the concentration a setup solves: its own (``field``, ADR 0035) or the default."""
     return str(setup.interface.variables[0].name)
+
+
+def _exchange_rates(
+    context: FenicsxContext, setup: PhysicsSetup, c: Any
+) -> list[tuple[StateVariableSpec, Any]]:
+    """State variable and rate, in mol/(m^3*s), of each ``immobile_exchange`` (ADR 0061).
+
+    None in a stationary step, where the rate is zero.
+    """
+    if isinstance(context.step, Stationary):
+        return []
+    own = {field_name(setup): c}
+    return [(s, context.value(s.rate, own)) for s in setup.source_states()]
 
 
 def _self_produced(setup: PhysicsSetup, source: Source) -> bool:

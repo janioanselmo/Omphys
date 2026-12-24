@@ -25,6 +25,9 @@ same for :math:`V_{max}`), with the temperature a constant, an expression, or
 the field of a heat transfer physics (``temperature: {expression: temperature}``,
 ADR 0018). Negative concentrations (a numerical undershoot) do not react.
 
+``immobile_exchange`` holds part of the species at every point, with a finite capacity
+(traps, sorption sites): :mod:`omphys_species.domain.immobile_exchange` (ADR 0061).
+
 Boundary conditions: a fixed concentration (also on interfaces), an inward
 normal molar flux :math:`-\mathbf{N} \cdot \mathbf{n} = N_0`, mass transfer to
 a surrounding fluid :math:`-\mathbf{N} \cdot \mathbf{n} = k_m (c_\infty - c)`,
@@ -90,6 +93,10 @@ from omphys.domain.physics import (
     components_read,
 )
 from omphys.domain.shared import Identifier, Quantity
+from omphys_species.domain.immobile_exchange import (
+    IMMOBILE_EXCHANGE_SOURCE,
+    immobile_exchange_rules,
+)
 
 
 def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec:
@@ -410,6 +417,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "(other species: reactions between species)."
             ),
         ),
+        IMMOBILE_EXCHANGE_SOURCE,
     ),
     renamable_field=True,
     material_properties=(
@@ -425,5 +433,5 @@ SPECIES_TRANSPORT = PhysicsInterface(
         ),
     ),
     degrees=(1, 2),
-    rules=(_arrhenius_complete, _velocity_of_others, _partly_read),
+    rules=(_arrhenius_complete, _velocity_of_others, _partly_read, immobile_exchange_rules),
 )

@@ -669,6 +669,8 @@ class _Converter:
                 renamed = self.attempt(("physics", label, "field"), found.with_field, p.field)
                 if renamed is not None:
                     self.interfaces[label] = renamed
+        for label, p in doc.physics.items():
+            self.name_source_states(label, p)
         physics = [self.physics(label, p) for label, p in doc.physics.items()]
         couplings = [self.coupling(label, c) for label, c in doc.couplings.items()]
         studies = [self.study(label, s) for label, s in doc.studies.items()]
@@ -1352,6 +1354,26 @@ class _Converter:
                 doc.coupling_tolerance,
             ),
         )
+
+    def name_source_states(self, label: str, doc: PhysicsDoc) -> None:
+        """Let expressions read the state variables a physics' sources bring (ADR 0061).
+
+        Only the names and units; what is wrong with a source is reported when it is built.
+        """
+        interface = self.interfaces.get(label)
+        if interface is None:
+            return
+        for source in doc.sources:
+            try:
+                state = interface.source_type(source.type).state
+                if state is None:
+                    continue
+                given = (source.model_extra or {}).get(str(state.parameter))
+                named = None if given is None else str(given)
+                name = state.name(named, str(interface.variables[0].name))
+                self.state_fields.setdefault(str(name), FieldVariable(name, state.unit))
+            except DomainError:
+                continue
 
     def event(self, name: str, doc: EventDoc) -> Event | None:
         """Convert an event (ADR 0043), reporting a bad value or bad times at their keys."""

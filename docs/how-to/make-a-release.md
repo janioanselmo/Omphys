@@ -28,9 +28,9 @@ workflow, refuses a tag whose ranges are older.
 | `modules/pde` | `omphys-pde` |
 | `modules/multiphysics` | `omphys-multiphysics` |
 | `modules/bio` | `omphys-bio` (from 1.0.0) |
-| `modules/flow` | `omphys-flow`, a preview (`Development Status :: 3 - Alpha`); from the release after 1.0.1, see below |
+| `modules/flow` | `omphys-flow`, a preview (`Development Status :: 3 - Alpha`) (from 1.1.0) |
 | `runner` | `omphys-runner` (from 1.0.0) |
-| `gui` | `omphys-gui`, a preview (`Development Status :: 3 - Alpha`) until milestone M2 of ADR 0036; from the release after 1.0.1, see below |
+| `gui` | `omphys-gui`, a preview (`Development Status :: 3 - Alpha`) until milestone M2 of ADR 0036 (from 1.1.0) |
 
 Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`, called by
 `release.yml`):
@@ -81,27 +81,9 @@ the unit tests and in CI, which also builds every package and runs `twine check`
    (one-time setup, step 2) and add a line for it to the matrix of the `pypi` job in
    `.github/workflows/release.yml`; add a conda-forge recipe in `packaging/conda-forge/`.
 
-### `omphys-gui` and `omphys-flow`: first upload at the next tag
+### Previews: `omphys-gui` and `omphys-flow`
 
-Both are previews. The repository side is done for both: `PACKAGES`, their lines in the `pypi`
-matrix, and conda-forge recipes (to submit after the first PyPI upload). `omphys-gui` also has
-its GitHub environment and its pending publisher (2026-12-14). `omphys-flow` has its GitHub
-environment, `pypi-omphys-flow`, with the same rules as the others, and its pending publisher,
-registered by the author (2026-12-24; pypi.org → *Your account* → *Publishing* → *Add a new
-pending publisher* → GitHub) with these fields:
-
-| Field | Value |
-| --- | --- |
-| PyPI Project Name | `omphys-flow` |
-| Owner | `janioanselmo` |
-| Repository name | `Omphys` |
-| Workflow name | `release.yml` |
-| Environment name | `pypi-omphys-flow` |
-
-If a field differs, the `Publish omphys-flow to PyPI` job fails with `invalid-publisher` and the GitHub release, which waits for every PyPI job, is not created.
-A pending publisher does not reserve the name (`omphys-flow` and `omphys-gui` were free on
-2026-12-24): tag soon after. Remove this section once both are on PyPI.
-
+Both are on PyPI since 1.1.0 (2026-12-24); their conda-forge recipes are still to be submitted.
 Their version is the shared one (lockstep), `X.Y.Z` like the others; the classifier and the
 README say that they are previews, not the version number. A PEP 440 pre-release of one
 package alone (`1.1.0a1`) would need a tag of its own and a release series of its own, which

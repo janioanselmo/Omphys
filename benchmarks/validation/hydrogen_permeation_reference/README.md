@@ -3,7 +3,8 @@
 - **Reference:** the series of transient permeation, and FESTIM, open source (Apache-2.0);
   citation below. Everything in this case is public.
 - **Question:** does `species_transport` give the downstream flow of FESTIM and of the series,
-  with the trapped hydrogen written as a second species that does not move?
+  with the trapped hydrogen written as a second species that does not move, and with the source
+  `immobile_exchange`?
 
 ## Problem
 
@@ -70,6 +71,13 @@ Measured 2026-12-23; all differences over the steady flow, 1.643001e-7 mol/(m²�
 | With trap, Omphys − series (approximate) | 8.5e-3 | 4.3e-3 | 2.2e-3 |
 | With trap, FESTIM − series (approximate) | 8.4e-3 | 4.4e-3 | 2.2e-3 |
 | With trap, Omphys − FESTIM | 1.1e-4 | 4.4e-5 | 2.9e-5 |
+| With trap, `immobile_exchange` − FESTIM | 7.4e-5 | 2.0e-5 | 5.1e-6 |
+| Traps that fill, `immobile_exchange` − FESTIM | 5.4e-4 | 1.4e-4 | 3.6e-5 |
+
+The last two rows (2026-12-24) are the full rate in both codes: the source `immobile_exchange` of
+`species_transport` (ADR 0061), on the case above and on one that is not in the book, with few
+traps that release slowly (n = 0.02 mol/m³, p = 1000 1/s): 93 % of them fill at the upstream face.
+Both differences fall four times per mesh, and `mpirun -n 2` gives the same flows to 3e-12.
 
 - **No discrepancy.** Both codes approach the series at first order, the order of backward Euler,
   with the same error.
@@ -111,7 +119,16 @@ Measured 2026-12-23; all differences over the steady flow, 1.643001e-7 mol/(m²�
    global unknown per node instead of two. The full rate, which stalls the two-species model at
    this step (item 1), runs too (`state_full_rate`) and is closer to FESTIM than the linear rate
    (at most 9.5e-5 of the steady flow instead of 1.1e-4).
-3. **A species cannot have zero diffusivity**, so the trapped one gets 1e-30 m²/s.
+3. **A species cannot have zero diffusivity**, so the trapped one gets 1e-30 m²/s. The source
+   `immobile_exchange` needs neither that nor the rate written twice.
+4. **Traps that fill showed a sink in the state variable** (2026-12-24). A variable kept at the
+   nodes and read at the quadrature points takes (exact − interpolated) c_t / Δt from the species
+   in every step, also at the steady state. With the traps that fill, the first
+   `immobile_exchange` was 2.9e-2 of the steady flow below FESTIM on the coarse mesh, 1.5e-2 and
+   7.4e-3 on the others. It now integrates the exchange at the nodes, and the sink is gone. An
+   exchange written by hand with `state_variables` still has it: 0.969 of the steady flow at 100 s
+   on the coarse mesh, where FESTIM gives 0.995. In the book's case the variable is almost linear
+   in c_m, so it does not show there.
 
 ## Regenerate
 

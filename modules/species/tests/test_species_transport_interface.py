@@ -44,6 +44,7 @@ def test_variable_conditions_sources_and_property() -> None:
         "power_law_reaction",
         "michaelis_menten",
         "species_source",
+        "immobile_exchange",
     }
     advection = {str(p.name): p for p in sources["advection"].parameters}
     assert set(advection) == {*VELOCITY_COMPONENTS, "streamline_stabilization"}
@@ -98,11 +99,18 @@ def test_varies_in_follows_adr_0015() -> None:
     with_field = {(kind, "temperature") for kind in ("power_law_reaction", "michaelis_menten")}
     with_field.add(("species_source", "production_rate"))  # reactions between species
     with_field |= {("advection", name) for name in VELOCITY_COMPONENTS}  # of a flow, ADR 0063
+    with_field |= {
+        ("immobile_exchange", name)
+        for name in ("capacity", "capture_constant", "release_constant")
+    }
+    space_only = {("immobile_exchange", "initial_concentration")}
+    constant.add(("immobile_exchange", "field"))  # a name
     space_field = {("diffusion", "diffusivity")}  # D(x), D(c), D(T); never D(t)
     assert all(not declared[key] for key in constant)
     assert all(declared[key] == {*space_time, Dependence.FIELD} for key in with_field)
     assert all(declared[key] == {Dependence.SPACE, Dependence.FIELD} for key in space_field)
-    others = constant | with_field | space_field
+    assert all(declared[key] == {Dependence.SPACE} for key in space_only)
+    others = constant | with_field | space_field | space_only
     assert all(value == space_time for key, value in declared.items() if key not in others)
 
 

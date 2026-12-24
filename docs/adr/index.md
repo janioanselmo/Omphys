@@ -66,7 +66,10 @@ is never edited away, it is *Superseded* by a new ADR.
 0058-sensitivity-studies
 0059-real-fluid-properties-from-coolprop
 0060-meshes-of-other-programs
+0061-exchange-with-an-immobile-form
 0062-adaptive-mesh-refinement
 0063-velocity-of-a-flow-carries-heat-and-species
+0064-reaction-mechanisms-from-cantera
+0065-battery-cells-with-pybamm
 template
 ```

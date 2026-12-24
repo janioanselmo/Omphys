@@ -180,7 +180,11 @@ from omphys.infrastructure.fenicsx.state_elimination import (
 )
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
-from omphys.infrastructure.fenicsx.user_state import implicit_states, prepare_user_states
+from omphys.infrastructure.fenicsx.user_state import (
+    implicit_states,
+    prepare_user_states,
+    settle_steady,
+)
 
 _TINY = 1e-300
 
@@ -1407,6 +1411,22 @@ def solve_cluster(
                     outputs[label].write(member.written)
                     if label in samplers:
                         samplers[label].write(member.u, now)
+                solved: list[Any] = []
+                for member in members.values():  # a broken field has a row per group
+                    rows = member.residual
+                    solved.extend(rows if isinstance(rows, list) else [rows])
+                for label, member in members.items():  # ADR 0061: before the series read them
+                    accumulated[label] = StateVariableOutput(
+                        settle_steady(member.context, member.u, solved),
+                        label,
+                        output_dir,
+                        member.stem,
+                        model.output.formats,
+                        states,
+                        points.get(label),
+                        partial(_state_series, model, member.context, member.setup, output_dir),
+                    ).once(now)
+                for label, member in members.items():
                     series[label].write(now, member.u, together())
                 powers.evaluate(now)
             else:
