@@ -178,20 +178,21 @@ def test_conductivity_in_the_temperature_keeps_the_balance(
     thermal: str, write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     """sigma(T): the potential, broken, and the temperature are iterated together."""
-    table = "{table: {temperature: [300 K, 400 K], value: [5000 S/m, 2500 S/m]}}"
+    table = "{table: {temperature: [300 K, 400 K], value: [1000 S/m, 500 S/m]}}"
     text = _bars(thermal=thermal).replace(
-        "electrical_conductivity: 5000 S/m", f"electrical_conductivity: {table}"
+        "electrical_conductivity: 1000 S/m", f"electrical_conductivity: {table}"
     )
+    text = text.replace("electric_potential: 0.1 V", "electric_potential: 1 V")  # some 20 K
     text = text.replace(
         "studies:\n  main: {steps: [{type: stationary}]}",
         "studies:\n  main:\n    steps:\n      - type: stationary\n"
         "        coupling: {tolerance: 1e-11, max_iterations: 60}",
     )
     report, _ = _run("two_way", text, write_model, shared_dir)
-    power, heat = _balance(report, "terminal", U)
-    assert power < 0.999 * U**2 / (L_1 / S_1 + R_C + L_2 / S_2)  # hotter, less conductive
+    power, heat = _balance(report, "terminal", 1.0)
+    assert power < 0.98 * 1.0**2 / (L_1 / S_1 + R_C + L_2 / S_2)  # hotter, less conductive
     assert heat == pytest.approx(power, rel=1e-9)
-    [coupling] = report.manifest["coupling"]
+    [coupling] = report.result.info["coupling"]
     assert coupling["groups"] == [["electric", "heat"]]
     assert coupling["iterations"] > 1
 
