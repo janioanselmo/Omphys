@@ -8,8 +8,9 @@ boundary and the Dirichlet data in UFL, with its own copy of the tensor.
    L2 rates p + 1, H1 rates p; the derived ``current_density`` against
    :math:`-\sigma \nabla V`: rate p.
 2. Electrostatics with a relative permittivity given by ``principal`` values
-   rotated by 20 deg (2D, P1 and P2): L2 rates p + 1, and the derived
-   ``electric_displacement`` against :math:`-\varepsilon \nabla V`.
+   rotated by 20 deg (2D, P1 and P2), and by a full ``tensor`` with every
+   off-diagonal entry (3D, P1 and P2): L2 rates p + 1, H1 rates p, and the derived
+   ``electric_displacement`` against :math:`-\varepsilon \nabla V`: rate p.
 """
 
 from __future__ import annotations
@@ -72,6 +73,7 @@ STATICS = """\
 
 SIGMA_2D = ((12.0, 3.0), (3.0, 8.0))
 SIGMA_3D = ((12.0, 3.0, 1.0), (3.0, 8.0, 0.5), (1.0, 0.5, 5.0))
+EPS_3D = ((6.0, 2.0, -1.0), (2.0, 5.0, 1.5), (-1.0, 1.5, 3.0))  # eigenvalues 1.41, 5.03, 7.57
 
 
 def _tensor_yaml(name: str, unit: str, matrix: tuple[tuple[float, ...], ...]) -> str:
@@ -98,8 +100,11 @@ def _exact(space: str, x: Any) -> Any:
     return 2 + 5 * ufl.sin(ufl.pi * x[0]) * ufl.sin(ufl.pi * x[1]) + 3 * x[0] ** 2
 
 
-def _permittivity() -> Any:
+def _permittivity(space: str) -> Any:
     import ufl
+
+    if space == "3d":
+        return VACUUM_PERMITTIVITY * ufl.as_matrix(EPS_3D)
 
     c, s = math.cos(math.radians(20)), math.sin(math.radians(20))
     rotation = ufl.as_matrix([[c, -s], [s, c]])
@@ -132,7 +137,7 @@ def _errors(path: Path, space: str, degree: int, statics: bool) -> tuple[float, 
     x = ufl.SpatialCoordinate(domain)
     exact = _exact(space, x)
     matrix = SIGMA_3D if space == "3d" else SIGMA_2D
-    tensor = _permittivity() if statics else ufl.as_matrix(matrix)
+    tensor = _permittivity(space) if statics else ufl.as_matrix(matrix)
     flux = tensor * ufl.grad(exact)
     v = ufl.TestFunction(forms.space)
     rhs = forms.L - ufl.div(flux) * v * context.dx()
@@ -184,6 +189,8 @@ def _rates(errors: list[float], sizes: list[float]) -> list[float]:
         ("3d", 2, False),
         ("2d", 1, True),
         ("2d", 2, True),
+        ("3d", 1, True),
+        ("3d", 2, True),
     ],
 )
 def test_mms_with_a_tensor(
@@ -191,7 +198,8 @@ def test_mms_with_a_tensor(
 ) -> None:
     kind, primitive, size, fixed, divisions = CASES[space]
     if statics:
-        material, physics = PERMITTIVITY_2D, STATICS
+        full = _tensor_yaml("relative_permittivity", "dimensionless", EPS_3D)
+        material, physics = full if space == "3d" else PERMITTIVITY_2D, STATICS
     else:
         matrix = SIGMA_3D if space == "3d" else SIGMA_2D
         material, physics = _tensor_yaml("electrical_conductivity", "S/m", matrix), CURRENTS

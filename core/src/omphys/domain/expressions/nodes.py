@@ -416,8 +416,7 @@ class Expression:
         """Names of the variables used, sorted, without repeats (``pi`` is a constant)."""
         names = {n.name for n in walk(self.root) if isinstance(n, Variable)}
         names.update(n.field for n in walk(self.root) if isinstance(n, Derivative))
-        if isinstance(self.root, Table):
-            names.add(self.root.variable)
+        names.update(n.variable for n in walk(self.root) if isinstance(n, Table))
         return tuple(sorted(names))
 
     @property

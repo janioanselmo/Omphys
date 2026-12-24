@@ -41,6 +41,7 @@ from omphys.domain.materials import (
     TensorModel,
 )
 from omphys.domain.physics import (
+    RESERVED_FIELD_NAMES,
     BoundaryConditionKind,
     Event,
     FieldRank,
@@ -315,7 +316,8 @@ class SimulationModel:
         Pointwise ODEs written by the user (ADR 0042), each carried by a
         physics. To the rest of the model a state variable is a field of its
         carrier: expressions read it by name, and a physics that reads it is
-        solved after (or with) the carrier.
+        solved after (or with) the carrier. The model adds those the sources of its
+        physics bring (:meth:`PhysicsSetup.source_states`, ADR 0061).
     global_variables : tuple of GlobalVariable, optional
         Scalars of the whole model (ADR 0043), read by name in the rates of the
         state variables, the region integrals and the events.
@@ -390,6 +392,9 @@ class SimulationModel:
             "constraints",
         ):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
+        declared = [s for s in self.state_variables if not s.origin]  # the rest is made again
+        brought = [s for setup in self.physics for s in setup.source_states()]  # ADR 0061
+        object.__setattr__(self, "state_variables", (*declared, *brought))
         problems = [
             *self._check_labels(),
             *self._check_mesh(),
@@ -758,9 +763,9 @@ class SimulationModel:
             if carrier is None:
                 continue
             own = self.own_fields(carrier)
-            path = ("state_variables", str(spec.name), "rate")
+            at: ProblemPath = spec.origin or ("state_variables", str(spec.name), "rate")
             needs.extend(
-                FieldNeed(spec.physics, Identifier(name), f"state variable {spec.name}", path)
+                FieldNeed(spec.physics, Identifier(name), f"state variable {spec.name}", at)
                 for name in spec.rate.fields
                 if Identifier(name) not in own and name not in self._global_units()
             )
@@ -1184,10 +1189,23 @@ class SimulationModel:
         solved = {v.name for p in self.physics for v in p.interface.variables}
         reserved = {*COORDINATES, TIME, TABLE_TIME, *CONSTANTS}
         for name in _repeated(s.name for s in self.state_variables):
-            problems.append((f"state variable {name} is declared more than once", ()))
+            brought = [s for s in self.state_variables if str(s.name) == name and s.origin]
+            hint = self._naming_hint(brought[-1]) if brought else ""
+            msg = f"state variable {name} is declared more than once{hint}"
+            problems.append((msg, brought[-1].origin if brought else ()))
         for spec in self.state_variables:
-            path: ProblemPath = ("state_variables", str(spec.name))
+            path: ProblemPath = spec.origin or ("state_variables", str(spec.name))
             where = f"state variable {spec.name}"
+            if spec.origin and (
+                str(spec.name) in RESERVED_FIELD_NAMES or not str(spec.name).isidentifier()
+            ):
+                msg = (
+                    f"{where}: not a valid name for an expression variable (letters, digits "
+                    f"and _, not a coordinate, a function or a constant)"
+                    f"{self._naming_hint(spec)}"
+                )
+                problems.append((msg, path))
+                continue
             if spec.name in solved or str(spec.name) in reserved:
                 what = "a solved field" if spec.name in solved else "a reserved name"
                 problems.append((f"{where}: {spec.name} is {what}; choose another name", path))
@@ -1198,7 +1216,7 @@ class SimulationModel:
                 problems.append((msg, (*path, "physics")))
                 continue
             covered = set(self.regions_of(carrier))
-            for region in spec.regions:
+            for region in () if spec.origin else spec.regions:  # a source's are checked with it
                 if region not in self.geometry.region_names:
                     problems.append((f"{where}: unknown region {region}", (*path, "regions")))
                 elif region not in covered:
@@ -1234,6 +1252,14 @@ class SimulationModel:
                         )
                         problems.append((msg, (*path, "initial")))
         return problems
+
+    def _naming_hint(self, spec: StateVariableSpec) -> str:
+        """How to name a state variable a source brings (ADR 0061)."""
+        setup = self.physics_setup(spec.physics)
+        source = setup.sources[int(spec.origin[-1])]
+        state = setup.interface.source_type(source.type).state
+        assert state is not None
+        return f"; name it with {state.parameter} in the source {source.type}"
 
     def _check_events(self) -> list[Located]:
         """Check the global variables and the events (ADR 0043)."""

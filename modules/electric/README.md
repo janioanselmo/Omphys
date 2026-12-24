@@ -50,7 +50,8 @@ Outputs: the consistent `charge` on every boundary (C, C/m, C/m²), derived fiel
 Maxwell capacitance matrix of the terminals named on the conditions (`terminal:
 <name>`; `<stem>_capacitance_matrix.csv` and `engine.matrices` in the manifest).
 With `options: {maxwell_force: conductors}`, also the electrostatic force on each conductor
-(`maxwell_force_x`, `_y`, `_z`, N), from a volume integral of the Maxwell stress. Not yet: the
+(`maxwell_force_x`, `_y`, `_z`, N), from a volume integral of the Maxwell stress; the
+permittivity may vary in space (not with the potential). Not yet: the
 force on dielectric bodies, open domains. Theory: `docs/theory/electrostatics.md`.
 
 ## Layout (ADR 0008)

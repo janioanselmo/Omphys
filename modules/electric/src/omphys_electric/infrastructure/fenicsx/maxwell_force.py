@@ -8,8 +8,9 @@ with the Maxwell stress
 
     T_{ij} = E_i D_j - \tfrac12 (\mathbf{E} \cdot \mathbf{D}) \, \delta_{ij} , \qquad
     \partial_j T_{ij} = \rho_v E_i
+        - \tfrac12 \mathbf{E} \cdot (\partial_i \varepsilon) \mathbf{E} ,
 
-(a permittivity constant in each region). Integrating the discrete stress over
+the last term where the permittivity varies inside a region. Integrating the discrete stress over
 :math:`S` converges slowly: it samples the field on the surface, where it is least
 accurate, and squares it at the corners, where it is singular. With a function
 :math:`\gamma` equal to 1 on :math:`S` and 0 on the other conductors, the divergence
@@ -19,6 +20,8 @@ theorem gives the same force as an integral over the dielectric,
 
     F_i = - \int_\Omega T_{ij} \, \partial_j \gamma \, dx
           - \int_\Omega \gamma \, \rho_v E_i \, dx
+          + \int_\Omega \tfrac12 \gamma \,
+            \mathbf{E} \cdot (\partial_i \varepsilon) \mathbf{E} \, dx
           - \int_{\Gamma_n} \tfrac12 (\mathbf{E} \cdot \mathbf{D}) \, \gamma \, n_i \, ds ,
 
 :math:`\Gamma_n` the outer boundaries without charge, where :math:`\mathbf{D} \cdot
@@ -33,15 +36,37 @@ its surface, is never counted as a force on the conductor. Spreading
 :math:`\gamma` as far as it can go, not over one layer of cells, keeps
 :math:`\nabla \gamma` bounded away from the corners as the mesh is refined.
 
+The term in :math:`\partial_i \varepsilon` removes the force that the field exerts
+inside a graded dielectric, so only the force on the conductor is left. It needs a
+permittivity whose gradient UFL can give (:func:`check_permittivity`): continuous
+in each region, and not a function of the potential or of the field itself, whose
+stress is another one (:math:`\int \mathbf{D} \cdot d\mathbf{E}` in place of
+:math:`\tfrac12 \mathbf{E} \cdot \mathbf{D}`).
+
 Nodes shared by two conductors' boundaries are split equally, as the charge is:
 the forces on the boundaries of one conductor add up to its force whatever the split.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.expressions import (
+    TABLE_TIME,
+    TIME,
+    Call,
+    Conditional,
+    Derivative,
+    Expression,
+    Interpolation,
+    Node,
+    Table,
+    Variable,
+)
+from omphys.domain.expressions.nodes import walk
+from omphys.domain.materials import ExpressionModel, PrincipalModel, TabulatedModel, scalar_parts
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx import BoundaryIntegrand, FenicsxContext
@@ -62,6 +87,86 @@ def force_axes(context: FenicsxContext) -> dict[int, str]:
     return dict(enumerate("xyz"[: context.dimension]))
 
 
+def check_permittivity(context: FenicsxContext, setup: PhysicsSetup, name: str) -> None:
+    """Refuse a permittivity for which the volume integral would not give the force.
+
+    Accepted: constants (also tensors), and tables and expressions that are
+    continuous in each region: of the coordinates, the time, the global variables
+    and the fields of other physics (continuous in each region; a contact breaks them
+    only on interfaces, where the weights are zero).
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        The context the forms are built with.
+    setup : PhysicsSetup
+        The physics.
+    name : str
+        The material property, ``relative_permittivity``.
+
+    Raises
+    ------
+    SimulationError
+        If the property reads the physics' own potential or field, a state variable or the
+        gradient of a field, or if it may jump inside a region.
+    """
+    own = str(setup.interface.variables[0].name)
+    for region in context.regions():
+        material = context.model.material_of(region)
+        if material is None:  # pragma: no cover - the model already checks this
+            continue
+        for problem in _problems(context, material.get_property(name).model, own):
+            msg = f"physics {setup.label}: maxwell_force: the {name} of {material.id} {problem}"
+            raise SimulationError(f"{msg} (ADR 0049)")
+
+
+def _problems(context: FenicsxContext, model: Any, own: str) -> Iterator[str]:
+    """Reasons why a property model has no usable gradient, in words."""
+    expressions: list[Expression] = []
+    reads: set[str] = set()
+    for part in scalar_parts(model):
+        if isinstance(part, TabulatedModel):
+            reads.add(str(part.variable))
+        elif isinstance(part, ExpressionModel):
+            expressions.append(part.expression)
+    if isinstance(model, PrincipalModel):
+        expressions.extend(model.orientation.expressions)
+    for expression in expressions:
+        reads.update(expression.fields)
+    if own in reads:
+        yield (
+            f"reads {own}: the force on a dielectric that responds nonlinearly to the field "
+            "needs another stress; it may read the coordinates, the time and other fields"
+        )
+    for read in sorted(reads):
+        if read in context.state_fields:
+            yield f"reads the state variable {read}, which has no gradient"
+    for expression in expressions:
+        nodes = walk(expression.root)
+        if any(isinstance(n, Derivative) or _is_gradient(n) for n in nodes):
+            yield f"reads the gradient of a field ({expression}), which jumps between cells"
+        if any(_may_jump(n, context) for n in nodes):
+            yield (
+                f"may jump inside a region ({expression}): write a continuous change with min "
+                "and max instead of if, and a jump as two regions"
+            )
+
+
+def _is_gradient(node: Node) -> bool:
+    return isinstance(node, Call) and node.function == "grad"
+
+
+def _may_jump(node: Node, context: FenicsxContext) -> bool:
+    """Whether a node is an ``if`` (or a table with steps) decided by something not uniform."""
+    if isinstance(node, Conditional):
+        decided_by = {n.name for n in walk(node.condition) if isinstance(n, Variable)}
+    elif isinstance(node, Table) and node.interpolation is Interpolation.PREVIOUS:
+        decided_by = {node.variable}
+    else:
+        return False
+    return bool(decided_by - {TIME, TABLE_TIME, *context.global_fields})
+
+
 def conductor_forces(
     context: FenicsxContext, setup: PhysicsSetup, u: Any, permittivity: Any
 ) -> list[BoundaryIntegrand]:
@@ -80,7 +185,7 @@ def conductor_forces(
     u : Any
         The potential, in V (cell by cell if thin layers break it).
     permittivity : Any
-        ``eps_0 eps_r`` in F/m (UFL), constant in each region.
+        ``eps_0 eps_r`` in F/m (UFL), scalar or tensor, accepted by :func:`check_permittivity`.
 
     Raises
     ------
@@ -121,7 +226,8 @@ def conductor_forces(
     forms = {}
     for i in axes:
         stress = electric[i] * ufl.dot(displacement, ufl.grad(gamma)) - density * gamma.dx(i)
-        form = -stress * context.dx()
+        graded = 0.5 * ufl.inner(electric, permittivity.dx(i) * electric)  # 0 for constants
+        form = (graded * gamma - stress) * context.dx()
         wall = density * normal[i] * gamma * revolved
         form = form - wall * everywhere + wall * on_held  # the outer facets without a potential
         for source in setup.sources:

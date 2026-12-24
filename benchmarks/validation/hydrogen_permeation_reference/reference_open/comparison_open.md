@@ -1,7 +1,7 @@
 # Permeation through a slab: Omphys, FESTIM and the series (ADR 0054)
 
 Written by `reference_open/compare.py` from `results_festim.json` (computed by FESTIM 1.4.2, fenics-dolfin 2019.1.0, numpy 1.24.4) and
-`results_omphys.json` (main of 2026-12-23 (dolfinx 0.11.0, WSL2)). Downstream flow of mobile hydrogen;
+`results_omphys.json` (main of 2026-12-23 (dolfinx 0.11.0, WSL2); immobile_exchange of 2026-12-24). Downstream flow of mobile hydrogen;
 steady value D c0 / L = 1.643001e-07 mol/(m² s). Meshes: coarse 99 cells and 0.5 s (those of
 the FESTIM V&V book), middle 198 and 0.25 s, fine 396 and 0.125 s; P1, backward Euler.
 The effective diffusivity is D / (1 + k n / p) = 6.687967e-09 m²/s.
@@ -73,3 +73,29 @@ See the README, "What this case found".
 | Difference over the steady flow | +4.2e-10 | +1.2e-09 | +8.7e-10 | +1.4e-09 | -4.5e-10 | +4.8e-10 | -1.3e-09 |
 | State variable, full rate (mol/(m² s)) | 1.841848e-08 | 4.807232e-08 | 7.693920e-08 | 1.176674e-07 | 1.398597e-07 | 1.576287e-07 | 1.638036e-07 |
 | Full rate minus FESTIM (coarse) over the steady flow | -7.9e-05 | -9.5e-05 | -8.2e-05 | -4.7e-05 | -2.5e-05 | -7.1e-06 | -7.5e-07 |
+
+## The source `immobile_exchange`, full rate
+
+One species with the source `immobile_exchange` (ADR 0061), k c_m (n - c_t) - p c_t, the rate
+FESTIM solves. The case of the book (`exchange_*`), where at most 1.5e-4 of the traps fill:
+
+| Run | 10 s | 15 s | 20 s | 30 s | 40 s | 60 s | 100 s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| FESTIM, coarse (mol/(m² s)) | 1.843138e-08 | 4.808801e-08 | 7.695273e-08 | 1.176751e-07 | 1.398638e-07 | 1.576299e-07 | 1.638037e-07 |
+| Omphys minus FESTIM, coarse, over the steady flow | +7.4e-05 | +1.7e-05 | -2.4e-05 | -4.2e-05 | -3.4e-05 | -1.5e-05 | -1.9e-06 |
+| FESTIM, middle (mol/(m² s)) | 1.777833e-08 | 4.824418e-08 | 7.756022e-08 | 1.183621e-07 | 1.403645e-07 | 1.578356e-07 | 1.638290e-07 |
+| Omphys minus FESTIM, middle, over the steady flow | +2.0e-05 | +3.6e-06 | -6.7e-06 | -1.1e-05 | -8.4e-06 | -3.7e-06 | -4.7e-07 |
+| FESTIM, fine (mol/(m² s)) | 1.742879e-08 | 4.833426e-08 | 7.787841e-08 | 1.187114e-07 | 1.406166e-07 | 1.579382e-07 | 1.638414e-07 |
+| Omphys minus FESTIM, fine, over the steady flow | +5.1e-06 | +8.2e-07 | -1.8e-06 | -2.7e-06 | -2.1e-06 | -9.1e-07 | -1.1e-07 |
+
+Few traps that release slowly (`filled_*`; n = 0.02 mol/m³, p = 1000 1/s, not in the book): 93 %
+of them fill at the upstream face, and the flow comes through only once they have.
+
+| Run | 10 s | 15 s | 20 s | 30 s | 40 s | 60 s | 100 s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| FESTIM, coarse (mol/(m² s)) | 6.686969e-17 | 4.768286e-14 | 3.868717e-12 | 8.331903e-10 | 1.649741e-08 | 1.260118e-07 | 1.634555e-07 |
+| Omphys minus FESTIM, coarse, over the steady flow | +2.5e-10 | +8.5e-08 | +3.4e-06 | +1.7e-04 | +2.7e-04 | -5.4e-04 | -1.4e-05 |
+| FESTIM, middle (mol/(m² s)) | 2.041509e-18 | 9.260123e-15 | 1.739620e-12 | 6.868086e-10 | 1.602095e-08 | 1.268338e-07 | 1.635088e-07 |
+| Omphys minus FESTIM, middle, over the steady flow | +3.2e-12 | +6.2e-09 | +5.3e-07 | +4.2e-05 | +7.2e-05 | -1.4e-04 | -3.6e-06 |
+| FESTIM, fine (mol/(m² s)) | 1.044439e-19 | 2.784999e-15 | 1.027241e-12 | 6.143145e-10 | 1.578243e-08 | 1.272682e-07 | 1.635352e-07 |
+| Omphys minus FESTIM, fine, over the steady flow | +6.4e-14 | +6.4e-10 | +9.7e-08 | +1.0e-05 | +1.8e-05 | -3.6e-05 | -9.0e-07 |

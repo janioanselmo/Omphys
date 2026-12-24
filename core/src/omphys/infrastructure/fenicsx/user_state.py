@@ -91,7 +91,7 @@ dolfinx, ufl and numpy are imported inside the functions.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import Any
 
@@ -100,10 +100,11 @@ from omphys.domain.expressions import Expression
 from omphys.domain.expressions.nodes import Call, Table, Variable, children
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup, StateCoupling, StateScheme, StateVariableSpec
-from omphys.domain.shared import Quantity, si_symbol
+from omphys.domain.shared import Identifier, Quantity, si_symbol
 from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
+from omphys.infrastructure.fenicsx.nodal_measure import nodal_measure
 
 STORE_KEY = "omphys:user_states"
 """Key of the context's :attr:`FenicsxContext.store` that holds its user state variables."""
@@ -271,6 +272,9 @@ class UserStateVariable:
     interpolation (eliminated only)."""
     base_defect: float = 0.0
     """:attr:`defect` at :attr:`base`."""
+    nodal: Any = None
+    """Measure on its nodes (:func:`~omphys.infrastructure.fenicsx.nodal_measure.nodal_measure`),
+    for a variable a source brings (ADR 0061) and that is eliminated, where there is one."""
     begun: float = 0.0
     """Start of the span, in s."""
     _time: float = 0.0
@@ -664,6 +668,19 @@ def user_states(context: FenicsxContext) -> list[UserStateVariable]:
     return found
 
 
+def exchange_measure(
+    context: FenicsxContext, name: str, regions: Iterable[Identifier] = ()
+) -> Any:
+    """Volume measure for the exchange of a field with a variable its source brings (ADR 0061).
+
+    Over some regions of the variable, or all, on its nodes where that is possible: the field then
+    loses what the variable gains to the solver's tolerance, over any number of steps.
+    """
+    [variable] = [v for v in user_states(context) if v.name == name]
+    chosen = tuple(regions) or variable.regions
+    return context.dx(chosen) if variable.nodal is None else variable.nodal(chosen)
+
+
 def prepare_user_states(
     model: SimulationModel,
     context: FenicsxContext,
@@ -737,6 +754,8 @@ def prepare_user_states(
         function.x.scatter_forward()
         if eliminated:
             variable.base.x.array[:] = function.x.array
+            if spec.origin:
+                variable.nodal = nodal_measure(context, space, regions)
         context.state_fields[name] = (
             variable.function if step is None else variable.predicted(context.time)
         )
@@ -829,6 +848,68 @@ def bind_user_states(context: FenicsxContext, u: Any) -> list[UserStateVariable]
         )
         variable.bind(u, {**context.global_fields, **context.fields, **others})
     return variables
+
+
+def settle_steady(
+    context: FenicsxContext, u: Any, residuals: Sequence[Any]
+) -> list[UserStateVariable]:
+    """Give the variables that have a steady value theirs, after a stationary solve (ADR 0061).
+
+    Each one whose declaration has :attr:`StateVariableSpec.steady` takes it at its degrees
+    of freedom, for the solution ``u``, and the context's notes say so. Return them.
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        The carrier's context.
+    u : Any
+        The carrier's solution.
+    residuals : sequence of UFL forms
+        The equations just solved: they may not read such a variable, whose value was not
+        yet known.
+
+    Raises
+    ------
+    SimulationError
+        If they do, or a steady value reads another such variable.
+    """
+    import ufl
+    from dolfinx import default_scalar_type, fem
+    from ufl.algorithms import extract_coefficients
+
+    settled = [v for v in user_states(context) if v.spec.steady is not None]
+    if not settled:
+        return []
+    names = {v.name for v in settled}
+    own = str(context.setup.interface.variables[0].name)
+    read = {c for form in residuals for c in extract_coefficients(form)}
+    nothing = fem.Constant(context.mesh, default_scalar_type(0.0))
+    values = []
+    for variable in settled:
+        steady = variable.spec.steady
+        assert steady is not None
+        others = sorted(names & set(steady.fields) - {variable.name})
+        if variable.function in read or others:
+            what = f"its rate reads {', '.join(others)}" if others else "an equation reads it"
+            msg = (
+                f"state variable {variable.name}: {what} in a stationary step, where such "
+                "a value is known only after the solve; write the steady value there in terms of "
+                "the field, or use a transient step (ADR 0061)"
+            )
+            raise SimulationError(msg)
+        # adding 0*x gives a value folded to a constant a mesh
+        value = context.value(steady, {own: u}) + nothing * ufl.SpatialCoordinate(context.mesh)[0]
+        points = variable.function.function_space.element.interpolation_points
+        values.append(variable.sample(fem.Expression(value, points)))
+    for variable, array in zip(settled, values, strict=True):
+        variable.function.x.array[variable.dofs] = array
+        variable.function.x.scatter_forward()
+        context.notes.append(
+            f"stationary step: {variable.name} (physics {variable.spec.physics}) is at its "
+            f"steady value at every point, {variable.spec.steady}, and exchanges nothing with "
+            "the field (ADR 0061)"
+        )
+    return settled
 
 
 @dataclass(slots=True)

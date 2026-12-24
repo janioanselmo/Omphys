@@ -57,6 +57,7 @@ from omphys.domain.physics.discretization import (
 )
 from omphys.domain.physics.events import Aggregate, Event, EventTimes, GlobalVariable
 from omphys.domain.physics.interface import (
+    RESERVED_FIELD_NAMES,
     Dynamics,
     Finding,
     PhysicsInterface,
@@ -80,7 +81,9 @@ from omphys.domain.physics.parameters import (
 )
 from omphys.domain.physics.state import (
     DEFAULT_COUPLING_TOLERANCE,
+    SourceState,
     StateCoupling,
+    StateLaw,
     StateScheme,
     StateVariableSpec,
     affine_in,
@@ -95,6 +98,7 @@ from omphys.domain.physics.variables import (
 __all__ = [
     "DEFAULT_COUPLING_TOLERANCE",
     "DEFAULT_DEGREE",
+    "RESERVED_FIELD_NAMES",
     "Affine",
     "Aggregate",
     "BoundaryCondition",
@@ -136,8 +140,10 @@ __all__ = [
     "SetupValue",
     "Severity",
     "Source",
+    "SourceState",
     "SourceType",
     "StateCoupling",
+    "StateLaw",
     "StateScheme",
     "StateVariableSpec",
     "StepRule",

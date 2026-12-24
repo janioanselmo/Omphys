@@ -241,3 +241,11 @@ class StateVariableOutput:
                     (q.name, q.region, q.unit, q.value, instant) for q in report()
                 )
         return result
+
+    def once(self, time: float) -> DerivedOutput:
+        """Write and keep the values of a stationary step, solved at ``time`` (s) (ADR 0061)."""
+        if not self:
+            return DerivedOutput()
+        with self:
+            self.write(time)
+            return self.keep(None)

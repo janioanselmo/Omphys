@@ -1,0 +1,52 @@
+# A species soaks into a porous slab whose walls hold it (reversible sorption with a finite
+# capacity, source immobile_exchange, ADR 0061), then the slab at equilibrium.
+# Run it with:  omphys run examples/species/sorption_in_a_slab/model.yaml
+# Expected (README.md): 50 % of the final amount after 1000 s; 4.98406e-3 mol/m^2 at the end.
+schema_version: 1
+name: sorption_in_a_slab
+description: Uptake of a sorbing species by a slab 1 mm deep, exposed on one face.
+
+geometry:
+  space: 1d
+  regions: [slab]
+  # surface: the face exposed to the fluid; centre: no condition, so impermeable.
+  boundaries: [surface, centre]
+  source:
+    primitive: interval
+    size: [1 mm]
+    sides: {surface: xmin, centre: xmax}
+
+mesh:
+  max_size: 0.01 mm
+
+materials:
+  porous:
+    regions: slab
+    properties: {diffusivity: 1e-9 m^2/s}
+
+physics:
+  uptake:
+    type: species_transport
+    field: c                          # mobile, per m^3 of slab
+    boundary_conditions:
+      - {type: concentration, boundaries: surface, concentration: 1 mol/m^3}
+    sources:
+      - type: immobile_exchange       # d(sorbed)/dt = k c (n - sorbed) - p sorbed
+        field: sorbed                 # its name in expressions and results
+        capacity: 1000 mol/m^3        # n
+        capture_constant: 4e-3 m^3/(mol*s)   # k
+        release_constant: 1 1/s       # p
+    initial: {c: 0 mol/m^3}           # sorbed starts at zero too
+
+studies:
+  soak:
+    steps:
+      - {type: transient, span: {end: 1000 s, step: 5 s}, output_every: 20, scheme: backward_euler}
+      - {type: stationary}            # sorbed at equilibrium with c
+
+output:
+  region_integrals:
+    held: {expression: "c + sorbed"}  # mol/m^2, at every output instant
+
+probes:
+  across: {line: {from: [0 mm], to: [1 mm], points: 5}}
