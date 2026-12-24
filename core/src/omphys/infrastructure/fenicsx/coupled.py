@@ -118,7 +118,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from functools import partial
 from itertools import pairwise
@@ -1386,9 +1386,7 @@ def solve_cluster(
                 history.measure(at, member.residual, flow_at, length)
 
         def observe() -> None:
-            if histories:
-                with nullcontext() if elimination is None else elimination.ended():
-                    measure(float(clock.value))
+            measure(float(clock.value))
             for label, member in members.items():
                 monitors[label].observe(member.u)
                 if label in tracked:

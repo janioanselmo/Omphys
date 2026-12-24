@@ -51,8 +51,7 @@ ufl, dolfinx and numpy are imported inside the functions.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -388,25 +387,6 @@ class StateElimination:
         """
         for system in self.systems:
             system.finish(new)
-
-    @contextmanager
-    def ended(self) -> Iterator[None]:
-        """Show the values of the end of the last solve as the stored ones, for an evaluation.
-
-        The stored values take them only when the step is accepted; a quantity measured
-        before that and read from the variables would otherwise be of the instant before.
-        """
-        variables = [v for system in self.systems for v in system.variables if v.ended]
-        stored = [v.function.x.array.copy() for v in variables]
-        for v in variables:
-            assert v.ended is not None
-            v.function.x.array[v.dofs] = v.ended[1]
-            v.function.x.scatter_forward()
-        try:
-            yield
-        finally:
-            for v, array in zip(variables, stored, strict=True):
-                v.function.x.array[:] = array
 
     def notes(self, span: tuple[float, float]) -> list[str]:
         """Lines for the run manifest: the variables, and those whose ``scheme`` is not used."""
