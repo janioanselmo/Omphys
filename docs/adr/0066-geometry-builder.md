@@ -103,6 +103,19 @@ geometry:
 parameters: {L: 10 cm}
 ```
 
+The keys of stage 2, as settled in its PR (see the notes from the implementation):
+
+```yaml
+hole:
+  primitive: cylinder
+  radius: 3 mm
+  height: 1 cm
+  rotate: {angle: 90 deg, axis: x, center: [0 m, 0 m, 0 m]}   # 2D: no axis
+  mirror: {normal: z, point: [0 m, 0 m, 0 m]}                  # normal: x, y, z or [1, 1, 0]
+  move: [1 cm, 2.5 cm, 0 cm]
+  repeat: {count: 4, step: [2 cm, 0 cm, 0 cm]}                 # or {count, angle, axis, center}
+```
+
 The keys are additions to `schema_version: 1`: no existing file changes its meaning (ADR 0056).
 
 ### Verification
@@ -185,6 +198,45 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   mesh and `faces` are the same with and without it; its cells come with no region, in entities of
   their own, and `GeometryPreview.unused` says which are whose. A boundary that lists one of its
   sides is still an error.
+
+- **2026-12-24, stage 2, core.** The keys of a shape, each optional, applied in this order
+  whatever the order they are written in: `rotate: {angle, center, axis}`, `mirror: {normal,
+  point}`, `move: [lengths]`, `repeat: {count, step}` or `{count, angle, center, axis}`. Chosen
+  here, the ADR having left them to the PR, and still to be confirmed by the author:
+  1. *One fixed order* (rotate, mirror, move, repeat) and one of each, since they are fields of
+     a shape and not a list: the form and the file say the same whatever the order of the keys.
+  2. *Angles carry their unit* (`30 deg`, `0.5 rad`, `0.25 turn`); a bare number is refused. In
+     2D a positive angle is counter-clockwise and there is no `axis`; in 3D `axis` is `x`, `y`,
+     `z` (the default, as for a cylinder) or a vector of plain numbers, right-hand rule. `center`
+     and `point` default to the origin. In 1D there is no `rotate`.
+  3. *`mirror` replaces the shape by its image*; it makes no copy. `normal` is an axis or a
+     vector, and is always given.
+  4. *`count` includes the shape itself* (`count: 4` is four holes); `step` and `angle` are from
+     one copy to the next. Copies that would coincide are refused: a zero step or angle, or
+     copies around an axis that go round a full turn.
+  5. *A grid is a list of two repeats* (three in 3D at most): `repeat: [{count: 4, step: ...},
+     {count: 3, step: ...}]`. No key of its own.
+  6. *Copies are numbered from 1*, one number per repeat: `hole[2].outer`, `hole[2,3].outer`;
+     `hole[1]` is the shape itself. `hole.outer` is that side of every copy, and is an error only
+     if no copy has a face on it; a copy named alone must have one. A region expression names the
+     shape, which is then all its copies; one copy cannot be used alone in a region. In YAML the
+     brackets need quotes inside a `[...]` list (`["hole[2].outer"]`), not when written alone.
+  7. *The preview lists the copy* (`hole[2].outer`) in `GeometryPreview.faces`, not `hole.outer`:
+     the interface can drop the `[2]` to name them all.
+  8. *2d_axisymmetric:* what counts is where each copy ends: all of it at r >= 0. A disk centred
+     on the axis (its half) may only move along the axis or be mirrored across a line normal to
+     it. The error is at the last transformation written, or at `repeat` for a copy.
+  9. *No scaling:* the ADR does not list it, and the sides are tested with one tolerance in metres.
+
+  How it is made: a copy is its shape and a rigid motion (a matrix and an offset, in metres), and
+  a side is tested in the shape's own axes by the inverse motion, so `plate.xmax` is still the side
+  that was at the highest x. Gmsh receives only a turn and a translation. A reflection through
+  Gmsh turned the planes and the cylinder of a body into splines (measured, Gmsh 4.15: the volume
+  of a drilled block came out 5e-4 off), so a mirrored shape is built as the turned one that
+  occupies the same place, every primitive being its own mirror image; its volume is exact, its
+  faces stay planes and cylinders, and its cells are not inverted. Stage 3's profiles have no such
+  symmetry and will mirror their points instead. A model with no transformation goes through the
+  code of before.
 
 ### Answers of the author on stage 1 (2026-12-24)
 

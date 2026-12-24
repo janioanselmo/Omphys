@@ -24,6 +24,11 @@ Shapes: ``interval`` (1d), ``rectangle``, ``disk``, ``annulus`` (2d and
 annulus centred on the axis (r = 0) is its half at r >= 0 (a sphere or a
 spherical shell once revolved), with the side ``axis``.
 
+A shape may be turned, mirrored, moved and repeated (``rotate``, ``mirror``, ``move``,
+``repeat``; :mod:`.transforms`, ADR 0066). Its sides go with it: ``plate.xmax`` is the
+side that was at the highest x before the plate was turned. ``hole.outer`` of a repeated
+shape is that side of every copy, and ``hole[2].outer`` of the second one.
+
 Regions are fragmented together, so the mesh is conforming across them;
 regions must not overlap. A boundary takes the outer faces (2D: edges; 1D:
 points) of the result lying on the named sides (:mod:`.sides`); faces between two
@@ -66,7 +71,17 @@ from omphys.infrastructure.gmsh.locations import (
     meters,
     names_location,
 )
-from omphys.infrastructure.gmsh.sides import Sides, find_sides, list_sides
+from omphys.infrastructure.gmsh.sides import Sides, SideShape, find_sides, list_sides
+from omphys.infrastructure.gmsh.transforms import (
+    MAX_REPEATS,
+    TRANSFORMS,
+    MirrorSource,
+    Motion,
+    RepeatSource,
+    RotateSource,
+    copy_suffixes,
+    read_motions,
+)
 
 Length = str | float
 """A length with its unit, e.g. ``"2 cm"``."""
@@ -100,6 +115,8 @@ def _mark_fields(schema: dict[str, Any]) -> None:
         for need, names in (("required", required), ("optional", optional)):
             for name in sorted(names):
                 schema["properties"][name].setdefault(PRIMITIVES_KEY, {})[kind] = need
+        for name in TRANSFORMS:
+            schema["properties"][name].setdefault(PRIMITIVES_KEY, {})[kind] = "optional"
 
 
 class ShapeSource(BaseModel):
@@ -113,6 +130,9 @@ class ShapeSource(BaseModel):
     - ``cylinder``: ``radius``, ``height``, ``axis`` (``x``, ``y`` or ``z``,
       default ``z``) and ``origin`` (centre of the bottom face);
       ``inner_radius`` makes it a tube.
+
+    Every shape also takes ``rotate``, ``mirror``, ``move`` and ``repeat``, applied in this
+    order to the shape made by the fields above (ADR 0066).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, json_schema_extra=_mark_fields)
@@ -126,6 +146,26 @@ class ShapeSource(BaseModel):
     outer_radius: Length | None = None
     height: Length | None = None
     axis: Literal["x", "y", "z"] | None = None
+    rotate: RotateSource | None = Field(
+        default=None, description="Turn the shape: angle, center and, in 3d, axis."
+    )
+    mirror: MirrorSource | None = Field(
+        default=None,
+        description="Reflect the shape across the plane (2d: line) through point, with normal.",
+    )
+    move: list[Length] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=3,
+        description="Displace the shape: one length per axis.",
+    )
+    repeat: RepeatSource | list[RepeatSource] | None = Field(
+        default=None,
+        description=(
+            "Copies of the shape: count and step (along a line), or count, angle, center "
+            "and axis (around an axis). A list of two or three makes a grid."
+        ),
+    )
 
 
 class UnionExpression(BaseModel):
@@ -197,6 +237,12 @@ class Shape:
         Axis of a cylinder: 0, 1 or 2 (x, y, z).
     half : bool, optional
         A 2d_axisymmetric disk centred on the axis: only its half at x >= 0.
+    motions : tuple of Motion, optional
+        Where each copy of the shape goes (ADR 0066); empty for a shape left where its
+        fields put it. The fields above, ``on_side``, ``side_point`` and ``side_box`` are
+        of the shape before these; :func:`placed` gives each copy where it is.
+    repeats : tuple of int, optional
+        The count of each ``repeat``; empty when the shape is not repeated.
     """
 
     kind: str
@@ -207,6 +253,8 @@ class Shape:
     height: float = 0.0
     axis: int = 2
     half: bool = False
+    motions: tuple[Motion, ...] = ()
+    repeats: tuple[int, ...] = ()
 
     @property
     def dimension(self) -> int:
@@ -285,6 +333,17 @@ class Shape:
         p[second] += radius * math.sin(angle)
         return (p[0], p[1], p[2])
 
+    def side_box(self, side: str) -> tuple[list[float], list[float]]:
+        """Lowest and highest corner (m) of a box that contains a side.
+
+        A side is a rectangle or part of a circle, cylinder or sphere along the axes: its
+        extremes are at the quarters of its extent.
+        """
+        quarters = (0.0, 0.25, 0.5, 0.75, 1.0)
+        extremes = [self.side_point(side, u, v) for u in quarters for v in quarters]
+        low = [min(x) for x in zip(*extremes, strict=True)]
+        return low, [max(x) for x in zip(*extremes, strict=True)]
+
     def _on_box_side(self, side: str, p: list[float], tol: float) -> bool:
         index = "xyz".index(side[0])
         if index >= self.dimension:
@@ -318,7 +377,33 @@ class Shape:
         return False
 
     def add(self, gmsh: Any) -> list[tuple[int, int]]:
-        """Add the shape to the Gmsh model (OpenCASCADE); return its entities."""
+        """Add every copy of the shape to the Gmsh model (OpenCASCADE); return the entities."""
+        if not self.motions:
+            return self._add(gmsh)
+        entities = []
+        for motion in self.motions:
+            copy = self._add(gmsh)
+            (self._reflection().followed_by(motion) if motion.flips else motion).place(gmsh, copy)
+            entities += copy
+        return entities
+
+    def _reflection(self) -> Motion:
+        """Return a reflection that takes the shape onto itself.
+
+        Every primitive has one, so a mirrored shape is built as a turned one, with its
+        orientation kept and its surfaces exact; only its side names are mirrored.
+        """
+        if self.size:
+            axis, level = 0, self.origin[0] + self.size[0] / 2
+        elif self.half:
+            axis, level = 1, self.origin[1]
+        else:
+            axis = 1 if self.kind == "cylinder" and self.axis == 0 else 0
+            level = self.origin[axis]
+        normal = (float(axis == 0), float(axis == 1), 0.0)
+        return Motion().mirrored(normal, (level * normal[0], level * normal[1], 0.0))
+
+    def _add(self, gmsh: Any) -> list[tuple[int, int]]:
         occ = gmsh.model.occ
         o = list(self.origin) + [0.0] * (3 - len(self.origin))
         if self.kind == "interval":
@@ -360,6 +445,81 @@ class Shape:
             return [(dim, outer)]
         result, _ = gmsh.model.occ.cut([(dim, outer)], [(dim, int(add(self.inner_radius)))])
         return [(int(d), int(t)) for d, t in result]
+
+
+@dataclass(frozen=True, slots=True)
+class PlacedShape:
+    """One copy of a shape, where its motion puts it; the sides are those of the shape.
+
+    Parameters
+    ----------
+    shape : Shape
+        The shape, as its own fields make it.
+    motion : Motion
+        Where this copy goes.
+    """
+
+    shape: Shape
+    motion: Motion
+
+    @property
+    def sides(self) -> tuple[str, ...]:
+        """Names of the sides, those of the shape."""
+        return self.shape.sides
+
+    def on_side(self, side: str, point: Sequence[float], tol: float) -> bool:
+        """Whether ``point`` (x, y, z in m) lies on ``side`` of this copy, within ``tol``."""
+        return self.shape.on_side(side, self.motion.inverse(point), tol)
+
+    def is_flat(self, side: str) -> bool:
+        """Whether a side is a straight line or a plane."""
+        return self.shape.is_flat(side)
+
+    def side_point(self, side: str, u: float, v: float) -> tuple[float, float, float]:
+        """Point (m) of a side of this copy at the fractions ``u`` and ``v`` of its extent."""
+        return self.motion.apply(self.shape.side_point(side, u, v))
+
+    def side_box(self, side: str) -> tuple[list[float], list[float]]:
+        """Lowest and highest corner (m) of a box that contains a side of this copy.
+
+        It is the box of the corners of the side's own box: larger than needed after a turn.
+        """
+        low, high = self.shape.side_box(side)
+        corners = [
+            self.motion.apply((x, y, z))
+            for x in (low[0], high[0])
+            for y in (low[1], high[1])
+            for z in (low[2], high[2])
+        ]
+        return (
+            [min(x) for x in zip(*corners, strict=True)],
+            [max(x) for x in zip(*corners, strict=True)],
+        )
+
+
+def placed(shapes: Mapping[str, Shape]) -> dict[str, SideShape]:
+    """Return every copy of every shape where it is, by the name the boundaries give it.
+
+    A shape with no transformation is itself; a transformed one keeps its name; the copies
+    of a repeated one are ``name[1]``, ``name[2]``... (``name[1,1]``... with two repeats).
+    """
+    copies: dict[str, SideShape] = {}
+    for name, shape in shapes.items():
+        if not shape.motions:
+            copies[name] = shape
+            continue
+        suffixes = copy_suffixes(shape.repeats)
+        for suffix, motion in zip(suffixes, shape.motions, strict=True):
+            copies[name + suffix] = PlacedShape(shape, motion)
+    return copies
+
+
+def copy_names(shapes: Mapping[str, Shape], written: str) -> list[str]:
+    """Return the copies that a shape written in a boundary stands for (see :func:`placed`)."""
+    shape = shapes.get(written)
+    if shape is None or not shape.repeats:
+        return [written]
+    return [written + suffix for suffix in copy_suffixes(shape.repeats)]
 
 
 def _positive(value: Length, where: Location) -> float:
@@ -404,7 +564,7 @@ def check_fields(
     given = {
         name
         for name in spec.model_fields_set
-        if getattr(spec, name) is not None and name != "primitive"
+        if getattr(spec, name) is not None and name != "primitive" and name not in TRANSFORMS
     } - ignore
     required, optional = _FIELDS[kind]
     missing = sorted(required - given - ignore)
@@ -429,9 +589,75 @@ def build_shape(spec: ShapeSource, space: Space, where: Location) -> Shape:
     SimulationError
         If the shape does not fit the space, misses a field or has one that
         does not apply, a length is not positive or has no length unit, the
-        inner radius is not below the outer one, or a 2d_axisymmetric shape
-        crosses the axis.
+        inner radius is not below the outer one, a 2d_axisymmetric shape
+        crosses the axis, as made or after its transformations, or one of these
+        is not valid (:func:`~omphys.infrastructure.gmsh.transforms.read_motions`).
     """
+    shape = _base_shape(spec, space, where)
+    motions, repeats = read_motions(
+        spec.rotate, spec.mirror, spec.move, spec.repeat, space.dimension, where
+    )
+    if not motions:
+        return shape
+    if len(repeats) > MAX_REPEATS:
+        msg = f"{dotted(where)}.repeat: at most {MAX_REPEATS} repeats, got {len(repeats)}"
+        raise SimulationError(msg, (*where, "repeat"))
+    if space is Space.AXISYMMETRIC:
+        _keep_axis(spec, shape, motions, where)
+    return replace(shape, motions=motions, repeats=repeats)
+
+
+def _keep_axis(
+    spec: ShapeSource, shape: Shape, motions: Sequence[Motion], where: Location
+) -> None:
+    """Raise if a copy of a 2d_axisymmetric shape leaves r >= 0, or a half disk the axis.
+
+    Raises
+    ------
+    SimulationError
+        At ``repeat`` when the first copy is in place, otherwise at the last transformation.
+    """
+    text = dotted(where)
+    given = [name for name in TRANSFORMS[:3] if getattr(spec, name) is not None]
+    tol = 1e-9 * (shape.radius or max(shape.size))
+    first = _off_axis(shape, motions[0], tol)[0]
+    for index, motion in enumerate(motions):
+        key = given[-1] if given and (first or not index) else "repeat"
+        which = f"copy {index + 1} of {text}" if len(motions) > 1 else text
+        wrong, lowest = _off_axis(shape, motion, tol)
+        if not wrong:
+            continue
+        if shape.half:
+            msg = (
+                f"{which}: a {shape.kind} centred on the axis is its half at r >= 0, and stays "
+                "so only if it moves along the axis (y) or is mirrored across a line normal "
+                "to it; give it a centre off the axis to place it freely"
+            )
+        else:
+            msg = (
+                f"{which}: a 2d_axisymmetric shape must lie at r >= 0 (x is the radius); "
+                f"after {key} it reaches r = {lowest:g} m"
+            )
+        raise SimulationError(msg, (*where, key))
+
+
+def _off_axis(shape: Shape, motion: Motion, tol: float) -> tuple[bool, float]:
+    """Whether a moved 2d_axisymmetric shape is no longer valid, and its lowest r (m)."""
+    if shape.half:
+        a = motion.matrix
+        kept = abs(a[0] - 1) <= 1e-9 and abs(a[1]) <= 1e-9 and abs(motion.offset[0]) <= tol
+        return not kept, 0.0
+    if shape.kind == "disk":
+        lowest = motion.apply(shape.origin)[0] - shape.radius
+    else:
+        x, y = shape.origin
+        dx, dy = shape.size
+        corners = [(x, y), (x + dx, y), (x, y + dy), (x + dx, y + dy)]
+        lowest = min(motion.apply(corner)[0] for corner in corners)
+    return lowest < -tol, lowest
+
+
+def _base_shape(spec: ShapeSource, space: Space, where: Location) -> Shape:
     kind = spec.primitive
     text = dotted(where)
     dim = SHAPE_DIMENSION[kind]
@@ -555,7 +781,8 @@ class CsgModel:
     regions : Mapping of str to Expression
         Every declared region's expression, in declaration order.
     boundaries : Mapping of str to tuple of (str, str)
-        Every declared outer boundary's (shape, side) pairs.
+        Every declared outer boundary's (shape, side) pairs; the shape is ``name[2]`` for
+        one copy of a repeated shape, and its name alone for all of them.
     source : str, optional
         ``csg`` or ``primitive``, for the report.
     unused : Mapping of str to Shape, optional
@@ -589,22 +816,27 @@ def side_reference(text: str, shapes: Mapping[str, Shape], where: Location) -> t
     """Read ``shape.side`` and check that the shape has that side.
 
     ``where`` is the location of the text in the model file; the messages name
-    the boundary it belongs to.
+    the boundary it belongs to. ``shape[2].side`` is the side of one copy of a
+    repeated shape; the name returned then ends in ``[2]``.
 
     Raises
     ------
     SimulationError
-        If the text is not ``shape.side``, the shape is unknown or has no such side.
+        If the text is not ``shape.side``, the shape is unknown or has no such side,
+        or the copy named does not exist.
     """
-    shape_name, dot, side = text.rpartition(".")
+    written, dot, side = text.rpartition(".")
     name = dotted(where[:-1] if isinstance(where[-1], int) else where)
-    if not dot or not shape_name:
+    if not dot or not written:
         msg = f"{name}: {text!r} must be shape.side (e.g. ball.outer)"
         raise SimulationError(msg, where)
+    shape_name, bracket, index = written.partition("[")
     if shape_name not in shapes:
         msg = f"{name}: unknown shape {shape_name!r}; shapes: {', '.join(shapes)}"
         raise SimulationError(msg, where)
     shape = shapes[shape_name]
+    if bracket:
+        shape_name += _copy_index(index, shape, f"{name}: {text!r}", where)
     if side not in shape.sides:
         msg = (
             f"{name}: a {shape.kind} has no side {side!r}"
@@ -613,6 +845,31 @@ def side_reference(text: str, shapes: Mapping[str, Shape], where: Location) -> t
         )
         raise SimulationError(msg, where)
     return shape_name, side
+
+
+_INDEX = re.compile(r"^\s*[0-9]+\s*(,\s*[0-9]+\s*)*\]$")
+
+
+def _copy_index(index: str, shape: Shape, text: str, where: Location) -> str:
+    """Check the ``2]`` of ``hole[2].outer`` and return it as ``[2]``.
+
+    Raises
+    ------
+    SimulationError
+        If the shape is not repeated, or the index is not one number per repeat, from 1 to
+        its count.
+    """
+    if not shape.repeats:
+        msg = f"{text}: the shape is not repeated, so it has no copy to name; take the [ ] out"
+        raise SimulationError(msg, where)
+    counts = ", ".join(f"1 to {count}" for count in shape.repeats)
+    numbers = [int(n) for n in index[:-1].split(",")] if _INDEX.match(index) else []
+    if len(numbers) != len(shape.repeats) or not all(
+        1 <= n <= count for n, count in zip(numbers, shape.repeats, strict=True)
+    ):
+        msg = f"{text}: a copy is named by its number in each repeat, here [{counts}]"
+        raise SimulationError(msg, where)
+    return f"[{','.join(map(str, numbers))}]"
 
 
 def parse_csg_source(model: SimulationModel, source: Mapping[str, Any] | None) -> CsgModel:
@@ -674,10 +931,10 @@ def parse_csg_source(model: SimulationModel, source: Mapping[str, Any] | None) -
         for index, text in enumerate(spec.boundaries[name]):
             where = in_source(source, "boundaries", name, index)
             shape, side = side_reference(text, shapes, where)
-            if shape not in used:
+            if shape.partition("[")[0] not in used:
                 msg = (
                     f"geometry.source.boundaries.{name}: {text} is a side of a shape that no "
-                    f"region uses; use {shape} in a region or take the side out"
+                    f"region uses; use {shape.partition('[')[0]} in a region or take the side out"
                 )
                 raise SimulationError(msg, where)
             references.append((shape, side))
@@ -744,8 +1001,10 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
             for name, tag in region_tags.items()
             for entity in gmsh.model.getEntitiesForPhysicalGroup(dim, tag)
         }
-        sides = {name: shape.sides for name, shape in csg.shapes.items()}
-        return list_sides(gmsh, dim, owner, csg.shapes, sides, _tolerance(gmsh))
+        copies = placed(csg.shapes)
+        base = {name: shape.sides for name, shape in csg.shapes.items()}
+        sides = {name: base[name.partition("[")[0]] for name in copies}
+        return list_sides(gmsh, dim, owner, copies, sides, _tolerance(gmsh))
 
     # A single primitive built here has made-up shapes, whose names are not in the model file.
     return GmshPlan(
@@ -853,6 +1112,40 @@ def _measure(gmsh: Any, dim: int, tags: Sequence[int]) -> float:
     return sum(float(gmsh.model.occ.getMass(dim, t)) for t in tags)
 
 
+def _find_sides(gmsh: Any, csg: CsgModel, owner: Mapping[int, str], tol: float) -> Sides:
+    """Find the faces of every boundary, a side of a repeated shape being that of each copy.
+
+    Such a side is missing only when no copy has a face on it; the faces, and the problems
+    of one face, are those of the copies.
+    """
+    dim = csg.space.dimension
+    if not any(shape.motions for shape in csg.shapes.values()):
+        return find_sides(gmsh, dim, owner, csg.shapes, csg.boundaries, tol)
+    whole: dict[tuple[str, tuple[str, str]], tuple[str, str]] = {}
+    boundaries: dict[str, tuple[tuple[str, str], ...]] = {}
+    for name, references in csg.boundaries.items():
+        copies: list[tuple[str, str]] = []
+        for shape, side in references:
+            for copy in copy_names(csg.shapes, shape):
+                copies.append((copy, side))
+                if copy != shape:
+                    whole[name, (copy, side)] = (shape, side)
+        boundaries[name] = tuple(dict.fromkeys(copies))
+    found = find_sides(gmsh, dim, owner, placed(csg.shapes), boundaries, tol)
+    absent = set(found.missing)
+    missing: list[tuple[str, tuple[str, str]]] = []
+    for name, reference in found.missing:
+        written = whole.get((name, reference))
+        if written is None:
+            missing.append((name, reference))
+        elif (name, written) not in missing and all(
+            copy in absent for copy, of in whole.items() if copy[0] == name and of == written
+        ):
+            missing.append((name, written))
+    found.missing = missing
+    return found
+
+
 def _resolve_sides(gmsh: Any, csg: CsgModel) -> tuple[dict[int, str], Sides, bool]:
     """Build the regions and find the faces of every boundary.
 
@@ -870,8 +1163,7 @@ def _resolve_sides(gmsh: Any, csg: CsgModel) -> tuple[dict[int, str], Sides, boo
 
     def attempt() -> tuple[dict[int, str], Sides]:
         owner = _build_regions(gmsh, csg)
-        tol = _tolerance(gmsh)
-        return owner, find_sides(gmsh, dim, owner, csg.shapes, csg.boundaries, tol)
+        return owner, _find_sides(gmsh, csg, owner, _tolerance(gmsh))
 
     owner, found = attempt()
     if not found.unclear or not any(_has_union(e) for e in csg.regions.values()):
@@ -1004,7 +1296,10 @@ def build_csg(
     report = {
         "source": csg.source,
         "shapes": {
-            name: {"primitive": shape.kind + (" (half)" if shape.half else "")}
+            name: {
+                "primitive": shape.kind + (" (half)" if shape.half else ""),
+                **({"copies": len(shape.motions)} if shape.repeats else {}),
+            }
             for name, shape in csg.shapes.items()
         },
         "regions": regions_report,
