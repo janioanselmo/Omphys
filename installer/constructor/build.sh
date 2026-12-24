@@ -52,7 +52,7 @@ echo "wheels: $(ls "$work/wheels" | wc -l)"
 echo "== 3. Licence inventory"
 "$env/bin/python" docker/licence_inventory.py --version "$version" --prefix "$env" \
     --installer "$platform" --wheels "$work/wheels" > "$work/licences.md"
-for package in gmsh python-gmsh salib coolprop; do
+for package in gmsh python-gmsh salib coolprop omphys-gui; do
     grep -qi "^| $package " "$work/licences.md" || { echo "$package not in the inventory" >&2; exit 1; }
 done
 

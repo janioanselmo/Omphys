@@ -37,7 +37,8 @@ other 303 unchanged.
 
 CoolProp is not in `environment.yml`: conda-forge builds it with a newer `fmt` than dolfinx 0.11
 accepts. The image and the installer take it from PyPI, pinned in `uv.lock`
-(`docker/export-requirements.sh`). Try to move it to `environment.yml` with each new dolfinx.
+(`docker/export-requirements.sh`; with `--no-gui` for the image, which leaves out `omphys-gui`
+and Qt). Try to move it to `environment.yml` with each new dolfinx.
 
 ## When dolfinx releases a new minor version
 
