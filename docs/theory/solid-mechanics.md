@@ -512,10 +512,31 @@ The pressure is **positive in compression** (minus the mean normal stress) and i
 written as the derived field `pressure` (the P1 unknown itself), next to
 `von_mises_stress` (and, for the neo-Hookean, `cauchy_stress_<ij>`); the reactions
 are those of the momentum equations. Pressure needs no boundary condition: a
-traction or free boundary fixes its level; a body whose whole boundary has a
-prescribed displacement leaves a constant pressure undetermined (an incompressible
-body cannot change its volume), so give at least one boundary a traction, a
-pressure, or no condition.
+traction or free boundary fixes its level.
+
+**Pressure level of an enclosed body.** At $\nu = 0.5$, a body with the normal
+displacement prescribed on its whole boundary (`fixed`, rollers, symmetry planes or given
+displacements) feels no uniform pressure: the displacement is unique, the pressure is
+known up to a constant. The run finds this from the assembled equations, gives the
+pressure with **zero mean over the body** (its reference volume; the solid of revolution
+on axisymmetric models) and says so in a note, printed and kept in `manifest.json`. The
+normal stresses and the reaction forces on the enclosing boundaries follow from that
+choice, so only their differences have a physical meaning; the displacement and the von
+Mises stress do not depend on it. The pressure also enters the geometric stiffness, hence
+the frequencies with `prestress: previous` and the load factors of `linear_elastic` do
+depend on it.
+
+- Each separate body has its own constant; the note names the regions when only some of
+  them are enclosed.
+- The level is determined, and nothing is changed, when part of the boundary is free or
+  loaded, or when any region of the body is compressible ($\nu < 0.5$).
+- The prescribed displacements must keep the volume enclosed: $\int_\Gamma \mathbf{u} \cdot
+  \mathbf{n} \, ds = 0$ for `linear_elastic`, $\int_\Omega (J - 1) \, dX = 0$ for
+  `incompressible_neo_hookean` (a square stretched by $\lambda$ must shorten to
+  $1/\lambda$, not to $2 - \lambda$). Otherwise there is no solution, and the run stops
+  with the change of volume, in a transient step with the instant too. What the
+  interpolation of the values leaves, below 0.1 % of the volume moved, is spread
+  uniformly over the body.
 
 - **Choosing.** Use `mixed` from $\nu \approx 0.45$ up, and always at
   $\nu = 0.5$; the pressure adds about 12 % to the unknowns of P2 displacement in
@@ -533,8 +554,8 @@ pressure, or no condition.
   $\mathbf{K}^{-1}\mathbf{K}_\sigma\mathbf{x}$ the solver works with. The tangent of
   `incompressible_neo_hookean` also changes in its pressure terms, so its buckling step is
   refused; its prestressed modes are solved. Modes hold the displacement only. Where the
-  constant pressure is undetermined (above), these steps set it to zero at one node; the
-  modes do not depend on it.
+  constant pressure is undetermined (above), these steps set it to zero at one node of each
+  body concerned; the modes do not depend on that node.
 - **Load increments.** Newton starts from the prescribed values on the boundary,
   with the interior still at the previous state; a P2 cell next to a boundary moved
   by more than about a third of its size starts inverted ($J < 0$, where
@@ -707,6 +728,17 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     reaction $\mu (\lambda - \lambda^{-2}) A_0$ ($\mu (\lambda - \lambda^{-3})$ in plane
     strain), Cauchy $\sigma_{11}$, von Mises and the pressure $-\sigma_{11}/3$
     ($-(\sigma_{11} + \sigma_{33})/3$ in plane strain), all to 1e-8 or better.
+- **Pressure level of an enclosed incompressible body** (`test_solid_pressure_level.py`),
+  serial and `mpirun -n 2`, $\nu = 0.5$, $\mu$ = 1 Pa:
+  - fixed unit square with a manufactured displacement and $p = y \cos \pi x$ (zero mean):
+    root mean square error of $p$ at 25 points 6.8e-3, 1.2e-3 and 3.3e-4 Pa on unrelated
+    meshes of 0.2, 0.1 and 0.05 m; before, its mean was about 112, -7 and 7 Pa there;
+  - uniform body force on rollers, $\mathbf{u} = 0$ and $p$ linear with zero mean, exact to
+    1e-8 on any mesh: linear and neo-Hookean, plane strain, 3D, axisymmetric, three
+    separate bodies (two of them enclosed) and, to the order of the geometry, a curved
+    mesh; with a free side $p = 0$ there;
+  - prescribed displacements that keep the volume or not, at each instant of a transient
+    step too; natural frequencies of three separate bodies together against each alone.
 - **Two materials** (`test_solid_multimaterial.py`), serial and `mpirun -n 2`, Gmsh
   meshes of two regions:
   - Bar of two materials in series (steel-like $E_1$ = 200 GPa, $\nu_1$ = 0.3 and
