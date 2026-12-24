@@ -136,7 +136,9 @@ run warns, with the departure in the manifest.
 
 1. Should the engine environments (conda, image, installers) include CoolProp? For now they do
    not: the command says how to install it. If they do, it enters the licence inventory
-   (ADR 0050, rule 5).
+   (ADR 0050, rule 5). **Accepted by the author on 2026-12-24:** the engine image and the
+   installers carry CoolProp, from PyPI pinned in `uv.lock`; `environment.yml` says why not from
+   conda-forge.
 2. Is the critical-region box right for everyday use, or should `--force` allow it?
 3. Should the shipped `fluids/water` and `fluids/air` be written by this command? They are
    left as they are: their values were reviewed.
