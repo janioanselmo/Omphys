@@ -150,47 +150,41 @@ def _taylor_green(stepper: FieldStepper, at: float, inertia: bool) -> tuple[floa
 
 
 @pytest.mark.parametrize("inertia", [True, False])
-@pytest.mark.parametrize(("scheme", "order"), [("backward_euler", 1), ("bdf2", 2)])
 def test_taylor_green_order_in_time(
-    scheme: str, order: int, inertia: bool, write_model: Callable[[str, str], Path]
+    inertia: bool, write_model: Callable[[str, str], Path]
 ) -> None:
+    import ufl
+
     text = _box(
-        *TAYLOR_GREEN, given=True, scheme=scheme, end=0.3, step=0.05, inertia=str(inertia).lower()
+        *TAYLOR_GREEN, given=True, scheme="bdf2", end=0.3, step=0.05, inertia=str(inertia).lower()
     )
-    flow = Flow(write_model(f"tg_{scheme}_{inertia}", text))
-    counts = (8, 16)
-    fine = replace(_steps(flow.step, 64), scheme=TimeScheme.BDF2)
-    reference, _ = flow.march(fine)  # on the same mesh, so only the error in time is left
+    flow = Flow(write_model(f"tg_{inertia}", text))
+    reference, _ = flow.march(_steps(flow.step, 64))  # same mesh: only the error in time is left
     floor = _taylor_green(reference, 0.3, inertia)
-    found = []
-    for count in counts:
-        starts: list[tuple[float, float]] = []
-
-        def first(stepper: FieldStepper, at: float, into: list[Any] = starts) -> None:
-            if at == 0.0:
-                into.append(_taylor_green(stepper, at, inertia))
-
-        stepper, _ = flow.march(_steps(flow.step, count), first)
-        import ufl
-
-        found.append(
-            [
-                _norm(ufl.inner(a - b, a - b) * ufl.dx)
-                for a, b in zip(stepper.u, reference.u, strict=True)
-            ]
-        )
-        print(f"{scheme} inertia {inertia} {count} steps: time error {found[-1]}, start {starts}")
-        assert starts[0][0] < 2e-4  # the projected initial velocity
-        assert starts[0][1] < (0.01 if inertia else 2e-3)  # and the pressure that follows
-    rates = [
-        [math.log2(a / b) for a, b in zip(coarse, fine, strict=True)]
-        for coarse, fine in pairwise(found)
-    ]
-    print(f"Taylor-Green {scheme} inertia {inertia}: rates {rates}; mesh error {floor}")
     assert floor[0] < 5e-4
-    assert rates[-1][0] == pytest.approx(order, abs=0.2)
-    if inertia:
-        assert rates[-1][1] == pytest.approx(order, abs=0.25)
+    for scheme, order in ((TimeScheme.BACKWARD_EULER, 1), (TimeScheme.BDF2, 2)):
+        found = []
+        for count in (8, 16):
+            starts: list[tuple[float, float]] = []
+
+            def first(stepper: FieldStepper, at: float, into: list[Any] = starts) -> None:
+                if at == 0.0:
+                    into.append(_taylor_green(stepper, at, inertia))
+
+            stepper, _ = flow.march(replace(_steps(flow.step, count), scheme=scheme), first)
+            found.append(
+                [
+                    _norm(ufl.inner(a - b, a - b) * ufl.dx)
+                    for a, b in zip(stepper.u, reference.u, strict=True)
+                ]
+            )
+            assert starts[0][0] < 2e-4  # the projected initial velocity
+            assert starts[0][1] < (0.01 if inertia else 2e-3)  # and the pressure that follows
+        rates = [math.log2(a / b) for a, b in zip(*found, strict=True)]
+        print(f"Taylor-Green {scheme.value} inertia {inertia}: rates {rates}; mesh error {floor}")
+        assert rates[0] == pytest.approx(order, abs=0.2)
+        if inertia:
+            assert rates[1] == pytest.approx(order, abs=0.25)
 
 
 def test_adaptive_steps_follow_the_tolerance(write_model: Callable[[str, str], Path]) -> None:
