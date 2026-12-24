@@ -9,6 +9,8 @@ import pytest
 from omphys.infrastructure.fenicsx.context import WeightedMeasure
 from omphys.infrastructure.fenicsx.nodal_measure import nodal_measure
 
+pytest.importorskip("dolfinx")
+
 pytestmark = pytest.mark.integration
 
 
