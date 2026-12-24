@@ -532,7 +532,9 @@ pressure, or no condition.
   buckling step the indefinite $\mathbf{K}$ is still positive on the vectors
   $\mathbf{K}^{-1}\mathbf{K}_\sigma\mathbf{x}$ the solver works with. The tangent of
   `incompressible_neo_hookean` also changes in its pressure terms, so its buckling step is
-  refused; its prestressed modes are solved. Modes hold the displacement only.
+  refused; its prestressed modes are solved. Modes hold the displacement only. Where the
+  constant pressure is undetermined (above), these steps set it to zero at one node; the
+  modes do not depend on it.
 - **Load increments.** Newton starts from the prescribed values on the boundary,
   with the interior still at the previous state; a P2 cell next to a boundary moved
   by more than about a third of its size starts inverted ($J < 0$, where
