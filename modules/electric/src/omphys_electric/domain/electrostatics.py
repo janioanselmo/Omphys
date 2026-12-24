@@ -84,8 +84,8 @@ MAXWELL_FORCE = PhysicsOption(
     "none",
     description=(
         "conductors: report the electrostatic force on every outer boundary with a fixed or "
-        "floating potential (maxwell_force_x, _y, _z); needs a permittivity constant in "
-        "each region. none: not computed."
+        "floating potential (maxwell_force_x, _y, _z); needs a permittivity continuous in "
+        "each region that does not read the potential. none: not computed."
     ),
 )
 """The ``maxwell_force`` option of ``electrostatics`` (ADR 0049, decision 5)."""
