@@ -6,6 +6,7 @@ the boundary failed with ``IndexError``. Such a load is the same as none.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -58,10 +59,11 @@ ZERO_CONVECTION = (
     ["type: stationary", "type: transient, span: {end: 200 s, step: 50 s}"],
     ids=["stationary", "transient"],
 )
-def test_a_zero_load_is_no_load(load: str, step: str, tmp_path: Path) -> None:
-    path = tmp_path / "model.yaml"
-    path.write_text(MODEL.format(load=load, step=step), encoding="utf-8")
-    report = run(path, tmp_path / "out")
+def test_a_zero_load_is_no_load(
+    load: str, step: str, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    path = write_model("zero", MODEL.format(load=load, step=step))
+    report = run(path, shared_dir / "out")
     assert report.ok, report.problems
     assert report.result is not None
     flows = {str(q.boundary): q.value for q in report.result.boundary_quantities}

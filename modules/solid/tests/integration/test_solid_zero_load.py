@@ -6,6 +6,7 @@ zero without the test function.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -43,15 +44,15 @@ studies:
 """
 
 
-def test_a_zero_pressure_is_no_pressure(tmp_path: Path) -> None:
+def test_a_zero_pressure_is_no_pressure(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
     forces = []
     for name, text in (
         ("zero", MODEL),
         ("none", "".join(x for x in MODEL.splitlines(True) if "-0.0" not in x)),
     ):
-        path = tmp_path / f"{name}.yaml"
-        path.write_text(text, encoding="utf-8")
-        report = run(path, tmp_path / name)
+        report = run(write_model(name, text), shared_dir / name)
         assert report.ok, report.problems
         assert report.result is not None
         forces.append(
