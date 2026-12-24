@@ -34,7 +34,7 @@ from typing import Any
 
 import pytest
 
-from omphys.interfaces.api import run
+from omphys.interfaces.api import run, sweep
 
 pytestmark = pytest.mark.integration
 
@@ -105,6 +105,42 @@ def _beam(name: str, traction: float, steps: str, options: str = "") -> str:
         options=options,
         traction=traction,
         steps=steps,
+    )
+
+
+def test_a_sweep_keeps_the_modes_of_both_steps(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """The free and the prestressed frequency of each load, neither in place of the other."""
+    name = "beam_sweep"
+    text = _beam(name, 1.0, FREE + PRESTRESSED + BUCKLING)
+    assert text.count("traction_x: 1.0 Pa") == 1
+    text = text.replace("traction_x: 1.0 Pa", "traction_x: $load")
+    low, high = _traction(0.25), _traction(0.5)
+    text += (
+        f"parameters: {{load: {low!r} Pa}}\n"
+        f"sweep: {{parameters: {{load: [{low!r} Pa, {high!r} Pa]}}, "
+        'results: ["mode.solid.1.*", "mode.solid.2.frequency"]}\n'
+    )
+    report = sweep(write_model(name, text), shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    first, second = (
+        {key: entry["value"] for key, entry in point["results"].items()}
+        for point in report.summary["points"]
+    )
+    free, loaded = "mode.solid.1.frequency@beam.2", "mode.solid.1.frequency@beam.3"
+    factor = "mode.solid.1.load_factor@beam.4"
+    print(first, second)
+    assert first[free] == pytest.approx(second[free], rel=1e-9)
+    assert first[factor] == pytest.approx(2 * second[factor], rel=1e-7)
+    for point, ratio in ((first, 0.25), (second, 0.5)):
+        assert point[factor] == pytest.approx(1 / ratio, rel=1e-2)
+        # omega^2 = omega_0^2 (1 - P / P_cr)
+        assert (point[loaded] / point[free]) ** 2 == pytest.approx(1 - 1 / point[factor], rel=1e-3)
+        assert point["mode.solid.1.effective_mass_y@beam.3"] > 0
+    assert report.unmatched == ("mode.solid.2.frequency",)
+    assert "mode.solid.2.frequency@beam.2, mode.solid.2.frequency@beam.3" in " ".join(
+        report.summary["notes"]
     )
 
 

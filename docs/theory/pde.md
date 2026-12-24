@@ -17,7 +17,8 @@ d_a \frac{\partial u}{\partial t} + \nabla\cdot\Gamma + \beta\cdot\nabla u + a u
 $$
 
 with every term in the unit $[f]$ of the equation (the coefficient form,
-without the second-order term $e_a$, which is not solved yet). $c$ is a scalar or a matrix; $\alpha$, $\beta$, $\gamma$
+without the second-order term $e_a\,\partial^2 u/\partial t^2$, solved in eigenfrequency
+steps only: $\mathbf{K}\phi = \omega^2 \mathbf{M}\phi$ with $M_{ij} = \int e_a \phi_i \phi_j$). $c$ is a scalar or a matrix; $\alpha$, $\beta$, $\gamma$
 are vectors. Units: $[d_a] = [f]\,\mathrm{s}/[u]$, $[c] = [f]\,\mathrm{m}^2/[u]$,
 $[\alpha] = [\beta] = [f]\,\mathrm{m}/[u]$, $[\gamma] = [f]\,\mathrm{m}$,
 $[a] = [f]/[u]$.
@@ -111,11 +112,18 @@ step (ADR 0024), and Crank–Nicolson stays second order.
   gradients (ADR 0018; ADR 0026, item 7). No off-diagonal time terms.
 - No stabilisation: a cell Péclet number $|\beta| h / (2c)$ above 1 gives
   oscillations; `omphys run` notes the largest one when it exceeds 1.
-- `damping` may vary in space only; `mass` is refused in transient steps.
+- `damping` and `mass` may vary in space only; `mass` is refused in transient steps, and
+  with `damping` or `storage` in eigenfrequency steps.
 - `storage` may vary in space and with the physics' own field only (not in
   time, not with `diff`, not with other physics' fields).
 
 ## Verification
+
+- **Second-order modes** (`test_pde_wave_modes.py`, ADR 0051), serial and `mpirun -n 2`:
+  membrane $\omega = \pi \sqrt{(m^2 + n^2)\,c / e_a}$ on the unit square, $\omega^2$ at rate 2
+  (P1) and 4 (P2) with the repeated pair; a string of two densities,
+  $\omega = 2 \arctan \sqrt 2$; the general form about a stationary solution; convection
+  refused.
 
 Tests in `modules/pde/tests/integration/`, serial and `mpirun -n 2`:
 
