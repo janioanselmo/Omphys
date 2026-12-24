@@ -57,6 +57,9 @@ def test_literal_and_text_read_back_exactly() -> None:
     assert quantity_text(Quantity.dimensionless(3)) == 3
     assert isinstance(quantity_text(Quantity.dimensionless(3)), int)
     assert quantity_text(Quantity.dimensionless(0.25)) == 0.25
+    turn = Quantity.parse("90 deg")
+    assert str(quantity_text(turn)).endswith(" rad")  # an angle keeps its unit
+    assert Quantity.parse(str(quantity_text(turn))) == turn
     hot = Quantity.of(20, "degC")
     assert Quantity.parse(str(quantity_text(hot))) == hot  # absolute, in K
 
