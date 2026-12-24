@@ -256,7 +256,8 @@ def test_the_broken_potential_reads_an_implicit_state_variable(
 
     The variable takes heat (500 kJ/m^3 per unit) and raises the conductivity of the first
     bar; it is eliminated in the heat equation and read by the potential's sub-meshes. The
-    affine balance holds to the tolerance of the group (1e-11), the other to the interpolation's error.
+    affine balance holds to the tolerance of the group (1e-11), the other to the
+    interpolation's error.
     """
     rate = rate.replace("RISE", "(temperature - 300[K])/1[K]")
     text = _bars(thermal="").replace(
