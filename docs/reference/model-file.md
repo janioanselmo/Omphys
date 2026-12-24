@@ -1646,6 +1646,10 @@ physics:
   exponentials can reach a thousand quadrature points per cell. Fixing it (for
   instance `2 * degree`, or one more on axisymmetric models, whose weight `r`
   adds one) bounds that cost; check the result against a higher value.
+  The estimate counts a quotient by the unknown, such as `c / (K + c)`, as a
+  polynomial. In the cases measured, with `K` down to a fiftieth of the largest `c`, this
+  changed the solution by at most 17 % of its discretisation error; for a smaller `K`,
+  compare with a `quadrature_degree` of 12 or more.
   `manifest.json` records it next to the degree.
 - On the same mesh, a higher degree is more accurate for smooth solutions and
   costs more unknowns: about 4 times those of P1 for P2 and 9 times for P3 in
