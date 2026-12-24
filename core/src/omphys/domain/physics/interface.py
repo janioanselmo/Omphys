@@ -751,6 +751,26 @@ class PhysicsSetup:
             return self.interface.quasi_static and not timed
         return self.dynamics is Dynamics.QUASI_STATIC
 
+    @property
+    def several_fields(self) -> bool:
+        """Whether the physics solves more than one field, so with one block per field."""
+        return len(self.interface.variables) > 1
+
+    def several_fields_refusal(self, where: str) -> str | None:
+        """Say why a physics with several fields is not solved ``where`` (ADR 0033).
+
+        ``None`` for a physics with one field. The validation and the solver both use it,
+        so they refuse a model with the same words.
+        """
+        if not self.several_fields:
+            return None
+        names = ", ".join(str(v.name) for v in self.interface.variables)
+        return (
+            f"physics {self.label}: a physics with several fields ({names}) is not solved "
+            f"{where} yet; solve it on its own, in a stationary or transient step (ADR 0033): "
+            "a later step may read its fields (ADR 0063)"
+        )
+
     def option(self, name: Identifier | str) -> str:
         """Return the choice of an option: the one given, else the option's default.
 

@@ -197,6 +197,39 @@ def components_read(
     return None
 
 
+def divergence_text(degree: int, field: str, carrier: int, consequence: str) -> str | None:
+    """Say that a carried field has too high a degree for its velocity (ADR 0063).
+
+    The velocity of an incompressible flow of degree k (Taylor-Hood) has a divergence
+    orthogonal to the polynomials of degree k - 1 only, those of its pressure. A field of
+    at most that degree keeps both its global balance and a constant state exactly; one of a
+    higher degree keeps one of them.
+
+    Parameters
+    ----------
+    degree : int
+        Degree of the carried field.
+    field : str
+        Name of the velocity.
+    carrier : int
+        Degree of the velocity.
+    consequence : str
+        What is then only approximate.
+
+    Returns
+    -------
+    str or None
+        ``None`` when the degree is low enough.
+    """
+    if degree < carrier:
+        return None
+    return (
+        f"elements of degree {degree} carried by a {field} of degree {carrier}, whose "
+        f"divergence is zero only against degree {carrier - 1}: {consequence}; degree "
+        f"{carrier - 1} here, or {degree + 1} for the {field}, makes it exact"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class InitialTarget:
     """What an initial value sets: a field or its rate, whole or one component (ADR 0028).

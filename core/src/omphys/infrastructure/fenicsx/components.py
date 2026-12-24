@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from omphys.domain.physics import FieldVariable, PhysicsSetup, components_read
+from omphys.domain.physics import FieldVariable, PhysicsSetup, components_read, divergence_text
 
 if TYPE_CHECKING:
     from omphys.infrastructure.fenicsx.context import FenicsxContext
@@ -68,10 +68,7 @@ def divergence_note(
 ) -> str | None:
     """Return a note when a field has too high a degree for the velocity that carries it.
 
-    The velocity of an incompressible flow of degree k (Taylor-Hood) has a divergence
-    orthogonal to the polynomials of degree k - 1 only, those of its pressure. A field of
-    at most that degree keeps both its global balance and a constant state exactly; one of a
-    higher degree keeps one of them (ADR 0063).
+    See :func:`~omphys.domain.physics.divergence_text`; the validation says it too.
 
     Parameters
     ----------
@@ -93,10 +90,5 @@ def divergence_note(
     if name not in context.fields:
         return None
     carrier = context.fields[name].ufl_function_space().ufl_element().embedded_superdegree
-    if degree < carrier:
-        return None
-    return (
-        f"physics {setup.label}: elements of degree {degree} carried by a {name} of degree "
-        f"{carrier}, whose divergence is zero only against degree {carrier - 1}: {consequence}; "
-        f"degree {carrier - 1} here, or {degree + 1} for the {name}, makes it exact"
-    )
+    text = divergence_text(degree, name, carrier, consequence)
+    return None if text is None else f"physics {setup.label}: {text}"

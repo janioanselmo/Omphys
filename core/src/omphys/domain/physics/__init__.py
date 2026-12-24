@@ -27,6 +27,7 @@ from omphys.domain.physics.conditions import (
     BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
+    CarryingVelocity,
     Placement,
     Source,
     SourceType,
@@ -95,6 +96,7 @@ from omphys.domain.physics.variables import (
     InitialCondition,
     InitialTarget,
     components_read,
+    divergence_text,
     vector_components,
 )
 
@@ -108,6 +110,7 @@ __all__ = [
     "BoundaryCondition",
     "BoundaryConditionKind",
     "BoundaryConditionType",
+    "CarryingVelocity",
     "ConfigurablePhysics",
     "Configure",
     "ConfiguredPhysics",
@@ -160,5 +163,6 @@ __all__ = [
     "check_parameters",
     "components_read",
     "dependence_listing",
+    "divergence_text",
     "vector_components",
 ]

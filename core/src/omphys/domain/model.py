@@ -58,6 +58,8 @@ from omphys.domain.physics import (
     Severity,
     StateVariableSpec,
     ValuedSpecification,
+    components_read,
+    divergence_text,
     vector_components,
 )
 from omphys.domain.results import (
@@ -283,6 +285,33 @@ class SolvePlan:
         wanted = Identifier(str(label))
         return next((needed for name, needed in self.needs if name == wanted), ())
 
+    @property
+    def clusters(self) -> tuple[tuple[tuple[Identifier, ...], ...], ...]:
+        """The groups, split into clusters linked by a dependence, in solve order.
+
+        Two groups are in the same cluster when a physics of one reads a field of
+        the other, directly or through other groups. A cluster keeps the solve
+        order of its groups; clusters come in the order of their first group.
+        """
+        owner = {label: index for index, group in enumerate(self.groups) for label in group}
+        parent = list(range(len(self.groups)))
+
+        def root(i: int) -> int:
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        for label, needed in self.needs:
+            for other in needed:
+                a, b = root(owner[label]), root(owner[other])
+                if a != b:
+                    parent[max(a, b)] = min(a, b)
+        found: dict[int, list[tuple[Identifier, ...]]] = {}
+        for index, group in enumerate(self.groups):
+            found.setdefault(root(index), []).append(group)
+        return tuple(tuple(cluster) for cluster in found.values())
+
 
 @dataclass(frozen=True, slots=True)
 class SimulationModel:
@@ -476,8 +505,9 @@ class SimulationModel:
         Each :class:`Finding` of :meth:`PhysicsSetup.findings`, and of the
         physics' step rules (:attr:`PhysicsInterface.step_rules`, called with
         every study step that solves it, the study and step named in the
-        message), gets the physics label in front of its message and
-        ``("physics", <label>)`` in front of its path. Errors make the model
+        message), and a warning for each field of too high a degree for the velocity
+        that carries it (:meth:`_carried_degrees`), gets the physics label in front
+        of its message and ``("physics", <label>)`` in front of its path. Errors make the model
         invalid (they are raised on construction); warnings and notes are for
         the validation report.
         """
@@ -502,6 +532,7 @@ class SimulationModel:
                         for rule in setup.interface.step_rules
                         for finding in rule(setup, step)
                     )
+        found.extend(self._carried_degrees())
         return tuple(
             replace(
                 finding,
@@ -510,6 +541,46 @@ class SimulationModel:
             )
             for setup, finding in found
         )
+
+    def _carried_degrees(self) -> list[tuple[PhysicsSetup, Finding]]:
+        """Warn of a field of too high a degree for the flow that carries it (ADR 0063).
+
+        Only where the source reads the velocity as it is, component by component, as the
+        run does; a name that is something else of the model here is not a component.
+        """
+        coordinates = self.geometry.space.coordinates
+        taken = {str(n) for n in (*self._field_units(), *self._global_units())}
+        if self.co_simulation is not None:
+            taken |= {str(f.name) for i in self.co_simulation.interfaces for f in i.reads}
+        found: list[tuple[PhysicsSetup, Finding]] = []
+        for setup in self.physics:
+            for source in setup.sources:
+                carrier = setup.interface.source_type(source.type).carrier
+                if carrier is None:
+                    continue
+                names = {c: f"{carrier.prefix}_{c}" for c in coordinates}
+                values = {
+                    c: source.parameters.value(name)
+                    for c, name in names.items()
+                    if name in source.parameters
+                }
+                read = components_read(values, setup.other_fields)
+                if read is None or not read[0].divergence_free:
+                    continue
+                field, along = read
+                solvers = [s for s in self.solvers_of(field.name) if s != setup.label]
+                if len(solvers) != 1 or any(f"{field.name}_{c}" in taken for c in along):
+                    continue
+                text = divergence_text(
+                    setup.discretization.degree,
+                    str(field.name),
+                    self.physics_setup(solvers[0]).discretization.degree,
+                    carrier.high_degree,
+                )
+                if text is not None:
+                    path = ("discretization", "degree")
+                    found.append((setup, Finding(text, path, Severity.WARNING)))
+        return found
 
     def constraints_of(self, label: Identifier | str) -> tuple[PeriodicConstraint, ...]:
         """Return the constraints that apply to a physics (ADR 0052), in model order."""
@@ -818,7 +889,70 @@ class SimulationModel:
             step.coupling,
         )
 
+    def solve_order(
+        self, step: Step, plan: SolvePlan
+    ) -> tuple[tuple[tuple[Identifier, ...], ...], ...]:
+        """Clusters of a step (:attr:`SolvePlan.clusters`), a physics with several fields alone.
+
+        In a stationary step, groups that only depend one way give the same result
+        solved one after the other, each reading the results before it (ADR 0063); so
+        a cluster with a physics of several fields (a velocity and a pressure), which the
+        coupled path does not solve, is split into its groups. A transient step keeps the
+        cluster: the readers would see only the last instant.
+        """
+        found: list[tuple[tuple[Identifier, ...], ...]] = []
+        for cluster in plan.clusters:
+            alone = any(
+                len(group) == 1 and self.physics_setup(group[0]).several_fields
+                for group in cluster
+            )
+            if alone and isinstance(step, Stationary):
+                found.extend((group,) for group in cluster)
+            else:
+                found.append(cluster)
+        return tuple(found)
+
+    def reads_across_meshes(
+        self, labels: Iterable[Identifier | str]
+    ) -> tuple[tuple[FieldNeed, Identifier], ...]:
+        """Fields some physics read from a physics solved on another mesh, with that physics.
+
+        Each set of regions has its mesh (ADR 0025); every region is the whole mesh.
+        """
+        readers = {str(label) for label in labels}
+
+        def mesh(label: Identifier) -> frozenset[Identifier] | None:
+            setup = self.physics_setup(label)
+            return None if self.is_whole_domain(setup) else frozenset(self.regions_of(setup))
+
+        return tuple(
+            (need, solver)
+            for need in self.field_needs()
+            if str(need.physics) in readers
+            for solver in self.solvers_of(need.field)
+            if solver != need.physics and mesh(solver) != mesh(need.physics)
+        )
+
     # ------------------------------------------------------------ checks
+
+    def _coupled_several_fields(self, step: Step, plan: SolvePlan) -> list[str]:
+        """Refuse a physics with several fields where the solver takes the coupled path.
+
+        That path solves the clusters of more than one physics, a physics a coupling
+        writes into, and one that reads a field from another mesh.
+        """
+        refusals: list[str] = []
+        for cluster in self.solve_order(step, plan):
+            labels = [label for group in cluster for label in group]
+            if (
+                len(labels) > 1
+                or self.couplings_into(labels[0])
+                or self.reads_across_meshes(labels)
+            ):
+                setups = [self.physics_setup(label) for label in labels]
+                found = (s.several_fields_refusal("coupled to other physics") for s in setups)
+                refusals.extend(message for message in found if message)
+        return refusals
 
     def _assignment_of(self, region: Identifier) -> Identifier | None:
         """Label of the (first) material assignment of a region."""
@@ -1479,8 +1613,13 @@ class SimulationModel:
                         (*path, "physics"),
                     )
                 )
-        elif step.solver.linear_solver is LinearSolver.FIELDSPLIT:
+            return problems
+        if step.solver.linear_solver is LinearSolver.FIELDSPLIT:
             problems.extend(_check_fieldsplit(where, path, plan, step.solver.split))
+        problems.extend(
+            (f"{where}: {message}", (*path, "physics"))
+            for message in self._coupled_several_fields(step, plan)
+        )
         return problems
 
     def _check_varying_values(self) -> list[Located]:
