@@ -14,7 +14,7 @@ written as expressions of x, t, u and ∇u:
 The model gives the field's name and unit (`unit`) and the unit of the
 equation (`source_unit`); the unit of every coefficient follows and is checked.
 Conditions: `dirichlet` and `flux` (`−n·Γ = g − q u`). Stationary, first-order
-transient and quasi-static steps; coefficients may be constants, expressions or
+transient, quasi-static and eigenvalue steps (`mass`, e_a ∂²u/∂t², in eigenfrequency steps); coefficients may be constants, expressions or
 tables, per region (`by_region`), and may depend on the field and its
 derivatives `diff(u, x)` (Newton), and on the fields of other physics and their
 derivatives: a system is several `pde` physics reading each other's fields,

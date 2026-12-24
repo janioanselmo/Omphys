@@ -52,8 +52,8 @@ once), and so does one that reads a user state variable (ADR 0042), which
 changes between steps. Coefficients that read only fields of other physics stay in ``a`` and
 ``L`` (ADR 0018), including those that read their gradients, ``diff(w, x)``
 (ADR 0026, PR 7): a system is several ``pde`` physics solved as a coupled
-group, segregated or monolithic. ``mass`` (:math:`e_a`) is ignored by stationary steps and
-refused by transient ones until Omphys has a second-order time scheme.
+group, segregated or monolithic. ``mass`` (:math:`e_a`) is ignored by stationary steps,
+the mass form of eigenfrequency ones (ADR 0051) and refused by transient ones for now.
 
 **Cell Péclet number.** With ``convection`` or ``conservative_convection``
 that does not depend on a field (its own or another physics'),
@@ -170,32 +170,32 @@ class PdeFenicsxFormulation:
         return LinearForms(str(form.field), space, a, rhs, bcs)
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
-        """Build ``m(u, v) = d_a u v dx`` over the regions where ``damping`` is given.
+        """Build ``m(u, v) = e_a u v dx`` of a second-order equation, else ``d_a u v dx``.
 
         Raises
         ------
         SimulationError
-            With a ``mass`` coefficient (second-order time, not available yet).
+            With both ``mass`` and a first time derivative (damped modes, ADR 0051).
         """
         import ufl
         from dolfinx import default_scalar_type, fem
 
         form = _form(setup)
-        if form.given("mass"):
+        if form.inertial and (form.given("damping") or form.given("storage")):
             msg = (
-                f"physics {setup.label}: a transient step needs a second-order time scheme "
-                "for mass (e_a), which Omphys does not have yet (ADR 0026); use damping (d_a) "
-                "for a first-order equation"
+                f"physics {setup.label}: mass (e_a) together with a first time derivative "
+                "(damping, storage) is not solved yet (ADR 0051)"
             )
             raise SimulationError(msg)
+        name = "mass" if form.inertial else "damping"
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
         m: Any = zero * u * v * context.dx()
         for regions, coefficients in _pieces(context, form):
-            damping = coefficients.get("damping")
-            if damping is not None:
-                assert not isinstance(damping, tuple)
-                m = m + context.value(damping) * u * v * context.dx(regions)
+            density = coefficients.get(name)
+            if density is not None:
+                assert not isinstance(density, tuple)
+                m = m + context.value(density) * u * v * context.dx(regions)
         return m
 
     def storage(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
@@ -208,7 +208,7 @@ class PdeFenicsxFormulation:
         Raises
         ------
         SimulationError
-            With a ``mass`` coefficient (second-order time, not available yet).
+            With a ``mass`` coefficient (ADR 0051).
         """
         import ufl
         from dolfinx import default_scalar_type, fem
@@ -216,7 +216,7 @@ class PdeFenicsxFormulation:
         form = _form(setup)
         if not form.given("storage"):
             return None
-        self.mass(context, setup, u.function_space)  # the same refusal of mass (e_a)
+        self.mass(context, setup, u.function_space)  # refuses mass (e_a) next to it
         fields = {str(form.field): u}
         v = ufl.TestFunction(u.function_space)
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))

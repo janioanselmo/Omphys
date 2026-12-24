@@ -95,8 +95,11 @@ sweep:
 **Scalar results** are read from each point's manifest: `probe.<probe>.<physics>.<field>`
 (a point; `.x`, `.y` ... for vectors; `.min`/`.max` for a line),
 `boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
-`mode.<physics>.<n>.frequency|decay_rate`, `mesh.cells|vertices`; `@<study>.<step>` is
-appended when the run has several steps. `results` patterns use `*` and `?`; a pattern
+`mode.<physics>.<n>.frequency|decay_rate|load_factor|effective_mass_<d>`,
+`mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the probes and
+boundary quantities when more than one step gives any of them, and of a field when
+more than one step solves it (note of
+2026-12-23). `results` patterns use `*` and `?`; a pattern
 that matches nothing is reported (a typo would otherwise give an empty column).
 
 `omphys run` ignores the `sweep` block; `omphys run --set 'k=20 W/(m*K)'` and
@@ -181,5 +184,14 @@ inputs are not permitted"), which is the right failure.
 ## Author's answers
 
 Jânio, 2026-12-11: *"sim, aceito tudo, pode seguir"*: every question above is answered with its recommendation.
+
+Note (2026-12-23), names of several steps: as first written, `@<study>.<step>` was "appended
+when the run has several steps", but the code did so only for probes and boundary
+quantities. With two eigenvalue steps, or a field solved by two steps, the last one replaced
+the others without a word. Now the suffix is there whenever more than one step gives the
+result, by the rule above, looked at over all the points so that the columns are the same;
+where one step gives it, the name stays as it was. A pattern without the step does not match
+the longer names (as it always was for probes) and the sweep says which it leaves out. Load
+factors, left out until now, are results too.
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.
