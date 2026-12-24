@@ -109,6 +109,9 @@ from omphys.infrastructure.fenicsx.nodal_measure import nodal_measure
 STORE_KEY = "omphys:user_states"
 """Key of the context's :attr:`FenicsxContext.store` that holds its user state variables."""
 
+SHARED_KEY = "omphys:shared_user_states"
+"""Key of the variables of the other physics of its group on the same mesh, which it may read."""
+
 SMALL = 1e-6
 """Below this :math:`|z|`, phi_1(z) is its Taylor polynomial (relative error 1e-19)."""
 
@@ -128,6 +131,10 @@ BALANCE_LIMIT = 0.05
 """Part of a variable's largest value that an exchange with the field may lose or create
 before the run notes it. In a closed box with backward Euler it is reached at a rate
 constant times step of about 0.05."""
+
+INTERPOLATION_LIMIT = 0.01
+"""The same for a variable solved with its field, which loses only what is read between its
+nodes: that adds up over the steps, so it is said earlier."""
 
 SAME_INSTANT = 1e-6
 """Two instants closer than this part of a step are the same."""
@@ -274,7 +281,11 @@ class UserStateVariable:
     """:attr:`defect` at :attr:`base`."""
     nodal: Any = None
     """Measure on its nodes (:func:`~omphys.infrastructure.fenicsx.nodal_measure.nodal_measure`),
-    for a variable a source brings (ADR 0061) and that is eliminated, where there is one."""
+    for an eliminated variable that may exchange with a field, where there is one."""
+    between: bool = False
+    """Whether an equation reads it between its nodes, at the usual quadrature points."""
+    at_nodes: bool = False
+    """Whether an equation reads it at its nodes (:attr:`nodal`)."""
     begun: float = 0.0
     """Start of the span, in s."""
     _time: float = 0.0
@@ -283,6 +294,11 @@ class UserStateVariable:
     def regions(self) -> tuple[Any, ...]:
         """Regions of the variable: its own, or else the carrier's."""
         return self.spec.regions or self.context.regions()
+
+    @property
+    def degree(self) -> int:
+        """Degree of its element: its own, or else the carrier's."""
+        return self.context.degree if self.spec.degree is None else self.spec.degree
 
     @property
     def scheme(self) -> StateScheme:
@@ -560,15 +576,17 @@ class UserStateVariable:
         The rule conserves it at every point; the nodes the variable is kept at do not carry
         the integral of a rate that is not linear, or of a richer field, on a coarse mesh.
         """
-        if self.worst <= BALANCE_LIMIT * self.largest or not self.largest:
+        if self.worst <= INTERPOLATION_LIMIT * self.largest or not self.largest:
             return
         self.context.notes.append(
             f"WARNING: state variable {self.name} (physics {self.spec.physics}): if an equation "
             "that reads it balances its rate (an exchange between a field and the variable), "
             f"the exchange was not conserved from {self.begun:g} s to {self._time:g} s: up to "
             f"{100 * self.worst / self.largest:.3g} % of the variable's integral appeared or was "
-            "lost because it is kept at the nodes of its elements. Refine the mesh, or give the "
-            "variable at least the field's degree (ADR 0042)"
+            "lost because it is kept at the nodes of its elements and read between them. Give "
+            "the variable the field's degree and the regions of the source that reads it, write "
+            "the exchange as a source and not as a weak contribution, or refine the mesh "
+            "(ADR 0061, item 6)"
         )
 
     def _integrate(self, dt: float) -> Any:
@@ -678,7 +696,86 @@ def exchange_measure(
     """
     [variable] = [v for v in user_states(context) if v.name == name]
     chosen = tuple(regions) or variable.regions
-    return context.dx(chosen) if variable.nodal is None else variable.nodal(chosen)
+    if variable.nodal is None:
+        variable.between = True
+        return context.dx(chosen)
+    variable.at_nodes = True
+    return variable.nodal(chosen)
+
+
+def reaction_measure(
+    context: FenicsxContext,
+    term: Any,
+    reaction: Any,
+    regions: Iterable[Identifier] = (),
+    *,
+    on_field: bool = False,
+    pointwise: bool = True,
+) -> Any:
+    """Volume measure for a term without derivatives of the field, which may be an exchange.
+
+    An exchange written by hand (``state_variables`` with ``coupling: implicit`` and a source
+    that balances the rate) loses the error of the interpolation in every step if the
+    variable, kept at its nodes, is read between them (ADR 0061, item 6). So where a value of
+    ``reaction`` reads such a variable, the term is integrated at the nodes of the variable. The
+    exchange may be written in several terms (``absorption: k`` and ``source: k*y``), of
+    which only some read the variable: all of them need the same measure. A term of space and
+    time alone is no part of it and keeps the usual one, which a jump inside the mesh or a
+    narrow source needs.
+
+    The usual measure is kept where the nodes do not serve: the regions go beyond the
+    variable's (a jump written with coordinates falls on the nodes), the variable has a lower
+    degree than the field, variables of different degrees are read, or the nodes have
+    negative weights. The run then warns of what is lost
+    (:meth:`UserStateVariable.finish`).
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        The physics' context.
+    term : Any
+        The values (domain objects) of the term.
+    reaction : Any
+        The values of all such terms of the physics, this one's included.
+    regions : iterable of Identifier
+        Regions of the integral; all of the physics when empty.
+    on_field : bool
+        Whether the term multiplies the field; a value that reads a solved field counts too.
+    pointwise : bool
+        Whether the term is a value times the test function; a term with the gradient of
+        the test function is not integrated at the nodes.
+    """
+    usual = context.dx(regions)
+    store = getattr(context, "store", None) or {}
+    visible = [*user_states(context), *store.get(SHARED_KEY, ())]
+    found = [v for v in visible if v.eliminated and v.exchanges]
+    if not found:
+        return usual
+
+    def read(values: Any) -> list[UserStateVariable]:
+        names = {name for e in _expressions(values) for name in e.variables}
+        return [v for v in found if v.name in names]
+
+    where = tuple(regions) or tuple(context.regions())
+    chosen = set(where)
+    variables = read(reaction)
+    if not on_field and not any(e.fields for e in _expressions(term)):
+        return usual
+    at_nodes = (
+        pointwise
+        and bool(variables)
+        and all(v.nodal is not None and chosen <= set(v.regions) for v in variables)
+        and len({v.degree for v in variables}) == 1
+        and variables[0].degree >= context.degree
+    )
+    if at_nodes:
+        for variable in read(term):
+            variable.at_nodes = True
+        return variables[0].nodal(where)
+    for variable in variables:  # also where only another term of the exchange reads it
+        if chosen & set(variable.regions):
+            variable.between = True
+    return usual
 
 
 def prepare_user_states(
@@ -754,7 +851,7 @@ def prepare_user_states(
         function.x.scatter_forward()
         if eliminated:
             variable.base.x.array[:] = function.x.array
-            if spec.origin:
+            if spec.origin or variable.exchanges:
                 variable.nodal = nodal_measure(context, space, regions)
         context.state_fields[name] = (
             variable.function if step is None else variable.predicted(context.time)

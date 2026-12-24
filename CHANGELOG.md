@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `electrostatics`: `maxwell_force` was wrong, without a warning, next to a dielectric with constant principal values and an `orientation` that varies in space (4.9 % in the test case; 1.1.0 included) (#416).
+- State variables with `coupling: implicit` and a rate that is not linear in the field: an exchange written by hand in the sources of `heat_transfer`, `species_transport` or `pde` lost or created matter in every step, also at a steady state, and could do so without a warning (1.1.0 included; 6.7 % of the steady flow through a slab with full traps on ten cells). These terms are now integrated at the nodes that keep the variable, and the exchange is conserved. Results of such models change; with a linear rate, which was conserved already, only by an error that falls with the mesh. Where the rule cannot be used (degree 2 on tetrahedra, weak contributions, a variable of lower degree or on fewer regions than its source), the run warns from 1 % of the variable instead of 5 % (ADR 0061) (#420).
 
 ## [1.1.0] - 2026-12-24
 

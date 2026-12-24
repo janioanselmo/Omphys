@@ -87,6 +87,18 @@ the scope below.
    stored values and the sum over the steps telescopes. P2 on tetrahedra has negative weights, so
    it keeps the usual points and ADR 0042's warning.
 
+   *Note (2026-12-24, `STATE_NODAL_EXCHANGE`):* the same rule now serves an exchange written by hand
+   with `coupling: implicit` in the sources of `heat_transfer`, `species_transport` and `pde`
+   (`reaction_measure`). An exchange may be split in terms of which only some read the variable
+   (`absorption: k`, `source: k*y`), so all the terms without derivatives of a physics that reads
+   one take the rule. It is not used where the source goes beyond the variable's regions (a jump
+   written with coordinates falls on the nodes), where the variable has a lower degree than the
+   field, or in a weak contribution; there the run warns above 1 % of the variable, no longer
+   5 %. Steady flow through sites that are full, ten cells, exact 0.1 mol/(m² s): before 0.0933
+   (P1) and 0.09984 (P2) out of the far face, now 0.1 to 1e-9 or better. The price is the
+   rule's own error in space: 1.1e-5 with P2 on four cells in the manufactured solution of ADR
+   0042, falling as `h^4`, so the order of the method stays.
+
 7. **Results.** The field `c_t` at the output instants, and per region at the end of each step the
    amounts `<c>_amount`, `<c_t>_amount` and `<c>_total_amount` (mol; per m² in 1D, per m in plane
    2D). In time, a region integral of `c + c_t` (ADR 0041).
@@ -175,4 +187,5 @@ write `exp(-E/(R*T))` with `E` in J/mol, or `exp(-E/(k_B*T))` with both in J.
 5. **Hand-written exchanges with `coupling: implicit`** lose or gain matter in every step where the
    variable is not linear in the field (item 6), and ADR 0042's 5 % warning did not catch it.
    Suggestion: a ticket of its own, either to keep the variable at the quadrature points or to
-   offer the nodal rule to any source that reads one.
+   offer the nodal rule to any source that reads one. *Done on 2026-12-24 with the nodal rule:
+   note in item 6.*

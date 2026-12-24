@@ -221,14 +221,28 @@ def test_a_linear_exchange_is_conserved_with_gradients(
     assert case.drift < 1e-9
 
 
-def test_a_nonlinear_exchange_is_conserved_to_the_interpolation(solve: Solve) -> None:
+@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize("name", ["langmuir", "squares"])
+def test_a_nonlinear_exchange_is_conserved_with_gradients(
+    solve: Solve, name: str, degree: int
+) -> None:
+    """The field's equation reads the variable at the nodes that keep it (ADR 0061, item 6)."""
+    rate = RATES[name][0]
+    case = solve({"y1": rate}, source=f"-({rate})", k=46.0, initial=WAVE, degree=degree)
+    print(f"nonlinear exchange {name}, P{degree}: drift {case.drift:.1e}")
+    assert case.drift < 1e-8
+
+
+def test_a_variable_poorer_than_the_field_conserves_to_the_interpolation(solve: Solve) -> None:
+    """Its nodes are too few for the field's equation, which reads it between them."""
     rate = RATES["langmuir"][0]
     drifts = [
-        solve({"y1": rate}, source=f"-({rate})", k=46.0, initial=WAVE, size=size).drift
+        solve({"y1": rate}, source=f"-({rate})", k=46.0, initial=WAVE, size=size, degree=2,
+              extra={"y1": ", degree: 1"}).drift
         for size in (0.1, 0.05, 0.025)
-    ]
-    print(f"nonlinear exchange in space: {drifts}")
-    assert drifts[0] < 4e-3
+    ]  # fmt: skip
+    print(f"poorer variable in space: {drifts}")
+    assert 1e-7 < drifts[0] < 4e-3
     assert all(math.log2(a / b) > 1.8 for a, b in pairwise(drifts))
 
 
