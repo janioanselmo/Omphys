@@ -1612,7 +1612,7 @@ wheels = [
 
 [[package]]
 name = "omphys"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "core" }
 dependencies = [
     { name = "packaging" },
@@ -1644,7 +1644,7 @@ provides-extras = ["fluids", "uq"]
 
 [[package]]
 name = "omphys-bio"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "modules/bio" }
 dependencies = [
     { name = "omphys" },
@@ -1692,7 +1692,7 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-electric"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "modules/electric" }
 dependencies = [
     { name = "omphys" },
@@ -1703,7 +1703,7 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-flow"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "modules/flow" }
 dependencies = [
     { name = "omphys" },
@@ -1714,12 +1714,12 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-freecad"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "integrations/freecad_workbench" }
 
 [[package]]
 name = "omphys-gui"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "gui" }
 dependencies = [
     { name = "gmsh" },
@@ -1748,7 +1748,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-heat"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "modules/heat" }
 dependencies = [
     { name = "numpy" },
@@ -1763,7 +1763,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-multiphysics"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "modules/multiphysics" }
 dependencies = [
     { name = "omphys" },
@@ -1782,7 +1782,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-pde"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "modules/pde" }
 dependencies = [
     { name = "omphys" },
@@ -1793,12 +1793,12 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-runner"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "runner" }
 
 [[package]]
 name = "omphys-solid"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "modules/solid" }
 dependencies = [
     { name = "omphys" },
@@ -1809,7 +1809,7 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-species"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "modules/species" }
 dependencies = [
     { name = "omphys" },
