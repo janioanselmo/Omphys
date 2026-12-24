@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -151,7 +152,12 @@ def test_a_stiff_exchange_reaches_equilibrium_and_conserves(
     )
     found = _amounts(result)
     print(f"stiff box, k dt {k / 2:g}: {found}")
-    assert found["c_total_amount"] == pytest.approx(2, rel=1e-9)
+    # The rate is the difference of two large terms, k c (n - c_t) and p c_t, equal at
+    # equilibrium: each of the 10 steps may round it by eps k c (n - c_t), whatever Newton's
+    # tolerance (measured: 1.8e-15 at k = 80 and no change at k = 8e7 with 1e-12).
+    c, held = found["c_mean"], found["c_immobile_mean"]
+    rounding = 10 * 0.5 * sys.float_info.epsilon * k * c * (n - held)
+    assert found["c_total_amount"] == pytest.approx(2, rel=1e-9, abs=2e-9 + rounding)
     assert found["c_immobile_mean"] == pytest.approx(_held(2.0, n, k, p, 5.0), rel=1e-6)
 
 

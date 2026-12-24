@@ -383,7 +383,7 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
     (P1) and $4 \times 10^{-8}$ (P2).
 - **Exchange with an immobile form** (`test_species_immobile_exchange.py`): closed box against
   the closed form of $c_t(t)$, orders 0.99 (backward Euler) and 1.94 (Crank-Nicolson), with
-  $c + c_t$ constant to $10^{-9}$, also at $k \Delta t = 4 \times 10^{7}$ m³/mol; manufactured
+  $c + c_t$ constant to $10^{-9}$, and to $10^{-8}$ (round-off) at $k \Delta t = 4 \times 10^{7}$ m³/mol; manufactured
   solution with $k(x, t)$, orders 2.00 (P1), 3.00 (P2), 0.98 and 1.91 in time; a box with a
   gradient on ten cells keeps its matter to $10^{-9}$ over 50 steps; the steady flow through full
   sites is $D c_0 / L$ to $10^{-12}$; with fast exchange a cosine decays at

@@ -100,7 +100,7 @@ the scope below.
   vanish), and there is no check of the constants.
 - **Equilibrium as a storage term**, `(1 + ∂c_t/∂c) ∂c/∂t`. Cheaper for fast exchange, wrong for
   slow, and `c_t` then has no initial value of its own. The full rate handles the fast limit at
-  any step (verified at `k c Δt` up to 1e8).
+  any step (verified at `k n Δt` = 1.2e8; see the limit under Consequences).
 - **Generating the variable when the file is converted**, not in the model. Models built in
   Python would not have it.
 
@@ -114,6 +114,12 @@ the scope below.
 - The user's own `state_variables` with `coupling: implicit` keep the defect of item 6: an
   exchange written by hand cannot be told from any other term. Same case, written so: 0.969 of the
   steady flow at 100 s, where the converged value is 0.995. See the open question 5.
+- **Limit of double precision.** The forms read the rate as `k c (n − c_t) − p c_t`, two large terms
+  that cancel at equilibrium, so each step rounds the exchange by about `ε k c (n − c_t) Δt`
+  (ε = 2.2e-16). Measured in a closed box with 2 mol/m³: 4e-9 at `k n Δt` = 1.2e8. From about
+  1e9 Newton's method may not reach its tolerance and the run stops with an error (at 1.2e9 it ran
+  in serial, 2e-8, and stopped with 2 processes; at 1.2e10 it always stopped). Smaller
+  constants with the same `k / p`, still fast for the problem, give the same answer.
 - Crank-Nicolson conserves but oscillates where `(k c + p) Δt` is much larger than 1; backward
   Euler does not.
 - `mesh.adaptive` refuses a model with the source, as it does any state variable (ADR 0062).
@@ -127,7 +133,7 @@ the scope below.
 `modules/species/tests/integration/test_species_immobile_exchange.py`, in serial and with
 `mpirun -n 2`:
 
-- **Closed box, uniform:** `c + c_t` constant to 1e-9 and `c_t` against the closed form of its
+- **Closed box, uniform:** `c + c_t` constant to Newton's tolerance (1e-9) or the rounding above, and `c_t` against the closed form of its
   Riccati equation: orders 0.99 (backward Euler) and 1.94 (Crank-Nicolson). Also with
   `k Δt` = 4e7 m³/mol, and with `p = 0` until the places or the species run out.
 - **Closed box with a gradient, ten cells, places that fill, 50 steps:** the total stays to 1e-9,

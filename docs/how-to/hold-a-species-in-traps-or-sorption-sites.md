@@ -58,6 +58,9 @@ Several kinds of site are several sources, each with its own `field`.
 The exchange is solved with the species at every point, so it may be as fast as you like: nothing
 is lost when `k` and `p` are much larger than the inverse of the step. With fast constants use
 `scheme: backward_euler` (or the adaptive step); `crank_nicolson` conserves too, but oscillates.
+There is one limit, of double precision: with `k n Δt` or `p Δt` above about 1e9 the two terms of
+the rate cancel to round-off and Newton's method may stop with an error. Divide `k` and `p` by the same number:
+as long as they stay fast for the problem the answer is the same.
 The step must then follow the *diffusion*, slowed to about `D / (1 + k n / p)` when few places are
 taken.
 
