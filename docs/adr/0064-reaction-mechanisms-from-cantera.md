@@ -1,0 +1,208 @@
+# ADR 0064: Reaction mechanisms are read once with Cantera and enter the equations in closed form
+
+- **Status:** Proposed
+- **Date:** 2026-12-24
+- **Ticket:** `CHEMISTRY_CANTERA`
+- **Relates to:** ADR 0050 (third-party tools), ADR 0059 (a tool evaluated once, its result a file),
+  ADR 0015 (expressions), ADR 0018 (couplings), ADR 0042 (state variables), ADR 0061 (a source that
+  writes both sides of an exchange), ADR 0005 (units)
+
+## Context
+
+A reaction among several species is written today by hand: one `species_transport` per species,
+each with a `species_source` whose `production_rate` reads the other concentrations and the
+temperature, and a `heat_source` with the heat of reaction. This works, and Newton's method gets
+the exact derivative, but each rate is typed once per species with its sign and coefficient, the
+constants are converted by hand from the units of the paper, and a reversible reaction needs an
+equilibrium constant from thermodynamic data. A slip creates matter or heat with no error, the
+defect ADR 0061 removed for traps. Published mechanisms already exist as Cantera files.
+
+### Confirmed at the source (2026-12-24)
+
+| Item | Found |
+| --- | --- |
+| Licence | BSD-3-Clause ([License.txt](https://github.com/Cantera/cantera/blob/v3.2.0/License.txt), [PyPI](https://pypi.org/project/Cantera/)): class 1, permissive |
+| Version | 3.2.0, 2025-11-18 ([releases](https://github.com/Cantera/cantera/releases)). No later release; the README gives 3.3.0a1 as the development version. The repository is active (last commit 2026-12-23) |
+| Python | `>=3.10,<3.15`; needs NumPy `<3`, ruamel.yaml, typing_extensions |
+| PyPI wheels | CPython 3.10 to 3.14: Linux x86-64 and aarch64 (`manylinux_2_28`), Windows x86-64, macOS x86-64 and arm64 |
+| conda-forge | 3.2.0 for `linux-64`, `win-64` and others ([package](https://anaconda.org/conda-forge/cantera)); newest build 2026-12-24. The `linux-64` build asks for fmt 12.1 and HDF5 1.14.6, the versions in `conda-lock.yml` |
+
+ADR 0050, rule 7, asks for a release in the last 12 months. **Version 3.2.0 is 13 months old, so the
+rule is not met today** (open question 1).
+
+What its API gives (source of 3.2.0,
+[kinetics.pyx](https://github.com/Cantera/cantera/blob/v3.2.0/interfaces/cython/cantera/kinetics.pyx)):
+
+- `net_production_rates`, `forward_rate_constants`, `equilibrium_constants` (concentration units),
+  and `heat_release_rate`, which is `−Σ h_i ω_i` with the partial molar enthalpies. The unit of
+  amount is the kmol.
+- `net_production_rates_ddT` (constant pressure) and `net_production_rates_ddCi` (the matrix by
+  concentration). The second carries the warning "experimental part of the Cantera API and may be
+  changed or removed without notice". `derivative_settings` skips third-body effects on falloff
+  rates by default (`skip-falloff`), so that matrix is then approximate.
+- Rate laws ([reference](https://cantera.org/stable/reference/kinetics/rate-constants.html)):
+  modified Arrhenius `A T^b exp(−E/RT)` depends on `T` only; falloff and chemically activated also
+  on the third bodies; P-log and Chebyshev on `T` and `p`; linear Burke on `T`, `p` and composition.
+
+### What exists in Omphys
+
+- `species_source.production_rate` and `heat_source.power_density` accept space, time and any
+  solved field (`modules/species/.../species_transport.py`, `modules/heat/.../heat_transfer.py`).
+  An expression may have 500 000 characters and 200 levels (`domain/expressions/parser.py`).
+- UFL differentiates these terms, and a coupled group can be solved `monolithic` (ADR 0018), which
+  puts every `∂ω_i/∂c_j` and `∂ω_i/∂T` in one matrix.
+- A `CouplingInterface` has a **fixed** list of roles, each bound to one physics. `reactions` needs
+  a number of species that the model decides.
+- `domain/materials/tabulation.py` makes a table of one variable with a known error. No table has
+  two variables.
+- `NonlinearSolver` has a `pointwise(u)` hook, called before every residual evaluation, used for
+  the eliminated state variables (ADR 0042). A direct call to Cantera would use it.
+- `species_transport` is for a **diluted** species: one diffusivity each, no mixture density, no
+  sum of fractions, no pressure.
+
+## Decision
+
+**A new module, `omphys-chemistry`, of kind `COUPLING`. Cantera is used once, outside the run, to
+read and check a mechanism; the rates enter the equations as closed expressions that UFL
+differentiates. Running a model never needs Cantera.**
+
+1. **A module, not a data source of `species`.** Reactions write into several species and into the
+   heat equation. A `PHYSICS` module may not depend on another (rule 3), so `species` cannot give
+   the heat of reaction. The name does not carry the tool's (ADR 0050, rule 6).
+2. **Rates in closed form.** For reaction `j` with rate constant `k_j(T) = A T^b exp(−E/RT)`:
+
+   ```text
+   r_j = k_j(T) [ Π c_i⁺^(ν'_ij) − Π c_i⁺^(ν''_ij) / K_j(T) ]      (second term if reversible)
+   ω_i = Σ_j (ν''_ij − ν'_ij) r_j            c⁺ = c for c ≥ 0, 0 below
+   q   = −Σ_i h_i(T) ω_i
+   ```
+
+   `K_j(T)` and `h_i(T)` come from the NASA polynomials of the mechanism, also closed expressions
+   (one `if` per temperature interval). `c⁺` follows the kinetics of the module; its derivative at
+   zero is that of `c > 0`, as in ADR 0061. Values are converted to SI (mol, m³, J) when read.
+3. **Newton's method** needs nothing new: the Jacobian is UFL's, exact, and Cantera's experimental
+   derivatives are used only in tests. Stiff mechanisms ask for `monolithic` and backward Euler.
+4. **Heat.** `q` goes to the `heat` role as a volumetric source, so its sign and value come from the
+   same `ω_i` as the species. `ρ c_p` stays the material's: right for a diluted system in a carrier
+   or a solid, not for a gas whose composition changes much. The run's notes say so.
+5. **Rate constants that also depend on pressure or third bodies** are refused in the first
+   version, with the reaction's name. A later version may tabulate them in `T` **at a fixed
+   pressure and bath composition**, given by the user and written in the file: a table of
+   `ln k`, with the spacing of ADR 0059. Reactions with a plain third body `M` need the bath
+   concentration and follow the same rule.
+6. **The user names the species to keep.** A reaction with a species outside the list is refused or,
+   if asked, dropped, and the file says which ones were dropped.
+
+### Smallest useful slice
+
+A command of the module, `python -m omphys_chemistry`, takes a mechanism, a phase and the list of
+species, and writes a reviewed model fragment: the `species_source` of each species and, if asked,
+the `heat_source`, as ordinary expressions with units, the reactions as comments, the mechanism's
+name, its SHA-256 and Cantera's version. Irreversible and reversible Arrhenius reactions only.
+
+It needs **no change in the core, the schema or the solver**. The rate is still repeated per species,
+but by a program that has a test of conservation. What it builds, the mechanism as a domain object
+and its rates as expression trees, is what the coupling of the second slice uses.
+
+The second slice is the coupling `reactions`: the model names a reaction file and binds species to
+physics labels, each reaction is said once, and the run reports the rate of each reaction per
+region. It needs a role with a variable number of physics in `CouplingInterface`.
+
+### Verification
+
+1. **Pointwise, against Cantera:** `ω_i`, `q` and, for elementary reactions, the derivatives by `c`
+   and `T`, at sampled states. The mechanisms are Cantera's own: the gas phase of
+   [`simple_surface.yaml`](https://github.com/Cantera/cantera/blob/v3.2.0/test/data/simple_surface.yaml)
+   (A, B, C, D; two reversible reactions, zero enthalpies) and the elementary reactions of
+   [`h2o2.yaml`](https://github.com/Cantera/cantera/blob/v3.2.0/data/h2o2.yaml). This follows its
+   `TestReactorJacobians` in
+   [test_reactor.py](https://github.com/Cantera/cantera/blob/v3.2.0/test/python/test_reactor.py),
+   which checks the reactor's Jacobian by finite differences on these two files.
+2. **Closed box, against a Cantera reactor:** an insulated region with uniform concentrations solves
+   `dc/dt = ω(c)`, exactly the equation of `IdealGasReactor` at constant volume with the energy
+   equation off. Same mechanism, same start: the difference must fall at the order of the time
+   scheme. This is the reference case proposed. Cantera's ignition example
+   ([`reactor1.py`](https://github.com/Cantera/cantera/blob/v3.2.0/samples/python/reactors/reactor1.py),
+   hydrogen and oxygen at 1001 K, constant pressure, adiabatic) is **not** a valid one: it is not
+   diluted and its volume and heat capacity change.
+3. **MMS** (rule 6): two species and the temperature with a reversible reaction, in space (P1, P2)
+   and in time, segregated and monolithic, serial and 2 processes.
+4. **Analytic:** A ⇌ B with diffusion in a slab; and the balances: each element's total constant in
+   a closed box, and heat released equal to minus the enthalpy of reaction times the extent.
+5. **Stiffness:** the Robertson problem of the
+   [IVP test set](https://archimede.uniba.it/~testset/problems/rober.php), against its published
+   reference solution.
+
+### Effort
+
+| PR | Content |
+| --- | --- |
+| 1 | Module, mechanism and rate expressions in the domain, Cantera reader, command, tests 1 |
+| 2 | Tests 2 to 5, example, how-to, theory page. **End of the first slice** |
+| 3 | Core: a coupling role with a variable number of physics |
+| 4 | Coupling `reactions` with heat, manifest, rates per region |
+| 5 | Tables of `ln k` at a fixed pressure (falloff, P-log, Chebyshev, third bodies) |
+
+### Out of scope
+
+- **Combustion.** Flames need mixture density, multicomponent diffusion, a sum of fractions, thermal
+  expansion and flow at low Mach number: another physics, not a source of this one.
+- **Surface reactions and electrochemistry.** Cantera has both. Coverages would be state variables on
+  a boundary, which ADR 0042 does not have.
+- Cantera's transport properties, its reactors and flames as solvers, and mechanism reduction.
+- Heat carried by the diffusing species (`Σ N_i · ∇h_i`).
+
+## Alternatives considered
+
+- **Cantera called at every quadrature point.** Any rate law, exact. But Cantera must be in every
+  engine environment, the forms need `ω` and an `(n+1) × (n+1)` block of derivatives as
+  coefficients refreshed by `pointwise`, the species block of that matrix is experimental and
+  approximate for falloff, and the speed from Python is unknown. The package
+  [dolfinx-external-operator](https://github.com/a-latyshev/dolfinx-external-operator) (0.11.0,
+  LGPL-3.0, for dolfinx 0.11) does the assembly side. Revisit for rate laws with no closed form.
+- **Tabulating `ω` itself.** One dimension per species plus the temperature, and Omphys has tables of
+  one variable. Only functions of `T` alone are worth a table (decision 5), and Arrhenius's law is
+  cheaper and exact as a formula.
+- **Splitting: transport by Omphys, chemistry by Cantera's integrator at each node.** Usual in
+  combustion codes and good for stiff chemistry, but it has a splitting error, a second time
+  integrator and no single Newton residual. It would be a further strategy, not the first.
+- **A live reader when the model is read.** The objections of ADR 0059 hold: values nobody sees, a
+  tool needed on every machine, results that change with its version.
+- **Generating code with [pyrometheus](https://pypi.org/project/pyrometheus/)** (1.1.1, MIT), which
+  also turns a Cantera mechanism into closed formulas. Its output is Python or C++ code, and a
+  model file is data (ADR 0015); it needs Cantera and JAX. Useful as a second check.
+- **Reading the mechanism file ourselves.** Small for Arrhenius, but we would redo its unit rules,
+  checks of element balance and thermodynamics, and lose the independent values of the tests.
+
+## Consequences
+
+- Published mechanisms become usable with units, sources and a check of conservation.
+- One field per species: cost grows with the number of species. **Assumed, not measured:** a few
+  tens of species is the practical limit of a monolithic direct solve in 2D. PR 2 measures it.
+- Large mechanisms give long expressions and slow first compilations (ADR 0059 measured the
+  effect for tables). To be measured in PR 2.
+- Cantera becomes an extra of the module, `pip install omphys-chemistry[cantera]`, and a development
+  dependency for the tests. It enters the licence inventory only if it is bundled.
+- A model says nothing about validity: a mechanism for gases at 1500 K used in water at 300 K runs.
+  The fragment carries the temperature range of the thermodynamic data.
+
+## Open questions (for the author)
+
+1. **The age of Cantera's release** (13 months, rule 7 of ADR 0050 asks for 12). Suggestion: accept
+   it for this tool, because the repository is active, it runs only outside the simulation, and
+   the wheels cover our Python versions; look again at the next release.
+2. **First slice as a fragment to paste, or wait for the coupling?** Suggestion: the fragment. It
+   gives a verified result with no change in the core, and nothing in it is thrown away.
+3. **Where the command lives:** `python -m omphys_chemistry`, or `omphys <something>`, which needs a
+   way for modules to add commands to the core. Suggestion: the first, until a second module asks.
+4. **Which application comes first?** The choice sets PR 5's priority: gas traces need third bodies
+   and falloff; liquids and solids need only Arrhenius. Suggestion: liquids and solids.
+5. **Heat of reaction when `ρ c_p` is the material's.** Suggestion: as in decision 4, with the note.
+
+## Not confirmed
+
+- That Cantera installs next to the locked FEM stack: only the declared dependencies were compared,
+  no environment was solved. The run does not need it.
+- The compile time and memory of forms with tens of species, and the convergence of Newton's method
+  on stiff radical mechanisms.
+- The digits of the Robertson reference solution: to be read from the test set in PR 2.

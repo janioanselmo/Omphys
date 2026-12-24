@@ -1,0 +1,227 @@
+# ADR 0065: Battery cells heat a region through PyBaMM, stepped with the temperature of the region
+
+- **Status:** Proposed
+- **Date:** 2026-12-24
+- **Ticket:** `BATTERY_PYBAMM`
+- **Relates to:** ADR 0050 (third-party tools), ADR 0053 (co-simulation), ADR 0059 (a tool evaluated
+  once), ADR 0042 and 0043 (state and global variables), ADR 0005 (units)
+
+## Context
+
+The heat of a lithium-ion cell depends on its current, state of charge, temperature and history.
+A thermal model of a cell or a pack needs that heat and gives back the temperature. PyBaMM solves
+the electrochemistry of a cell (single particle models, Doyle-Fuller-Newman) with published
+parameter sets. Omphys has the conduction in the real geometry, with contacts, radiation and
+convection. PyBaMM itself has lumped, pouch and some 3D thermal models: this module is worth having
+where the geometry, the materials around the cell or the other physics matter.
+
+### Confirmed at the source (2026-12-24)
+
+| Item | Found |
+| --- | --- |
+| Licence | BSD-3-Clause ([LICENSE](https://github.com/pybamm-team/PyBaMM/blob/pybamm-v26.12.1.0/LICENSE.txt)): class 1 |
+| Version | 26.12.1.0, 2026-12-18 ([PyPI](https://pypi.org/project/pybamm/)). Six releases since 2026-10-14 |
+| Python | `>=3.11,<3.16`; wheels for Linux x86-64 and aarch64 and Windows x86-64 |
+| Its solver | `pybammsolvers` 0.14.1, BSD-3-Clause, same platforms, needs `casadi==3.8.1` |
+| CasADi | LGPL-3.0-or-later ([PyPI](https://pypi.org/project/casadi/)): **class 2** |
+| KLU | built into `pybammsolvers` with SUNDIALS; LGPL-2.1-or-later ([licence](https://github.com/DrTimothyAldenDavis/SuiteSparse/blob/stable/KLU/Doc/License.txt)): **class 2** |
+| conda-forge | behind: PyBaMM 26.8.0.0, pybammsolvers 0.9.1 (Linux and Windows), CasADi 3.7.2 |
+| NumPy, SciPy | `numpy>=2.0`, `scipy>=1.11.4,!=1.18.0`; the lock has 2.5.5 and 1.18.1 |
+| Usage data | it depends on `posthog` and **can send usage data**; `PYBAMM_DISABLE_TELEMETRY` turns it off ([config.py](https://github.com/pybamm-team/PyBaMM/blob/pybamm-v26.12.1.0/packages/pybamm/src/pybamm/config.py)) |
+
+What its API gives (source of 26.12.1.0):
+
+- `Simulation.step(dt, starting_solution=..., inputs=...)`
+  ([base_simulation.py](https://github.com/pybamm-team/PyBaMM/blob/pybamm-v26.12.1.0/packages/pybamm/src/pybamm/simulation/base_simulation.py)):
+  one step from a given solution, so a step can be repeated.
+- The thermal option `isothermal` sets the cell's temperature to the parameter
+  `Ambient temperature [K]`; with `"calculate heat source for isothermal models": "true"` it still
+  gives the heat (the default gives zero).
+- `Total heating [W]`, for the whole cell, and `Volume-averaged total heating [W.m-3]`, the same
+  divided by the parameter `Cell volume [m3]`
+  ([base_thermal.py](https://github.com/pybamm-team/PyBaMM/blob/pybamm-v26.12.1.0/packages/pybamm/src/pybamm/models/submodels/thermal/base_thermal.py)).
+  The sum has ohmic, irreversible and reversible heat, and optional terms.
+
+### What exists in Omphys
+
+- The time-window participant of ADR 0053 (`infrastructure/fenicsx/cosimulation.py`): called before
+  and after each step, it may ask to repeat a window, and the march restores fields and state
+  variables. It is a protocol of the core, with no preCICE in it, and a module adds a type by entry
+  point.
+- Its interfaces are **outer boundaries only**: `CoSimulationInterface` needs a boundary, and only a
+  boundary condition may read an external field (`domain/cosimulation/checks.py`). Axisymmetric
+  models and, today, coupled groups are refused.
+- `heat_source.power_density` accepts an expression or a table in time. So a heat history computed
+  elsewhere can already be used, with no feedback.
+- Global variables (ADR 0043) are scalars set by events, not by a program.
+
+## Decision
+
+**A new module, `omphys-battery`, of kind `APPLICATION`, depending on `omphys-heat`. PyBaMM is stepped
+with the heat equation, in the same process, as a time-window participant of ADR 0053 that exchanges
+two numbers per cell: the mean temperature of its region and its total heat.**
+
+1. **What is exchanged**, per cell and window:
+
+   | Direction | Quantity | Unit | |
+   | --- | --- | --- | --- |
+   | Omphys to cell | volume mean of the temperature over the cell's region | K | given as the ambient temperature of an isothermal cell |
+   | cell to Omphys | total heat, mean over the window | W | divided by the **region's volume in the mesh**, uniform in the region |
+
+   Taking watts and dividing by the mesh's own volume conserves energy even if the parameter
+   `Cell volume [m3]` differs from the geometry; the run notes the ratio of the two volumes. The
+   conduction, the heat capacity and the cooling are Omphys's, never PyBaMM's.
+2. **Per time step, not tabulated.** The heat depends on the history: a cell warmed early has other
+   concentrations than one warmed late, so `q(t, T)` from isothermal runs is not the heat of a run
+   whose temperature changes. Per step there is no table to size, any current profile works, and
+   voltage and state of charge are results.
+3. **Order of the exchange.** Explicit first: the cell advances over the window with the temperature
+   at its start, then the heat equation with the mean heat of the window. First order in the window.
+   Then implicit, by repeating the window until the temperature settles, with the checkpoint
+   that ADR 0053 has and PyBaMM's `starting_solution`.
+4. **Core extension.** An interface of `co_simulation` may name `regions` instead of `boundaries`; what
+   it reads is a scalar with a unit, and a volume source of that physics may read it. It is generic:
+   any 0D program could use it. Axisymmetric models must be allowed for interfaces of regions, since
+   a cylindrical cell is one; the reasons to refuse them hold for surface meshes only.
+5. **In the file:**
+
+   ```yaml
+   physics:
+     heat:
+       type: heat_transfer
+       sources:
+         - {type: heat_source, regions: jelly_roll, power_density: {expression: "q_cell"}}
+   co_simulation:
+     type: battery_cell
+     study: discharge
+     interfaces:
+       cell:
+         regions: jelly_roll
+         physics: heat
+         read: {q_cell: W/m^3}
+         model: SPMe                # SPM, SPMe or DFN
+         parameters: ORegan2022     # a set of PyBaMM, by name
+         current: 5 A               # positive on discharge; constant or a table in time
+         initial_soc: 1.0
+   ```
+
+   The exact keys are settled in PR 2. PyBaMM's name is not a module, type or option name.
+6. **Processes.** Cells are solved on process 0 and the heat is sent to the others, so the result
+   does not depend on their number.
+7. **Installing and licences.** An extra, `pip install omphys-battery[pybamm]`, imported inside
+   functions. The version is pinned to a tested range, because releases are frequent. CasADi and
+   KLU are class 2: separate packages, never copied. Not in the image or the installers at first;
+   if they enter, the inventory lists PyBaMM, CasADi and SuiteSparse, with the source offer.
+8. **No usage data is sent.** The adapter sets `PYBAMM_DISABLE_TELEMETRY` before importing PyBaMM.
+   A test checks it.
+9. **The end of a cell.** A voltage limit reached inside a window ends the run with the time and
+   the voltage in the message; the results until then are kept.
+
+### Smallest useful slice
+
+One cell, one region, constant current, explicit exchange, `SPMe` and `DFN`, transient heat alone, in
+2D axisymmetric and 3D. Results: voltage, state of charge, heat and mean temperature in a CSV file and
+the manifest. This is PRs 1 and 2.
+
+Before any of it, a how-to can already show the one-way case: run PyBaMM at one temperature and
+give its heat as a table in time to `heat_source`. It costs no code and is right when the
+temperature changes little.
+
+### Verification
+
+1. **The exchange, without PyBaMM.** A stand-in cell with `Q = Q0 [1 + β (T − T0)]`, in an insulated
+   region: the uniform temperature has a closed exponential solution. Explicit order 1 in the window,
+   and, with backward Euler, the implicit exchange equal to the run where the same law is
+   written as an expression, to the exchange's tolerance. Repeated windows leave no trace. Serial and 2 processes.
+2. **MMS** (rule 6): a manufactured temperature with a source that contains the law above, in space
+   and time.
+3. **Energy:** heat given by the cells equals heat stored plus heat lost, to the solver's tolerance.
+4. **Against PyBaMM's lumped model:** a region with a very high conductivity and the same heat
+   capacity, area and coefficient is a lumped cell. Temperature and voltage must tend to those of
+   PyBaMM with `"thermal": "lumped"` as the window shrinks.
+5. **Published case:** O'Regan, Brosa Planella, Widanage and Kendrick, *Electrochimica Acta* 425, 140700
+   (2022), [doi:10.1016/j.electacta.2022.140700](https://doi.org/10.1016/j.electacta.2022.140700):
+   the LG M50 21700 cell, whose abstract says that a Doyle-Fuller-Newman and 0D thermal model with
+   the measured parameters was tested against the commercial cell. PyBaMM ships the set as
+   `ORegan2022`, with an
+   [example](https://docs.pybamm.org/en/stable/source/examples/notebooks/models/simulating-ORegan-2022-parameter-set.html)
+   at 1C with the lumped model.
+   - If its curves cannot be had, there are open measurements of the surface temperature of the same
+     cell type (Zeng, Guo, Ireland and Marco, CC BY 4.0,
+     [doi:10.17632/k86rymk5kn.2](https://doi.org/10.17632/k86rymk5kn.2)).
+   - Second choice: Tranter et al., *J. Electrochem. Soc.* 167, 110538 (2020),
+     [doi:10.1149/1945-7111/aba44b](https://doi.org/10.1149/1945-7111/aba44b), open access (CC BY 4.0).
+     It couples PyBaMM to a thermal network and compares surface temperatures of an MJ1 18650 cell at
+     25 °C (its figure 9). Weaker: the parameters are mostly those of the other cell, and the authors
+     report a discrepancy after the first third of the discharge.
+
+### Effort
+
+| PR | Content |
+| --- | --- |
+| 1 | Core: interfaces of regions, scalars read by sources, axisymmetric allowed there, stand-in cell, tests 1 to 3 |
+| 2 | Module, PyBaMM adapter, one cell, explicit exchange, results, test 4. **End of the first slice** |
+| 3 | Implicit exchange, current as a table, several independent cells |
+| 4 | Published case, example, how-to, theory page |
+
+### Out of scope
+
+- **Packs with an electrical circuit.** Cells in parallel share the current according to their
+  temperature; each cell here has its current given.
+- Several electrochemical models inside one cell, heat that varies in the cell, tabs and current
+  collectors.
+- Ageing, swelling and stress, thermal runaway (a set of reactions, nearer to ADR 0064).
+- Stationary steps, and coupled groups until ADR 0053's follow-up allows them.
+
+## Alternatives considered
+
+- **Tabulated heat `q(t, T)`**, as ADR 0059 does for fluids: no PyBaMM in the run, a file to review.
+  It drops the history (decision 2), is valid for one current profile, and needs a table of two
+  variables, which Omphys does not have. With one temperature it already works, as said above.
+- **Tabulated heat in state of charge and temperature, with the charge as a state variable**: no
+  current profile fixed, but the concentration gradients, which set the heat at high current, are
+  lost.
+- **Exchange through preCICE.** One more program and a process per cell to pass two numbers.
+- **PyBaMM in its own process**, with files or pipes: isolates its libraries from MPI and PETSc.
+  Kept as the way out if the two do not work in one process (see "Not confirmed").
+- **PyBaMM's 3D thermal models** (`Basic3DThermalSPM`): a box or a cylinder, no surroundings. Good
+  for a cross-check.
+- **The cell's equations written in Omphys** (`pde` and state variables): a particle radius at each
+  point is one more dimension, and the validated models already exist.
+- **A module of kind `COUPLING`**, as `omphys-cosim`: it works, but this module knows that its field is
+  a temperature and serves one application, which is what `APPLICATION` means (rule 3).
+
+## Consequences
+
+- Thermal models of cells get a heat source that follows current, charge and temperature, with
+  published parameters.
+- The co-simulation block learns to exchange with a region, which other 0D programs can use.
+- A dependency with frequent releases: the range is widened by hand after the tests pass, and a
+  weekly job runs them with the newest version.
+- One temperature per cell: a cell with a large internal gradient has a heat that is only right on
+  average. The run can note the largest difference inside the region.
+- The parameter sets have their own papers; the manifest cites the set used.
+
+## Open questions (for the author)
+
+1. **CasADi and KLU are LGPL**, while the ticket and ADR 0050 list PyBaMM as class 1 alone. Suggestion:
+   accept them as class 2 in an optional extra, not bundled.
+2. **Extending `co_simulation` to regions, or a block of its own (`cells`)?** Suggestion: extend it. The
+   march, the checkpoint and the manifest already exist.
+3. **PyPI or conda-forge?** conda-forge is four months behind. Suggestion: PyPI, as CoolProp.
+4. **Is the published case enough with the measured curves read from the figures?** Suggestion: ask
+   the authors for the data or use the open data set, and say in the case which one was used.
+5. **Which cell matters first?** Suggestion: one cylindrical cell, since the validation data are for it;
+   then a few cells with a cooling plate.
+
+## Not confirmed
+
+- That PETSc, MPI and the solvers of PyBaMM work in one process: both bring sparse and OpenMP
+  libraries. **First thing to try in PR 2**; the separate process is the way out.
+- The full text of O'Regan et al. was not accessible here: the C-rates, the temperatures and the error
+  of its validation were not seen, only its abstract through a search result. The licence of its
+  data is unknown.
+- Whether the C-rates of the open data set match a case PyBaMM runs well; the page does not list them.
+- The time of a PyBaMM step against that of a heat step: not measured.
+- Whether a heat averaged over the window is better taken from PyBaMM's own integration or from
+  sampled values: PR 2 decides.
