@@ -351,9 +351,23 @@ class RegionExchange:
 
         For a program that runs once per model (ADR 0065, decision 6): the result must be
         picklable.
+
+        Raises
+        ------
+        SimulationError
+            On every process, if ``compute`` fails: the others would wait for ever.
         """
         comm = self._context.mesh.comm
-        return comm.bcast(compute() if comm.rank == 0 else None, root=0)
+        result, failure, cause = None, "", None
+        if comm.rank == 0:
+            try:
+                result = compute()
+            except Exception as error:  # noqa: BLE001 (raised again below, on every process)
+                failure, cause = str(error) or type(error).__name__, error
+        failure = comm.bcast(failure, root=0)
+        if failure:
+            raise SimulationError(failure) from cause
+        return comm.bcast(result, root=0)
 
 
 def external_functions(model: SimulationModel, context: FenicsxContext) -> None:

@@ -555,3 +555,23 @@ def test_manufactured_solution_in_time(
     rates = [math.log2(coarse / fine) for coarse, fine in itertools.pairwise(errors)]
     print(f"explicit: errors {errors}, rates {rates}")
     assert rates[-1] == pytest.approx(1.0, abs=0.1)
+
+
+def test_a_failure_of_the_other_program_reaches_every_process() -> None:
+    """The program runs on process 0 only: the others must not wait for its answer."""
+    from types import SimpleNamespace
+
+    from mpi4py import MPI
+
+    from omphys.application.ports.simulation import SimulationError
+    from omphys.infrastructure.fenicsx import RegionExchange
+
+    exchange = RegionExchange.__new__(RegionExchange)
+    exchange._context = SimpleNamespace(mesh=SimpleNamespace(comm=MPI.COMM_WORLD))  # type: ignore[assignment]
+
+    def fails() -> float:
+        raise ValueError("the cell is empty")
+
+    with pytest.raises(SimulationError, match="the cell is empty"):
+        exchange.from_root(fails)
+    assert exchange.from_root(lambda: MPI.COMM_WORLD.rank) == 0
