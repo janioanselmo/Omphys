@@ -221,7 +221,9 @@ Its components are named after the coordinates of the space (`velocity_x`,
 `velocity_y`, `velocity_z`; `velocity_r`, `velocity_z` on axisymmetric models;
 those not given are zero); each may be an expression in space and time or read
 another physics' field, never the temperature itself. A flow solver is not
-needed: a laminar profile is written in closed form (Poiseuille, plug flow).
+needed where a laminar profile can be written in closed form (Poiseuille, plug flow);
+otherwise the components read the velocity of a `laminar_flow` physics, see
+[heat and species carried by the flow](laminar-flow.md#heat-and-species-carried-by-the-flow).
 At most one per physics; it needs `density` and `heat_capacity` also in
 stationary studies, constant or tabulated in another field (not in $T$).
 

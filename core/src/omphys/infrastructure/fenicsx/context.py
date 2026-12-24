@@ -1293,20 +1293,41 @@ class FenicsxContext:
         Raises
         ------
         SimulationError
-            If the value depends on a field not in ``fields``, or is a table
-            in space or a field that refuses extrapolation.
+            If the value depends on a field not in ``fields``, is a table
+            in space or a field that refuses extrapolation, or is a vector.
         """
         if isinstance(value, Quantity):
             return self.constant(value)
         merged = self._merged(fields)
         merged.update({name: e.value for name, e in self.external.items()})  # names are unique
         scope = UflScope(self.coordinates, self.time, merged, dict(tests or {}))
-        return to_ufl(value, scope)
+        vectors = [n for n in value.fields if getattr(merged.get(n), "ufl_shape", ())]
+        try:
+            result: Any = to_ufl(value, scope)
+        except ValueError:  # UFL on "velocity + 1[m/s]"
+            if not vectors:
+                raise
+            result = None
+        # "velocity" where a component is meant (ADR 0063)
+        if result is None or len(getattr(result, "ufl_shape", ())) > 0:
+            named = ", ".join(f"{n}_{c}" for n in vectors for c in self.coordinates)
+            msg = (
+                f"physics {self.setup.label}: the value {value} "
+                + ("uses" if result is None else "is")
+                + " a vector, a number is needed; "
+                f"read a component ({named})"
+            )
+            raise SimulationError(msg)
+        return result
 
     def _merged(self, fields: Mapping[str, Any] | None) -> dict[str, Any]:
-        """Return the fields a formulation passes, over the other physics' (:attr:`fields`)."""
-        merged = {**self.global_fields, **self.fields, **self.state_fields}
-        return {**merged, **dict(fields or {})}
+        """Return the fields a formulation passes, over the other physics' (:attr:`fields`).
+
+        A global variable keeps its name against a component (``velocity_x``, ADR 0063),
+        as the validation reads it, whether or not the vector field is solved yet.
+        """
+        merged = {**self.fields, **self.state_fields, **dict(fields or {})}
+        return {**merged, **self.global_fields}
 
     def _compiled(self, value: Expression, space: Any, what: str) -> Any:
         """Compile a value that does not depend on a field for interpolation into ``space``.

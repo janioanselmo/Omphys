@@ -276,7 +276,10 @@ r(c) = \frac{\partial c}{\partial t} + \mathbf{u} \cdot \nabla c
 $$
 
 so the method stays consistent (the exact solution satisfies it) and only adds
-diffusion along the streamlines. The parameter is the optimal one of the 1D
+diffusion along the streamlines. When the velocity is that of a `laminar_flow` physics, read
+component by component, the term $(\nabla \cdot \mathbf{u}) c$ is left out: it is zero for
+the exact velocity, and with the discrete one it would make a uniform concentration vary
+([conservation](laminar-flow.md#heat-and-species-carried-by-the-flow), ADR 0063). The parameter is the optimal one of the 1D
 problem,
 
 $$

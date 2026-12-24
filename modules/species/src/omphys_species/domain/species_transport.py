@@ -40,6 +40,8 @@ the flow needs ``outflow``.
 The velocity components are named after the coordinates of the model's space
 (``velocity_x``, ``velocity_y``, ``velocity_z``; ``velocity_r`` and
 ``velocity_z`` on ``2d_axisymmetric`` models); components not given are zero.
+A component may read another physics' field, never the concentration it carries: the
+velocity of a flow is read by component, ``{expression: velocity_x}`` (ADR 0063).
 The advection source also stabilises the transport by the streamline-upwind
 Petrov-Galerkin method (SUPG), on by default (``streamline_stabilization``
 :data:`DEFAULT_STREAMLINE_STABILIZATION`, i.e. 1) for high cell Péclet numbers;
@@ -60,8 +62,8 @@ The weak form lives in ``omphys_species.infrastructure.fenicsx``. This module
 is pure Python.
 
 ``varies_in`` states which parameters may be expressions or tables and what
-they may depend on (ADR 0015): space and time. The diffusivity (and the
-Arrhenius temperature) may also
+they may depend on (ADR 0015): space and time. The velocity, the diffusivity and the
+Arrhenius temperature may also
 depend on solved fields: the material ``diffusivity`` may be tabulated in the
 concentration (:math:`D(c)`, then the problem is nonlinear and solved by
 Newton's method) or in a field of another physics (:math:`D(T)` read from a
@@ -75,7 +77,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from omphys.domain.expressions import Dependence
+from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryConditionKind,
@@ -86,7 +88,9 @@ from omphys.domain.physics import (
     PhysicsInterface,
     PhysicsSetup,
     Placement,
+    Severity,
     SourceType,
+    components_read,
 )
 from omphys.domain.shared import Identifier, Quantity
 from omphys_species.domain.immobile_exchange import (
@@ -120,9 +124,10 @@ def _velocity(name: str) -> ParameterSpec:
     return _spec(
         name,
         "m/s",
-        f"Velocity component along {axis}; zero when not given.",
+        f"Velocity component along {axis}; zero when not given. May read another "
+        "physics' field, such as the velocity of a flow, not the concentration.",
         required=False,
-        varies_in=SPACE_TIME,
+        varies_in=SPACE_TIME_FIELD,
     )
 
 
@@ -168,6 +173,45 @@ def _arrhenius_complete(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
                 f"missing {', '.join(missing)}",
                 ("sources", index),
             )
+
+
+def _velocity_of_others(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
+    """Refuse an advection velocity that reads the concentration it carries (ADR 0063)."""
+    own = {str(variable.name) for variable in setup.interface.variables}
+    for index, source in enumerate(setup.sources):
+        if str(source.type) != "advection":
+            continue
+        for name in map(str, source.parameters.names):
+            value = source.parameters.value(name)
+            if isinstance(value, Expression) and own & set(value.fields):
+                yield Finding(
+                    f"advection: {name} may not depend on the concentration it carries",
+                    ("sources", index, name),
+                )
+
+
+def _partly_read(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
+    """Warn when the advection reads some components of a vector field and leaves others out."""
+    for index, source in enumerate(setup.sources):
+        if str(source.type) != "advection":
+            continue
+        given = {c: f"velocity_{c}" for c in space.coordinates}
+        given = {c: name for c, name in given.items() if name in source.parameters}
+        read = components_read(
+            {c: source.parameters.value(name) for c, name in given.items()}, setup.other_fields
+        )
+        missing = [c for c in space.coordinates if c not in given]
+        if read is None or not missing:
+            continue
+        field = read[0].name
+        yield Finding(
+            f"advection reads {field} along {', '.join(read[1])} only: "
+            f"{', '.join(f'velocity_{c}' for c in missing)} not given, taken as zero; "
+            f"give {', '.join(f'velocity_{c}: {{expression: {field}_{c}}}' for c in missing)}, "
+            "or 0 m/s if that is meant",
+            ("sources", index),
+            Severity.WARNING,
+        )
 
 
 SPECIES_TRANSPORT = PhysicsInterface(
@@ -389,5 +433,5 @@ SPECIES_TRANSPORT = PhysicsInterface(
         ),
     ),
     degrees=(1, 2),
-    rules=(_arrhenius_complete, immobile_exchange_rules),
+    rules=(_arrhenius_complete, _velocity_of_others, _partly_read, immobile_exchange_rules),
 )

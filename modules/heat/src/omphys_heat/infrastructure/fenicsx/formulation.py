@@ -141,6 +141,14 @@ in the unit of ``heat_flow``). For a divergence-free velocity the energy balance
 of a stationary solution is then exact: the sum over the boundaries of
 ``heat_flow`` plus ``enthalpy_flow`` equals the heat generated.
 
+**A velocity solved by a flow** (ADR 0063) is divergence-free only against the
+polynomials of its pressure, of degree :math:`k - 1` for a velocity of degree
+:math:`k`. The non-conservative term keeps a uniform temperature exactly at any
+degree; its balance is off by :math:`\int \rho c_p T \, \nabla \cdot \mathbf{u} \, dx`,
+which is zero to round-off for a temperature of degree up to :math:`k - 1` (the
+defaults, P1 on P2-P1, where :math:`\rho c_p` is uniform) and small, not zero, above it;
+the run then says so in a note.
+
 dolfinx and ufl are imported inside the methods.
 """
 
@@ -165,6 +173,7 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
     NonlocalTerm,
     StreamlineTest,
+    divergence_note,
     streamline_test,
 )
 from omphys.infrastructure.fenicsx.user_state import reaction_measure
@@ -213,7 +222,8 @@ class _Advection:
 
     ``velocity`` in m/s, ``capacity`` the heat capacity per unit volume
     ``rho c_p`` in J/(m^3*K), ``regions`` where it applies, ``factor`` the SUPG
-    factor ``s`` and ``timed`` whether the velocity depends on time.
+    factor ``s`` and ``timed`` whether the velocity depends on time; ``given`` the
+    components as the model gives them, by coordinate.
     """
 
     velocity: Any
@@ -221,6 +231,7 @@ class _Advection:
     regions: tuple[Identifier, ...]
     factor: float
     timed: bool
+    given: dict[str, ParameterValue]
 
 
 class HeatFenicsxFormulation:
@@ -328,7 +339,12 @@ class HeatFenicsxFormulation:
                 if test is not None and shared:  # the source in the SUPG residual
                     rhs += test.tested(context, context.value(power), shared)
         if advection is not None:
-            context.notes.append(_peclet_note(context, setup, advection))
+            if note := _peclet_note(context, setup, advection):
+                context.notes.append(note)
+            carried = "the energy balance closes only to the discretisation error"
+            degree = self.element_degree(context)
+            if note := divergence_note(context, setup, advection.given, degree, carried):
+                context.notes.append(note)
         if test is not None:
             a, rhs = test.shared(context, a), test.shared(context, rhs)
         return LinearForms(FIELD, space, a, rhs, bcs)
@@ -674,7 +690,7 @@ class HeatFenicsxFormulation:
             )
             raise SimulationError(msg)
         values = [p.value(name) if name in given else None for name in allowed]
-        if _on_field(*(value for value in values if value is not None)):
+        if any(isinstance(value, Expression) and FIELD in value.fields for value in values):
             msg = f"physics {setup.label}: advection: the velocity may not depend on {FIELD}"
             raise SimulationError(msg)
         components = [
@@ -695,6 +711,7 @@ class HeatFenicsxFormulation:
             tuple(source.regions) or context.regions(),
             factor,
             timed,
+            {c: v for c, v in zip(context.coordinates, values, strict=True) if v is not None},
         )
 
     @staticmethod
@@ -842,11 +859,16 @@ def _indicator(context: FenicsxContext, regions: Iterable[Identifier]) -> Any:
     return chi
 
 
-def _peclet_note(context: FenicsxContext, setup: PhysicsSetup, advection: _Advection) -> str:
+def _peclet_note(
+    context: FenicsxContext, setup: PhysicsSetup, advection: _Advection
+) -> str | None:
     """Return the run's note on the largest cell Péclet number rho c_p |u| h / (2 k) (ADR 0040).
 
     Over the owned cells of the advection's regions, at the context's time,
-    with the conductivity SUPG uses.
+    with the conductivity SUPG uses; at the middle of each cell, or its mean over
+    the cell when the velocity is solved on another mesh (part of the regions,
+    ADR 0025), which only an integral reads. ``None`` when it is zero because the
+    velocity reads a field that is solved together with this one and has no values yet.
     """
     import numpy as np
     import ufl
@@ -858,12 +880,21 @@ def _peclet_note(context: FenicsxContext, setup: PhysicsSetup, advection: _Advec
     k = context.along(HeatFenicsxFormulation._reference_conductivity(context), u)
     number = advection.capacity * ufl.sqrt(ufl.dot(u, u)) * context.cell_diameter
     values = fem.Function(space)
-    values.interpolate(fem.Expression(number / (2 * k), space.element.interpolation_points))
+    if context.entity_maps:
+        q = ufl.TestFunction(space)
+        dx = context.dx(advection.regions)
+        total = fem.assemble_vector(context.form(number / (2 * k) * q * dx)).array
+        size = fem.assemble_vector(context.form(q * dx)).array
+        values.x.array[:] = np.divide(total, size, out=np.zeros_like(total), where=size > 0)
+    else:
+        values.interpolate(fem.Expression(number / (2 * k), space.element.interpolation_points))
     owned = context.mesh.topology.index_map(context.mesh.topology.dim).size_local
     tags = [context.region_tag(r) for r in advection.regions]
     cells = np.concatenate([context.cell_tags.find(tag) for tag in tags])
     local = values.x.array[cells[cells < owned]]
     largest = context.mesh.comm.allreduce(float(local.max(initial=0.0)), op=MPI.MAX)
+    if largest == 0 and _on_field(*advection.given.values()):
+        return None
     if advection.factor > 0:
         how = f"SUPG on (streamline_stabilization {advection.factor:g})"
     elif largest > 1:

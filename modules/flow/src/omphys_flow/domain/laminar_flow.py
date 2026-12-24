@@ -304,6 +304,7 @@ VELOCITY = FieldVariable(
     rank=FieldRank.VECTOR,
     description="Velocity.",
     initial_varies_in=SPACE,
+    divergence_free=True,
 )
 PRESSURE = FieldVariable(
     Identifier("pressure"),

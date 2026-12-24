@@ -180,6 +180,46 @@ good as the stress at the corner: where that is singular (a moving wall against 
 one, a uniform inlet against a wall) compare two meshes. A body surrounded by fluid shares
 nothing.
 
+## Heat and species carried by the flow
+
+The `advection` source of `heat_transfer` and `species_transport` reads the velocity by
+component (ADR 0063):
+
+```yaml
+sources:
+  - type: advection
+    velocity_x: {expression: velocity_x}     # velocity_r and velocity_z in 2d_axisymmetric
+    velocity_y: {expression: velocity_y}
+```
+
+The coupling is one way. In a stationary step the flow is solved first and the others read
+it; a later step, stationary or transient, reads the velocity at the end of the flow's step.
+The flow may be solved on part of the regions and the temperature on all of them (conjugate
+heat transfer): then the advection names the fluid regions. Give every component: one left
+out is zero, and `omphys validate` warns about it.
+
+**Conservation.** The velocity of degree $k$ is divergence-free only against the pressures,
+of degree $k - 1$: $\int q \, \nabla \cdot \mathbf{u}_h \, dx = 0$ for those $q$, while
+$\nabla \cdot \mathbf{u}_h$ is not zero at a point. The two transport equations meet it
+in different ways:
+
+| | Form of the advection | Global balance | Uniform field without sources |
+| --- | --- | --- | --- |
+| `heat_transfer` | $\int \rho c_p (\mathbf{u} \cdot \nabla T) v$ | exact up to degree $k - 1$ | exact at any degree |
+| `species_transport` | $-\int c \, \mathbf{u} \cdot \nabla v$ | exact at any degree | exact up to degree $k - 1$ |
+
+So **a temperature or concentration of degree up to $k - 1$ keeps both** at round-off
+($\rho c_p$ uniform in the fluid): the defaults do, P1 on P2-P1, and so does P2 on P3-P2.
+With a higher degree one of the two holds only to the discretisation error, and the run
+says so in a note. Measured in the entrance of a channel with a uniform inlet velocity,
+whose corners are singular, 4 cells across:
+
+| Field on flow | Energy imbalance / heat fed | Largest error of a uniform concentration |
+| --- | --- | --- |
+| P1 on P2-P1 | $10^{-13}$ | $10^{-14}$ |
+| P2 on P2-P1 | $2 \cdot 10^{-3}$ | 11 % |
+| P2 on P3-P2 | $10^{-12}$ | $10^{-13}$ |
+
 ## Verification
 
 The tests are in `modules/flow/tests/integration` and pass in serial and with two
@@ -262,10 +302,25 @@ test runs it.
 The net volume flow of the cavity's sides is zero to round-off, and the flow through the
 channels and the pipe is conserved to $10^{-8}$ or better.
 
+**Heat and species carried by the flow** (`test_flow_transport.py`):
+
+- the same temperature and concentration as with the exact velocity given as an expression, on
+  Poiseuille flow in a channel, to $10^{-9}$, in one stationary step and in a transient step
+  after the flow's, P1 and P2;
+- developed flow in a pipe with a uniform wall flux, P2 temperature: Nusselt number 48/11 to
+  6·10⁻⁵ with 10 cells on the radius (6·10⁻⁴ with 5), and the wall temperature to 3·10⁻⁵;
+- a manufactured field on Kovasznay flow, cells of 0.1 and 0.05 m: $L^2$ rates 1.93 (P1) and
+  2.99 (P2) for the temperature, 1.93 and 3.26 for the concentration;
+- the balances of the table above, and a uniform concentration that stays uniform with SUPG on;
+- a slab heated on one side and cooled by the flow on the other (flow on one region,
+  temperature on both): equal to the one with the given velocity to $10^{-9}$.
+
 ## Not yet
 
-Coupling with heat or species transport, iterative solvers, periodic
-conditions, eigenvalue studies and state variables: each is refused with a message.
+Buoyancy, a viscosity that depends on the temperature and any other coupling that acts
+back on the flow, a transient flow that carries heat or species in the same step,
+iterative solvers, periodic conditions, eigenvalue studies and state variables: each is
+refused with a message.
 
 ## References
 
@@ -277,3 +332,5 @@ conditions, eigenvalue studies and state variables: each is refused with a messa
 - J. G. Heywood, R. Rannacher, S. Turek, "Artificial boundaries and flux and pressure
   conditions for the incompressible Navier-Stokes equations", *Int. J. Numer. Meth.
   Fluids* 22, 325-352, 1996.
+- R. K. Shah, A. L. London, *Laminar Flow Forced Convection in Ducts*, Academic Press, 1978
+  (Nusselt number 48/11 of the pipe with a uniform wall flux).

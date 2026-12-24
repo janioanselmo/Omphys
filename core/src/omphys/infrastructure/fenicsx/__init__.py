@@ -10,6 +10,7 @@ from omphys.infrastructure.fenicsx.backend import (
     FenicsxSolverBackend,
     load_formulation,
 )
+from omphys.infrastructure.fenicsx.components import divergence_note, velocity_read
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryQuantities,
@@ -87,7 +88,9 @@ __all__ = [
     "ThetaStepper",
     "TimeWindowParticipant",
     "WindowOutcome",
+    "divergence_note",
     "integrate",
     "load_formulation",
     "streamline_test",
+    "velocity_read",
 ]
