@@ -463,6 +463,33 @@ def test_modal_mass_in_the_manifest_and_the_table() -> None:
     assert not any(
         k in _mode_entry(ModeSummary(*where, 1, 4.0, 1e-12)) for k in MODAL_MASS_COLUMNS
     )
+    missing = ModeSummary(*where, 1, 4.0, 1e-12, modal_mass_note="turned")
+    assert _mode_entry(missing)["modal_mass_note"] == "turned"
+    assert "modal_mass_note" not in entry
+    [row] = eigenvalue_rows((missing,))
+    assert row[-len(MODAL_MASS_COLUMNS) :] == [""] * len(MODAL_MASS_COLUMNS)
+
+
+def test_modal_mass_in_the_run_summary() -> None:
+    from omphys.application.ports import ModalMass
+    from omphys.interfaces.cli.main import _mode_lines
+
+    where = ("modes", 1, "solid", "displacement", "eigenfrequency")
+
+    def mode(number: int, x: float, y: float) -> ModeSummary:
+        mass = ModalMass(("x", "y"), (x**0.5, y**0.5), (x, y), (24.0, 24.0), 25.0, "kg")
+        return ModeSummary(*where, number, 4.0 * number, 1e-12, modal_mass=mass)
+
+    assert _mode_lines((mode(1, 0.0, 15.0), mode(2, 5.0, 1e-20)))[1:] == [
+        "solid: effective mass along x (study modes, step 1): 0.00, 20.00 % of 25 kg; "
+        "together 20.00 %",
+        "solid: effective mass along y (study modes, step 1): 60.00, 0.00 % of 25 kg; "
+        "together 60.00 %",
+    ]
+    missing = ModeSummary(*where, 1, 4.0, 1e-12, modal_mass_note="turned")
+    assert _mode_lines((missing,))[1:] == [
+        "solid: effective mass (study modes, step 1): not available (see the note)"
+    ]
 
 
 class Table:

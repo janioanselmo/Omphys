@@ -1128,10 +1128,15 @@ the full revolution. The columns are empty for `eigenvalue` and `buckling` steps
   follows the sign of the mode as written, which is arbitrary.
 - Modes of **repeated** (or nearly equal) frequencies are any basis of their
   eigenspace, so only the *sum* of their effective masses has a meaning.
+- The summary of `omphys run` gives each mode's share `effective_mass_<d> / total_mass`
+  and their sum, one line per direction; a sweep's table has the masses as
+  `mode.<physics>.<n>.effective_mass_<d>`.
 - With a periodic constraint that is a plain translation the masses are those of the
   cell modelled. With a rotation or `antiperiodic: true` the columns are empty, and a note says
   so: a rigid translation does not satisfy such a constraint, and what the whole body
-  answers to it does not follow from its sector.
+  answers to it does not follow from its sector. The masses are then **not available**,
+  which is not zero: each mode in the manifest has the reason in `modal_mass_note`, the
+  run summary and the report say so, and a sweep says so in the `notes` of `sweep.json`.
 - An unsupported body has all its mass in the rigid modes (add them up) and none
   in the elastic ones.
 
@@ -2426,7 +2431,7 @@ physics:
   (`heat_flow`), positive outwards, with either `density: true` (per unit of area, for a
   *consistent* mapping) or `nodal: true` (what leaves through each node, for a
   *conservative* one). The flow is the one that closes the balance of the discrete
-  equations. With `scheme: crank_nicolson` it is that of the middle of the step.
+  equations. With `scheme: crank_nicolson` it is the mean of the step and not that of its end.
 - **Vectors.** `vector: true` in an entry of `read` declares one field per coordinate:
   `{name: t, unit: Pa, vector: true}` gives `t_x`, `t_y` (and `t_z`), for the components of
   a `traction` or a `prescribed_displacement`. Writing `field: displacement` gives the whole
@@ -2503,8 +2508,8 @@ solved for the same model and values are skipped (`--restart` solves them again)
 `--jobs N` runs N points at once, each a serial process. Result names:
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
 `boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
-`mode.<physics>.<n>.frequency|decay_rate`, `mesh.cells|vertices`, with
-`@<study>.<step>` when the run has several steps.
+`mode.<physics>.<n>.frequency|decay_rate|effective_mass_<d>` (`<d>` is `x`, `y` or `z`),
+`mesh.cells|vertices`, with `@<study>.<step>` when the run has several steps.
 
 ## What `omphys validate` checks
 

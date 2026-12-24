@@ -531,6 +531,7 @@ def solve_modes(
         variable = setup.interface.variable(forms.field_name)
         mode = fem.Function(forms.space, name=forms.field_name)
         modal = None
+        missing = ""  # why a displacement's natural modes have no modal mass
         if isinstance(step, Eigenfrequency) and has_modal_mass(variable):
             if all(
                 isinstance(c.transform, Translation) and not c.antiperiodic
@@ -538,11 +539,12 @@ def solve_modes(
             ):
                 modal = ModalMasses(context, forms.space, m, b)
             else:
-                result.notes.append(
-                    f"physics {label}: no participation factors nor effective masses with a "
+                missing = (
+                    "no participation factors nor effective masses with a "
                     "rotated or antiperiodic constraint (a rigid translation does not satisfy it, "
                     "and the mass of the part modelled is not that of the whole body)"
                 )
+                result.notes.append(f"physics {label}: {missing}")
         with FieldOutput(
             output_dir, stem, forms.space, forms.field_name, model.output.formats
         ) as output:
@@ -573,6 +575,7 @@ def solve_modes(
                         abs(value) < threshold,
                         mode_file(output_dir, stem, model.output.formats),
                         None if modal is None else modal.of(vector),
+                        missing,
                     )
                 )
         if modal is not None:

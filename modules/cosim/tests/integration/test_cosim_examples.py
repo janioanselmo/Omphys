@@ -189,8 +189,8 @@ def test_exact_solution_of_the_tank() -> None:
 @pytest.mark.parametrize(
     ("scheme", "processes", "limits"),
     [
-        ("crank_nicolson", 1, (0.04, 0.07)),  # as the example is written
-        ("crank_nicolson", 2, (0.04, 0.07)),
+        ("crank_nicolson", 1, (0.035, 0.022)),  # as the example is written
+        ("crank_nicolson", 2, (0.035, 0.022)),
         ("backward_euler", 1, (0.5, 0.12)),
     ],
 )

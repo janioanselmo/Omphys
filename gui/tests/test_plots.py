@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from omphys_gui.model.plots import (
+    MASSES_TITLE,
+    NOT_AVAILABLE,
     Curve,
     Plot,
     parse_point,
@@ -107,6 +109,42 @@ def test_the_tables_hold_the_manifests_values() -> None:
     frequency = table.header.index("frequency [Hz]")
     assert [row[frequency] for row in table.rows] == [m["frequency"] for m in modes["modes"]]
     assert "flag" not in table.header  # no mode has one
+
+
+def test_effective_masses_of_the_modes() -> None:
+    place = {"study": "s", "step": 1, "physics": "solid"}
+    masses = {"total_mass": 25.0, "mass_unit": "kg"}
+    modes = [
+        {**place, **masses, "mode": 1, "frequency": 40.0, "effective_mass_y": 15.0},
+        {**place, **masses, "mode": 2, "frequency": 50.0, "effective_mass_y": 0.0},
+        {**place, **masses, "mode": 3, "frequency": 60.0, "effective_mass_y": 5.0},
+        {**place, "step": 2, "mode": 1, "load_factor": 3.0},
+    ]
+    (shapes, table) = quantity_tables({"modes": modes})
+    assert len(shapes.rows) == 4 and "total_mass" not in shapes.header
+    assert table.title == MASSES_TITLE
+    assert table.header[3:] == (
+        "mode",
+        "frequency [Hz]",
+        "effective mass y",
+        "cumulative y [%]",
+        "total mass",
+        "mass unit",
+    )
+    assert [row[5:7] for row in table.rows] == [(15.0, 60.0), (0.0, 60.0), (5.0, 80.0)]
+
+
+def test_masses_not_available_are_never_zero_nor_empty() -> None:
+    turned = {"study": "s", "step": 1, "physics": "sector", "mode": 1, "modal_mass_note": "turned"}
+    (_, table) = quantity_tables({"modes": [turned]})
+    assert table.header[4:] == ("effective mass", "note")
+    assert table.rows[0][4:] == (NOT_AVAILABLE, "turned")
+    other = {**turned, "physics": "bar", "modal_mass_note": ""}
+    other.update(effective_mass_x=1.0, total_mass=2.0, mass_unit="kg")
+    (_, table) = quantity_tables({"modes": [turned, other]})
+    row = dict(zip(table.header, table.rows[0], strict=True))
+    assert (row["effective mass x"], row["cumulative x [%]"]) == (NOT_AVAILABLE, None)
+    assert table.rows[1][4:6] == (1.0, 50.0)
 
 
 def test_interfaces_regions_and_nothing() -> None:
