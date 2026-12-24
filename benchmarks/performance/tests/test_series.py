@@ -11,7 +11,16 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 
 from cases import PHYSICS, Case, model_yaml  # noqa: E402
-from run_series import check_same_problem, expand, load_series, plan, summarize  # noqa: E402
+from preflight import check_lock, other_simulations, sleeps_after  # noqa: E402
+from run_series import (  # noqa: E402
+    check_same_problem,
+    expand,
+    load_series,
+    plan,
+    points,
+    selected,
+    summarize,
+)
 
 
 @pytest.mark.parametrize("physics", PHYSICS)
@@ -38,7 +47,7 @@ def test_case_rejects_unknown_values() -> None:
 
 
 def test_the_series_of_the_file_expand_and_skip_joule_for_plain_fenicsx() -> None:
-    for name in ("pilot", "final"):
+    for name in ("pilot", "final", "weak"):
         series = load_series(HERE / "series.yaml", name)
         runs = list(plan(series))
         assert runs
@@ -71,3 +80,84 @@ def test_a_different_problem_is_reported() -> None:
     assert check_same_problem(same) == []
     other = [_row("omphys", 1.0, 1, dofs=11, high=2.0), _row("fenicsx", 1.0, 1)]
     assert len(check_same_problem(other)) == 2
+
+
+def test_different_iterations_are_reported_for_the_iterative_solver_only() -> None:
+    def pair(solver: str, iterations: int) -> list[dict[str, object]]:
+        rows = [_row("omphys", 1.0, 1), _row("fenicsx", 1.0, 1)]
+        for r, count in zip(rows, (iterations, 10), strict=True):
+            r.update(case=f"solid-3d-p1-h0.1-{solver}", linear_solves=1, linear_iterations=count)
+        return rows
+
+    assert check_same_problem(pair("iterative", 11)) == []
+    assert "iterations 30 != 10" in check_same_problem(pair("iterative", 30))[0]
+    assert check_same_problem(pair("direct", 30)) == []
+
+
+def test_weak_scaling_has_one_size_per_process_count() -> None:
+    found = points(load_series(HERE / "series.yaml", "weak"))
+    for dimension in (2, 3):
+        mine = [(case.size, n) for case, n in found if case.dimension == dimension]
+        assert [n for _, n in mine] == [1, 2, 4]
+        load = [size**-dimension / n for size, n in mine]
+        assert max(load) / min(load) < 1.25  # h^-d only follows the unknowns roughly in 3D
+
+
+def test_cases_are_selected_by_patterns() -> None:
+    case = Case("solid", 2, 1, 0.03, "direct")
+    assert selected(case, [])
+    assert selected(case, ["solid-2d"])
+    assert selected(case, ["heat", "*-2d-p1-*-direct"])
+    assert not selected(case, ["*-2d-p1-*-iterative"])
+
+
+def test_the_blocks_of_the_night_cover_the_final_series_once() -> None:
+    text = (HERE / "run_night.sh").read_text(encoding="utf-8")
+    blocks = [
+        line.strip().strip('"').split("|") for line in text.splitlines() if "|final|" in line
+    ]
+    for case in expand(load_series(HERE / "series.yaml", "final")["cases"]):
+        assert sum(selected(case, patterns.split()) for _, _, patterns in blocks) == 1, case.key
+
+
+def test_the_environment_is_compared_with_the_lock(tmp_path: Path) -> None:
+    lock = tmp_path / "conda-lock.yml"
+    entry = (
+        "- {{name: {0}, manager: conda, platform: {1}, url: 'https://x/{1}/{0}-1.0-h1_0.{2}'}}\n"
+    )
+    lock.write_text(
+        "package:\n"
+        + entry.format("a", "linux-64", "conda")
+        + entry.format("b", "linux-64", "tar.bz2")
+        + entry.format("c", "osx-64", "conda"),
+        encoding="utf-8",
+    )
+    meta = tmp_path / "conda-meta"
+    meta.mkdir()
+    (meta / "a-1.0-h1_0.json").touch()
+    (meta / "b-1.0-h1_0.json").touch()
+    assert check_lock(tmp_path, lock) == []
+    (meta / "b-1.0-h1_0.json").rename(meta / "b-1.1-h1_0.json")
+    assert check_lock(tmp_path, lock) == [
+        "not installed: b-1.0-h1_0",
+        "not in the lock: b-1.1-h1_0",
+    ]
+
+
+def test_other_simulations_leave_the_own_processes_out() -> None:
+    processes = {
+        1: (0, "/sbin/init"),
+        10: (1, "bash run_night.sh"),
+        11: (10, "micromamba run -n omphys python preflight.py"),
+        12: (11, "python preflight.py"),
+        20: (1, "mpirun -n 2 python model.py"),
+        21: (1, "python -m http.server"),
+    }
+    assert other_simulations(processes, me=12) == ["pid 20: mpirun -n 2 python model.py"]
+
+
+def test_sleep_setting_is_read_whatever_the_language() -> None:
+    text = "Minimo: 0x00000000\nMaximo: 0xffffffff\nIncremento: 0x00000001\n"
+    assert sleeps_after(text + "Alternada: 0x00000000\nContinua: 0x00000384\n") == 0
+    assert sleeps_after(text + "Alternada: 0x00000708\nContinua: 0x00000384\n") == 1800
+    assert sleeps_after("") is None
