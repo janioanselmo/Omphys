@@ -2016,9 +2016,9 @@ def _unused_shapes(source: Mapping[str, Any] | None) -> list[Problem]:
             waiting.extend(part.values())
         elif isinstance(part, list):
             waiting.extend(part)
-    message = "not used by any region: a run leaves this shape out, and only the preview shows it"
+    rest = "is not used by any region: a run leaves it out, and only the preview shows it"
     return [
-        Problem(message, ("geometry", "source", "shapes", str(name)))
+        Problem(f"{name} {rest}", ("geometry", "source", "shapes", str(name)))
         for name in shapes
         if name not in used
     ]

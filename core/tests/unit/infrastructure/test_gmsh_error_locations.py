@@ -343,7 +343,7 @@ def test_a_shape_no_region_uses_is_a_warning(tmp_path: Path, geometry_only: bool
     assert report.ok
     [warning] = report.warnings
     assert (warning.field, warning.line) == ("geometry.source.shapes.hole", line)
-    assert "not used by any region" in warning.message
+    assert warning.message.startswith("hole is not used by any region")
 
 
 def test_shapes_used_deep_in_an_expression_give_no_warning(tmp_path: Path) -> None:
