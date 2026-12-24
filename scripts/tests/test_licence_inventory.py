@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -90,7 +91,10 @@ def _exported(folder: Path, *options: str) -> set[str]:
         pytest.skip("needs sh and uv")
     script = "docker/export-requirements.sh"
     out = folder / "requirements.txt"
-    subprocess.run([sh, script, *options, out.as_posix()], cwd=_ROOT, check=True)
+    # The folders of both first: sh once did not find uv in a full run on Windows (24/12/2026).
+    first = [str(Path(tool).parent) for tool in (uv, sh)]
+    env = {**os.environ, "PATH": os.pathsep.join([*first, os.environ["PATH"]])}
+    subprocess.run([sh, script, *options, out.as_posix()], cwd=_ROOT, env=env, check=True)
     return set(re.findall(r"^([\w.-]+)==", out.read_text(encoding="utf-8"), re.MULTILINE))
 
 
