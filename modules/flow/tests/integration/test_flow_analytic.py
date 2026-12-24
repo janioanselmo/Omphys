@@ -471,3 +471,13 @@ def test_slip_on_a_curved_boundary(
     notes = " ".join(report.result.info.get("notes", []))
     assert ("geometric_order: 2" in notes) == (order == 1)
     assert rise == pytest.approx(exact, rel=2 * tolerance)
+
+
+def test_an_eigenvalue_step_is_refused(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    text = _model("modes", [WALLS, OUTLET], step="{type: eigenvalue, modes: 1}")
+    report = run(write_model("modes", text), shared_dir / "modes")
+    assert not report.ok
+    messages = " ".join(str(p) for p in report.problems)
+    assert "several fields (velocity, pressure) is not solved in an eigenvalue step" in messages

@@ -302,8 +302,8 @@ class FenicsxSolverBackend:
     the state kept for the next step, and given to ``derived_fields``, is the
     whole mixed function. Such a physics is solved on its own, in stationary and
     quasi-static transient steps (``mixed(setup)`` on the formulation says which
-    setups are mixed; coupled groups, eigenvalue steps, contact interfaces and
-    inertia are refused for now).
+    setups are mixed; coupled groups, contact interfaces and inertia are refused
+    for now) and in eigenvalue steps (ADR 0051), whose modes hold the field's own part.
 
     A physics that declares several fields (the velocity and the pressure of a flow,
     ADR 0033) is solved with one block per field, in stationary steps, on its own
@@ -845,7 +845,7 @@ class FenicsxSolverBackend:
             msg = f"physics {', '.join(labels)}: coupled physics in an eigenvalue step (ADR 0028)"
             raise SimulationError(msg)
         setup = model.physics_setup(labels[0])
-        _refuse_mixed(model, labels, "in an eigenvalue step")
+        refuse_several_fields(setup, "in an eigenvalue step")
         if contact_interfaces(setup):
             msg = (
                 f"physics {setup.label}: a field broken on contact interfaces cannot be solved "

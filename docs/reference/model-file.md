@@ -1029,9 +1029,10 @@ Two step types solve `K φ = λ M φ` with the stiffness of the stationary probl
 and the formulation's mass (ADR 0028), instead of marching:
 
 - `eigenfrequency`, for physics whose field has a second time derivative (the
-  displacement of `solid_mechanics`): `λ = ω²`, reported as natural frequencies
+  displacement of `solid_mechanics`, a `pde` with `mass`): `λ = ω²`, reported as natural frequencies
   `f = ω / (2π)` in Hz; `around` is a frequency (default 0 Hz).
-- `eigenvalue`, for physics with a first time derivative (`heat_transfer`): the
+- `eigenvalue`, for physics with a first time derivative (`heat_transfer`, a `pde` with
+  `damping`): the
   field decays as `φ e^(−λt)`; `λ` is a decay rate in 1/s, reported with the time
   constant `1/λ`; `around` is a rate (default 0 1/s).
 
@@ -1039,7 +1040,8 @@ A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
 Krylov–Schur, shift-and-invert, MUMPS LU; only the direct solver). The problem is homogeneous:
 loads, sources and the values of fixed conditions are ignored; Robin terms
-(convection) stay. A zero eigenvalue (a rigid-body motion of an unsupported
+(convection) stay. The operator must be symmetric: transport by a velocity is
+refused. A zero eigenvalue (a rigid-body motion of an unsupported
 body, the uniform temperature of an insulated one) is reported as 0 and
 flagged (`rigid` for frequencies, `time_constant: null` for rates).
 
@@ -1084,7 +1086,9 @@ separate `K_σ`: its buckling step takes `K` as the tangent of the unloaded body
 and `K_σ` as the change of the tangent up to the reference load. Refused for
 now, with a message: physics without a geometric stiffness (or nonlinear
 terms), a tangent that is not symmetric (follower pressure) and
-`formulation: mixed` (ADR 0051, PR 6).
+`material_model: incompressible_neo_hookean` (raise the load until the frequency of a
+prestressed mode reaches zero instead). `formulation: mixed` with `linear_elastic` is
+solved.
 
 ### Prestressed modes
 
@@ -1652,9 +1656,10 @@ physics:
 ```
 
 `formulation: mixed` writes the pressure (Pa, minus the mean normal stress) as the
-derived field `pressure`, next to `von_mises_stress`. It is refused, for now, with
-`dynamics: dynamic`, in eigenfrequency steps, in couplings (`thermal_expansion`)
-and with contact interfaces.
+derived field `pressure`, next to `von_mises_stress`. Eigenvalue steps take it too
+(ADR 0051): the pressure has no inertia, and the mode files hold the displacement only.
+It is refused, for now, with `dynamics: dynamic`, in couplings (`thermal_expansion`),
+with periodic constraints and with contact interfaces.
 
 ## Physics parameters
 
@@ -2543,8 +2548,10 @@ solved for the same model and values are skipped (`--restart` solves them again)
 `--jobs N` runs N points at once, each a serial process. Result names:
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
 `boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
-`mode.<physics>.<n>.frequency|decay_rate|effective_mass_<d>` (`<d>` is `x`, `y` or `z`),
-`mesh.cells|vertices`, with `@<study>.<step>` when the run has several steps.
+`mode.<physics>.<n>.frequency|decay_rate|load_factor|effective_mass_<d>` (`<d>` is `x`, `y`
+or `z`), `mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the probes and
+boundary quantities when more than one step gives any of them, and of a field when
+more than one step solves it.
 
 ## What `omphys validate` checks
 

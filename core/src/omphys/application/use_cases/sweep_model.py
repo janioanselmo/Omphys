@@ -43,6 +43,9 @@ SUMMARY_CSV = "sweep.csv"
 _SAME = 1e-12
 """Relative tolerance when comparing a finished point's parameters with the sweep's."""
 
+_SHOWN = 6
+"""How many result names a note lists."""
+
 Scalar = tuple[float, str]
 """A scalar result: SI value and unit."""
 
@@ -336,30 +339,80 @@ def _same_point(manifest: Mapping[str, Any], base: str, point: SweepPoint) -> bo
     return True
 
 
+@dataclass(frozen=True, slots=True)
+class _Steps:
+    """Which results come from more than one study step, over one or several manifests.
+
+    Their names end in ``@<study>.<step>``: without it a step's value would replace another's.
+    """
+
+    outputs: bool
+    """Probes and boundary quantities, taken together."""
+    modes: bool
+    """Modes, taken together."""
+    fields: frozenset[tuple[str, str]]
+    """The physics and name of each field that several steps solve."""
+
+    @classmethod
+    def of(cls, manifests: Iterable[Mapping[str, Any]]) -> _Steps:
+        """Look at every manifest, so that all the points of a sweep use the same names."""
+        outputs: set[Any] = set()
+        modes: set[Any] = set()
+        fields: dict[tuple[str, str], set[Any]] = {}
+        for manifest in manifests:
+            for key in ("probes", "boundary_quantities"):
+                outputs.update(_step(e) for e in manifest.get(key, ()))
+            modes.update(_step(e) for e in manifest.get("modes", ()))
+            for e in manifest.get("fields", ()):
+                if e.get("study"):  # manifests of older versions do not have it
+                    fields.setdefault((e["physics"], e["name"]), set()).add(_step(e))
+        return cls(
+            len(outputs) > 1,
+            len(modes) > 1,
+            frozenset(name for name, steps in fields.items() if len(steps) > 1),
+        )
+
+    def mode(self, entry: Mapping[str, Any], quantity: str) -> str:
+        """Return the name of a mode's quantity."""
+        name = f"mode.{entry['physics']}.{entry['mode']}.{quantity}"
+        return _named(name, entry, self.modes)
+
+
+def _step(entry: Mapping[str, Any]) -> tuple[Any, Any]:
+    return entry.get("study"), entry.get("step")
+
+
+def _named(name: str, entry: Mapping[str, Any], several: bool) -> str:
+    """Return a result's name, with its study and step when several steps give it."""
+    return f"{name}@{entry.get('study')}.{entry.get('step')}" if several else name
+
+
 def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
     """Return the scalar results of a run manifest, by name, with their SI units.
-
-    Names (``@<study>.<step>`` is appended when the run has several steps):
 
     - ``probe.<probe>.<physics>.<field>`` for a point probe (``.<component>``
       for a vector field), with ``.min`` and ``.max`` for a line;
     - ``boundary.<physics>.<quantity>.<boundary>`` for a boundary quantity;
     - ``field.<physics>.<field>.min`` and ``.max`` for the range of a field;
-    - ``mode.<physics>.<n>.frequency`` (Hz) or ``.decay_rate`` (1/s), and
-      ``.effective_mass_<d>`` along each coordinate ``d`` for the natural modes of
-      a displacement; left out, never zero, where the run could not give it;
+    - ``mode.<physics>.<n>.frequency`` (Hz), ``.decay_rate`` (1/s) or
+      ``.load_factor``, and ``.effective_mass_<d>`` along each coordinate ``d``
+      for the natural modes of a displacement; left out, never zero, where the
+      run could not give it;
     - ``mesh.cells`` and ``mesh.vertices``.
-    """
-    out: dict[str, Scalar] = {}
-    entries = [*manifest.get("probes", ()), *manifest.get("boundary_quantities", ())]
-    many = len({(e.get("study"), e.get("step")) for e in entries}) > 1
 
-    def put(name: str, value: Any, unit: str, entry: Mapping[str, Any] | None = None) -> None:
-        if isinstance(value, bool) or not isinstance(value, int | float):
-            return
-        if entry is not None and many:
-            name = f"{name}@{entry.get('study')}.{entry.get('step')}"
-        out[name] = (float(value), unit)
+    ``@<study>.<step>`` ends the names of the probes and boundary quantities when
+    more than one step gives any of them, of the modes when more than one step
+    gives modes, and of a field when more than one step solves it.
+    """
+    return _scalars(manifest, _Steps.of([manifest]))
+
+
+def _scalars(manifest: Mapping[str, Any], steps: _Steps) -> dict[str, Scalar]:
+    out: dict[str, Scalar] = {}
+
+    def put(name: str, value: Any, unit: str) -> None:
+        if not isinstance(value, bool) and isinstance(value, int | float):
+            out[name] = (float(value), unit)
 
     for e in manifest.get("probes", ()):
         base = f"probe.{e['probe']}.{e['physics']}.{e['field']}"
@@ -371,21 +424,22 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
             values = e[key] if e.get("components") else [e[key]]
             for component, value in zip(components, values, strict=False):
                 name = base if component is None else f"{base}.{component}"
-                put(name + suffix, value, unit, e)
+                put(_named(name + suffix, e, steps.outputs), value, unit)
     for e in manifest.get("boundary_quantities", ()):
         name = f"boundary.{e['physics']}.{e['name']}.{e['boundary']}"
-        put(name, e.get("value"), str(e.get("unit", "")), e)
+        put(_named(name, e, steps.outputs), e.get("value"), str(e.get("unit", "")))
     for e in manifest.get("fields", ()):
+        several = bool(e.get("study")) and (e["physics"], e["name"]) in steps.fields
         for key in ("min", "max"):
-            put(f"field.{e['physics']}.{e['name']}.{key}", e.get(key), str(e.get("unit", "")))
+            name = _named(f"field.{e['physics']}.{e['name']}.{key}", e, several)
+            put(name, e.get(key), str(e.get("unit", "")))
     for e in manifest.get("modes", ()):
-        if "frequency" in e:
-            put(f"mode.{e['physics']}.{e['mode']}.frequency", e["frequency"], "Hz")
-        else:
-            put(f"mode.{e['physics']}.{e['mode']}.decay_rate", e.get("decay_rate"), "1/s")
+        put(steps.mode(e, "frequency"), e.get("frequency"), "Hz")
+        put(steps.mode(e, "decay_rate"), e.get("decay_rate"), "1/s")
+        put(steps.mode(e, "load_factor"), e.get("load_factor"), "")
         for d in ("x", "y", "z"):
-            name = f"mode.{e['physics']}.{e['mode']}.effective_mass_{d}"
-            put(name, e.get(f"effective_mass_{d}"), str(e.get("mass_unit", "")))
+            quantity = f"effective_mass_{d}"
+            put(steps.mode(e, quantity), e.get(quantity), str(e.get("mass_unit", "")))
     mesh = manifest.get("mesh", {})
     if isinstance(mesh, Mapping):
         put("mesh.cells", mesh.get("cells"), "")
@@ -393,29 +447,46 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
     return out
 
 
-def _missing_masses(outcomes: Iterable[PointOutcome], patterns: Sequence[str]) -> list[str]:
+def _missing_masses(
+    outcomes: Iterable[PointOutcome], patterns: Sequence[str], steps: _Steps
+) -> list[str]:
     """Return notes on the effective masses the table should have and the runs could not give."""
     points: dict[tuple[str, str], list[str]] = {}
     for outcome in outcomes:
-        found = {
-            (str(e["physics"]), str(e["modal_mass_note"]))
-            for e in (outcome.manifest or {}).get("modes", ())
-            if e.get("modal_mass_note")
-            and (
-                not patterns
-                or any(
-                    fnmatchcase(f"mode.{e['physics']}.{e['mode']}.effective_mass_{d}", p)
-                    for p in patterns
-                    for d in ("x", "y", "z")
-                )
-            )
-        }
+        found = set()
+        for e in (outcome.manifest or {}).get("modes", ()):
+            names = [steps.mode(e, f"effective_mass_{d}") for d in ("x", "y", "z")]
+            names += [name.partition("@")[0] for name in names]  # a pattern without the step
+            if e.get("modal_mass_note") and (
+                not patterns or any(fnmatchcase(n, p) for n in names for p in patterns)
+            ):
+                where = _named(str(e["physics"]), e, steps.modes)
+                found.add((where, str(e["modal_mass_note"])))
         for key in sorted(found):
             points.setdefault(key, []).append(str(outcome.task.point.index))
     return [
         f"effective masses of {physics} not available at point(s) {', '.join(where)}: {reason}"
         for (physics, reason), where in points.items()
     ]
+
+
+def _missing_steps(patterns: Sequence[str], names: Sequence[str]) -> list[str]:
+    """Return a note per pattern that misses results only because it does not say the step."""
+    notes = []
+    for pattern in patterns:
+        missed = [
+            name
+            for name in names
+            if fnmatchcase(name, f"{pattern}@*") and not fnmatchcase(name, pattern)
+        ]
+        if missed:
+            more = f" and {len(missed) - _SHOWN} more" if len(missed) > _SHOWN else ""
+            notes.append(
+                f"results pattern {pattern!r} leaves out results that several steps give: name "
+                f"the step, or end it with '@*' for all of them ({', '.join(missed[:_SHOWN])}"
+                f"{more})"
+            )
+    return notes
 
 
 def _summary(
@@ -428,7 +499,8 @@ def _summary(
     finished: datetime,
 ) -> tuple[dict[str, Any], list[str], list[list[Any]], tuple[str, ...]]:
     """``sweep.json`` content, the CSV header and rows, and the patterns that matched nothing."""
-    results = {o.task.point.index: scalar_results(o.manifest or {}) for o in outcomes}
+    steps = _Steps.of(o.manifest or {} for o in outcomes)
+    results = {o.task.point.index: _scalars(o.manifest or {}, steps) for o in outcomes}
     columns: dict[str, str] = {}
     for found in results.values():
         for name, (_, unit) in found.items():
@@ -439,7 +511,11 @@ def _summary(
         for p in sweep.results
         if not any(fnmatchcase(name, p) for found in results.values() for name in found)
     )
-    notes = _missing_masses(outcomes, sweep.results)
+    names = list(dict.fromkeys(name for found in results.values() for name in found))
+    notes = [
+        *_missing_steps(sweep.results, names),
+        *_missing_masses(outcomes, sweep.results, steps),
+    ]
     units = {a.parameter: si_symbol(a.values[0].si_unit) for a in sweep.axes}
     points = []
     rows = []

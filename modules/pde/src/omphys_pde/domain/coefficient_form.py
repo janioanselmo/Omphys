@@ -125,7 +125,7 @@ from omphys.domain.shared import (
     did_you_mean,
     si_symbol,
 )
-from omphys.domain.study import Step, Transient
+from omphys.domain.study import Eigenfrequency, Step, Transient
 
 NAME = Identifier("pde")
 """Physics type of the module."""
@@ -375,6 +375,14 @@ class CoefficientForm:
             name in entry.coefficients for entry in self.by_region
         )
 
+    @property
+    def inertial(self) -> bool:
+        """Whether ``mass`` (e_a) is given and not a constant zero (a second-order field)."""
+        return any(
+            name == "mass" and not (isinstance(value, Quantity) and value.si_value == 0)
+            for _, name, value in self.values()
+        )
+
     def separated(self) -> tuple[tuple[str, CoefficientForm], ...]:
         """Return the equation term by term, for ``omphys verify --per-term`` (ADR 0026).
 
@@ -405,11 +413,13 @@ class CoefficientForm:
 
         Every coefficient as written, with its symbol, its SI unit and the
         form its term goes to: ``a`` (bilinear, assembled once), ``L``
-        (right-hand side), ``m`` (the mass form of ``damping``), ``N``
+        (right-hand side), ``m`` (the mass form: of ``mass`` when it is
+        given and not zero, else of ``damping``), ``N``
         (Newton's residual: the coefficient reads the field, or a bilinear
         one reads time), ``storage`` (the stored quantity of the general form,
         and ``damping`` with it: the time scheme differences
-        :math:`d_a u + S(u)`, ADR 0024) or ``none`` (``mass``, not solved);
+        :math:`d_a u + S(u)`, ADR 0024) or ``none`` (a zero ``mass``, or the
+        ``damping`` and ``storage`` of a second-order equation, not solved);
         the same for the terms of the ``flux`` conditions; and whether the
         problem is linear (no ``N`` term).
         """
@@ -482,6 +492,8 @@ class CoefficientForm:
     def destination(self, name: str, value: CoefficientValue) -> str:
         """Return where its term goes: ``a``, ``L``, ``m``, ``N``, ``storage`` or ``none``."""
         if name == "mass":
+            return "m" if self.inertial else "none"
+        if name in ("damping", "storage") and self.inertial:
             return "none"
         if name == "storage" or (name == "damping" and self.given("storage")):
             return "storage"
@@ -871,7 +883,8 @@ def configure(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
 def interface(form: CoefficientForm) -> PhysicsInterface:
     """Generate the physics interface of an equation."""
     field = str(form.field)
-    timed = any(form.given(name) for name in ("damping", "mass", "storage"))
+    inertial = form.inertial
+    timed = inertial or any(form.given(name) for name in ("damping", "storage"))
     return PhysicsInterface(
         name=NAME,
         adaptive_mesh=True,
@@ -882,6 +895,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
                 form.unit,
                 description="The unknown of the user's equation.",
                 initial_varies_in=SPACE,
+                time_order=2 if inertial else 1,
             ),
         ),
         boundary_condition_types=(
@@ -1033,10 +1047,10 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
                 f"the equation needs {needed} on every region of the physics",
                 ("equation", "coefficients"),
             )
-    if form.given("mass"):
+    if form.inertial:
         yield Finding(
-            "mass (e_a) is ignored in stationary steps; a transient step refuses it until "
-            "Omphys has a second-order time scheme (ADR 0026); use damping (d_a) for a "
+            "mass (e_a) is ignored in stationary steps and used by eigenfrequency steps; a "
+            "transient step refuses it for now (ADR 0026); use damping (d_a) for a "
             "first-order equation",
             ("equation",),
             Severity.NOTE,
@@ -1068,24 +1082,29 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
 
 def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Refuse ``mass`` (e_a) in a transient step: no second-order time scheme yet (rule 8)."""
-    if not isinstance(step, Transient):
-        return
+    """Refuse ``mass`` (e_a) in a transient step, and damped modes (ADR 0026, ADR 0051)."""
     form = _form(setup)
-    paths: list[ValuePath] = []
-    if "mass" in form.coefficients:
-        paths.append(("equation", "coefficients", "mass"))
-    paths += [
-        ("equation", "by_region", index, "coefficients", "mass")
-        for index, entry in enumerate(form.by_region)
-        if "mass" in entry.coefficients
-    ]
-    for path in paths:
-        yield Finding(
-            "a transient step needs a second-order time scheme for mass (e_a), which Omphys "
-            "does not have yet (ADR 0026); use damping (d_a) for a first-order equation",
-            path,
+    if not form.inertial:
+        return
+    if isinstance(step, Transient):
+        refused: tuple[str, ...] = ("mass",)
+        message = (
+            "a transient step does not solve mass (e_a), a second-order time derivative, yet "
+            "(ADR 0026); use damping (d_a) for a first-order equation"
         )
+    elif isinstance(step, Eigenfrequency):
+        refused = ("damping", "storage")
+        message = (
+            "an eigenfrequency step gives undamped modes: it does not take a first time "
+            "derivative (damping, storage) next to mass (e_a) (ADR 0051); remove it"
+        )
+    else:
+        return
+    paths = {
+        path[: path.index("coefficients") + 2] for path, n, _ in form.values() if n in refused
+    }
+    for path in sorted(paths, key=str):
+        yield Finding(message, path)
 
 
 def _general_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
