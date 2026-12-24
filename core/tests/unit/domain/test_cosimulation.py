@@ -205,3 +205,85 @@ def test_interfaces_and_boundaries_are_required() -> None:
         CoSimulation("other", i("main"), ())
     with pytest.raises(InvariantViolationError, match="at least one boundary"):
         CoSimulationInterface(i("wet"), i("heat"), ())
+
+
+# ------------------------------------------------------- interfaces of regions (ADR 0065)
+
+POWER = ExternalField(i("q_cell"), "W/m^3")
+CELL = CoSimulationInterface(i("cell"), i("heat"), (), (POWER,), regions=(i("plate"),))
+CELLS = CoSimulation("other", i("main"), (CELL,))
+
+
+def heated(text: str = "q_cell", *regions: str) -> PhysicsSetup:
+    source = Source(
+        i("heat_source"),
+        tuple(i(r) for r in regions or ("plate",)),
+        Parameters.of({"power_density": read(text, CELLS)}),
+    )
+    return replace(setup(), sources=(source,))
+
+
+def test_a_source_reads_the_scalar_of_an_interface_of_regions() -> None:
+    found = model(physics=(heated(),), co_simulation=CELLS)
+    assert found.co_simulation is CELLS
+    assert CELL.on_regions and not INTERFACE.on_regions
+    assert CELLS.external == {"q_cell": q("1 W/m^3").dimension}
+    both = replace(CELLS, interfaces=(CELL, INTERFACE))
+    physics = (replace(heated(), boundary_conditions=(condition(),)),)
+    assert model(physics=physics, co_simulation=both)
+
+
+def test_an_interface_is_on_boundaries_or_on_regions() -> None:
+    with pytest.raises(InvariantViolationError, match="boundaries and regions"):
+        CoSimulationInterface(i("cell"), i("heat"), (i("top"),), regions=(i("plate"),))
+    with pytest.raises(InvariantViolationError, match="at least one boundary or region"):
+        CoSimulationInterface(i("cell"), i("heat"), ())
+
+
+def test_an_interface_of_regions_is_allowed_on_axisymmetric_models() -> None:
+    flat = Geometry(Space.AXISYMMETRIC, (Region(i("plate")),), (Boundary(i("top")),))
+    assert model(geometry=flat, physics=(heated(),), co_simulation=CELLS)
+    both = replace(CELLS, interfaces=(CELL, INTERFACE))
+    physics = (replace(heated(), boundary_conditions=(condition(),)),)
+    found = problems(geometry=flat, physics=physics, co_simulation=both)
+    assert any("interface wet: an interface of boundaries is not available" in p for p in found)
+    assert not any("interface cell" in p for p in found)
+
+
+def test_only_a_source_in_the_regions_reads_their_scalar() -> None:
+    def found(physics: PhysicsSetup, shared: CoSimulation = CELLS) -> list[str]:
+        return problems(physics=(physics,), co_simulation=shared)
+
+    assert any("given only on plate" in p for p in found(heated("q_cell", "base")))
+    assert any("given only on plate" in p for p in found(heated("q_cell", "plate", "base")))
+    flux = BoundaryCondition(
+        i("heat_flux"), (i("top"),), Parameters.of({"heat_flux": read("q_cell*1[m]", CELLS)})
+    )
+    on_boundary = replace(setup(), boundary_conditions=(flux,))
+    assert any("reads q_cell; only a source may" in p for p in found(on_boundary))
+    wrong = replace(CELLS, interfaces=(replace(CELL, reads=(ExternalField(i("q_cell"), "W"),)),))
+    assert any("declared in W" in p for p in found(heated(), wrong))
+
+
+@pytest.mark.parametrize(
+    ("interfaces", "message"),
+    [
+        ((replace(CELL, regions=(i("lid"),)),), "unknown region lid; regions: plate, base"),
+        (
+            (CELL, replace(CELL, name=i("twin"), reads=())),
+            "interface twin: region plate already is in interface cell",
+        ),
+        ((replace(CELL, physics=i("flow")),), "unknown physics flow"),
+    ],
+)
+def test_a_wrong_interface_of_regions_is_refused(
+    interfaces: tuple[CoSimulationInterface, ...], message: str
+) -> None:
+    found = problems(physics=(heated(),), co_simulation=replace(CELLS, interfaces=interfaces))
+    assert any(message in p for p in found)
+
+
+def test_the_physics_must_be_solved_in_the_regions_of_the_interface() -> None:
+    elsewhere = replace(setup(), regions=(i("base"),))
+    found = problems(physics=(elsewhere,), co_simulation=CELLS)
+    assert any("physics heat is not solved in region plate" in p for p in found)

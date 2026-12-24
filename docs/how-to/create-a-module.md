@@ -148,6 +148,22 @@ my_type = "omphys_mine.domain:MY_TYPE"
 my_type = "omphys_mine.infrastructure.fenicsx:create_participant"
 ```
 
+An interface of the block names `boundaries`, for fields on a surface, or `regions`, for a
+program without space that exchanges one number per quantity (ADR 0065). What the
+interface reads is then an `ExternalScalar`, the same in all its regions, which the sources
+there read by name, and `RegionExchange` gives the participant what it needs:
+
+```python
+exchange = RegionExchange(context, interface.regions)
+mean = exchange.mean(state)  # volume mean of the field, e.g. in K
+heat = exchange.from_root(lambda: cell(mean))  # the other program runs on process 0 only
+context.external["q_cell"].set(exchange.density(heat))  # W to W/m^3: the integral is `heat`
+```
+
+The volume is that of the mesh, with the weight of an axisymmetric model, so the total
+given is the total the equations receive. A type that only knows boundaries must refuse
+`regions` in its reader, as `omphys-cosim` does.
+
 ## 5. Register it in the workspace
 
 Add the folder to `[tool.uv.workspace] members`, the package to

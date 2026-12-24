@@ -7,6 +7,9 @@ program and says whether the window is accepted or must be solved again. This
 module holds what the march needs for that and knows no coupling library:
 
 - :class:`ExternalFunction`, a field the participant fills and the conditions read;
+- :class:`ExternalScalar`, one number for the regions of an interface, which the sources
+  read, and :class:`RegionExchange`, the volume of those regions and the means over them
+  (ADR 0065);
 - :class:`WindowMarch`, which bounds the steps by the windows, takes a checkpoint
   at the start of each one, restores it when the window is repeated, and lets the
   outputs see only the steps of accepted windows.
@@ -30,12 +33,13 @@ dolfinx and ufl are imported inside the functions.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import Enum
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
+from omphys.domain.shared import Identifier
 from omphys.domain.study import StepController, Transient
 from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.context import FenicsxContext
@@ -88,7 +92,9 @@ class TimeWindowParticipant(Protocol):
 
         ``contexts`` and ``states`` (dolfinx functions, updated in place by the march)
         are by physics label. The external fields are in
-        :attr:`FenicsxContext.external`; their values at ``t0`` are set here.
+        :attr:`FenicsxContext.external`; their values at ``t0`` are set here. Those of an
+        interface of regions are :class:`ExternalScalar` objects, set to the same number on
+        every process (see :class:`RegionExchange`).
         """
         ...
 
@@ -204,15 +210,167 @@ class ExternalFunction:
         self._start.value = start
         self._end.value = end
 
+    def level(self) -> Any:
+        """Return a copy of the values at the new level."""
+        return self.function.x.array.copy()
+
+    def set_old(self, values: Any) -> None:
+        """Set the old level to values :meth:`level` returned."""
+        self.old.x.array[:] = values
+
+    def sync(self) -> None:
+        """Send the owned values of the new level to the other processes."""
+        self.function.x.scatter_forward()
+
+
+class ExternalScalar:
+    """One number given to the regions of an interface, between two time levels (ADR 0065).
+
+    The same in space, so it is a constant of the forms and not a function: nothing is
+    owned by a process, and a run does not depend on their number as long as the
+    participant sets the same value on all of them (:meth:`RegionExchange.from_root`).
+    In time it is read as :class:`ExternalFunction` is.
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        Context of the physics that reads it.
+    name : str
+        Name in the expressions.
+
+    Attributes
+    ----------
+    value : Any
+        UFL expression the forms read.
+    """
+
+    def __init__(self, context: FenicsxContext, name: str) -> None:
+        """Create the two levels, both zero."""
+        from dolfinx import default_scalar_type, fem
+
+        self.name = name
+        self._new = fem.Constant(context.mesh, default_scalar_type(0.0))
+        self._old = fem.Constant(context.mesh, default_scalar_type(0.0))
+        self._start = fem.Constant(context.mesh, default_scalar_type(0.0))
+        self._end = fem.Constant(context.mesh, default_scalar_type(1.0))
+        weight = (context.time - self._start) / (self._end - self._start)
+        self.value = (1 - weight) * self._old + weight * self._new
+
+    def set(self, value: float) -> None:
+        """Set the value at the new level, in the SI unit of the field."""
+        self._new.value = value
+
+    def between(self, start: float, end: float) -> None:
+        """Set the instants (s) of the two levels."""
+        self._start.value = start
+        self._end.value = end
+
+    def level(self) -> float:
+        """Return the value at the new level."""
+        return float(self._new.value)
+
+    def set_old(self, values: float) -> None:
+        """Set the old level to a value :meth:`level` returned."""
+        self._old.value = values
+
+    def sync(self) -> None:
+        """Do nothing: every process holds the value."""
+
+
+class RegionExchange:
+    """The regions of an interface as a program without space sees them (ADR 0065).
+
+    It gives the mean of a field over the regions and turns a total into the uniform
+    density that adds up to it. Both use the measure of the physics' forms
+    (:meth:`FenicsxContext.dx`, with the weight ``2 pi r`` on axisymmetric models), so
+    the integral of the density over the mesh is the total given: exactly on straight
+    cells, and to the error of the quadrature on curved ones.
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        Context of the physics of the interface.
+    regions : iterable of Identifier
+        The regions of the interface.
+
+    Attributes
+    ----------
+    volume : float
+        Measure of the regions in the mesh, in :attr:`unit`.
+    unit : str
+        SI unit of ``volume``: ``m^3`` in 3D and on axisymmetric models, ``m^2`` in 2D
+        (per metre of depth, as every total there) and ``m`` in 1D (per square metre).
+    """
+
+    def __init__(self, context: FenicsxContext, regions: Iterable[Identifier]) -> None:
+        """Measure the regions."""
+        from dolfinx import default_scalar_type, fem
+
+        self._context = context
+        self._dx = context.dx(tuple(regions))
+        self._forms: dict[int, tuple[Any, Any]] = {}
+        self.unit = context.volume_measure_unit
+        one = fem.Constant(context.mesh, default_scalar_type(1.0))
+        self.volume = self._total(context.form(one * self._dx))
+        if not self.volume > 0.0:
+            msg = "the regions of a co-simulation interface have no cells in the mesh"
+            raise SimulationError(msg)
+
+    def _total(self, form: Any) -> float:
+        """Assemble a scalar over all processes."""
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        return float(self._context.mesh.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM))
+
+    def integral(self, function: Any) -> float:
+        """Return the integral of a scalar function over the regions (its SI unit times ``unit``).
+
+        The same on every process; the ghost values of the function are updated first.
+        """
+        function.x.scatter_forward()
+        kept = self._forms.get(id(function))
+        if kept is None or kept[0] is not function:  # the function is kept: its id is its own
+            kept = (function, self._context.form(function * self._dx))
+            self._forms[id(function)] = kept
+        return self._total(kept[1])
+
+    def mean(self, function: Any) -> float:
+        """Return the volume mean of a scalar function over the regions, in its SI unit."""
+        return self.integral(function) / self.volume
+
+    def density(self, total: float) -> float:
+        """Return the uniform density whose integral over the regions is ``total``.
+
+        E.g. a heat in W (W/m in 2D) gives a power density in W/m^3.
+        """
+        return total / self.volume
+
+    def from_root(self, compute: Callable[[], Any]) -> Any:
+        """Call ``compute`` on process 0 only and return its result on every process.
+
+        For a program that runs once per model (ADR 0065, decision 6): the result must be
+        picklable.
+        """
+        comm = self._context.mesh.comm
+        return comm.bcast(compute() if comm.rank == 0 else None, root=0)
+
 
 def external_functions(model: SimulationModel, context: FenicsxContext) -> None:
-    """Create the external fields a physics reads, in ``context.external``."""
+    """Create the external fields a physics reads, in ``context.external``.
+
+    A field on the boundaries of an interface; one number for an interface of regions.
+    """
     assert model.co_simulation is not None
     for interface in model.co_simulation.interfaces:
         if interface.physics == context.setup.label:
             for external in interface.reads:
                 name = str(external.name)
-                context.external[name] = ExternalFunction(context, name)
+                context.external[name] = (
+                    ExternalScalar(context, name)
+                    if interface.on_regions
+                    else ExternalFunction(context, name)
+                )
 
 
 @dataclasses.dataclass(slots=True)
@@ -252,7 +410,7 @@ class WindowMarch:
     ) -> None:
         self.participant = participant
         self.notes: list[str] = []
-        self._external: list[ExternalFunction] = list(context.external.values())
+        self._external: list[ExternalFunction | ExternalScalar] = list(context.external.values())
         self._context = context
         self._watch = watch
         self._variables = list(variables)
@@ -528,11 +686,11 @@ class WindowMarch:
         ]
 
     def _levels(self) -> list[Any]:
-        return [e.function.x.array.copy() for e in self._external]
+        return [e.level() for e in self._external]
 
     def _sync(self) -> None:
         for external in self._external:
-            external.function.x.scatter_forward()
+            external.sync()
 
     def read(self, new: float, dt: float) -> None:
         """Set both levels of the external fields for a solve of ``dt`` that ends at ``new``.
@@ -543,7 +701,7 @@ class WindowMarch:
         start = new - dt
         _, values = min((self._accepted, self._last), key=lambda level: abs(level[0] - start))
         for external, old in zip(self._external, values, strict=True):
-            external.old.x.array[:] = old
+            external.set_old(old)
             external.between(start, new)
         self.participant.before_step(start, dt)
         self._sync()

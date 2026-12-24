@@ -38,6 +38,8 @@ from omphys.infrastructure.fenicsx.context import (
 from omphys.infrastructure.fenicsx.cosimulation import (
     COSIMULATION_ENTRY_POINT_GROUP,
     ExternalFunction,
+    ExternalScalar,
+    RegionExchange,
     TimeWindowParticipant,
     WindowOutcome,
 )
@@ -64,6 +66,7 @@ __all__ = [
     "DerivedFields",
     "DiscreteGradient",
     "ExternalFunction",
+    "ExternalScalar",
     "FactoredJacobian",
     "FenicsxContext",
     "FenicsxFormulation",
@@ -79,6 +82,7 @@ __all__ = [
     "NonlinearTerms",
     "Nonlocal",
     "NonlocalTerm",
+    "RegionExchange",
     "StateQuantity",
     "StateVariable",
     "StateVariables",

@@ -1572,6 +1572,9 @@ def _co_simulation_interface(
     """Read what the core knows of an interface of a co-simulation (ADR 0053)."""
     reads: list[ExternalField] = []
     for field in doc.read.values():
+        if field.vector and doc.regions:
+            msg = f"{field.name}: an interface of regions reads scalars, not vectors"
+            raise InvariantViolationError(msg)
         if field.vector and space is Space.LINE:
             msg = f"{field.name}: a 1d model has no vectors"
             raise InvariantViolationError(msg)
@@ -1584,8 +1587,9 @@ def _co_simulation_interface(
     return CoSimulationInterface(
         Identifier(name),
         Identifier(doc.physics),
-        tuple(Identifier(b) for b in doc.boundaries or [name]),
+        tuple(Identifier(b) for b in doc.boundaries or ([] if doc.regions else [name])),
         tuple(reads),
+        tuple(Identifier(r) for r in doc.regions),
     )
 
 
