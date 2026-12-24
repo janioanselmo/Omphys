@@ -88,6 +88,21 @@ Check what each name took in the run manifest (`manifest.json`, key
 number of faces and size of each boundary, and how many outer faces were left
 unnamed (they get the natural condition: insulated, for heat).
 
+### Aligned sides of a union
+
+Two shapes side by side share a straight top. Each side keeps its own name, so the two
+halves can have different conditions:
+
+```yaml
+shapes:
+  a: {primitive: rectangle, size: [1 m, 1 m]}
+  b: {primitive: rectangle, size: [1 m, 1 m], origin: [1 m, 0 m]}
+regions: {plate: {union: [a, b]}}
+boundaries: {hot: a.ymax, cold: b.ymax}
+```
+
+With `top: [a.ymax, b.ymax]` instead, one boundary takes the whole top.
+
 Common errors and their fix (in 2D the messages say *edge* where 3D says *face*):
 
 - *regions a and b overlap*: subtract one from the other
@@ -96,6 +111,11 @@ Common errors and their fix (in 2D the messages say *edge* where 3D says *face*)
   that surface is an interface; declare it under `geometry.interfaces`.
 - *face #n lies on sides of both boundaries x and y*: two sides share the face
   (a flush end); leave one of them out.
+- *boundary x: no part of s.xmax is left on the result*: the side is inside another
+  shape or was cut away; take it out of the list.
+- *boundary x: s.ymax covers only part of an outer face*: a boundary takes whole
+  faces. Name the side that covers the whole face, or make the region from shapes that
+  end where the condition ends.
 - *geometry.source.shapes: s not used by any region*: every named shape must take
   part in some region.
 

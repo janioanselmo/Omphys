@@ -45,7 +45,7 @@ inside the functions.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -256,6 +256,25 @@ def matches(label: str, names: list[str]) -> bool:
     return bool(label) and (label in names or cad_name(label) in names)
 
 
+def refuse_unmatched(names: list[str], labels: Iterable[str], where: Location) -> None:
+    """Raise if some of the names of a list match a label and others match none.
+
+    When none matches, the caller has a better message.
+
+    Raises
+    ------
+    SimulationError
+        Naming those that match nothing; they used to be ignored.
+    """
+    labels = list(labels)
+    absent = [name for name in names if not any(matches(label, [name]) for label in labels)]
+    if absent and len(absent) < len(names):
+        msg = (
+            f"{dotted(where)}: nothing here is named {', '.join(absent)}; remove it or correct it"
+        )
+        raise SimulationError(msg, where)
+
+
 def describe(selector: Selector) -> Any:
     """JSON-friendly form of a selector, for the mapping report."""
     if isinstance(selector, BaseModel):
@@ -460,6 +479,7 @@ def _select(
         low[index] = high[index] = meters(value, (*where, kind, axis))
         return _in_box(gmsh, dim, low, high) & set(candidates)
     names = [selector] if isinstance(selector, str) else selector
+    refuse_unmatched(names, candidates.values(), where)
     return {tag for tag, label in candidates.items() if matches(label, names)}
 
 

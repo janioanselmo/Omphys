@@ -62,6 +62,7 @@ from omphys.infrastructure.gmsh.cad import (
     _check_selector,
     _select,
     describe,
+    refuse_unmatched,
 )
 from omphys.infrastructure.gmsh.common import (
     GEOMETRIC_ORDER,
@@ -809,6 +810,7 @@ def _select_solids(
             if all(lo[d] <= low[d] and high[d] <= hi[d] for d in range(3)):
                 chosen.add(s)
         return chosen
+    refuse_unmatched([selector] if isinstance(selector, str) else selector, geometry.names, where)
     return {s for s, name in enumerate(geometry.names) if _solid_matches(name, selector)}
 
 
